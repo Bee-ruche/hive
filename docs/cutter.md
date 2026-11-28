@@ -526,8 +526,10 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   task's very line (the same SHA-256) and was given under the same judge, at that commit, or at an ancestor of it
   whose tree differs from the tip's only by: files of other tasks of the project (its published tasks and its
   backlog), which it does not protect; its own hive files (`hive/project.json`, `hive/tasks.jsonl`,
-  `hive/backlog.jsonl`, `hive/charter.md`); and its workflows (`.github/workflows/`); and never by one of the
-  task's own files (a task cut again names its parent's). Whoever made the commits between: the hive's own
+  `hive/backlog.jsonl`, `hive/charter.md`); and its workflows (`.github/workflows/`), where each changed one names
+  the same commit of the hive for the project's run at both tips (a new pin may bring another judge, and the cutter
+  holds an answer to the judge of the newest answer, not to the pin); and never by one of the task's own files or a
+  path below one (a task cut again names its parent's; a folder where the task's file is to be). Whoever made the commits between: the hive's own
   integrations of other tasks, or a maintainer who publishes accepted units, publishes tasks or moves the hive's
   commit. A judge of the reference kind judges a unit from its own files and from the project's tree beside them (its
   reference, its skeleton, its judge, which a project protects), under its judge settings and the protocol's judge

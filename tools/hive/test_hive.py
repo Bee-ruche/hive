@@ -14810,6 +14810,12 @@ class TestTheTipAsACandidate(Base):
         self.v.upstream_commit("lib.c", LIB + "/* a maintainer's */\n")
         maintainer = self.v.tip()
         self.assertEqual(shown(), {"leaf-0002": "failing"}, "carried across a maintainer's commit to another task's file (a unit published)")
+        # Each step that holds an answer reads the published tasks' files as other tasks' (owned_files): the judging job's
+        # questions, the cut and its gate.
+        self.assertEqual(self.run_leaves(at=A_DAY_ON), {}, "proven, and held across it: the judging job does not ask again")
+        self.assertEqual([entry["id"] for entry in self.cut()["added"]], ["leaf-0002"], "and the cut publishes it on the judge's answer")
+        code, printed = self.cutter("cut-check", "--proposal", self.proposal_with(line))
+        self.assertEqual(code, 0, "the gate passes it, with no word of the architect's")
         self.v.upstream_commit(".github/workflows/hive.yml", "# the hive's commit, moved\n")
         self.v.upstream_commit("hive/charter.md", "The charter, said again.\n")
         workflows = self.v.tip()
@@ -14819,8 +14825,10 @@ class TestTheTipAsACandidate(Base):
         self.assertEqual(shown(), {}, "a file of the project no task owns: no proof")
         self.assertEqual(self.run_leaves(at=A_DAY_ON), {"leaf-0002": "failing"}, "so the judge is asked again, at the tip as it is")
         self.assertEqual((self.entry()["runs"], shown()), (1, {}), "and the count starts again: the answer before did not hold there")
+        self.v.upstream_commit("lib.c", LIB + "/* published again */\n")
         self.assertEqual(self.run_leaves(at=TWO_DAYS_ON), {"leaf-0002": "failing"})
-        self.assertEqual(shown(), {"leaf-0002": "failing"})
+        self.assertEqual((self.entry()["runs"], shown()), (2, {"leaf-0002": "failing"}),
+                         "the second « failing » counts across a maintainer's commit to a published task's file (write_tip_answers)")
         self.v.upstream_commit("src/a.c", "int a = 1;\n")
         self.assertEqual(shown(), {}, "the task's own file")
         own = sh("git", "rev-parse", "HEAD", cwd=self.v.seed).stdout.strip()
@@ -14875,6 +14883,33 @@ class TestTheTipAsACandidate(Base):
                                  "more than the tool reads: no proof")
         self.assertEqual(hive.owned_files({"leaf-0001": {"files": ["lib.c"]}}, None, {"leaf-0001": {"files": ["x.c"]}, "leaf-0003": {"files": ["d/"]}}),
                          {"leaf-0001": ["lib.c"], "leaf-0003": ["d/"]}, "each task's files, as the first file that names it gives them")
+        # A workflow carries an answer only where it names the same commits of the hive at both tips (Sonnet's counter-example:
+        # a new pin may bring another judge); a path below the task's own file is the task's (a folder where its file is to be).
+        sh("git", "checkout", "--quiet", "main", cwd=self.v.seed)  # (back from the other line of history)
+        pin = lambda commit: f"jobs:\n  hive:\n    uses: Bee-ruche/hive/.github/workflows/run.yml@{commit}\n"  # noqa: E731
+        self.v.upstream_commit(".github/workflows/hive.yml", pin("a" * 40))
+        sh("git", "fetch", "--quiet", "origin", cwd=repo)
+        pinned = sh("git", "rev-parse", "HEAD", cwd=self.v.seed).stdout.strip()
+        self.v.upstream_commit(".github/workflows/hive.yml", pin("a" * 40) + "    # a word more\n")
+        sh("git", "fetch", "--quiet", "origin", cwd=repo)
+        same = sh("git", "rev-parse", "HEAD", cwd=self.v.seed).stdout.strip()
+        self.v.upstream_commit(".github/workflows/hive.yml", pin("b" * 40))
+        sh("git", "fetch", "--quiet", "origin", cwd=repo)
+        moved = sh("git", "rev-parse", "HEAD", cwd=self.v.seed).stdout.strip()
+        self.assertTrue(hive.proof_holds(repo, at(pinned), line, same, {}, unguarded), "the same commit of the hive named: it holds")
+        self.assertFalse(hive.proof_holds(repo, at(pinned), line, moved, {}, unguarded), "another commit of the hive named: no proof")
+        self.assertEqual((hive.run_pins(repo, workflows, ".github/workflows/hive.yml", {}), hive.run_pins(repo, pinned, ".github/workflows/hive.yml", {})),
+                         ([], ["a" * 40]), "a file that names no pin, then one: not the same")
+        below = {**line, "files": ["src/b.c"]}
+        self.v.upstream_commit("src/b.c/x.c", "int x;\n")
+        sh("git", "fetch", "--quiet", "origin", cwd=repo)
+        folder = sh("git", "rev-parse", "HEAD", cwd=self.v.seed).stdout.strip()
+        moved_entry = {**at(moved), "line": hive.line_digest(below)}
+        self.assertFalse(hive.proof_holds(repo, moved_entry, below, folder, {"leaf-0009": ["src/"]}, unguarded),
+                         "a path below the task's own file, though another task names its folder")
+        other = {**below, "files": ["src/c.c"]}
+        self.assertTrue(hive.proof_holds(repo, {**moved_entry, "line": hive.line_digest(other)}, other, folder, {"leaf-0009": ["src/"]}, unguarded),
+                        "the same path is another task's for a task whose file it is not below")
         self.assertEqual(hive.TIP_KINDS, ("reference",), "the files carried across are reasoned for the reference kind alone: a kind more is "
                                                          "reasoned again (docs/cutter.md, \"The proof at the tip\")")
 
@@ -18816,7 +18851,10 @@ class TestCuts(Base):
         text = task_lines([*CLOSED_FOUR, NEW_SEVEN])
         proposal = cut_proposal(self.carol, duty, tasks=text)
         duty_ask(self.dave)  # dave asks in the same run: short of tasks, and yet the next cut duty keeps to the pace after a cut
-        self.w.run()
+        with mock.patch.object(hive, "shown_at_the_tip", wraps=hive.shown_at_the_tip) as shown:
+            self.w.run()
+        self.assertLessEqual({task["id"] for task in TASKS} | {NEW_SEVEN["id"]}, set(shown.call_args.args[5]),
+                             "the gate holds the proofs with every task's files as other tasks': the published ones and the proposal's (owned_files)")
         self.assertEqual(self.lines("duty")[-1]["at"], duty, "a cut stands until it is published: no duty to cut the same commit again")
         self.assertEqual(self.end_of(), {"type": "duty-end", "at": NOW, "run": self.w.made["key"], "role": "cut", "member_id": 301, "duty": duty,
                                          "outcome": "cut", "fault": False, "proposal": proposal, "published": published, "repo_id": 1301,

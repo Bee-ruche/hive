@@ -7149,7 +7149,9 @@ def proof_holds(repo, entry, task, tip, owned, config, diffs=None, judge=(None, 
     between the two trees is not one of this task's own files (a task cut again names its parent's), and is one of
     these: a file of another task of the project (`owned`: owned_files, of its published tasks and its backlog, and of
     a proposal where one is held to the gate), which the project does not protect; one of TIP_CARRIED_FILES; or a file
-    under TIP_CARRIED_FOLDER. Whoever made the commits between: the hive's own integrations of other tasks, which change
+    under TIP_CARRIED_FOLDER that names the same commits of the hive for the project's run at both tips (run_pins: a
+    new pin may bring another judge). A path below one of the task's files is the task's own (a folder where its file
+    is to be). Whoever made the commits between: the hive's own integrations of other tasks, which change
     only those tasks' files, or a maintainer who published accepted units, published tasks, moved the hive's commit.
     A kind of TIP_KINDS judges a task from its own files and from the project's own tree beside them (its reference,
     its skeleton, its judge, which a project protects), under its judge settings and the protocol's judge programs,
@@ -7175,13 +7177,32 @@ def proof_holds(repo, entry, task, tip, owned, config, diffs=None, judge=(None, 
     others = [files for task_id, files in owned.items() if task_id != task["id"]]
 
     def carried(path):
-        if in_task_files(path, task["files"]):
-            return False
-        if path in TIP_CARRIED_FILES or path.startswith(TIP_CARRIED_FOLDER):
+        if in_task_files(path, task["files"]) or any(path.startswith(f.rstrip("/") + "/") for f in task["files"]):
+            return False  # (the task's own file, or a path below it: a folder where the task's file is to be)
+        if path in TIP_CARRIED_FILES:
             return True
+        if path.startswith(TIP_CARRIED_FOLDER):
+            before = run_pins(repo, entry["tip"], path, diffs)
+            return before is not None and before == run_pins(repo, tip, path, diffs)
         return not protected(path, config["protected"]) and any(in_task_files(path, files) for files in others)
 
     return changed is not None and all(map(carried, changed))
+
+
+def run_pins(repo, commit, path, diffs):
+    """The commits of the hive a workflow file names for the project's run at a commit (CALLER_USES, line by line), as
+    a sorted list: [] for a file that names none or is absent there; None when it cannot be read (larger than
+    SETTINGS_BYTES, or no file). An answer about the tip is carried across a change to the project's workflows only where
+    each changed file names the same commits of the hive at both tips: a new pin may bring another judge, and the cutter
+    holds an answer to the judge programs of the newest answer, not to the pin (shown_at_the_tip). Kept in `diffs`."""
+    if ("pins", commit, path) not in diffs:
+        try:
+            data = blob_at(repo, commit, path)
+            diffs[("pins", commit, path)] = [] if data is None else sorted(
+                found.group(1) for found in map(CALLER_USES.fullmatch, data.decode("utf-8", errors="replace").splitlines()) if found)
+        except HiveError:
+            diffs[("pins", commit, path)] = None
+    return diffs[("pins", commit, path)]
 
 
 def tip_status(repo, answers, task, tip, owned, config, diffs=None, judge=(None, None)):
