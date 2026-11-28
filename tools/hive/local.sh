@@ -1014,6 +1014,12 @@ case "$COMMAND" in
     ensure_store
     store_git_within /dev/null fetch --quiet --no-tags "$PROJECT_URL" "$TIP" >/dev/null 2>&1 && store_git cat-file -e "$TIP^{commit}" 2>/dev/null \
       || die "the project's commit the last start was on could not be fetched from $PROJECT_URL: run the command again"
+    # Every entry of bee/sandbox a plain file, before anything of it is written here: some tar (Git Bash's) writes a
+    # link as a copy of what it leads to on this machine, a file of the user's among them, into the context that a
+    # build with network then reads; a submodule names another repository. (git quotes an odd name: no line is forged.)
+    modes=$(store_git_within /dev/null ls-tree -r "$TIP" -- bee/sandbox 2>/dev/null) || die "the project's bee/sandbox could not be listed: run the command again"
+    [ -z "$(printf '%s\n' "$modes" | sed -n '/./{/^100644 blob \|^100755 blob /!p}')" ] \
+      || die "the project's bee/sandbox holds an entry that is no plain file (a link or a submodule): its sandbox's image is not built here"
     CONTEXT_DIR=$(mktemp -d "$HIVE/push/.context.XXXXXX") || die "no room under $HIVE"
     COPY="$CONTEXT_DIR"
     store_git_within /dev/null archive --format=tar "$TIP" bee/sandbox 2>/dev/null | tar -x -C "$CONTEXT_DIR" 2>/dev/null

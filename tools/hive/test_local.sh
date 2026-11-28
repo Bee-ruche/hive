@@ -811,6 +811,29 @@ check "refused: the sandbox before STARTED" eval 'refused 2 "no task is started 
 mkdir -p "$HOME/.hive/started/Bee-ruche" && echo "STARTED hive/work/toy-0001 at $ONE" > "$HOME/.hive/started/Bee-ruche/toy"
 launch "${SANDBOX[@]}"
 check "refused: a project's commit with no sandbox's image" eval 'refused 2 "the project'"'"'s commit holds no bee/sandbox/Dockerfile" && nothing_ran'
+# A link in the project's bee/sandbox, leading out of the context (to a file of this machine's): refused before any of
+# bee/sandbox is written here, since some tar writes a link as a copy of what it leads to, which a build with network
+# would read. The same for a submodule.
+printf 'the user'"'"'s own\n' > "$T/outside-secret.txt"
+for kind in link submodule; do
+  git -C "$MAKER" checkout -q --detach "$BASE"
+  if [ "$kind" = link ]; then
+    blob=$(printf '%s' "$T/outside-secret.txt" | git -C "$MAKER" hash-object -w --stdin)
+    git -C "$MAKER" update-index --add --cacheinfo "120000,$blob,bee/sandbox/leak"
+  else
+    git -C "$MAKER" update-index --add --cacheinfo "160000,$BASE,bee/sandbox/other"
+  fi
+  git -C "$MAKER" commit -q -m "a $kind in bee/sandbox"
+  odd=$(git -C "$MAKER" rev-parse HEAD)
+  git -C "$MAKER" push -q "$T/github/Bee-ruche/toy" "HEAD:refs/heads/odd-$kind"
+  echo "STARTED hive/work/toy-0001 at $odd" > "$HOME/.hive/started/Bee-ruche/toy"
+  launch "${SANDBOX[@]}"
+  check "refused: a $kind in the project's bee/sandbox, before any of it is written here" eval \
+    'refused 2 "the project'"'"'s bee/sandbox holds an entry that is no plain file (a link or a submodule)" && nothing_ran \
+     && ! grep -rqs "the user" "$HOME/.hive/push"'
+done
+git -C "$MAKER" checkout -q main 2>/dev/null || git -C "$MAKER" checkout -q master 2>/dev/null || git -C "$MAKER" checkout -q --detach "$BASE"
+rm -f "$T/outside-secret.txt"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 mkdir -p "$CLONE/bee/sandbox" "$CLONE/.github" && echo "FROM the-assistant" > "$CLONE/bee/sandbox/Dockerfile" && touch "$CLONE/CLAUDE.md"
 STUB_OWNER=0:0 STUB_SANDBOX_MAKES=.claude STUB_SANDBOX_CODE=4 launch "${SANDBOX[@]}"
