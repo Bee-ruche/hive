@@ -583,13 +583,14 @@ for sub in submit release; do
   check "$sub --note-file: the note given to the tool as one --note word, as written" eval \
     '[ "$(grep -A1 -x -- --note "$STUB_DIR/argv.tool" | tail -n 1)" = "the check passed only after (twice) a rebuild" ] && ! grep -q -- "--note-file" "$STUB_DIR/argv.tool"'
 done
-for case in "both" "two lines" "a space first" "a curly quote" "too long" "empty"; do
+for case in "both" "two lines" "a space first" "a dash first" "a curly quote" "too long" "empty"; do
   words=(--note-file hive-note.txt)
   printf 'a note' > "$T/desk/hive-note.txt"
   case "$case" in
     both) words+=(--note x); said="local.sh hive submit takes either --note or --note-file" ;;
     "two lines") printf 'a\nnote' > "$T/desk/hive-note.txt"; said="--note-file: more than one line" ;;
     "a space first") printf ' a note' > "$T/desk/hive-note.txt"; said="--note-file: one line of printable ASCII, 140 characters at most, no space first or last" ;;
+    "a dash first") printf '%s' "-a note" > "$T/desk/hive-note.txt"; said="--note-file: one line of printable ASCII, 140 characters at most, no space first or last, no - first" ;;
     "a curly quote") printf 'a note \342\200\231' > "$T/desk/hive-note.txt"; said="--note-file: one line of printable ASCII" ;;
     "too long") head -c 141 /dev/zero | tr '\0' a > "$T/desk/hive-note.txt"; said="--note-file: one line of printable ASCII, 140 characters at most" ;;
     empty) : > "$T/desk/hive-note.txt"; said="--note-file: one line of printable ASCII" ;;

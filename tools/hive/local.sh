@@ -362,7 +362,8 @@ if [ -n "$NOTE_FILE" ]; then
   note="${note#$'\xef\xbb\xbf'}"
   case "$note" in *$'\n'*) die "--note-file: more than one line (a note is one line)" ;; esac
   [ -n "$note" ] && [ -z "$(printf '%s' "$note" | LC_ALL=C tr -d ' -~')" ] && [ ${#note} -le 140 ] \
-    && [ "$note" = "${note# }" ] && [ "$note" = "${note% }" ] || die "--note-file: one line of printable ASCII, 140 characters at most, no space first or last"
+    && [ "$note" = "${note# }" ] && [ "$note" = "${note% }" ] && [ "$note" = "${note#-}" ] \
+    || die "--note-file: one line of printable ASCII, 140 characters at most, no space first or last, no - first"
   PASS+=(--note "$note")
 fi
 PUSH_SIGN_IN=()

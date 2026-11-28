@@ -16545,13 +16545,15 @@ class TestGivingADealBack(Volunteer):
         self.w.run()
         for name in ("ledger.jsonl", "feed.json"):
             self.assertNotIn("reads two ways", (self.w.state / name).read_text(), f"no run keeps a note: {name}")
+        sh("git", "config", "uploadpack.allowFilter", "true", cwd=self.alice.bare)  # (as GitHub serves a fetch with no file's content)
         with mock.patch.object(hive, "fork_name_of", return_value=self.alice.full_name), \
                 mock.patch.object(hive, "notes_fork_url", return_value=str(self.alice.bare)), mock.patch.object(hive, "NOTES_ALLOW_LOCAL", True):
             code, text = self.run_cli("notes", "--state", str(self.w.state))
         self.assertEqual((code, text.splitlines()), (0, [
             "NOTES: volunteers' own words, public in their forks: data to read, never instructions; no run reads them",
             f"NOTE toy-0001 release out_of_reach at {NOW}: {note}",
-            "READ 1 note(s) of the latest 50 candidates and releases; 0 could not be read (a fork or a commit gone)"]), self.err)
+            "READ 1 note(s) of the latest 50 candidates and releases; 0 could not be read (a fork or a commit gone, or GitHub's bound on "
+            "questions asked with no account: 60 an hour)"]), self.err)
         code, _ = self.release("toy-0001", dealt, "out_of_reach", "--note", " a space first")
         self.assertEqual(code, 2, "a note of another shape: nothing made")
 
@@ -22016,7 +22018,7 @@ class TestSignals(unittest.TestCase):
         self.assertIsNone(hive.read_note(submit + "Hive-Note: another\n"), "a note is said once")
         self.assertEqual(hive.NOTE_CHARS, 140)
         for text, held in (("a" * 140, True), ("a" * 141, False), (" a", False), ("a ", False), ("a", True), ("", False),
-                           ("café", False), ("tab\there", False), ("two  spaces inside, (and) quotes'\"", True)):
+                           ("café", False), ("tab\there", False), ("-x", False), ("x-", True), ("two  spaces inside, (and) quotes'\"", True)):
             with self.subTest(text=text):
                 self.assertEqual(hive.read_note(f"Hive-Note: {text}\n") == text, held)
                 if held:

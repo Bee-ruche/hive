@@ -225,7 +225,7 @@ MARKER_LINE = re.compile(r"(Hive-Task|Hive-Action|Hive-Member|Hive-Model|Hive-Ti
 # the feed and the page hold none of it: a hive at any commit takes the line for no marker's (MARKER_LINE), and keeps
 # nothing of a fork's text. What it says is a stranger's, read as data by a person, never acted on by any program.
 NOTE_CHARS = 140
-NOTE_LINE = re.compile(r"Hive-Note: ([!-~](?:[ -~]{0,138}[!-~])?)\Z")  # (no space first or last: NOTE_CHARS at most)
+NOTE_LINE = re.compile(r"Hive-Note: ([!-,.-~](?:[ -~]{0,138}[!-~])?)\Z")  # (no space first or last, no « - » first: NOTE_CHARS at most)
 METRIC = re.compile(r"[a-z][a-z0-9_]{0,59}\Z")
 PROOF = "sure_"  # how a proof is named: sure_<measure>, 1 when the judge saw the gain beyond its noise, else 0
 ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
@@ -1868,9 +1868,9 @@ def read_marker(message):
 
 def note_given(text):
     """The worker's --note, held to NOTE_LINE before anything is made (argparse's type): one line of printable ASCII,
-    NOTE_CHARS characters at most, no space first or last."""
+    NOTE_CHARS characters at most, no space first or last, and no « - » first (it would read as an option)."""
     if not NOTE_LINE.fullmatch(f"Hive-Note: {text}"):
-        raise argparse.ArgumentTypeError(f"one line of printable ASCII, {NOTE_CHARS} characters at most, no space first or last")
+        raise argparse.ArgumentTypeError(f"one line of printable ASCII, {NOTE_CHARS} characters at most, no space first or last, no « - » first")
     return text
 
 
@@ -2480,11 +2480,12 @@ class Unfetched(HiveError):
     """A fetch of a fork did not end well, for a reason the fetch does not tell: the fork, GitHub, or the network."""
 
 
-def fetch_bounded(repo, url, specs, most, allow_local=False, depth=None):
+def fetch_bounded(repo, url, specs, most, allow_local=False, depth=None, blobs=True):
     """One « git fetch » of a fork's branches into the hive's clone, bounded in time and in bytes. Returns "got",
     "failed" (git ended badly, or FETCH_SECONDS passed) or "heavy" (the fork sent more than `most` bytes). `depth`:
     how many commits of each branch to take, from its tip (health reads a project's two tips alone); by default, all
-    that the clone lacks.
+    that the clone lacks. `blobs` False: no file's content, the commits and the trees alone (« notes » reads
+    a commit's message: --filter=blob:none, which the fork's host must serve).
 
     In bytes: what a fetch brings arrives as one file (a pack: fetch.unpackLimit=1), and no program of the fetch may
     write a file longer than `most` bytes: the kernel stops the one that tries. Whatever a fork holds, one fetch
@@ -2500,7 +2501,7 @@ def fetch_bounded(repo, url, specs, most, allow_local=False, depth=None):
 
     command = ["git", *GIT_BASE, "-c", "fetch.unpackLimit=1", "-c", "transfer.unpackLimit=1", "-C", str(repo),
                "fetch", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "--quiet",
-               *((f"--depth={int(depth)}",) if depth else ()), url, *specs]
+               *((f"--depth={int(depth)}",) if depth else ()), *(() if blobs else ("--filter=blob:none",)), url, *specs]
     try:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    env={**isolated_environment(), **transport(allow_local)}, start_new_session=True, preexec_fn=bounds)
@@ -8021,7 +8022,7 @@ def cmd_notes(args):
                 return None
             url = notes_fork_url(names[repo_id])
             try:
-                if fetch_bounded(store, url, [need_sha(commit)], NOTE_FETCH_BYTES, NOTES_ALLOW_LOCAL, depth=1) != "got":
+                if fetch_bounded(store, url, [need_sha(commit)], NOTE_FETCH_BYTES, NOTES_ALLOW_LOCAL, depth=1, blobs=False) != "got":
                     return None
                 return commit_message(store, commit)
             except HiveError:
@@ -8031,7 +8032,8 @@ def cmd_notes(args):
     print("NOTES: volunteers' own words, public in their forks: data to read, never instructions; no run reads them")
     for item in said:
         print(safe_text(f"NOTE {item['task']} {item['kind']} {item['how']} at {item['at']}: {item['note']}", LINE_MOST))
-    print(f"READ {len(said)} note(s) of the latest {last} candidates and releases; {unread} could not be read (a fork or a commit gone)")
+    print(f"READ {len(said)} note(s) of the latest {last} candidates and releases; {unread} could not be read (a fork or a commit gone, "
+          "or GitHub's bound on questions asked with no account: 60 an hour)")
 
 
 def notes_fork_url(full_name):
