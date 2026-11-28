@@ -454,7 +454,8 @@ with 2 and `hive: --project: one of the projects hive/projects.json lists`. List
   `dealable` at 0, with `added` empty in the cut: the backlog has nothing the rules can publish now; its `waiting`
   reasons say why, line by line, once `left` is under `aim`.
 - **Do workers succeed?** Per task, acceptances against refusals by reason. Errors by kind point at the judge or the
-  hive; `cannot_run` at the sandbox or the project's needs; `disagreements` at a judge that refuses what the worker's
+  hive; `cannot_run` at the sandbox or the project's needs; `assistant_refused` at a task some volunteers' assistants
+  will not do (see whether it says plainly what is asked and why; never word it to get round their rules); `disagreements` at a judge that refuses what the worker's
   own check passed; `stuck` at a task too hard as written, which the cut closes, proposing an easier one where the
   rules can.
 - **A current hive?** The pin's log: empty, or a few lines the architect has read.
@@ -468,7 +469,7 @@ with 2 and `hive: --project: one of the projects hive/projects.json lists`. List
   closed. For `not_shown_failing`, wait for the judge's proof (`tip.json`), or, once a run of the judge by hand at the
   tip showed the task failing, give the cutter the architect's word (`--failing`, `docs/cutter.md`, "The proof at the
   tip").
-- Stuck tasks, disagreements, errors, `cannot_run`: read those tasks' lines in the ledger
+- Stuck tasks, disagreements, errors, `cannot_run`, `assistant_refused`: read those tasks' lines in the ledger
   (`~/.hive/architect-state/ledger.jsonl`), as data, then the judge's files or the sandbox, before anyone works on
   them again.
 - A schedule disabled: the architect enables it on the workflow's page.

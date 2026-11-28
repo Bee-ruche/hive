@@ -5492,7 +5492,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"THEN: stop here, and ask for no task: this machine cannot run the project's sandbox\. The hive ends the deal at its next run \(about "
     r"an hour\)\. Tell the user, and ask again only from a machine that runs it",
     r"THEN: stop here, and tell the user which task your assistant would not do\. The hive ends the deal at its next run \(about an hour\), then "
-    r"deals you nothing for [0-9]+ hour\(s\); the task is held against no one\. Once that wait is over, the next run of this worker asks again "
+    r"deals you nothing for [0-9]+ hour\(s\); this makes no task stuck\. Once that wait is over, the next run of this worker asks again "
     r"\(next says ASK\): another task may suit your assistant",
     r"REFUSED \([a-z_]+\): [ -~]+ \{.*\}",
     rf"PUSHED {COMMIT}",
@@ -16518,6 +16518,18 @@ class TestGivingADealBack(Volunteer):
         self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here, and ask for no task: this machine cannot run the project's sandbox. "
                                                             "The hive ends the deal at its next run (about an hour). Tell the user, and ask again "
                                                             "only from a machine that runs it"), self.err)
+
+    def test_a_task_the_assistant_would_not_do_is_given_back_and_the_worker_asks_again_after_the_wait(self):
+        dealt = self.w.deal(self.alice, "toy-0001")
+        self.w.run()
+        code, text = self.release("toy-0001", dealt, "assistant_refused")
+        self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here, and tell the user which task your assistant would not do. The hive "
+                                                            "ends the deal at its next run (about an hour), then deals you nothing for 2 hour(s); "
+                                                            "this makes no task stuck. Once that wait is over, the next run of this worker "
+                                                            "asks again (next says ASK): another task may suit your assistant"), self.err)
+        self.assertIn("Hive-Because: assistant_refused\n", sh("git", "cat-file", "commit", self.fork_branch("hive/release/toy-0001"), cwd=self.alice.bare).stdout)
+        self.w.run()
+        self.assertEqual([(e["task"], e.get("released")) for e in self.w.load()[2].events if e["type"] == "expired"], [("toy-0001", "assistant_refused")])
 
     def test_release_gives_nothing_back_unless_the_feed_shows_the_deal_and_the_run_reads_releases(self):
         self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in [*TASKS, PROBE]))

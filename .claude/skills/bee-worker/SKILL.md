@@ -455,8 +455,8 @@ hive release --project <PROJECT> --state ~/.hive/state/<PROJECT> --login <LOGIN>
   `NEEDS-MISSING` or `NEEDS-UNACCEPTED` for the task you hold).
 - `--because assistant_refused`: you will not do this task, by your own rules or your provider's: you declined it, or
   the user tells you that your app blocked an answer of yours on it. Give it back at once: never word around those
-  rules, never look for another way to do it, and tell the user which task it was. The task is held against no one;
-  once the wait is over, ask again: another task may suit you.
+  rules, never look for another way to do it, and tell the user which task it was. It costs the first wait and makes
+  no task stuck; once the wait is over, ask again: another task may suit you.
 - **A probe is never given back as out of reach**: a correct try short of its goal is its answer, and you submit it.
   It may be given back with `cannot_run`. A probe you cannot try at all on a machine that runs the sandbox (the
   thing it names cannot be done within its files, or your check shows every try wrong) is not given back: stop

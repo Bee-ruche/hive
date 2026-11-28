@@ -13299,7 +13299,7 @@ def cmd_release(args):
               "run (about an hour). Tell the user, and ask again only from a machine that runs it")
     elif args.because == "assistant_refused":
         print(f"THEN: stop here, and tell the user which task your assistant would not do. The hive ends the deal at its next run (about an "
-              f"hour), then deals you nothing for {config['backoff_hours']} hour(s); the task is held against no one. Once that wait is over, "
+              f"hour), then deals you nothing for {config['backoff_hours']} hour(s); this makes no task stuck. Once that wait is over, "
               "the next run of this worker asks again (next says ASK): another task may suit your assistant")
     else:
         print(f"THEN: stop here. The hive ends the deal at its next run (about an hour), then deals you nothing for {config['backoff_hours']} "

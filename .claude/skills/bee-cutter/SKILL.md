@@ -195,7 +195,9 @@ writes its `goal`, whatever the published lines do.
 - **Size from outcomes**: the tally gives each done task's `hours_to_accept` and each task's refusals. Tasks that
   are refused often, whose deals run out, or that members give back as out of reach (`released_for`), were too
   large or their goal too far; tasks accepted at once may be a little larger. A deal given back because a machine
-  cannot run the sandbox (`cannot_run`) says nothing of the task: many of them are for the architect.
+  cannot run the sandbox (`cannot_run`) says nothing of the task: many of them are for the architect. Nor does one
+  given back because the member's assistant would not do it (`assistant_refused`): report those tasks to the architect,
+  and never word a task to get round an assistant's own rules.
 - **What members signalled** (the tally's `signals` for each task, and its `headroom`, `disagreements`, `alarms` and
   `calibration`; docs/cutter.md, "Signals"): codes members gave beside a candidate or a release, never text. Read the
   judge's figures first, then the ledger's outcomes, then `by_established`; never `by` alone (accounts with no
