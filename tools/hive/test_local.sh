@@ -1299,6 +1299,7 @@ docs_read() {  # every line read, and each of the launcher's commands given at l
   tr '\n' ' ' < "$ROOT/docs/architect.md" | tr -s ' ' | grep -qF 'in lower case, dots kept (`claude-opus-5-5`, `gpt-6.2-sol`, `gemini-2.5-pro`): a bee gives the identifier exactly as your list writes it' || return 1
   # hive status: where the bee waits, the guide and the entry give it (the founder, 28 November 2026).
   tr '\n' ' ' < "$ROOT/.claude/skills/bee-worker/SKILL.md" | tr -s ' ' | grep -qF '`hive status --project <PROJECT> --login <LOGIN> --state ~/.hive/state/<PROJECT>`' || return 1
+  tr '\n' ' ' < "$ROOT/.claude/skills/bee-worker/SKILL.md" | tr -s ' ' | grep -qF '(in the local way, `bash ~/.hive/protocol/tools/hive/local.sh status --project <PROJECT> --login <LOGIN>`)' || return 1
   tr '\n' ' ' < "$ROOT/docs/enter.md" | tr -s ' ' | grep -qF 'your owner asks where the task stands, `local.sh status`' || return 1
   ! grep -q "miniz lists \`claude" "$ROOT/.claude/skills/bee-worker/SKILL.md" || return 1
   tr '\n' ' ' < "$ROOT/docs/architect.md" | tr -s ' ' | grep -qF '**The models your bees declare.**' || return 1
