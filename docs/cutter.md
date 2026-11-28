@@ -414,7 +414,7 @@ random among the open tasks a member may take. A draw weighted by the cutter is 
 - Whether the project's tip fails a planned task « correct » comes from the project's own run, which asks its judge
   and writes the answer to the state: ids, codes and commits ("The proof at the tip").
 - It **never** reads a candidate, refused or accepted, nor a fork, a commit message or anything a volunteer wrote,
-  beyond that projection.
+  beyond that projection: a worker's note included (it never runs `hive.py notes`).
 - The model a volunteer declares is counted, never used to decide.
 - Project code runs only in the judge's container or the project's sandbox, never where the cutter runs.
 
@@ -595,6 +595,12 @@ The cutter keeps one set of rules per kind, brought in one at a time, as the jud
 To improve the hive, the projects that run it need a way to tell it what goes wrong and what could be better. The
 hive reads; it is sent nothing, and it posts nothing for anyone.
 
+- **Words it never reads: `hive.py notes --state <a clone of hive-state>`.** A worker may leave one line of its own
+  words on a candidate or a release (`Hive-Note`, 140 characters; [protocol.md](protocol.md), "What a worker
+  pushes"). No run reads it; this command reads back the notes of a project's latest candidates and releases (50 by
+  default, 200 at most) from the one commit of each in its member's public fork, fetched alone with no account, and
+  prints them under a line that says they are strangers' words: for a person improving the process to read, never for
+  a program to act on, the AI cutter's included.
 - **Numbers it reads itself: `hive.py health`.** It reads the projects listed in this repository
   (`hive/projects.json`), each from `https://github.com/<owner>/<name>` with no account, and of each two public
   branches: the default one, for the project's settings and tasks, read as a run reads them, and `hive-state`, for

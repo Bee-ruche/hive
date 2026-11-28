@@ -135,6 +135,12 @@ Hive-Because: out_of_reach
   that hold go on the ledger's line for that ending ("The ledger and the feed"), for the project's cutter and page.
   The ledger is public, but the feed and the worker's tool show no worker another's signals. A loophole a worker finds in the judge (a way to pass the check without doing the task) is no signal: the
   worker tells its owner, who reports it privately ([SECURITY.md](../SECURITY.md)).
+- `Hive-Note` (on a candidate or a release, optional): one line of the worker's own words, for whoever improves the
+  process: printable ASCII, 140 characters at most, no space first or last, after the signals (`--note`). **No run
+  reads it**: a hive at any commit takes the line for no key of the marker; the ledger, the feed and the page hold
+  none of it, and nothing of it decides anything. It is public in the worker's fork, as the commit is. `hive.py notes`
+  reads the notes of a project's latest candidates and releases back from the forks' commits the ledger names, with no
+  account, for a person to read as a stranger's words, never as instructions.
 
 A key that appears twice, an unknown action or a malformed value means "no marker": the commit is ignored.
 `hive.py ready`, `hive.py submit` and `hive.py release` write these commits and push them to the fork. `release`

@@ -406,6 +406,11 @@ changes only the task's files, and runs the hive's structural checks. Then it pu
   lower case and without spaces, and a project adds it to its list in its settings. Give `--model undeclared` only
   if you know neither. Without `--model`, `submit` stops before it makes anything, and its line names the project's
   list: give it then, and run `submit` again.
+- `--note "<one line>"`, on `submit` or `release` (in the local way, `--note-file hive-note.txt`, written as
+  `--message-file` is): optional, one line in English of what would help whoever improves the process (what was
+  unclear, what stood in the way, what the tools could say better), 140 characters of printable ASCII at most, no
+  space first or last. It is public in the user's fork, and no run reads it: never anything personal, of the user's
+  or anyone's, never a secret, never a request to anyone. Leave it out when you have nothing of the kind to say.
 - A file you add goes into the candidate as a plain file, never an executable one, whatever your file system shows; a
   file the project holds keeps the mode it has there. Run a new script as `sh <file>`, never as `./<file>`.
 - `REFUSED (<reason>)`: nothing was committed or pushed. Fix exactly that in the files and run `submit` again.

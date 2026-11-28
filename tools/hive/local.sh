@@ -201,12 +201,12 @@ case "$COMMAND:$SUB" in
   hive:next) KNOWN="project login fork needs-accepted despite-needs!" ;;
   hive:start) KNOWN="project login fork task deal needs-accepted despite-needs!" ;;
   hive:ready) KNOWN="project login fork tier prefer withdraw! needs-accepted despite-needs!" ;;
-  hive:submit) KNOWN="project login fork task deal message message-file model signal" ;;
-  hive:release) KNOWN="project login fork task deal because signal" ;;
+  hive:submit) KNOWN="project login fork task deal message message-file model signal note note-file" ;;
+  hive:release) KNOWN="project login fork task deal because signal note note-file" ;;
   hive:duty) KNOWN="project login fork role release withdraw!" ;;
 esac
 
-PROJECT="" LOGIN="" FORK="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN=""
+PROJECT="" LOGIN="" FORK="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN=""
 PASS=()       # the tool's options, as given
 SANDBOXED=()  # the sandbox's command, after --
 while [ $# -gt 0 ]; do
@@ -240,11 +240,13 @@ while [ $# -gt 0 ]; do
     fork) [ -z "$FORK" ] || die "--fork given twice"; FORK="$value" ;;
     command-file) [ -z "$COMMAND_FILE" ] || die "--command-file given twice"; COMMAND_FILE="$value" ;;
     message-file) [ -z "$MESSAGE_FILE" ] || die "--message-file given twice"; MESSAGE_FILE="$value" ;;
+    note-file) [ -z "$NOTE_FILE" ] || die "--note-file given twice"; NOTE_FILE="$value" ;;
     *)
       [ "$name" = task ] && TASK="$value"
       [ "$name" = release ] && DUTY_RELEASE="$value"
       [ "$name" = needs-accepted ] && NEEDS_ACCEPTED="$value"
       [ "$name" = message ] && MESSAGE_GIVEN=1
+      [ "$name" = note ] && NOTE_GIVEN=1
       [ "$name" = signal ] && SIGNALLED=1  # (a submit that signals reads the state: the codes the run reads)
       PASS+=("$word" "$value") ;;
   esac
@@ -349,6 +351,19 @@ if [ -n "$MESSAGE_FILE" ]; then
   [ -z "$(printf '%s' "$message" | LC_ALL=C tr -d ' -~')" ] && [ ${#message} -le 200 ] \
     || die "--message-file: one line of printable ASCII, 200 characters at most"
   PASS+=(--message "$message")
+fi
+# The worker's note from a file (--note-file), for the same reason: one line of printable ASCII, 140 characters at most,
+# no space first or last (the tool's NOTE_LINE). Given to the tool as its --note.
+if [ -n "$NOTE_FILE" ]; then
+  [ -z "$NOTE_GIVEN" ] || die "local.sh hive $SUB takes either --note or --note-file, not both"
+  [ -f "$NOTE_FILE" ] && [ ! -L "$NOTE_FILE" ] || die "--note-file: a file of the session's (not a link), which holds the note"
+  [ "$(wc -c < "$NOTE_FILE" | tr -d ' ')" -le 1024 ] || die "--note-file: more than 1024 bytes, which no note holds"
+  note=$(LC_ALL=C tr -d '\r' < "$NOTE_FILE")
+  note="${note#$'\xef\xbb\xbf'}"
+  case "$note" in *$'\n'*) die "--note-file: more than one line (a note is one line)" ;; esac
+  [ -n "$note" ] && [ -z "$(printf '%s' "$note" | LC_ALL=C tr -d ' -~')" ] && [ ${#note} -le 140 ] \
+    && [ "$note" = "${note# }" ] && [ "$note" = "${note% }" ] || die "--note-file: one line of printable ASCII, 140 characters at most, no space first or last"
+  PASS+=(--note "$note")
 fi
 PUSH_SIGN_IN=()
 trap 'rm -rf ${LOGIN_ASK:+"$LOGIN_ASK"} ${LOGIN_ANSWER:+"$LOGIN_ANSWER"}' EXIT

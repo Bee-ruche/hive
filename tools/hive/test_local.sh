@@ -573,6 +573,34 @@ for case in "both" "link" "two lines" "a quote first" "a curly quote" "too long"
   check "refused: submit --message-file, $case, before any container" eval 'refused 2 "$said" && nothing_ran'
 done
 rm -f "$T/desk/hive-mlink.txt" "$T/desk/hive-message.txt"
+# the worker's note from a file (--note-file), the same way: a BOM and a CRLF dropped, one --note word to the tool,
+# on a submit and on a release; one line of printable ASCII, 140 characters at most, no space first or last.
+printf '\357\273\277the check passed only after (twice) a rebuild\r\n' > "$T/desk/hive-note.txt"
+for sub in submit release; do
+  more=(); [ "$sub" = release ] && more=(--because out_of_reach)
+  STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 launch hive "$sub" --project Bee-ruche/toy --login alice --task toy-0001 --deal d \
+    "${more[@]}" --note-file hive-note.txt
+  check "$sub --note-file: the note given to the tool as one --note word, as written" eval \
+    '[ "$(grep -A1 -x -- --note "$STUB_DIR/argv.tool" | tail -n 1)" = "the check passed only after (twice) a rebuild" ] && ! grep -q -- "--note-file" "$STUB_DIR/argv.tool"'
+done
+for case in "both" "two lines" "a space first" "a curly quote" "too long" "empty"; do
+  words=(--note-file hive-note.txt)
+  printf 'a note' > "$T/desk/hive-note.txt"
+  case "$case" in
+    both) words+=(--note x); said="local.sh hive submit takes either --note or --note-file" ;;
+    "two lines") printf 'a\nnote' > "$T/desk/hive-note.txt"; said="--note-file: more than one line" ;;
+    "a space first") printf ' a note' > "$T/desk/hive-note.txt"; said="--note-file: one line of printable ASCII, 140 characters at most, no space first or last" ;;
+    "a curly quote") printf 'a note \342\200\231' > "$T/desk/hive-note.txt"; said="--note-file: one line of printable ASCII" ;;
+    "too long") head -c 141 /dev/zero | tr '\0' a > "$T/desk/hive-note.txt"; said="--note-file: one line of printable ASCII, 140 characters at most" ;;
+    empty) : > "$T/desk/hive-note.txt"; said="--note-file: one line of printable ASCII" ;;
+  esac
+  launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d "${words[@]}"
+  check "refused: submit --note-file, $case, before any container" eval 'refused 2 "$said" && nothing_ran'
+done
+head -c 140 /dev/zero | tr '\0' a > "$T/desk/hive-note.txt"
+STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --note-file hive-note.txt
+check "submit --note-file: 140 characters, the most a note holds, given" eval '[ "$(grep -A1 -x -- --note "$STUB_DIR/argv.tool" | tail -n 1 | wc -c)" -eq 141 ]'
+rm -f "$T/desk/hive-note.txt"
 
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $BASE")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start: STARTED kept for the sandbox" eval '[ "$CODE" -eq 0 ] && grep -qx "STARTED hive/work/toy-0001 at $BASE" "$HOME/.hive/started/Bee-ruche/toy"'

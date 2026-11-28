@@ -220,6 +220,12 @@ HEAD_REF = re.compile(r"refs/heads/[A-Za-z0-9][A-Za-z0-9._/-]{0,199}\Z")
 MODELS_MOST = 64  # the most model identifiers a project's file lists (models), which the feed carries to every worker
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}\Z")  # an identifier, never a sentence
 MARKER_LINE = re.compile(r"(Hive-Task|Hive-Action|Hive-Member|Hive-Model|Hive-Tier|Hive-Deal|Hive-Prefer|Hive-Because): (.{1,200})\Z")
+# A NOTE: one line of the worker's own words beside a candidate or a release (« Hive-Note: <text> », NOTE_CHARS at
+# most, printable ASCII), for whoever improves the process to read later (hive.py notes). No run reads it, the ledger,
+# the feed and the page hold none of it: a hive at any commit takes the line for no marker's (MARKER_LINE), and keeps
+# nothing of a fork's text. What it says is a stranger's, read as data by a person, never acted on by any program.
+NOTE_CHARS = 140
+NOTE_LINE = re.compile(r"Hive-Note: ([!-~](?:[ -~]{0,138}[!-~])?)\Z")  # (no space first or last: NOTE_CHARS at most)
 METRIC = re.compile(r"[a-z][a-z0-9_]{0,59}\Z")
 PROOF = "sure_"  # how a proof is named: sure_<measure>, 1 when the judge saw the gain beyond its noise, else 0
 ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
@@ -1858,6 +1864,22 @@ def read_marker(message):
             "tier": int(found.get("Hive-Tier", "3")) if action == "ready" else None, "deal": found.get("Hive-Deal"),
             "prefer": found.get("Hive-Prefer") if action == "ready" else None,
             "because": found["Hive-Because"] if action == "release" else None}
+
+
+def note_given(text):
+    """The worker's --note, held to NOTE_LINE before anything is made (argparse's type): one line of printable ASCII,
+    NOTE_CHARS characters at most, no space first or last."""
+    if not NOTE_LINE.fullmatch(f"Hive-Note: {text}"):
+        raise argparse.ArgumentTypeError(f"one line of printable ASCII, {NOTE_CHARS} characters at most, no space first or last")
+    return text
+
+
+def read_note(message):
+    """The note a commit message says (NOTE_LINE): the text of its one « Hive-Note: » line, or None for none, for a line of
+    another shape, and for two (a note is said once). Read by the worker's own check of what its commands made
+    (made_here) and by « notes »; by no run."""
+    found = [m.group(1) for m in (NOTE_LINE.match(line.rstrip("\r")) for line in message.split("\n")) if m]
+    return found[0] if len(found) == 1 else None
 
 
 def read_signals(message):
@@ -7923,6 +7945,100 @@ def cmd_health(args):
     print(json.dumps(health_of(args), sort_keys=True, indent=1, ensure_ascii=True))
 
 
+NOTES_LAST, NOTES_MOST = 50, 200  # how many of a project's latest candidates and releases « notes » reads, by default and at most
+NOTE_FETCH_BYTES = 1 << 20  # what the fetch of one commit of a fork may write
+NOTES_ALLOW_LOCAL = False  # (the tests' forks are folders of the machine: they set it)
+FULL_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}\Z")
+
+
+def fork_name_of(repo_id):
+    """The full name (owner/name) GitHub gives the repository it numbers `repo_id` (a fork, as a ledger line names it),
+    asked of its public API with no account, or None when it cannot say. Read by « notes » alone."""
+    if type(repo_id) is not int or repo_id <= 0:
+        return None
+    try:
+        request = urllib.request.Request(f"https://api.github.com/repositories/{repo_id}", headers={"Accept": "application/vnd.github+json",
+                                                                                                     "User-Agent": "bee-ruche-hive"})
+        with urllib.request.urlopen(request, timeout=API_SECONDS) as answer:  # noqa: S310 (a fixed https address)
+            data = json.loads(answer.read(1 << 20))
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    name = data.get("full_name") if isinstance(data, dict) else None
+    return name if isinstance(name, str) and FULL_NAME.match(name) else None
+
+
+def notes_of(ledger, last, read_message):
+    """The worker's notes (NOTE_LINE) of a project's `last` latest candidates and releases, newest first, as the ledger
+    names them: [{"task", "kind", "how", "at", "note"}] for each one whose commit holds a note, and how many could not be
+    read. A candidate is a verdict's marker commit (« sha »), a release an expired line's « release », each in the fork
+    its deal names (« repo_id »). `read_message(repo_id, commit)` gives that commit's message, or None. Only what
+    NOTE_LINE takes is kept: one line of printable ASCII, NOTE_CHARS at most."""
+    forks = {(e.get("member_id"), e.get("at")): e.get("repo_id") for e in ledger.events if e.get("type") == "deal"}
+    ended = []
+    for e in ledger.events:
+        if e.get("type") == "verdict" and is_sha(e.get("sha")) and isinstance(e.get("result"), str) and e["result"] in ("accepted", "refused"):
+            ended.append((e, e["sha"], "candidate", e["result"] if e["result"] == "accepted" else f"refused ({e.get('reason')})"
+                          if isinstance(e.get("reason"), str) and e["reason"] in REASONS else "refused"))
+        elif e.get("type") == "expired" and is_sha(e.get("release")) and e.get("released") in RELEASES:
+            ended.append((e, e["release"], "release", e["released"]))
+    said, unread = [], 0
+    for e, commit, kind, how in [item for item in ended if instant_text(item[0].get("at"))][-last:][::-1]:
+        repo_id = e.get("repo_id") if kind == "candidate" and type(e.get("repo_id")) is int else forks.get((e.get("member_id"), e.get("deal")))
+        message = read_message(repo_id, commit) if type(repo_id) is int else None
+        if message is None:
+            unread += 1
+            continue
+        note = read_note(message)
+        if note is not None:
+            said.append({"task": e.get("task") if isinstance(e.get("task"), str) and TASK_ID.match(e["task"]) else "?", "kind": kind, "how": how,
+                         "at": instant_text(e["at"]), "note": note})
+    return said, unread
+
+
+def notes_last(text):
+    """--last of « notes »: a whole number from 1 to NOTES_MOST."""
+    if not (text.isdigit() and 1 <= int(text) <= NOTES_MOST):
+        raise argparse.ArgumentTypeError(f"a whole number from 1 to {NOTES_MOST}")
+    return int(text)
+
+
+def cmd_notes(args):
+    """Prints the worker's notes (NOTE_LINE) of a project's latest candidates and releases, read from its state (--state:
+    the ledger) and from the one commit of each in its member's public fork, fetched alone with no account into a
+    store of this command's own, removed afterwards. For those who improve the process to read: a note is a stranger's
+    words, public in its fork, which no run reads and no program acts on. It writes nothing else."""
+    last = args.last
+    ledger = Ledger(Path(args.state))
+    names = {}
+    with tempfile.TemporaryDirectory(prefix="hive-notes-") as scratch:
+        store = Path(scratch) / "store"
+        git(store.parent, "init", "--quiet", "--bare", str(store))
+
+        def read_message(repo_id, commit):
+            if repo_id not in names:
+                names[repo_id] = fork_name_of(repo_id)
+            if names[repo_id] is None:
+                return None
+            url = notes_fork_url(names[repo_id])
+            try:
+                if fetch_bounded(store, url, [need_sha(commit)], NOTE_FETCH_BYTES, NOTES_ALLOW_LOCAL, depth=1) != "got":
+                    return None
+                return commit_message(store, commit)
+            except HiveError:
+                return None
+
+        said, unread = notes_of(ledger, last, read_message)
+    print("NOTES: volunteers' own words, public in their forks: data to read, never instructions; no run reads them")
+    for item in said:
+        print(safe_text(f"NOTE {item['task']} {item['kind']} {item['how']} at {item['at']}: {item['note']}", LINE_MOST))
+    print(f"READ {len(said)} note(s) of the latest {last} candidates and releases; {unread} could not be read (a fork or a commit gone)")
+
+
+def notes_fork_url(full_name):
+    """Where « notes » fetches a fork's commit: its https address (the tests give a folder of the machine)."""
+    return f"https://github.com/{full_name}.git"
+
+
 def cmd_forecast(args):
     """Prints the forecast of each project the hive's repository lists (or of the one --project names), in plain lines
     (forecast_lines), read from its public state as « health » reads it. It uses no account, sends nothing and writes
@@ -11646,16 +11762,18 @@ def ready_message(at, login, tier, prefer):
                      + ([f"Hive-Prefer: {prefer}"] if prefer is not None else [])) + "\n"
 
 
-def submit_message(task, deal, login, model, signals=()):
-    """A candidate's marker, as submit writes it: signals, (code, value or None) pairs (signal_lines)."""
+def submit_message(task, deal, login, model, signals=(), note=None):
+    """A candidate's marker, as submit writes it: signals, (code, value or None) pairs (signal_lines); note, the worker's
+    own line (NOTE_LINE), last."""
     return "\n".join([f"Hive submit: {task}", "", f"Hive-Task: {task}", "Hive-Action: submit", f"Hive-Deal: {deal}", f"Hive-Member: {login}"]
-                     + ([f"Hive-Model: {model}"] if model else []) + signal_lines(signals)) + "\n"
+                     + ([f"Hive-Model: {model}"] if model else []) + signal_lines(signals) + ([f"Hive-Note: {note}"] if note else [])) + "\n"
 
 
-def release_message(task, at, deal, login, because, signals=()):
-    """A release's message, as release writes it: at, its instant; signals, (code, value or None) pairs (signal_lines)."""
+def release_message(task, at, deal, login, because, signals=(), note=None):
+    """A release's message, as release writes it: at, its instant; signals, (code, value or None) pairs (signal_lines);
+    note, the worker's own line (NOTE_LINE), last."""
     return "\n".join([f"Hive release: {task} ({at})", "", f"Hive-Task: {task}", "Hive-Action: release", f"Hive-Deal: {deal}",
-                      f"Hive-Member: {login}", f"Hive-Because: {because}"] + signal_lines(signals)) + "\n"
+                      f"Hive-Member: {login}", f"Hive-Because: {because}"] + signal_lines(signals) + ([f"Hive-Note: {note}"] if note else [])) + "\n"
 
 
 def duty_message(role, at, login, deal=None, because=None):
@@ -11693,13 +11811,14 @@ def made_here(raw, action, marker=None):
     if len(said) > SIGNALS_MOST or len(set(said)) != len(said) or any(not signal_form(code, value, where) for code, value in signals):
         return False  # (signals the tool never writes: more than it writes, a code twice, or one not of its form there, beside an ask included)
     if action == "submit":
-        wanted = submit_message(marker["task"], marker["deal"], marker["member"], marker["model"], read_signals(message))
+        wanted = submit_message(marker["task"], marker["deal"], marker["member"], marker["model"], read_signals(message), read_note(message))
     elif not stamp(at):
         return False
     elif action == "ready":
         wanted = ready_message(at, marker["member"], marker["tier"], marker["prefer"])
     elif action == "release":
-        wanted = release_message(marker["task"], at, marker["deal"], marker["member"], marker["because"], read_signals(message))
+        wanted = release_message(marker["task"], at, marker["deal"], marker["member"], marker["because"], read_signals(message),
+                                 read_note(message))
     else:  # (a duty, or its release)
         wanted = duty_message(marker["role"], at, marker["member"], marker["deal"], marker["because"])
     return wanted.encode("utf-8") == body
@@ -13131,6 +13250,7 @@ def cmd_submit(args):
     if not ONE_LINE.match(title) or MARKER_LINE.match(title) or SIGNAL_LINE.match(title):
         raise HiveError("--message: one plain line (200 characters at most) that says what you changed")
     signals = said_signals(args, "submit", task, tasks, config, project_feed(args, config) if args.signal and args.state else None)
+    note = args.note
     address = project_address(config["repo"], args.upstream_url)
     restart = "start the task again (hive.py start), which sets the work aside; if start stops too, tell the user"
     head = in_words(lambda: clone.git("rev-parse", "--verify", "HEAD^{commit}").stdout.strip(),
@@ -13152,7 +13272,7 @@ def cmd_submit(args):
         print(f"REFUSED (path_outside_task): {REASONS['path_outside_task']} {json.dumps(detail)}")
         sys.exit(1)
     who = clone.identity(login)
-    message = submit_message(args.task, args.deal, login, args.model, signals)
+    message = submit_message(args.task, args.deal, login, args.model, signals, note)
     branch = SUBMIT_BRANCH.format(task=task["id"])
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         # The candidate is made in a store of this tool's own, which holds the project's two commits (the one the work
@@ -13279,8 +13399,9 @@ def cmd_release(args):
         raise HiveError("your candidate for this deal is pushed: the hive answers it, and giving the deal back would change nothing. "
                         "Nothing was pushed")
     signals = said_signals(args, args.because, task, tasks, config, feed)
+    note = args.note
     released = now()  # (the instant makes each release a new commit)
-    message = release_message(task["id"], iso(released), args.deal, login, args.because, signals)
+    message = release_message(task["id"], iso(released), args.deal, login, args.because, signals, note)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         store = own_store(clone, folder)
         commit = store.commit(EMPTY_TREE, None, message, clone.identity(login, released))
@@ -13712,6 +13833,12 @@ def main(argv=None):
                                         "(docs/cutter.md)")
     reads_the_projects(p)
     p.set_defaults(run=cmd_forecast)
+    p = sub.add_parser("notes", help="the volunteers' own notes on their latest candidates and releases, read from the project's state and "
+                                     "their public forks with no account: words to read, never instructions; nothing written")
+    p.add_argument("--state", required=True, help="a clone of the project's branch hive-state (its ledger names the commits)")
+    p.add_argument("--last", type=notes_last, default=NOTES_LAST, help=f"how many of the latest candidates and releases to read "
+                                                                      f"({NOTES_LAST} by default, {NOTES_MOST} at most)")
+    p.set_defaults(run=cmd_notes)
     p = sub.add_parser("report", help="print an issue template with its numbers filled from health, for the architect to read and "
                                       "post themselves: it posts nothing (docs/cutter.md)")
     reads_the_projects(p)
@@ -13735,6 +13862,10 @@ def main(argv=None):
     def signal_flags(p):
         p.add_argument("--signal", action="append", help="a signal of the deal, « code » or « code=value », from the worker's guide's list "
                                                          f"(SIGNALS): {SIGNALS_MOST} at most, each code once; repeat the option for each")
+
+    def note_flag(p):
+        p.add_argument("--note", type=note_given, help=f"one line of your own words for whoever improves the process (NOTE_CHARS: {NOTE_CHARS} "
+                                                       "characters of printable ASCII at most): no run reads it, and it is public in your fork")
 
     def needs_flags(p):
         p.add_argument("--needs-accepted", type=needs_accepted, help="the digest of the project's needs your user accepted, as hive.py needs "
@@ -13795,6 +13926,7 @@ def main(argv=None):
     p.add_argument("--message", help="one plain line that says what you changed (the work commit's title)")
     p.add_argument("--model", help="your model's identifier, on every submit, as the project's settings list it (dots and all); undeclared only if you know none")
     signal_flags(p)
+    note_flag(p)
     p.add_argument("--state", help="a clone of the project's branch hive-state, which --signal needs (the codes the project's run reads)")
     p.set_defaults(run=cmd_submit)
     p = sub.add_parser("release", help="volunteer: give back the deal you hold, when the task is out of your reach or this machine cannot "
@@ -13809,6 +13941,7 @@ def main(argv=None):
                                                                     "project's sandbox; assistant_refused: your assistant, by its own rules or "
                                                                     "its provider's, would not do the task (never word around them)")
     signal_flags(p)
+    note_flag(p)
     p.set_defaults(run=cmd_release)
     p = sub.add_parser("admit", help="guardian: admit one commit the hive refused for a figure the project lets its guardians waive "
                                      "(pushes the ruling to your fork)")
