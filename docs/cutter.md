@@ -317,7 +317,7 @@ SUGGEST invite_more (1): every account the project invites is active: invite mor
   state holds and the commit of the branch the hive writes, it tells, of the cleared lines, those a cut may publish
   now (`proven`: a goal on a figure, or a « correct » one the judge showed to fail at this very tip, for this line,
   under this judge) from those that wait for the proof at the tip. The cut itself also takes an older answer that
-  holds through the hive's own integrations; a maintainer's push sets every answer aside ("The proof at the tip").
+  holds across changes to other tasks' files, the hive files and the workflows ("The proof at the tip").
   Each says how long it lasts at that pace (in hours under a day), and until when: the middle figure, and a probable
   range from the count's own spread, one standard deviation of a count of acceptances, (√k − 1)² to (√k + 1)² of
   them, about two chances in three. With few acceptances the range is wide, and it says so.
@@ -524,15 +524,21 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
 - **What reads it.** `hive cut` and `hive cut-check` take the proof from the state they are given, for the commit of
   the branch the hive writes (where a volunteer's work starts). **An answer holds at a tip** when it is about the
   task's very line (the same SHA-256) and was given under the same judge, at that commit, or at an ancestor of it
-  from which the tip moved by the hive's own integrations of other tasks alone: every commit between the two is one
-  the ledger records as an accepted contribution to another task, and no path that differs between the two is one of
-  the task's own files (a task cut again names its parent's) or a protected path. A judge of the reference kind judges
-  a unit from its own files and from the project's tree beside them (its reference, its skeleton, its judge). The hive
-  refuses any contribution that changes a path outside its own task's files, and the reference judge takes a task whose
-  files are exactly its unit's, which it never reads when it judges another unit: a contribution to another task
-  changes nothing of this one's judgement. Anything else leaves no proof: a maintainer's commit or a merge, whatever it
-  touches; the task's own files; a commit of another line of history, or one the clone does not hold; more commits or
-  changes than the tool reads; another judge. The run then asks again at the tip as it is. The cutter holds an answer
+  whose tree differs from the tip's only by: files of other tasks of the project (its published tasks and its
+  backlog), which it does not protect; its own hive files (`hive/project.json`, `hive/tasks.jsonl`,
+  `hive/backlog.jsonl`, `hive/charter.md`); and its workflows (`.github/workflows/`); and never by one of the
+  task's own files (a task cut again names its parent's). Whoever made the commits between: the hive's own
+  integrations of other tasks, or a maintainer who publishes accepted units, publishes tasks or moves the hive's
+  commit. A judge of the reference kind judges a unit from its own files and from the project's tree beside them (its
+  reference, its skeleton, its judge, which a project protects), under its judge settings and the protocol's judge
+  programs, which an answer records apart; and the reference judge takes a task whose files are exactly its unit's,
+  which it never reads when it judges another unit: a change to another task's files, to the tasks or the charter,
+  or to the workflows, changes nothing of this one's judgement. Anything else leaves no proof: a file of the project
+  no task names, a protected one, a file of `hive/` or `.github/` beside those named; the task's own files; a commit
+  of another line of history, or one the clone does not hold; more commits or changes than the tool reads; another
+  judge. (Until 28 November 2026 any maintainer's commit set every answer aside: after a morning of publications, a
+  project's proofs came back only in half a day of quiet runs.) This is reasoned for the reference kind, the one kind
+  that answers: a kind more is reasoned again. The run then asks again at the tip as it is. The cutter holds an answer
   to the project's judge settings as its file says them now, and to the judge programs of the newest answer in the
   state: which commit of the hive the project's run uses, it cannot tell, and the newest answer comes from the latest
   run that asked. After the project changes the commit its caller names, the first quiet run sets aside every answer

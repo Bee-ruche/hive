@@ -14728,7 +14728,7 @@ class TestTheTipAsACandidate(Base):
         """What the cutter's rules read of this line at the hive's tip, as `hive cut` reads it."""
         sh("git", "fetch", "--quiet", "origin", cwd=self.v.harvest)
         return hive.shown_at_the_tip(self.v.harvest, self.v.state, config or self.v.load()[0], {line["id"]: line}, self.v.tip(),
-                                     hive.integrations(hive.Ledger(self.v.state)))
+                                     hive.owned_files(self.v.load()[1], {line["id"]: line}))
 
     def test_the_judging_job_asks_the_write_job_records_and_the_cutter_publishes(self):
         line = planned_leaf(2, ["src/a.c"])  # the tip's src/a.c answers nothing: the tip fails the task
@@ -14785,10 +14785,13 @@ class TestTheTipAsACandidate(Base):
         self.assertEqual(self.run_leaves(at=A_DAY_ON), {"leaf-0002": "passing"}, "another line: its answer is no answer for the new one")
         self.assertEqual(self.shown(line), {}, "nor for the line before")
 
-    def test_an_answer_holds_at_a_later_tip_only_across_the_hives_own_integrations_of_other_tasks(self):
+    def test_an_answer_holds_at_a_later_tip_across_changes_to_other_tasks_files_the_hives_files_and_the_workflows(self):
         """The exact rule (proof_holds): the same line and the same judge, and the same commit, or a later one reached
-        from it by commits the ledger records as integrations of other tasks alone, none of which changes the task's own
-        files or a protected path. A maintainer's commit, whatever it touches, leaves no proof."""
+        from it whose tree differs only by files of other tasks (unprotected), the project's hive files
+        (TIP_CARRIED_FILES) and its workflows (TIP_CARRIED_FOLDER), never by the task's own files: whoever made the
+        commits, the hive's integrations or a maintainer who publishes accepted units, tasks or a new pin of the hive.
+        A file of the project no task owns, or a protected one, leaves no proof (blackboxBee's architect, finding 9:
+        maintainer pushes had set every answer aside)."""
         line = planned_leaf(2, ["src/a.c"])
         self.plan_backlog(line)
         self.run_leaves(), self.run_leaves(at=SIX_HOURS_ON)
@@ -14806,7 +14809,14 @@ class TestTheTipAsACandidate(Base):
         integrated = self.v.tip()
         self.v.upstream_commit("lib.c", LIB + "/* a maintainer's */\n")
         maintainer = self.v.tip()
-        self.assertEqual(shown(), {}, "a maintainer's commit, even to a file another task names")
+        self.assertEqual(shown(), {"leaf-0002": "failing"}, "carried across a maintainer's commit to another task's file (a unit published)")
+        self.v.upstream_commit(".github/workflows/hive.yml", "# the hive's commit, moved\n")
+        self.v.upstream_commit("hive/charter.md", "The charter, said again.\n")
+        workflows = self.v.tip()
+        self.assertEqual(shown(), {"leaf-0002": "failing"}, "and across the project's workflows and its hive files")
+        self.v.upstream_commit("notes.txt", "a file no task owns\n")
+        unowned = self.v.tip()
+        self.assertEqual(shown(), {}, "a file of the project no task owns: no proof")
         self.assertEqual(self.run_leaves(at=A_DAY_ON), {"leaf-0002": "failing"}, "so the judge is asked again, at the tip as it is")
         self.assertEqual((self.entry()["runs"], shown()), (1, {}), "and the count starts again: the answer before did not hold there")
         self.assertEqual(self.run_leaves(at=TWO_DAYS_ON), {"leaf-0002": "failing"})
@@ -14817,27 +14827,37 @@ class TestTheTipAsACandidate(Base):
         self.v.upstream_commit("tests/t.c", "int t = 1;\n")
         sh("git", "fetch", "--quiet", "origin", cwd=repo)
         guarded = sh("git", "rev-parse", "HEAD", cwd=self.v.seed).stdout.strip()
-        # each clause alone, a commit taken for another task's integration where the clause needs it
+        # each clause alone
         at = lambda tip: {**entry, "tip": tip}  # noqa: E731
+        lib = {"leaf-0001": ["lib.c"]}
         cases = {
-            "the task's own file, by an integration of another task's (a task cut again names its parent's files)":
-                (at(integrated), line, own, {maintainer: "leaf-0009", own: "leaf-0009"}),
-            "a protected path, by an integration of another task's": (at(own), line, guarded, {guarded: "leaf-0009"}),
+            "the task's own file, though another task names it too (a task cut again names its parent's files)":
+                (at(unowned), line, own, {**lib, "leaf-0009": ["src/a.c", "notes.txt"]}),
+            "a protected path, though another task names it": (at(own), line, guarded, {"leaf-0009": ["tests/t.c"]}),
+            "a file only the task itself names": (at(integrated), line, maintainer, {"leaf-0002": ["lib.c"]}),
+            "a file no task names": (at(integrated), line, maintainer, {}),
             "an answer about another line under the same id": (entry, {**line, "files": ["lib.c"]}, entry["tip"], {}),
             "an answer about another line, at its own tip": (entry, {**line, "title": "Another title"}, entry["tip"], {}),
             "a commit the clone does not hold": (at("0" * 40), line, guarded, {}),
         }
-        for name, (given, task, tip, ledger) in cases.items():
+        self.v.upstream_commit(".github/CODEOWNERS", "* nobody\n")
+        sh("git", "fetch", "--quiet", "origin", cwd=repo)
+        cases["a file of .github beside its workflows"] = (at(guarded), line, sh("git", "rev-parse", "HEAD", cwd=self.v.seed).stdout.strip(), {})
+        self.v.upstream_commit("hive/notes.md", "not one of the hive's files\n")
+        sh("git", "fetch", "--quiet", "origin", cwd=repo)
+        beside = cases["a file of .github beside its workflows"][2]
+        cases["a file of the hive's folder that is none of the hive's files"] = (at(beside), line, sh("git", "rev-parse", "HEAD", cwd=self.v.seed).stdout.strip(), {})
+        for name, (given, task, tip, owned) in cases.items():
             with self.subTest(name):
-                self.assertFalse(hive.proof_holds(repo, given, task, tip, ledger, config))
-        self.assertTrue(hive.proof_holds(repo, at(integrated), line, maintainer, {maintainer: "leaf-0009"}, config),
-                        "the same commits taken for integrations of another task, and no file of the task's: it holds")
+                self.assertFalse(hive.proof_holds(repo, given, task, tip, owned, config))
+        self.assertTrue(hive.proof_holds(repo, at(integrated), line, maintainer, lib, config), "another task's file: it holds")
+        self.assertTrue(hive.proof_holds(repo, at(maintainer), line, workflows, {}, config), "the workflows and the charter: it holds")
         unguarded = {**config, "protected": []}  # (the protected path aside: each refusal below is its own clause's alone)
-        self.assertTrue(hive.proof_holds(repo, at(own), line, guarded, {guarded: "leaf-0009"}, unguarded),
+        self.assertTrue(hive.proof_holds(repo, at(own), line, guarded, {"leaf-0009": ["tests/t.c"]}, unguarded),
                         "the same, the protected path aside: what refused it was that clause alone")
-        self.assertFalse(hive.proof_holds(repo, at(own), line, guarded, {}, unguarded), "a commit the ledger does not record")
-        self.assertFalse(hive.proof_holds(repo, at(own), line, guarded, {guarded: "leaf-0002"}, unguarded), "an integration of the task itself")
-        self.assertTrue(hive.proof_holds(repo, entry, line, entry["tip"], {}, config), "the same commit: whatever the ledger holds")
+        self.assertTrue(hive.proof_holds(repo, at(workflows), line, unowned, {"leaf-0009": ["notes.txt"]}, config),
+                        "the file no task named, once a task names it")
+        self.assertTrue(hive.proof_holds(repo, entry, line, entry["tip"], {}, config), "the same commit: whatever changed nowhere")
         tools, settings = entry["tools"], entry["settings"]
         for judge, holds in (((tools, settings), True), (("f" * 64, None), False), ((None, "f" * 64), False), ((None, None), True)):
             with self.subTest(judge=judge):
@@ -14848,18 +14868,15 @@ class TestTheTipAsACandidate(Base):
         sh("git", "push", "--quiet", "origin", "elsewhere", cwd=self.v.seed)
         sh("git", "fetch", "--quiet", "origin", cwd=repo)
         elsewhere = sh("git", "rev-parse", "HEAD", cwd=self.v.seed).stdout.strip()
-        self.assertFalse(hive.proof_holds(repo, at(elsewhere), line, guarded, {guarded: "leaf-0009", elsewhere: "leaf-0009"}, unguarded),
-                         "a tip that is not an ancestor")
+        self.assertFalse(hive.proof_holds(repo, at(guarded), line, elsewhere, lib, unguarded), "a tip that is not an ancestor")
         for constant, value in (("TIP_COMMITS", 0), ("TIP_CHANGES_BYTES", 4)):
             with self.subTest(constant), mock.patch.object(hive, constant, value):
-                self.assertFalse(hive.proof_holds(repo, at(own), line, guarded, {guarded: "leaf-0009"}, unguarded),
+                self.assertFalse(hive.proof_holds(repo, at(own), line, guarded, {"leaf-0009": ["tests/t.c"]}, unguarded),
                                  "more than the tool reads: no proof")
-
-        class Ledger:
-            events = [{"type": "intent", "commit": "a" * 40, "task": "leaf-0001"}, {"type": "verdict", "result": "refused", "commit": "b" * 40},
-                      {"type": "verdict", "result": "accepted", "commit": "c" * 40, "task": "leaf-0001"},
-                      {"type": "verdict", "result": "accepted", "commit": "no commit", "task": "leaf-0001"}]
-        self.assertEqual(hive.integrations(Ledger), {"c" * 40: "leaf-0001"}, "an acceptance names an integration, and nothing else does")
+        self.assertEqual(hive.owned_files({"leaf-0001": {"files": ["lib.c"]}}, None, {"leaf-0001": {"files": ["x.c"]}, "leaf-0003": {"files": ["d/"]}}),
+                         {"leaf-0001": ["lib.c"], "leaf-0003": ["d/"]}, "each task's files, as the first file that names it gives them")
+        self.assertEqual(hive.TIP_KINDS, ("reference",), "the files carried across are reasoned for the reference kind alone: a kind more is "
+                                                         "reasoned again (docs/cutter.md, \"The proof at the tip\")")
 
     def test_an_answer_is_carried_under_the_judge_that_gave_it_and_no_other(self):
         """What judges is recorded with each answer: the protocol's judge programs and the hive's call of them, and the
@@ -15073,13 +15090,13 @@ class TestTheTipAsACandidate(Base):
         answers = {task_id: {"tip": "0" * 40, "line": "0" * 64, "answer": "failing", "at": at, "runs": 2, "run": "0" * 32, "tools": "0" * 64,
                              "settings": "0" * 64}
                    for task_id, at in (("leaf-0005", "2026-11-12T10:00:00Z"), ("leaf-0002", "2026-11-12T09:00:00Z"), ("leaf-0003", "2026-11-12T11:00:00Z"))}
-        asked = hive.tip_questions(self.v.writer, config, tasks, backlog, set(), self.v.tip(), answers, {}, hive.parse_iso(NOW), self.identity())
+        asked = hive.tip_questions(self.v.writer, config, tasks, backlog, set(), self.v.tip(), answers, hive.parse_iso(NOW), self.identity())
         self.assertEqual([task["id"] for task in asked], ["leaf-0002", "leaf-0005"])
         # the state keeps the latest answers, within its bound
         self.assertEqual(hive.TIP_KEPT, 5000)
         with mock.patch.object(hive, "TIP_KEPT", 1):
             hive.write_tip_answers(self.v.writer, self.v.state, self.v.tip(), backlog, tasks, backlog, {"leaf-0002": "passing"},
-                                   hive.parse_iso("2026-11-14T00:00:00Z"), {}, config, "f" * 32, self.identity())
+                                   hive.parse_iso("2026-11-14T00:00:00Z"), config, "f" * 32, self.identity())
         self.assertEqual(list(self.written()), ["leaf-0002"])
         # and no question is started that could end after the judging's time
         self.v.set_config({**LEAF_JUDGE, "limits": {"judging_seconds": 60}})

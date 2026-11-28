@@ -3544,7 +3544,7 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             # and a release of the same duty is spent. Of two (two forks of one account), the draw takes one.
             offered.sort(key=lambda e: draw(key, e["sha"]))
             duty_ends.append({**end, **proposal_end(repo, offered[0], config, tasks, settings, tip, state_folder, dealt_now, done,
-                                                    integrations(ledger), since=duty.get("settings"))})
+                                                    since=duty.get("settings"))})
         elif given:
             given.sort(key=lambda e: draw(key, e["sha"]))  # of two releases of one duty, one (as of two of a deal)
             duty_ends.append({**end, "outcome": "released", "fault": False, "because": given[0]["because"], "release": given[0]["sha"]})
@@ -3601,7 +3601,7 @@ def duty_due(role, latest, instant, config, left):
     return paced if latest.get("outcome") in ("cut", "nothing") else left < config["cutter"]["open"] or paced
 
 
-def proposal_end(repo, entry, config, tasks, settings, tip, state_folder, dealt, done, integrated, since=None):
+def proposal_end(repo, entry, config, tasks, settings, tip, state_folder, dealt, done, since=None):
     """How a cut duty ends on its proposal (read_proposal, discover), as the plan finds it: the duty end's own fields.
     The proposal is held, in this order, to:
       - the published commit this plan reads the settings at (`settings`): cut against another that the branch was at
@@ -3629,14 +3629,14 @@ def proposal_end(repo, entry, config, tasks, settings, tip, state_folder, dealt,
     so does anything unforeseen, of which the type alone is logged: a proposal never stops the plan, and it is read once
     (the plan sets it aside before it holds it), so it stops no later run either."""
     try:
-        return proposal_held(repo, entry, config, tasks, settings, tip, state_folder, dealt, done, integrated, since)
+        return proposal_held(repo, entry, config, tasks, settings, tip, state_folder, dealt, done, since)
     except Exception as error:  # noqa: BLE001 (nothing a proposal holds may stop the plan, for this run or the next)
         log(f"a proposal could not be held ({type(error).__name__}): the duty ends at no cost")
         return {"proposal": entry["sha"], "published": entry["published"], "repo_id": entry["repo_id"], "outcome": "refused", "fault": True,
                 "reason": "unchecked"}
 
 
-def proposal_held(repo, entry, config, tasks, settings, tip, state_folder, dealt, done, integrated, since, why=None):
+def proposal_held(repo, entry, config, tasks, settings, tip, state_folder, dealt, done, since, why=None):
     """proposal_end's own work, in the order it says. What fails on the hive's side (its clone, the project's own
     files, the state) ends « unchecked », at no cost; what fails on the fork's commit is « malformed ». `why`: a list
     the caller gives to be told which check an end other than « cut » came from (one of PROPOSAL_CHECKS), as the
@@ -3712,7 +3712,8 @@ def proposal_held(repo, entry, config, tasks, settings, tip, state_folder, dealt
         if backlog is not None:
             published_raw = blob_at(repo, settings, BACKLOG_FILE)
             published_backlog = tasks_of(published_raw.decode("utf-8").split("\n"), BACKLOG_FILE) if published_raw is not None else {}
-        shown, paths_at_tip = shown_at_the_tip(repo, state_folder, config, new, tip, integrated), tip_paths(repo, tip)
+        shown = shown_at_the_tip(repo, state_folder, config, new, tip, owned_files(tasks, proposal, published_backlog, backlog))
+        paths_at_tip = tip_paths(repo, tip)
     except (HiveError, ValueError, TypeError, RecursionError, OSError):
         log("a proposal could not be held to the gate: the project's published backlog, its tip or the state cannot be read; "
             "the duty ends at no cost")
@@ -4464,7 +4465,7 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
     questions = []
     if backlog and identity is not None and quiet(plan_, ledger):
         questions = tip_work("choosing the questions", [], tip_questions, repo, config, tasks, backlog, ledger.done(), plan_["tip"], answers or {},
-                             integrations(ledger), instant, identity)
+                             instant, identity)
     probe = Path(tempfile.mkdtemp(prefix="tip-", dir=workdir))
     try:
         materialize(repo, tree_of(repo, plan_["tip"]), probe / "tip")  # a tip the hive cannot write stops the run, loudly
@@ -4911,7 +4912,7 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
     asks = bool(backlog) and identity is not None and quiet(plan_, ledger) and config["judge"]["kind"] in TIP_KINDS
     due = tip_work("finding the questions that were due", None, lambda: {
         task["id"]: task for task in tip_questions(repo, config, tasks, backlog, ledger.done(), tip, read_tip_answers(state_folder),
-                                                   integrations(ledger), plan_instant, identity)}) if asks else None
+                                                   plan_instant, identity)}) if asks else None
     answers = read_verdicts(verdicts, config["judge"]["metrics"])
     began = {commit for commit in (started if isinstance(started, (list, tuple, set)) else ()) if is_sha(commit)}
     outcomes, _ = process(repo, tip, plan_["queue"], config, tasks, ledger,
@@ -5000,7 +5001,7 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
     if due is not None:
         # About the plan's tip, which a plan without candidates leaves where it was.
         tip_work("writing the answers", None, lambda: write_tip_answers(repo, state_folder, tip, backlog, tasks, due, tip_answers_held(tip, due, tip_answers),
-                                                                         instant, integrations(ledger), config, run, identity))
+                                                                         instant, config, run, identity))
     write_state(state_folder, "feed.json", build_feed(config, tasks, ledger, reached, plan_))
     write_state(state_folder, "stats.json", build_stats(ledger))
     if checkpoint:
@@ -6289,7 +6290,7 @@ def cmd_cut_check(args):
     tip = work_tip(args.repo, config)
     paths = tip_paths(args.repo, tip)
     shown = shown_at_the_tip(args.repo, args.state, config, {t: task for t, task in proposal.items() if t not in published}, tip,
-                             integrations(ledger))
+                             owned_files(published, proposal, backlog_at(args.repo, commit, config, published)[0]))
     judged, passing = ({t for t, answer in shown.items() if answer == word} for word in ("failing", "passing"))
     failing = set(args.failing or ())
     refusals = cut_check(config, published, proposal, live, ledger.done(), paths, judged | failing, passing)
@@ -6492,7 +6493,7 @@ def publish_cut(repo, repository, api, allow_local=False):
         why = []
         try:
             live = {task_id for task_id, deal in ledger.deals().items() if deal["state"] == "live"}
-            outcome = proposal_held(repo, entry, config, tasks, tip, work, folder, live, ledger.done(), integrations(ledger),
+            outcome = proposal_held(repo, entry, config, tasks, tip, work, folder, live, ledger.done(),
                                     duty.get("settings"), why)
         except Exception as error:  # noqa: BLE001 (what is unforeseen is not guessed at, and none of its words are said: its type alone)
             return not_published("unforeseen", f"the proposal could not be held ({type(error).__name__})")
@@ -6528,6 +6529,7 @@ ONLY_ON_LINUX_PUBLISHER = ("the publisher runs on Linux only, as the hive's run 
 
 
 BACKLOG_FILE = "hive/backlog.jsonl"  # the tasks the project's architect plans, which its cutter publishes once what they need is done
+CHARTER_FILE = "hive/charter.md"  # the architect's charter, beside the settings, which the AI cutter reads (docs/cutter.md)
 CUT_FIGURES = 6  # how many decimals a goal cut again keeps (a half of 0.02 is 0.01, not 0.010000000000000002)
 CUT_AGAIN = "Cut again with a lower goal"  # what the context of a task cut again by the rules says, after the architect's words
 
@@ -6655,8 +6657,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
                   (`waiting`); none when the backlog is unknown
                   `proven`: of the cleared lines, those a cut may publish now: a goal on a figure, which needs no
                   proof, or a « correct » one the judge showed to fail at this very tip, for this line, under this
-                  judge (the cut itself also takes an older answer that holds through the hive's own integrations:
-                  proof_holds); none when the proofs or the tip are unknown, or the judge cannot answer (TIP_KINDS)
+                  judge (the cut itself also takes an older answer that still holds at this tip: proof_holds,
+                  which the forecast cannot ask without the project's history); none when the proofs or the tip are unknown, or the judge cannot answer (TIP_KINDS)
       cuts        how often a cut duty is dealt (trusted.cut_hours), or none where the project trusts no account to cut
       room        how many more members the project could take now (`more`), and what bounds it (`limited_by`, each code
                   at that least): « dealable », the open tasks a member could be dealt now; « cover », what its guardians
@@ -6922,7 +6924,7 @@ def cmd_cut(args):
     tip = work_tip(args.repo, config)
     paths, word = tip_paths(args.repo, tip), set(args.failing or ())
     shown = shown_at_the_tip(args.repo, args.state, config, {t: task for t, task in backlog.items() if t not in published}, tip,
-                             integrations(ledger))
+                             owned_files(published, backlog))
     judged, passing = ({t for t, answer in shown.items() if answer == kind} for kind in ("failing", "passing"))
     failing = judged | word
     paced = open_aim(config, lines, ledger.deals(), instant)
@@ -7096,13 +7098,6 @@ def read_tip_answers(folder):
     return {task_id: {key: entry[key] for key in TIP_KEYS} for task_id, entry in data.items() if tip_entry_ok(task_id, entry)}
 
 
-def integrations(ledger):
-    """{commit: task}: the commits the hive itself integrated on the project's branch, as the ledger's acceptances name
-    them (a candidate's, or a commit a guardian admitted). Each changes only its own task's files: the hive checked it
-    before it judged."""
-    return {e["commit"]: e.get("task") for e in ledger.events if e.get("type") == "verdict" and e.get("result") == "accepted" and is_sha(e.get("commit"))}
-
-
 def changed_between(repo, old, new, diffs):
     """The paths that differ between two commits of the clone (a list), or None when git cannot tell, or when they
     weigh more than TIP_CHANGES_BYTES: then no answer is carried from one to the other. Kept in `diffs`."""
@@ -7129,20 +7124,39 @@ def commits_between(repo, old, new, diffs):
     return diffs[("commits", old, new)]
 
 
-def proof_holds(repo, entry, task, tip, integrated, config, diffs=None, judge=(None, None)):
+# The project's own files a tip may change and keep its answers (proof_holds): the four files of its own hive folder,
+# which the judge of a kind of TIP_KINDS never reads (its settings are held apart, settings_digest), and its workflows
+# (the commit of the hive its run uses: the judge's programs are held apart, judge_identity).
+TIP_CARRIED_FILES = (PROJECT_FILE, TASKS_FILE, BACKLOG_FILE, CHARTER_FILE)
+TIP_CARRIED_FOLDER = ".github/workflows/"
+
+
+def owned_files(*task_files):
+    """{task id: its files}, from the project's task files given (its published tasks, its backlog, a proposal), for
+    proof_holds: the paths that are other tasks' own."""
+    owned = {}
+    for tasks in task_files:
+        for task_id, task in (tasks or {}).items():
+            owned.setdefault(task_id, list(task["files"]))
+    return owned
+
+
+def proof_holds(repo, entry, task, tip, owned, config, diffs=None, judge=(None, None)):
     """True if the judge's answer about the tip in `entry`, given at commit entry["tip"], is an answer about this task's
     line (line_digest) at `tip`, under the same judge: `judge` is (tools, settings) as judge_identity gives them, and an
     entry recorded under others holds nowhere (None: not held to that part). It is when the two commits are one; or when
-    entry["tip"] is an ancestor of `tip` and the tip moved from it by the hive's own integrations of other tasks alone:
-    every commit between the two is one the ledger records as an accepted contribution to another task (`integrated`:
-    integrations), and no path that differs between the two is one of this task's own files (a task cut again names its
-    parent's), or a path the project protects. A kind of TIP_KINDS judges a task from its own files and from the
-    project's own tree beside them (its reference, its skeleton, its judge), which a contribution to another task never
-    changes: the hive refuses any contribution that changes a path outside its own task's files, and the reference kind
-    takes a task whose files are exactly its unit's, which it never reads when it judges another unit. Anything else may
-    change the answer (this task's files; a maintainer's commit, a merge, whatever it touches; a commit of another line of
-    history, or one the clone does not hold; another judge). Then the answer is no proof, and the judge is asked again
-    at the tip as it is."""
+    entry["tip"] is an ancestor of `tip` (TIP_COMMITS commits at most between them), and every path that differs
+    between the two trees is not one of this task's own files (a task cut again names its parent's), and is one of
+    these: a file of another task of the project (`owned`: owned_files, of its published tasks and its backlog, and of
+    a proposal where one is held to the gate), which the project does not protect; one of TIP_CARRIED_FILES; or a file
+    under TIP_CARRIED_FOLDER. Whoever made the commits between: the hive's own integrations of other tasks, which change
+    only those tasks' files, or a maintainer who published accepted units, published tasks, moved the hive's commit.
+    A kind of TIP_KINDS judges a task from its own files and from the project's own tree beside them (its reference,
+    its skeleton, its judge, which a project protects), under its judge settings and the protocol's judge programs,
+    which the identity holds apart; and the reference kind takes a task whose files are exactly its unit's, which it
+    never reads when it judges another unit. Anything else may change the answer (this task's files; a file of the
+    project no task owns, protected or not; a commit of another line of history, or one the clone does not hold;
+    another judge). Then the answer is no proof, and the judge is asked again at the tip as it is."""
     tools, settings = judge
     if (entry.get("line") != line_digest(task) or (tools is not None and entry.get("tools") != tools)
             or (settings is not None and entry.get("settings") != settings)):
@@ -7155,27 +7169,35 @@ def proof_holds(repo, entry, task, tip, integrated, config, diffs=None, judge=(N
                                                      check=False).returncode == 0
     if not diffs[("ancestor", entry["tip"], tip)]:
         return False  # (another line of history, or a commit this clone does not hold)
-    commits = commits_between(repo, entry["tip"], tip, diffs)
-    if commits is None or not all(integrated.get(commit) not in (None, task["id"]) for commit in commits):
-        return False
+    if commits_between(repo, entry["tip"], tip, diffs) is None:
+        return False  # (too many commits between them to carry an answer across)
     changed = changed_between(repo, entry["tip"], tip, diffs)
-    return changed is not None and all(not in_task_files(path, task["files"]) and not protected(path, config["protected"]) for path in changed)
+    others = [files for task_id, files in owned.items() if task_id != task["id"]]
+
+    def carried(path):
+        if in_task_files(path, task["files"]):
+            return False
+        if path in TIP_CARRIED_FILES or path.startswith(TIP_CARRIED_FOLDER):
+            return True
+        return not protected(path, config["protected"]) and any(in_task_files(path, files) for files in others)
+
+    return changed is not None and all(map(carried, changed))
 
 
-def tip_status(repo, answers, task, tip, integrated, config, diffs=None, judge=(None, None)):
+def tip_status(repo, answers, task, tip, owned, config, diffs=None, judge=(None, None)):
     """« failing » or « passing » when the judge's latest answer about the tip, for this task (`answers`: read_tip_answers),
     holds at `tip` under `judge` (proof_holds) and proves: « passing » at once, « failing » once TIP_AGREE runs in a row
     gave it. None otherwise: the judge was not asked, could not say, said « failing » once only, or answered at a tip,
     or under a judge, it no longer holds at."""
     entry = answers.get(task["id"])
     proves = entry is not None and (entry["answer"] == "passing" or (entry["answer"] == "failing" and entry["runs"] >= TIP_AGREE))
-    return entry["answer"] if proves and proof_holds(repo, entry, task, tip, integrated, config, diffs, judge) else None
+    return entry["answer"] if proves and proof_holds(repo, entry, task, tip, owned, config, diffs, judge) else None
 
 
-def shown_at_the_tip(repo, state_folder, config, tasks, tip, integrated):
+def shown_at_the_tip(repo, state_folder, config, tasks, tip, owned):
     """{task id: « failing » or « passing »}: what the judge's answers about the tip, in the state, show of these tasks
-    whose goal is « correct » at `tip`, the commit of the branch the hive writes (tip_status; `integrated`: the
-    ledger's integrations). What the cutter's deterministic rules (cut) and its gate (cut_check) take as the proof that
+    whose goal is « correct » at `tip`, the commit of the branch the hive writes (tip_status; `owned`: the files of the
+    project's tasks, owned_files). What the cutter's deterministic rules (cut) and its gate (cut_check) take as the proof that
     a task fails at the tip, or passes there. Nothing at all for a project whose judge cannot answer (TIP_KINDS). The
     cutter holds an answer to the project's judge settings as its file says them now, and to the judge programs of the
     newest answer the state holds: which commit of the hive the project's run uses, it cannot tell, and the newest
@@ -7188,7 +7210,7 @@ def shown_at_the_tip(repo, state_folder, config, tasks, tip, integrated):
     judge = (newest["tools"] if newest else None, settings_digest(config))
     for task_id, task in tasks.items():
         if (task.get("goal") or {"kind": "correct"}).get("kind") != "metric":
-            status = tip_status(repo, answers, task, tip, integrated, config, diffs, judge)
+            status = tip_status(repo, answers, task, tip, owned, config, diffs, judge)
             if status:
                 shown[task_id] = status
     return shown
@@ -7209,7 +7231,7 @@ def planned_questions(config, published, backlog, done, paths):
             and not any(protected(path.rstrip("/"), config["protected"]) or not on_the_tip(path, paths) for path in task["files"])}
 
 
-def tip_questions(repo, config, published, backlog, done, tip, answers, integrated, instant, judge):
+def tip_questions(repo, config, published, backlog, done, tip, answers, instant, judge):
     """The planned tasks the judging job asks about in a run, at most TIP_ASKS: among planned_questions, those whose
     latest answer does not hold at the tip under this judge (proof_holds), or holds and was given longer ago than
     TIP_AGAIN_HOURS says for it; never one whose « failing » proves already. The ones never asked first, then the one
@@ -7219,7 +7241,7 @@ def tip_questions(repo, config, published, backlog, done, tip, answers, integrat
     planned, diffs, waiting = planned_questions(config, published, backlog, done, tip_paths(repo, tip)), {}, []
     for position, (task_id, task) in enumerate(planned.items()):
         entry = answers.get(task_id)
-        holds = entry is not None and proof_holds(repo, entry, task, tip, integrated, config, diffs, judge)
+        holds = entry is not None and proof_holds(repo, entry, task, tip, owned_files(published, backlog), config, diffs, judge)
         if holds and entry["answer"] == "failing" and entry["runs"] >= TIP_AGREE:
             continue  # proven: the cutter publishes it
         if holds and instant < parse_iso(entry["at"]) + dt.timedelta(hours=TIP_AGAIN_HOURS[entry["answer"]]):
@@ -7244,7 +7266,7 @@ def tip_answers_held(tip, due, handed):
     return dict(answers)
 
 
-def write_tip_answers(repo, state_folder, tip, backlog, published, due, held, instant, integrated, config, run, judge):
+def write_tip_answers(repo, state_folder, tip, backlog, published, due, held, instant, config, run, judge):
     """Writes the state's TIP_FILE: the answers it held, each task's entry replaced by the one `held` gives (about
     `tip`, for that task's line as `due` holds it, by the run whose key is `run`, under `judge`: judge_identity), and
     only for tasks the backlog still plans and the project has not published: an answer about a task published, or
@@ -7257,7 +7279,8 @@ def write_tip_answers(repo, state_folder, tip, backlog, published, due, held, in
     kept, diffs = {task_id: entry for task_id, entry in read_tip_answers(state_folder).items() if task_id in backlog and task_id not in published}, {}
     for task_id, answer in held.items():
         before = kept.get(task_id)
-        again = before is not None and before["answer"] == answer and proof_holds(repo, before, due[task_id], tip, integrated, config, diffs, judge)
+        again = before is not None and before["answer"] == answer and proof_holds(repo, before, due[task_id], tip, owned_files(published, backlog), config,
+                                                                                   diffs, judge)
         kept[task_id] = {"tip": tip, "line": line_digest(due[task_id]), "answer": answer, "at": iso(instant),
                          "runs": min(before["runs"] + 1, TIP_RUNS_MOST) if again else 1, "run": run, "tools": judge[0], "settings": judge[1]}
     latest = sorted(kept, key=lambda task_id: (kept[task_id]["at"], task_id), reverse=True)[:TIP_KEPT]
@@ -8017,7 +8040,6 @@ def cmd_report(args):
 # git tree the way the code holds it on files.
 
 SETTINGS_LIST = "hive/settings.json"  # in the hive's own tree: every setting of a project's file, its default, bounds and presets
-CHARTER_FILE = "hive/charter.md"  # the architect's charter, beside the settings, which the AI cutter reads (docs/cutter.md)
 WORKFLOWS_FOLDER = ".github/workflows"  # where GitHub reads a repository's workflows, the project's caller among them
 CALLER_USES = re.compile(r"""\s*uses:\s*["']?(?i:bee-ruche/hive)/\.github/workflows/run\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
 # The guard hosting.md and the example caller give the job: « if: github.ref == 'refs/heads/<published>' », quoted or not.
