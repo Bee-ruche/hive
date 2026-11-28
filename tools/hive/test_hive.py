@@ -14484,7 +14484,10 @@ class TestTheForecast(unittest.TestCase):
         said = hive.forecast(config, self.tallied(left=2), self.accepted(9), {}, self.NOW, backlog, proofs, tip)
         self.assertEqual((said["stock"]["cleared"], said["stock"]["proven"]), (6, 2), "toy-0010 shown failing here, toy-0015 on a figure")
         self.assertIn({"code": "cut_now", "count": 2}, said["suggestions"])
-        self.assertIn({"code": "prove_backlog", "count": 4}, said["suggestions"])
+        self.assertIn({"code": "prove_backlog", "count": 3}, said["suggestions"], "toy-0011 and toy-0013, and toy-0014 never asked; toy-0012 the tip passes")
+        self.assertEqual(said["stock"]["passing"], 1)
+        once = hive.forecast(config, self.tallied(left=2), self.accepted(9), {}, self.NOW, backlog, {**proofs, "toy-0010": answer(10, runs=1)}, tip)
+        self.assertEqual(once["stock"]["proven"], 1, "a « failing » said once proves nothing yet (TIP_AGREE)")
         full = hive.forecast(config, self.tallied(left=4), self.accepted(9), {}, self.NOW, backlog, proofs, tip)
         self.assertFalse({"cut_now", "prove_backlog"} & set(self.codes(full)), "as many left as the aim: nothing to publish yet")
         other_judge = {**proofs, "toy-0010": answer(10, settings="1" * 64)}
@@ -14494,15 +14497,22 @@ class TestTheForecast(unittest.TestCase):
         common = hive.forecast(self.config(), self.tallied(left=2), self.accepted(9), {}, self.NOW, backlog, proofs, tip)
         self.assertEqual((common["stock"]["proven"], "prove_backlog" in self.codes(common)), (None, False), "a judge that cannot answer")
         lines = hive.forecast_lines("Bee-ruche/toy", said, "x")
-        self.assertTrue(any("6 line(s) cleared by what they need (2 publishable now, 4 waiting for the proof at the tip)" in text for text in lines))
+        self.assertTrue(any("6 line(s) cleared by what they need (2 publishable now, 3 waiting for the proof at the tip, 1 the tip passes already)" in text for text in lines))
 
     def test_tasks_left_that_assistants_would_not_do_are_suggested_for_a_look_at_their_text(self):
         tallied = self.tallied()
-        tallied["tasks"]["toy-0002"]["released_for"] = {"assistant_refused": 2}
-        tallied["tasks"]["toy-0003"].update(status="done", released_for={"assistant_refused": 1})
-        self.assertIn({"code": "assistant_refusals", "count": 1}, self.foresee(tallied=tallied)["suggestions"], "a task left, not one done")
-        tallied["tasks"]["toy-0002"]["released_for"] = {"cannot_run": 2}
-        self.assertNotIn("assistant_refusals", self.codes(self.foresee(tallied=tallied)))
+        tallied["tasks"]["toy-0003"]["status"] = "done"
+        released = lambda member, task, hours, code="assistant_refused": {  # noqa: E731
+            "type": "expired", "task": task, "member_id": member, "deal": self.at(hours + 1), "at": self.at(hours), "fault": False, "released": code}
+        lines = self.accepted(9)  # (member 7, accepted from an hour ago on: established before what follows is not)
+        early = [{"type": "verdict", "task": "toy-0001", "member_id": 8, "at": self.at(60), "result": "accepted"}]
+        said = lambda more: hive.forecast(self.config(), tallied, early + lines + more, {}, self.NOW)  # noqa: E731
+        self.assertIn({"code": "assistant_refusals", "count": 1},
+                      said([released(8, "toy-0002", 2), released(8, "toy-0002", 3), released(8, "toy-0003", 4)])["suggestions"],
+                      "a task left, once; not one done")
+        self.assertNotIn("assistant_refusals", self.codes(said([released(42, "toy-0002", 2), released(43, "toy-0004", 2)])),
+                         "accounts with no acceptance raise nothing")
+        self.assertNotIn("assistant_refusals", self.codes(said([released(8, "toy-0002", 2, "cannot_run")])))
         names, sentence = hive.SUGGESTIONS["assistant_refusals"]
         self.assertIn("never word a task to get round an assistant's own rules", sentence)
 
@@ -14895,7 +14905,7 @@ class TestTheTipAsACandidate(Base):
                 self.assertFalse(hive.proof_holds(repo, at(own), line, guarded, {"leaf-0009": ["tests/t.c"]}, unguarded),
                                  "more than the tool reads: no proof")
         self.assertEqual(hive.owned_files({"leaf-0001": {"files": ["lib.c"]}}, None, {"leaf-0001": {"files": ["x.c"]}, "leaf-0003": {"files": ["d/"]}}),
-                         {"leaf-0001": ["lib.c"], "leaf-0003": ["d/"]}, "each task's files, as the first file that names it gives them")
+                         {"leaf-0001": ["lib.c"], "leaf-0003": []}, "each task's files, as the first file that names it gives them; a folder claims nothing")
         # A workflow carries an answer only where it names the same commits of the hive at both tips (Sonnet's counter-example:
         # a new pin may bring another judge); a path below the task's own file is the task's (a folder where its file is to be).
         sh("git", "checkout", "--quiet", "main", cwd=self.v.seed)  # (back from the other line of history)
@@ -14923,6 +14933,11 @@ class TestTheTipAsACandidate(Base):
         other = {**below, "files": ["src/c.c"]}
         self.assertTrue(hive.proof_holds(repo, {**moved_entry, "line": hive.line_digest(other)}, other, folder, {"leaf-0009": ["src/"]}, unguarded),
                         "the same path is another task's for a task whose file it is not below")
+        self.v.upstream_commit(".github/workflows/hive.yml", pin("main"))
+        sh("git", "fetch", "--quiet", "origin", cwd=repo)
+        branch_pin = sh("git", "rev-parse", "HEAD", cwd=self.v.seed).stdout.strip()
+        self.assertIsNone(hive.run_pins(repo, branch_pin, ".github/workflows/hive.yml", {}),
+                          "a pin that is a branch reads the same while the hive moves under it: it carries nothing")
         self.assertEqual(hive.TIP_KINDS, ("reference",), "the files carried across are reasoned for the reference kind alone: a kind more is "
                                                          "reasoned again (docs/cutter.md, \"The proof at the tip\")")
 
@@ -18955,8 +18970,9 @@ class TestCuts(Base):
         duty_ask(self.dave)  # dave asks in the same run: short of tasks, and yet the next cut duty keeps to the pace after a cut
         with mock.patch.object(hive, "shown_at_the_tip", wraps=hive.shown_at_the_tip) as shown:
             self.w.run()
-        self.assertLessEqual({task["id"] for task in TASKS} | {NEW_SEVEN["id"]}, set(shown.call_args.args[5]),
-                             "the gate holds the proofs with every task's files as other tasks': the published ones and the proposal's (owned_files)")
+        owned = set(shown.call_args.args[5])
+        self.assertTrue({task["id"] for task in TASKS} <= owned and NEW_SEVEN["id"] not in owned,
+                        "the gate holds the proofs with the published tasks' files as other tasks', never a proposal's line's (owned_files)")
         self.assertEqual(self.lines("duty")[-1]["at"], duty, "a cut stands until it is published: no duty to cut the same commit again")
         self.assertEqual(self.end_of(), {"type": "duty-end", "at": NOW, "run": self.w.made["key"], "role": "cut", "member_id": 301, "duty": duty,
                                          "outcome": "cut", "fault": False, "proposal": proposal, "published": published, "repo_id": 1301,

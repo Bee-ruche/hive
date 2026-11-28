@@ -3735,11 +3735,17 @@ def proposal_held(repo, entry, config, tasks, settings, tip, state_folder, dealt
         return end(refused, "task files")
     new = {task_id: task for task_id, task in proposal.items() if task_id not in tasks}
     try:  # what the hive itself reads for the gate: the project's own files and the state, never the account's doing
-        published_backlog = {}
-        if backlog is not None:
+        # (the published backlog, whether the proposal changes it or not: the other tasks' files a proof is carried across
+        # are the published tasks' and the published backlog's, as cut, cut-check and the judging job read them, never a
+        # proposal's: owned_files)
+        try:
             published_raw = blob_at(repo, settings, BACKLOG_FILE)
             published_backlog = tasks_of(published_raw.decode("utf-8").split("\n"), BACKLOG_FILE) if published_raw is not None else {}
-        shown = shown_at_the_tip(repo, state_folder, config, new, tip, owned_files(tasks, proposal, published_backlog, backlog))
+        except (HiveError, ValueError, TypeError, RecursionError):
+            if backlog is not None:
+                raise  # (a proposal that changes the backlog is held to the published one: unread, it is not held)
+            published_backlog = {}  # (else fewer files carry a proof: none is carried that should not be)
+        shown = shown_at_the_tip(repo, state_folder, config, new, tip, owned_files(tasks, published_backlog))
         paths_at_tip = tip_paths(repo, tip)
     except (HiveError, ValueError, TypeError, RecursionError, OSError):
         log("a proposal could not be held to the gate: the project's published backlog, its tip or the state cannot be read; "
@@ -6317,7 +6323,7 @@ def cmd_cut_check(args):
     tip = work_tip(args.repo, config)
     paths = tip_paths(args.repo, tip)
     shown = shown_at_the_tip(args.repo, args.state, config, {t: task for t, task in proposal.items() if t not in published}, tip,
-                             owned_files(published, proposal, backlog_at(args.repo, commit, config, published)[0]))
+                             owned_files(published, backlog_at(args.repo, commit, config, published)[0]))
     judged, passing = ({t for t, answer in shown.items() if answer == word} for word in ("failing", "passing"))
     failing = set(args.failing or ())
     refusals = cut_check(config, published, proposal, live, ledger.done(), paths, judged | failing, passing)
@@ -6721,10 +6727,18 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
         if proofs is not None and tip is not None and config["judge"]["kind"] in TIP_KINDS:
             newest = max(proofs.values(), key=lambda entry: entry["at"], default=None)
             judge = (newest["tools"] if newest else None, settings_digest(config))
+            def here(t, task):  # the judge's answer for this line, at this very tip, under this judge; None for none
+                entry = proofs.get(t)
+                held = entry is not None and entry["tip"] == tip and entry["line"] == line_digest(task) and (entry["tools"], entry["settings"]) == judge
+                return entry if held else None
+
+            # A « failing » proves once TIP_AGREE runs gave it (tip_status); a « passing » keeps the line back for good.
             proven = sum(1 for t, task in clear.items() if (task.get("goal") or {"kind": "correct"}).get("kind") == "metric"
-                         or (t in proofs and proofs[t]["answer"] == "failing" and proofs[t]["tip"] == tip and proofs[t]["line"] == line_digest(task)
-                             and (proofs[t]["tools"], proofs[t]["settings"]) == judge))
+                         or (here(t, task) or {}).get("answer") == "failing" and here(t, task)["runs"] >= TIP_AGREE)
+            passing = sum(1 for t, task in clear.items() if (here(t, task) or {}).get("answer") == "passing")
         stock = {"cleared": cleared, "proven": proven, "waiting": len(backlog) - cleared, "runs_out": runs_out(left + len(backlog)) if left + len(backlog) else None}
+        if proven is not None:
+            stock["passing"] = passing
     cutters = trusted_accounts(config, "cut")
     cuts = {"hours": config["trusted"]["cut_hours"]} if cutters else None
     active, members = tallied["active_members"], config.get("members") or {}
@@ -6763,8 +6777,9 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
     publishable = None if stock is None else stock["cleared"] if stock["proven"] is None else stock["proven"]
     if publishable and left < aim:
         suggest("cut_now", publishable)
-    if stock and stock["proven"] is not None and stock["cleared"] > stock["proven"] and left < aim:
-        suggest("prove_backlog", stock["cleared"] - stock["proven"])
+    unproven = 0 if not stock or stock["proven"] is None else stock["cleared"] - stock["proven"] - stock["passing"]
+    if unproven and left < aim:
+        suggest("prove_backlog", unproven)
     if stock is not None and not stock["cleared"] and level in ("starving", "urgent", "soon"):
         suggest("write_tasks")
     if not cutters and (stock is None or stock["cleared"] + stock["waiting"]):
@@ -6783,7 +6798,15 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
     doubt = sum(tallied.get("disagreements", {}).values()) + sum(row["errors"].get("judge", 0) for row in rows.values())
     if doubt >= JUDGE_DOUBT:
         suggest("judge_doubt", doubt)
-    refused = sum(1 for row in rows.values() if row["status"] in ("open", "dealt") and row.get("released_for", {}).get("assistant_refused"))
+    # Releases assistant_refused by members with an acceptance before them, as « stuck » and the aim count: accounts made
+    # for the purpose, each paying a wait, would otherwise have the architect reword a task for nothing.
+    first = {}
+    for line in lines:
+        if line["type"] == "verdict" and line["result"] == "accepted":
+            first.setdefault(line["member_id"], line["at"])
+    refused = len({line["task"] for line in lines if line["type"] == "expired" and line.get("released") == "assistant_refused"
+                   and line["member_id"] in first and first[line["member_id"]] < line["at"]
+                   and (rows.get(line["task"]) or {}).get("status") in ("open", "dealt")})
     if refused:
         suggest("assistant_refusals", refused)
     return said
@@ -6816,8 +6839,9 @@ def forecast_lines(repository, said, as_of):
     elif stock["runs_out"] is None and not (stock["cleared"] or stock["waiting"] or queue["left"]):
         lines.append("stock: the backlog holds nothing more")
     else:
-        proven = "" if stock["proven"] is None else (f" ({stock['proven']} publishable now, {stock['cleared'] - stock['proven']} waiting for "
-                                                     "the proof at the tip)")
+        proven = "" if stock["proven"] is None else (
+            f" ({stock['proven']} publishable now, {stock['cleared'] - stock['proven'] - stock['passing']} waiting for the proof at the tip"
+            + (f", {stock['passing']} the tip passes already" if stock["passing"] else "") + ")")
         lines.append(span(stock["runs_out"], f"stock: the queue and the backlog's {stock['cleared']} line(s) cleared by what they need{proven} and "
                                              f"{stock['waiting']} waiting on other tasks"))
     lines.append(f"cuts: a cut duty every {said['cuts']['hours']} hours" if said["cuts"] else
@@ -7166,12 +7190,14 @@ TIP_CARRIED_FOLDER = ".github/workflows/"
 
 
 def owned_files(*task_files):
-    """{task id: its files}, from the project's task files given (its published tasks, its backlog, a proposal), for
-    proof_holds: the paths that are other tasks' own."""
+    """{task id: its files}, from the project's task files given, for proof_holds: the paths that are other tasks' own.
+    Every caller gives the published tasks and the published backlog alone, never a proposal's lines nor a proposed
+    backlog: a line anyone may propose would widen what a proof is carried across. A file entry alone (a path), never a
+    folder (« d/ »): a task naming a folder would claim every file below it, a skeleton's or a reference's among them."""
     owned = {}
     for tasks in task_files:
         for task_id, task in (tasks or {}).items():
-            owned.setdefault(task_id, list(task["files"]))
+            owned.setdefault(task_id, [path for path in task["files"] if not path.endswith("/")])
     return owned
 
 
@@ -7232,8 +7258,10 @@ def run_pins(repo, commit, path, diffs):
     if ("pins", commit, path) not in diffs:
         try:
             data = blob_at(repo, commit, path)
-            diffs[("pins", commit, path)] = [] if data is None else sorted(
+            pins = [] if data is None else sorted(
                 found.group(1) for found in map(CALLER_USES.fullmatch, data.decode("utf-8", errors="replace").splitlines()) if found)
+            # (a pin is a commit: « @main » reads the same at both tips while the hive moves under it, so it carries nothing)
+            diffs[("pins", commit, path)] = pins if all(map(is_sha, pins)) else None
         except HiveError:
             diffs[("pins", commit, path)] = None
     return diffs[("pins", commit, path)]

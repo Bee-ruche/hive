@@ -316,8 +316,9 @@ SUGGEST invite_more (1): every account the project invites is active: invite mor
   those whose `needs` are all done (`cleared`: the gate, their files or the proof at the tip may still hold one back,
   so the stock is the most a cut could publish) and the others (`waiting`). With the judge's answers about the tip the
   state holds and the commit of the branch the hive writes, it tells, of the cleared lines, those a cut may publish
-  now (`proven`: a goal on a figure, or a « correct » one the judge showed to fail at this very tip, for this line,
-  under this judge) from those that wait for the proof at the tip. The cut itself also takes an older answer that
+  now (`proven`: a goal on a figure, or a « correct » one the judge showed to fail twice at this very tip, for this
+  line, under this judge) from those that wait for the proof at the tip, and those the tip passes already (`passing`:
+  kept back for good). The cut itself also takes an older answer that
   holds across changes to other tasks' files, the hive files and the workflows ("The proof at the tip").
   Each says how long it lasts at that pace (in hours under a day), and until when: the middle figure, and a probable
   range from the count's own spread, one standard deviation of a count of acceptances, (√k − 1)² to (√k + 1)² of
@@ -342,7 +343,7 @@ SUGGEST invite_more (1): every account the project invites is active: invite mor
   - `more_guardians`: the active members reach four fifths of what the guardians cover;
   - `stuck_tasks`: stuck tasks, or tasks C1 closed, have no rule left to cut them again;
   - `judge_doubt`: two or more refusals where the established member's own check passed, or judge errors.
-  - `assistant_refusals`: volunteers' assistants would not do some tasks left (`assistant_refused`): the architect
+  - `assistant_refusals`: assistants of members with an acceptance would not do some tasks left (`assistant_refused`): the architect
     sees which, and whether each says plainly what is asked and why. A task is never worded to get round an
     assistant's own rules; some assistants may simply never take it.
 
@@ -529,9 +530,9 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   the branch the hive writes (where a volunteer's work starts). **An answer holds at a tip** when it is about the
   task's very line (the same SHA-256) and was given under the same judge, at that commit, or at an ancestor of it
   whose tree differs from the tip's only by: files of other tasks of the project (its published tasks and its
-  backlog), which it does not protect; its own hive files (`hive/project.json`, `hive/tasks.jsonl`,
+  published backlog, a file a line names exactly, never a folder, never a proposal's line), which it does not protect; its own hive files (`hive/project.json`, `hive/tasks.jsonl`,
   `hive/backlog.jsonl`, `hive/charter.md`); and its workflows (`.github/workflows/`), where each changed one names
-  the same commit of the hive for the project's run at both tips (a new pin may bring another judge, and the cutter
+  the same commit (a commit's id, not a branch) of the hive for the project's run at both tips (a new pin may bring another judge, and the cutter
   holds an answer to the judge of the newest answer, not to the pin); and never by one of the task's own files or a
   path below one (a task cut again names its parent's; a folder where the task's file is to be). Whoever made the commits between: the hive's own
   integrations of other tasks, or a maintainer who publishes accepted units, publishes tasks or moves the hive's
