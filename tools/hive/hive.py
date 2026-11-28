@@ -260,7 +260,11 @@ PROBE_ANSWERS_MOST = 5  # the most answers a probe may ask (its « answers », 1
 # no task one gives back as out of reach: a correct try of the thing it names is its answer. A hive at an older commit
 # reads no release (an action it does not know is no marker), and the deal runs out as it always did; and a line that
 # says « released » is, for it, the expiry it also is.
-RELEASES = ("out_of_reach", "cannot_run")
+# assistant_refused: the member's assistant, by its own rules or its provider's, would not do the task. Like cannot_run it
+# says nothing of the task and makes none stuck (tally); unlike it, the member asks again once the wait is over: another
+# task may suit its assistant. The member never words around those rules, and the project never words a task to get round
+# them either (docs/protocol.md, "What a worker pushes").
+RELEASES = ("out_of_reach", "cannot_run", "assistant_refused")
 RELEASE_BRANCH = "hive/release/{task}"
 ACTIONS = ("ready", "submit", "release")
 # SIGNALS: what a member may say of a deal, beside its candidate or its release: codes of this file's own, each with at
@@ -6636,6 +6640,9 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "more_guardians": ("guardians.accounts", "the active members near what the guardians cover: name another guardian, or raise members.per_guardian"),
     "stuck_tasks": ("hive/backlog.jsonl", "stuck tasks have no rule left to cut them again: the AI cutter's, or the architect's"),
     "judge_doubt": ("the judge", "established members' own checks passed where the judge refused, or the judge failed: look at the judge"),
+    "assistant_refusals": ("the tasks' own text", "volunteers' assistants would not do some tasks left (released assistant_refused): see "
+                           "which, and whether each says plainly what is asked and why; never word a task to get round an assistant's own "
+                           "rules"),
 }
 
 
@@ -6665,7 +6672,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
                   cover less its active members; « invited », the accounts members.only names less the active ones.
                   Active members count every account holding a deal, established or not (active_members)
       level       « paused » (its file pauses it: no suggestion then), « starving » (nothing left to do), « unknown » (too few acceptances to tell), « urgent », « soon » or « ok »
-      suggestions each code of SUGGESTIONS whose condition holds, with a count where one says more"""
+      suggestions each code of SUGGESTIONS whose condition holds, with a count where one says more (assistant_refusals: tasks left that
+                  members gave back as assistant_refused)"""
     days = PACE_HOURS / 24
     paced = open_aim(config, lines, deals, instant)
     k, held, aim = paced["accepted"], paced["held"], paced["aim"]
@@ -6752,6 +6760,9 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
     doubt = sum(tallied.get("disagreements", {}).values()) + sum(row["errors"].get("judge", 0) for row in rows.values())
     if doubt >= JUDGE_DOUBT:
         suggest("judge_doubt", doubt)
+    refused = sum(1 for row in rows.values() if row["status"] in ("open", "dealt") and row.get("released_for", {}).get("assistant_refused"))
+    if refused:
+        suggest("assistant_refusals", refused)
     return said
 
 
@@ -7973,6 +7984,7 @@ def report_rows(template, summaries):
                 ("refused, not_answered", count("refused", "not_answered")),
                 ("deals run out at nobody's cost", plain("expired_free")),
                 ("deals given back: the member's machine cannot run the project's sandbox", count("released_for", "cannot_run")),
+                ("deals given back: the member's assistant would not do the task", count("released_for", "assistant_refused")),
                 *[(f"signal {code}, by accounts (any)", count("signals_by", code))
                   for code in ("machine_failed", "sandbox_blocked", "need_unmet", "need_unlisted", "flaky")],
                 ("candidates the judge refused that their established member's own check passed", plain("disagreements")),
@@ -13285,6 +13297,10 @@ def cmd_release(args):
     if args.because == "cannot_run":
         print("THEN: stop here, and ask for no task: this machine cannot run the project's sandbox. The hive ends the deal at its next "
               "run (about an hour). Tell the user, and ask again only from a machine that runs it")
+    elif args.because == "assistant_refused":
+        print(f"THEN: stop here, and tell the user which task your assistant would not do. The hive ends the deal at its next run (about an "
+              f"hour), then deals you nothing for {config['backoff_hours']} hour(s); the task is held against no one. Once that wait is over, "
+              "the next run of this worker asks again (next says ASK): another task may suit your assistant")
     else:
         print(f"THEN: stop here. The hive ends the deal at its next run (about an hour), then deals you nothing for {config['backoff_hours']} "
               "hour(s), as after a refused candidate. Once that wait is over, the next run of this worker asks again (next says ASK)")
@@ -13790,7 +13806,8 @@ def main(argv=None):
     p.add_argument("--deal", required=True, help="the deal's instant, as « next » printed it")
     p.add_argument("--because", required=True, choices=RELEASES, help="out_of_reach: an honest try, checked as the task's check allows, "
                                                                     "showed that you cannot do it; cannot_run: this machine cannot run the "
-                                                                    "project's sandbox")
+                                                                    "project's sandbox; assistant_refused: your assistant, by its own rules or "
+                                                                    "its provider's, would not do the task (never word around them)")
     signal_flags(p)
     p.set_defaults(run=cmd_release)
     p = sub.add_parser("admit", help="guardian: admit one commit the hive refused for a figure the project lets its guardians waive "
@@ -13807,8 +13824,8 @@ def main(argv=None):
     hands_over(p)
     p.add_argument("--state", help="a clone of the project's branch hive-state (the hive's state for it); needed but with --withdraw")
     p.add_argument("--role", default="cut", choices=ROLES, help="the role of the duty (cut: the project's cutting)")
-    p.add_argument("--release", choices=RELEASES, help="give back the duty you hold: out_of_reach (you cannot do it) or cannot_run (this "
-                                                       "machine cannot run what it needs)")
+    p.add_argument("--release", choices=RELEASES, help="give back the duty you hold: out_of_reach (you cannot do it), cannot_run (this "
+                                                       "machine cannot run what it needs) or assistant_refused (your assistant would not do it)")
     p.add_argument("--withdraw", action="store_true", help="take the ask back instead")
     p.set_defaults(run=cmd_duty)
     p = sub.add_parser("hand-over-check", help="the local bee's launcher only: hold a hand-over to the checks the command that wrote it "

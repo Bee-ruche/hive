@@ -5491,6 +5491,9 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"refused candidate\. Once that wait is over, the next run of this worker asks again \(next says ASK\)",
     r"THEN: stop here, and ask for no task: this machine cannot run the project's sandbox\. The hive ends the deal at its next run \(about "
     r"an hour\)\. Tell the user, and ask again only from a machine that runs it",
+    r"THEN: stop here, and tell the user which task your assistant would not do\. The hive ends the deal at its next run \(about an hour\), then "
+    r"deals you nothing for [0-9]+ hour\(s\); the task is held against no one\. Once that wait is over, the next run of this worker asks again "
+    r"\(next says ASK\): another task may suit your assistant",
     r"REFUSED \([a-z_]+\): [ -~]+ \{.*\}",
     rf"PUSHED {COMMIT}",
     rf"NOT-PUSHED {COMMIT}: the ask is made and nothing was pushed; run the same command again without --no-push to make the ask anew "
@@ -14493,6 +14496,16 @@ class TestTheForecast(unittest.TestCase):
         lines = hive.forecast_lines("Bee-ruche/toy", said, "x")
         self.assertTrue(any("6 line(s) cleared by what they need (2 publishable now, 4 waiting for the proof at the tip)" in text for text in lines))
 
+    def test_tasks_left_that_assistants_would_not_do_are_suggested_for_a_look_at_their_text(self):
+        tallied = self.tallied()
+        tallied["tasks"]["toy-0002"]["released_for"] = {"assistant_refused": 2}
+        tallied["tasks"]["toy-0003"].update(status="done", released_for={"assistant_refused": 1})
+        self.assertIn({"code": "assistant_refusals", "count": 1}, self.foresee(tallied=tallied)["suggestions"], "a task left, not one done")
+        tallied["tasks"]["toy-0002"]["released_for"] = {"cannot_run": 2}
+        self.assertNotIn("assistant_refusals", self.codes(self.foresee(tallied=tallied)))
+        names, sentence = hive.SUGGESTIONS["assistant_refusals"]
+        self.assertIn("never word a task to get round an assistant's own rules", sentence)
+
     def test_a_cut_is_suggested_only_below_the_aim_and_a_line_needing_a_closed_task_waits(self):
         backlog = {"toy-0010": {}, "toy-0011": {"needs": ["toy-0003"]}}
         self.assertNotIn("cut_now", self.codes(self.foresee(tallied=self.tallied(left=4), backlog=backlog)), "four left: the aim of four")
@@ -16069,7 +16082,7 @@ class TestReleases(Base):
         feed, mark = self.w.feed_file(), hive.member_mark("alice")
         self.assertNotIn(mark, feed["deals"])
         self.assertEqual(feed["wait"][mark], "2026-11-12T14:00:00Z", "the first wait, from the release's line")
-        self.assertEqual(feed["releases"], ["out_of_reach", "cannot_run"], "the feed says which releases the run reads")
+        self.assertEqual(feed["releases"], ["out_of_reach", "cannot_run", "assistant_refused"], "the feed says which releases the run reads")
         self.assertIn(given, self.ignored(self.alice), "a release is read once")
         self.assertEqual(self.w.run(), [])
         self.assertEqual(len(self.expiries()), 1, "and never again")
@@ -16281,6 +16294,36 @@ class TestReleases(Base):
         self.assertEqual([(e["task"], e["released"]) for e in self.expiries()], [("toy-0001", "cannot_run")])
         config, _, ledger = self.w.load()
         self.assertEqual((ledger.standing(101, hive.now(), config), ledger.held_in_vain(101)), ((2, "2026-11-12T14:00:00Z", 1), {"toy-0001"}))
+
+    def test_a_task_the_members_assistant_would_not_do_is_given_back_at_the_same_cost_and_makes_no_task_stuck(self):
+        """assistant_refused: the member's assistant, by its own rules or its provider's, would not do the task (a Codex bee
+        stopped by its provider's filter on blackboxBee, 28 November 2026). A release as any other: the first wait, the
+        task free for others and one the member held in vain; but, as cannot_run, it says nothing of the task: three such
+        releases by members accepted elsewhere make no task stuck, where three out of reach would."""
+        dealt = self.w.deal(self.alice, "toy-0001")
+        release(self.alice, "toy-0001", dealt, "assistant_refused")
+        self.w.run()
+        self.assertEqual([(e["task"], e["released"]) for e in self.expiries()], [("toy-0001", "assistant_refused")])
+        config, tasks, ledger = self.w.load()
+        self.assertEqual((ledger.standing(101, hive.now(), config), ledger.held_in_vain(101)), ((2, "2026-11-12T14:00:00Z", 1), {"toy-0001"}))
+        members, t = (7000001, 7000002, 7000003), "toy-0002"
+        lines = []
+        for number, member in enumerate(members):  # each accepted once on toy-0005, which shares no file with toy-0002, before
+            deal = f"2026-11-12T00:0{number}:00Z"
+            lines += [{"type": "deal", "task": "toy-0005", "member_id": member, "at": deal},
+                      {"type": "verdict", "task": "toy-0005", "member_id": member, "deal": deal, "at": f"2026-11-12T00:3{number}:00Z",
+                       "result": "accepted", "judged": True, "report": {}}]
+        for number, member in enumerate(members):
+            deal = f"2026-11-12T0{3 + number}:00:00Z"
+            lines += [{"type": "deal", "task": t, "member_id": member, "at": deal},
+                      {"type": "expired", "task": t, "member_id": member, "deal": deal, "at": f"2026-11-12T0{3 + number}:30:00Z",
+                       "fault": False, "released": "assistant_refused"}]
+        counted = hive.tally(tasks, [line for line in map(hive.tally_line, lines) if line is not None], hive.parse_iso(NOW))
+        self.assertEqual((counted["tasks"][t]["released_for"], counted["tasks"][t]["established_failures"], t in counted["stuck"]),
+                         ({"assistant_refused": 3}, 0, False))
+        stuck = [{**line, "released": "out_of_reach"} if line.get("released") else line for line in lines]
+        self.assertIn(t, hive.tally(tasks, [line for line in map(hive.tally_line, stuck) if line is not None], hive.parse_iso(NOW))["stuck"],
+                      "the same three out of reach: stuck")
 
     def test_a_release_by_a_member_in_a_streak_of_lapses_keeps_the_streak_and_adds_no_doubling(self):
         first = self.w.deal(self.alice, "toy-0001", at="2026-11-12T06:00:00Z")

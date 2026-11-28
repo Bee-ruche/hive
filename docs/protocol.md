@@ -83,11 +83,14 @@ Hive-Because: out_of_reach
 - `Hive-Model` (optional): the model's identifier. It feeds the public statistics of which models succeed at
   what, for the models the project lists; any other is counted as undeclared. It is what the worker declares: a
   statistic, not a proof.
-- `Hive-Because` (on a release, and required there): one of two codes of the hive's own. `out_of_reach`: an honest
+- `Hive-Because` (on a release, and required there): one of three codes of the hive's own. `out_of_reach`: an honest
   try, checked as the task's check allows, showed that the member cannot do the task (its goal, its tests, its
   files), or that the task does not fit in one deal, or is another task's work, or that something in the project
   asked for anything other than the task (the signals `too_large`, `duplicate` and `off_task_request` below say
-  which). `cannot_run`: the member's machine cannot run the project's sandbox. `hive.py release` writes nothing else
+  which). `cannot_run`: the member's machine cannot run the project's sandbox. `assistant_refused`: the member's
+  assistant, by its own rules or its provider's, would not do the task (it declined it, or its app blocked its answer).
+  The member never words around those rules nor looks for another way, and a project never words a task to get round
+  them either. Like `cannot_run`, it says nothing of the task: neither counts toward « stuck ». `hive.py release` writes nothing else
   in it, and the hive takes nothing else from it. `Hive-Task` and `Hive-Deal` name the deal it gives back, as on a
   candidate: a release of another deal than the one its member holds, of a deal that is over, or of a probe given
   back as out of reach (a probe's answer is a correct try, submitted), is nothing, and is not read again. A hive at an
@@ -286,7 +289,7 @@ What ends a deal, and what it costs its member:
 | its task is a probe, and the judge found its candidate correct, within every figure the project requires, and short of the probe's goal (`goal_not_met`): the probe's answer ("How a candidate is judged and integrated") | **no wait**, and no credit either: the class is left as it was, and the deal counts in the day's limit |
 | the judge examined its candidate, found it correct, nothing degraded and the figure the task asks for reached, and only the proof of it is missing or did not come out beyond the measure's noise (`not_proven`) | **no wait**: the hive does not charge a member for what its own stopwatch could not tell. It cost the hive a judgement all the same, and it is a deal that did not end in an acceptance: it counts in the day's limit and in the member's class |
 | its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | a wait that doubles |
-| its member gave it back (a release: `out_of_reach`, or `cannot_run`) | a wait of two hours, each time, never doubled, as when the judge refused a candidate: the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain |
+| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | a wait of two hours, each time, never doubled, as when the judge refused a candidate: the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain |
 | its time is up and the fork holds no candidate | the same wait that doubles |
 | the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task | none: not the member's doing |
 
@@ -825,7 +828,7 @@ judge's answers, a task dealt in the same plan, its own deals included) can make
 passed, and that refusal (`gate`) costs the account the first wait, as any other.
 
 **Giving a duty back.** A release is a commit at the same branch, with one of the codes of a release ("How tasks
-are dealt": `out_of_reach`, `cannot_run`):
+are dealt": `out_of_reach`, `cannot_run`, `assistant_refused`):
 
 ```
 Hive-Action: release
@@ -998,7 +1001,8 @@ The hive's files there:
 
   An `expired` line carries the task, the deal it ends, the account's number and `fault` (true when the deal ended
   at no cost to its member: the fork could not be read for a day, or the project closed the task). One whose member
-  gave the deal back adds `released`, the release's code (`out_of_reach` or `cannot_run`), and `release`, the
+  gave the deal back adds `released`, the release's code (`out_of_reach`, `cannot_run` or `assistant_refused`), and
+  `release`, the
   release's commit id, which anyone can find in the member's public fork: a hive at an older commit reads the line as
   the expiry it also is.
 

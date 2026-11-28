@@ -156,8 +156,9 @@ thing to be tried without knowing whether it helps, and records what the judge m
 
 A worker that finds its task out of its reach, after an honest try checked as the task's check allows, gives the
 deal back (`hive.py release`, [protocol.md](protocol.md), "What a worker pushes"), and so does one whose machine
-cannot run the project's sandbox. The deal ends at the next run, the task is free for others, and the ledger's line is
-the deal's `expired` line with `released` (`out_of_reach` or `cannot_run`) and the release's commit id. A code alone,
+cannot run the project's sandbox, or whose assistant would not do the task. The deal ends at the next run, the task is free for others, and the ledger's line is
+the deal's `expired` line with `released` (`out_of_reach`, `cannot_run` or `assistant_refused`) and the release's
+commit id. A code alone,
 and the member's signals where it gave any ([protocol.md](protocol.md), "What a worker pushes": codes of the hive's
 own, such as `too_large` or `goal_beyond`, never text): what the worker measured, and its words, the ledger holds none
 of. A release `out_of_reach` counts for « stuck » whichever case it is, the three the worker's guide added (`too_large`,
@@ -341,6 +342,9 @@ SUGGEST invite_more (1): every account the project invites is active: invite mor
   - `more_guardians`: the active members reach four fifths of what the guardians cover;
   - `stuck_tasks`: stuck tasks, or tasks C1 closed, have no rule left to cut them again;
   - `judge_doubt`: two or more refusals where the established member's own check passed, or judge errors.
+  - `assistant_refusals`: volunteers' assistants would not do some tasks left (`assistant_refused`): the architect
+    sees which, and whether each says plainly what is asked and why. A task is never worded to get round an
+    assistant's own rules; some assistants may simply never take it.
 
 ## The loop
 
