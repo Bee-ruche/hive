@@ -50,8 +50,13 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   - the job's own `if:` reads `github.ref == 'refs/heads/<the published branch>'`, as the example caller's does: a job
     with none is WRONG, and one written in another form (`${{ }}`, `github.ref_name`, `|| true`) is CANNOT, with
     what it says.
+- `concurrency`, for each of those jobs: one run at a time, as the example caller gives it (below, "What each job may
+  do", 6): a concurrency group of the workflow's own, or of the calling job's, with `cancel-in-progress: false` or none
+  (GitHub's default; `concurrency: hive`, a group alone, is one). None, one that cancels a run in progress, or one
+  that names no group is WRONG; one written in a form the command does not read (`{ }`, an expression where
+  `cancel-in-progress` goes, another key) is CANNOT, with what it says. Another job's concurrency is not the run's.
 
-  The caller's triggers, permissions and concurrency are not checked.
+  The caller's triggers and permissions are not checked.
 - `hive-commit`: the commit the caller names is on the hive's main, as the clone the command runs from knows it. The
   line also names that clone's own commit: the run uses the pinned one, whatever the doctor runs at. It is CANNOT when
   that tree is no clone, does not hold the commit, or does not show it on its main, which may be older than the
@@ -425,7 +430,10 @@ What carries it:
 3. **The token is written where git needs it to push, and nowhere else**: in `record` and `apply`, the checkout of
    `hive-state` keeps it (the state is pushed with it); in `apply`, the project's clone gets it as a header for the
    project's address alone, masked in the log. Every other checkout keeps none. `plan` and `judge` are given a token
-   that reads, and the judging job hands it to no step after the first.
+   that reads. Their first step is handed it, and so is `plan`'s own step (it asks GitHub for the forks, and runs
+   nobody's code); in both jobs the two checkouts (the hive's code, `hive-state`) use it too, as `actions/checkout`
+   does by default, and keep none (`persist-credentials: false`). In `judge` those three steps all come before any
+   candidate's code is on the machine, and no later step is handed it.
 4. **The hive's code runs at the run's own commit, of `Bee-ruche/hive` and of no other repository.** The first step
    of every job reads which repository and commit the workflow is (`job.workflow_repository`, `job.workflow_sha`: the
    called workflow's own, where the `github` context is the caller's), stops unless they are `Bee-ruche/hive` at a full
@@ -440,8 +448,10 @@ What carries it:
    those answers for the questions it finds were due, and writes them to `tip.json` on `hive-state`, with the token it
    already has. No new step, file between jobs, permission or secret, and the workflow's text is the same. Such a run
    holds the concurrency group (below) for those two judgements more: a run queued behind it waits that long.
-6. **One run at a time**: the caller's concurrency group, never cancelled in progress by a newer run. Two runs that
-   overlap are safe by the protocol (the jobs that write check the ledger the plan read) and wasteful. **A run that
+6. **One run at a time**: the caller's concurrency group, never cancelled in progress by a newer run (`hive.py
+   doctor` says WRONG for a caller without one: "Checking a project", `concurrency`). Nothing else in the run keeps
+   two runs apart. Two runs that overlap are safe by the protocol (the jobs that write check the ledger the plan
+   read) and wasteful. **A run that
    a person cancels pushes nothing**: `apply` runs unless the run was cancelled or `plan` did not succeed, so also
    when `record` or `judge` failed.
 
