@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The tests of the local bee's launcher (tools/hive/local.sh), on Linux, with git and a stub docker of their own.
 #
-# The launcher is tested on a copy of itself that differs in two lines only: GitHub is a folder of bare repositories,
-# and git may read such a folder (FILE_PROTOCOL). The stub docker answers as Docker would and plays each container's
+# The launcher is tested on a copy of itself that differs in five lines only: GitHub is a folder of bare repositories,
+# git may read such a folder (FILE_PROTOCOL), and the needs' fetch, a command in the sandbox and a build have bounds of
+# a few seconds. The stub docker answers as Docker would and plays each container's
 # part from the case's own fixtures: the tool prints what the case says and writes the case's hand-over into the slot
 # the launcher mounts; hand-over-check says CHECKED with the SHA-256 of the files the launcher mounts, unless the case
 # says otherwise. The hand-overs are real: commits and bundles made with git, pushed by the launcher's own git into
@@ -80,9 +81,10 @@ git -C "$PROTOCOL" init -q && git -C "$PROTOCOL" add -A && git -C "$PROTOCOL" co
 
 LAUNCHER="$T/local.sh"
 sed -e "s|^GITHUB=\"https://github.com\"\$|GITHUB=\"file://$T/github\"|" -e 's|^FILE_PROTOCOL="never"$|FILE_PROTOCOL="always"|' \
-  -e 's|^NEEDS_SECONDS=1860 |NEEDS_SECONDS=3    |' "$ROOT/tools/hive/local.sh" > "$LAUNCHER"
-if [ "$(diff "$ROOT/tools/hive/local.sh" "$LAUNCHER" | grep -c '^>')" -ne 3 ]; then
-  echo "the launcher's copy differs in other lines than its three constants"; exit 2
+  -e 's|^NEEDS_SECONDS=1860 |NEEDS_SECONDS=3    |' -e 's|^SANDBOX_SECONDS=10800 |SANDBOX_SECONDS=3     |' \
+  -e 's|^BUILD_SECONDS=3600 |BUILD_SECONDS=3    |' "$ROOT/tools/hive/local.sh" > "$LAUNCHER"
+if [ "$(diff "$ROOT/tools/hive/local.sh" "$LAUNCHER" | grep -c '^>')" -ne 5 ]; then
+  echo "the launcher's copy differs in other lines than its five constants"; exit 2
 fi
 
 # The project, its fork, and a scratch clone where the hand-overs are made.
@@ -145,6 +147,10 @@ case "${1:-}" in
   image) [ -f "$S/built" ]; exit $? ;;
   build)
     [ "${*: -1}" != - ] || cat > /dev/null
+    # (What the build runs with: Docker's settings and daemon, as each build is given them, the last one's kept.)
+    { echo "DOCKER_CONFIG=${DOCKER_CONFIG:-}"; echo "DOCKER_HOST=${DOCKER_HOST:-}"; [ -z "${DOCKER_CONFIG:-}" ] || cat "$DOCKER_CONFIG/config.json"; } \
+      > "$S/build-env$([ "${*: -1}" != - ] || echo .tool)"
+    [ -z "${STUB_BUILD_SLEEP:-}" ] || exec sleep "$STUB_BUILD_SLEEP"
     if [ -n "${STUB_BUILD_FAILS:-}" ]; then
       for i in $(seq 50); do if [ $((i % 2)) -eq 0 ]; then echo "step line $i" >&2; else echo "step line $i"; fi; done
       [ -z "${STUB_BUILD_HUGE:-}" ] || { head -c 1048576 /dev/zero | tr '\0' x; echo; } >&2
@@ -222,7 +228,24 @@ case "$role" in
   sandbox)
     work=$(source_of /work)
     [ -z "${STUB_SANDBOX_MAKES:-}" ] || mkdir -p "$work/$STUB_SANDBOX_MAKES"
+    # (A link the command makes, « <path>=><target> », over what was there; a pipe; a command that runs on, its
+    # process id said.)
+    if [ -n "${STUB_SANDBOX_LINK:-}" ]; then
+      mkdir -p "$(dirname "$work/${STUB_SANDBOX_LINK%%=>*}")" && rm -rf "$work/${STUB_SANDBOX_LINK%%=>*}" && ln -s "${STUB_SANDBOX_LINK#*=>}" "$work/${STUB_SANDBOX_LINK%%=>*}"
+    fi
+    [ -z "${STUB_SANDBOX_FIFO:-}" ] || mkfifo "$work/$STUB_SANDBOX_FIFO"
+    [ -z "${STUB_SANDBOX_SLEEP:-}" ] || { echo $$ > "$S/in-sandbox"; exec sleep "$STUB_SANDBOX_SLEEP"; }
     exit "${STUB_SANDBOX_CODE:-0}" ;;
+  links)
+    # The tool's image lists the clone (local.sh LINKS_PY): « l », the path, the target; « o », the path, nothing; each
+    # word ended by a NUL. Here with find, on the place mounted at /work.
+    [ -z "${STUB_LINKS_FAIL:-}" ] || exit 1
+    work=$(source_of /work)
+    (cd "$work" && find . -path ./.git -prune -o ! -type f ! -type d -print0) | while IFS= read -r -d '' p; do
+      p="${p#./}"
+      if [ -L "$work/$p" ]; then printf 'l\0%s\0%s\0' "$p" "$(readlink "$work/$p")"; else printf 'o\0%s\0\0' "$p"; fi
+    done
+    exit 0 ;;
   *) exit 0 ;;
 esac
 STUB
@@ -1213,6 +1236,118 @@ launch "${SANDBOX[@]}"
 check "refused: a guarded name late in the list made a link, the earlier ones plain" eval 'refused 2 "the clone'"'"'s .devcontainer" && ! ran sandbox'
 rm "$CLONE/.devcontainer" "$HOME/.hive/started/Bee-ruche/toy"
 
+# The fifth review: the links the sandbox's command leaves, the sandbox's name and bound, the project's build's settings
+# and bound, the image's tag, the state written with no link.
+reset_world
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+TAG=$(printf '%s' "bee-ruche/toy" | sha256sum | cut -c1-16)
+check "sandbox: a container of its own name, its image tagged by a digest of the project's name" eval \
+  '[ "$CODE" -eq 0 ] && grep -q "^run .* --label hive.role=sandbox --user [0-9:]* --name hive-sandbox-[0-9]*-[0-9]* .* hive-sandbox:$TAG make check\$" "$STUB_DIR/calls" \
+   && grep -q "^build --progress=plain --load -t hive-sandbox:$TAG " "$STUB_DIR/calls" && ! grep -q "^rm -f hive-sandbox-" "$STUB_DIR/calls"'
+check "the project's build: Docker's settings of the launcher's own (the user's plugins alone), the context's daemon named" eval \
+  '[ "$(cat "$STUB_DIR/build-env")" = "DOCKER_CONFIG=$HOME/.hive/docker-config
+DOCKER_HOST=unix:///var/run/docker.sock
+{\"cliPluginsExtraDirs\": [\"$HOME/.docker/cli-plugins\"]}" ] && [ ! -L "$HOME/.hive/docker-config/config.json" ]'
+rm -f "$STUB_DIR/built"
+launch "${SANDBOX[@]}"
+check "the tool's own build: with the user's Docker settings, as before" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/build-env.tool")" = "DOCKER_CONFIG=
+DOCKER_HOST=" ]'
+mv "$HOME/.hive/docker-config" "$T/docker-config-real" && ln -s "$T/docker-config-real" "$HOME/.hive/docker-config"
+launch "${SANDBOX[@]}"
+check "refused: the launcher's folder of Docker's settings as a link" eval 'refused 2 "this launcher'"'"'s folder of Docker'"'"'s settings" && ! ran sandbox'
+rm "$HOME/.hive/docker-config" && mv "$T/docker-config-real" "$HOME/.hive/docker-config"
+started=$(date +%s)
+STUB_BUILD_SLEEP=30 launch "${SANDBOX[@]}"
+took=$(( $(date +%s) - started ))
+check "refused: a project's build past its bound, stopped (the tests' copy: 3 s)" eval \
+  '[ "$took" -lt 15 ] && refused 2 "Docker could not build the project'"'"'s sandbox'"'"'s image" && ! ran sandbox'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+started=$(date +%s)
+STUB_SANDBOX_SLEEP=30 launch "${SANDBOX[@]}"
+took=$(( $(date +%s) - started ))
+check "a command in the sandbox past its bound: its client stopped, its container removed by its name (the tests' copy: 3 s)" eval \
+  '[ "$took" -lt 15 ] && [ "$CODE" -ne 0 ] && grep -q "^rm -f hive-sandbox-[0-9]*-[0-9]*\$" "$STUB_DIR/calls"'
+# The launcher stopped (TERM, as an assistant's tool ends a command) while the command runs: its container removed
+# as it leaves, before the command itself has ended (a copy whose bound is a minute: only the stop can remove it).
+sed 's|^SANDBOX_SECONDS=3 |SANDBOX_SECONDS=60|' "$LAUNCHER" > "$T/local-long.sh"
+stopped_in_sandbox() {
+  local pid i removed=""
+  rm -f "$STUB_DIR/in-sandbox"; : > "$STUB_DIR/calls"
+  (cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_SANDBOX_SLEEP=40 bash "$T/local-long.sh" "${SANDBOX[@]}" < /dev/null > /dev/null 2>&1) &
+  pid=$!
+  for i in $(seq 150); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
+  [ -s "$STUB_DIR/in-sandbox" ] || { kill -9 "$pid" 2>/dev/null; wait "$pid"; return 1; }
+  kill -TERM "$pid"
+  for i in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+  grep -q "^rm -f hive-sandbox-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && kill -0 "$(cat "$STUB_DIR/in-sandbox")" 2>/dev/null && removed=1
+  kill "$(cat "$STUB_DIR/in-sandbox")" 2>/dev/null
+  wait "$pid"
+  [ -n "$removed" ]
+}
+check "the launcher stopped while the sandbox's command runs: the container removed as it leaves" stopped_in_sandbox
+# The links: the tip's own, unchanged, pass; anything else stops (exit code 3), the record of the start removed.
+git -C "$MAKER" checkout -q --detach "$BASE"
+ln -s x.c "$MAKER/inlink" && git -C "$MAKER" add inlink && git -C "$MAKER" commit -q -m "a link inside"
+LINKED=$(git -C "$MAKER" rev-parse HEAD)
+git -C "$MAKER" push -q "$T/github/Bee-ruche/toy" "HEAD:refs/heads/linked"
+ln -s .. "$MAKER/up" && git -C "$MAKER" add up && git -C "$MAKER" commit -q -m "a link out"
+CLIMBING=$(git -C "$MAKER" rev-parse HEAD)
+git -C "$MAKER" push -q "$T/github/Bee-ruche/toy" "HEAD:refs/heads/climbing"
+git -C "$MAKER" checkout -q --detach "$BASE"
+ln -s x.c "$CLONE/inlink"
+echo "STARTED hive/work/toy-0001 at $LINKED" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "sandbox: the clone listed after the command, by the tool's image with no network, the clone read-only; the tip's link passes" eval \
+  '[ "$CODE" -eq 0 ] && grep -q "^run --rm --init --read-only .* --network none --label hive.role=links .* -w /tmp " "$STUB_DIR/calls" \
+   && [ "$(cat "$STUB_DIR/mounts.links")" = "type=bind,source=$CLONE,target=/work,readonly" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ] \
+   && [ -z "$(ls -A "$HOME/.hive" | grep "^\.links\.")" ]'
+LINK_STOP="STOP: the clone holds a link the project's tip does not hold there, or one that leads out of the clone"
+for made in "inlink=>y.c" "leak=>/etc/passwd" "deep/inner/up=>../../.." "dangle=>nowhere" "src=>$T/outside"; do
+  echo "STARTED hive/work/toy-0001 at $LINKED" > "$HOME/.hive/started/Bee-ruche/toy"
+  STUB_SANDBOX_LINK="$made" STUB_SANDBOX_CODE=0 launch "${SANDBOX[@]}"
+  check "refused: the sandbox's command left a link ($made): a stop, the start's record removed" eval \
+    'refused 3 "$LINK_STOP (${made%%=>*})" && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ -z "$(ls -A "$HOME/.hive" | grep "^\.links\.")" ]'
+  rm -rf "$CLONE/${made%%=>*}" "$CLONE/deep"
+done
+ln -sfn x.c "$CLONE/inlink"
+echo "STARTED hive/work/toy-0001 at $LINKED" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_LINK=".claude=>/etc" launch "${SANDBOX[@]}"
+check "refused: a guarded name made a link: set aside, and a stop on the link set aside" eval \
+  'printf "%s\n" "$OUT" | grep -q "^LOCAL set-aside .claude .claude.created-in-sandbox." && refused 3 "$LINK_STOP (.claude.created-in-sandbox."'
+rm -rf "$CLONE"/.claude.created-in-sandbox.*
+echo "STARTED hive/work/toy-0001 at $LINKED" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_FIFO=pipe launch "${SANDBOX[@]}"
+check "refused: the sandbox's command left a pipe" eval 'refused 3 "STOP: the sandbox'"'"'s command left in the clone what is neither a file, a folder nor a link (pipe)"'
+rm -f "$CLONE/pipe"
+echo "STARTED hive/work/toy-0001 at $LINKED" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_LINKS_FAIL=1 launch "${SANDBOX[@]}"
+check "refused: the clone that cannot be listed after the command" eval 'refused 3 "STOP: the clone could not be listed after the sandbox'"'"'s command"'
+ln -s .. "$CLONE/up"
+echo "STARTED hive/work/toy-0001 at $CLIMBING" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "refused: a link of the tip's own that leads out of the clone (start refuses it; the launcher too)" eval 'refused 3 "$LINK_STOP (up)"'
+rm -f "$CLONE/up" "$CLONE/inlink" "$HOME/.hive/started/Bee-ruche/toy"
+# The rule, as hive.py link_stays_inside reads it, on the launcher's own function.
+{
+  sed -n '/^lower() {/p; /^link_inside() {/,/^}/p' "$LAUNCHER"
+  cat <<'CASES'
+fails=0
+expect() { if link_inside "$1" "$2"; then got=in; else got=out; fi; [ "$got" = "$3" ] || { echo "link_inside $1 -> $2: $got"; fails=1; }; }
+expect link x in; expect link /etc/passwd out; expect link ../x out; expect link a/../x out; expect link .git/config out
+expect link .GIT/config out; expect link ./.git out; expect link "sub/.git ./x" out; expect link git~1/config out; expect link ... out
+expect link "" out; expect link '..\x' out; expect link C:x out; expect link ./x//y/. in; expect link .gitattributes in
+expect a/b/c/up ../../.. in; expect a/b/c/up ../../../.. out; expect esc a/b/c/up/../../../../x out; expect deep/link ../nowhere in
+expect deep/link .././../x out
+exit $fails
+CASES
+} > "$T/link-rule.sh"
+check "the launcher's link rule: the same cases as hive.py's" eval 'timeout 30 bash "$T/link-rule.sh"'
+launch refresh --project Bee-ruche/toy
+check "refresh: the state checked out with no link (core.symlinks false), afresh and taken again" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(grep -c "git -c core.symlinks=false clone \|git -C /hive/state -c core.symlinks=false reset " "$STUB_DIR/args.refresh")" -eq 2 ]'
+
 # A fork that is not the project's.
 git init -q --bare "$T/github/alice/other"
 STRAY=$(git -C "$MAKER" commit-tree "$EMPTY_TREE" -m stray)
@@ -1360,6 +1495,10 @@ docs_read() {  # every line read, and each of the launcher's commands given at l
   tr '\n' ' ' < "$ROOT/docs/architect.md" | tr -s ' ' | grep -qF 'A file you mean to be executable needs a person'"'"'s `chmod +x`, on your branch.' || return 1
   # A file a worker adds is a plain one, whatever its file system shows (blackboxBee's units, 27 November 2026).
   tr '\n' ' ' < "$ROOT/.claude/skills/bee-worker/SKILL.md" | tr -s ' ' | grep -qF 'A file you add goes into the candidate as a plain file, never an executable one' || return 1
+  # The shim, said for what it is, and not run by the bee (fifth review); the guide's rule on links in the clone.
+  tr '\n' ' ' < "$ROOT/.claude/skills/bee-worker/SKILL.md" | tr -s ' ' | grep -qF 'The launcher'"'"'s PowerShell shim, `tools/hive/local.ps1`, starts `local.sh` with that same bash, for a person at a PowerShell prompt. You do not run it' || return 1
+  grep -q "^# The local bee's launcher for a person at a PowerShell prompt" "$ROOT/tools/hive/local.ps1" && grep -q "^# of the checks that decide a push would drift. The worker's guide does not run this file" "$ROOT/tools/hive/local.ps1" || return 1
+  tr '\n' ' ' < "$ROOT/.claude/skills/bee-worker/SKILL.md" | tr -s ' ' | grep -qF 'Never open a path that is a link, or that passes through one: on this machine a link is followed' || return 1
   # And no other PowerShell form: Windows PowerShell takes ‘ ’ ‚ ‛ as quotes too, and a project's text in a line could
   # end its quoting.
   ! grep -n -i 'pwsh\|powershell\.exe\|powershell -\|\.ps1"\|\.ps1 \|& "\$HOME\|Select-String\|\$LASTEXITCODE\|Invoke-' "$ROOT/docs/enter.md" "$ROOT/docs/join.md" "$ROOT/.claude/skills/bee-worker/SKILL.md"

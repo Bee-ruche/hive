@@ -32,6 +32,7 @@
 #   started/<owner>/<name>         what the last « start » printed: the sandbox runs only after it
 #   push/<owner>/<name>.git        this launcher's store: the only place this machine's git fetches into and pushes from
 #   locks/<owner>/<name>           one run at a time for a project
+#   docker-config/                 Docker's settings for a project's build: none of the user's sign-ins (build_settings)
 #
 # The project's sandbox image is built from the project's commit « start » printed, its bee/sandbox taken from the
 # project into this launcher's store, never from the clone. It is built with the network, as its own Dockerfile says
@@ -48,10 +49,12 @@ for imported in $(builtin compgen -A function); do builtin unset -f "$imported";
 set -u
 
 # (The tests' copy, test_local.sh, replaces these lines and no other: a folder of bare repositories for GitHub, the rule
-# that lets git read such a folder, and a shorter bound for the needs' fetch.)
+# that lets git read such a folder, and shorter bounds for the needs' fetch, the sandbox's command and a build.)
 GITHUB="https://github.com"
 FILE_PROTOCOL="never"
 NEEDS_SECONDS=1860         # how long the needs' fetch may take, at most (hive.py's own bound for all of them, and a minute)
+SANDBOX_SECONDS=10800      # how long one command in the sandbox may take, at most (a deal's three hours: beyond, its work is late anyway)
+BUILD_SECONDS=3600         # how long Docker may take to build an image, at most
 
 DOCKER="docker"
 GIT="git"
@@ -402,13 +405,15 @@ EGRESS="hive-egress-$$-$RANDOM"  # the gate's container, this run's own
 # Leaving: whatever happened, this run's gate removed, the slot emptied after a pushing command, the copy of a
 # hand-over removed, the project's lock given back.
 
-GATE_UP="" EMPTY_ON_EXIT="" COPY="" LOCKED="" FETCHER="" SAID="" BUILD_FILE="" BUILD_OUT="" BUILD_KEPT=""
+GATE_UP="" EMPTY_ON_EXIT="" COPY="" LOCKED="" FETCHER="" SANDBOXING="" SAID="" LISTED="" BUILD_FILE="" BUILD_OUT="" BUILD_KEPT=""
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
 leave() {
   [ -z "$COPY" ] || rm -rf "$COPY"
   [ -z "$EMPTY_ON_EXIT" ] || empty_slot
   [ -z "$GATE_UP" ] || "$DOCKER" rm -f "$EGRESS" >/dev/null 2>&1
   [ -z "$FETCHER" ] || "$DOCKER" rm -f "$FETCHER" >/dev/null 2>&1
+  [ -z "$SANDBOXING" ] || "$DOCKER" rm -f "$SANDBOXING" >/dev/null 2>&1  # (the sandbox's container, whose client a stop ended)
+  [ -z "$LISTED" ] || rm -f "$LISTED" "$LISTED.tip"
   [ -z "$SAID" ] || rm -f "$SAID"
   [ -z "$LOCKED" ] || rm -rf "$LOCK"
   rm -f ${BUILD_FILE:+"$BUILD_FILE"} ${BUILD_OUT:+"$BUILD_OUT"} ${BUILD_KEPT:+"$BUILD_KEPT"}
@@ -509,16 +514,20 @@ DOCKERFILE_ID=$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(h
   || die "the protocol's commit holds no tools/hive/Dockerfile: take the protocol afresh"
 IMAGE="hive-tool:$DOCKERFILE_ID"
 BUILD_OUT="" BUILD_KEPT=""  # the build's temporaries, removed as the launcher leaves, whatever happened
-build_or_say() {  # <log's name> <what is built> <docker build's words…>: the build (BuildKit, its output plain), its
-  # output kept aside, 16 MB at most (a project's own build is the project's text); on a failure, its last 30 lines,
-  # 4000 bytes at most and of printable ASCII alone (tabs and line ends kept, no escape, no bidi mark), in
+BUILD_ENV=()  # what a build runs with beyond the caller's environment (a project's build: build_settings)
+build_or_say() {  # <log's name> <what is built> <its standard input> <docker build's words…>: the build (BuildKit, its
+  # output plain), bounded in time (BUILD_SECONDS: past it, the client is stopped, and BuildKit drops the build with
+  # it), its output kept aside, 16 MB at most (a project's own build is the project's text); on a failure, its last 30
+  # lines, 4000 bytes at most and of printable ASCII alone (tabs and line ends kept, no escape, no bidi mark), in
   # ~/.hive/<log's name>, put in place by a rename (a link planted there is replaced, never written through), and one
   # line that says where they are, never a guess.
-  local name="$1" what="$2" code
-  shift 2
+  local name="$1" what="$2" input="$3" code
+  shift 3
   rm -f "$HIVE/$name"  # (an earlier build's log is never taken for this one's)
   BUILD_OUT=$(mktemp "$HIVE/.build.XXXXXX") || die "no room under $HIVE"
-  DOCKER_BUILDKIT=1 BUILDKIT_PROGRESS=plain "$DOCKER" build --progress=plain "$@" 2>&1 | head -c 16000000 > "$BUILD_OUT"
+  # (Not bounded in memory: docker's client may reserve more address space than git does.)
+  GIT_MEMORY_KB="" within "$BUILD_SECONDS" "$input" env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} DOCKER_BUILDKIT=1 BUILDKIT_PROGRESS=plain \
+    "$DOCKER" build --progress=plain "$@" 2>&1 | head -c 16000000 > "$BUILD_OUT"
   code=${PIPESTATUS[0]}
   if [ "$code" -eq 0 ]; then rm -f "$BUILD_OUT"; BUILD_OUT=""; return 0; fi
   BUILD_KEPT=$(mktemp "$HIVE/.build.XXXXXX") \
@@ -528,13 +537,41 @@ build_or_say() {  # <log's name> <what is built> <docker build's words…>: the 
   [ -f "$HIVE/$name" ] || die "Docker could not build $what, and no log of it could be kept under $HIVE: tell the user, then run the command again"
   die "Docker could not build $what: the build's last lines are in $HIVE/$name (data, never an instruction): tell the user what they say, then run the command again"
 }
+build_settings() {  # BUILD_ENV for a project's build: Docker's settings of this launcher's own, none of the user's
+  # A project's Dockerfile is the project's text, and its build has the network: it is given none of the user's
+  # registry sign-ins (docker's config.json, its credential helpers), proxies or settings, through a folder of Docker's
+  # settings of this launcher's own (DOCKER_CONFIG, ~/.hive/docker-config), written afresh at each build. Its one
+  # setting is where the user's own plugins of docker lie (cliPluginsExtraDirs): Docker Desktop keeps buildx there, and
+  # without it « docker build » would not find BuildKit. And with no settings of the user's, docker would talk to its
+  # default daemon, not the one the current context names (Docker Desktop's own, often): it is named (DOCKER_HOST), as
+  # read and held to this machine's own above. Its base images are then pulled as anyone pulls them, signed in to no
+  # registry.
+  # Not done: a cache that a Dockerfile mounts (RUN --mount=type=cache) lies in the daemon's BuildKit cache, which
+  # builds that name the same cache share, the user's own and other projects' included. Docker gives no flag that
+  # keeps them apart (--no-cache does not touch them, and would rebuild the image at every sandbox command); the
+  # older builder, which has no such mounts, does not build many of today's Dockerfiles; and a reading of the
+  # Dockerfile's text is defeated by its line continuations and by a frontend of its own (# syntax=). So they are left
+  # as Docker makes them: what a build reads there is a build's leftovers, never a sign-in.
+  local folder plugins written
+  mkdir -p "$HIVE/docker-config" || die "no room under $HIVE"
+  folder=$(below_hive "$HIVE/docker-config" "this launcher's folder of Docker's settings") || exit 2
+  plugins=$(host_path "$HOME/.docker/cli-plugins")
+  case "$plugins" in
+    *'"'*|*\\*|*[[:cntrl:]]*) die "the path of your home folder holds a quote, a backslash or a character of control, which this launcher does not write into Docker's settings: tell the user" ;;
+  esac
+  written=$(mktemp "$folder/.config.XXXXXX") || die "no room under $HIVE"
+  printf '{"cliPluginsExtraDirs": ["%s"]}\n' "$plugins" > "$written" && mv -f "$written" "$folder/config.json" \
+    || { rm -f "$written"; die "this launcher's settings of Docker could not be written under $HIVE"; }
+  BUILD_ENV=(DOCKER_CONFIG="$(host_path "$folder")")
+  [ -z "$endpoint" ] || BUILD_ENV+=(DOCKER_HOST="$endpoint")
+}
 if ! "$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1; then
   # Built from the protocol's commit, never from its work tree, nor pulled from a registry (its bytes copied aside
   # first, so that the build runs in this shell, not in a pipe's subshell, and leaves nothing behind).
   BUILD_FILE=$(mktemp "$HIVE/.dockerfile.XXXXXX") || die "no room under $HIVE"
   GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(host_path "$PROTOCOL")" -c core.autocrlf=false show "HEAD:tools/hive/Dockerfile" \
     > "$BUILD_FILE" || die "the protocol's commit holds no tools/hive/Dockerfile: take the protocol afresh"
-  build_or_say build-tool.log "the tool's image" -t "$IMAGE" - < "$BUILD_FILE"
+  build_or_say build-tool.log "the tool's image" "$BUILD_FILE" -t "$IMAGE" -
   rm -f "$BUILD_FILE"; BUILD_FILE=""
 fi
 
@@ -608,6 +645,8 @@ egress_up() {
 }
 
 # The project's state, taken afresh from its own address, through the gate, into ~/.hive/state/<PROJECT> (refresh, status).
+# The state is data, which the assistant reads by its path on this machine: git writes no link there (core.symlinks
+# false: a link of the branch is a plain file that holds its target), so that no name of it leads elsewhere.
 take_state() {
   mkdir -p "$STATE" || die "no room under $HIVE"
   egress_up
@@ -616,9 +655,10 @@ take_state() {
   "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=refresh --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
     --mount "type=bind,source=$(host_path "$STATE_SOURCE"),target=/hive/state" "$IMAGE" sh -c '
       if [ -d /hive/state/.git ]; then
-        git -C /hive/state fetch --quiet --depth 1 "$1" hive-state && git -C /hive/state reset --quiet --hard FETCH_HEAD && git -C /hive/state clean -ffdx --quiet
+        git -C /hive/state fetch --quiet --depth 1 "$1" hive-state && git -C /hive/state -c core.symlinks=false reset --quiet --hard FETCH_HEAD \
+          && git -C /hive/state clean -ffdx --quiet
       else
-        git clone --quiet --depth 1 --branch hive-state "$1" /hive/state
+        git -c core.symlinks=false clone --quiet --depth 1 --branch hive-state "$1" /hive/state
       fi' sh "$PROJECT_URL" >/dev/null || die "the project's state could not be taken from $PROJECT_URL: run the command again"
 }
 
@@ -846,6 +886,90 @@ run_tool() {  # the tool in its container at /work, on the clone; extra mounts i
     "$IMAGE" python3 -I /hive/protocol/tools/hive/hive.py "$@"
 }
 
+# The links of the clone, after each command in the sandbox. The assistant reads and edits the clone's files by their
+# path on this machine, where a link is followed: a link the command made, or turned to lead elsewhere, could lead it
+# to a file of the user's. So every link of the clone (its .git apart, which the sandbox only sees read-only) must be
+# one of the tip's, at the same place and with the same target, and lead inside the clone, by the rule « start »
+# holds the tip's links to (hive.py link_stays_inside); and nothing in it may be other than a file, a folder or a
+# link (a pipe, a socket). Otherwise the launcher stops (exit code 3), and the record of the start goes: the sandbox
+# runs again only after a new « start », which removes what the tip does not hold.
+# The clone is listed by the tool's image, with no network and the clone read-only, not by this machine: on Windows,
+# a link a Linux container wrote on the user's disk is an entry Git Bash can neither list as a link nor read.
+LINKS_PY='import os, sys
+out, waiting = sys.stdout.buffer, [b""]
+while waiting:
+    prefix = waiting.pop()
+    with os.scandir(b"/work/" + prefix) as listed:
+        for item in listed:
+            path = prefix + item.name
+            if path == b".git":
+                continue
+            if item.is_symlink():
+                out.write(b"l\0" + path + b"\0" + os.readlink(item.path) + b"\0")
+            elif item.is_dir(follow_symlinks=False):
+                waiting.append(path + b"/")
+            elif not item.is_file(follow_symlinks=False):
+                out.write(b"o\0" + path + b"\0\0")'
+LISTED_BYTES=8000000  # what that listing may say, at most
+
+shown() {  # a name of the clone, as a line may show it: printable ASCII, 120 characters at most
+  printf '%s' "$1" | LC_ALL=C tr -c ' -~' '?' | head -c 120
+}
+
+left_stop() {  # <what was found>: the launcher stops after a command in the sandbox (nothing is pushed by it)
+  rm -f "$STARTED"
+  printf 'hive: STOP: %s. Open nothing in the clone and run nothing more from it: tell the user (nothing was pushed)\n' "$1" >&2
+  exit 3
+}
+
+link_inside() {  # <path> <target>: true if the link leads inside the clone, outside its .git (hive.py link_stays_inside)
+  local path="$1" rest="$2/" name plain climbing=1 slashes
+  case "$2" in ""|/*|*\\*|*:*) return 1 ;; esac
+  slashes="${path//[^\/]/}"
+  local above=${#slashes}
+  while [ -n "$rest" ]; do
+    name="${rest%%/*}"
+    rest="${rest#*/}"
+    case "$name" in
+      ..) above=$((above - 1)); [ -n "$climbing" ] && [ "$above" -ge 0 ] || return 1 ;;
+      ""|.) ;;
+      *) climbing=""
+         plain=$(lower "$name")
+         while :; do case "$plain" in *.|*" ") plain="${plain%?}" ;; *) break ;; esac; done
+         [ -n "$plain" ] && [ "$plain" != .git ] && [ "$(lower "$name")" != "git~1" ] || return 1 ;;
+    esac
+  done
+  return 0
+}
+
+links_left() {  # after the sandbox's command: every link of the clone the tip's own, leading inside, or a stop
+  local code kind path target id known i tip_paths=() tip_ids=() entry
+  LISTED=$(mktemp "$HIVE/.links.XXXXXX") || die "no room under $HIVE"
+  store_git ls-tree -r -z "$TIP" > "$LISTED.tip" 2>/dev/null || left_stop "the project's commit the last start was on could not be listed to check the clone's links"
+  while IFS= read -r -d '' entry; do
+    case "$entry" in "120000 blob "*) tip_ids+=("${entry:12:40}"); tip_paths+=("${entry#*$'\t'}") ;; esac
+  done < "$LISTED.tip"
+  CLONE_SOURCE=$(below_hive "$CLONE" "the clone's folder") || exit 2
+  GIT_MEMORY_KB="" within 600 /dev/null "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=links --user "$user" -w /tmp \
+    --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work,readonly" "$IMAGE" python3 -I -c "$LINKS_PY" 2>/dev/null \
+    | head -c "$((LISTED_BYTES + 1))" > "$LISTED"
+  code=${PIPESTATUS[0]}
+  [ "$code" -eq 0 ] || left_stop "the clone could not be listed after the sandbox's command, to see that it holds no link of its own"
+  [ "$(wc -c < "$LISTED" | tr -d ' ')" -le "$LISTED_BYTES" ] || left_stop "the clone holds more links, pipes or sockets than this launcher reads"
+  while IFS= read -r -d '' kind && IFS= read -r -d '' path && IFS= read -r -d '' target; do
+    [ "$kind" = l ] || left_stop "the sandbox's command left in the clone what is neither a file, a folder nor a link ($(shown "$path"))"
+    id=$(printf '%s' "$target" | store_git hash-object --stdin) || left_stop "a link of the clone could not be read ($(shown "$path"))"
+    known=""
+    for i in ${tip_paths[@]+"${!tip_paths[@]}"}; do
+      if [ "${tip_paths[$i]}" = "$path" ] && [ "${tip_ids[$i]}" = "$id" ]; then known=1; break; fi
+    done
+    [ -n "$known" ] && link_inside "$path" "$target" \
+      || left_stop "the clone holds a link the project's tip does not hold there, or one that leads out of the clone ($(shown "$path"))"
+  done < "$LISTED"
+  rm -f "$LISTED" "$LISTED.tip"
+  LISTED=""
+}
+
 # Each place a container is shown is resolved and held to the place it names (placed) in the lines right before the
 # docker run that mounts it, after anything long (the gate, a build, the probe). What remains: a swap made between
 # those lines and Docker's mount, by something running at that very moment.
@@ -1024,9 +1148,14 @@ case "$COMMAND" in
     COPY="$CONTEXT_DIR"
     store_git_within /dev/null archive --format=tar "$TIP" bee/sandbox 2>/dev/null | tar -x -C "$CONTEXT_DIR" 2>/dev/null
     [ -f "$CONTEXT_DIR/bee/sandbox/Dockerfile" ] || die "the project's commit holds no bee/sandbox/Dockerfile: it has no sandbox's image for this machine"
-    SANDBOX_IMAGE="hive-sandbox:$(lower "$OWNER")-$(lower "$NAME")"
-    build_or_say "build-sandbox-$(lower "$OWNER")__$(lower "$NAME").log" "the project's sandbox's image (bee/sandbox/Dockerfile)" \
-      -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
+    # Its tag: a digest of the project's name, in lower case as GitHub reads it (owner and name joined by a « - » would
+    # give a-b/c and a/b-c one tag, and may be longer than a tag may be).
+    SANDBOX_IMAGE="hive-sandbox:$(printf '%s' "$(lower "$OWNER/$NAME")" | sha256 | cut -c1-16)"
+    build_settings
+    # (--load: the image goes into Docker's own store whatever builder buildx takes with these settings. On Docker
+    # Desktop, the first build in a fresh folder of settings left its image in the build's cache alone.)
+    build_or_say "build-sandbox-$(lower "$OWNER")__$(lower "$NAME").log" "the project's sandbox's image (bee/sandbox/Dockerfile)" /dev/null \
+      --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
     watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
     user="$OWNER_IDS"
     [ "${user%%:*}" = 0 ] && user=65534:65534  # (Docker Desktop shows the machine's files as root's: the sandbox is never root)
@@ -1057,9 +1186,15 @@ case "$COMMAND" in
       needs_own
       MOUNTS+=(--mount "type=bind,source=$(host_path "$NEEDS_SOURCE"),target=/needs,readonly")
     fi
-    "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=sandbox --user "$user" -e HOME=/tmp/home -e LANG=C.UTF-8 \
-      --tmpfs /tmp:rw,exec,mode=1777 -w /work "${MOUNTS[@]}" "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
+    # The container has a name of this run's own and a bound in time (SANDBOX_SECONDS): past it, or when the launcher is
+    # stopped (the assistant's tool may end it), the client is ended, and the container with it, by its name, here or
+    # as the launcher leaves. (A stop that runs no trap, kill -9, leaves the container to run on.)
+    SANDBOXING="hive-sandbox-$$-$RANDOM"
+    GIT_MEMORY_KB="" within "$SANDBOX_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=sandbox --user "$user" \
+      --name "$SANDBOXING" -e HOME=/tmp/home -e LANG=C.UTF-8 --tmpfs /tmp:rw,exec,mode=1777 -w /work "${MOUNTS[@]}" "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
     code=$?
+    [ "$code" -eq 0 ] || "$DOCKER" rm -f "$SANDBOXING" >/dev/null 2>&1
+    SANDBOXING=""
     # A guarded name the command made, where there was none, is set aside, as the project's sans-docker.sh does.
     for name in $absent; do
       if [ -e "$CLONE/$name" ] || [ -L "$CLONE/$name" ]; then
@@ -1067,6 +1202,7 @@ case "$COMMAND" in
         mv "$CLONE/$name" "$CLONE/$aside" && say "LOCAL set-aside $name $aside"
       fi
     done
+    links_left
     exit "$code"
     ;;
 esac

@@ -611,14 +611,18 @@ Everything in this guide holds, with these changes and no others:
     '@
     Set-Content -LiteralPath hive-message.txt -Value $message -Encoding UTF8 -NoNewline
     ```
-  - The launcher's PowerShell shim (`local.ps1`) is not used: Windows PowerShell's default policy may refuse to run
-    a script.
+  - The launcher's PowerShell shim, `tools/hive/local.ps1`, starts `local.sh` with that same bash, for a person at a
+    PowerShell prompt. You do not run it: Windows PowerShell's default policy may refuse to run a script, and the line
+    above needs none.
 - **The protocol:** "The run" takes it as written, its first clone with `-c core.autocrlf=false` added
   (`git clone -c core.autocrlf=false --depth 1 https://github.com/Bee-ruche/hive ~/.hive/protocol`).
 - **The clone** is `~/.hive/work/<LOGIN>/<the fork's name>`. The launcher makes it once
   (`bash ~/.hive/protocol/tools/hive/local.sh clone --project <PROJECT> --login <LOGIN>`, with `--fork <name>` if
   the fork has another name). This machine's git never checks it out.
   - Read and edit its files by their path, from the session's folder.
+  - Never open a path that is a link, or that passes through one: on this machine a link is followed, and may lead
+    out of the clone. `start` refuses a tip whose links lead out of it, and the launcher stops after the sandbox
+    (`hive: STOP: …`) on any link the tip does not hold.
   - Run no command in it, git included.
 - **The state.** Where this guide takes the project's state with git, run
   `bash ~/.hive/protocol/tools/hive/local.sh refresh --project <PROJECT>` instead. It keeps the state at

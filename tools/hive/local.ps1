@@ -1,6 +1,7 @@
-# The local bee's launcher for an assistant whose shell is PowerShell: runs tools/hive/local.sh, beside this file,
-# with the bash that Git for Windows installs beside its git, and the same arguments. The launcher is the bash one:
-# two copies of the checks that decide a push would drift.
+# The local bee's launcher for a person at a PowerShell prompt: runs tools/hive/local.sh, beside this file, with the
+# bash that Git for Windows installs beside its git, and the same arguments. The launcher is the bash one: two copies
+# of the checks that decide a push would drift. The worker's guide does not run this file: an assistant whose shell
+# is PowerShell starts that bash itself (Windows PowerShell's default policy may refuse to run a script).
 #
 # Windows PowerShell 5.1 drops an empty argument and breaks one that holds a double quote when it starts a program
 # itself: the command line is built here, every argument quoted as the bash of Git for Windows reads it back, and

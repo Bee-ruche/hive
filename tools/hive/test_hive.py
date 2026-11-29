@@ -10625,6 +10625,41 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
         self.settings.write_text(self.pristine)
         self.assertEqual(self.started(NOW), tip)
 
+    def test_a_link_of_the_tip_that_leads_out_of_the_work_tree_or_into_its_git_stops_start_before_any_change(self):
+        """After start the agent reads and edits the clone's files by their path on the host, where a link is followed.
+        A tip whose link leads out of the work tree (named from the root, climbing above it, or climbing through
+        another link of the tip), or into its .git (in any case, with a Windows disk's dots and spaces, or its short
+        name), stops start before anything of the clone changes: exit code 3, the one line, no STARTED. Links that
+        stay inside, climbing through the folders they lie in, start."""
+        cases = {b"x": False, b"/etc/passwd": True, b"../x": True, b"a/../x": True, b".git/config": True, b".GIT/config": True,
+                 b"./.git": True, b"sub/.git ./x": True, b"git~1/config": True, b"...": True, b"": True, b"..\\x": True, b"C:x": True,
+                 b"./x//y/.": False, b".gitattributes": False}
+        for target, leaves in cases.items():
+            with self.subTest(target=target):
+                self.assertEqual(hive.link_stays_inside(b"link", target), not leaves)
+        self.assertTrue(hive.link_stays_inside(b"a/b/c/up", b"../../.."), "up to the root through the folders it lies in")
+        self.assertFalse(hive.link_stays_inside(b"a/b/c/up", b"../../../.."), "one folder more than it lies in")
+        self.assertFalse(hive.link_stays_inside(b"esc", b"a/b/c/up/../../../../x"), "normalized, inside; followed, four folders above")
+        self.assertTrue(hive.link_stays_inside(b"deep/link", b"../nowhere"))
+        work = self.alice.work
+        inside = self.project_holds({"a/b/c/up": ("120000", "../../.."), "deep/link": ("120000", "../src/a.c")})
+        self.assertEqual((self.started(NOW), self.proof()), (inside, None), "links that stay inside start")
+        for path, target in (("leak", "/etc/passwd"), ("deep/up", "../../outside"), ("esc", "a/b/c/up/../../../../x"),
+                             ("cfg", ".git/config"), ("deep/cfg", "../.Git/hooks")):
+            with self.subTest(link=path):
+                tip = self.project_holds({path: ("120000", target)})
+                before, head = self.work_tree(), (work / ".git/HEAD").read_text()
+                self.stops(f"hive: {hive.LINK_LEAVES.format(path=path)}\n")
+                self.assertEqual((self.work_tree(), (work / ".git/HEAD").read_text()), (before, head), "nothing was changed")
+                sh("git", "push", "--quiet", "--force", str(self.w.upstream), f"{inside}:refs/heads/main", cwd=work)
+                self.assertEqual(self.w.tip(), inside)
+                self.assertNotEqual(tip, inside)
+        # And should the first reading not see it, the proof itself, after the checkout, holds each link to the rule.
+        tip = self.project_holds({"leak": ("120000", "/etc/passwd")})
+        with mock.patch.object(hive, "tip_link_leaving", return_value=None):
+            self.stops(f"hive: {hive.LINK_LEAVES.format(path='leak')}\n")
+        self.assertEqual(self.proof(tip), f"hive: {hive.LINK_LEAVES.format(path='leak')}\n")
+
     def test_the_proof_reads_a_bounded_number_of_entries_for_a_bounded_time(self):
         """What start reads to show that the work tree is the tip's does not grow without bound: the tip's entries,
         folders included, up to a set number, and for a set time, the git that converts a file included (it is
