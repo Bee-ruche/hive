@@ -5485,32 +5485,95 @@ def tally(tasks, lines, instant, active=None, taken=None):
 # The judge the workflow uses: the registry's common judge
 
 
+JUDGE_STOP_SECONDS = 60  # what a judge told to stop at its time is given to remove its containers and its folders, before SIGKILL
+
+
+def judge_process(command, timeout):
+    """The common judge's program run to its end (a CompletedProcess, text), or None past `timeout`; in a session of its
+    own, every container it starts under a label of its own (BEE_JUDGE_LABEL: container.Docker.launch). At `timeout` less
+    JUDGE_STOP_SECONDS it is told to stop (SIGTERM: it removes its containers and its folders, and stops with code 2); at
+    `timeout`, what is left of its session is killed whole. Then any container under its label is removed: a judge the
+    hive had to kill leaves nothing running."""
+    label = secrets.token_hex(16)
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                               start_new_session=True, env={**os.environ, "BEE_JUDGE_LABEL": label})
+    try:
+        out, err = process.communicate(timeout=max(1, timeout - JUDGE_STOP_SECONDS))
+        return subprocess.CompletedProcess(command, process.returncode, out, err)
+    except subprocess.TimeoutExpired:
+        process.terminate()
+        try:
+            process.communicate(timeout=min(JUDGE_STOP_SECONDS, timeout))
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(process.pid, signal.SIGKILL)  # (its session: the docker clients it started, or itself)
+        except OSError:
+            pass
+        if process.returncode is None:
+            process.communicate()
+        return None
+    finally:
+        remove_judge_containers(label)
+
+
+def remove_judge_containers(label):
+    """docker rm -f of every container under the label judge_process gave a judge, where docker is found."""
+    docker = shutil.which("docker")
+    if docker is None:
+        return
+    try:
+        listed = subprocess.run([docker, "ps", "-aq", "--filter", f"label=bee.judge={label}"], capture_output=True, text=True,
+                                timeout=60, stdin=subprocess.DEVNULL)
+        left = [name for name in listed.stdout.split() if re.fullmatch(r"[0-9a-f]{12,64}", name)]
+        if left:
+            log(f"the judge left {len(left)} container(s) behind: removed")
+            subprocess.run([docker, "rm", "-f", *left], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        log("the judge's containers could not be listed or removed")
+
+
 def common_judge(registry_root, options=(), repetitions=10, workdir=None, timeout=3600):
     """The common judge (tools/judge/judge.py) as a judge function: code 0 correct, 1 refused, 2 failure to judge.
     The report it returns holds numbers only: the figures report.py publishes (suspects, outputs_compared) and, for
     each of the judge's metrics, gain_<metric>, worse_<metric> (1 when it is degraded beyond the noise, else 0) and,
     for the measures of the report's « metrics », sure_<metric> (1 when the gain is beyond the noise, else 0):
-    judge_figures."""
+    judge_figures. The judge is given the judgement's time less REFERENCE_MARGIN (--budget) and run by judge_process.
+
+    A failure the judge says is on the tip's side (`judge.fault`: « tip » in the judge.json it wrote, which says code 2
+    as its exit status does: the base's own sources, headers or build, before anything of the candidate's is built) is
+    carried as the reference and relay kinds' is: the base then stops judging and charges no candidate."""
     judge_py, report_py = Path(registry_root) / "tools/judge/judge.py", Path(registry_root) / "tools/judge/report.py"
 
     def run(base, candidate, task, tip, commit):
         out = Path(base).parent / "judge.json"
         command = [sys.executable, str(judge_py), "--tooling", str(base), "--source-a", str(base), "--source-b", str(candidate),
-                   "--repetitions", str(repetitions), "--base", tip, "--head", commit, "--json", str(out)]
+                   "--repetitions", str(repetitions), "--base", tip, "--head", commit, "--json", str(out),
+                   "--budget", str(max(1, timeout - REFERENCE_MARGIN))]
         if workdir:
             command += ["--workdir", str(workdir)]
         for key, value in {**dict(options), **(task.get("options") or {})}.items():
             command += ["--option", f"{key}={value}"]
         try:
-            ran = subprocess.run(command, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
-        except subprocess.TimeoutExpired:
+            out.unlink()  # never an earlier judgement's report
+        except OSError:
+            pass
+        ran = judge_process(command, timeout)
+        if ran is None:
             return {"code": 2}
         checked = subprocess.run([sys.executable, str(report_py), str(out), "--code", str(ran.returncode)], capture_output=True,
                                  text=True, timeout=60, stdin=subprocess.DEVNULL)
         published = dict(line.split("=", 1) for line in checked.stdout.splitlines() if "=" in line)
         code = published.get("code", "2")
         if code not in ("0", "1"):
-            return {"code": 2}
+            said = {"code": 2}
+            try:
+                stated = json.loads(out.read_text(encoding="utf-8")).get("judge") if ran.returncode == 2 else None
+            except (OSError, ValueError, RecursionError, AttributeError):
+                stated = None
+            if isinstance(stated, dict) and stated.get("code") == 2 and stated.get("fault") == TIP_FAULT:
+                said["fault"] = TIP_FAULT
+            return said
         return {"code": int(code), "report": judge_figures(published, out) if code == "0" else {}}
 
     return run

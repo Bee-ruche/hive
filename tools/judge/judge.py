@@ -25,14 +25,16 @@ Usage:
   python3 tools/judge/judge.py --tooling BASE --source-a FOLDER --source-b FOLDER [--option KEY=VALUE]…
                               [--repetitions 10] [--warmup 1] [--no-instructions] [--instructions-prefix 131072]
                               [--json judge.json] [--seed HEX]
-                              [--build-network host]
+                              [--build-network host] [--budget SECONDS]
   --tooling: copy of the PR's BASE (its bee/judge/project.py is the plugin)
   --source-a / --source-b: repositories of the reference (A, the base) and of the candidate (B, the PR)
+  --budget: the whole judgement's time; past it, or on SIGTERM, every container is removed and the judge stops with code 2
 Output: a JSON report in ab.py's format (measurements, metrics, instructions) plus a « judge » section.
 Exit code: 0 if all of B's outputs are correct, 1 if the judge refuses B, 2 if the environment
 is not suitable (Docker missing, a base that does not compile, an invalid plugin, a badly set-up judge), a failure of the machine
 (Docker, its runtime, the image) included. With --json, judge.json says it in every case (judge.code, judge.outcome: ISSUES); its keys
-and values are English (ruche-0148).
+and values are English (ruche-0148). What fails on the base's side is never B's refusal: before B is built (A's sources, its build), it
+is the tip's fault (TipFault: judge.fault « tip »); in A's runs afterwards, a plain code 2.
 """
 
 import argparse
@@ -48,6 +50,7 @@ import random
 import re
 import secrets
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -94,6 +97,36 @@ def common_tag(version=COMMON_VERSION):
     return f"judge-v{version}"
 
 
+class TipFault(JudgeError):
+    """A failure to judge on the TIP's side (A, the base): its sources (a link, a required source missing), the headers the
+    judge takes from it, its build or its surveys failed or passed their time bound, before anything of the candidate's is
+    built (B's files have only been read and copied). Still a 2 (the candidate is not judged), said as such in judge.json
+    (`judge.fault`: « tip »), as the reference and relay kinds say it: the base then stops judging and charges no candidate.
+    It is taken as the tip's; it does not prove the tip's code wrong (a time bound reached on a slow machine is the
+    machine's). What fails in A's runs, once B is built, is a plain JudgeError: the base then asks about the tip itself.
+    Docker's own failure stays the machine's (MachineFailure)."""
+
+
+class OutOfTime(BaseException):
+    """The judgement's whole time is used up (--budget), or the judge's caller stopped it (SIGTERM). A BaseException, so that
+    no plugin's « except Exception » holds it: every container is removed and every folder given back on the way out
+    (container.Docker.launch, container.Execution.launch, main's finally), and the judge stops with code 2, whoever ran."""
+
+
+def stopping():
+    """From here on the judge only gives back what it holds and says how it stopped: neither its clock nor its caller's
+    SIGTERM cuts that short (an exception left uncaught would exit with 1, a refusal's code)."""
+    signal.alarm(0)
+    for each in (signal.SIGALRM, signal.SIGTERM):
+        signal.signal(each, signal.SIG_IGN)
+
+
+def out_of_time(received, _frame):
+    """The handler of SIGALRM (--budget) and SIGTERM: once only, so that the way out is not cut short again."""
+    stopping()
+    raise OutOfTime("the judgement's time is used up (--budget)" if received == signal.SIGALRM else "stopped by its caller (SIGTERM)")
+
+
 # ------------------------------------------------------------------ plugin
 
 def load_plugin(tooling, options):
@@ -107,7 +140,13 @@ def load_plugin(tooling, options):
         fingerprint = hashlib.sha256(f.read()).hexdigest()
     spec = importlib.util.spec_from_file_location("bee_judge_plugin", path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # No bytecode written beside the plugin: the base is the judge's to read, never to change (its bee/judge/__pycache__
+    # would make every candidate's tree differ from it where judges_files_untouched compares them).
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = before
     if not hasattr(module, "Project"):
         raise JudgeError("the plugin defines no class Project")
     plugin = module.Project(dict(options))
@@ -148,7 +187,7 @@ def load_plugin(tooling, options):
 
 # ------------------------------------------------------------------ preparation and build
 
-def _no_link(repo, relative):
+def _no_link(repo, relative, blame=Refusal):
     """True if no component of repo/relative is a symbolic link and it is a regular file."""
     path = repo
     parts = relative.split(os.sep)
@@ -156,14 +195,15 @@ def _no_link(repo, relative):
         path = os.path.join(path, p)
         st = os.lstat(path)
         if stat.S_ISLNK(st.st_mode):
-            raise Refusal(f"{relative}: symbolic link refused")
+            raise blame(f"{relative}: symbolic link refused")
         if i < len(parts) - 1 and not stat.S_ISDIR(st.st_mode):
             return False
     return stat.S_ISREG(os.lstat(path).st_mode)
 
 
-def copy_sources(repo, destination, patterns, required):
-    """Copies the project's files (glob patterns relative to the root), refusing any symbolic link."""
+def copy_sources(repo, destination, patterns, required, blame=Refusal):
+    """Copies the project's files (glob patterns relative to the root), refusing any symbolic link. A link or a required
+    file missing is `blame`'s: the candidate's refusal for B, the tip's fault (TipFault) for the base's own files."""
     os.makedirs(destination, exist_ok=True)
     repo = os.path.abspath(repo)
     found = set()
@@ -172,7 +212,7 @@ def copy_sources(repo, destination, patterns, required):
             raise JudgeError(f"invalid sources pattern: {pattern}")
         for path in sorted(glob.glob(os.path.join(glob.escape(repo), pattern))):
             relative = os.path.relpath(path, repo)
-            if relative in found or not _no_link(repo, relative):
+            if relative in found or not _no_link(repo, relative, blame):
                 continue
             target = os.path.join(destination, relative)
             os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -180,7 +220,7 @@ def copy_sources(repo, destination, patterns, required):
             found.add(relative)
     for r in required:
         if r not in found:
-            raise Refusal(f"{r} not found in {repo}")
+            raise blame(f"{r} not found in {repo}")
     return destination
 
 
@@ -235,7 +275,7 @@ def copy_tooling(tooling, source_a, destination, plugin):
             raise JudgeError(f"tooling folder missing from the base: {relative}")
         shutil.copytree(source, os.path.join(destination, relative), symlinks=True,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    copy_sources(source_a, os.path.join(destination, "base"), plugin.BASE_HEADERS, ())
+    copy_sources(source_a, os.path.join(destination, "base"), plugin.BASE_HEADERS, (), TipFault)
     return destination
 
 
@@ -261,10 +301,10 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
     by the common judge itself, on all these objects: a build script can neither omit
     nor empty them (adversarial review of 28 October)."""
     container.open_folder(output)
+    failure = TipFault if label == "A" else Refusal  # (A is built first, before anything of B's)
     command = ["sh", "/tooling/" + plugin.BUILD, "/sources", "/tooling", "/output"]
-    r = docker.launch(command, [(sources, "/sources", True), (tooling, "/tooling", True), (output, "/output", False)],
-                      pids=64, timeout_seconds=900)
-    failure = JudgeError if label == "A" else Refusal
+    r = container.own_command(docker, command, [(sources, "/sources", True), (tooling, "/tooling", True), (output, "/output", False)],
+                              64, 900, failure, f"the compilation of {label}")
     if r.returncode != 0:
         raise failure(f"the compilation of {label} failed: " + clean(r.stderr))
     obj_folder = os.path.join(output, "obj")
@@ -291,17 +331,22 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
     surveys_folder = container.open_folder(os.path.join(workdir, f"surveys-{label}"))
     script = ('umask 000 && cd /build/obj && nm -P -A "$@" > /surveys/symbols.txt'
               ' && objdump -h "$@" > /surveys/sections.txt && objdump -d --no-show-raw-insn "$@" > /surveys/disassembly.txt')
-    r = docker.launch(["sh", "-c", script, "surveys"] + objects,
-                      [(output, "/build", True), (surveys_folder, "/surveys", False)], pids=64, timeout_seconds=900)
+    r = container.own_command(docker, ["sh", "-c", script, "surveys"] + objects,
+                              [(output, "/build", True), (surveys_folder, "/surveys", False)], 64, 900, failure, f"{label}: analysis surveys")
     if r.returncode != 0:
         raise failure(f"{label}: analysis surveys failed: " + clean(r.stderr))
-    surveys = {key: require(surveys_folder, name, 256 << 20).decode("utf-8", "replace") for key, name in SURVEYS}
-    for o in objects:  # each object is in each survey (objdump: « <object>:     file format … »)
-        if not any(line.startswith(o + ":") for line in surveys["disassembly"].splitlines()) or \
-           not any(line.startswith(o + ":") for line in surveys["sections"].splitlines()):
-            raise JudgeError(f"{label}: {o} missing from the analysis surveys: judge badly set up")
-    surveys["objects"] = [(o, require(obj_folder, o)) for o in objects]
-    surveys["program"] = [("execution", require(output, "execution"))]
+    try:  # (what the build left, read: a link, a special file, a file missing or too large is `failure`'s)
+        surveys = {key: require(surveys_folder, name, 256 << 20).decode("utf-8", "replace") for key, name in SURVEYS}
+        for o in objects:  # each object is in each survey (objdump: « <object>:     file format … »)
+            if not any(line.startswith(o + ":") for line in surveys["disassembly"].splitlines()) or \
+               not any(line.startswith(o + ":") for line in surveys["sections"].splitlines()):
+                raise JudgeError(f"{label}: {o} missing from the analysis surveys: judge badly set up")
+        surveys["objects"] = [(o, require(obj_folder, o)) for o in objects]
+        surveys["program"] = [("execution", require(output, "execution"))]
+    except Refusal as error:
+        if failure is Refusal:
+            raise
+        raise failure(f"{label}: {error}") from None
     return surveys
 
 
@@ -340,9 +385,25 @@ def launch_by_side(run, variant, folders, outputs, plans, order, **options):
         folder = container.open_folder(os.path.join(os.path.dirname(outputs[side]), secrets.token_hex(8)))
         measurements.update(run.launch(variant, folders[side], folder, [(label, command)], **options))
         frozen[side][label] = "folder"
-        frozen[side].update((f"{label}/{k}", e) for k, e in freeze(folder).items())
+        frozen[side].update((f"{label}/{k}", e) for k, e in freeze_of(variant, folder).items())
         os.rename(folder, os.path.join(outputs[side], label))
-    return measurements, Outputs(outputs, frozen=frozen)
+    return measurements, Outputs(outputs, frozen=frozen, blame=blame_of(variant))
+
+
+def blame_of(variant):
+    """What fails in a variant's run, once B is built: B's is a refusal; A's, the base's, a failure to judge (the base then
+    asks about the tip itself), never the candidate's refusal (container.Execution.launch says the same of its containers)."""
+    return JudgeError if variant == "A" else Refusal
+
+
+def freeze_of(variant, folder):
+    """freeze of the outputs a variant's container left: what cannot be read is blame_of(variant)'s."""
+    try:
+        return freeze(folder)
+    except Refusal as error:
+        if blame_of(variant) is Refusal:
+            raise
+        raise blame_of(variant)(f"{variant}: {error}") from None
 
 
 def step(name, variants, order, measurements):
@@ -513,9 +574,13 @@ def main(argv=None):
     parser.add_argument("--build-network", help="docker build's network ('host' without Docker's bridge)")
     parser.add_argument("--memory", default="4g")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--budget", type=int, help="seconds the whole judgement is given (the hive's: judge.timeout_seconds less its "
+                                                   "margin); past them, the judge stops with code 2 (OutOfTime); default: no bound")
     args = parser.parse_args(argv)
     if args.repetitions < 1 or args.warmup < 0:
         parser.error("--repetitions: at least 1; --warmup: at least 0")
+    if args.budget is not None and args.budget < 1:
+        parser.error("--budget: at least 1 second")
     if args.history and not args.history_only:
         parser.error("--history requires --history-only")
     if any(c is not None and not COMMIT.fullmatch(c) for c in (args.base, args.head)):
@@ -530,6 +595,19 @@ def main(argv=None):
         return 0
 
     beginning = time.time()
+    if args.budget is not None and not args.image_only:
+        # One clock for the whole judgement: the containers' own bounds (900 s for a build, 1800 s for a scenario…) are far
+        # above any judgement's time once added up, and depend on the plugin. At the clock, whoever runs, code 2.
+        signal.signal(signal.SIGALRM, out_of_time)
+        signal.alarm(args.budget)
+    try:
+        return judged(args, parser, beginning)
+    finally:
+        signal.alarm(0)
+
+
+def judged(args, parser, beginning):
+    """The judgement itself (main, once its clock is set)."""
     if shutil.which("docker") is None:
         raise JudgeError("docker not found")
     tooling = os.path.abspath(args.tooling)
@@ -548,7 +626,7 @@ def main(argv=None):
         image = container.build_image(getattr(plugin, "PACKAGES", ()), args.build_network)
         docker = container.Docker(container.image_id(image), args.memory)  # every container runs the image by its id
         judges_files_untouched(os.path.abspath(args.source_a), os.path.abspath(args.source_b), plugin)
-        source_a = copy_sources(args.source_a, os.path.join(workdir, "sources-A"), plugin.SOURCES, plugin.REQUIRED_SOURCES)
+        source_a = copy_sources(args.source_a, os.path.join(workdir, "sources-A"), plugin.SOURCES, plugin.REQUIRED_SOURCES, TipFault)
         source_b = copy_sources(args.source_b, os.path.join(workdir, "sources-B"), plugin.SOURCES, plugin.REQUIRED_SOURCES)
         tools = copy_tooling(tooling, source_a, os.path.join(workdir, "tooling"), plugin)
         stopwatch = container.compile_stopwatch(docker, workdir)
@@ -590,8 +668,8 @@ def main(argv=None):
             roots[v], frozen = outputs_of(workdir, f"outputs-verification-{v}", sides), {}
             for side in sides:
                 run.launch(v, folders[side], roots[v][side], [("verify", command)], timeout_seconds=3600)
-                frozen[side] = freeze(roots[v][side])  # as soon as the container ends: only the frozen will be read
-            roots[v] = Outputs(roots[v], names, frozen)
+                frozen[side] = freeze_of(v, roots[v][side])  # as soon as the container ends: only the frozen will be read
+            roots[v] = Outputs(roots[v], names, frozen, blame=blame_of(v))
         view_b = Outputs(roots["B"], names)
         compared += counted_integer(plugin.verify(Outputs(roots["A"], names), view_b, inputs))
         require_coverage(view_b, inputs, "verification")
@@ -773,12 +851,13 @@ def write_report(path, report):
     return text
 
 
-def stop_it(code, message, fault=False):
-    """The judge stops (1 refusal, 2 error): the message on standard error and, with --json, in judge.json (ruche-0136)."""
+def stop_it(code, message, fault=False, tip=False):
+    """The judge stops (1 refusal, 2 error): the message on standard error and, with --json, in judge.json (ruche-0136);
+    `fault`: a failure of the machine (judge.machine_failure); `tip`: the tip's fault (TipFault, judge.fault « tip »)."""
     print(message, file=sys.stderr)
     try:
         write_report(FAILURE.get("json"), {"judge": dict(FAILURE.get("judge", {}), code=code, outcome=ISSUES[code], machine_failure=fault,
-                                                         reason=message)})
+                                                         reason=message, **({"fault": "tip"} if tip and code == 2 else {}))})
     except (OSError, ValueError):  # no report, never a stale or partial one: report.py --code keeps the exit code
         with contextlib.suppress(OSError, TypeError):
             os.unlink(FAILURE.get("json"))
@@ -786,11 +865,20 @@ def stop_it(code, message, fault=False):
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, out_of_time)  # its caller's word to stop: its containers removed on the way out (OutOfTime)
     try:
         sys.exit(main())
     except Refusal as e:
+        stopping()
         sys.exit(stop_it(1, f"judge: REFUSAL: {clean(str(e), 3000)}"))
+    except OutOfTime as e:
+        sys.exit(stop_it(2, f"judge: error: {clean(str(e), 3000)}"))
+    except TipFault as e:
+        stopping()
+        sys.exit(stop_it(2, f"judge: error, on the tip's side: {clean(str(e), 3000)}", tip=True))
     except JudgeError as e:
+        stopping()
         sys.exit(stop_it(2, f"judge: error: {clean(str(e), 3000)}", isinstance(e, MachineFailure)))
     except Exception:  # noqa: BLE001 — a defect of the judge or of the plugin: never a success, never a raw traceback
+        stopping()
         sys.exit(stop_it(2, "judge: internal error (judge or plugin): " + clean(traceback.format_exc(), 3000)))

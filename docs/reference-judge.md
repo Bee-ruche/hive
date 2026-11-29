@@ -145,8 +145,11 @@ a unit's.
 Every container is without network, read-only, unprivileged, bounded in time, memory, processes and bytes
 written; a run of a unit has room for its driver and no other process (the reference's own programs have the
 room of a build); a folder a container writes in is a memory file
-system of bounded size, gone when the step ends. A container's command also carries a time of its own, a little
-after the judge's: it ends even if the judge is no longer there to stop it.
+system of bounded size, gone when the step ends. The judge stops a container at its bound counted from `docker
+run`, plus 10 seconds for Docker's own start-up (`OVERHEAD`, which the budget already counts for each container):
+a step near its bound on a busy machine is not stopped for the time Docker took to start it. A container's command
+also carries a time of its own, a little after the judge's (`GRACE`, 30 seconds past its bound, counted inside):
+it ends even if the judge is no longer there to stop it.
 
 ## For the base
 
