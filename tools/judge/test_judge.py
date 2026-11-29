@@ -1259,18 +1259,20 @@ class TestOrderAndFingerprints(unittest.TestCase):
             self.assertFalse(report_["metrics"]["compression_throughput"]["verification_only"])
 
     def test_outputs_changed_after_fingerprint(self):
-        """An output changed, added or removed after its container ended (here, while the next container runs) is refused."""
-        def change(action):
+        """An output changed, added or removed after its container ended (here, while the next container runs) is refused;
+        the base's own (A's), a failure to judge, never the candidate's refusal."""
+        def change(action, variant="B"):
             def after(emulated):
                 before, last = emulated.containers[-2:] if len(emulated.containers) > 1 else (None, None)
                 if emulated.changed_ones or not before or "verify" in before["labels"] + last["labels"] \
-                        or before["variant"] != last["variant"]:
+                        or before["variant"] != last["variant"] or before["variant"] != variant:
                     return
-                emulated.changed_ones = True
                 workdir = os.path.dirname(os.path.dirname(before["written"][0]))  # <workdir>/execution/outputs (ruche-0117)
                 found_items = glob.glob(os.path.join(workdir, "*", before["labels"][0]))
-                self.assertEqual(len(found_items), 1)  # the previous scenario's frozen folder, renamed <side>/<scenario>
-                action(found_items[0])
+                if len(found_items) != 1:  # (the other variant's of the same scenario is there too: a pass where this one runs first)
+                    return
+                emulated.changed_ones = True
+                action(found_items[0])  # the previous scenario's frozen folder, renamed <side>/<scenario>
             return after
         first = lambda d: sorted(os.path.join(r, n) for r, _, names in os.walk(d) for n in names)[0]  # noqa: E731
         for name, action in (("changed", lambda d: add_to(first(d), b"x")), ("removed", lambda d: os.remove(first(d))),
@@ -1278,6 +1280,11 @@ class TestOrderAndFingerprints(unittest.TestCase):
             with self.subTest(name=name), mock.patch.object(EmulatedDocker, "changed_ones", False, create=True), \
                     self.assertRaises(reading.Refusal) as e:
                 self.run_the_judge(change(action))
+            self.assertIn("after their fingerprint" if name == "added" else "after its fingerprint", str(e.exception))
+            with self.subTest(name=name, variant="A"), mock.patch.object(EmulatedDocker, "changed_ones", False, create=True), \
+                    self.assertRaises(reading.JudgeError) as e:
+                self.run_the_judge(change(action, "A"))
+            self.assertNotIsInstance(e.exception, judge.TipFault)  # (A's runs come once B is built: not said to be the tip's)
             self.assertIn("after their fingerprint" if name == "added" else "after its fingerprint", str(e.exception))
 
 
@@ -1695,6 +1702,244 @@ class TestBounds(unittest.TestCase):
                 with self.subTest(option=option, value=value), contextlib.redirect_stderr(io.StringIO()), \
                         self.assertRaises(SystemExit):
                     judge.main(["--tooling", TOY, option, value])
+
+
+class TestTheBasesFailuresAndTheTime(unittest.TestCase):
+    """Review of 29 November 2026. What fails on the base's side (A) is never the candidate's refusal: before anything of B's
+    is built (A's sources, the headers taken from A, A's build and surveys, their time bound included), a failure to judge
+    said to be on the tip's side (TipFault, judge.fault « tip »); in A's runs afterwards, a plain JudgeError; chrono's own
+    compilation, a JudgeError. And one clock for the whole judgement (--budget) or its caller's SIGTERM stops the judge
+    with code 2, its running container removed; the containers of the judge's own commands carry a clock inside; every
+    container carries the label its caller gives (BEE_JUDGE_LABEL). Docker is the stand-in FAKE_DOCKER (TestBounds)."""
+
+    setUp, tearDown = TestBounds.setUp, TestBounds.tearDown
+
+    class Stand:
+        """A stand-in for container.Docker: each launch recorded, and ended as `outcome` says (an exception raised, an exit
+        status, or a callable given the command and the mounts that returns a CompletedProcess)."""
+
+        def __init__(self, outcome):
+            self.outcome, self.asked = outcome, []
+
+        def launch(self, command, mounts, pids=2, entry=None, timeout_seconds=3600):
+            self.asked.append((command, timeout_seconds))
+            if isinstance(self.outcome, BaseException):
+                raise self.outcome
+            if callable(self.outcome):
+                return self.outcome(command, mounts)
+            return subprocess.CompletedProcess(command, self.outcome, b"", b"said")
+
+    def judge_py(self, source_a, source_b, *more, env=None):
+        path = os.path.join(self.dir, "results", "judge.json")
+        r = subprocess.run([sys.executable, os.path.join(HERE, "judge.py"), "--tooling", source_a, "--source-a", source_a,
+                            "--source-b", source_b, "--json", path, "--workdir", self.dir, *more],
+                           env=dict(os.environ, FAKE_DOCKER_ID="sha256:" + "a" * 64, **(env or {})), capture_output=True, text=True, timeout=120)
+        with open(path, encoding="utf-8") as f:
+            return r, json.load(f)["judge"]
+
+    def toy_copy(self, name, change=None):
+        tree = os.path.join(self.dir, name)
+        shutil.copytree(TOY, tree, ignore=shutil.ignore_patterns("__pycache__"))
+        if change:
+            change(tree)
+        return tree
+
+    def test_the_bases_sources_missing_or_linked_are_the_tips_fault_the_candidates_a_refusal(self):
+        def without_rle_c(tree):
+            os.remove(os.path.join(tree, "rle.c"))
+
+        def linked(name):
+            def change(tree):
+                os.remove(os.path.join(tree, name))
+                os.symlink("/etc/hostname", os.path.join(tree, name))
+            return change
+        for what, a, b in (("A without a required source", without_rle_c, None), ("A's source a link", linked("rle.c"), None),
+                           ("a header taken from A, a link in both", linked("rle.h"), linked("rle.h"))):
+            with self.subTest(what):
+                tip, candidate = self.toy_copy(what + " A", a), self.toy_copy(what + " B", b)
+                r, said = self.judge_py(tip, candidate)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertEqual((said["code"], said["outcome"], said.get("fault"), said["machine_failure"]), (2, "environment_error", "tip", False))
+                self.assertIn("on the tip's side", said["reason"])
+                self.assertEqual(report.publish(os.path.join(self.dir, "results", "judge.json"), "2")["code"], "2")
+                self.assertFalse(os.path.exists(os.path.join(tip, "bee", "judge", "__pycache__")), "the plugin loaded, the base unchanged")
+        for what, b in (("B without a required source", without_rle_c), ("B's source a link", linked("rle.c"))):
+            with self.subTest(what):
+                r, said = self.judge_py(self.toy_copy(what + " A"), self.toy_copy(what + " B", b))
+                self.assertEqual((r.returncode, said["code"], said.get("fault")), (1, 1, None), r.stderr)
+        with open(self.log) as f:
+            self.assertNotIn("\nrun ", "\n" + f.read(), "nothing is built: the sources are read first")
+
+    def test_the_headers_taken_from_the_base_are_the_tips_fault(self):
+        plugin = toy_plugin.Project({})
+        tip = self.toy_copy("tip", lambda tree: (os.remove(os.path.join(tree, "rle.h")), os.symlink("/etc/hostname", os.path.join(tree, "rle.h"))))
+        with self.assertRaisesRegex(judge.TipFault, "rle.h: symbolic link refused"):
+            judge.copy_tooling(tip, tip, os.path.join(self.dir, "tooling"), plugin)
+
+    def test_a_build_or_its_surveys_failing_or_stopped_at_its_time(self):
+        """A's: the tip's fault; B's: a refusal; Docker's own failure: the machine's. Each under a clock inside, 30 s after
+        the judge's own (900 s)."""
+        plugin = toy_plugin.Project({})
+        sources = judge.copy_sources(TOY, os.path.join(self.dir, "sources"), plugin.SOURCES, plugin.REQUIRED_SOURCES)
+
+        def built(link):
+            def leave(command, mounts):
+                folders = {target: host for host, target, _ in mounts}
+                if "/output" in folders:
+                    os.makedirs(os.path.join(folders["/output"], "obj"), exist_ok=True)
+                    with open(os.path.join(folders["/output"], "obj", "rle.o"), "wb") as f:
+                        f.write(b"\x7fELF")
+                    if link:
+                        os.symlink("/etc/hostname", os.path.join(folders["/output"], "execution"))
+                    else:
+                        with open(os.path.join(folders["/output"], "execution"), "wb") as f:
+                            f.write(b"\x7fELF")
+                else:
+                    for name in ("symbols.txt", "sections.txt", "disassembly.txt"):
+                        with open(os.path.join(folders["/surveys"], name), "w") as f:
+                            f.write("rle.o:     file format elf64-x86-64\n")
+                return subprocess.CompletedProcess(command, 0, b"", b"")
+            return leave
+        for outcome, a_kind, b_kind in ((1, judge.TipFault, reading.Refusal),
+                                        (reading.Refusal("timeout of 900 s exceeded in the container (timeout)"), judge.TipFault, reading.Refusal),
+                                        (built(link=True), judge.TipFault, reading.Refusal),
+                                        (reading.MachineFailure("failure of the judge's machine"), reading.MachineFailure, reading.MachineFailure)):
+            for label, kind in (("A", a_kind), ("B", b_kind)):
+                with self.subTest(outcome=outcome, label=label):
+                    docker = self.Stand(outcome)
+                    output = os.path.join(self.dir, secrets_name())
+                    with self.assertRaises(kind) as raised:
+                        judge.build(docker, plugin, sources, TOY, output, label, self.dir)
+                    self.assertIs(type(raised.exception), kind)
+                    self.assertEqual(docker.asked[0][0][:4], ["timeout", "-s", "KILL", str(900 + container.GRACE)])
+                    self.assertEqual(docker.asked[0][1], 900)
+        docker = self.Stand(built(link=False))
+        self.assertIn("program", judge.build(docker, plugin, sources, TOY, os.path.join(self.dir, "fine"), "A", self.dir))
+        self.assertEqual([c[:4] for c, _ in docker.asked], [["timeout", "-s", "KILL", str(900 + container.GRACE)]] * 2, "the surveys too")
+
+    def test_chronos_compilation_stopped_at_its_time_is_a_failure_to_judge(self):
+        docker = self.Stand(reading.Refusal("timeout of 300 s exceeded in the container (timeout)"))
+        with self.assertRaisesRegex(reading.JudgeError, "chrono's compilation: stopped at its time bound") as raised:
+            container.compile_stopwatch(docker, os.path.join(self.dir, "w"))
+        self.assertIs(type(raised.exception), reading.JudgeError)
+        self.assertEqual(docker.asked[0][0][:4], ["timeout", "-s", "KILL", str(300 + container.GRACE)])
+
+    def test_what_fails_in_As_run_is_a_failure_to_judge_and_in_Bs_a_refusal(self):
+        """container.Execution: A's container (its exit, its time bound, its measurements) is the base's: a JudgeError, not
+        said to be the tip's (A runs once B is built); B's, a refusal; Docker's own failure, the machine's. The tmpfs is
+        played (no root here): what matters is the blame."""
+        def unmounted(*command, timeout=None):
+            if command[0] == "umount":
+                for name in os.listdir(command[-1]):
+                    shutil.rmtree(os.path.join(command[-1], name))
+        for folder in ("chrono", "A", "B", "inputs"):
+            os.makedirs(os.path.join(self.dir, folder))
+
+        def lines(text):
+            return lambda command, mounts: subprocess.CompletedProcess(command, 0, text.encode(), b"")
+        plan = [("verify", [container.HARNESS, "verify", "/inputs", "/outputs"])]
+        outcomes = (1, reading.Refusal("timeout of 2100 s exceeded in the container (/chrono/chrono)"), lines(""), lines("{x\n"),
+                    lines(json.dumps({"token": "not it", "label": "verify", "code": 0, "signal": 0}) + "\n"))
+        with mock.patch.object(container, "mount_point", side_effect=unmounted):
+            for outcome in outcomes:
+                for variant, kind in (("A", reading.JudgeError), ("B", reading.Refusal)):
+                    with self.subTest(outcome=outcome, variant=variant), self.assertRaises(kind) as raised:
+                        run = container.Execution(self.Stand(outcome), os.path.join(self.dir, "chrono"),
+                                                  {v: os.path.join(self.dir, v) for v in "AB"}, self.dir)
+                        run.launch(variant, os.path.join(self.dir, "inputs"), os.path.join(self.dir, secrets_name()), plan)
+                    self.assertIs(type(raised.exception), kind)
+            for variant in "AB":
+                with self.subTest(machine=variant), self.assertRaises(reading.MachineFailure):
+                    container.Execution(self.Stand(reading.MachineFailure("failure of the judge's machine")), os.path.join(self.dir, "chrono"),
+                                        {v: os.path.join(self.dir, v) for v in "AB"}, self.dir).launch(
+                        variant, os.path.join(self.dir, "inputs"), os.path.join(self.dir, secrets_name()), plan)
+
+    def test_the_bases_outputs_read_by_the_plugin_are_never_the_candidates_refusal(self):
+        os.makedirs(os.path.join(self.dir, "f"))
+        with open(os.path.join(self.dir, "f", "s"), "wb") as f:
+            f.write(b"not a status\n")
+        frozen = {"f": reading.freeze(os.path.join(self.dir, "f"))}
+        for blame, kind in ((reading.Refusal, reading.Refusal), (reading.JudgeError, reading.JudgeError)):
+            view = reading.Outputs({"f": os.path.join(self.dir, "f")}, frozen=frozen, blame=blame)
+            for read in (lambda v: v.require("f", "missing"), lambda v: v.status("f", "s"), lambda v: reading.Outputs(v).require("f", "gone")):
+                with self.subTest(blame=blame), self.assertRaises(kind) as raised:
+                    read(view)
+                self.assertIs(type(raised.exception), kind)
+        with open(os.path.join(self.dir, "f", "s"), "ab") as f:
+            f.write(b"changed")
+        with self.assertRaises(reading.JudgeError) as raised:
+            reading.Outputs({"f": os.path.join(self.dir, "f")}, frozen=frozen, blame=reading.JudgeError).check_unchanged()
+        self.assertNotIsInstance(raised.exception, judge.TipFault)
+        with self.assertRaises(reading.Refusal):
+            reading.Outputs({"f": os.path.join(self.dir, "f")}, frozen=frozen).check_unchanged()
+        self.assertIs(judge.blame_of("A"), reading.JudgeError)
+        self.assertIs(judge.blame_of("B"), reading.Refusal)
+
+    def test_judge_json_says_the_tips_fault_on_a_failure_to_judge_alone(self):
+        path = os.path.join(self.dir, "results", "judge.json")
+        for code, tip, expected in ((2, True, "tip"), (2, False, None), (1, True, None)):
+            with self.subTest(code=code, tip=tip), mock.patch.dict(judge.FAILURE, json=path, judge={}), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(judge.stop_it(code, "judge: error", tip=tip), code)
+                with open(path, encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["judge"].get("fault"), expected)
+
+    def test_the_judgements_time_or_its_callers_word_stops_it_with_code_2_its_container_removed(self):
+        tip = self.toy_copy("tip")
+        beginning = time.monotonic()
+        r, said = self.judge_py(tip, tip, "--budget", "2", env={"FAKE_DOCKER_ENDLESS": "1"})
+        self.assertLess(time.monotonic() - beginning, 60)
+        self.assertEqual((r.returncode, said["code"], said["outcome"], said.get("fault"), said["machine_failure"]),
+                         (2, 2, "environment_error", None, False), r.stderr)
+        self.assertIn("the judgement's time is used up (--budget)", said["reason"])
+        with open(self.log) as f:
+            name = re.search(r"^run --name (bee-judge-[0-9a-f]{12}) ", f.read(), re.M).group(1)
+        with open(self.log) as f:
+            self.assertIn(f"\nrm -f {name}\n", f.read(), "the container that ran, removed on the way out")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            judge.main(["--tooling", tip, "--budget", "0"])
+        os.remove(self.log)
+        process = subprocess.Popen([sys.executable, os.path.join(HERE, "judge.py"), "--tooling", tip, "--source-a", tip, "--source-b", tip,
+                                    "--json", os.path.join(self.dir, "results", "judge.json"), "--workdir", self.dir],
+                                   env=dict(os.environ, FAKE_DOCKER_ID="sha256:" + "a" * 64, FAKE_DOCKER_ENDLESS="1"),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(600):  # until its first container runs
+                if os.path.exists(self.log) and "\nrun " in "\n" + text_of_file(self.log):
+                    break
+                time.sleep(0.05)
+            process.terminate()  # (SIGTERM, as the hive's judge_process sends it)
+            self.assertEqual(process.wait(timeout=60), 2)
+        finally:
+            process.kill()
+        with open(os.path.join(self.dir, "results", "judge.json"), encoding="utf-8") as f:
+            self.assertIn("stopped by its caller (SIGTERM)", json.load(f)["judge"]["reason"])
+        with open(self.log) as f:
+            self.assertRegex(f.read(), r"\nrm -f bee-judge-[0-9a-f]{12}\n")
+
+    def test_every_container_carries_the_label_its_caller_gives(self):
+        def run_line():
+            with open(self.log) as f:
+                line = f.readline()
+            os.remove(self.log)
+            return line.split()
+        container.Docker("i").launch(["true"], [])
+        self.assertNotIn("--label", run_line())
+        with mock.patch.dict(os.environ, {"BEE_JUDGE_LABEL": "ab" * 8}):
+            container.Docker("i").launch(["true"], [])
+        arguments = run_line()
+        self.assertEqual(arguments[arguments.index("--label") + 1], "bee.judge=" + "ab" * 8)
+        for wrong in ("", "AB" * 8, "ab" * 7, "ab" * 8 + "\n", "ab" * 8 + ",x=y"):
+            with self.subTest(wrong=wrong), mock.patch.dict(os.environ, {"BEE_JUDGE_LABEL": wrong}), self.assertRaises(reading.JudgeError):
+                container.Docker("i").launch(["true"], [])
+
+
+def secrets_name():
+    return "f" + os.urandom(6).hex()
+
+
+def text_of_file(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
 
 
 def git_test(repo, *args):

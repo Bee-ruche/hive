@@ -34,6 +34,10 @@ ETC = {"hostname": "judge\n", "hosts": "127.0.0.1\tlocalhost\n", "resolv.conf": 
 # /sys/fs/cgroup/cpu under cgroup v1), through the image's link to its root (Dockerfile.base) (ruche-0136).
 LINK = "/.root"
 DEPTH = 8
+GRACE = 30  # a container the judge launches for its own commands ends itself this many seconds after its time bound, should the judge be gone
+# The judge's caller may name every container of one judgement by a label of its own (BEE_JUDGE_LABEL, the hive's common kind),
+# to remove those left running by a judge it had to kill (hive.py: judge_process).
+LABEL = re.compile(r"[0-9a-f]{16,64}")
 
 
 def place_at(mounts):
@@ -79,6 +83,11 @@ class Docker:
         name = "bee-judge-" + secrets.token_hex(6)
         cmd = ["docker", "run", "--name", name, "--pids-limit", str(pids),
                "--memory", self.memory, "--memory-swap", self.memory] + self.BOUNDS + ISOLATION
+        label = os.environ.get("BEE_JUDGE_LABEL")
+        if label is not None:
+            if not LABEL.fullmatch(label):
+                raise JudgeError("invalid BEE_JUDGE_LABEL (16 to 64 lower-case hexadecimal digits)")
+            cmd += ["--label", "bee.judge=" + label]  # (Docker's own record: nothing the container sees)
         if entry is not None:
             cmd.append("-i")
         for host, target, read_only in place_at(mounts):
@@ -92,10 +101,10 @@ class Docker:
                        for f, g, end in ((p.stdout, kept[0], False), (p.stderr, kept[1], True))]
             for f in readers:
                 f.start()
-            with contextlib.suppress(BrokenPipeError):  # a token and a plan: far below a pipe's capacity
-                p.stdin.write(entry or b"")
-                p.stdin.close()
             try:
+                with contextlib.suppress(BrokenPipeError):  # a token and a plan: far below a pipe's capacity
+                    p.stdin.write(entry or b"")
+                    p.stdin.close()
                 p.wait(timeout=timeout_seconds)
             except subprocess.TimeoutExpired:
                 state = survey(name, kill_it=True)
@@ -103,6 +112,12 @@ class Docker:
                 if state.get("Status") in (None, "created"):  # never started: the machine's failure; once run, a refusal
                     raise MachineFailure(f"failure of the judge's machine: container never started within {timeout_seconds} s ({command[0]})")
                 raise Refusal(f"timeout of {timeout_seconds} s exceeded in the container ({command[0]})")
+            except BaseException:  # the judge itself stopped (judge.py: its time, or its caller's SIGTERM): its container goes first
+                try:
+                    subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=120)
+                finally:
+                    p.kill()
+                raise
             finally:
                 for f in readers:
                     f.join()
@@ -190,14 +205,27 @@ def open_folder(path):
     return path
 
 
+def own_command(docker, command, mounts, pids, seconds, blame, what):
+    """A container of a command the judge chooses (a variant's build, its surveys, chrono's compilation), to its end or its
+    time bound. The command runs under « timeout », inside, GRACE seconds after the judge's own clock: the container ends even
+    if the judge is gone (killed by its caller). Its time bound reached is `blame`'s (B's: Refusal; A's: judge.TipFault; the
+    judge's own chrono: JudgeError); Docker's own failure is always the machine's."""
+    try:
+        return docker.launch(["timeout", "-s", "KILL", str(seconds + GRACE)] + command, mounts, pids=pids, timeout_seconds=seconds)
+    except MachineFailure:
+        raise
+    except Refusal:  # Docker.launch's word for a container that ran and was stopped at its time
+        raise blame(f"{what}: stopped at its time bound ({seconds} s)") from None
+
+
 def compile_stopwatch(docker, workdir):
     """Compiles the COMMON JUDGE's chrono launcher (never a line of the project or of the PR), in the container."""
     source = os.path.join(workdir, "chrono-source")
     os.makedirs(source)
     shutil.copyfile(os.path.join(HERE, "chrono.c"), os.path.join(source, "chrono.c"))
     output = open_folder(os.path.join(workdir, "chrono-build"))
-    r = docker.launch(["sh", "-c", "umask 000 && cc -O2 -std=gnu99 -Wall -Wextra /source/chrono.c -o /output/chrono"],
-                      [(source, "/source", True), (output, "/output", False)], pids=64, timeout_seconds=300)
+    r = own_command(docker, ["sh", "-c", "umask 000 && cc -O2 -std=gnu99 -Wall -Wextra /source/chrono.c -o /output/chrono"],
+                    [(source, "/source", True), (output, "/output", False)], 64, 300, JudgeError, "chrono's compilation")
     if r.returncode != 0:
         raise JudgeError("chrono's compilation failed: " + clean(r.stderr))
     stopwatch = os.path.join(workdir, "chrono")
@@ -216,7 +244,11 @@ class Execution:
 
     def launch(self, variant, inputs, outputs, plan, valgrind=False, timeout_seconds=1800):
         """plan: [(label, [program, arguments…])], HARNESS among them. Returns {label: measurement}.
-        Plan, options and the harness's arguments go through standard inputs: same argv and files in every mode."""
+        Plan, options and the harness's arguments go through standard inputs: same argv and files in every mode.
+        What fails in B's container (its end, its time bound, its outputs, its measurements) is a refusal; in A's, the
+        base's, a failure to judge (JudgeError), never the candidate's refusal. Not the tip's fault said as such either
+        (judge.TipFault): A runs here once B is built, and the hive asks then about the tip itself."""
+        blame = JudgeError if variant == "A" else Refusal
         lines = []
         for label, command in plan:
             i = command.index(HARNESS) + 1 if HARNESS in command else len(command)
@@ -241,27 +273,34 @@ class Execution:
             fixed_times(root)
             mounts = [(os.path.join(root, n), "/" + n, n != "outputs") for n in ("chrono", "variant", "inputs", "outputs")]
             mounts += [(os.path.join(root, "etc", n), "/etc/" + n, True) for n in ETC]
-            r = self.docker.launch(["/chrono/chrono"], mounts, pids=2, entry=entry.encode(), timeout_seconds=timeout_seconds * len(plan) + 300)
-            copy_out(os.path.join(root, "outputs"), outputs)
+            try:
+                r = self.docker.launch(["/chrono/chrono"], mounts, pids=2, entry=entry.encode(), timeout_seconds=timeout_seconds * len(plan) + 300)
+                copy_out(os.path.join(root, "outputs"), outputs)
+            except MachineFailure:
+                raise
+            except Refusal as error:  # its time bound reached, or outputs that cannot be read
+                if blame is Refusal:
+                    raise
+                raise blame(f"{variant}: {error}") from None
         finally:
             mount_point("umount", root)
             os.rmdir(root)
         if r.returncode != 0:
-            raise Refusal(f"the launcher failed for {variant} (code {r.returncode}): " + clean(r.stderr))
+            raise blame(f"the launcher failed for {variant} (code {r.returncode}): " + clean(r.stderr))
         measurements = {}
         lines = [l for l in r.stdout.decode("utf-8", "replace").splitlines() if l.strip()]
         if len(lines) != len(plan):
-            raise Refusal(f"{variant}: {len(lines)} measurement(s) for {len(plan)} command(s)")
+            raise blame(f"{variant}: {len(lines)} measurement(s) for {len(plan)} command(s)")
         for line, (label, _) in zip(lines, plan):
             try:
                 m = json.loads(line)
             except ValueError:
-                raise Refusal(f"{variant}: unreadable measurement line ({label})")
+                raise blame(f"{variant}: unreadable measurement line ({label})")
             if not isinstance(m, dict) or m.get("token") != token or m.get("label") != label:
-                raise Refusal(f"{variant}: measurement line not authentic ({label})")
+                raise blame(f"{variant}: measurement line not authentic ({label})")
             if m.get("code") != 0 or m.get("signal") != 0:
-                raise Refusal(f"{variant}/{label}: code {m.get('code')}, signal {m.get('signal')}. " + clean(r.stderr, 800))
+                raise blame(f"{variant}/{label}: code {m.get('code')}, signal {m.get('signal')}. " + clean(r.stderr, 800))
             if valgrind and not isinstance(m.get("instructions"), int):
-                raise Refusal(f"{variant}/{label}: Valgrind's summary missing or unreadable")
+                raise blame(f"{variant}/{label}: Valgrind's summary missing or unreadable")
             measurements[label] = m
         return measurements

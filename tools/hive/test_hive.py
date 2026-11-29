@@ -22527,5 +22527,112 @@ class TestTheTallyReadsSignals(unittest.TestCase):
         self.assertEqual((entry["outlook"], entry["effort"]), ("dead_end", "lt1h"), "a dead end recorded with its effort")
 
 
+# A stand-in for docker on PATH: logs its arguments; `ps` lists one container.
+DOCKER_LISTING = "#!/bin/sh\necho \"$@\" >> \"$DOCKER_LOG\"\n[ \"$1\" = ps ] && echo 0123456789ab\nexit 0\n"
+# A stand-in for the common judge's program: says its label, starts a helper in its session, and on SIGTERM either stops
+# (STOPS=1: writes « told » and exits 2) or holds on, as its helper does.
+JUDGE_THAT_HANGS = r"""import os, signal, subprocess, sys, time
+folder = sys.argv[1]
+open(os.path.join(folder, "label"), "w").write(os.environ.get("BEE_JUDGE_LABEL", ""))
+def told(*_):
+    open(os.path.join(folder, "told"), "w").write("SIGTERM")
+    if os.environ.get("STOPS") == "1":
+        sys.exit(2)
+signal.signal(signal.SIGTERM, told)
+helper = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"])
+open(os.path.join(folder, "helper"), "w").write(str(helper.pid))
+if os.environ.get("QUICK") == "1":
+    helper.kill()
+    print("judged")
+    sys.exit(0)
+time.sleep(60)
+"""
+
+
+class TestTheCommonJudgesProcess(unittest.TestCase):
+    """Review of 29 November 2026: the common judge is given the judgement's time less the margin (--budget); it runs in a
+    session of its own, its containers under a label of its own (BEE_JUDGE_LABEL); past its time it is told to stop
+    (SIGTERM), its session is killed whole JUDGE_STOP_SECONDS later, and every container under its label removed. Its
+    word that a failure is on the tip's side (judge.fault « tip » in its judge.json, code 2 and exit 2) is carried."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        (self.tmp / "bin").mkdir()
+        (self.tmp / "bin/docker").write_text(DOCKER_LISTING)
+        (self.tmp / "bin/docker").chmod(0o755)
+        (self.tmp / "judge.py").write_text(JUDGE_THAT_HANGS)
+        patched = mock.patch.dict(os.environ, {"PATH": f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "DOCKER_LOG": str(self.tmp / "docker.log")})
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def helper_gone(self):
+        pid = int((self.tmp / "helper").read_text())
+        for _ in range(100):
+            try:
+                if Path(f"/proc/{pid}/stat").read_text().split(") ")[-1].startswith("Z"):
+                    return True
+            except OSError:
+                return True
+            time.sleep(0.05)
+        return False
+
+    def test_a_judge_past_its_time_is_told_then_killed_whole_and_its_containers_removed(self):
+        for stops in ("1", "0"):
+            with self.subTest(stops=stops), mock.patch.dict(os.environ, {"STOPS": stops}), mock.patch.object(hive, "JUDGE_STOP_SECONDS", 1), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                for name in ("told", "docker.log"):
+                    (self.tmp / name).unlink(missing_ok=True)
+                beginning = time.monotonic()
+                self.assertIsNone(hive.judge_process([sys.executable, str(self.tmp / "judge.py"), str(self.tmp)], 3))
+                self.assertLess(time.monotonic() - beginning, 15, "neither the judge nor its helper holds the hive")
+                self.assertEqual((self.tmp / "told").read_text(), "SIGTERM", "told to stop first, to remove its containers itself")
+                self.assertTrue(self.helper_gone(), "its session killed whole")
+                label = (self.tmp / "label").read_text()
+                self.assertRegex(label, r"\A[0-9a-f]{32}\Z")
+                self.assertEqual((self.tmp / "docker.log").read_text().splitlines(),
+                                 [f"ps -aq --filter label=bee.judge={label}", "rm -f 0123456789ab"])
+
+    def test_a_judge_that_ends_in_time_is_answered_and_its_label_swept(self):
+        with mock.patch.dict(os.environ, {"QUICK": "1"}), contextlib.redirect_stderr(io.StringIO()):
+            ran = hive.judge_process([sys.executable, str(self.tmp / "judge.py"), str(self.tmp)], 30)
+        self.assertEqual((ran.returncode, ran.stdout), (0, "judged\n"))
+        self.assertEqual((self.tmp / "docker.log").read_text().splitlines()[0], f"ps -aq --filter label=bee.judge={(self.tmp / 'label').read_text()}")
+        labels = set()
+        for _ in range(2):
+            with mock.patch.dict(os.environ, {"QUICK": "1"}), contextlib.redirect_stderr(io.StringIO()):
+                hive.judge_process([sys.executable, str(self.tmp / "judge.py"), str(self.tmp)], 30)
+            labels.add((self.tmp / "label").read_text())
+        self.assertEqual(len(labels), 2, "a label of its own for each judgement")
+
+    def test_the_budget_given_and_the_tips_fault_carried(self):
+        root = self.tmp / "registry"
+        (root / "tools/judge").mkdir(parents=True)
+        registry = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])
+        shutil.copy(registry / "tools/judge/report.py", root / "tools/judge/report.py")
+        (root / "tools/judge/judge.py").write_text(
+            "import json, os, sys\nargs = sys.argv[1:]\n"
+            "open(os.environ['ARGS_FILE'], 'w').write(json.dumps(args))\n"
+            "said = json.loads(os.environ['SAID'])\n"
+            "open(args[args.index('--json') + 1], 'w').write(json.dumps({'judge': said}))\n"
+            "sys.exit(int(os.environ['EXIT']))\n")
+        base, candidate = self.tmp / "w/base", self.tmp / "w/candidate"
+        base.mkdir(parents=True), candidate.mkdir()
+        tip_said = {"code": 2, "outcome": "environment_error", "machine_failure": False, "fault": "tip", "reason": "judge: error, on the tip's side"}
+        for said, exit_code, expected in ((tip_said, 2, {"code": 2, "fault": "tip"}),
+                                          ({**tip_said, "fault": None}, 2, {"code": 2}),
+                                          ({**tip_said, "fault": "TIP"}, 2, {"code": 2}),
+                                          ({**tip_said, "code": 1, "outcome": "refusal"}, 2, {"code": 2}),
+                                          (tip_said, 1, {"code": 2}),
+                                          ({"code": 1, "outcome": "refusal", "machine_failure": False, "reason": "B"}, 1, {"code": 1, "report": {}})):
+            with self.subTest(said=said, exit_code=exit_code), contextlib.redirect_stderr(io.StringIO()), \
+                    mock.patch.dict(os.environ, {"ARGS_FILE": str(self.tmp / "args"), "SAID": json.dumps(said), "EXIT": str(exit_code)}):
+                answer = hive.common_judge(root, timeout=500)(base, candidate, {"id": "toy-0004"}, "1" * 40, "2" * 40)
+                self.assertEqual(answer, expected)
+        args = json.loads((self.tmp / "args").read_text())
+        self.assertEqual(args[args.index("--budget") + 1], str(500 - hive.REFERENCE_MARGIN))
+        self.assertLess(hive.JUDGE_STOP_SECONDS, hive.REFERENCE_MARGIN, "the judge's own clock comes before the hive tells it to stop")
+
+
 if __name__ == "__main__":
     unittest.main()

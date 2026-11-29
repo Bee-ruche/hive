@@ -64,8 +64,8 @@ ENTRIES = 20000          # files and folders under the paths one container is gi
 # so what would need one (128-bit integers, long double) stops its link. The relay kind reads the same table (relay.py).
 IMAGES = {"common": (), "rust": ("rustc", "lld"), "wasm": ("clang-18", "lld-18", "wabt")}
 CONTROL = 3              # the control's builds are given this many times a candidate's time
-GRACE = 30               # a container ends itself this many seconds after its time bound, should the judge be gone
-OVERHEAD = 10            # seconds counted for one container's start and end
+GRACE = 30               # a container ends itself this many seconds after its time bound, should the judge be gone (above OVERHEAD)
+OVERHEAD = 10            # seconds counted for one container's start and end: allowed on top of its bound for Docker's start-up (launch)
 SEED = re.compile(r"[0-9a-f]{64}")
 STATE = {}               # what the report says of a judgement that stops: the step, the seed
 
@@ -308,11 +308,13 @@ def bounded_folder(path, megabytes):
 def launch(docker, command, mounts, pids, seconds, blame, what, entry=None):
     """One container, to its end. A time bound reached, or an exit status that is not 0, is `blame`'s (Refusal: the
     candidate's doing; JudgeError: the project's or the machine's). Docker's own failure is always the machine's."""
-    # The judge stops a container at its time bound (container.Docker.launch). Should the judge itself be killed, the
-    # container still ends: the command runs under « timeout », inside, a little later.
+    # The judge stops a container at its time bound (container.Docker.launch), counted from « docker run »: Docker's own
+    # start-up is allowed OVERHEAD seconds on top of it (budget counts them), so that a step near its bound on a busy
+    # machine is not stopped for the time Docker took. Should the judge itself be killed, the container still ends: the
+    # command runs under « timeout », inside, a little later.
     command = ["timeout", "-s", "KILL", str(seconds + GRACE)] + command
     try:
-        ran = docker.launch(command, mounts, pids=pids, entry=entry, timeout_seconds=seconds)
+        ran = docker.launch(command, mounts, pids=pids, entry=entry, timeout_seconds=seconds + OVERHEAD)
     except MachineFailure:
         raise
     except Refusal:  # container.Docker.launch's word for a container that ran and was stopped at its time

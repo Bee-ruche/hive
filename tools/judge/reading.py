@@ -6,6 +6,7 @@ commands. Nothing in this module follows a link, opens a special file or reads b
 bounded size. A project's plugin sees the outputs only through `Outputs`.
 """
 
+import contextlib
 import hashlib
 import os
 import re
@@ -157,13 +158,25 @@ class Outputs:
     plugin keeps its own, translated here in the path's last component (« c/k000.6 » reads « c/e0012.6 »).
 
     With `frozen` ({side: freeze's fingerprint}, always passed by the judge), only what was frozen is read: a file
-    changed, added or removed after its fingerprint is a refusal (ruche-0036)."""
+    changed, added or removed after its fingerprint is a refusal (ruche-0036).
 
-    def __init__(self, roots, names=None, frozen=None):
+    `blame`: what an output missing, unreadable or changed is. A refusal for B's; for A's, the base's, a failure to judge
+    (JudgeError): the candidate is never refused for what the base's own run left."""
+
+    def __init__(self, roots, names=None, frozen=None, blame=Refusal):
         if isinstance(roots, Outputs):  # a new view of the same frozen outputs: its reads count separately
-            roots, names, frozen = roots._roots, roots._names if names is None else names, roots.frozen
-        self._roots, self._names, self.frozen = dict(roots), dict(names or {}), frozen
+            roots, names, frozen, blame = roots._roots, roots._names if names is None else names, roots.frozen, roots.blame
+        self._roots, self._names, self.frozen, self.blame = dict(roots), dict(names or {}), frozen, blame
         self.read_paths = set()
+
+    @contextlib.contextmanager
+    def _blamed(self):
+        try:
+            yield
+        except Refusal as error:
+            if self.blame is Refusal:
+                raise
+            raise self.blame(f"the base's own outputs: {error}") from None
 
     def __iter__(self):  # its folders (judge.erase)
         return iter(self._roots.values())
@@ -189,25 +202,28 @@ class Outputs:
     def require(self, side, relative, maximum=OUTPUT_FILE_MAX):
         data = self.read(side, relative, maximum)
         if data is None:
-            raise Refusal(f"output missing: {relative}")
+            raise self.blame(f"output missing: {relative}")
         return data
 
     def status(self, side, relative):
-        return status(None, relative, self.require(side, relative, 64))
+        with self._blamed():
+            return status(None, relative, self.require(side, relative, 64))
 
     def written(self, side, path, maximum=OUTPUT_FILE_MAX):
         """The output written under this path (no translation of names), as it was frozen."""
-        data = read_output(self._root(side), path, maximum)
-        fingerprint = None if data is None else hashlib.sha256(data).hexdigest()
-        if self.frozen is not None and fingerprint != self.frozen[side].get(path):
-            raise Refusal(f"output changed, added or removed after its fingerprint: {clean(path, 200)}")
+        with self._blamed():
+            data = read_output(self._root(side), path, maximum)
+            fingerprint = None if data is None else hashlib.sha256(data).hexdigest()
+            if self.frozen is not None and fingerprint != self.frozen[side].get(path):
+                raise Refusal(f"output changed, added or removed after its fingerprint: {clean(path, 200)}")
         return data
 
     def check_unchanged(self):
         """After the comparison: each folder is still exactly what was frozen (listing and contents)."""
-        for side, root in self._roots.items():
-            if freeze(root) != self.frozen[side]:
-                raise Refusal(f"outputs changed, added or removed after their fingerprint (side {side})")
+        with self._blamed():
+            for side, root in self._roots.items():
+                if freeze(root) != self.frozen[side]:
+                    raise Refusal(f"outputs changed, added or removed after their fingerprint (side {side})")
 
     def covers(self, side, name):
         """True if an output read on this side bears the input's name (« c/k000.6 » covers k000)."""

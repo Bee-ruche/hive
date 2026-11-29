@@ -67,8 +67,8 @@ by name and uses these names alone:
   generator (python, on the host) and reads the files it leaves, under neutral names (`k000`…).
 - `reading`: `JudgeError` (code 2: the environment, the base or the plugin is wrong), `Refusal` (code 1: B is refused),
   `clean(text)` (bytes from the container made safe to put in a message), and the `Outputs` view it is given:
-  `require(side, path)` (the bytes, or a refusal if missing), `read(side, path)` (the bytes or `None`), `status(side, path)`
-  (a harness's status file « CODE INTEGER »: two integers).
+  `require(side, path)` (the bytes, or a refusal if missing; for A's outputs, a `JudgeError`), `read(side, path)` (the bytes
+  or `None`), `status(side, path)` (a harness's status file « CODE INTEGER »: two integers).
 
 A scenario's `measurement` is chrono's line for it: `user_s` and `system_s` (processor time, read by `wait4`), `wall_s`,
 `maxrss_kb` (maximum memory), `instructions` (under Valgrind, else `None`), `code` and `signal`.
@@ -180,6 +180,25 @@ say another (code 2 otherwise; a refusal needs no report). The hive takes its fi
 the command line (`given`, `--seed`, `--order-seed`: a local reproduction). `report.py --verify` refuses any report
 whose seeds were not both drawn, or that does not say: a reproduction is never taken for a judgement (its seed is no longer drawn
 after the build). Refusing rather than marking keeps one rule on the verdict side: only a judgement passes.
+
+**The base's failures are never the candidate's.** What fails on A's side is a failure to judge (code 2), never B's
+refusal: before anything of B's is built (A's sources, a link or a required source missing; the headers the judge takes
+from A; A's build and its surveys, their time bound included), it is said to be on the tip's side (`TipFault`:
+`judge.fault` « tip » in judge.json, « on the tip's side » in the reason), as the reference and relay kinds say it, and the
+hive stops judging and charges no candidate ([protocol.md](protocol.md)); in A's runs afterwards (its exit, its time bound,
+its outputs, read by the plugin through `Outputs` as B's are), a plain code 2, after which the hive asks about the tip
+itself. The judge's own chrono that does not compile in time is a code 2 too.
+
+**The judgement's time.** `--budget SECONDS` (the hive gives `judge.timeout_seconds` less its margin) is one clock for the
+whole judgement: the containers' own bounds (900 s for a build or its surveys, 3,600 s for a verification, 1,800 s for a
+scenario) cannot be added up to fit it, since the plugin's sides, scenarios and repetitions multiply them. At that clock,
+or on SIGTERM from its caller, the judge removes the container that runs (`docker rm -f`), unmounts its tmpfs, removes its
+work folder and stops with code 2, whoever ran. A candidate slow or spinning below its containers' own bounds therefore
+costs a failure to judge rather than a refusal. The containers of the judge's own commands (builds, surveys, chrono's
+compilation) run under `timeout -s KILL`, inside, 30 seconds after their bound (`container.GRACE`), and each execution
+under chrono's own clock: none outlives its bound if the judge is killed. The hive runs the judge in a session of its own,
+its containers under a label of its own (`BEE_JUDGE_LABEL`); past its time it sends SIGTERM, kills the session a minute
+later, and removes any container under that label.
 
 **Declared history.** A plugin may read files of the project frozen at an old commit by their git id (a corpus of the
 project as it was): judging refuses any git transport (`GIT_ALLOW_PROTOCOL`), so those commits are in the base's repository

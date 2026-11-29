@@ -416,8 +416,10 @@ class TestWhatAnOutcomeMeans(unittest.TestCase):
                 reference.launch(Docker(MachineFailure("failure of the judge's machine")), ["sh"], [], 5, 7, blame, "the step")
         docker = Docker(0)
         self.assertEqual(reference.launch(docker, ["x"], [("a", "/a", True)], 9, 11, Refusal, "s", entry=b"n\n").returncode, 0)
-        self.assertEqual(docker.asked, (["timeout", "-s", "KILL", "41", "x"], [("a", "/a", True)], 9, b"n\n", 11),
-                         "the command under a time of its own, a little after the judge's: it ends even if the judge is gone")
+        self.assertEqual(docker.asked, (["timeout", "-s", "KILL", "41", "x"], [("a", "/a", True)], 9, b"n\n", 21),
+                         "the command under a time of its own, a little after the judge's: it ends even if the judge is gone; "
+                         "the judge's own clock, from « docker run », allows OVERHEAD for Docker's start-up")
+        self.assertLess(reference.OVERHEAD, reference.GRACE, "the time inside ends after the judge's own clock, start-up included")
 
     def test_the_command_line(self):
         for wrong in (["--tip", "t", "--seed", "xyz"], ["--tip", "t", "--seed", "A" * 64], ["--tip", "t"]):
