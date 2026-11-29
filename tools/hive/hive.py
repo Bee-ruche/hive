@@ -13428,6 +13428,11 @@ def cmd_start(args):
     if removed:
         print(f"REMOVED {removed} leftover file(s) or folder(s) of an earlier run")
     print(f"STARTED {branch} at {tip}")
+    # The project's check again, as « next » gave it: the local bee's launcher keeps this line with STARTED, and runs it
+    # in the sandbox itself (local.sh sandbox --check), so that no assistant copies a project's text into a command.
+    check = config.get("check", "")
+    if check and ONE_LINE.match(check):
+        print(f"CHECK (inside the sandbox only): {SANDBOX} {check}")
     print(f"THEN: change only the task's files; build and test inside the sandbox only, never on the host; run no git command "
           f"yourself; then run: hive.py submit --project {config['repo']} --task {task['id']} --deal {args.deal} {said_again(args)} "
           "--message \"<one line: what you changed>\" --model <identifier>")

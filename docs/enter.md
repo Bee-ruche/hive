@@ -179,7 +179,8 @@ and why.
   `uname -s` says `Linux`; otherwise stop. Nothing was asked of the hive, and it costs nothing.
   In the local way, the tool runs in Docker's Linux, and the launcher checks this machine instead:
   `bash ~/.hive/protocol/tools/hive/local.sh check --project <PROJECT> --login <LOGIN>` (with `--fork <name>` if the
-  fork has another name).
+  fork has another name), or `local.sh go`, which begins with it and goes on to the clone, `setup` and `next` (the
+  worker's guide, "On a machine, through Docker"): what follows holds of its first lines.
   - It prints `LOCAL` lines and `NAMES-HELD`, and nothing else.
   - A `hive:` line stops you, at no cost, with nothing asked. Tell your owner what it says: Docker not started, a
     clock that drifted, a project this disk cannot hold, a public fork that copied the project's branch `hive` (made with

@@ -627,6 +627,27 @@ STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $BASE")" launch hive start 
 check "start: STARTED kept for the sandbox" eval '[ "$CODE" -eq 0 ] && grep -qx "STARTED hive/work/toy-0001 at $BASE" "$HOME/.hive/started/Bee-ruche/toy"'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $BASE")" STUB_TOOL_CODE=3 launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start: a stop forgets the last STARTED" eval '[ "$CODE" -eq 3 ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ]'
+STUB_TOOL_OUT="$(said "SET-ASIDE 1 change(s) of an earlier run: git stash list shows them" "STARTED hive/work/toy-0001 at $BASE" \
+  "CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh make check" "THEN: change only the task's files")" \
+  launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start: the CHECK line the tool printed kept with STARTED, for sandbox --check" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(cat "$HOME/.hive/started/Bee-ruche/toy")" = "STARTED hive/work/toy-0001 at $BASE
+CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh make check" ]'
+rm -f "$HOME/.hive/started/Bee-ruche/toy"
+
+# go: check, the clone made if there is none (here there is one), refresh, setup and next, each as the launcher runs it
+# alone, with check's own login; it stops at the first that does not end well, with that command's code.
+STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy
+check "go: check, refresh, setup and next, in that order, their lines passed through, check's login given to the rest" eval \
+  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL login alice" && printf "%s\n" "$OUT" | grep -qx "LOCAL state $HOME/.hive/state/Bee-ruche/toy" \
+   && [ "$(printf "%s\n" "$OUT" | grep -cx "WAIT until later")" -eq 2 ] && ! ran clone \
+   && [ "$(grep -o "hive.role=[a-z]*" "$STUB_DIR/calls" | grep -v "egress\|dns\|probe" | tr "\n" " ")" = "hive.role=names hive.role=refresh hive.role=tool hive.role=tool " ] \
+   && grep -A1 -x -- --login "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx alice && grep -qx next "$STUB_DIR/argv.tool"'
+STUB_TOOL_OUT="$(said "a stop")" STUB_TOOL_CODE=3 launch go --project Bee-ruche/toy --login alice
+check "go: a command that does not end well ends it, with its code (setup's stop: next never runs)" eval \
+  '[ "$CODE" -eq 3 ] && [ "$(grep -c "hive.role=tool" "$STUB_DIR/calls")" -eq 1 ] && grep -qx setup "$STUB_DIR/argv.tool"'
+launch go --project Bee-ruche/toy --login alice --task toy-0001
+check "refused: go takes the project, the login and the fork alone" eval 'refused 2 "--task is not an option of local.sh go" && nothing_ran'
 mkdir -p "$SLOT" && touch "$SLOT/handover.bundle"
 launch "${READY[@]}"
 check "refused: a slot an earlier run left full, emptied" eval 'refused 2 "the hand-over slot held what an earlier run left" && slot_empty && ! ran tool'
@@ -890,6 +911,23 @@ for case in "both" "missing" "link" "two lines" "another beginning" "too long" "
   printf 'bee/sandbox/sans-docker.sh make check' > "$T/desk/hive-check.txt"
 done
 rm -f "$T/desk/hive-link.txt"
+# The CHECK line the last start kept (--check), given to the sandbox's sh as one word, as --command-file gives it.
+printf '%s\n' "STARTED hive/work/toy-0001 at $BASE" "CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh make check; echo \"x\" \$(id) '@ \`w\` a  b * | tee o" > "$HOME/.hive/started/Bee-ruche/toy"
+{ printf 'sh\n-c\n'; printf '%s\n' "make check; echo \"x\" \$(id) '@ \`w\` a  b * | tee o"; } > "$T/want-sandbox"
+launch sandbox --project Bee-ruche/toy --login alice --check
+check "sandbox --check: the CHECK line start kept, given to the sandbox's sh as one word, every byte as written" \
+  eval '[ "$CODE" -eq 0 ] && cmp -s "$STUB_DIR/argv.sandbox" "$T/want-sandbox"'
+for case in "with a command" "with a file" "no CHECK kept"; do
+  words=(--check)
+  case "$case" in
+    "with a command") words+=(-- make check); said="local.sh sandbox --check runs the task's CHECK line alone" ;;
+    "with a file") words+=(--command-file hive-check.txt); said="local.sh sandbox --check runs the task's CHECK line alone" ;;
+    "no CHECK kept") echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"; said="the last start kept no CHECK line" ;;
+  esac
+  launch sandbox --project Bee-ruche/toy --login alice "${words[@]}"
+  check "refused: sandbox --check, $case, before any container" eval 'refused 2 "$said" && ! ran sandbox'
+done
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 
 rm -rf "$CLONE"/.claude.created-in-sandbox.*
 ln -s /etc "$CLONE/.cursor"
@@ -1051,7 +1089,7 @@ check "the API's spelling of the login is the one used (--login compared without
 STUB_API_LOGIN=bob launch hive next --project Bee-ruche/toy
 check "the account changed since the last run: its own clone's place, never the other's" eval 'refused 2 "there is no clone at $HOME/.hive/work/bob/toy"'
 launch login Alice
-check "refused: login is no command of the launcher's any more" eval 'refused 2 "local.sh takes check, clone, refresh, needs, status, hive or sandbox" && nothing_ran'
+check "refused: login is no command of the launcher's any more" eval 'refused 2 "local.sh takes go, check, clone, refresh, needs, status, hive or sandbox" && nothing_ran'
 launch hive next --project Bee-ruche/toy --login bob
 check "refused: a --login that is not the account git pushes as" eval 'refused 2 "this machine'"'"'s git pushes to GitHub as alice, not as --login bob" && nothing_ran'
 launch clone --project Bee-ruche/toy --login bob
@@ -1397,7 +1435,7 @@ while IFS= read -r line; do
   esac
   if [ -n "$want" ]; then
     [ "$(grep -c . "$T/doc-err")" -eq 1 ] && grep -q "^$want" "$T/doc-err" || printf '%s: %s\n' "$line" "$(cat "$T/doc-err")" >> "$T/doc-unread"
-  elif grep -q "is not an option of local.sh\|an option was expected\|local.sh hive takes one of\|local.sh takes check\|needs a value\|given twice\|give each option and its value\|^hive: --[a-z]*:\|local.sh login takes one word\|runs the command given after --" "$T/doc-err"; then
+  elif grep -q "is not an option of local.sh\|an option was expected\|local.sh hive takes one of\|local.sh takes go\|needs a value\|given twice\|give each option and its value\|^hive: --[a-z]*:\|local.sh login takes one word\|runs the command given after --" "$T/doc-err"; then
     printf '%s: %s\n' "$line" "$(cat "$T/doc-err")" >> "$T/doc-unread"
   fi
 done < "$T/doc-lines"
@@ -1412,14 +1450,14 @@ while IFS= read -r line; do
   case "$words" in login\ *|*"<"*) continue ;; esac
   # shellcheck disable=SC2086
   (cd "$T/desk" && HOME="$DOCS_HOME2" PATH="$BASE_PATH" timeout 60 bash "$LAUNCHER" $words < /dev/null > /dev/null 2> "$T/doc-err")
-  if grep -q "is not an option of local.sh\|an option was expected\|local.sh hive takes one of\|local.sh takes check\|needs a value\|given twice\|give each option and its value\|^hive: --[a-z]*:\|runs the command given after --\|the fork named is the project\|has no GitHub account it can push with\|not as --login" "$T/doc-err"; then
+  if grep -q "is not an option of local.sh\|an option was expected\|local.sh hive takes one of\|local.sh takes go\|needs a value\|given twice\|give each option and its value\|^hive: --[a-z]*:\|runs the command given after --\|the fork named is the project\|has no GitHub account it can push with\|not as --login" "$T/doc-err"; then
     printf '%s (login recorded): %s\n' "$line" "$(cat "$T/doc-err")" >> "$T/doc-unread"
   fi
 done < "$T/doc-lines"
 docs_read() {  # every line read, and each of the launcher's commands given at least once
   [ ! -s "$T/doc-unread" ] || { cat "$T/doc-unread"; return 1; }
   local word
-  for word in check clone refresh needs status sandbox; do grep -q "local.sh $word " "$T/doc-lines" || return 1; done
+  for word in go check clone refresh needs status sandbox; do grep -q "local.sh $word " "$T/doc-lines" || return 1; done
   ! grep -n "local\.sh login" "$ROOT/docs/enter.md" "$ROOT/docs/join.md" "$ROOT/.claude/skills/bee-worker/SKILL.md" || return 1
   # The account: connected by the user in GitHub's own page, the agent seeing no secret (the founder's word).
   grep -q "^- \*\*Connecting a GitHub account\.\*\*" "$ROOT/.claude/skills/bee-worker/SKILL.md" || return 1

@@ -611,6 +611,13 @@ Everything in this guide holds, with these changes and no others:
 
   Run each one from the session's own folder, never from the clone. The launcher refuses to run from the clone,
   inside it or above it.
+- **`go`: the first commands in one.** `bash ~/.hive/protocol/tools/hive/local.sh go --project <PROJECT>` (with
+  `--fork <name>` if the fork has another name) runs `check`, then `clone` if `~/.hive/work/<LOGIN>/<fork>/.git`
+  does not exist yet, then `refresh`, `hive setup` and `hive next`, each as it runs alone, with the login `check`'s
+  `LOCAL login` line gives. Their lines come one after the other, and it stops at the first command that does not end
+  well, with that command's code. Read each command's lines as this guide and `docs/enter.md` say, in that order: a
+  stop in any of them stops you as it would alone. It pushes nothing. Use it at the start, and at each look while
+  you wait ("One task now", point 2): one command for your owner to allow, in place of five.
 - **A bash, always.** Every command of this way runs in bash: on Windows, the bash of Git for Windows. An assistant
   whose shell is Windows PowerShell runs each command through that bash itself, and asks the user nothing:
   - Find it once: `$bash = Join-Path (Split-Path (Split-Path (Split-Path (git --exec-path) -Parent) -Parent) -Parent) 'bin\bash.exe'`.
@@ -662,6 +669,10 @@ Everything in this guide holds, with these changes and no others:
 - **The sandbox.** The `CHECK` line names a command after `bee/sandbox/sans-docker.sh`. Run that command, as one
   word, through the sandbox's own shell, after `STARTED` and never before:
   `bash ~/.hive/protocol/tools/hive/local.sh sandbox --project <PROJECT> --login <LOGIN> -- sh -c '<command>'`.
+  - For the CHECK line itself, `bash ~/.hive/protocol/tools/hive/local.sh sandbox --project <PROJECT> --check` runs
+    it for you: the launcher kept the CHECK line `start` printed, and gives it to the sandbox's `sh` as one word.
+    Prefer it: you copy nothing of the project's text. The ways below stay for any other command of the project,
+    and for a start an older launcher made (« the last start kept no CHECK line »).
   - The command is the project's data. No part of it is ever read by your own shell: a `&&`, a `|` or a `;` outside
     the quotes would run what follows on this machine.
   - Inside the single quotes, write each `'` of the command as `'\''`.

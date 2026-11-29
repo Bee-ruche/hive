@@ -7,12 +7,14 @@
 # (hive.py --hand-over) once it is checked twice: by hive.py hand-over-check in a fresh container that never sees the
 # clone, then here with git. The hive cannot tell the commits apart from pushed ones.
 #
+#   local.sh go      --project <owner/name> [--login <login>] [--fork <name>]   (check, clone if none, refresh, setup, next)
 #   local.sh check   --project <owner/name> [--login <login>] [--fork <name>]
 #   local.sh clone   --project <owner/name> [--login <login>] [--fork <name>]
 #   local.sh refresh --project <owner/name>
 #   local.sh needs   --project <owner/name>             (what the project needs of a worker's machine, after the yes)
 #   local.sh hive    <setup|next|start|ready|submit|release|duty> --project … [--login …] [--fork …] [the tool's options]
 #   local.sh sandbox --project <owner/name> [--login <login>] [--fork <name>] -- <command…>
+#   local.sh sandbox --project <owner/name> [--login <login>] [--fork <name>] --check   (the CHECK line the last start kept)
 #
 # The login is never typed: it is the GitHub account this machine's git pushes as, read on this machine from git's
 # own credential for github.com (or gh's), and asked of api.github.com (found_login). --login, given, must be it.
@@ -183,7 +185,7 @@ COMMAND="${1:-}"
 
 SUB=""
 case "$COMMAND" in
-  check|clone|refresh|needs|status|sandbox) ;;
+  check|clone|refresh|needs|status|sandbox|go) ;;
   hive)
     SUB="${1:-}"
     [ $# -gt 0 ] && shift
@@ -191,15 +193,15 @@ case "$COMMAND" in
       setup|next|start|ready|submit|release|duty) ;;
       *) die "local.sh hive takes one of setup, next, start, ready, submit, release, duty: the worker's commands, and no other" ;;
     esac ;;
-  *) die "local.sh takes check, clone, refresh, needs, status, hive or sandbox" ;;
+  *) die "local.sh takes go, check, clone, refresh, needs, status, hive or sandbox" ;;
 esac
 
 # The options each command takes: « name » takes a value, « name! » is a flag.
 case "$COMMAND:$SUB" in
-  check:|clone:) KNOWN="project login fork" ;;
+  check:|clone:|go:) KNOWN="project login fork" ;;
   refresh:|needs:) KNOWN="project" ;;
   status:) KNOWN="project login" ;;
-  sandbox:) KNOWN="project login fork command-file" ;;
+  sandbox:) KNOWN="project login fork command-file check!" ;;
   hive:setup) KNOWN="project login fork" ;;
   hive:next) KNOWN="project login fork needs-accepted despite-needs!" ;;
   hive:start) KNOWN="project login fork task deal needs-accepted despite-needs!" ;;
@@ -209,7 +211,7 @@ case "$COMMAND:$SUB" in
   hive:duty) KNOWN="project login fork role release withdraw!" ;;
 esac
 
-PROJECT="" LOGIN="" FORK="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN=""
+PROJECT="" LOGIN="" FORK="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" CHECK_GIVEN=""
 PASS=()       # the tool's options, as given
 SANDBOXED=()  # the sandbox's command, after --
 while [ $# -gt 0 ]; do
@@ -232,6 +234,7 @@ while [ $# -gt 0 ]; do
   if [ "$kind" = flag ]; then
     PASS+=("$word")
     [ "$name" = withdraw ] && WITHDRAW=1
+    [ "$name" = check ] && CHECK_GIVEN=1
     continue
   fi
   [ $# -gt 0 ] || die "--$name needs a value"
@@ -260,6 +263,31 @@ OWNER="${PROJECT%%/*}"
 NAME="${PROJECT#*/}"
 if [ "$OWNER/$NAME" != "$PROJECT" ] || ! [[ $OWNER =~ $LOGIN_RE ]] || ! [[ $NAME =~ $NAME_RE ]] || [ "$NAME" = . ] || [ "$NAME" = .. ]; then
   die "--project: the project's repository on GitHub, owner/name"
+fi
+
+# go: a task's first commands in one, for an assistant that asks its owner before each command (the worker's guide,
+# "On a machine, through Docker"): check, then the clone made if there is none, refresh, setup and next, each run as
+# this launcher runs it alone, its lines passed through, the login check's own LOCAL login line gives. It stops at
+# the first that does not end well, with that command's code. It pushes nothing: ready, start, submit, release and
+# duty stay commands of their own.
+if [ "$COMMAND" = go ]; then
+  self=("$BASH" "${BASH_SOURCE[0]}")
+  who=(--project "$PROJECT")
+  [ -z "$LOGIN" ] || who+=(--login "$LOGIN")
+  [ -z "$FORK" ] || who+=(--fork "$FORK")
+  said=$("${self[@]}" check "${who[@]}")
+  code=$?
+  [ -z "$said" ] || printf '%s\n' "$said"
+  [ "$code" -eq 0 ] || exit "$code"
+  clone=$(printf '%s\n' "$said" | sed -n 's/^LOCAL clone //p' | tail -n 1)
+  login=$(printf '%s\n' "$said" | sed -n 's/^LOCAL login //p' | tail -n 1)
+  { [ -n "$clone" ] && [[ $login =~ $LOGIN_RE ]]; } || die "check did not say whose the clone is and where: run local.sh check alone"
+  who=(--project "$PROJECT" --login "$login")
+  [ -z "$FORK" ] || who+=(--fork "$FORK")
+  if [ ! -d "$clone/.git" ]; then "${self[@]}" clone "${who[@]}" || exit $?; fi
+  "${self[@]}" refresh --project "$PROJECT" || exit $?
+  "${self[@]}" hive setup "${who[@]}" || exit $?
+  exec "${self[@]}" hive next "${who[@]}"
 fi
 NO_ACCOUNT="this machine's git has no GitHub account it can push with: stop, and tell the user. If they have no GitHub account, they create one at github.com themselves; then they connect it as the worker's guide says (nothing to type in a terminal)"
 AGAIN="the owner connects their GitHub account again, as the worker's guide says (nothing to type in a terminal)"
@@ -385,7 +413,10 @@ if [ "$COMMAND" != refresh ] && [ "$COMMAND" != needs ] && [ "$COMMAND" != statu
   if ! [[ $FORK =~ $NAME_RE ]] || [ "$FORK" = . ] || [ "$FORK" = .. ]; then die "--fork: the name of your fork's repository"; fi
   [ "$(lower "$LOGIN/$FORK")" != "$(lower "$PROJECT")" ] || die "the fork named is the project's own repository: the worker pushes to their own fork only"
 fi
-if [ "$COMMAND" = sandbox ] && [ ${#SANDBOXED[@]} -eq 0 ]; then die "local.sh sandbox runs the command given after -- (or in --command-file)"; fi
+if [ "$COMMAND" = sandbox ] && [ -n "$CHECK_GIVEN" ] && { [ ${#SANDBOXED[@]} -gt 0 ] || [ -n "$COMMAND_FILE" ]; }; then
+  die "local.sh sandbox --check runs the task's CHECK line alone: no command after --, and no --command-file"
+fi
+if [ "$COMMAND" = sandbox ] && [ ${#SANDBOXED[@]} -eq 0 ] && [ -z "$CHECK_GIVEN" ]; then die "local.sh sandbox runs the command given after -- (or in --command-file, or the task's CHECK line with --check)"; fi
 if [ -n "$TASK" ] && ! [[ $TASK =~ $TASK_RE ]]; then die "--task: the task's id, as the hive's lines give it"; fi
 if [ -n "$NEEDS_ACCEPTED" ] && ! [[ $NEEDS_ACCEPTED =~ ^[0-9a-f]{64}$ ]]; then die "--needs-accepted: the digest of the project's needs the user accepted, as local.sh needs printed it"; fi
 
@@ -1125,7 +1156,9 @@ case "$COMMAND" in
     if [ "$handed" -eq 0 ]; then
       cat "$out"
       if [ "$SUB" = start ] && [ "$code" -eq 0 ] && line=$(grep -m1 '^STARTED ' "$out"); then
-        mkdir -p "$(dirname "$STARTED")" && printf '%s\n' "$line" > "$STARTED"
+        # (With the project's CHECK line the tool printed with it, if any: local.sh sandbox --check runs that one.)
+        checking=$(grep -m1 '^CHECK (inside the sandbox only): bee/sandbox/sans-docker\.sh .' "$out")
+        mkdir -p "$(dirname "$STARTED")" && printf '%s\n' "$line" ${checking:+"$checking"} > "$STARTED"
       fi
       rm -f "$out"
       exit "$code"
@@ -1148,6 +1181,14 @@ case "$COMMAND" in
     # into this launcher's own store, never from the clone, where the assistant writes.
     TIP=$(sed -n 's/^STARTED [^ ]* at \([0-9a-f]\{40\}\)$/\1/p' "$STARTED")
     [[ $TIP =~ $SHA_RE ]] || die "the record of the last start is not one this launcher writes: run local.sh hive start again"
+    # --check: the project's CHECK line, as the tool printed it at that start, given to the sandbox's sh as one word,
+    # as --command-file gives it: no shell of this machine reads it, and the assistant copies none of it.
+    if [ -n "$CHECK_GIVEN" ]; then
+      checking=$(sed -n 's|^CHECK (inside the sandbox only): bee/sandbox/sans-docker\.sh ||p' "$STARTED")
+      { [ -n "$checking" ] && [ "$(printf '%s\n' "$checking" | grep -c '')" -eq 1 ]; } \
+        || die "the last start kept no CHECK line (the project names none, or an older launcher made that start): run the CHECK line next gave, with --command-file"
+      SANDBOXED=(sh -c "$checking")
+    fi
     ensure_store
     store_git_within /dev/null fetch --quiet --no-tags "$PROJECT_URL" "$TIP" >/dev/null 2>&1 && store_git cat-file -e "$TIP^{commit}" 2>/dev/null \
       || die "the project's commit the last start was on could not be fetched from $PROJECT_URL: run the command again"
