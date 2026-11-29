@@ -10641,6 +10641,9 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
         self.assertFalse(hive.link_stays_inside(b"a/b/c/up", b"../../../.."), "one folder more than it lies in")
         self.assertFalse(hive.link_stays_inside(b"esc", b"a/b/c/up/../../../../x"), "normalized, inside; followed, four folders above")
         self.assertTrue(hive.link_stays_inside(b"deep/link", b"../nowhere"))
+        self.assertTrue(hive.link_stays_inside(b"x/up", b".."), "to the root")
+        self.assertFalse(hive.link_stays_inside(b"x/y/t", b"../up/.."), "x/up leads to the root, and its folder above is outside")
+        self.assertFalse(hive.link_stays_inside(b"deep/x", b"a/../y"), "a « .. » after a name, even one that stays below the root")
         work = self.alice.work
         inside = self.project_holds({"a/b/c/up": ("120000", "../../.."), "deep/link": ("120000", "../src/a.c")})
         self.assertEqual((self.started(NOW), self.proof()), (inside, None), "links that stay inside start")

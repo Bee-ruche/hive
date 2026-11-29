@@ -237,15 +237,12 @@ case "$role" in
     [ -z "${STUB_SANDBOX_SLEEP:-}" ] || { echo $$ > "$S/in-sandbox"; exec sleep "$STUB_SANDBOX_SLEEP"; }
     exit "${STUB_SANDBOX_CODE:-0}" ;;
   links)
-    # The tool's image lists the clone (local.sh LINKS_PY): « l », the path, the target; « o », the path, nothing; each
-    # word ended by a NUL. Here with find, on the place mounted at /work.
+    # The tool's image lists the clone: the launcher's own script (local.sh LINKS_PY, the command's fourth word), run
+    # here by this machine's python3 on the place mounted at /work.
     [ -z "${STUB_LINKS_FAIL:-}" ] || exit 1
+    [ "$1 $2 $3" = "python3 -I -c" ] && [ $# -eq 4 ] || { echo "stub docker: the listing is not the launcher's script" >&2; exit 125; }
     work=$(source_of /work)
-    (cd "$work" && find . -path ./.git -prune -o ! -type f ! -type d -print0) | while IFS= read -r -d '' p; do
-      p="${p#./}"
-      if [ -L "$work/$p" ]; then printf 'l\0%s\0%s\0' "$p" "$(readlink "$work/$p")"; else printf 'o\0%s\0\0' "$p"; fi
-    done
-    exit 0 ;;
+    exec python3 -I -c "${4//b\"\/work\/\"/b\"$work/\"}" ;;
   *) exit 0 ;;
 esac
 STUB
@@ -1297,8 +1294,10 @@ CLIMBING=$(git -C "$MAKER" rev-parse HEAD)
 git -C "$MAKER" push -q "$T/github/Bee-ruche/toy" "HEAD:refs/heads/climbing"
 git -C "$MAKER" checkout -q --detach "$BASE"
 ln -s x.c "$CLONE/inlink"
+ln -s /etc "$CLONE/.git/a-link-of-git-s-own"  # (the clone's .git is not listed: the sandbox sees it read-only)
 echo "STARTED hive/work/toy-0001 at $LINKED" > "$HOME/.hive/started/Bee-ruche/toy"
 launch "${SANDBOX[@]}"
+rm "$CLONE/.git/a-link-of-git-s-own"
 check "sandbox: the clone listed after the command, by the tool's image with no network, the clone read-only; the tip's link passes" eval \
   '[ "$CODE" -eq 0 ] && grep -q "^run --rm --init --read-only .* --network none --label hive.role=links .* -w /tmp " "$STUB_DIR/calls" \
    && [ "$(cat "$STUB_DIR/mounts.links")" = "type=bind,source=$CLONE,target=/work,readonly" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ] \
@@ -1340,6 +1339,7 @@ expect link .GIT/config out; expect link ./.git out; expect link "sub/.git ./x" 
 expect link "" out; expect link '..\x' out; expect link C:x out; expect link ./x//y/. in; expect link .gitattributes in
 expect a/b/c/up ../../.. in; expect a/b/c/up ../../../.. out; expect esc a/b/c/up/../../../../x out; expect deep/link ../nowhere in
 expect deep/link .././../x out
+expect x/up .. in; expect x/y/t ../up/.. out; expect deep/x a/../y out
 exit $fails
 CASES
 } > "$T/link-rule.sh"
