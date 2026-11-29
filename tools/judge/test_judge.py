@@ -660,7 +660,8 @@ class TestSourceCopy(unittest.TestCase):
 class TestTheJudgesOwnFiles(unittest.TestCase):
     """judges_files_untouched (the full review of 29 November 2026): a candidate whose tree differs from the base's at a
     file the judge takes from the base (its plugin, which runs in the judge's own process, its BUILD script, its TOOLING
-    folders, its BASE_HEADERS) is refused, whatever the project protects; its SOURCES are its own to change."""
+    folders) is refused, whatever the project protects; its SOURCES and its headers are its own to change, and a tree
+    that holds nothing at those paths (its sources alone) brings nothing to run."""
 
     class Plugin:
         TOOLING, BUILD, BASE_HEADERS = ["bee/judge/harness"], "bee/judge/build.sh", ["include/*.h"]
@@ -680,10 +681,19 @@ class TestTheJudgesOwnFiles(unittest.TestCase):
         self.tree(b)
         with open(os.path.join(b, "src", "a.c"), "w") as f:
             f.write("int a = 1;\n")
-        judge.judges_files_untouched(a, b, self.Plugin)  # (its sources: its own)
+        with open(os.path.join(b, "include", "a.h"), "w") as f:
+            f.write("#define A 2\n")
+        judge.judges_files_untouched(a, b, self.Plugin)  # (its sources and its headers: its own)
+        e = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, e)
+        os.makedirs(os.path.join(e, "src"))
+        with open(os.path.join(e, "src", "a.c"), "w") as f:
+            f.write("int a = 2;\n")
+        judge.judges_files_untouched(a, e, self.Plugin)  # (a tree of its sources alone: nothing of the judge's brought)
+        os.makedirs(os.path.join(a, "bee", "judge", "__pycache__"))
+        judge.judges_files_untouched(a, b, self.Plugin)  # (the base's own caches, once its plugin was loaded: no difference)
         for relative, change in (("bee/judge/project.py", "import os  # anything at all\n"), ("bee/judge/build.sh", "cc -O0\n"),
-                                 ("bee/judge/harness/main.c", "int main = 1;\n"), ("bee/judge/harness/extra.c", "int x;\n"),
-                                 ("include/a.h", "#define A 1\n"), ("include/b.h", "#define B\n")):
+                                 ("bee/judge/harness/main.c", "int main = 1;\n"), ("bee/judge/harness/extra.c", "int x;\n")):
             with self.subTest(relative):
                 c = tempfile.mkdtemp()
                 self.addCleanup(shutil.rmtree, c)
