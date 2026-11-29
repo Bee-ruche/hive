@@ -182,9 +182,21 @@ is bounded in time as well; one that does not end well leaves nothing on the hiv
 
 **What a fork's owner can bring about is never « could not be read »**. A fork counts as read once the hive has
 listed its branches and its fetch ended well (a branch that moved since the listing is read at the next run), or was
-stopped by the bound above, or failed while the fork's branches changed under it. It counts as not read, at no cost
-to its member, only when the hive could not list it, or when its fetch failed on branches that stood still: then
-GitHub or the network may be the cause.
+stopped by the bound above, or failed while the fork's branches changed under it, or failed on branches that stood
+still in a run where another fork's fetch ended well: the forks of one project live together on GitHub's side, and
+the hive's machine and network served that other fork, so what failed is the one fork. Such a fork holds nothing for
+the hive at that run; its tips are read again at the next one. It counts as not read, at no cost to its member, only
+when the hive could not list it, or when its fetch failed on branches that stood still in a run where no other fetch
+ended well (all failed, or none was needed): then GitHub, the network or the hive's machine may be the cause.
+
+**GitHub's list of forks is read as it comes, not as exact.** A fork it names twice is read once. A member whose
+fork it does not name holds no candidate only once GitHub says that the fork its deal was dealt in is gone (GitHub
+holds no such repository, or it is another account's, or no longer a fork of the project); if GitHub says the fork
+stands, or does not answer, the list left it out, and the fork was not read.
+
+**The forks are read in an order drawn at each run** from the system's secret source, as the draws of the deals are,
+and from each fork's number: nobody can compute it before the run, and adding forks to the list moves no other fork.
+When the time allowed to read the forks runs out, those left wait for the next run, at no cost to their members.
 
 **A guardian's fork is read for its rulings** ("Guardians"), in the same way and within the same bounds, whatever
 this section says of its account as a member's: the project's file names a guardian by the account's number, as it
@@ -699,7 +711,9 @@ ever being taken for an ask for a task: one account may be a member and a truste
      with `"paused": true` on the published branch, after the commit the duty was dealt at: the account's tool told
      it to stop), or if the run comes a day after its time and grace (`UNREAD_HOURS`: the hive did not run, or could
      not read the account's fork, for that long);
-   - else at its account's cost if the account's fork was read whole in this run, or it has none;
+   - else at its account's cost if the account's fork was read whole in this run, or it has none (GitHub's list of
+     forks names none of the account's, and GitHub says the fork the duty was dealt in is gone: "Whose forks are
+     read");
    - else not yet: its account's fork could not be read, as for a deal, and nothing is decided;
 2. deals a cut duty when none is live and either none was ever dealt, or `trusted.cut_hours` (6 by default) have
    passed since the latest one was dealt, or the project has fewer tasks left to do (open or dealt) than its cutter
@@ -1101,8 +1115,9 @@ sandbox. A worker must run at least every two hours to do the tasks it asks for:
 hours and a worker starts on one only if an hour of it is left.
 
 Each fork is read with one listing and one fetch, both limited in time. When the time allowed to read all the
-forks runs out, what is left waits for the next run; the forks are read in an order drawn anew each hour from the
-hour and the fork's own number, which adding forks to the list does not shift.
+forks runs out, what is left waits for the next run; the forks are read in an order drawn at each run from the
+system's secret source and the fork's own number, which nobody can compute before the run and adding forks to the
+list does not shift.
 
 ## What a worker's machine needs
 

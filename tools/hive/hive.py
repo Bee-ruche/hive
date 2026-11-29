@@ -1790,11 +1790,15 @@ API_SECONDS = 120  # how long one question to GitHub's API may take (the list of
 class GhApi:
     """What the hive reads from GitHub, through the gh CLI (REST only)."""
 
-    def _json_lines(self, *args):
+    def _json_lines(self, *args, absent=False):
+        """`absent`: GitHub's « Not Found » (HTTP 404) is an answer, nothing, and not a failure: what a repository
+        GitHub no longer holds gets. Any other failure, or none said, stays one."""
         try:
             result = subprocess.run(["gh", "api", *args], capture_output=True, text=True, timeout=API_SECONDS, stdin=subprocess.DEVNULL)
         except (subprocess.TimeoutExpired, OSError) as error:
             raise HiveError(f"gh api: {type(error).__name__}") from None
+        if result.returncode != 0 and absent and re.search(r"\(HTTP 404\)\s*\Z", result.stderr):
+            return []
         if result.returncode != 0:
             raise HiveError(f"gh api failed: {safe_text(result.stderr.strip(), 200)}")
         try:
@@ -1814,10 +1818,12 @@ class GhApi:
 
     def repository(self, repo_id):
         """The repository GitHub numbers `repo_id` (a fork's number, as a ledger line names it): its name, its
-        owner's login and number, and the name of the repository it is a fork of (null for none), as GitHub says them now."""
+        owner's login and number, and the name of the repository it is a fork of (null for none), as GitHub says them now;
+        None when GitHub says it holds no such repository (« Not Found »: deleted, or never was)."""
         if type(repo_id) is not int or repo_id <= 0:
             raise HiveError("a repository's number unreadable")
-        answer = self._json_lines(f"repositories/{repo_id}", "--jq", "{full_name, login: .owner.login, id: .owner.id, parent: .parent.full_name}")
+        answer = self._json_lines(f"repositories/{repo_id}", "--jq", "{full_name, login: .owner.login, id: .owner.id, parent: .parent.full_name}",
+                                  absent=True)
         return answer[0] if answer else None
 
     def url(self, full_name):
@@ -2452,6 +2458,24 @@ def eligible(fork, api, config, instant, accounts):
     return (instant - parse_iso(accounts[key])).days >= config["members"]["min_account_age_days"]
 
 
+def fork_gone(api, repo_id, member_id, repository):
+    """True if GitHub says the fork a deal or a duty was dealt in (`repo_id`, the number its line names) is gone: it
+    holds no such repository, or the repository is no longer that account's, or no longer a fork of the project. Asked
+    of a fork GitHub's list of forks did not hold, before what it holds is taken as nothing: that list is read as it
+    comes, and a fork it leaves out may stand. False when GitHub says the fork stands, or does not answer: the hive
+    could not read it then, at no cost to its member."""
+    try:
+        fork = api.repository(repo_id)
+    except HiveError:
+        return False
+    if fork is None:
+        return True
+    if not (isinstance(fork, dict) and type(fork.get("id")) is int and (fork.get("parent") is None or isinstance(fork.get("parent"), str))):
+        return False  # an answer the hive cannot read is none
+    parent = fork.get("parent")
+    return not (fork["id"] == member_id and parent is not None and parent.casefold() == repository.casefold())
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Plan: the forks are read once, by a step that runs nobody's code and holds no secret
 
@@ -2619,16 +2643,23 @@ def in_upstream(repo, sha):
     return bool(git(repo, "for-each-ref", "--count=1", "--contains", sha, "refs/remotes/origin", "refs/heads").stdout.strip())
 
 
-def discover(repo, config, api, skip, instant, allow_local=False, known=None, accounts=None, parts=(), duty_reads=None):
+def discover(repo, config, api, skip, instant, allow_local=False, known=None, accounts=None, parts=(), duty_reads=None, listed=None):
     """Lists the project's forks and returns (entries, ignored, reads): one entry per marked commit at the tip of a
     branch of an eligible member's fork, for commits the hive has not answered yet; what need not be read again
     (`known`, the list so far, brought up to date for each fork that was listed: see read_ignored); and, for each
     account whose fork GitHub listed, whether it was read whole (True: what it holds is known) or not (False). An
-    account that is not in `reads` has no fork the hive reads (it was deleted, or the project bars the account).
+    account that is not in `reads` has no fork the hive reads (the project bars the account, or GitHub did not list
+    its fork: `listed`, a set the caller gives, is filled with the account of every fork GitHub listed, barred or not,
+    so that the plan tells the two apart: fork_gone). GitHub's list is taken as it comes, not as exact: a fork it lists
+    twice (by its number) is read once.
     A fork counts as read once the hive has listed it and its fetch ended well, or was stopped by its bound in
     bytes, or failed while the fork's branches changed under it: what such a fork holds, or withholds, is its
-    owner's doing. It counts as not read, at no cost to its member, only when the hive could not list it, or when
-    its fetch failed on branches that stood still: then GitHub or the network may be the cause.
+    owner's doing. A fetch that failed on branches that stood still is the owner's doing too when, in the same run,
+    the fetch of another fork ended well: the forks of one project live together on GitHub's side, and the hive's
+    machine and network served that one, so what failed is the one fork. It then counts as read, and holds nothing for
+    the hive at this run (its tips are read again at the next one, as any tip). It counts as not read, at no cost to
+    its member, only when the hive could not list it, or when its fetch failed on branches that stood still in a run
+    where no other fetch ended well: then GitHub or the network may be the cause.
 
     A commit counts only in the fork of the member its marker names: the same commit pushed to someone else's fork
     is nothing there. One fork that fails or stalls never stops the others: each is read with one listing and one
@@ -2636,7 +2667,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     candidate). A fork is read whole or not at all: heads_per_fork new branch tips at most, and no more bytes than
     one fetch may write; beyond either, it holds nothing for the hive until it holds less. When the time allowed
     for all runs out, or the room allowed for what the fetches leave (FETCHED_BYTES), what is left waits for the
-    next run, and the forks are read in an order drawn anew each hour, which no fork can shift.
+    next run, and the forks are read in an order drawn at each run from the system's secret source (as the plan's key
+    is), which no fork can shift nor compute in advance: a fork cannot place itself before another.
 
     An ask may name the part of the project its member prefers. What the fork wrote there is compared with `parts`
     (the project's own strings: project_parts) and goes no further than that comparison: the entry keeps the
@@ -2674,11 +2706,17 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     the hive could not read it; an account with no fork listed is not in it."""
     started, limits, entries, slot = time.monotonic(), config["limits"], [], 0
     skip, known, accounts = set(skip), known or {}, {} if accounts is None else accounts
-    hour = int(instant.timestamp() // 3600)
     guardians, waive, roles = guardian_accounts(config), waivable(config), trusted_roles(config)
-    forks = sorted((fork for fork in api.forks(config["repo"])
-                    if fork_shape(fork) and (not barred(fork, config) or fork["id"] in guardians or fork["id"] in roles)),
-                   key=lambda fork: hashlib.sha256(f"{hour}:{fork['repo_id']}".encode()).hexdigest())
+    listing, numbers = [], set()
+    for fork in api.forks(config["repo"]):
+        if fork_shape(fork) and fork["repo_id"] not in numbers:  # (a fork GitHub lists twice is one fork)
+            numbers.add(fork["repo_id"])
+            listing.append(fork)
+    if listed is not None:
+        listed.update(fork["id"] for fork in listing)
+    order = secrets.token_bytes(16)  # (drawn here, at each run, and kept nowhere: nobody knows the order before the run reads)
+    forks = sorted((fork for fork in listing if not barred(fork, config) or fork["id"] in guardians or fork["id"] in roles),
+                   key=lambda fork: hashlib.sha256(order + str(fork["repo_id"]).encode()).hexdigest())
     ignored = {str(fork["repo_id"]): list(known.get(str(fork["repo_id"]), ())) for fork in forks}  # forks that are gone drop out
     # An account that is not here has no fork the hive reads for a member (a fork the project bars is one of them,
     # even when it is read for its owner's rulings or duties).
@@ -2693,6 +2731,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         if holds:
             duty_reads[fork["id"]] = whole
     most, held = max(FETCH_WEIGHTS * limits["history_bytes"], FETCH_FLOOR), packs_weight(repo)
+    stood, fetched = [], 0  # the forks whose fetch failed on branches that stood still; how many fetches ended well
     for fork in forks:
         if time.monotonic() - started > limits["discovery_seconds"]:
             log("discovery: time allowed used up; the forks left wait for the next run")
@@ -2741,17 +2780,22 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             except Unfetched:
                 # The fetch did not end well, and does not say why. The fork is listed again: if its branches are no
                 # longer those the fetch asked for, the fork changed while it was read, which is its owner's doing,
-                # and it counts as read (it holds nothing for the hive at this run). If they are the same, or the
-                # fork cannot be listed any more, the hive could not read it (GitHub, the network): it is not read,
-                # at no cost to its member.
-                changed = False
+                # and it counts as read (it holds nothing for the hive at this run). If they are the same, the fork
+                # is the cause, or GitHub, or the network: which one is told once every fork was read (below). If
+                # it cannot be listed any more, the hive could not read it: it is not read, at no cost to its member.
+                changed = None
                 try:
                     changed = listed_heads(repo, url, allow_local) != heads
-                    read_as(fork, member, holds, changed)
                 except HiveError:
                     pass
-                log("discovery: one fork's fetch did not end well; " + ("it changed while it was read" if changed else "it is not read"))
+                if changed:
+                    read_as(fork, member, holds, True)
+                elif changed is False:
+                    stood.append((fork, member, holds))
+                log("discovery: one fork's fetch did not end well; " + ("it changed while it was read" if changed else
+                                                                       "its branches stood still" if changed is False else "it is not read"))
                 continue
+            fetched += bool(missing)  # (a fetch that ended well: GitHub, the machine and the network served this run)
             found = []
             for sha, _ in fresh:
                 if (sha, _) in missing:
@@ -2817,6 +2861,13 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             read_as(fork, member, holds, True)
         except HiveError as error:
             log(f"discovery: one fork skipped ({error})")
+    # A fork whose fetch failed on branches that stood still, in a run where another fork's fetch ended well: what
+    # failed is that fork, its owner's doing, and it counts as read, holding nothing for the hive at this run. In a
+    # run where no fetch ended well, the hive cannot tell the fork from GitHub or the network: it is not read.
+    if stood and fetched:
+        log(f"discovery: {len(stood)} fork(s) whose fetch failed while another's ended well count as read, holding nothing")
+        for fork, member, holds in stood:
+            read_as(fork, member, holds, True)
     return entries, ignored, reads
 
 
@@ -3210,7 +3261,10 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     In this order:
     1. Deals whose time is up. A live deal expires when the run's instant is past its `until` and the grace, its
        member's fork was read whole in this run, and holds no candidate for the task. If the fork could not be
-       read, nothing is decided; a day later the deal expires at no cost to its member. A deal on a task the
+       read, nothing is decided; a day later the deal expires at no cost to its member. A member with no fork the
+       hive reads holds no candidate: the project bars its account, or the fork is gone; a fork GitHub's list did
+       not hold is gone only once GitHub says so of the fork the deal was dealt in (fork_gone), and otherwise it
+       was not read. A deal on a task the
        project closed meanwhile ends at once, at no cost either. An expired deal is over: what its member pushes
        for it afterwards is not a candidate.
        A deal its member GIVES BACK ends at once, whatever time it has left: a release (read_marker) in the member's
@@ -3262,7 +3316,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
        grace are past it runs out (« expired »): at no cost to its account if the project was paused while it was
        live (paused_between) or if this run comes a day after (UNREAD_HOURS: the hive did not run, or could not read
        the account's fork, for that long); else at its account's cost if the account's fork was read whole in this
-       run, or it has none; else nothing is decided, as for a deal whose fork could not be read. Then a cut duty is dealt when no duty of that role is live, and either
+       run, or it has none (GitHub's list holds none of the account's, and GitHub says the fork the duty was dealt in
+       is gone: fork_gone); else nothing is decided, as for a deal whose fork could not be read. Then a cut duty is dealt when no duty of that role is live, and either
        trusted.cut_hours have passed since the latest one was dealt, or the project has fewer tasks left to do (open or
        dealt) than its cutter aims at (cutter.open; none left: it starves), or none was ever dealt (duty_due). It goes
        to one of the accounts the file trusts with the role whose ask stands: not one that holds a live duty, nor one
@@ -3301,9 +3356,9 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     landed = landings(repo, tip, ledger, instant)
     ledger.append(settle(ledger, instant, landed), write=False)
     accounts = read_accounts(state_folder)
-    duty_reads = {}  # (whether each trusted account's fork was read in this run: discover)
+    duty_reads, listed = {}, set()  # (whether each trusted account's fork was read in this run; the accounts GitHub listed a fork of: discover)
     entries, ignored, reads = discover(repo, config, api, ledger.seen() | ledger.ruled() | upstream_tips(repo), instant, allow_local,
-                                       read_ignored(state_folder), accounts, project_parts(tasks), duty_reads=duty_reads)
+                                       read_ignored(state_folder), accounts, project_parts(tasks), duty_reads=duty_reads, listed=listed)
     key = secrets.token_hex(16)
     deals, done, models, rivals = ledger.deals(), ledger.done(), set(config["models"]), rivals_of(tasks)
 
@@ -3362,7 +3417,13 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
         over = parse_iso(deal["until"]) + dt.timedelta(hours=config["grace_hours"])
         if instant <= over:
             continue
-        if reads.get(deal["member_id"], True):  # no fork the hive reads (deleted, barred): it holds no candidate
+        read = reads.get(deal["member_id"])
+        if read is None:
+            # No fork the hive reads: one the project bars holds no candidate. One GitHub's list did not hold holds
+            # none either once GitHub says it is gone (fork_gone); if GitHub says it stands, or does not answer, the
+            # list left it out, and it was not read.
+            read = deal["member_id"] in listed or fork_gone(api, deal["repo_id"], deal["member_id"], config["repo"])
+        if read:
             expiries.append({"task": task_id, "member_id": deal["member_id"], "deal": deal["at"], "fault": False})
         elif instant > over + dt.timedelta(hours=UNREAD_HOURS):
             expiries.append({"task": task_id, "member_id": deal["member_id"], "deal": deal["at"], "fault": True})
@@ -3377,6 +3438,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
         deal = deals[task_id]
         group.sort(key=lambda e: draw(key, e["sha"]))
         for entry in group[1:] if is_open(task_id) else group:
+            if is_open(task_id) and entry["sha"] == group[0]["sha"]:
+                continue  # the candidate itself, read twice (two forks, or a list that named one fork twice): never put aside by its double
             ignored[str(entry["repo_id"])].append(entry["sha"])  # one candidate per deal; none for a task that is closed
         if is_open(task_id):
             entry = group[0]
@@ -3581,7 +3644,10 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
                 # The hive did not run, or could not read the account's fork, for a day past the duty's end; or the
                 # project was paused while the duty was live: it ends at no cost to its account.
                 duty_ends.append({**end, "outcome": "expired", "fault": True})
-            elif duty_reads.get(duty["member_id"], True):  # its fork was read (or the account has none): it ran out
+            elif duty_reads.get(duty["member_id"]) or (duty["member_id"] not in duty_reads
+                                                      and fork_gone(api, duty["repo_id"], duty["member_id"], config["repo"])):
+                # Its fork was read; or GitHub's list held none of the account's and GitHub says the fork the duty was
+                # dealt in is gone (fork_gone): it ran out.
                 duty_ends.append({**end, "outcome": "expired", "fault": False})
             # (Otherwise the account's fork could not be read in this run: nothing is decided, as for a deal.)
     for end in duty_ends:
@@ -8454,12 +8520,58 @@ def doctor_ledger(repo, state):
         return Ledger(folder), data is not None
 
 
+def yaml_word(text):
+    """A plain value of a workflow's line as written: its comment cut (a « # » after a space), its quotes taken off."""
+    text = re.split(r"\s#", " " + text, maxsplit=1)[0].strip()
+    return text[1:-1] if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"" else text
+
+
+YAML_MARKS = ("{", "[", "&", "*", "|", ">", "!")  # what starts a YAML value the doctor does not read: a flow, an anchor, an alias, a block, a tag
+
+
+def concurrency_at(lines, index):
+    """(word, what) for the « concurrency: » key at lines[index]: OK for a group (« concurrency: <group> », or a block
+    that names « group: ») whose run in progress is never cancelled (« cancel-in-progress: false », or none: GitHub's
+    default); WRONG for one that cancels it or names no group; CANNOT for a form this command does not read (a flow
+    mapping, a value it does not know, any other key), with what it saw."""
+    line, unread = lines[index], "a concurrency this command does not read: {}"
+    depth, value = len(line) - len(line.lstrip(" ")), yaml_word(line.strip()[len("concurrency:"):])
+    if value[:1] in YAML_MARKS:
+        return "CANNOT", unread.format(safe_text(line.strip(), 120))
+    group, cancel, inner = value or None, None, None
+    for other in range(index + 1, min(len(lines), index + 1 + JOB_LINES_MOST)) if not value else ():
+        text = lines[other]
+        if not text.strip() or text.lstrip().startswith("#"):
+            continue
+        indent = len(text) - len(text.lstrip(" "))
+        if indent <= depth:
+            break
+        inner = indent if inner is None else inner
+        key, colon, rest = text.strip().partition(":")
+        if indent == inner and colon and key == "group" and yaml_word(rest)[:1] not in YAML_MARKS:
+            group = yaml_word(rest) or None
+        elif indent == inner and colon and key == "cancel-in-progress" and yaml_word(rest)[:1] not in YAML_MARKS:
+            cancel = yaml_word(rest)
+        else:  # (another key, a value on lines of its own, or one written in another of YAML's forms)
+            return "CANNOT", unread.format(safe_text(text.strip(), 120))
+    if group is None:
+        return "WRONG", "a concurrency that names no group"
+    if cancel is not None and cancel.lower() == "true":
+        return "WRONG", f"the concurrency group {safe_text(group, 80)} cancels a run in progress (cancel-in-progress: true)"
+    if cancel is not None and cancel.lower() != "false":
+        return "CANNOT", unread.format(f"cancel-in-progress: {safe_text(cancel, 80)}")
+    return "OK", f"one run at a time, in the concurrency group {safe_text(group, 80)}, none cancelled in progress"
+
+
 def caller_of(repo, commit):
     """([(workflow path, the ref it calls the hive's run at, the ref the « if: » of the same job names or None, that
-    « if: » as written when it is one this command does not read, or None)], how many workflow files were not read: a
-    link, a folder, a file too large, or one beyond WORKFLOWS_MOST). Each workflow file of the published commit is read
-    as text and never run: a « uses: » line that calls Bee-ruche/hive's run.yml, and the « if: » at the same depth in
-    the same job, before or after it (within JOB_LINES_MOST lines, up to the first line less deep)."""
+    « if: » as written when it is one this command does not read, or None, (word, what) for the run's concurrency)],
+    how many workflow files were not read: a link, a folder, a file too large, or one beyond WORKFLOWS_MOST). Each
+    workflow file of the published commit is read as text and never run: a « uses: » line that calls Bee-ruche/hive's
+    run.yml, and the « if: » at the same depth in the same job, before or after it (within JOB_LINES_MOST lines, up to
+    the first line less deep). The concurrency is the workflow's own (« concurrency: » at the file's first depth) and
+    the job's (at the depth of its « uses: »), as concurrency_at reads each: WRONG if one is, else OK if one is, else
+    CANNOT if one is; WRONG when there is none, for runs would then overlap."""
     listed = git_raw(repo, "--literal-pathspecs", "ls-tree", "-z", need_sha(commit), "--", WORKFLOWS_FOLDER + "/")
     entries = [entry for entry in listed.stdout.split(b"\0") if entry] if listed.returncode == 0 else []
     paths = [entry.partition(b"\t")[2].decode("utf-8", errors="replace") for entry in entries]
@@ -8472,23 +8584,29 @@ def caller_of(repo, commit):
             unread += 1
             continue
         lines = (data or b"").decode("utf-8", errors="replace").split("\n")
+        own = [concurrency_at(lines, index) for index, line in enumerate(lines) if line.startswith("concurrency:")]
         for index, line in enumerate(lines):
             used = CALLER_USES.fullmatch(line)
             if not used:
                 continue
-            depth, written = len(line) - len(line.lstrip(" ")), None
+            depth, written, held = len(line) - len(line.lstrip(" ")), None, list(own)
             for step in (-1, 1):  # the job's other keys, before and after: up to the first line less deep than its own
                 for other in range(index + step, index + step * (JOB_LINES_MOST + 1), step):
-                    if not 0 <= other < len(lines) or written is not None:
+                    if not 0 <= other < len(lines):
                         break
                     text = lines[other]
                     if text.strip() and not text.lstrip().startswith("#"):
                         if len(text) - len(text.lstrip(" ")) < depth:
                             break
-                        if len(text) - len(text.lstrip(" ")) == depth and text.lstrip().startswith("if:"):
+                        if len(text) - len(text.lstrip(" ")) == depth and text.lstrip().startswith("if:") and written is None:
                             written = text.strip()
+                        if len(text) - len(text.lstrip(" ")) == depth and text.lstrip().startswith("concurrency:"):
+                            held.append(concurrency_at(lines, other))
             guard = CALLER_IF.fullmatch(written).group(1) if written and CALLER_IF.fullmatch(written) else None
-            found.append((path, used.group(1), guard, written if written and guard is None else None))
+            concurrency = next((said for word in ("WRONG", "OK", "CANNOT") for said in held if said[0] == word), None) or \
+                ("WRONG", "no concurrency, and two runs of the hive may then overlap: the example caller gives the workflow a "
+                          "concurrency with group: hive and cancel-in-progress: false")
+            found.append((path, used.group(1), guard, written if written and guard is None else None, concurrency))
     return found, unread
 
 
@@ -8792,13 +8910,15 @@ def doctor_tasks(out, seen):
 def doctor_caller(out, seen):
     """The caller (docs/hosting.md, "What a project holds", 3), as the example caller gives it: a workflow of the
     published branch whose job calls Bee-ruche/hive's run.yml at a commit's full id, not the forty zeros, and whose
-    « if: » names the published branch. Its triggers, permissions and concurrency are not checked."""
+    « if: » names the published branch; and, on a line of its own (concurrency), one run at a time: a concurrency group
+    of the workflow's or of that job's, never cancelled in progress (caller_of; docs/hosting.md, "What each job may do", 6).
+    Its triggers and permissions are not checked."""
     calls, skipped = caller_of(seen.repo, seen.commit)
     if not calls:
         out.say("MISSING", "caller", f"no workflow of {seen.published} calls Bee-ruche/hive's run.yml: {HOLDS}, 3"
                 + (f" ({skipped} workflow file(s) not read: a link, a folder, or too large)" if skipped else ""))
     guard_asked = f"if: github.ref == 'refs/heads/{seen.published}'"
-    for path, ref, guard, written in calls[:CALLERS_SHOWN]:
+    for path, ref, guard, written, (alone, how) in calls[:CALLERS_SHOWN]:
         if ref == NO_COMMIT:
             out.say("WRONG", "caller", f"the forty zeros name no commit: write the full id of the commit of Bee-ruche/hive's main the project "
                                        f"runs ({HOLDS}, 3): {path}")
@@ -8816,6 +8936,7 @@ def doctor_caller(out, seen):
             out.say("OK", "caller", f"{path} calls the hive's run at {ref}, guarded on {seen.published}")
             word, said = on_the_hives_main(seen.registry, ref)
             out.say(word, "hive-commit", said)
+        out.say(alone, "concurrency", f"{how}: {path}")
     if len(calls) > CALLERS_SHOWN:
         out.say("NOTE", "caller", f"{len(calls) - CALLERS_SHOWN} more workflow job(s) call the hive's run, not shown here")
 
