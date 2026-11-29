@@ -6801,6 +6801,9 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "assistant_refusals": ("the tasks' own text", "volunteers' assistants would not do some tasks left (released assistant_refused): see "
                            "which, and whether each says plainly what is asked and why; never word a task to get round an assistant's own "
                            "rules"),
+    "easy_tasks": ("hive/backlog.jsonl", "no task left is of tier 1: a volunteer whose assistant takes tier 1 alone (a small, free or "
+                   "local model) is dealt nothing; publish or write a few small, plain tasks of tier 1, each with a goal the "
+                   "judge settles plainly"),
 }
 
 
@@ -6816,7 +6819,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
       queue       the tasks left to do (open or dealt), and in how many days they run out at that pace: `days`, with
                   `fast` and `slow` around it (the count's own spread, one standard deviation of a count: (√k ± 1)²
                   acceptances in the window), and the date of `days`; none below FORECAST_LEAST acceptances, and no
-                  `slow` below two
+                  `slow` below two; `tiers`: the tasks left of each tier, 1 to 3 (a member is dealt its own tier
+                  and below)
       stock       the same with the backlog's lines cleared by what they need (`cleared`: all their needs done; the gate, their
                   files or the proof at the tip may still hold one back) and those that wait on a task not done
                   (`waiting`); none when the backlog is unknown
@@ -6831,7 +6835,7 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
                   Active members count every account holding a deal, established or not (active_members)
       level       « paused » (its file pauses it: no suggestion then), « starving » (nothing left to do), « unknown » (too few acceptances to tell), « urgent », « soon » or « ok »
       suggestions each code of SUGGESTIONS whose condition holds, with a count where one says more (assistant_refusals: tasks left that
-                  members gave back as assistant_refused)"""
+                  members gave back as assistant_refused); easy_tasks: tasks are left and none of tier 1)"""
     days = PACE_HOURS / 24
     paced = open_aim(config, lines, deals, instant)
     k, held, aim = paced["accepted"], paced["held"], paced["aim"]
@@ -6848,7 +6852,11 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
         return {"days": round(mid, 1), "fast": round(fast, 1), "slow": None if slow is None else round(slow, 1),
                 "date": (instant + dt.timedelta(days=mid)).date().isoformat()}
 
-    queue = {"left": left, "runs_out": runs_out(left) if left else None}
+    # The tasks left by tier: a member is dealt only tasks of its own tier or below (Hive-Tier), and a task's tier is 1
+    # unless it says otherwise.
+    tiers = {str(tier): sum(1 for row in rows.values() if row["status"] in ("open", "dealt") and row.get("tier", 1) == tier)
+             for tier in (1, 2, 3)}
+    queue = {"left": left, "runs_out": runs_out(left) if left else None, "tiers": tiers}
     stock = None
     if backlog is not None:
         clear = {t: task for t, task in backlog.items() if all(other in done for other in task.get("needs") or ())}
@@ -6938,6 +6946,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
                    and (rows.get(line["task"]) or {}).get("status") in ("open", "dealt")})
     if refused:
         suggest("assistant_refusals", refused)
+    if left and not tiers["1"]:
+        suggest("easy_tasks")
     return said
 
 
@@ -6963,6 +6973,7 @@ def forecast_lines(repository, said, as_of):
         lines.append("queue: nothing is left to do: volunteers are dealt nothing")
     else:
         lines.append(span(queue["runs_out"], f"queue: {queue['left']} task(s) left to do (the cutter aims at {said['aim']})"))
+        lines.append("tiers: of the tasks left, " + ", ".join(f"{queue['tiers'][tier]} of tier {tier}" for tier in ("1", "2", "3")))
     if stock is None:
         lines.append("stock: the backlog could not be read")
     elif stock["runs_out"] is None and not (stock["cleared"] or stock["waiting"] or queue["left"]):

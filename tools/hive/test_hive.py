@@ -14587,7 +14587,8 @@ class TestTheForecast(unittest.TestCase):
         # Nine acceptances in three days: six tasks last two days; (3 ± 1)² acceptances give 1.1 and 4.5 days around it.
         said = self.foresee()
         self.assertEqual(said["pace"], {"accepted": 9, "hours": 72, "per_day": 3.0})
-        self.assertEqual(said["queue"], {"left": 6, "runs_out": {"days": 2.0, "fast": 1.1, "slow": 4.5, "date": "2026-11-30"}})
+        self.assertEqual(said["queue"], {"left": 6, "runs_out": {"days": 2.0, "fast": 1.1, "slow": 4.5, "date": "2026-11-30"},
+                                          "tiers": {"1": 7, "2": 0, "3": 0}})
         self.assertIsNone(self.foresee(accepted=hive.FORECAST_LEAST - 1)["queue"]["runs_out"], "too few acceptances to tell")
         self.assertIsNotNone(self.foresee(accepted=hive.FORECAST_LEAST)["queue"]["runs_out"])
         self.assertEqual(self.foresee(accepted=hive.FORECAST_LEAST - 1)["level"], "unknown")
@@ -14702,6 +14703,28 @@ class TestTheForecast(unittest.TestCase):
         self.assertNotIn("assistant_refusals", self.codes(said([released(8, "toy-0002", 2, "cannot_run")])))
         names, sentence = hive.SUGGESTIONS["assistant_refusals"]
         self.assertIn("never word a task to get round an assistant's own rules", sentence)
+
+    def test_the_tasks_left_are_counted_by_tier_and_none_of_tier_one_asks_for_easy_tasks(self):
+        tallied = self.tallied()
+        for n, (status, tier) in enumerate((("open", 2), ("dealt", 3), ("dealt", 2), ("done", 1), ("closed", 1), ("open", 3), ("open", 3)), 1):
+            tallied["tasks"][f"toy-{n:04d}"].update(status=status, tier=tier)
+        said = self.foresee(tallied=tallied)
+        self.assertEqual(said["queue"]["tiers"], {"1": 0, "2": 2, "3": 3}, "open and dealt alone; done and closed tasks are not left")
+        self.assertIn({"code": "easy_tasks"}, said["suggestions"])
+        lines = hive.forecast_lines("Bee-ruche/toy", said, "x")
+        self.assertIn("tiers: of the tasks left, 0 of tier 1, 2 of tier 2, 3 of tier 3", lines)
+        self.assertIn("SUGGEST easy_tasks: no task left is of tier 1: a volunteer whose assistant takes tier 1 alone (a small, free or local "
+                      "model) is dealt nothing; publish or write a few small, plain tasks of tier 1, each with a goal the judge settles "
+                      "plainly (hive/backlog.jsonl)", lines)
+        tallied["tasks"]["toy-0006"]["tier"] = 1
+        self.assertNotIn("easy_tasks", self.codes(self.foresee(tallied=tallied)), "one task of tier 1 left is enough")
+        del tallied["tasks"]["toy-0006"]["tier"]
+        self.assertNotIn("easy_tasks", self.codes(self.foresee(tallied=tallied)), "a task's tier is 1 unless it says otherwise")
+        for row in tallied["tasks"].values():
+            row.update(status="done", tier=3)
+        starving = self.foresee(tallied=self.tallied(left=0) | {"tasks": tallied["tasks"]})
+        self.assertNotIn("easy_tasks", self.codes(starving), "nothing left: write_tasks says it, not this")
+        self.assertNotIn("tiers:", " ".join(hive.forecast_lines("Bee-ruche/toy", starving, "x")))
 
     def test_a_cut_is_suggested_only_below_the_aim_and_a_line_needing_a_closed_task_waits(self):
         backlog = {"toy-0010": {}, "toy-0011": {"needs": ["toy-0003"]}}

@@ -302,17 +302,20 @@ carries it in numbers and codes. For example:
 FORECAST Bee-ruche/blackboxBee as of 2026-11-28T14:07:11Z: urgent
 pace: 8 accepted in the last 72 hours (2.7 a day)
 queue: 2 task(s) left to do (the cutter aims at 6): they run out in about 19 hours (probably between 10 hours and 1.8 days), around 2026-11-29
+tiers: of the tasks left, 0 of tier 1, 1 of tier 2, 1 of tier 3
 stock: the queue and the backlog's 12 line(s) cleared by what they need and 3 waiting on other tasks: they run out in about 6.4 days (probably between 3.5 days and 15.3 days), around 2026-12-04
 cuts: no account is dealt cut duties; the backlog is published only when someone runs a cut
 volunteers: 1 active; room for 0 more now: every account the project invites (1) is already active
 SUGGEST cut_now (12): backlog lines cleared by what they need wait while fewer tasks are left than the cutter aims at: run a cut, which publishes those the gate and the proof at the tip let through (hive cut)
 SUGGEST no_cut_duty: no account is dealt cut duties: the backlog is published only when someone runs a cut (trusted.accounts)
 SUGGEST invite_more (1): every account the project invites is active: invite more to take more volunteers (members.only)
+SUGGEST easy_tasks: no task left is of tier 1: a volunteer whose assistant takes tier 1 alone (a small, free or local model) is dealt nothing; publish or write a few small, plain tasks of tier 1, each with a goal the judge settles plainly (hive/backlog.jsonl)
 ```
 
 - **The pace** is the acceptances of the last 72 hours, the cutter's own ("How many tasks"). Below three, the
   forecast says there are too few to tell, never a number.
-- **The queue** is the tasks left to do (open or dealt); **the stock** adds the backlog's lines not published yet,
+- **The queue** is the tasks left to do (open or dealt); it counts them by tier too, since a member is dealt
+  only tasks of its own tier or below (`Hive-Tier`), and a task is of tier 1 unless it says otherwise; **the stock** adds the backlog's lines not published yet,
   those whose `needs` are all done (`cleared`: the gate, their files or the proof at the tip may still hold one back,
   so the stock is the most a cut could publish) and the others (`waiting`). With the judge's answers about the tip the
   state holds and the commit of the branch the hive writes, it tells, of the cleared lines, those a cut may publish
@@ -346,6 +349,10 @@ SUGGEST invite_more (1): every account the project invites is active: invite mor
   - `assistant_refusals`: assistants of members with an acceptance would not do some tasks left (`assistant_refused`): the architect
     sees which, and whether each says plainly what is asked and why. A task is never worded to get round an
     assistant's own rules; some assistants may simply never take it.
+  - `easy_tasks`: tasks are left and none is of tier 1. A volunteer whose assistant takes tier 1 alone (a small, free
+    or local model) is then dealt nothing: a few small, plain tasks of tier 1 (one function or one small file, a
+    goal the judge settles plainly, a short context that says where to look and the main trap) open the project to
+    them. A project whose work has no such step may leave it.
 
 ## The loop
 
