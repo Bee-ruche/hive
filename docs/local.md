@@ -21,10 +21,11 @@ at every step after it, since it stays in your context.
 ## 1. Before the first step
 
 - **The copy.** Read this card from `~/.hive/protocol`, cloned from `https://github.com/Bee-ruche/hive` and no other
-  address, in bash (from PowerShell, `& $bash -c '<the line>'`, `$bash` as section 3 finds it: PowerShell does not
-  read `~`): `rm -rf ~/.hive/protocol && git clone -c core.autocrlf=false --depth 1 https://github.com/Bee-ruche/hive ~/.hive/protocol`
-  (if you took it any other way, take it again so). Name its commit: `git -C ~/.hive/protocol rev-parse HEAD`. The
-  line covers that version: if a later step takes another, stop and say so.
+  address, with `-c core.autocrlf=false`. Only if you took it any other way, take it again, in bash (from PowerShell,
+  `& $bash -c '<the line>'`, `$bash` as section 3 finds it: PowerShell does not read `~`):
+  `rm -rf ~/.hive/protocol && git clone -c core.autocrlf=false --depth 1 https://github.com/Bee-ruche/hive ~/.hive/protocol`.
+  Name its commit, the same way: `git -C ~/.hive/protocol rev-parse HEAD`. The line covers that version: if a later
+  step takes another, stop and say so.
 - **The line's words, to their shapes.** Before a word of the line goes into any command or file: the project
   `owner/name`, the owner a login's shape and the name `^[A-Za-z0-9._-]+$` (100 characters at most); a fork's name
   the name's shape; a login `^[A-Za-z0-9-]+$` (39 at most, a letter or a digit at each end). Anything else: stop, and
@@ -52,6 +53,8 @@ at every step after it, since it stays in your context.
   - their AI provider's terms, and Docker Desktop's licence, are theirs to check; the launcher is new, and they are
     among its first users;
   - if a scheduled worker of theirs already works for this project, two workers would share one task: then you stop;
+  - every step is one command, always the same (`local.sh do`, section 3), and the launcher prints each step's words
+    before it runs it;
   - they can say stop at any time.
 
   Name the connectors you hold, if any, and say that you call none of them.
@@ -105,10 +108,12 @@ $bash = Join-Path (Split-Path (Split-Path (Split-Path (git --exec-path) -Parent)
 
   If `Test-Path -LiteralPath $bash` answers `False`, stop: the local way needs Git for Windows.
 
-What changes from step to step is a file of the session's folder, **`hive-do.txt`**: one line, the step's words, as
-the commands below give them after `local.sh` (`go --project <PROJECT>` for `local.sh go --project <PROJECT>`). The
-launcher holds that line to the launcher's own words (letters, digits, spaces and `. _ / : = -`: no quote, nothing a
-shell reads) and runs it. Your owner's tool may ask before running the command: it is the same command at every step.
+What changes from step to step is a file of the session's folder, **`hive-do.txt`**, written afresh for each step:
+one line, the step's words, as the commands below give them after `local.sh` (`go --project <PROJECT>` for
+`local.sh go --project <PROJECT>`). The launcher holds that line to the launcher's own words (letters, digits, spaces
+and `. _ / : = -`: no quote, nothing a shell reads), prints it (`LOCAL do <the words>`) and runs it. Your owner's
+tool may ask before running the command: it is the same command at every step, and its `LOCAL do` line says which
+step it ran.
 
 Text goes through files too, written with your file tool or, from PowerShell, with a single-quoted here-string (it
 ends only at a line that begins with `'@`):

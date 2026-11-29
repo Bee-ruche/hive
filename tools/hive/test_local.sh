@@ -696,6 +696,27 @@ head -c 3000 /dev/zero | tr '\0' a > "$T/desk/hive-do.txt"
 launch do
 check "refused: hive-do.txt over 2048 bytes" eval 'refused 2 "local.sh do: hive-do.txt holds more than 2048 bytes" && nothing_ran'
 rm -f "$T/desk/hive-do.txt"
+printf 'hive next --project Bee-ruche/toy --login alice' > "$T/desk/hive-do.txt"
+STUB_TOOL_OUT="$(said "WAIT until later")" launch do
+check "do: the step's words printed before it runs (LOCAL do …)" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | head -n 1)" = "LOCAL do hive next --project Bee-ruche/toy --login alice" ]'
+for bad in 'hive next --project Bee-ruche/toy\' "$(printf 'hive next\t--project Bee-ruche/toy')" 'hive next --project Bee-ruche/*' \
+    'hive next --project ~/toy'; do
+  printf '%s' "$bad" > "$T/desk/hive-do.txt"
+  launch do
+  check "refused by do: $(printf '%s' "$bad" | tr '\t' '>')" eval '[ "$CODE" -eq 2 ] && case "$ERR" in "hive: local.sh do: hive-do.txt holds"*) true ;; *) false ;; esac && nothing_ran'
+done
+mkdir -p "$HOME/.hive/desk-in-hive" && printf 'go --project Bee-ruche/toy' > "$HOME/.hive/desk-in-hive/hive-do.txt"
+HERE="$HOME/.hive/desk-in-hive" launch do
+check "refused: do from a folder in ~/.hive (a hive-do.txt there could be a project's)" eval 'refused 2 "local.sh do: this session'"'"'s folder" && nothing_ran'
+rm -rf "$HOME/.hive/desk-in-hive" "$T/desk/hive-do.txt"
+for option in --command-file --message-file --note-file; do
+  case "$option" in --command-file) words=(sandbox --project Bee-ruche/toy --login alice) ;; *) words=(hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --model m) ;; esac
+  for path in ../hive-check.txt /etc/hostname sub/hive-check.txt .hidden; do
+    launch "${words[@]}" "$option" "$path"
+    check "refused: $option $path (a file of the session's folder, named alone)" eval 'refused 2 "$option: the name of a file of the session'"'"'s folder, alone" && nothing_ran'
+  done
+done
 
 # go --wait: the five minutes between two looks waited first, by the launcher (sleep 300 recorded by a stand-in; any
 # other sleep, the watchdog's, is the real one).
@@ -1693,6 +1714,7 @@ card_holds() {
   # The one command an owner may allow as it is: its text never changes, or every allowance made of it would ask
   # again (and an allowance of another text would be one nobody read). Pinned here, character for character.
   grep -qxF 'in bash: `bash ~/.hive/protocol/tools/hive/local.sh do`' <(sed 's/^- //' "$card") || return 1
+  grep -qF '`bash ~/.hive/protocol/tools/hive/local.sh do` runs the command line' "$guide" || return 1  # (the guide names the same command)
   grep -qxF "\$bash = Join-Path (Split-Path (Split-Path (Split-Path (git --exec-path) -Parent) -Parent) -Parent) 'bin\bash.exe'; & \$bash -c '\$BASH ~/.hive/protocol/tools/hive/local.sh do'" "$card" || return 1
 }
 check "the local way's card: short, named by the line, and each section it sends to is the guide's" card_holds

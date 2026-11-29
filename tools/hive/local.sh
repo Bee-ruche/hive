@@ -191,10 +191,14 @@ COMMAND="${1:-}"
 # carriage return at its end, which PowerShell may write, are dropped.)
 if [ "$COMMAND" = do ]; then
   [ $# -eq 0 ] || die "local.sh do takes no word: it reads this step's command line from hive-do.txt, in the session's folder"
-  [ -f hive-do.txt ] && [ ! -L hive-do.txt ] \
+  # In ~/.hive, or a folder above it (the home folder), a hive-do.txt could be a project's: none is read there.
+  if [ -n "$hive_real" ] && { under_ci "$here_real" "$hive_real" || under_ci "$hive_real" "$here_real"; }; then
+    die "local.sh do: this session's folder ($here_real) is ~/.hive, lies inside it or above it: start the assistant in a folder of its own (~/hive-desk), and run local.sh from there"
+  fi
+  [ -f hive-do.txt ] && [ ! -L hive-do.txt ] && exec 3< hive-do.txt \
     || die "local.sh do: hive-do.txt is not here: a file of the session's folder (not a link) holds this step's command line, the launcher's words after local.sh"
-  [ "$(wc -c < hive-do.txt | tr -d ' ')" -le 2048 ] || die "local.sh do: hive-do.txt holds more than 2048 bytes, which no command line of the launcher's does"
-  step=$(LC_ALL=C cat hive-do.txt)
+  step=$(LC_ALL=C head -c 2049 <&3); exec 3<&-   # (read once, from the file opened once: its size is the text's)
+  [ "$(printf '%s' "$step" | LC_ALL=C wc -c | tr -d ' ')" -le 2048 ] || die "local.sh do: hive-do.txt holds more than 2048 bytes, which no command line of the launcher's does"
   step="${step#$'\xef\xbb\xbf'}"
   step="${step%$'\r'}"
   case "$step" in *$'\n'*) die "local.sh do: hive-do.txt holds more than one line (one step, one command line)" ;; esac
@@ -202,6 +206,8 @@ if [ "$COMMAND" = do ]; then
     || die "local.sh do: hive-do.txt holds the launcher's words alone, separated by spaces: letters, digits and . _ / : = - (no quote: a project's command goes through --command-file, a message through --message-file)"
   read -r -a words <<< "$step"
   [ "${words[0]}" != do ] || die "local.sh do: hive-do.txt names do itself"
+  # The step, said before it runs: an owner who allowed do once sees each step's words in the session.
+  say "LOCAL do ${words[*]}"
   exec "$BASH" "${BASH_SOURCE[0]}" "${words[@]}"
 fi
 
@@ -264,6 +270,12 @@ while [ $# -gt 0 ]; do
   [ $# -gt 0 ] || die "--$name needs a value"
   value="$1"
   shift
+  # A file of text the launcher reads (--command-file, --message-file, --note-file) is one of the session's folder,
+  # named alone: no folder, so that no other file of this machine can be read into a sandbox or a public commit.
+  case "$name" in
+    command-file|message-file|note-file)
+      [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "--$name: the name of a file of the session's folder, alone (letters, digits and . _ -, no folder)" ;;
+  esac
   case "$name" in
     project) [ -z "$PROJECT" ] || die "--project given twice"; PROJECT="$value" ;;
     login) [ -z "$LOGIN" ] || die "--login given twice"; LOGIN="$value" ;;
