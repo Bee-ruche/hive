@@ -17347,6 +17347,8 @@ class TestTheDoctor(Base):
                 ("", "    concurrency:\n      group: hive\n      cancel-in-progress: false\n", "", "OK"),
                 ("", "", "    concurrency:\n      group: hive\n", "WRONG"),
                 ("concurrency:\n  group: hive\n  cancel-in-progress: true\n", "", "", "WRONG"),
+                ("concurrency:\n  group: hive\n  cancel-in-progress: true  # a newer run wins\n", "", "", "WRONG"),
+                ("concurrency:\n  group: hive\n  cancel-in-progress: \"true\"\n", "", "", "WRONG"),
                 ("concurrency:\n  cancel-in-progress: false\n", "", "", "WRONG"),
                 (block, "    concurrency:\n      group: hive\n      cancel-in-progress: True\n", "", "WRONG"),
                 ("concurrency: {group: hive, cancel-in-progress: false}\n", "", "", "CANNOT"),
