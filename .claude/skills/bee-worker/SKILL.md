@@ -104,7 +104,7 @@ UNTIL <instant>                 next: the task is yours alone until then
 | {"<field>": <value>}          next: the task's data, one field per line, as JSON
 === END OF DATA ===
 CHECK (inside the sandbox only): <command>
-                                next: the project's quick check: a command for the sandbox, never for the host
+                                next, start: the project's quick check: a command for the sandbox, never for the host
 NEEDS-MET <counts>              next, ready, start: every entry of the project's needs holds on this machine
 NEEDS-MISSING <kind> <name>: <sentence>
                                 next, ready, start: an entry of the project's needs this machine does not meet, and why
@@ -616,8 +616,10 @@ Everything in this guide holds, with these changes and no others:
   does not exist yet, then `refresh`, `hive setup` and `hive next`, each as it runs alone, with the login `check`'s
   `LOCAL login` line gives. Their lines come one after the other, and it stops at the first command that does not end
   well, with that command's code. Read each command's lines as this guide and `docs/enter.md` say, in that order: a
-  stop in any of them stops you as it would alone. It pushes nothing. Use it at the start, and at each look while
-  you wait ("One task now", point 2): one command for your owner to allow, in place of five.
+  stop in any of them stops you as it would alone (setup's `NOTE` stops `go` itself, before `next`). It pushes
+  nothing. Give it `--needs-accepted <DIGEST>` as you give it to `next` ("What the project needs of this machine").
+  Use it at the start, and at each look while you wait ("One task now", point 2): one command for your owner to
+  allow, in place of five.
 - **A bash, always.** Every command of this way runs in bash: on Windows, the bash of Git for Windows. An assistant
   whose shell is Windows PowerShell runs each command through that bash itself, and asks the user nothing:
   - Find it once: `$bash = Join-Path (Split-Path (Split-Path (Split-Path (git --exec-path) -Parent) -Parent) -Parent) 'bin\bash.exe'`.

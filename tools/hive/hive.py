@@ -86,7 +86,7 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
   | {"<field>": <value>}          next: the task's data, one field per line, as JSON
   === END OF DATA ===
   CHECK (inside the sandbox only): <command>
-                                  next: the project's quick check: a command for the sandbox, never for the host
+                                  next, start: the project's quick check: a command for the sandbox, never for the host
   NEEDS-MET <counts>              next, ready, start: every entry of the project's needs holds on this machine
   NEEDS-MISSING <kind> <name>: <sentence>
                                   next, ready, start: an entry of the project's needs this machine does not meet, and why

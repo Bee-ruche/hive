@@ -647,7 +647,22 @@ STUB_TOOL_OUT="$(said "a stop")" STUB_TOOL_CODE=3 launch go --project Bee-ruche/
 check "go: a command that does not end well ends it, with its code (setup's stop: next never runs)" eval \
   '[ "$CODE" -eq 3 ] && [ "$(grep -c "hive.role=tool" "$STUB_DIR/calls")" -eq 1 ] && grep -qx setup "$STUB_DIR/argv.tool"'
 launch go --project Bee-ruche/toy --login alice --task toy-0001
-check "refused: go takes the project, the login and the fork alone" eval 'refused 2 "--task is not an option of local.sh go" && nothing_ran'
+check "refused: go takes the project, the login, the fork and the needs' digest alone" eval 'refused 2 "--task is not an option of local.sh go" && nothing_ran'
+STUB_TOOL_OUT="$(said "NOTE this fork holds .claude/settings.json at its root: your tool may already have run something from it. Stop, and tell the user")" \
+  launch go --project Bee-ruche/toy --login alice
+check "go: setup's NOTE is a stop: next does not follow it" eval \
+  '[ "$CODE" -eq 3 ] && [ "$(grep -c "hive.role=tool" "$STUB_DIR/calls")" -eq 1 ] && grep -qx setup "$STUB_DIR/argv.tool" \
+   && printf "%s\n" "$OUT" | grep -q "^NOTE this fork holds" && printf "%s\n" "$ERR" | grep -q "^hive: setup printed a NOTE line: go runs no next after it"'
+STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice --needs-accepted "$DIGEST"
+check "go: the needs' digest given to next alone" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx next "$STUB_DIR/argv.tool" && grep -A1 -x -- --needs-accepted "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx "$DIGEST"'
+STUB_NAMES_REFUSE=1 launch go --project Bee-ruche/toy --login alice
+check "go: check's stop ends it, with its code, before refresh" eval '[ "$CODE" -eq 2 ] && ! ran refresh && ! ran tool'
+mv "$CLONE/.git" "$CLONE/.git.away"
+launch go --project Bee-ruche/toy --login alice
+check "go: no clone's .git, the clone is made (here refused: the folder holds files), and nothing after it" eval \
+  'refused 2 "$CLONE already holds files" && ! ran refresh && ! ran tool'
+mv "$CLONE/.git.away" "$CLONE/.git"
 mkdir -p "$SLOT" && touch "$SLOT/handover.bundle"
 launch "${READY[@]}"
 check "refused: a slot an earlier run left full, emptied" eval 'refused 2 "the hand-over slot held what an earlier run left" && slot_empty && ! ran tool'

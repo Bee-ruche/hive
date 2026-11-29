@@ -181,7 +181,7 @@ and why.
   `bash ~/.hive/protocol/tools/hive/local.sh check --project <PROJECT> --login <LOGIN>` (with `--fork <name>` if the
   fork has another name), or `local.sh go`, which begins with it and goes on to the clone, `setup` and `next` (the
   worker's guide, "On a machine, through Docker"): what follows holds of its first lines.
-  - It prints `LOCAL` lines and `NAMES-HELD`, and nothing else.
+  - It prints `LOCAL` lines and `NAMES-HELD`, and nothing else (with `go`, the lines of the commands after it follow).
   - A `hive:` line stops you, at no cost, with nothing asked. Tell your owner what it says: Docker not started, a
     clock that drifted, a project this disk cannot hold, a public fork that copied the project's branch `hive` (made with
     every branch: they delete that branch on GitHub; or delete the fork and fork again with « Copy the main branch

@@ -198,7 +198,8 @@ esac
 
 # The options each command takes: « name » takes a value, « name! » is a flag.
 case "$COMMAND:$SUB" in
-  check:|clone:|go:) KNOWN="project login fork" ;;
+  check:|clone:) KNOWN="project login fork" ;;
+  go:) KNOWN="project login fork needs-accepted" ;;
   refresh:|needs:) KNOWN="project" ;;
   status:) KNOWN="project login" ;;
   sandbox:) KNOWN="project login fork command-file check!" ;;
@@ -269,7 +270,7 @@ fi
 # "On a machine, through Docker"): check, then the clone made if there is none, refresh, setup and next, each run as
 # this launcher runs it alone, its lines passed through, the login check's own LOCAL login line gives. It stops at
 # the first that does not end well, with that command's code. It pushes nothing: ready, start, submit, release and
-# duty stay commands of their own.
+# duty stay commands of their own. --needs-accepted, given, goes to next alone.
 if [ "$COMMAND" = go ]; then
   self=("$BASH" "${BASH_SOURCE[0]}")
   who=(--project "$PROJECT")
@@ -286,7 +287,16 @@ if [ "$COMMAND" = go ]; then
   [ -z "$FORK" ] || who+=(--fork "$FORK")
   if [ ! -d "$clone/.git" ]; then "${self[@]}" clone "${who[@]}" || exit $?; fi
   "${self[@]}" refresh --project "$PROJECT" || exit $?
-  "${self[@]}" hive setup "${who[@]}" || exit $?
+  # setup's NOTE (the fork holds an agent's settings at its root) is a stop the guide gives: next does not follow it.
+  said=$("${self[@]}" hive setup "${who[@]}")
+  code=$?
+  [ -z "$said" ] || printf '%s\n' "$said"
+  [ "$code" -eq 0 ] || exit "$code"
+  if printf '%s\n' "$said" | grep -q '^NOTE '; then
+    printf '%s\n' "hive: setup printed a NOTE line: go runs no next after it. Stop, and tell the user what it says" >&2
+    exit 3
+  fi
+  [ -z "$NEEDS_ACCEPTED" ] || who+=(--needs-accepted "$NEEDS_ACCEPTED")
   exec "${self[@]}" hive next "${who[@]}"
 fi
 NO_ACCOUNT="this machine's git has no GitHub account it can push with: stop, and tell the user. If they have no GitHub account, they create one at github.com themselves; then they connect it as the worker's guide says (nothing to type in a terminal)"
@@ -1185,7 +1195,7 @@ case "$COMMAND" in
     # as --command-file gives it: no shell of this machine reads it, and the assistant copies none of it.
     if [ -n "$CHECK_GIVEN" ]; then
       checking=$(sed -n 's|^CHECK (inside the sandbox only): bee/sandbox/sans-docker\.sh ||p' "$STARTED")
-      { [ -n "$checking" ] && [ "$(printf '%s\n' "$checking" | grep -c '')" -eq 1 ]; } \
+      { [ -n "$checking" ] && [ "$(printf '%s\n' "$checking" | grep -c '')" -eq 1 ] && [ ${#checking} -le 8192 ]; } \
         || die "the last start kept no CHECK line (the project names none, or an older launcher made that start): run the CHECK line next gave, with --command-file"
       SANDBOXED=(sh -c "$checking")
     fi

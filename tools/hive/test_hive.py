@@ -7689,6 +7689,18 @@ class TestVolunteerSide(Volunteer):
                 f"yourself; then run: hive.py submit --project Bee-ruche/toy --task {task} --deal {deal} --login alice --message \"<one line: what "
                 "you changed>\" --model <identifier>")
 
+    def test_start_prints_the_projects_check_again_for_the_launcher_to_keep(self):
+        """The local bee's launcher keeps the CHECK line start prints with STARTED, and runs it in the sandbox itself
+        (local.sh sandbox --check): the same line next prints, and none for a check that is not one plain line."""
+        self.w.set_config({"check": "tests/run.sh --quick"})
+        code, text = self.begin("toy-0001", NOW)
+        self.assertEqual((code, self.spoken(text)[-2:]),
+                         (0, ["CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh tests/run.sh --quick", self.then_start()]), self.err)
+        self.w.set_config({"check": ""})
+        code, text = self.begin("toy-0001", NOW)
+        self.assertEqual(code, 0, self.err)
+        self.assertFalse([line for line in self.spoken(text) if line.startswith("CHECK")], "no check, no CHECK line")
+
     def test_start_puts_a_fresh_clone_on_the_tasks_branch_at_the_projects_tip(self):
         """What submit commits on is the branch HEAD names, and what the hive merges the candidate on is the project's
         tip: start makes HEAD name the task's branch, hive/submit/<task>, at that tip, and changes nothing else. It
