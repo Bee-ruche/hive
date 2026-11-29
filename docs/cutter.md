@@ -309,7 +309,7 @@ volunteers: 1 active; room for 0 more now: every account the project invites (1)
 SUGGEST cut_now (12): backlog lines cleared by what they need wait while fewer tasks are left than the cutter aims at: run a cut, which publishes those the gate and the proof at the tip let through (hive cut)
 SUGGEST no_cut_duty: no account is dealt cut duties: the backlog is published only when someone runs a cut (trusted.accounts)
 SUGGEST invite_more (1): every account the project invites is active: invite more to take more volunteers (members.only)
-SUGGEST easy_tasks: no task left is of tier 1: a volunteer whose assistant takes tier 1 alone (a small, free or local model) is dealt nothing; publish or write a few small, plain tasks of tier 1, each with a goal the judge settles plainly (hive/backlog.jsonl)
+SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a volunteer whose assistant takes tier 1 alone (a small, free or local model) is dealt nothing; publish or write a few small, plain tasks of tier 1, each with a goal the judge settles plainly (hive/backlog.jsonl)
 ```
 
 - **The pace** is the acceptances of the last 72 hours, the cutter's own ("How many tasks"). Below three, the
@@ -349,7 +349,8 @@ SUGGEST easy_tasks: no task left is of tier 1: a volunteer whose assistant takes
   - `assistant_refusals`: assistants of members with an acceptance would not do some tasks left (`assistant_refused`): the architect
     sees which, and whether each says plainly what is asked and why. A task is never worded to get round an
     assistant's own rules; some assistants may simply never take it.
-  - `easy_tasks`: tasks are left and none is of tier 1. A volunteer whose assistant takes tier 1 alone (a small, free
+  - `easy_tasks`: tasks are left (open or dealt) and none is of tier 1, probes aside (a probe is dealt to established
+    members alone). While a deal holds the only task of tier 1, the forecast stays silent though a newcomer waits. A volunteer whose assistant takes tier 1 alone (a small, free
     or local model) is then dealt nothing: a few small, plain tasks of tier 1 (one function or one small file, a
     goal the judge settles plainly, a short context that says where to look and the main trap) open the project to
     them. A project whose work has no such step may leave it.

@@ -166,7 +166,8 @@ writes its `goal`, whatever the published lines do.
   outline, in a task or in the backlog never qualifies, nor does a piece a charter merely lists; never a value of
   your own guess. Name each new value in your report.
 - `size` and `tier`: as the published tasks of the same kind; a cut of a stuck task is smaller than it. When the
-  forecast suggests `easy_tasks` (no task left of tier 1), a task that is one function or one small file, with a
+  tally shows no task left (status `open` or `dealt`) of tier 1 but probes (`hive.py forecast` then suggests
+  `easy_tasks`), and the project's work has such a step, a task that is one function or one small file, with a
   goal the judge settles plainly and a context that says where to look and the main trap, is tier 1 and size `S`,
   even where the published tasks of its kind are higher: small, free and local models take tier 1 alone.
 - `title`: one line, the function or the area and what to change, as the published titles do.

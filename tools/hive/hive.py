@@ -6801,7 +6801,7 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "assistant_refusals": ("the tasks' own text", "volunteers' assistants would not do some tasks left (released assistant_refused): see "
                            "which, and whether each says plainly what is asked and why; never word a task to get round an assistant's own "
                            "rules"),
-    "easy_tasks": ("hive/backlog.jsonl", "no task left is of tier 1: a volunteer whose assistant takes tier 1 alone (a small, free or "
+    "easy_tasks": ("hive/backlog.jsonl", "no task of tier 1 is left that a newcomer may be dealt: a volunteer whose assistant takes tier 1 alone (a small, free or "
                    "local model) is dealt nothing; publish or write a few small, plain tasks of tier 1, each with a goal the "
                    "judge settles plainly"),
 }
@@ -6835,7 +6835,7 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
                   Active members count every account holding a deal, established or not (active_members)
       level       « paused » (its file pauses it: no suggestion then), « starving » (nothing left to do), « unknown » (too few acceptances to tell), « urgent », « soon » or « ok »
       suggestions each code of SUGGESTIONS whose condition holds, with a count where one says more (assistant_refusals: tasks left that
-                  members gave back as assistant_refused); easy_tasks: tasks are left and none of tier 1)"""
+                  members gave back as assistant_refused); easy_tasks: tasks are left and none of tier 1 but probes)"""
     days = PACE_HOURS / 24
     paced = open_aim(config, lines, deals, instant)
     k, held, aim = paced["accepted"], paced["held"], paced["aim"]
@@ -6946,7 +6946,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
                    and (rows.get(line["task"]) or {}).get("status") in ("open", "dealt")})
     if refused:
         suggest("assistant_refusals", refused)
-    if left and not tiers["1"]:
+    # A probe is dealt to established members alone: a newcomer with a small model is dealt none, so none counts here.
+    if left and not any(row["status"] in ("open", "dealt") and row.get("tier", 1) == 1 and row.get("kind") != "probe" for row in rows.values()):
         suggest("easy_tasks")
     return said
 
