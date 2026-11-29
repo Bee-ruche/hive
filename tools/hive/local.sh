@@ -956,16 +956,29 @@ links_left() {  # after the sandbox's command: every link of the clone the tip's
   code=${PIPESTATUS[0]}
   [ "$code" -eq 0 ] || left_stop "the clone could not be listed after the sandbox's command, to see that it holds no link of its own"
   [ "$(wc -c < "$LISTED" | tr -d ' ')" -le "$LISTED_BYTES" ] || left_stop "the clone holds more links, pipes or sockets than this launcher reads"
+  # Every link listed: a link of the tip's own as the tip holds it, or a link the command made (a build makes them:
+  # libx.so -> libx.so.1, node_modules/.bin, a virtual environment) that leads inside the clone, below no other link.
+  # A link of the tip's changed, one that leads out, one below a link: a stop. (The listing follows no link, so each
+  # path is the place itself: the depth link_inside counts from is real folders.)
+  local paths=() targets=() other under tipped j
   while IFS= read -r -d '' kind && IFS= read -r -d '' path && IFS= read -r -d '' target; do
     [ "$kind" = l ] || left_stop "the sandbox's command left in the clone what is neither a file, a folder nor a link ($(shown "$path"))"
-    id=$(printf '%s' "$target" | store_git hash-object --stdin) || left_stop "a link of the clone could not be read ($(shown "$path"))"
-    known=""
-    for i in ${tip_paths[@]+"${!tip_paths[@]}"}; do
-      if [ "${tip_paths[$i]}" = "$path" ] && [ "${tip_ids[$i]}" = "$id" ]; then known=1; break; fi
-    done
-    [ -n "$known" ] && link_inside "$path" "$target" \
-      || left_stop "the clone holds a link the project's tip does not hold there, or one that leads out of the clone ($(shown "$path"))"
+    paths+=("$path") targets+=("$target")
   done < "$LISTED"
+  for i in ${paths[@]+"${!paths[@]}"}; do
+    path=${paths[$i]} target=${targets[$i]}
+    id=$(printf '%s' "$target" | store_git hash-object --stdin) || left_stop "a link of the clone could not be read ($(shown "$path"))"
+    known="" tipped="" under=""
+    for j in ${tip_paths[@]+"${!tip_paths[@]}"}; do
+      if [ "${tip_paths[$j]}" = "$path" ]; then tipped=1; [ "${tip_ids[$j]}" = "$id" ] && known=1; fi
+    done
+    [ -z "$tipped" ] || [ -n "$known" ] || left_stop "the sandbox's command changed a link of the project's tip ($(shown "$path"))"
+    for other in ${paths[@]+"${paths[@]}"} ${tip_paths[@]+"${tip_paths[@]}"}; do
+      case "$path" in "$other"/*) under=1 ;; esac
+    done
+    [ -z "$under" ] && link_inside "$path" "$target" \
+      || left_stop "the clone holds a link that leads out of the clone, or one below another link ($(shown "$path"))"
+  done
   rm -f "$LISTED" "$LISTED.tip"
   LISTED=""
 }

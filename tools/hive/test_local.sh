@@ -1302,14 +1302,26 @@ check "sandbox: the clone listed after the command, by the tool's image with no 
   '[ "$CODE" -eq 0 ] && grep -q "^run --rm --init --read-only .* --network none --label hive.role=links .* -w /tmp " "$STUB_DIR/calls" \
    && [ "$(cat "$STUB_DIR/mounts.links")" = "type=bind,source=$CLONE,target=/work,readonly" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ] \
    && [ -z "$(ls -A "$HOME/.hive" | grep "^\.links\.")" ]'
-LINK_STOP="STOP: the clone holds a link the project's tip does not hold there, or one that leads out of the clone"
-for made in "inlink=>y.c" "leak=>/etc/passwd" "deep/inner/up=>../../.." "dangle=>nowhere" "src=>$T/outside"; do
+LINK_STOP="STOP: the clone holds a link that leads out of the clone, or one below another link"
+for made in "leak=>/etc/passwd" "src=>$T/outside" "deep/up=>../.." "dot=>.git/config"; do
   echo "STARTED hive/work/toy-0001 at $LINKED" > "$HOME/.hive/started/Bee-ruche/toy"
   STUB_SANDBOX_LINK="$made" STUB_SANDBOX_CODE=0 launch "${SANDBOX[@]}"
-  check "refused: the sandbox's command left a link ($made): a stop, the start's record removed" eval \
+  check "refused: the sandbox's command left a link out of the clone ($made): a stop, the start's record removed" eval \
     'refused 3 "$LINK_STOP (${made%%=>*})" && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ -z "$(ls -A "$HOME/.hive" | grep "^\.links\.")" ]'
   rm -rf "$CLONE/${made%%=>*}" "$CLONE/deep"
 done
+# A build makes links inside the tree (libx.so -> libx.so.1, node_modules/.bin, a virtual environment): they pass, the
+# start kept (the full review's second read, 29 November 2026: a stop there made such a project's sandbox unusable).
+for made in "lib/libx.so=>libx.so.1" "node_modules/.bin/tool=>../tool/bin/tool" "deep/inner/up=>../.." "dangle=>nowhere"; do
+  echo "STARTED hive/work/toy-0001 at $LINKED" > "$HOME/.hive/started/Bee-ruche/toy"
+  STUB_SANDBOX_LINK="$made" STUB_SANDBOX_CODE=0 launch "${SANDBOX[@]}"
+  check "sandbox: a link a build made inside the clone passes ($made)" eval '[ "$CODE" -eq 0 ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+  rm -rf "$CLONE/lib" "$CLONE/node_modules" "$CLONE/deep" "$CLONE/dangle"
+done
+echo "STARTED hive/work/toy-0001 at $LINKED" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_LINK="inlink=>y.c" STUB_SANDBOX_CODE=0 launch "${SANDBOX[@]}"
+check "refused: the sandbox's command changed a link of the tip's (inlink): a stop, the start's record removed" eval \
+  'refused 3 "STOP: the sandbox'"'"'s command changed a link of the project'"'"'s tip (inlink)" && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ]'
 ln -sfn x.c "$CLONE/inlink"
 echo "STARTED hive/work/toy-0001 at $LINKED" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_SANDBOX_LINK=".claude=>/etc" launch "${SANDBOX[@]}"
