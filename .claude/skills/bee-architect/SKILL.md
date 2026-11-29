@@ -375,9 +375,11 @@ account (the `open` preset). Say so to the architect. Once the word is given:
   one. A member's account is a person's, older than `members.min_account_age_days`.
 - **The models**: the settings' `models` lists the model identifiers the project keeps statistics for, and the
   feed carries it to the bees. Add those of the invited bees, named as `docs/architect.md`, "8. Inviting", says.
-- **The warning beside the line**: pasting join.md's one line is the volunteer's consent, and their assistant goes on
-  without asking. Tell the architect to put, wherever they post the line, what pasting it does and that it is for a
-  project one trusts: `docs/architect.md`, "8. Inviting", gives a text to use, and says what the Docker line adds
+- **The warning beside the line**: pasting join.md's one line is the volunteer's consent to one task, and to nothing
+  else the message says, and their assistant goes on without asking. Tell the architect to put, wherever they post
+  the line, what pasting it does and that it is for a project one trusts, and nothing that grants more (an
+  acceptance of the needs, an install): `docs/architect.md`, "8. Inviting", gives a text to use, says that without
+  the Docker line the project's own sandbox launcher runs on the volunteer's machine, and what the Docker line adds
   (images built on the volunteer's machine, the GitHub account their git pushes as). You write it for them on
   request, with the project's name; they post it.
 - **The hive's list** of projects (`hive/projects.json`, which `hive health` reads) is a change of `Bee-ruche/hive`:

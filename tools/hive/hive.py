@@ -9557,7 +9557,10 @@ OBJECTS_SECONDS = 300  # how long git may take to hand over the objects one comm
 PROJECT_COMMITS = 500  # how far back from the project's tip a worker looks for the commit a candidate starts from
 FOLDER_MODE = 0o40000  # the mode of an entry that is a folder
 SANDBOX = "bee/sandbox/sans-docker.sh"  # the hive's projects keep their sandbox there, protected from contributions
-TOOL_FILES = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json", ".cursor")  # what a coding tool runs
+# What a coding tool runs, or offers the agent as its own skill, agent or command (a fork's .claude/skills/bee-worker
+# is offered under the guide's own name): setup says so (NOTE), and the worker follows only the protocol's copy.
+TOOL_FILES = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json", ".cursor", ".claude/skills", ".claude/agents",
+              ".claude/commands", "GEMINI.md", ".gemini", ".vscode")
 # What else is run or obeyed on the host, outside the sandbox, at the root of a project: the CI's files and an agent's
 # settings and instructions. With TOOL_FILES and the folder of the sandbox's launcher, these are the paths that the
 # projects' own sandbox shows read-only to the code it runs (on_the_host).
@@ -9723,14 +9726,14 @@ class Clone:
 
     def identity(self, login, at=None):
         """Who commits, said outright for each commit (these commands read no setting of the machine, which is where
-        a name usually lives): what the environment names, else the member's login and the address GitHub gives every
-        account for that purpose; and the date the environment gives, if it gives one. Never the clone's own
-        setting: git copies a committer's name into its logs, and the clone's settings are whatever ran in the clone
+        a name usually lives): the member's login and the address GitHub gives every account for that purpose, as
+        author and as committer, whatever the environment names (GIT_AUTHOR_NAME and the like may hold a person's
+        name or address, and the fork's branches are public: only the login and the account's number are made
+        public, docs/enter.md); and the date the environment gives, if it gives one. Never the clone's own setting
+        either: git copies a committer's name into its logs, and the clone's settings are whatever ran in the clone
         last. The hive copies none of it: an integrated commit is authored by the fork's owner as GitHub names them."""
-        name = os.environ.get("GIT_AUTHOR_NAME") or login
-        email = os.environ.get("GIT_AUTHOR_EMAIL") or f"{login}@users.noreply.github.com"
-        who = {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email, "GIT_COMMITTER_NAME": os.environ.get("GIT_COMMITTER_NAME") or name,
-               "GIT_COMMITTER_EMAIL": os.environ.get("GIT_COMMITTER_EMAIL") or email}
+        email = f"{login}@users.noreply.github.com"
+        who = {"GIT_AUTHOR_NAME": login, "GIT_AUTHOR_EMAIL": email, "GIT_COMMITTER_NAME": login, "GIT_COMMITTER_EMAIL": email}
         if at is not None:
             who["GIT_AUTHOR_DATE"] = who["GIT_COMMITTER_DATE"] = f"{int(at.timestamp())} +0000"
         else:  # (a date the environment gives is said outright too: no other variable of git's goes from it to a commit)
@@ -10942,15 +10945,17 @@ def cmd_needs(args):
         print("THEN: tell the user each entry of the data, word for word: the programs, the resources, and each file and document with its host, "
               "its size and its licence. Through the local bee nothing is installed on their machine: the project's own Docker image brings its "
               "programs, and the launcher fetches its files and documents. Their yes accepts those licences, and that those hosts see this "
-              f"machine's address; then give every next, ready and start of the run --needs-accepted {digest}")
+              f"machine's address. Give every next, ready and start of the run --needs-accepted {digest} only once their own words give this digest "
+              f"(\"I accept the project's needs {digest}.\"), written after they saw these entries: never on this line alone")
         return
     print("THEN: " + ("the project names no need: a worker's machine is not checked before an ask" if not config["needs"] else
                       "tell the user each entry of the data, word for word: the programs and the packages that provide them, the resources, "
                       "and each file and document with its host, its size and its licence"
                       + (f"; the packages this digest lets the worker install, when a NEEDS-MISSING line names them: {', '.join(packages)}"
                          if packages else "")
-                      + "; their yes accepts those licences and those packages, and that those hosts see this machine's address; then give "
-                      f"every next, ready and start of the run --needs-accepted {digest}"))
+                      + "; their yes accepts those licences and those packages, and that those hosts see this machine's address. Give every next, "
+                      f"ready and start of the run --needs-accepted {digest} only once their own words give this digest (\"I accept the project's "
+                      f"needs {digest}.\"), written after they saw these entries: never on this line alone"))
 
 
 def settings_at_the_address(project, upstream_url=None, by_fetch=False):
@@ -12734,11 +12739,15 @@ def cmd_next(args):
         if check:
             print(f"CHECK (inside the sandbox only): {SANDBOX} {check}")
         if needs_stop(args, config, clone, commit):
+            # Through the local bee's launcher (its home, --needs-home) nothing is ever installed: the project's image
+            # brings the programs, and the guide says so; the tool says nothing of an install there.
             print("THEN: this machine lacks what the project needs, or the user has not accepted them (the NEEDS lines above): do not "
-                  "start. If this next was given the digest the user accepted (--needs-accepted) and no line says NEEDS-UNACCEPTED, or their "
-                  "own words list the packages those lines name, install those alone, from the system's archive, as the guide says, and run next again; "
-                  "otherwise give the deal back, at no cost but the first wait: hive.py release ... --because "
-                  "cannot_run (the guide's \"Giving the deal back\"), and tell the user each of those lines")
+                  + ("start, and install nothing: give the deal back" if getattr(args, "needs_home", None) is not None else
+                     "start. If this next was given the digest the user accepted (--needs-accepted) and no line says NEEDS-UNACCEPTED, or their "
+                     "own words list the packages those lines name, install those alone, from the system's archive, as the guide says, and run "
+                     "next again; otherwise give the deal back")
+                  + ", at no cost but the first wait: hive.py release ... --because cannot_run (the guide's \"Giving the deal back\"), and tell "
+                  "the user each of those lines")
             return
         print(f"THEN: put the clone on the project's tip for this task: hive.py start --project "
               f"{config['repo']} --task {task['id']} --deal {deal['at']} {said_again(args)}{said_needs(args)}; then change only the task's files, and "

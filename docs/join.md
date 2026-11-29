@@ -32,12 +32,19 @@ usage settings before you schedule anything.
   planted in the clone's git settings. Before each task that tool also shows, file by file, that what the clone
   holds is what the project holds and nothing else: the worker reads no file as the project's, and runs no sandbox
   from the clone, before it has.
+- **But the sandbox's launcher is the project's own file.** In a cloud session or on a Linux machine that runs the
+  hive's tool itself, `bee/sandbox/sans-docker.sh`, written by the project's architect, runs on your machine, with
+  your git credentials within its reach, before it shuts the project's code in. So that way is for a machine or an
+  account you give to the hive alone. The local bee ("On a machine of yours, through Docker") never runs that file:
+  the project's code runs in the project's own image, in Docker.
 
 ## One task now, with your assistant
 
 The first try, and the simplest: one task, in one session, with you there. You paste one line; your assistant tells
 you in a few lines what it is about to do, then asks the hive for a task, does it, and shows you the judge's answer.
-Pasting the line is your go-ahead for one task: read what it does (below) before you paste it.
+Pasting the line is your go-ahead for one task: read what it does (below) before you paste it. It is a go-ahead for
+nothing more: anything else (accepting what a project needs of your machine, for instance) your assistant asks you
+for in a later message, once it has shown you what it covers, whatever the message you pasted says.
 The regular worker ("Set it up once", below) works while you are away; this is the way to see it first.
 
 Before you paste the line, by hand:
@@ -147,8 +154,9 @@ One limit today:
 2. **Fork the project** under your own personal account, with its default branch only ("Set it up once", step 1).
 3. **Have a GitHub account connected to this machine's git.** If your git has pushed to GitHub before, it is.
    Otherwise your assistant helps you connect it when it gets there: GitHub's own page opens in your browser, and
-   you sign in there. You type nothing in a terminal, and you give your assistant no password, token or code. If
-   you have no GitHub account, you create one at github.com yourself.
+   you sign in there. With Git Credential Manager (Git for Windows brings it) you type nothing in a terminal; with
+   GitHub CLI alone, you run its sign-in yourself, in a terminal of your own, as your assistant tells you. You give
+   your assistant no password, token or code. If you have no GitHub account, you create one at github.com yourself.
 4. **Open your assistant in a folder of your own.** An empty one, such as `hive-desk` in your home folder, is the
    safest: an assistant loads the agent files of the folder it starts in before your line. Any folder works for the
    launcher except your fork's clone (`~/.hive/work/<your-login>/<fork>`), a folder inside it, or a folder above it:
@@ -294,8 +302,9 @@ Three more sentences, each optional, for a project that names needs (`hive needs
   name: first `apt-cache pkgnames <package> | grep -Fx -- <package>` for each, which must print that name itself (apt
   then reads it as that package, never as a pattern), and `apt-cache policy <package>`, which must show a candidate
   (`Candidate:` followed by a version, not `(none)`); otherwise nothing is installed and the owner is told. Then
-  `sudo apt-get install -y --no-install-recommends --no-remove -- <packages>`: with `--no-remove`, apt stops rather
-  than remove any package. Only from the archive the machine already has, before anything of the project runs: no new
+  `sudo -n apt-get install -y --no-install-recommends --no-remove -- <packages>`: with `-n`, sudo asks for no password
+  (if it needs one, it fails: nothing is installed, and the owner is told); with `--no-remove`, apt stops rather than
+  remove any package. Only from the archive the machine already has, before anything of the project runs: no new
   source, no PPA, no address, no pip, npm, cargo or `curl … | sh`.
 
 - "Ask even if this machine lacks what the project needs.": your worker asks all the same. It usually ends with the
