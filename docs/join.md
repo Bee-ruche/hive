@@ -173,10 +173,11 @@ One limit today:
 Then paste this line, with the project's repository in place of `<owner/project>`:
 
 ```text
-Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md.
+Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.
 ```
 
-Your assistant follows [enter.md](enter.md) as above, and tells you first what this way runs and writes on your
+Your assistant follows [local.md](local.md), this way's short card (the rules of [enter.md](enter.md), on fewer
+lines, so that less of your quota goes into reading), and tells you first what this way runs and writes on your
 machine. It takes the hive's protocol into `~/.hive/protocol`. The launcher then reads which GitHub account your
 git pushes as: it reads the credential your git already holds for github.com and asks api.github.com, on your
 machine and never in a container. Your assistant tells you which account that is. Then it checks the machine with

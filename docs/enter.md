@@ -16,7 +16,10 @@ Docker"):
 > Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take
 > https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md.
 
-Where this text says "the local way" below, it means a session started from that line. Every command of
+That line now ends « follow its docs/local.md »: [local.md](local.md) is the local way's short card, the path
+through this text and the worker's guide on fewer lines. If the line you were given names this text instead (an
+older line), follow local.md all the same, read from the same copy, as if the line named it. Where this text says
+"the local way" below, it means a session started from that line. Every command of
 the local way is bash (on Windows, the bash of Git for Windows). If your shell is Windows PowerShell, run each one
 through that bash yourself, as the worker's guide says ("On a machine, through Docker", « A bash, always »), and ask your owner
 nothing: the launcher's own words alone in a PowerShell line, never a project's text nor yours. Before the first,

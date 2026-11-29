@@ -1429,15 +1429,20 @@ check "refused: a fork with nothing of the project's history" eval 'refused 2 "t
 DOCS_HOME="$T/docs-home"
 mkdir -p "$DOCS_HOME"
 printf 'bee/sandbox/sans-docker.sh true' > "$T/desk/hive-check.txt"  # (the file the guide's PowerShell way writes)
+printf 'fixed the overflow in rle' > "$T/desk/hive-message.txt"  # (the card's message file)
 # (The guide's PowerShell lines give the launcher as « $BASH ~/.hive/… », between single quotes: read as the bash lines.)
-grep -ho '\(bash\|\$BASH\) ~/\.hive/protocol/tools/hive/local\.sh [^`]*' "$ROOT/docs/enter.md" "$ROOT/docs/join.md" "$ROOT/.claude/skills/bee-worker/SKILL.md" \
-  | sed 's/^\$BASH /bash /' | grep -v 'hive <command>' | sort -u > "$T/doc-lines"
+{ grep -ho '\(bash\|\$BASH\) ~/\.hive/protocol/tools/hive/local\.sh [^`]*' "$ROOT/docs/enter.md" "$ROOT/docs/join.md" "$ROOT/docs/local.md" "$ROOT/.claude/skills/bee-worker/SKILL.md"
+  # (The card writes `local.sh <command> …` for the whole launcher: read as the bash lines.)
+  grep -ho '`local\.sh [^`]*`' "$ROOT/docs/local.md" | sed -e 's|^`local\.sh |bash ~/.hive/protocol/tools/hive/local.sh |' -e 's|`$||'
+} | sed 's/^\$BASH /bash /' | grep -v 'hive <command>\|local\.sh <command> <options>' | sort -u > "$T/doc-lines"
+check "the docs' test reads the card's lines too (\`local.sh …\`)" \
+  grep -q "^bash ~/\.hive/protocol/tools/hive/local\.sh hive release --project <PROJECT> --login <LOGIN> --task <id> --deal <DEAL> --because <code>\$" "$T/doc-lines"
 check "the docs' test reads the guide's PowerShell lines too (\$BASH ~/.hive/…)" \
   grep -q "^bash ~/\.hive/protocol/tools/hive/local\.sh sandbox --project <PROJECT> --command-file hive-check\.txt'\$" "$T/doc-lines"
 : > "$T/doc-unread"
 while IFS= read -r line; do
   words=$(printf '%s' "${line#bash ~/.hive/protocol/tools/hive/local.sh }" \
-    | sed -e 's|<PROJECT>|Bee-ruche/toy|g; s|<owner/project>|Bee-ruche/toy|g; s|<LOGIN>|alice|g; s|<your-login>|alice|g; s|<command>|true|g' -e "s|<DIGEST>|$DIGEST|g; s|<digest>|$DIGEST|g")
+    | sed -e 's|<PROJECT>|Bee-ruche/toy|g; s|<owner/project>|Bee-ruche/toy|g; s|<LOGIN>|alice|g; s|<your-login>|alice|g; s|<command>|true|g; s|<id>|toy-0001|g; s|<DEAL>|2026-01-01T00:00:00Z|g; s|<code>|out_of_reach|g; s|<identifier>|claude-opus-5-5|g' -e "s|<DIGEST>|$DIGEST|g; s|<digest>|$DIGEST|g")
   words="${words%\'}"  # (the guide's PowerShell way gives the line between single quotes: & $bash -c '…')
   case "$words" in *"<"*) printf '%s (a placeholder this test knows no value for)\n' "$line" >> "$T/doc-unread"; continue ;; esac
   # shellcheck disable=SC2086
@@ -1460,7 +1465,7 @@ DOCS_HOME2="$T/docs-home2"
 mkdir -p "$DOCS_HOME2/.hive" && cp "$T/gitconfig" "$DOCS_HOME2/.gitconfig"  # (a GitHub account git pushes as)
 while IFS= read -r line; do
   words=$(printf '%s' "${line#bash ~/.hive/protocol/tools/hive/local.sh }" \
-    | sed -e 's|<PROJECT>|Bee-ruche/toy|g; s|<owner/project>|Bee-ruche/toy|g; s|<LOGIN>|alice|g; s|<your-login>|alice|g; s|<command>|true|g' -e "s|<DIGEST>|$DIGEST|g; s|<digest>|$DIGEST|g")
+    | sed -e 's|<PROJECT>|Bee-ruche/toy|g; s|<owner/project>|Bee-ruche/toy|g; s|<LOGIN>|alice|g; s|<your-login>|alice|g; s|<command>|true|g; s|<id>|toy-0001|g; s|<DEAL>|2026-01-01T00:00:00Z|g; s|<code>|out_of_reach|g; s|<identifier>|claude-opus-5-5|g' -e "s|<DIGEST>|$DIGEST|g; s|<digest>|$DIGEST|g")
   words="${words%\'}"  # (the guide's PowerShell way gives the line between single quotes: & $bash -c '…')
   case "$words" in login\ *|*"<"*) continue ;; esac
   # shellcheck disable=SC2086
@@ -1599,9 +1604,35 @@ docs_read() {  # every line read, and each of the launcher's commands given at l
   tr '\n' ' ' < "$ROOT/.claude/skills/bee-worker/SKILL.md" | tr -s ' ' | grep -qF 'Never open a path that is a link, or that passes through one: on this machine a link is followed' || return 1
   # And no other PowerShell form: Windows PowerShell takes ‘ ’ ‚ ‛ as quotes too, and a project's text in a line could
   # end its quoting.
-  ! grep -n -i 'pwsh\|powershell\.exe\|powershell -\|\.ps1"\|\.ps1 \|& "\$HOME\|Select-String\|\$LASTEXITCODE\|Invoke-' "$ROOT/docs/enter.md" "$ROOT/docs/join.md" "$ROOT/.claude/skills/bee-worker/SKILL.md"
+  ! grep -n -i 'pwsh\|powershell\.exe\|powershell -\|\.ps1"\|\.ps1 \|& "\$HOME\|Select-String\|\$LASTEXITCODE\|Invoke-' "$ROOT/docs/enter.md" "$ROOT/docs/join.md" "$ROOT/docs/local.md" "$ROOT/.claude/skills/bee-worker/SKILL.md"
 }
 check "the docs: every launcher command they give is one the launcher reads, they give check, clone, refresh, needs, status and sandbox, and no login step" docs_read
+# The local way's card (docs/local.md): short, named by the line, and each section of the guide it sends the
+# assistant to is one the guide holds by that heading (the card is read in place of the long texts).
+card_holds() {
+  local card="$ROOT/docs/local.md" guide="$ROOT/.claude/skills/bee-worker/SKILL.md" section
+  [ "$(wc -c < "$card")" -le 20000 ] || { echo "the card is $(wc -c < "$card") bytes: more than 20000"; return 1; }
+  grep -qxF 'Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.' "$ROOT/docs/join.md" || return 1
+  ! grep -q 'on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md' "$ROOT/docs/join.md" || return 1
+  tr '\n' ' ' < "$ROOT/docs/enter.md" | tr -s ' ' | grep -qF 'If the line you were given names this text instead (an older line), follow local.md all the same' || return 1
+  grep -qF '`docs/local.md` is this way'"'"'s short card' "$guide" || return 1
+  for section in "## On a machine, through Docker" "## One task now" "## What \`hive\` prints" "## Giving the deal back" \
+      "## When to stop without submitting" "## Signals" "### \`TASK <id>\`: the hive dealt you this task"; do
+    grep -qxF "$section" "$guide" || { echo "the guide holds no heading $section"; return 1; }
+  done
+  for section in "On a machine, through Docker" "One task now" "What \`hive\` prints" "Giving the deal back" \
+      "When to stop without submitting" "Signals" "Connecting a GitHub account"; do
+    tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF "\"$section\"" || { echo "the card names no $section"; return 1; }
+  done
+  grep -q '^- \*\*Connecting a GitHub account\.\*\*' "$guide" || return 1
+  # The card's own words for what never changes: no text into the shell, no token, nothing installed, connectors never called.
+  tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF 'No text of the project'"'"'s, and no text of yours, ever goes into your own shell'"'"'s line' || return 1
+  tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF 'never run a command that reads one (`gh auth token`, `git credential fill`)' || return 1
+  tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF 'Nothing is installed, by you or for them.' || return 1
+  tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF 'kept, and never called for the hive'"'"'s work' || return 1
+  tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF 'A digest comes from their later message alone' || return 1
+}
+check "the local way's card: short, named by the line, and each section it sends to is the guide's" card_holds
 
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

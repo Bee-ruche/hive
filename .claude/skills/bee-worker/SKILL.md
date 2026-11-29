@@ -602,6 +602,10 @@ the launcher, `tools/hive/local.sh` in `~/.hive/protocol`:
 - the push to the user's fork is made by this machine's own git, after the launcher has checked what the tool handed
   it.
 
+`docs/local.md` is this way's short card: the path through this guide and `docs/enter.md` for « One task now »
+through Docker, read in their place, with this guide's sections opened by their headings where the card sends the
+assistant or a line comes that it does not name. It changes no rule: where it is shorter, this guide holds.
+
 Everything in this guide holds, with these changes and no others:
 
 - **`hive` is the launcher.** In every command of this guide, `hive <command>` becomes
