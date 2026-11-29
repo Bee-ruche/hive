@@ -184,6 +184,46 @@ def copy_sources(repo, destination, patterns, required):
     return destination
 
 
+def judges_files_untouched(source_a, source_b, plugin):
+    """Refusal unless the candidate's tree (B) is the base's (A) at every file this judge takes from the base: its plugin
+    (PLUGIN_PATH, which runs in this very process), its BUILD script, its TOOLING folders and its BASE_HEADERS. The judge
+    runs them from the base and never judges B's, while the project integrates B's whole tree: an edit of them would
+    reach the next judgement unjudged, the plugin outside any container. A project protects them (bee/**), and the
+    reference and relay kinds hold the same of their own files; this holds it whatever the project's list says."""
+    def listing(root, relative):
+        """{path below root: ("file", sha256) | ("link", target) | ("other", None)} for a file or a folder, links not followed."""
+        found, top = {}, os.path.join(root, relative)
+        stack = [top]
+        while stack:
+            path = stack.pop()
+            try:
+                mode = os.lstat(path).st_mode
+            except FileNotFoundError:
+                continue
+            name = os.path.relpath(path, root)
+            if stat.S_ISLNK(mode):
+                found[name] = ("link", os.readlink(path))
+            elif stat.S_ISDIR(mode):
+                stack.extend(os.path.join(path, entry) for entry in os.listdir(path))
+            elif stat.S_ISREG(mode):
+                with open(path, "rb") as f:
+                    found[name] = ("file", hashlib.sha256(f.read()).hexdigest())
+            else:
+                found[name] = ("other", None)
+        return found
+
+    for relative in [PLUGIN_PATH, plugin.BUILD, *plugin.TOOLING]:
+        if listing(source_a, relative) != listing(source_b, relative):
+            raise Refusal(f"the candidate changes a file the judge itself takes from the base ({clean(relative, 120)})")
+    for pattern in plugin.BASE_HEADERS:
+        if os.path.isabs(pattern) or ".." in pattern.split("/"):
+            raise JudgeError(f"invalid base headers pattern: {pattern}")
+        ours = {os.path.relpath(p, source_a) for p in glob.glob(os.path.join(glob.escape(source_a), pattern))}
+        theirs = {os.path.relpath(p, source_b) for p in glob.glob(os.path.join(glob.escape(source_b), pattern))}
+        if ours != theirs or any(listing(source_a, r) != listing(source_b, r) for r in ours):
+            raise Refusal(f"the candidate changes a header the judge takes from the base ({clean(pattern, 120)})")
+
+
 def copy_tooling(tooling, source_a, destination, plugin):
     """What the BASE gives the container: its tooling folders (TOOLING) and its headers (BASE_HEADERS).
 
@@ -507,6 +547,7 @@ def main(argv=None):
     try:
         image = container.build_image(getattr(plugin, "PACKAGES", ()), args.build_network)
         docker = container.Docker(container.image_id(image), args.memory)  # every container runs the image by its id
+        judges_files_untouched(os.path.abspath(args.source_a), os.path.abspath(args.source_b), plugin)
         source_a = copy_sources(args.source_a, os.path.join(workdir, "sources-A"), plugin.SOURCES, plugin.REQUIRED_SOURCES)
         source_b = copy_sources(args.source_b, os.path.join(workdir, "sources-B"), plugin.SOURCES, plugin.REQUIRED_SOURCES)
         tools = copy_tooling(tooling, source_a, os.path.join(workdir, "tooling"), plugin)

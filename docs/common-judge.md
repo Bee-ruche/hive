@@ -38,7 +38,10 @@ review of 27 October showed it: a flaw in the judge is fixed once, or it stays o
 A `Project` class with no state of its own (it receives the options `--option KEY=VALUE` when it is created), read by
 the common judge **from the PR's base** (never from the PR), at `bee/judge/project.py` and nowhere else: every component
 of that path is a real folder or file, never a link. A full, commented model, the meta-tests' toy project:
-`tools/judge/toy/bee/judge/project.py`.
+`tools/judge/toy/bee/judge/project.py`. The PR's tree must be the base's at every file the judge takes from the base:
+the plugin, its `BUILD` script, its `TOOLING` folders and its `BASE_HEADERS` (`judges_files_untouched`); a PR that
+changes one is refused, whatever the project protects, since the project integrates the PR's whole tree and the next
+judgement would run them unjudged, the plugin in the judge's own process.
 
 | Element | Role |
 | --- | --- |

@@ -657,6 +657,50 @@ class TestSourceCopy(unittest.TestCase):
             shutil.rmtree(destination)
 
 
+class TestTheJudgesOwnFiles(unittest.TestCase):
+    """judges_files_untouched (the full review of 29 November 2026): a candidate whose tree differs from the base's at a
+    file the judge takes from the base (its plugin, which runs in the judge's own process, its BUILD script, its TOOLING
+    folders, its BASE_HEADERS) is refused, whatever the project protects; its SOURCES are its own to change."""
+
+    class Plugin:
+        TOOLING, BUILD, BASE_HEADERS = ["bee/judge/harness"], "bee/judge/build.sh", ["include/*.h"]
+
+    def tree(self, root):
+        for relative, text in (("bee/judge/project.py", "class Project: pass\n"), ("bee/judge/build.sh", "cc\n"),
+                               ("bee/judge/harness/main.c", "int main;\n"), ("include/a.h", "#define A\n"), ("src/a.c", "int a;\n")):
+            os.makedirs(os.path.dirname(os.path.join(root, relative)), exist_ok=True)
+            with open(os.path.join(root, relative), "w") as f:
+                f.write(text)
+
+    def test_the_candidate_may_change_its_sources_and_nothing_the_judge_takes_from_the_base(self):
+        a, b = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, a)
+        self.addCleanup(shutil.rmtree, b)
+        self.tree(a)
+        self.tree(b)
+        with open(os.path.join(b, "src", "a.c"), "w") as f:
+            f.write("int a = 1;\n")
+        judge.judges_files_untouched(a, b, self.Plugin)  # (its sources: its own)
+        for relative, change in (("bee/judge/project.py", "import os  # anything at all\n"), ("bee/judge/build.sh", "cc -O0\n"),
+                                 ("bee/judge/harness/main.c", "int main = 1;\n"), ("bee/judge/harness/extra.c", "int x;\n"),
+                                 ("include/a.h", "#define A 1\n"), ("include/b.h", "#define B\n")):
+            with self.subTest(relative):
+                c = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, c)
+                self.tree(c)
+                with open(os.path.join(c, relative), "w") as f:
+                    f.write(change)
+                with self.assertRaises(reading.Refusal):
+                    judge.judges_files_untouched(a, c, self.Plugin)
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        self.tree(d)
+        os.remove(os.path.join(d, "bee", "judge", "build.sh"))
+        os.symlink("/etc/hostname", os.path.join(d, "bee", "judge", "build.sh"))
+        with self.assertRaises(reading.Refusal):
+            judge.judges_files_untouched(a, d, self.Plugin)  # (a link in place of the base's file)
+
+
 class TestImage(unittest.TestCase):
     def test_packages(self):
         self.assertIn("RUN apt-get update", container.dockerfile(["zlib1g-dev"]))
