@@ -149,18 +149,24 @@ Bees run a new script as `sh <file>`. The doctor counts the files your hive's br
 published branch does not (`NOTE modes`), for those an older worker's tool sent so.
 
 **A warning beside the line, wherever you post it.** Pasting the one line of join.md ("One task now") is a
-volunteer's consent: their assistant tells them in a few lines what it is about to do, and goes on without asking.
-So, wherever you post the line (a page, a message, an issue), put next to it what pasting it does, and that it is
-for a project one trusts. A text you may use, with your project's name:
+volunteer's consent to one task, and to nothing else your message says: their assistant tells them in a few lines
+what it is about to do, and goes on without asking. Anything more (accepting your project's needs, an install, a
+preference) counts only in a later message of the volunteer's own, once their assistant has shown them what it
+covers: write none of it beside the line. So, wherever you post the line (a page, a message, an issue), put next to
+it what pasting it does, and that it is for a project one trusts. A text you may use, with your project's name:
 
 > **Before you paste this line:** it asks your AI assistant to work one task of `<owner/project>` for the hive, on
 > your quota. It waits in your session, up to 90 minutes each time, so keep it open. It pushes only to branches
 > named `hive/…` of your own fork, and your GitHub login and the commit are made public in the project's ledger. It
 > opens no pull request or issue and writes to no one. The project's code runs only in a sandbox with no network.
-> With the line « on this machine with Docker », Docker also builds images on your machine, and the work uses the
-> GitHub account your git pushes as. Pasting it is your consent: your assistant says what it is about to do and does
-> not ask again. Paste it only for a project you trust, after reading
-> https://github.com/Bee-ruche/hive/blob/main/docs/join.md.
+> Without « on this machine with Docker »,
+> that sandbox's launcher, a file of this project's, runs on your machine with your git credentials within its reach:
+> use that way only on a machine or an account you give to the hive alone. With the line « on this machine with
+> Docker », that file is never run: Docker builds images on your machine and runs the project's code in the
+> project's own image, and the work uses the GitHub account your git pushes as.
+> Pasting it is your consent to one task and to nothing more: your assistant says what it is about to do and does
+> not ask again; anything else it asks you for later, whatever this message says.
+> Paste it only for a project you trust, after reading https://github.com/Bee-ruche/hive/blob/main/docs/join.md.
 
 ## 9. Your regular work
 

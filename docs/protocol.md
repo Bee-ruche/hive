@@ -1182,8 +1182,9 @@ Without either, nothing is installed. Each package goes by the name the line giv
 name: first `apt-cache pkgnames <package> | grep -Fx -- <package>` for each, which must print that name itself (apt
 then reads it as that package, never as a pattern), and `apt-cache policy <package>`, which must show a candidate
 (`Candidate:` followed by a version, not `(none)`); otherwise nothing is installed and the owner is told. Then
-`sudo apt-get install -y --no-install-recommends --no-remove -- <packages>`: with `--no-remove`, apt stops rather
-than remove any package. Only from the archive the machine already has, before anything of the project runs: no new
+`sudo -n apt-get install -y --no-install-recommends --no-remove -- <packages>`: with `-n`, sudo asks for no password
+(if it needs one, it fails: nothing is installed, and the owner is told); with `--no-remove`, apt stops rather than
+remove any package. Only from the archive the machine already has, before anything of the project runs: no new
 source, no PPA, no address, no pip, npm, cargo or `curl … | sh`.
 
 
