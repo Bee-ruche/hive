@@ -14589,7 +14589,7 @@ class TestTheForecast(unittest.TestCase):
         self.assertEqual(said["pace"], {"accepted": 9, "hours": 72, "per_day": 3.0})
         # (`left` is the tally's own count, given apart; the tiers count the rows, seven open ones with no tier: tier 1.)
         self.assertEqual(said["queue"], {"left": 6, "runs_out": {"days": 2.0, "fast": 1.1, "slow": 4.5, "date": "2026-11-30"},
-                                          "tiers": {"1": 7, "2": 0, "3": 0}})
+                                          "tiers": [7, 0, 0]})
         self.assertIsNone(self.foresee(accepted=hive.FORECAST_LEAST - 1)["queue"]["runs_out"], "too few acceptances to tell")
         self.assertIsNotNone(self.foresee(accepted=hive.FORECAST_LEAST)["queue"]["runs_out"])
         self.assertEqual(self.foresee(accepted=hive.FORECAST_LEAST - 1)["level"], "unknown")
@@ -14710,7 +14710,7 @@ class TestTheForecast(unittest.TestCase):
         for n, (status, tier) in enumerate((("open", 2), ("dealt", 3), ("dealt", 2), ("done", 1), ("closed", 1), ("open", 3), ("open", 3)), 1):
             tallied["tasks"][f"toy-{n:04d}"].update(status=status, tier=tier)
         said = self.foresee(tallied=tallied)
-        self.assertEqual(said["queue"]["tiers"], {"1": 0, "2": 2, "3": 3}, "open and dealt alone; done and closed tasks are not left")
+        self.assertEqual(said["queue"]["tiers"], [0, 2, 3], "open and dealt alone; done and closed tasks are not left")
         self.assertIn({"code": "easy_tasks"}, said["suggestions"])
         lines = hive.forecast_lines("Bee-ruche/toy", said, "x")
         self.assertIn("tiers: of the tasks left, 0 of tier 1, 2 of tier 2, 3 of tier 3", lines)
@@ -14719,10 +14719,10 @@ class TestTheForecast(unittest.TestCase):
                       "plainly (hive/backlog.jsonl)", lines)
         tallied["tasks"]["toy-0006"].update(tier=1, kind="probe")
         said = self.foresee(tallied=tallied)
-        self.assertEqual(said["queue"]["tiers"]["1"], 1, "a probe is a task left")
+        self.assertEqual(said["queue"]["tiers"][0], 1, "a probe is a task left")
         self.assertIn("easy_tasks", self.codes(said), "but it is dealt to established members alone")
         paused = self.foresee(config=self.config(paused=True), tallied=tallied)
-        self.assertEqual((paused["level"], paused["suggestions"], paused["queue"]["tiers"]), ("paused", [], {"1": 1, "2": 2, "3": 2}))
+        self.assertEqual((paused["level"], paused["suggestions"], paused["queue"]["tiers"]), ("paused", [], [1, 2, 2]))
         tallied["tasks"]["toy-0006"]["kind"] = "work"
         self.assertNotIn("easy_tasks", self.codes(self.foresee(tallied=tallied)), "one task of tier 1 left is enough")
         del tallied["tasks"]["toy-0006"]["tier"]

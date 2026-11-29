@@ -6819,7 +6819,7 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
       queue       the tasks left to do (open or dealt), and in how many days they run out at that pace: `days`, with
                   `fast` and `slow` around it (the count's own spread, one standard deviation of a count: (√k ± 1)²
                   acceptances in the window), and the date of `days`; none below FORECAST_LEAST acceptances, and no
-                  `slow` below two; `tiers`: the tasks left of each tier, 1 to 3 (a member is dealt its own tier
+                  `slow` below two; `tiers`: the tasks left of tier 1, 2 and 3, in that order (a member is dealt its own tier
                   and below)
       stock       the same with the backlog's lines cleared by what they need (`cleared`: all their needs done; the gate, their
                   files or the proof at the tip may still hold one back) and those that wait on a task not done
@@ -6854,8 +6854,7 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
 
     # The tasks left by tier: a member is dealt only tasks of its own tier or below (Hive-Tier), and a task's tier is 1
     # unless it says otherwise.
-    tiers = {str(tier): sum(1 for row in rows.values() if row["status"] in ("open", "dealt") and row.get("tier", 1) == tier)
-             for tier in (1, 2, 3)}
+    tiers = [sum(1 for row in rows.values() if row["status"] in ("open", "dealt") and row.get("tier", 1) == tier) for tier in (1, 2, 3)]
     queue = {"left": left, "runs_out": runs_out(left) if left else None, "tiers": tiers}
     stock = None
     if backlog is not None:
@@ -6974,7 +6973,7 @@ def forecast_lines(repository, said, as_of):
         lines.append("queue: nothing is left to do: volunteers are dealt nothing")
     else:
         lines.append(span(queue["runs_out"], f"queue: {queue['left']} task(s) left to do (the cutter aims at {said['aim']})"))
-        lines.append("tiers: of the tasks left, " + ", ".join(f"{queue['tiers'][tier]} of tier {tier}" for tier in ("1", "2", "3")))
+        lines.append("tiers: of the tasks left, " + ", ".join(f"{count} of tier {tier}" for tier, count in enumerate(queue["tiers"], 1)))
     if stock is None:
         lines.append("stock: the backlog could not be read")
     elif stock["runs_out"] is None and not (stock["cleared"] or stock["waiting"] or queue["left"]):
