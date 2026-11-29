@@ -9865,6 +9865,10 @@ NOT_THE_TIPS = ("STOP: the work tree of this clone is not what the project's tip
 CONVERTED_ON_THE_HOST = ("STOP: the project's own rules convert (line ends, an encoding) a file that is run or obeyed on the host: its "
                          "sandbox's launcher, a coding tool's settings, an agent's instructions. This tool takes such a file only as the "
                          "very bytes the project's tip holds. Run nothing from this clone, not even its sandbox: tell the user")
+LINK_LEAVES = ("STOP: the project's tip holds a link that leads out of the work tree, or into its .git ({path}): the agent reads and "
+               "edits the clone's files by their path on this machine, and such a link would lead it to files that are not the "
+               "project's. The task is not started. Run nothing from this clone, not even its sandbox, and open nothing in it: tell "
+               "the user, with this line")
 CANNOT_KEEP_APART = ("STOP: the project's tip holds names that this machine's disk cannot keep apart (two that differ only by their case, "
                      "or by the Unicode form of a letter): no clone on this disk holds that tip as it is, a fresh one neither. Run "
                      "nothing from this clone, not even its sandbox, and do not commit or push from it: tell the user that this project "
@@ -11464,6 +11468,57 @@ def on_the_host(path):
     return any(low == name or low.startswith(name + b"/") for name in ON_THE_HOST)
 
 
+def link_stays_inside(path, target):
+    """True if a link of the tip at `path` (bytes), whose target is `target` (bytes), leads to a place inside the work
+    tree and outside its .git, whatever the links it passes through lead to. After « start », the agent reads and
+    edits the clone's files by their path on the host, where a link is followed: one that leads elsewhere would
+    have it read or change a file of the user's.
+
+    The rule is read on the target's words alone, never on what lies at the place it names, and holds whatever the
+    other links of the tip are:
+      - « .. » only at the beginning, and no more of them than there are folders above the link: it climbs at
+        most to the work tree's root, through the folders the link lies in, which are folders (work_tree_proof);
+      - after them, only names that go down (« . » and empty ones go nowhere). A name that is itself a link of the
+        tip leads, by this same rule, inside the work tree, and nothing after it climbs: so the end is inside too.
+        (Normalizing « a/../b » to « b » would not do: if « a » is a link, « a/.. » is the folder above its target.)
+      - no name that is .git, as a disk that folds case, or drops a name's last dots and spaces (Windows), or reads
+        a short name (« git~1 »), takes it; nor a name made of dots and spaces alone;
+      - no target named from the root, nor one that holds a « \\ » or a « : », which Windows reads as a separator
+        or a drive; nor an empty one."""
+    if not target or target.startswith(b"/") or b"\\" in target or b":" in target:
+        return False
+    above, climbing = path.count(b"/"), True
+    for name in target.split(b"/"):
+        if name == b"..":
+            above -= 1
+            if not climbing or above < 0:
+                return False
+        elif name not in (b"", b"."):
+            climbing = False
+            plain = name.rstrip(b". ").lower()
+            if not plain or plain == b".git" or name.lower() == b"git~1":
+                return False
+    return True
+
+
+def tip_link_leaving(clone, tip):
+    """The path of the first link of the project's tip that does not stay inside the work tree (link_stays_inside),
+    or None. Read by « start » before it changes anything in the clone, from the tip's own folders and links, as
+    bytes this tool hashes. What cannot be read here is not this function's to stop on: work_tree_proof reads the
+    same tip after the checkout, stops on what it cannot show, and holds each link to the same rule."""
+    try:
+        with Objects(clone) as objects:
+            entries, _ = tip_entries(objects, tip, time.monotonic() + PROOF_SECONDS)
+            for path, (kind, _, sha) in sorted(entries.items()):
+                if kind == stat.S_IFLNK:
+                    target = objects.read("blob", sha)
+                    if target is not None and not link_stays_inside(path, target):
+                        return path
+    except (HiveError, OSError):
+        return None
+    return None
+
+
 def holds_nothing(path):
     """True if the folder at `path` holds no entry at all."""
     with os.scandir(path) as listed:
@@ -11576,7 +11631,9 @@ def work_tree_proof(clone, tip):
       - A file that is run or obeyed on the host (on_the_host: the launcher's folder, a coding tool's settings, an
         agent's instructions) is given no such second reading: it is the tip's very bytes, or the command stops; if
         the project's rules do convert it, the command says so.
-      - A link of the tip is a link whose target hashes, as a blob, to its id.
+      - A link of the tip is a link whose target hashes, as a blob, to its id, and leads inside the work tree, outside
+        its .git (link_stays_inside: the agent opens the files by their path on the host, where a link is followed).
+        « start » has held the tip's links to that rule before it changed anything (tip_link_leaving): LINK_LEAVES.
       - A sub-module of the tip is a folder that holds nothing, or is not there: no worker command checks one out.
       - Nothing else is in the work tree, the clone's own .git apart: an entry that is neither one of the tip's nor
         a folder above one stops the command, and so does a file or a link of the tip that is not there.
@@ -11618,6 +11675,8 @@ def work_tree_proof(clone, tip):
                             if kind == stat.S_IFLNK:
                                 if not stat.S_ISLNK(found) or blob_id(os.readlink(item.path)) != sha:
                                     raise NotPlain(NOT_THE_TIPS)
+                                if not link_stays_inside(path, os.readlink(item.path)):
+                                    raise NotPlain(LINK_LEAVES.format(path=safe_text(os.fsdecode(path), 120)))
                             elif not stat.S_ISREG(found):
                                 raise NotPlain(NOT_THE_TIPS)
                             elif file_blob_id(item.path, deadline) != sha:
@@ -13112,7 +13171,11 @@ def cmd_start(args):
     the command the same way: « hive: STOP: … », exit code 3, with what the user is to do: take a fresh clone.
 
     Run again, it does the same: it starts the task again from the tip, and sets aside what was done since (the
-    work is in « git stash list », not lost). So it runs once per task and per run, before the work."""
+    work is in « git stash list », not lost). So it runs once per task and per run, before the work.
+
+    A tip that holds a link leading out of the work tree, or into its .git, is refused before anything changes
+    (tip_link_leaving, link_stays_inside): the agent opens the files by their path on the host, where a link is
+    followed. « hive: STOP: … », exit code 3."""
     if not LOGIN.match(args.login):
         raise HiveError("--login: your GitHub login")
     clone = plain_clone()
@@ -13131,6 +13194,11 @@ def cmd_start(args):
     # The commit the task starts from is the one the project's own address announces now, fetched if the clone lacks it:
     # never the clone's own reference for it (refs/remotes/upstream/<branch>), which is whatever ran in the clone last.
     tip = project_tip(clone, project_address(config["repo"], args.upstream_url), config["branch"])
+    # A link of the tip that leads out of the work tree, or into its .git, would lead the agent, who reads and edits the
+    # files by their path on the host, to files that are not the project's: refused before anything of the clone changes.
+    leaving = tip_link_leaving(clone, tip)
+    if leaving is not None:
+        raise NotPlain(LINK_LEAVES.format(path=safe_text(os.fsdecode(leaving), 120)))
     in_the_way = branch_in_the_way(clone)
     if in_the_way:
         raise HiveError(f"this clone has a branch named {in_the_way}, where this tool keeps its own (hive/submit/<task>): git cannot make "
