@@ -17353,6 +17353,8 @@ class TestTheDoctor(Base):
                 ("concurrency:\n  group: hive\n  cancel-in-progress: ${{ github.event_name == 'schedule' }}\n", "", "", "CANNOT"),
                 ("concurrency:\n  group: hive\n  queue: max\n", "", "", "CANNOT"),
                 ("concurrency:\n  group: >-\n    hive\n", "", "", "CANNOT"), ("concurrency:\n  group: hive\n    cancel-in-progress: true\n", "", "", "CANNOT"),
+                ("concurrency:\n  cancel-in-progress: false\n    group: hive\n", "", "", "CANNOT"),
+                ("concurrency:\n  cancel-in-progress: false\n  group: &run hive\n", "", "", "CANNOT"),
                 ("concurrency:\n  group: hive\n  cancel-in-progress: ${{ true }}\n", "    concurrency: hive\n", "", "OK")):
             with self.subTest(top=top, own=own, other=other):
                 self.published_file(self.CALLER, head + top + job.format(other=other, own=own, ref=self.hive_commit))
