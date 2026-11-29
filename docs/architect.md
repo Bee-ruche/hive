@@ -191,6 +191,8 @@ runs anything of your project (git only fetches into your clone); your AI runs a
   `dealable now`, `stuck`, `short of members`). Four CANNOT lines, always there, are your repository's settings, which
   it cannot see; `hive-commit` says how many commits behind the hive's main your pin is, and is a NOTE when the run
   it pins lacks what main's worker tool uses (the bees' signals, duties, publish-cut, the page), naming each.
+  `concurrency` says WRONG unless your caller lets one run at a time (a `concurrency` group, `cancel-in-progress`
+  false): two runs at once would undo each other's writes.
 - **`hive.py tally`**: each task's deals, acceptances, refusals, errors and deals given back, and for the project
   whether it starves, which tasks are stuck, and what the members signalled ([cutter.md](cutter.md), "Signals").
 - **`hive.py cut`**, dry: what the cutter's rules would do now (tasks closed, added, held back and why). It writes
