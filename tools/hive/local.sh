@@ -7,7 +7,9 @@
 # (hive.py --hand-over) once it is checked twice: by hive.py hand-over-check in a fresh container that never sees the
 # clone, then here with git. The hive cannot tell the commits apart from pushed ones.
 #
-#   local.sh go      --project <owner/name> [--login <login>] [--fork <name>]   (check, clone if none, refresh, setup, next)
+#   local.sh go      --project <owner/name> [--login <login>] [--fork <name>] [--wait]   (check, clone if none, refresh, setup, next;
+#                                                                  --wait: five minutes first)
+#   local.sh do      (the words of one of these commands, after local.sh, read from hive-do.txt in the session's folder)
 #   local.sh check   --project <owner/name> [--login <login>] [--fork <name>]
 #   local.sh clone   --project <owner/name> [--login <login>] [--fork <name>]
 #   local.sh refresh --project <owner/name>
@@ -181,7 +183,27 @@ HIVE="$HOME/.hive"
 COMMAND="${1:-}"
 [ $# -gt 0 ] && shift
 
-
+# do: the command line of one step, read from hive-do.txt in the session's folder, then run as if given here. An
+# assistant's tool asks its owner before each command it was not allowed; with do, every step of the hive is the
+# same command, character for character, which the owner may allow once as it is (an exact rule, which a command
+# chained to it, or any other text, does not match). What changes from step to step is the file, which holds the
+# launcher's words alone: no quote, no shell's character, nothing any shell reads. (A BOM, a line's end and a
+# carriage return at its end, which PowerShell may write, are dropped.)
+if [ "$COMMAND" = do ]; then
+  [ $# -eq 0 ] || die "local.sh do takes no word: it reads this step's command line from hive-do.txt, in the session's folder"
+  [ -f hive-do.txt ] && [ ! -L hive-do.txt ] \
+    || die "local.sh do: hive-do.txt is not here: a file of the session's folder (not a link) holds this step's command line, the launcher's words after local.sh"
+  [ "$(wc -c < hive-do.txt | tr -d ' ')" -le 2048 ] || die "local.sh do: hive-do.txt holds more than 2048 bytes, which no command line of the launcher's does"
+  step=$(LC_ALL=C cat hive-do.txt)
+  step="${step#$'\xef\xbb\xbf'}"
+  step="${step%$'\r'}"
+  case "$step" in *$'\n'*) die "local.sh do: hive-do.txt holds more than one line (one step, one command line)" ;; esac
+  (LC_ALL=C; [[ $step =~ ^[a-z][A-Za-z0-9\ ._/:=-]*$ ]]) \
+    || die "local.sh do: hive-do.txt holds the launcher's words alone, separated by spaces: letters, digits and . _ / : = - (no quote: a project's command goes through --command-file, a message through --message-file)"
+  read -r -a words <<< "$step"
+  [ "${words[0]}" != do ] || die "local.sh do: hive-do.txt names do itself"
+  exec "$BASH" "${BASH_SOURCE[0]}" "${words[@]}"
+fi
 
 SUB=""
 case "$COMMAND" in
@@ -193,13 +215,13 @@ case "$COMMAND" in
       setup|next|start|ready|submit|release|duty) ;;
       *) die "local.sh hive takes one of setup, next, start, ready, submit, release, duty: the worker's commands, and no other" ;;
     esac ;;
-  *) die "local.sh takes go, check, clone, refresh, needs, status, hive or sandbox" ;;
+  *) die "local.sh takes go, check, clone, refresh, needs, status, hive, sandbox or do" ;;
 esac
 
 # The options each command takes: « name » takes a value, « name! » is a flag.
 case "$COMMAND:$SUB" in
   check:|clone:) KNOWN="project login fork" ;;
-  go:) KNOWN="project login fork needs-accepted" ;;
+  go:) KNOWN="project login fork needs-accepted wait!" ;;
   refresh:|needs:) KNOWN="project" ;;
   status:) KNOWN="project login" ;;
   sandbox:) KNOWN="project login fork command-file check!" ;;
@@ -212,7 +234,7 @@ case "$COMMAND:$SUB" in
   hive:duty) KNOWN="project login fork role release withdraw!" ;;
 esac
 
-PROJECT="" LOGIN="" FORK="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" CHECK_GIVEN=""
+PROJECT="" LOGIN="" FORK="" GO_WAIT="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" CHECK_GIVEN=""
 PASS=()       # the tool's options, as given
 SANDBOXED=()  # the sandbox's command, after --
 while [ $# -gt 0 ]; do
@@ -236,6 +258,7 @@ while [ $# -gt 0 ]; do
     PASS+=("$word")
     [ "$name" = withdraw ] && WITHDRAW=1
     [ "$name" = check ] && CHECK_GIVEN=1
+    [ "$name" = wait ] && GO_WAIT=1
     continue
   fi
   [ $# -gt 0 ] || die "--$name needs a value"
@@ -272,6 +295,11 @@ fi
 # the first that does not end well, with that command's code. It pushes nothing: ready, start, submit, release and
 # duty stay commands of their own. --needs-accepted, given, goes to next alone.
 if [ "$COMMAND" = go ]; then
+  # The digest is held to its shape before anything runs (next would refuse it, but only after the clone and setup).
+  if [ -n "$NEEDS_ACCEPTED" ] && ! [[ $NEEDS_ACCEPTED =~ ^[0-9a-f]{64}$ ]]; then die "--needs-accepted: the digest of the project's needs the user accepted, as local.sh needs printed it"; fi
+  # --wait: the five minutes between two looks of « One task now », waited here, so that a look is one command (the
+  # assistant needs no sleep of its own, which its owner would be asked to allow too).
+  if [ -n "$GO_WAIT" ]; then sleep 300; fi
   self=("$BASH" "${BASH_SOURCE[0]}")
   who=(--project "$PROJECT")
   [ -z "$LOGIN" ] || who+=(--login "$LOGIN")

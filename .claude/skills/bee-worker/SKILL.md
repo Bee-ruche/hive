@@ -604,7 +604,8 @@ the launcher, `tools/hive/local.sh` in `~/.hive/protocol`:
 
 `docs/local.md` is this way's short card: the path through this guide and `docs/enter.md` for « One task now »
 through Docker, read in their place, with this guide's sections opened by their headings where the card sends the
-assistant or a line comes that it does not name. It changes no rule: where it is shorter, this guide holds.
+assistant or a line comes that it does not name. It holds this way's rules in fewer words, and runs every step as
+`do` (below): where it is shorter, this guide holds.
 
 Everything in this guide holds, with these changes and no others:
 
@@ -623,7 +624,12 @@ Everything in this guide holds, with these changes and no others:
   stop in any of them stops you as it would alone (setup's `NOTE` stops `go` itself, before `next`). It pushes
   nothing. Give it `--needs-accepted <DIGEST>` as you give it to `next` ("What the project needs of this machine").
   Use it at the start, and at each look while you wait ("One task now", point 2): one command for your owner to
-  allow, in place of five.
+  allow, in place of five. With `--wait`, it waits the five minutes between two looks first, itself.
+- **`do`: one command, always the same.** `bash ~/.hive/protocol/tools/hive/local.sh do` runs the command line that
+  `hive-do.txt`, a file of the session's folder, holds: one line, the launcher's words after `local.sh` (letters,
+  digits, spaces and `. _ / : = -`, no quote). Every step can then be the same command, character for character,
+  whatever it does: the file changes, the command does not. A project's command goes through `--command-file`, a
+  message through `--message-file`, as below. `docs/local.md` runs every step this way.
 - **A bash, always.** Every command of this way runs in bash: on Windows, the bash of Git for Windows. An assistant
   whose shell is Windows PowerShell runs each command through that bash itself, and asks the user nothing:
   - Find it once: `$bash = Join-Path (Split-Path (Split-Path (Split-Path (git --exec-path) -Parent) -Parent) -Parent) 'bin\bash.exe'`.
