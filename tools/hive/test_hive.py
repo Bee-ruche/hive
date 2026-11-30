@@ -14077,18 +14077,29 @@ class TestTheBootstrap(unittest.TestCase):
     def test_a_ports_table_skips_other_rows_and_fenced_blocks_and_never_proposes_a_protected_or_owned_file(self):
         table = ("| Unit | What |\n| --- | --- |\n| `hive` | x |\n| `Has-dash` | y |\n| `not ok!` | z |\n| `done` | w |\n| `dir` | v |\n"
                  "```\n| `fenced` | in a block |\n```\n")
+        table += "| `Late` | u |\n| `inside` | t |\n"
         clone, commit = self.project_at({"units/UNITS.md": table, "hive/x.c": "int a;\n", "dir/x.c/inner": "x\n",
-                                         "hive/tasks.jsonl": json.dumps({"id": "p-0001", "title": "t", "files": ["done/x.c"]}) + "\n"})
+                                         "hive/tasks.jsonl": json.dumps({"id": "p-0001", "title": "t", "files": ["done/x.c"]}) + "\n"
+                                         + json.dumps({"id": "p-0002", "title": "t", "files": ["inside/"]}) + "\n"})
         code, lines = self.first_tasks(clone, commit, "--kind", "build", "--judge", "reference", "--units", "units/UNITS.md",
                                        "--unit-file", "{unit}/x.c")
         self.assertIsNone(code, lines)
         said = {line.split(" ")[0]: line for line in lines if line.split(" ")[0] in ("PROTECTED", "ALREADY", "UNITS")}
         self.assertTrue(said["PROTECTED"].startswith("PROTECTED hive/x.c:"))
-        self.assertTrue(said["ALREADY"].startswith("ALREADY done/x.c: the task p-0001 names it"))
+        already = [line for line in lines if line.startswith("ALREADY ")]
+        self.assertEqual([line.split(":")[0] for line in already], ["ALREADY done/x.c", "ALREADY inside/x.c"])
+        self.assertIn("the task p-0002 names it", already[1], "a task that names a folder holds its files")
         tasks = [line for line in lines if line.startswith("TASK ")]
-        self.assertEqual([json.loads(line[5:line.index("}}") + 2])["options"]["unit"] for line in tasks], ["Has-dash", "dir"])
+        self.assertEqual([json.loads(line[5:line.index("}}") + 2])["options"]["unit"] for line in tasks], ["Has-dash", "dir", "Late"])
         self.assertIn("exists, and is not a plain file", tasks[1])
-        self.assertIn("4 unit(s) in units/UNITS.md, 2 proposed, 1 row(s) skipped", said["UNITS"])
+        self.assertIn("6 unit(s) in units/UNITS.md, 3 proposed, 1 row(s) skipped", said["UNITS"])
+        for text in ("| `ab` | x |\n| `AB` | y |\n", "| `ab` | x |\n```\n| `cd` | y |\n"):
+            with self.subTest(text=text):
+                with self.assertRaises(hive.HiveError):
+                    hive.units_of(text)
+        self.assertEqual(hive.units_of("~~~\n```\n| `in` | x |\n~~~\n| `out` | y |\n"), (["out"], 0), "a fence closes on its own marker")
+        with self.assertRaisesRegex(hive.HiveError, "more than 200"):
+            hive.units_of("".join(f"| `u{n}` | x |\n" for n in range(100000)))
         self.assertFalse([line for line in lines if "fenced" in line])
 
     def test_run_again_first_tasks_read_the_branch_the_hive_writes_and_its_judge(self):
@@ -14105,9 +14116,28 @@ class TestTheBootstrap(unittest.TestCase):
         self.assertTrue(any(line.startswith("JUDGE relay:") for line in lines), "the judge the file names")
         self.assertTrue(any(line.startswith("FUNCTION src/b.c long_one:") and "protected" in line for line in lines))
         self.assertTrue(any(line.startswith("FUNCTIONS 4 ") for line in lines), "each file once")
-        with mock.patch.object(hive, "published_tip", return_value=("main", commit)), mock.patch.object(hive, "work_tip", return_value=commit):
-            self.assertEqual(self.first_tasks(clone, commit, "--kind", "optimise", "--judge", "common", "--files", "src/a.c")[0], 2,
-                             "a judge other than the file's")
+        err = io.StringIO()
+        with mock.patch.object(hive, "published_tip", return_value=("main", commit)), mock.patch.object(hive, "work_tip", return_value=commit), \
+                mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err), self.assertRaises(SystemExit):
+            hive.main(["bootstrap", "--registry", str(self.TREE), "--project", "o/p", "--repo", clone, "--kind", "optimise",
+                       "--judge", "common", "--files", "src/a.c"])
+        self.assertIn("names a judge of kind relay", err.getvalue(), "a judge other than the file's")
+
+    def test_run_again_wants_the_files_judge_a_kind_that_takes_it_and_the_hives_branch_on_github(self):
+        for file, words, said in (({"branch": "hive"}, ("--kind", "optimise", "--files", "src/a.c"), "names no judge"),
+                                  ({"branch": "hive", "judge": {"kind": "reference"}}, ("--kind", "optimise"), "is --kind right"),
+                                  ({"branch": "x..y", "judge": {"kind": "common"}}, ("--kind", "optimise", "--files", "src/a.c"),
+                                   "branch the hive writes cannot be read"),
+                                  ({"branch": "hive", "judge": {"kind": "common"}}, ("--kind", "optimise", "--files", "src/a.c"),
+                                   "is not on the project's repository, or it cannot be reached")):
+            with self.subTest(said=said):
+                clone, commit = self.project_at({"hive/project.json": json.dumps(file), "src/a.c": self.SOURCE})
+                err = io.StringIO()
+                with mock.patch.object(hive, "published_tip", return_value=("main", commit)), \
+                        mock.patch.object(hive, "work_tip", side_effect=hive.HiveError("not listed")), \
+                        mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err), self.assertRaises(SystemExit):
+                    hive.main(["bootstrap", "--registry", str(self.TREE), "--project", "o/p", "--repo", clone, *words])
+                self.assertIn(said, err.getvalue())
 
     def test_first_tasks_refuse_what_does_not_fit(self):
         clone, commit = self.project_at({"units/UNITS.md": self.UNITS.replace("`rle`", "`sum16`"), "src/a.c": self.SOURCE})

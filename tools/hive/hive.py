@@ -8932,20 +8932,26 @@ def units_of(text):
     """The units a table names: in each table row outside a fenced block, the first cell when it is a plain name
     between backticks (UNIT_NAME); and how many rows begin with something else between backticks (a header, a name
     with other characters), which are skipped. A name twice is an error."""
-    names, skipped, fenced = [], 0, False
+    names, seen, skipped, fence = [], set(), 0, None
     for row in text.splitlines():
-        if row.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
+        mark = row.lstrip()[:3]
+        if mark in ("```", "~~~") and fence in (None, mark):
+            fence = None if fence else mark
             continue
-        found = None if fenced else re.match(r"\|\s*`([^`]*)`\s*\|", row)
+        found = None if fence else re.match(r"\|\s*`([^`]*)`\s*\|", row)
         if not found:
             continue
         if not UNIT_NAME.match(found.group(1)):
             skipped += 1
-        elif found.group(1) in names:
-            raise HiveError(f"--units: the table names the unit {found.group(1)} twice")
+        elif found.group(1).casefold() in seen:
+            raise HiveError(f"--units: the table names the unit {found.group(1)} twice (letters' case aside)")
         else:
             names.append(found.group(1))
+            seen.add(found.group(1).casefold())
+            if len(names) > UNITS_MOST:
+                raise HiveError(f"--units: the table names more than {UNITS_MOST} units")
+    if fence:
+        raise HiveError("--units: a fenced block of the table is never closed")
     return names, skipped
 
 
@@ -8955,7 +8961,7 @@ def first_task_lines(repo, commit, read_at, judge, units, unit_file, files, most
     (a judge of kind reference): one TASK line per unit of a units' table (units_of), its file from the pattern given
     ({unit} replaced), its unit in its options and its goal « correct », as the pilots' first tasks were; a unit whose
     file is protected (the hive's own files, a protected name, the project's patterns) is said, never proposed, and
-    so is one whose file a task of the project already names (owned: path to task id). For a figure (common or
+    so is one whose file a task of the project already names (owned: each task's id and files, a folder ending in « / »). For a figure (common or
     relay): FUNCTION lines, the functions of the files named, longest first: candidates, since a function's length
     says nothing of the time spent in it. A TASK line holds no id: the hive's loader takes no line without one, so it
     cannot be dealt before the architect writes it. Nothing of the project is built or run."""
@@ -8983,8 +8989,9 @@ def first_task_lines(repo, commit, read_at, judge, units, unit_file, files, most
             if protected(path, patterns):
                 lines.append(f"PROTECTED {path}: the unit {name}'s file is one no contribution may change; no task.")
                 continue
-            if path in owned:
-                lines.append(f"ALREADY {path}: the task {owned[path]} names it; no new task for the unit {name}.")
+            holder = next((task_id for task_id, paths in owned if in_task_files(path, paths)), None)
+            if holder is not None:
+                lines.append(f"ALREADY {path}: the task {holder} names it; no new task for the unit {name}.")
                 continue
             try:
                 held = "exists" if blob_at(repo, commit, path, most=OUTLINE_FILE_BYTES) is not None else "to write"
@@ -9028,27 +9035,38 @@ def first_task_lines(repo, commit, read_at, judge, units, unit_file, files, most
     return lines
 
 
+def file_judge(raw):
+    """The judge's kind a project's file names (judge.kind, which the loader requires), or an error."""
+    judge = raw.get("judge")
+    if not (isinstance(judge, dict) and judge.get("kind") in JUDGES):
+        raise HiveError(f"{PROJECT_FILE}: it names no judge's kind the hive holds (judge.kind)")
+    return judge["kind"]
+
+
 def first_tasks_of(args, published, raw):
     """first_task_lines for the bootstrap's words: the judge's kind the project's file names (--judge must agree with it), or
     --judge for a project with no file yet; the tip of the branch the hive writes where the file names one, or of the
     default branch; the hive's own protected paths with the file's; and the files the tasks file's tasks already name."""
     if raw is not None:
-        judge = raw.get("judge", {}).get("kind", "common") if isinstance(raw.get("judge", {}), dict) else None
-        if judge not in JUDGES:
-            raise HiveError(f"{PROJECT_FILE}: its judge's kind cannot be read")
+        judge = file_judge(raw)
         if args.judge is not None and args.judge != judge:
             raise HiveError(f"--judge {args.judge}: the project's file names a judge of kind {judge}")
         branch = raw.get("branch", "main")
-        if not isinstance(branch, str) or not branch:
+        if not (isinstance(branch, str) and plain_branch(branch)):
             raise HiveError(f"{PROJECT_FILE}: the branch the hive writes cannot be read")
-        commit, read_at = work_tip(args.repo, {"branch": branch}), f"the branch the hive writes ({safe_text(branch, 60)})"
+        try:
+            commit = work_tip(args.repo, {"branch": branch})
+        except HiveError:
+            raise HiveError(f"the branch the hive writes ({safe_text(branch, 60)}) is not on the project's repository, or it cannot be reached: make it from the "
+                            "default branch first (.claude/skills/bee-architect/, \"4. Writing the files\")") from None
+        read_at = f"the branch the hive writes ({safe_text(branch, 60)})"
         patterns = list(ALWAYS_PROTECTED) + [p for p in raw.get("protected", []) if isinstance(p, str)] \
             if isinstance(raw.get("protected", []), list) else list(ALWAYS_PROTECTED)
     else:
         if args.judge is None:
             raise HiveError("first tasks need the judge's kind (--judge) while the project has no file")
         judge, commit, read_at, patterns = args.judge, published, "the default branch (the project has no file yet)", list(ALWAYS_PROTECTED)
-    owned = {}
+    owned = []
     listed = blob_at(args.repo, published, TASKS_FILE)
     for line in (listed or b"").decode("utf-8", errors="replace").splitlines():
         try:
@@ -9056,7 +9074,7 @@ def first_tasks_of(args, published, raw):
         except ValueError:
             continue
         if isinstance(task, dict) and isinstance(task.get("id"), str) and isinstance(task.get("files"), list):
-            owned.update({path: task["id"] for path in task["files"] if isinstance(path, str)})
+            owned.append((task["id"], [path for path in task["files"] if isinstance(path, str)]))
     return first_task_lines(args.repo, commit, read_at, judge, args.units, args.unit_file, args.files or (), args.most, patterns, owned)
 
 
@@ -9096,8 +9114,11 @@ def cmd_bootstrap(args):
         if asked:
             tasks = first_tasks_of(args, commit, raw)
     judge = args.judge
-    if raw is not None and judge is None and isinstance(raw.get("judge", {}), dict):
-        judge = raw.get("judge", {}).get("kind", "common")  # run again: the judge the file names
+    if raw is not None and judge is None:
+        judge = file_judge(raw)  # run again: the judge the file names
+        if judge not in listed["project_kinds"][args.kind]["judges"]:
+            raise HiveError(f"the project's file names a judge of kind {judge}, which a project of kind {args.kind} does not take: "
+                            "is --kind right?")
     for line in bootstrap_lines(listed, panel, how, args.kind, judge, args.opening, chosen, raw) + tasks:
         print(bounded_line(line))
 

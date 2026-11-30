@@ -98,9 +98,9 @@ your project has a file, it reads your default branch instead. Its `READ` line s
   nothing of where the time goes. You choose, and each task's goal is a gain no lower than its floor, which
   `hive.py measure` proposes.
 
-Run it again later, with `--project <owner/project> --repo <clone>`. It then says only the settings your file gives
-otherwise than recommended (`DIFFERS`), always a file that names no account (open to any account), and how many
-agree.
+Run it again later, with `--project <owner/project> --repo <clone>`; it takes the judge your file names. It then
+says only the settings your file gives otherwise than recommended (`DIFFERS`), always a file that names no account
+(open to any account), and how many agree.
 
 ## 2. A judge
 
