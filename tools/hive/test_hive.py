@@ -5587,7 +5587,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"WAIT until {INSTANT}: your last deal ended without an accepted candidate; the hive deals you nothing before then",
     rf"WAIT: your ask of {INSTANT} is pushed and the hive has not answered it yet",
     r"FREE: the project has no task left to do: the hive deals nothing until its cutter writes more",
-    r"FREE: [0-9]+ task\(s\) of tier 1, [0-9]+ of tier 2 and [0-9]+ of tier 3 can be dealt now(, and [0-9]+ probe\(s\) for members with an "
+    r"FREE: [0-9]+ task\(s\) of tier 1, [0-9]+ of tier 2 and [0-9]+ of tier 3 look free in the feed(, and [0-9]+ probe\(s\) for members with an "
     r"acceptance)?; [0-9]+ held by members; [0-9]+ left to do in all \(a member is dealt its own tier and below\)",
     r"WAIT: the project's trusted base covers [1-9][0-9]* active member\(s\) and has them: the hive deals no task to a new member for now; "
     r"come back later",
@@ -5829,7 +5829,8 @@ class Volunteer(Base):
     def free(self):
         """The FREE line next prints beside an ask that waits, from the feed it reads (docs/practices.md, P07)."""
         feed = json.loads((Path(self.state_root) / "feed.json").read_text(encoding="utf-8"))
-        return f"FREE: {hive.room_line(hive.feed_room(feed))}\n"
+        line = hive.room_line(hive.feed_room(feed))
+        return "" if line is None else f"FREE: {line}\n"
 
     def ready(self, *more, **options):
         return self.run_cli("ready", "--project", "Bee-ruche/toy", "--login", "alice", *more, **options)
@@ -23002,12 +23003,15 @@ class TestPracticesAtTheDeal(unittest.TestCase):
                           self.entry("toy-0008", tier=1, files=["src/"]), self.entry("toy-0009", "dealt", 3, ["src/x.c"])]}
         room = hive.feed_room(feed)
         self.assertEqual(room, {"tiers": [1, 0, 1], "probes": 1, "held": 2, "left": 7})
-        self.assertEqual(hive.room_line(room), "1 task(s) of tier 1, 0 of tier 2 and 1 of tier 3 can be dealt now, and 1 probe(s) for members "
+        self.assertEqual(hive.room_line(room), "1 task(s) of tier 1, 0 of tier 2 and 1 of tier 3 look free in the feed, and 1 probe(s) for members "
                                                "with an acceptance; 2 held by members; 7 left to do in all (a member is dealt its own tier and below)")
         done = {"tasks": [self.entry("toy-0001", "done"), self.entry("toy-0002", "closed")]}
         self.assertEqual(hive.room_line(hive.feed_room(done)), "the project has no task left to do: the hive deals nothing until its cutter writes more")
         self.assertIsNone(hive.feed_room({"tasks": "x"}))
         self.assertIsNone(hive.room_line(hive.feed_room({})))
+        many = {"tasks": [self.entry(f"toy-{n:04d}", files=[f"f{n}.c"]) for n in range(1, hive.FEED_TASKS_READ + 2)]}
+        self.assertIsNone(hive.feed_room(many), "past the most tasks the line reads: no line")
+        self.assertEqual(hive.feed_family({"tasks": many["tasks"] + [self.entry("toy-9999", parent="toy-0001")]}, "toy-9999"), {})
 
     def test_an_entry_that_does_not_hold_is_left_out(self):
         bad = [{"id": "toy-0001\nASK", "status": "open", "tier": 1, "files": ["a"]}, {"id": "toy-0002", "status": "free", "tier": 1, "files": ["a"]},

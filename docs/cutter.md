@@ -386,6 +386,9 @@ GitHub starts a project's run a few times a day ([hosting.md](hosting.md), "GitH
      judge examined and refused on the task (a `not_proven` among them); no deal run out, none given back.
      A project with fewer than three members who ever had a candidate accepted never has a stuck
      task: its architect closes one by hand.
+   - A task of tier 1, no probe, is **in tier doubt** (`tier_doubt`) when two such members failed on it, fewer than make
+     it stuck: small, free and local models take tier 1 alone, and it may not be one for them. The forecast then
+     suggests `retier` (docs/practices.md, P09); the flag changes no deal.
    - The project is **starving** when nothing is left to do, open or dealt. That is an alarm for the architect:
      otherwise volunteers ask, are dealt nothing, and nobody notices.
 3. **The AI cutter** completes the proposal, from the architect's charter, the tally, and the project's code as a

@@ -79,7 +79,7 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
   ASK-UNANSWERED since <instant>: <sentence>
                                   next: your ask has waited six hours: stop, do not ask again, tell the user
   WAIT: <sentence>                next: nothing to do in this run (or WAIT until <instant>: <sentence>): stop
-  FREE: <counts>                  next: beside an ask that waits: what can be dealt now, by tier, as the feed says; asks nothing
+  FREE: <counts>                  next: beside an ask that waits: the tasks that look free in the feed, by tier; asks nothing
   TASK <id>                       next: the task the hive dealt you; then, in this order:
   DEAL <instant>                  next: the deal's instant, which start and submit need
   UNTIL <instant>                 next: the task is yours alone until then
@@ -12817,6 +12817,7 @@ def feed_counts(feed, task_id):
 
 
 FEED_STATUSES = ("open", "dealt", "done", "closed")
+FEED_TASKS_READ = 5000  # the most tasks of a feed the FREE line reads: past them, no line (rivals_of is quadratic in paths)
 
 
 def feed_tasks(feed):
@@ -12841,14 +12842,14 @@ def feed_tasks(feed):
 
 def feed_room(feed):
     """What the feed says a member could be dealt now (docs/practices.md, P07): the open tasks no held task shares a
-    path with, by tier, probes apart (a probe is dealt to members with an acceptance alone); the tasks others hold; and
+    path with (they look free; the deal also weighs a member's day, its history and the project's pace), by tier, probes apart (a probe is dealt to members with an acceptance alone); the tasks others hold; and
     the tasks left to do (open or dealt). Numbers alone; None where the feed lists no task this tool reads."""
     tasks = feed_tasks(feed)
-    if not tasks:
+    if not tasks or len(tasks) > FEED_TASKS_READ:
         return None
     rivals = rivals_of(tasks)
     free = [task_id for task_id, entry in tasks.items() if entry["status"] == "open"
-            and all(tasks[other]["status"] != "dealt" for other in rivals[task_id] if other != task_id)]
+            and all(tasks[other]["status"] != "dealt" for other in rivals[task_id])]
     return {"tiers": [sum(1 for task_id in free if tasks[task_id]["tier"] == tier and not tasks[task_id]["probe"]) for tier in (1, 2, 3)],
             "probes": sum(1 for task_id in free if tasks[task_id]["probe"]),
             "held": sum(1 for entry in tasks.values() if entry["status"] == "dealt"),
@@ -12864,7 +12865,7 @@ def room_line(room):
         return "the project has no task left to do: the hive deals nothing until its cutter writes more"
     one, two, three = room["tiers"]
     probes = f", and {room['probes']} probe(s) for members with an acceptance" if room["probes"] else ""
-    return (f"{one} task(s) of tier 1, {two} of tier 2 and {three} of tier 3 can be dealt now{probes}; "
+    return (f"{one} task(s) of tier 1, {two} of tier 2 and {three} of tier 3 look free in the feed{probes}; "
             f"{room['held']} held by members; {room['left']} left to do in all (a member is dealt its own tier and below)")
 
 
@@ -12875,7 +12876,7 @@ def feed_family(feed, task_id):
     names none). Ids, codes and numbers alone."""
     tasks = feed_tasks(feed)
     parent = (tasks.get(task_id) or {}).get("parent")
-    if parent is None:
+    if parent is None or len(tasks) > FEED_TASKS_READ:
         return {}
     family = {}
     if parent in tasks:
@@ -13025,6 +13026,8 @@ def cmd_next(args):
                        answered yet; a candidate pushed and not answered yet; a deal given back (cmd_release) that
                        the hive has not read yet, where its run reads releases; a task the project's tasks do not
                        list as open; too little left of the deal to start.
+    Beside an ask that waits (WAIT or ASK-UNANSWERED), a FREE line: the tasks that look free in the feed, by tier,
+    those held and those left (feed_room); numbers alone, asking nothing.
     A feed that names another repository than the project's is another project's state: the command ends in one line
     that says to clone this project's own, and believes nothing of it."""
     if not LOGIN.match(args.login):

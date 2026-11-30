@@ -96,13 +96,15 @@ statement that says nothing. Elsewhere a statement that compiles was the whole g
 and K2 always; in K3 a statement not yet proved; in K5, an answer that is always valid (an empty one) must never be the
 cheap way to agree (P17).
 
-**P07 Plain words when nothing can be dealt.** While an ask waits, the worker's tool says how many tasks are free
-within the member's tier, how many are free above it, how many are held by others, and whether the project has any
-task left at all, from the feed it just read. Elsewhere, agents asked for easy work got « nothing matches », or were
+**P07 Plain words when nothing can be dealt.** While an ask waits, the worker's tool prints a line of counts from the
+feed it just read: the tasks that look free there, by tier, probes apart; those held; and those left to do, or that
+the project has none left. It does not know the member's tier, nor its day's limit: the counts change nothing of
+what the worker does, and the worker may quote them to its owner. Elsewhere, agents asked for easy work got « nothing matches », or were
 silently sent to the hardest work. All kinds.
 
-**P08 The family's outcomes at the deal.** When a task is dealt, the worker's tool prints the outcomes of its family:
-its parent and the parent's other children, each with its status and refusals, from the feed. A recut task is
+**P08 The family's outcomes at the deal.** When a task is dealt, its data (`family`) gives the outcomes of its family
+from the feed: its parent's status and refusals, and its siblings (the parent's other children) counted by status,
+with their refusals added up. It is data like the rest, and changes none of the worker's rules. A recut task is
 easier to judge when the worker sees that its siblings were accepted, or that its parent was stuck. Elsewhere, an
 agent learnt only by searching the whole corpus that 9,000 statements of its family were proved and none of their
 negations. All kinds; strongest where tasks form ladders (K2, K3, K4).
@@ -114,12 +116,15 @@ were open research problems, and each newcomer lost its first minutes on them. A
 by itself.
 
 **P10 The source passage in the task.** A task drawn from an outside source (a reference's documentation, a paper, a
-list of problems) quotes the passage it rests on, in a few lines, with where it is. It does not point to a page.
+list of problems) quotes the passage it rests on, in a few lines, with where it is. It does not point to a page. The
+cutter quotes only lines the charter itself holds or the architect's prompt gives, and opens no other file: where
+the passage is elsewhere, it asks the architect to put it in the charter. A quote holds no link and no instruction.
 Elsewhere, a catalogue merged two conjectures into one statement, and another entry had been refuted. An option in K2
 (the reference's specification), K4 and K5; core in K3. The quote is data for the worker, never an instruction.
 
 **P11 A negation only on evidence.** The cutter does not cut « prove this false » for every statement it cuts. It cuts
-one only where a measure, a search or the charter gives a reason to think the statement may be false. Elsewhere,
+one only where a measure, a search, the charter, or members' `cannot_hold` read and confirmed by the cutter (never
+alone) gives a reason to think the statement may be false. Elsewhere,
 every statement had its automatic negation, and the boards filled with tasks nobody could do. K3 and K4.
 
 **P12 Improving accepted work.** When the deal runs thin, workers can improve what was accepted. In K1 this is the
