@@ -8922,6 +8922,72 @@ def bootstrap_lines(listed, panel, how, kind, judge, opening, chosen, raw=None):
     return [ascii_words(line) for line in lines]
 
 
+UNITS_MOST = 200  # the most units a units' table may name for the bootstrap
+UNIT_NAME = re.compile(r"[a-z0-9][a-z0-9_]{0,39}\Z")  # a unit's name, as a units' table writes it between backticks
+FUNCTIONS_MOST = 40  # the most functions the bootstrap lists as candidates
+
+
+def first_task_lines(repo, commit, kind, judge, units, unit_file, files, most):
+    """The bootstrap's first tasks, read from the project's published branch at commit (docs/architect.md, "The
+    bootstrap"). For a port (a judge of kind reference): one TASK line per unit that a units' table names (each row
+    whose first cell is a name between backticks), its file from the pattern given ({unit} replaced), its unit in
+    its options and its goal « correct », as the pilots' first tasks were. For a figure (common or relay): FUNCTION
+    lines, the functions of the files named, longest first: candidates, since a function's length says nothing of the
+    time spent in it. A TASK line has no id, no title, no context, no size and no tier: the hive's loader does not take
+    such a line, so it cannot be dealt before the architect writes them. Nothing is built or run."""
+    lines = []
+    if judge is None:
+        raise HiveError("first tasks need the judge's kind (--judge)")
+    if units or unit_file:
+        if judge != "reference":
+            raise HiveError("a units' table makes the tasks of a port, whose judge is of kind reference")
+        if not (units and unit_file):
+            raise HiveError("--units (the table) and --unit-file (each unit's file, with {unit}) go together")
+        if unit_file.count("{unit}") != 1 or not OUTLINE_PATH.match(unit_file.replace("{unit}", "u")) \
+                or ".." in unit_file.split("/"):
+            raise HiveError("--unit-file: a path in the project with {unit} once, such as units/{unit}.c")
+        data = blob_at(repo, commit, units, most=OUTLINE_FILE_BYTES)
+        if data is None:
+            raise HiveError(f"--units: the project's published branch holds no file {units}")
+        names = []
+        for row in data.decode("utf-8", errors="replace").splitlines():
+            found = re.match(r"\|\s*`([^`]*)`\s*\|", row)
+            if found:
+                if not UNIT_NAME.match(found.group(1)) or found.group(1) in names:
+                    raise HiveError(f"--units: a row names a unit that is no plain name, or a unit twice ({safe_text(found.group(1), 40)})")
+                names.append(found.group(1))
+        if not names or len(names) > UNITS_MOST:
+            raise HiveError(f"--units: the table names no unit, or more than {UNITS_MOST}")
+        for name in names:
+            path = unit_file.replace("{unit}", name)
+            held = "exists" if blob_at(repo, commit, path, most=OUTLINE_FILE_BYTES) is not None else "to write"
+            lines.append("TASK " + json.dumps({"files": [path], "options": {"unit": name}, "goal": {"kind": "correct"}}, sort_keys=True)
+                         + f": a unit of the table, its file {held}; write its id, title, context, size and tier.")
+        lines.append(f"UNITS {len(names)} unit(s) in {units}: one task each, as the pilots' ports began.")
+    if files:
+        if judge == "reference":
+            raise HiveError("--files lists functions for a goal on a figure, whose judge is of kind common or relay")
+        rows = []
+        for path in files:
+            if not OUTLINE_PATH.match(path) or ".." in path.split("/"):
+                raise HiveError(f"--files: {safe_text(path, 60)} is no path the outline reads")
+            if not path.lower().endswith(OUTLINE_SUFFIXES):
+                lines.append(f"FUNCTION {path}: outside the languages whose functions the outline finds ({', '.join(OUTLINE_SUFFIXES)}).")
+                continue
+            data = blob_at(repo, commit, path, most=OUTLINE_FILE_BYTES)
+            if data is None:
+                raise HiveError(f"--files: the project's published branch holds no file {path}")
+            for name, line, length in outline_text(data.decode("utf-8", errors="replace"), os.path.splitext(path)[1].lower()):
+                rows.append((length, path, name, line))
+        rows.sort(key=lambda row: (-row[0], row[1], row[3]))
+        for length, path, name, line in rows[:min(most, FUNCTIONS_MOST)]:
+            lines.append(f"FUNCTION {path} {name}: line {line}, {length} lines.")
+        lines.append(f"FUNCTIONS {len(rows)} in the files named, the {min(len(rows), most, FUNCTIONS_MOST)} longest above: candidates, "
+                     "longest first. Length is no measure of time: choose with the architect where the time goes, then write each "
+                     "task with a goal on a gain figure no lower than its floor (hive.py measure proposes the floors).")
+    return lines
+
+
 def cmd_bootstrap(args):
     """The bootstrap's proposal for a project (bootstrap_lines), printed one line each. With --project and --repo, the
     project's file as its published branch holds it is read, and only what it gives otherwise is said. Nothing of the
@@ -8938,18 +9004,26 @@ def cmd_bootstrap(args):
     raw = None
     if bool(args.repo) != bool(args.project):
         raise HiveError("--repo and --project go together: a clone of the project, and its repository (owner/name)")
+    asked = bool(args.units or args.unit_file or args.files)
+    if asked and not args.repo:
+        raise HiveError("--units, --unit-file and --files read a clone of the project: give --project and --repo")
+    tasks = []
     if args.repo:
         _, commit = published_tip(args.repo, "origin")
         data = blob_at(args.repo, commit, PROJECT_FILE)
-        if data is None:
-            raise HiveError(f"the project's published branch holds no {PROJECT_FILE}: run the bootstrap without --repo first")
-        try:
-            raw = json.loads(data.decode("utf-8"))
-        except ValueError:
-            raise HiveError(f"{PROJECT_FILE} on the project's published branch is not JSON") from None
-        if not isinstance(raw, dict):
-            raise HiveError(f"{PROJECT_FILE} on the project's published branch is not an object")
-    for line in bootstrap_lines(listed, panel, how, args.kind, args.judge, args.opening, chosen, raw):
+        if data is None and not asked:
+            raise HiveError(f"the project's published branch holds no {PROJECT_FILE}: run the bootstrap without --repo first, "
+                            "or with --units or --files for its first tasks")
+        if data is not None:
+            try:
+                raw = json.loads(data.decode("utf-8"))
+            except ValueError:
+                raise HiveError(f"{PROJECT_FILE} on the project's published branch is not JSON") from None
+            if not isinstance(raw, dict):
+                raise HiveError(f"{PROJECT_FILE} on the project's published branch is not an object")
+        if asked:
+            tasks = first_task_lines(args.repo, commit, args.kind, args.judge, args.units, args.unit_file, args.files or (), args.most)
+    for line in bootstrap_lines(listed, panel, how, args.kind, args.judge, args.opening, chosen, raw) + tasks:
         print(bounded_line(line))
 
 
@@ -14396,6 +14470,10 @@ def main(argv=None):
     p.add_argument("--option", action="append", metavar="PRACTICE", help="a practice the architect turns on (P05, P10…), once each")
     p.add_argument("--project", help="the project's repository (owner/name), with --repo")
     p.add_argument("--repo", help="a clone of the project: only what its file gives otherwise than recommended is said")
+    p.add_argument("--units", metavar="PATH", help="a port's table of units in the project (a row per unit, its name between backticks first)")
+    p.add_argument("--unit-file", metavar="PATTERN", help="each unit's file, with {unit} in it, such as units/{unit}.c")
+    p.add_argument("--files", action="append", metavar="PATH", help="a file whose functions are candidates for first tasks on a figure")
+    p.add_argument("--most", type=int, default=12, help="how many functions to list, longest first (40 at most)")
     p.set_defaults(run=cmd_bootstrap)
     p = sub.add_parser("measure", help="the project's tip judged by its own kind of judge, a few times, on this machine with Docker, and "
                                        "proposals for its step and its bounds (docs/hosting.md)")

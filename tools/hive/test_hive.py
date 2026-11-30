@@ -14021,6 +14021,74 @@ class TestTheBootstrap(unittest.TestCase):
             self.assertEqual(self.run_it("--kind", "optimise", "--judge", "common", registry=tmp)[0], 2,
                              "a value by kind never stands for what the way of opening decides")
 
+    def project_at(self, files):
+        """(clone, commit): a git repository with these files committed, whose commit stands for the published tip."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for path, text in files.items():
+            (Path(tmp.name) / path).parent.mkdir(parents=True, exist_ok=True)
+            (Path(tmp.name) / path).write_text(text, encoding="utf-8")
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+        for words in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]):
+            subprocess.run(["git", "-C", tmp.name, *words], check=True, env=env, capture_output=True)
+        commit = subprocess.run(["git", "-C", tmp.name, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        return tmp.name, commit
+
+    UNITS = "# Units\n\n| Unit | What |\n| --- | --- |\n| `sum16` | a checksum |\n| `rle` | a run-length code |\n\nText `not_a_unit`.\n"
+    SOURCE = "static int small(int a) {\n  return a;\n}\n\nint long_one(int a) {\n  int b = a;\n  b += 1;\n  b += 2;\n  return b;\n}\n"
+
+    def first_tasks(self, clone, commit, *words):
+        out = io.StringIO()
+        with mock.patch.object(hive, "published_tip", return_value=("main", commit)), mock.patch("sys.stdout", out), \
+                mock.patch("sys.stderr", io.StringIO()):
+            try:
+                hive.main(["bootstrap", "--registry", str(self.TREE), "--project", "o/p", "--repo", clone, *words])
+                code = None
+            except SystemExit as exit:
+                code = exit.code
+        return code, out.getvalue().splitlines()
+
+    def test_a_ports_first_tasks_are_one_per_unit_of_its_table_and_cannot_be_dealt_as_they_are(self):
+        clone, commit = self.project_at({"units/UNITS.md": self.UNITS, "units/rle.c": "int x;\n"})
+        code, lines = self.first_tasks(clone, commit, "--kind", "build", "--judge", "reference", "--units", "units/UNITS.md",
+                                       "--unit-file", "units/{unit}.c")
+        self.assertIsNone(code)
+        tasks = [json.loads(line[5:line.index("}}") + 2]) for line in lines if line.startswith("TASK ")]
+        self.assertEqual(tasks, [{"files": ["units/sum16.c"], "goal": {"kind": "correct"}, "options": {"unit": "sum16"}},
+                                 {"files": ["units/rle.c"], "goal": {"kind": "correct"}, "options": {"unit": "rle"}}])
+        self.assertTrue(any("its file to write" in line for line in lines if "sum16" in line))
+        self.assertTrue(any("its file exists" in line for line in lines if '"rle"' in line))
+        self.assertTrue(any(line.startswith("UNITS 2 unit(s) in units/UNITS.md") for line in lines))
+        self.assertTrue(any(line.startswith("SETTING paused true") for line in lines), "a fresh project: the first commit's settings")
+        for task in tasks:
+            with self.assertRaisesRegex(hive.HiveError, "needs an id"):
+                hive.tasks_of([json.dumps(task)], hive.TASKS_FILE)
+
+    def test_first_tasks_on_a_figure_list_the_functions_longest_first_as_candidates(self):
+        clone, commit = self.project_at({"src/a.c": self.SOURCE, "src/b.py": "def f():\n    pass\n"})
+        code, lines = self.first_tasks(clone, commit, "--kind", "optimise", "--judge", "common", "--files", "src/a.c", "--files", "src/b.py")
+        functions = [line for line in lines if line.startswith("FUNCTION ")]
+        self.assertEqual([line.split(":")[0] for line in functions], ["FUNCTION src/b.py", "FUNCTION src/a.c long_one", "FUNCTION src/a.c small"])
+        self.assertIn("outside the languages", functions[0])
+        self.assertTrue(any(line.startswith("FUNCTIONS 2 ") and "Length is no measure of time" in line for line in lines))
+        self.assertFalse([line for line in lines if line.startswith("TASK ")], "no task with a guessed goal")
+
+    def test_first_tasks_refuse_what_does_not_fit(self):
+        clone, commit = self.project_at({"units/UNITS.md": self.UNITS.replace("`rle`", "`sum16`"), "src/a.c": self.SOURCE})
+        build = ("--kind", "build", "--judge", "reference")
+        for words in ((*build, "--units", "units/UNITS.md", "--unit-file", "units/{unit}.c"),  # a unit twice
+                      (*build, "--units", "units/UNITS.md"),  # no file pattern
+                      (*build, "--units", "units/UNITS.md", "--unit-file", "../{unit}.c"),
+                      (*build, "--units", "units/UNITS.md", "--unit-file", "units/x.c"),
+                      (*build, "--units", "missing.md", "--unit-file", "units/{unit}.c"),
+                      (*build, "--files", "src/a.c"),  # functions are for a figure
+                      ("--kind", "optimise", "--judge", "common", "--units", "units/UNITS.md", "--unit-file", "u/{unit}.c"),
+                      ("--kind", "optimise", "--files", "src/a.c"),  # no judge yet
+                      ("--kind", "optimise", "--judge", "common", "--files", "missing.c")):
+            with self.subTest(words=words):
+                self.assertEqual(self.first_tasks(clone, commit, *words)[0], 2)
+        self.assertEqual(self.run_it("--kind", "optimise", "--judge", "common", "--files", "src/a.c")[0], 2, "a clone is needed")
+
     def test_a_panel_that_does_not_read_stops_the_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             shutil.copytree(self.TREE / "hive", Path(tmp) / "hive")

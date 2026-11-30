@@ -243,6 +243,9 @@ On `<published>`:
 3. **`hive/tasks.jsonl`**, the first tasks, written with the architect, one per line (`docs/protocol.md`, "A project's
    files"): `work` tasks, on separate files where the work allows it, so that several members can work at once;
    goals in the shape the judge gives; a context a stranger's agent can act on. Later tasks come from the cutter.
+   `hive bootstrap` with `--project` and `--repo` proposes their skeletons: one per unit of a port's table
+   (`--units`, `--unit-file`), or the functions of the files named, longest first, as candidates for a figure
+   (`--files`). Each is a draft you complete with the architect; the hive does not load one without its id.
 4. **`hive/backlog.jsonl`**, if the architect plans beyond the first tasks: lines of the tasks file, with `needs`.
 5. **`.github/workflows/hive.yml`**, copied from `examples/project/.github/workflows/hive.yml`, its `if` set to
    `<published>`, and **its forty zeros kept for now**: nothing runs until a commit is written there ("7. The first

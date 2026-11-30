@@ -85,6 +85,15 @@ python3 -I ~/.hive/architect/tools/hive/hive.py bootstrap --kind build --judge r
 - `NOT_YET` lines are what your kind would need and the hive does not have yet.
 - `NOJUDGE` says that a kind has no judge in the hive yet (prove, and open and fuzzy). Then no setting is proposed.
 
+**First tasks.** With `--project <owner/project> --repo <clone>`, the bootstrap reads your clone's default branch:
+- **For a port** (judge `reference`): `--units <table> --unit-file <pattern>`, for example `--units units/UNITS.md --unit-file
+  'units/{unit}.c'`, prints a `TASK` line for each row of the table whose first cell is a name between backticks. Each line
+  gives the unit's file, the unit, and a goal "correct", as cjson and blackboxBee began. You and your AI write each
+  task's id, title, context, size and tier: without them, the hive does not load the line.
+- **For a figure** (judge `common` or `relay`): `--files <path>`, once per file, lists their functions longest first
+  (`FUNCTION` lines). These are candidates only: length says nothing of where the time goes. You choose, and each task's
+  goal is a gain no lower than its floor, which `hive.py measure` proposes.
+
 Run it again later, with `--project <owner/project> --repo <clone>`. It then says only the settings your file gives
 otherwise than recommended (`DIFFERS`), always a file that names no account (open to any account), and how many
 agree.
