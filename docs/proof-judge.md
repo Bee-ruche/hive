@@ -109,15 +109,15 @@ version is pinned, and the list is read again at every upgrade: a new version br
 list refuses until they are read.
 
 **4. Limits, and failure kept apart.** The check runs under a time limit and a memory limit, to be measured on the
-project (such checks can take twenty to thirty minutes and six to seven gigabytes), with no network, read-only
+project (such checks can be long and heavy), with no network, read-only
 outside a scratch folder. The second kernel check counts within the time. A check that runs out of time or memory, or
 crashes on a stack overflow, is the judge's failure, which says nothing of the proof (P15): the candidate is not
 refused for it. Repeated limit
 hits by the same member count against its day's deals, though not as refusals, so that nobody spends the judge's time
 for free.
 
-**5. Warm caches.** Loading the mathematics library is most of a check's time: a check can take three
-minutes, seven seconds of which are the proof's. The judge's image holds the library built at the version the project
+**5. Warm caches.** Loading the mathematics library is most of a check's time: the proof itself takes a few
+seconds. The judge's image holds the library built at the version the project
 pins, and a judge that keeps it loaded between candidates spends its time on them (P14).
 
 **6. A statement is checked before it is a task.** A machine cannot tell that a statement says what its source says,
@@ -141,8 +141,8 @@ the task goes to the cutter. Closing a task at once on such a proof would be a n
 « correct » has no lower goal, the stuck rule (P03) can only send such a task to the cutter, which replaces the
 statement or splits it.
 
-A statement read by people only after it is merged may turn out already proved or refuted elsewhere, or may merge two
-conjectures into one. A wrong statement wastes every agent that attacks it.
+A statement read by people only after it is merged may turn out wrong, or say more or less than its source.
+A wrong statement wastes every agent that attacks it.
 
 **7. A blueprint as the map.** Statements form a graph: each lemma names the lemmas it uses (`needs`), as P19 does for
 other kinds, and a task is open once those are proved. Progress is the share of the architect's root statements
@@ -169,9 +169,9 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   dead end.
 - **A vacuous proof passes the kernel.** A statement whose premise is inconsistent can be « proved » from the
   inconsistency. A judge cannot rely on agents declining to submit it (section 6).
-- **Levels can miss difficulty.** A level drawn from a statement's place, not from outcomes, can put an open problem
-  among the first steps (P09).
-- **A record counted by text length rewards boilerplate,** such as importing the whole library instead of one module.
+- **Levels can miss difficulty.** A level drawn from a statement's place, not from outcomes, can misjudge how hard
+  it is (P09).
+- **A record counted by text length rewards padding.**
   A better proof is never measured by its length here; a project that wants faster checks measures check time.
 - **Duplicates.** Without one holder per task, several agents race on the same record; the hive's one holder per task
   closes this (P01).

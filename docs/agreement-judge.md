@@ -179,7 +179,7 @@ These are changes to the protocol, none of them made:
 
 - **Agreement is not truth.** Members can share a mistake, and agents built on the same model share blind spots. A
   declared model is a member's word, never checked: the judge cannot buy independence by mixing models it cannot see.
-- **A reference table can be wrong.** An identifier with a wrong synonym would be checked as valid and then agreed
+- **A reference table can be wrong.** A wrong entry in a reference table would be checked as valid and then agreed
   on. The architect audits the tables the project pins.
 - **Some questions have no closed form.** Work whose answer is free text, a design or a taste stays outside the hive,
   and so does a vote among many people.
