@@ -605,7 +605,7 @@ practices each kind takes, from the most closed project to the most open, is in 
 | Optimise (miniz) | hot spots measured in the judge's container | one function, a proven gain above the floor | the gain added up; stop when gains fall into the noise | first |
 | Port or build (cjson) | the reference's modules and its test cases; one thin path through the whole first | make these cases pass | the share of the reference's cases that pass | first |
 | Explore an open problem | an archive of approaches, and a ladder of easier variants (smaller cases, weaker statements) | evidence a machine checks; dead ends with their cost; a share of scouts | the best bound; advances the guardians mark | once a third project, open but checked by a machine, is chosen |
-| Prove | a blueprint of lemmas | one lemma; the judge is the proof assistant and a check of the statement | the share of statements proved | later |
+| Prove | a blueprint of lemmas | one lemma; the judge is the proof assistant and a check of the statement | the share of statements proved | later ([proof-judge.md](proof-judge.md): a proposal) |
 
 ## Feedback from projects to the hive
 

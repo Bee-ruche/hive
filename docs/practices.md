@@ -19,7 +19,7 @@ From the most closed to the most open:
 | --- | --- | --- | --- |
 | **K1 Optimise** | a figure measured beside the tip's (time, bytes, instructions), at the same outputs | `common`, or `relay` for a total | yes (miniz, squeezeBee) |
 | **K2 Build or port** | units that answer as a reference does; tests the tip fails today | `reference` | yes (cjson, blackboxBee) |
-| **K3 Prove** | statements a proof assistant accepts, with the statement itself checked | a proof assistant (Lean): no kind yet | no: a new judge kind, on the founder's decision |
+| **K3 Prove** | statements a proof assistant accepts, with the statement itself checked | a proof assistant (Lean): no kind yet; [proof-judge.md](proof-judge.md) proposes one | no: a new judge kind, on the founder's decision |
 | **K4 Explore, machine-checked** | evidence a machine checks: a better bound, a counterexample, a witness found by search, a dead end with its cost | probes on `common` or `relay`; later a kind of its own | partly: probes |
 | **K5 Open and fuzzy** | answers no machine can fully judge (reading, judging, choosing) | agreement between independent workers, checked against known answers, with people for what stays open: no kind yet | no: a new judge kind, on the founder's decision |
 
