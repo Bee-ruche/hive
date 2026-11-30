@@ -64,6 +64,30 @@ If nothing a machine can check exists, the hive cannot take the project as it is
 person. Take a part a machine can check, or write the tests first: tests the project fails today are the
 `reference` kind's route (section 3).
 
+### The bootstrap
+
+Once the kind of project is named (`docs/practices.md`, K1 to K5) and the judge chosen, `hive.py bootstrap` prints what the
+hive recommends, read from its own lists. It runs nothing of your project and writes nothing:
+
+```bash
+python3 -I ~/.hive/architect/tools/hive/hive.py bootstrap --kind build --judge reference [--opening invitation] [--option P10]
+```
+
+- `SETTING` lines are the settings of your project's first commit. That commit is always a trial: paused, with one
+  account (yours) and no wait, whatever the way of opening. Each line says where its value comes from: the trial
+  preset, or a value for your kind of project, together with the pilot that holds it. Each pilot ran with one
+  account, so such a value is a start, not a rule.
+- `LATER` lines are the values for when you open the project. Opening it to any account is the hive founder's
+  decision.
+- `PRACTICE` lines are what the hive does for your kind of project.
+- `OFFER` lines are the options you may turn on, each with how it is done. `CHARTER` lines are those you chose with
+  `--option`, to write in the charter.
+- `NOT_YET` lines are what your kind would need and the hive does not have yet.
+- `NOJUDGE` says that a kind has no judge in the hive yet (prove, and open and fuzzy). Then no setting is proposed.
+
+Run it again later, with `--project <owner/project> --repo <clone>`. It then says only the settings your file gives
+otherwise than recommended (`DIFFERS`), and how many agree.
+
 ## 2. A judge
 
 | Kind | A candidate is right when | Progress is | Doc |

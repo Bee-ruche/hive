@@ -6,6 +6,14 @@
   "invitation": "A pilot: the accounts the lead names, the hive's ordinary pace.",
   "open": "Open to any GitHub account old enough, at the hive's ordinary pace."
  },
+ "project_kinds": {
+  "about": "The five kinds of project of docs/practices.md, from the most closed to the most open, and the judge kinds each can have today. A setting's 'by_kind' recommends a value for a kind only where a pilot of that kind holds it, named in 'from'; each pilot has run with one trial account, so a recommendation is a starting point. hive.py bootstrap reads them, and the presets above for the way of opening.",
+  "optimise": {"name": "K1 Optimise", "progress": "a figure measured beside the tip's (time, bytes, instructions), at the same outputs", "judges": ["common", "relay"]},
+  "build": {"name": "K2 Build or port", "progress": "units that answer as a reference does; tests the tip fails today", "judges": ["reference"]},
+  "prove": {"name": "K3 Prove", "progress": "statements a proof assistant accepts, with the statement itself checked", "judges": []},
+  "explore": {"name": "K4 Explore, machine-checked", "progress": "evidence a machine checks: a better bound, a counterexample, a witness found by search, a dead end with its cost", "judges": ["common", "relay"]},
+  "fuzzy": {"name": "K5 Open and fuzzy", "progress": "answers no machine can fully judge (reading, judging, choosing)", "judges": []}
+ },
  "sections": ["project", "opening", "trust", "pace", "limits", "judge", "cutter", "protected", "machine"],
  "types": {
   "protocol": "the version of the hive's protocol, a whole number",
@@ -68,8 +76,8 @@
   {"key": "members.deals_per_day", "section": "pace", "type": "whole number", "default": 5, "least": 1, "presets": {"trial": 50, "invitation": 5, "open": 5}, "what": "How many tasks an account may be dealt in a day, those whose candidate was accepted left out."},
 
   {"key": "limits.changed_lines", "section": "limits", "type": "whole number", "default": 400, "least": 1, "most": 100000, "what": "The most lines a candidate may change."},
-  {"key": "limits.files", "section": "limits", "type": "whole number", "default": 20, "least": 1, "most": 1000, "what": "The most files a candidate may change. With limits.file_bytes, it bounds what all of a candidate's files weigh together (joint_bounds): its most is reached only with limits.file_bytes at 268435 bytes or less."},
-  {"key": "limits.file_bytes", "section": "limits", "type": "bytes", "default": 1000000, "least": 1, "most": 16777216, "what": "The largest file a candidate may leave changed, or bring in any of its own commits. With limits.files, it bounds what all of a candidate's files weigh together (joint_bounds): its most is reached only with limits.files at 16 or fewer."},
+  {"key": "limits.files", "section": "limits", "type": "whole number", "default": 20, "least": 1, "most": 1000, "by_kind": {"build": {"value": 1, "from": "Bee-ruche/cjsonRustBee and Bee-ruche/blackboxBee: one unit, in one file, per task"}}, "what": "The most files a candidate may change. With limits.file_bytes, it bounds what all of a candidate's files weigh together (joint_bounds): its most is reached only with limits.file_bytes at 268435 bytes or less."},
+  {"key": "limits.file_bytes", "section": "limits", "type": "bytes", "default": 1000000, "least": 1, "most": 16777216, "by_kind": {"build": {"value": 65536, "from": "Bee-ruche/cjsonRustBee and Bee-ruche/blackboxBee: a unit is a small file"}}, "what": "The largest file a candidate may leave changed, or bring in any of its own commits. With limits.files, it bounds what all of a candidate's files weigh together (joint_bounds): its most is reached only with limits.files at 16 or fewer."},
   {"key": "limits.line_bytes", "section": "limits", "type": "bytes", "default": 400, "least": 1, "most": 1048576, "what": "The longest line a candidate may add."},
   {"key": "limits.commits", "section": "limits", "type": "whole number", "default": 50, "least": 1, "most": 10000, "what": "The most commits a candidate may add to the project's history."},
   {"key": "limits.history_bytes", "section": "limits", "type": "bytes", "default": 33554432, "least": 1, "most": 268435456, "what": "What a candidate's own commits may weigh together, as git packs them on the project's tip. One fetch of a fork writes four times this at most."},
@@ -90,7 +98,7 @@
 
   {"key": "cutter.floors", "section": "cutter", "type": "floors", "default": {}, "what": "The least a task's goal may ask of a figure, for the figures the project names: the cutter's gate (hive.py cut-check) refuses a new task whose goal asks less. No run reads it."},
   {"key": "cutter.changes", "section": "cutter", "type": "whole number", "default": 10, "least": 1, "most": 500, "what": "The most task lines one cut adds or closes: the cutter's gate refuses a larger cut. No run reads it."},
-  {"key": "cutter.open", "section": "cutter", "type": "whole number", "default": 10, "least": 1, "most": 1000, "what": "How many open tasks the project's cutter aims at: below it, the cutter cuts more (docs/cutter.md). With cutter.open_more, the least it aims at. A run reads it for one thing: with fewer tasks left to do than this, a cut duty is dealt as soon as none is live (trusted.cut_hours)."},
+  {"key": "cutter.open", "section": "cutter", "type": "whole number", "default": 10, "least": 1, "most": 1000, "by_kind": {"optimise": {"value": 6, "from": "Bee-ruche/squeezeBee"}, "build": {"value": 6, "from": "Bee-ruche/blackboxBee"}}, "what": "How many open tasks the project's cutter aims at: below it, the cutter cuts more (docs/cutter.md). With cutter.open_more, the least it aims at. A run reads it for one thing: with fewer tasks left to do than this, a cut duty is dealt as soon as none is live (trusted.cut_hours)."},
   {"key": "cutter.open_more", "section": "cutter", "type": "whole number", "default": 0, "least": 0, "most": 1000, "what": "How many more open tasks than cutter.open the cutter may aim at, as the project's pace asks: the tasks held by members with an acceptance, and half again what the acceptances of the last 72 hours would use up before the next cut duty (trusted.cut_hours), from cutter.open to cutter.open plus this (docs/cutter.md, \"How many tasks\"). 0: the aim is cutter.open. No run reads it."},
   {"key": "cutter.context_chars", "section": "cutter", "type": "whole number", "default": 2000, "least": 100, "most": 20000, "what": "The longest context a new task may carry: the cutter's gate refuses a longer one. No run reads it."},
 

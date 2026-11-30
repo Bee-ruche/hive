@@ -13442,7 +13442,7 @@ class TestTheSettingsList(unittest.TestCase):
     GUARDED = {**FIGURE, "guardians": {"accounts": [7], "waive": {"suspects": 1}}}
     WAYS = ("trial", "invitation", "open")
     FIELDS = {"key", "section", "type", "required", "default", "fixed", "least", "most", "least_alone", "most_entries", "presets", "recommended_with_guardians",
-              "always", "read_by", "kinds", "what"}
+              "always", "read_by", "kinds", "by_kind", "what"}
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -13487,7 +13487,7 @@ class TestTheSettingsList(unittest.TestCase):
         return value
 
     def test_the_list_is_well_formed_one_entry_for_each_key_in_a_fixed_vocabulary_of_sections_and_types(self):
-        self.assertEqual(sorted(self.listed), ["about", "joint_bounds", "not_settings", "presets", "sections", "settings", "types"])
+        self.assertEqual(sorted(self.listed), ["about", "joint_bounds", "not_settings", "presets", "project_kinds", "sections", "settings", "types"])
         self.assertEqual(self.listed["sections"], ["project", "opening", "trust", "pace", "limits", "judge", "cutter", "protected", "machine"])
         self.assertEqual(len(self.settings), len(self.listed["settings"]), "each key once")
         self.assertEqual(sorted(self.listed["presets"]), sorted(("about", *self.WAYS)))
@@ -13512,6 +13512,31 @@ class TestTheSettingsList(unittest.TestCase):
         self.assertEqual({entry["type"] for entry in self.settings.values()}, set(self.listed["types"]), "no type without a setting")
         for kind in hive.JUDGES:
             self.assertIn(kind, self.listed["types"]["judge kind"])
+
+    def test_the_kinds_of_project_are_the_panels_and_a_value_by_kind_names_its_pilot_and_keeps_the_bounds(self):
+        """The list's kinds of project are the five of docs/practices.md, in its order, each with the judge kinds it
+        takes today (none for prove and fuzzy). A setting's value for a kind (by_kind) is one the loader takes (its
+        type, its bounds) and names, in « from », the pilot that holds it: a recommendation from no pilot is none."""
+        kinds = self.listed["project_kinds"]
+        self.assertEqual(list(kinds), ["about", *hive.PRACTICE_KINDS])
+        self.assertIn("from", kinds["about"])
+        for kind in hive.PRACTICE_KINDS:
+            self.assertEqual(sorted(kinds[kind]), ["judges", "name", "progress"])
+            self.assertLessEqual(set(kinds[kind]["judges"]), set(hive.JUDGES))
+        self.assertEqual((kinds["prove"]["judges"], kinds["fuzzy"]["judges"], kinds["build"]["judges"]), ([], [], ["reference"]))
+        found = 0
+        for key, entry in self.settings.items():
+            for kind, recommended in entry.get("by_kind", {}).items():
+                found += 1
+                with self.subTest(key=key, kind=kind):
+                    self.assertIn(kind, hive.PRACTICE_KINDS)
+                    self.assertTrue(kinds[kind]["judges"], "no value for a kind the hive cannot judge")
+                    self.assertEqual(sorted(recommended), ["from", "value"])
+                    self.assertRegex(recommended["from"], r"\ABee-ruche/[A-Za-z]+Bee\b")
+                    self.assertIsInstance(recommended["value"], int)
+                    self.assertLessEqual(entry.get("least", recommended["value"]), recommended["value"])
+                    self.assertLessEqual(recommended["value"], entry.get("most", recommended["value"]))
+        self.assertGreater(found, 0)
 
     def test_the_list_describes_every_setting_the_hive_reads_from_a_projects_file_and_no_other(self):
         """The settings are found where the hive reads them: every key it takes from a project's configuration, from
@@ -13842,6 +13867,111 @@ class TestTheSettingsList(unittest.TestCase):
                                      "members.per_guardian", covered)
                     self.assertEqual(hive.cover_of(self.load(file)), covered * len(guardians))
             self.assertFalse(self.loads(self.laid(self.MINIMAL, "members.per_guardian", covered)), "and do not load where it names none")
+
+
+class TestTheBootstrap(unittest.TestCase):
+    """hive.py bootstrap: what the hive recommends for a kind of project, a judge and a way of opening, read from the
+    settings list and the panel of practices; it chooses nothing and writes nothing."""
+    WORDS = {"KIND", "JUDGE", "NOJUDGE", "SETTING", "DIFFERS", "SAME", "LATER", "PRACTICE", "OFFER", "CHARTER", "NOT_YET", "NEXT"}
+    TREE = Path(hive.__file__).resolve().parents[2]
+
+    def run_it(self, *words, registry=None):
+        """(exit code, lines) of the bootstrap with these words."""
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
+            try:
+                hive.main(["bootstrap", "--registry", str(registry or self.TREE), *words])
+                code = None
+            except SystemExit as exit:
+                code = exit.code
+        lines = out.getvalue().splitlines()
+        for line in lines:
+            self.assertIn(line.split(" ")[0], self.WORDS, line)
+            self.assertTrue(all(" " <= c <= "~" for c in line) and len(line) <= hive.LINE_MOST, line)
+        return code, lines
+
+    def settings(self, lines):
+        return {line.split(" ")[1]: line.split(" ", 2)[2].split(":")[0] for line in lines if line.startswith("SETTING ")}
+
+    def test_the_panel_reads_as_its_page_says(self):
+        panel, how = hive.practices_panel(self.TREE)
+        self.assertEqual(list(panel), [f"P{n:02}" for n in range(1, 27)])
+        self.assertEqual(sorted(how), ["P05", "P06", "P10", "P11", "P12", "P19"])
+        text = (self.TREE / hive.PRACTICES_DOC).read_text(encoding="utf-8")
+        for practice, words in how.items():
+            self.assertIn(f"| {words} |", text, "the words are the page's own, unchanged")
+
+    def test_the_first_commit_is_a_paused_trial_whatever_the_way_of_opening(self):
+        """The settings are those of the first commit: paused, one account (the architect's own, which only they give),
+        no wait; the values for opening come after, as LATER lines, and opening to any account is the founder's."""
+        for opening in ("trial", "invitation", "open"):
+            with self.subTest(opening=opening):
+                code, lines = self.run_it("--kind", "optimise", "--judge", "common", "--opening", opening)
+                said = self.settings(lines)
+                self.assertIsNone(code)
+                self.assertEqual((said["paused"], said["members.only"], said["backoff_hours"], said["judge.kind"]),
+                                 ("true", "(the lead's own account)", "0", '"common"'))
+                later = [line for line in lines if line.startswith("LATER ")]
+                self.assertEqual(bool(later), opening != "trial")
+                self.assertEqual(any("founder's decision" in line for line in later), opening == "open")
+
+    def test_a_value_by_kind_names_its_pilot(self):
+        code, lines = self.run_it("--kind", "build", "--judge", "reference")
+        said = self.settings(lines)
+        self.assertEqual((said["limits.files"], said["limits.file_bytes"], said["cutter.open"]), ("1", "65536", "6"))
+        self.assertTrue(any(line.startswith("SETTING limits.files 1:") and "Bee-ruche/cjsonRustBee" in line and "one trial account" in line
+                            for line in lines))
+        self.assertNotIn("limits.files", self.settings(self.run_it("--kind", "optimise", "--judge", "relay")[1]))
+
+    def test_a_kind_with_no_judge_says_so_and_proposes_no_setting(self):
+        for kind, page in (("prove", "proof-judge.md"), ("fuzzy", "agreement-judge.md")):
+            with self.subTest(kind=kind):
+                code, lines = self.run_it("--kind", kind)
+                self.assertIsNone(code)
+                self.assertTrue(any(line.startswith(f"NOJUDGE {kind}:") and page in line for line in lines))
+                self.assertFalse([line for line in lines if line.split(" ")[0] in ("SETTING", "LATER", "NEXT", "JUDGE", "OFFER", "CHARTER")])
+
+    def test_a_judge_the_kind_does_not_take_and_an_option_it_does_not_have_are_refused(self):
+        self.assertEqual(self.run_it("--kind", "build", "--judge", "common")[0], 2)
+        self.assertEqual(self.run_it("--kind", "explore", "--judge", "reference")[0], 2)
+        self.assertEqual(self.run_it("--kind", "build", "--judge", "reference", "--option", "P05")[0], 2, "no probe without a figure")
+        self.assertEqual(self.run_it("--kind", "explore", "--judge", "common", "--option", "P17")[0], 2, "not built: nothing to turn on")
+        self.assertEqual(self.run_it("--kind", "optimise", "--judge", "common", "--option", "P01")[0], 2, "always on: no option")
+
+    def test_options_are_offered_or_written_for_the_charter_and_the_rest_named(self):
+        code, lines = self.run_it("--kind", "explore", "--judge", "relay", "--option", "P10", "--option", "P11")
+        words = {line.split(" ")[1].rstrip(":"): line.split(" ")[0] for line in lines if line.split(" ")[0] in ("PRACTICE", "OFFER", "CHARTER", "NOT_YET")}
+        self.assertEqual((words["P10"], words["P11"], words["P12"], words["P05"], words["P17"], words["P14"], words["P01"]),
+                         ("CHARTER", "CHARTER", "OFFER", "PRACTICE", "NOT_YET", "NOT_YET", "PRACTICE"))
+        self.assertEqual(self.run_it("--kind", "explore", "--judge", "relay", "--option", "P05")[0], 2, "probes are on in this kind: no option")
+        self.assertNotIn("P06", [p for p, w in words.items() if w in ("OFFER", "CHARTER")], "on by itself in this kind")
+        code, lines = self.run_it("--kind", "explore")
+        self.assertTrue(any(line.startswith("JUDGE choose: common or relay") for line in lines))
+        self.assertFalse([line for line in lines if line.startswith("SETTING ")], "no setting before the judge is chosen")
+
+    def test_run_again_on_a_projects_file_it_says_only_what_differs(self):
+        """Against a project's file as it stands, only the settings it gives otherwise are said (DIFFERS), and how many
+        agree; an account list and « paused » are the architect's, never said to differ."""
+        listed = json.loads((self.TREE / hive.SETTINGS_LIST).read_text(encoding="utf-8"))
+        panel, how = hive.practices_panel(self.TREE)
+        raw = {"branch": "hive", "paused": False, "backoff_hours": 0, "members": {"only": [7, 8], "deals_per_day": 50},
+               "limits": {"files": 3}, "judge": {"kind": "reference"}}
+        lines = hive.bootstrap_lines(listed, panel, how, "build", "reference", "trial", [], raw)
+        differs = sorted(line.split(" ")[1].rstrip(":") for line in lines if line.startswith("DIFFERS "))
+        self.assertEqual(differs, ["cutter.open", "limits.file_bytes", "limits.files"], "a setting left at a default that is the value recommended agrees")
+        self.assertTrue(any(line.startswith("DIFFERS limits.files: the file gives 3, recommended 1:") for line in lines))
+        self.assertTrue(any(line.startswith("DIFFERS cutter.open: the file gives nothing, so the default 10, recommended 6:") for line in lines))
+        self.assertFalse([line for line in lines if line.startswith("SETTING ")])
+        self.assertTrue(any(line.startswith("SAME 8 ") for line in lines))
+
+    def test_a_panel_that_does_not_read_stops_the_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copytree(self.TREE / "hive", Path(tmp) / "hive")
+            (Path(tmp) / "docs").mkdir()
+            text = (self.TREE / hive.PRACTICES_DOC).read_text(encoding="utf-8")
+            (Path(tmp) / hive.PRACTICES_DOC).write_text(text.replace("| P26 | A goal says how it is judged | on |", "| P26 | A goal | maybe |"),
+                                                        encoding="utf-8")
+            self.assertEqual(self.run_it("--kind", "optimise", registry=tmp)[0], 2)
 
 
 LAUNCHER_LINES = {"HANDED-OVER", "CHECKED", "NAMES-HELD", "NEEDS-FETCHED"}  # what hand-overs print, for the local bee's launcher alone (docs: the module's own)
