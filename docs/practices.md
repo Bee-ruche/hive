@@ -38,7 +38,7 @@ In the tables below, a practice's fit with each kind is one of:
 | P03 | The stuck rule | on | on | later | on | later | built |
 | P04 | A task that cannot hold as written | on | on | later | on | — | built (signal `cannot_hold`) |
 | P05 | Probes: dead ends recorded with their cost | option | — | later | on | — | built |
-| P06 | A task must fail at the tip | on | on | later | option | later | built |
+| P06 | A task must fail at the tip | on | on | later | on | later | built |
 | P07 | Plain words when nothing can be dealt | on | on | later | on | later | built |
 | P08 | The family's outcomes at the deal | on | on | later | on | later | built |
 | P09 | Tiers held to outcomes | on | on | later | on | later | built (a flag for the cutter) |
@@ -51,7 +51,7 @@ In the tables below, a practice's fit with each kind is one of:
 | P16 | What the worker tells its owner | on | on | later | on | later | built |
 | P17 | Agreement judged against known answers | — | — | — | option | later | not built |
 | P18 | Audits of the judge and planted decoys | option | option | later | option | later | not built |
-| P19 | The map of needs | on | on | later | on | option | built |
+| P19 | The map of needs | on | on | later | on | later | built |
 | P20 | One account, one fork | on | on | later | on | later | built |
 | P21 | Data framed so it cannot pass for the tool | on | on | later | on | later | built |
 | P22 | Success raises a member's pace | on | on | later | on | later | built |
@@ -92,8 +92,8 @@ option in K1; K2's goals are « correct », where a probe has no meaning.
 **P06 A task must fail at the tip.** A new task is refused by the gate unless the tip fails it (a goal « correct ») or
 a candidate changing nothing cannot meet it (a goal on a figure) (`docs/cutter.md`, "The gate", "The proof at the
 tip"). Where people judge, a machine gate must still turn away the shapes that cost nothing: an empty change, a
-statement that says nothing. Elsewhere a statement that compiles was the whole gate, and a vacuous one passed it. K1
-and K2 always; in K3 a statement not yet proved; in K5, an answer that is always valid (an empty one) must never be the
+statement that says nothing. Elsewhere a statement that compiles was the whole gate, and a vacuous one passed it. K1,
+K2 and K4 always; in K3 a statement not yet proved; in K5, an answer that is always valid (an empty one) must never be the
 cheap way to agree (P17).
 
 **P07 Plain words when nothing can be dealt.** While an ask waits, the worker's tool prints a line of counts from the
@@ -173,8 +173,8 @@ plants decoys charges a reviewer who accepts one. Not built.
 
 **P19 The map of needs.** Tasks name the tasks they need (`needs`) and the task they were cut from (`parent`). The
 deterministic cutter publishes a backlog line once what it needs is done (`docs/cutter.md`, "The map"). In K3 and K4
-this is the board of lemmas a blueprint gives: each item a statement, its needs the statements it uses. In K5 an
-option.
+this is the board of lemmas a blueprint gives: each item a statement, its needs the statements it uses. In K5 it waits
+for a judge kind (P17).
 
 **P20 One account, one fork.** A deal belongs to the fork owner's GitHub account, read from GitHub, and a commit counts
 only from that account's fork. Elsewhere, a desk took any name typed by hand, so anyone could hold work in another's
