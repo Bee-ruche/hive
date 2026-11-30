@@ -8801,16 +8801,37 @@ def practices_panel(registry):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")] if line.startswith("| ") else []
         if part == "The panel" and cells and re.fullmatch(r"P\d\d", cells[0]):
-            if len(cells) != 8 or any(cell not in PRACTICE_CELLS for cell in cells[2:7]):
+            if len(cells) != 8 or any(cell not in PRACTICE_CELLS for cell in cells[2:7]) or cells[0] in panel:
                 raise HiveError(f"{PRACTICES_DOC}: the panel's row {cells[0]} does not read as « id | practice | K1 … K5 | status »")
             panel[cells[0]] = {"name": cells[1], "cells": dict(zip(PRACTICE_KINDS, cells[2:7])), "status": cells[7]}
         elif part == "How each option is turned on" and cells and re.fullmatch(r"P\d\d .+", cells[0]):
-            if len(cells) != 3:
+            if len(cells) != 3 or cells[0][:3] in how:
                 raise HiveError(f"{PRACTICES_DOC}: the options' row {cells[0]} does not read as « practice | kinds | how »")
             how[cells[0][:3]] = cells[2]
-    if len(panel) != 26 or not how or not set(how) <= set(panel):
+    if list(panel) != [f"P{n:02}" for n in range(1, 27)] or not how or not set(how) <= set(panel):
         raise HiveError(f"{PRACTICES_DOC}: the panel does not hold P01 to P26, or its options' table names a practice it does not hold")
     return panel, how
+
+
+def ascii_words(text):
+    """A text of the hive's own pages, in the ASCII the bootstrap prints: its quotation marks as straight quotes, its
+    dash as a hyphen, its no-break spaces as spaces. Other characters are left to bounded_line."""
+    for a, b in (("« ", '"'), (" »", '"'), ("«", '"'), ("»", '"'), ("—", "-"), ("\u00a0", " "), ("…", "...")):
+        text = text.replace(a, b)
+    return text
+
+
+def held_setting(raw, key, entries):
+    """How a project's file (raw) holds one setting: ("given", value), ("default", value) when it says nothing, or
+    ("broken", None) when the block the setting sits in is no object."""
+    block, _, name = key.partition(".")
+    if not name:
+        return ("given", raw[block]) if block in raw else ("default", entries[key].get("default"))
+    if block not in raw:
+        return "default", entries[key].get("default")
+    if not isinstance(raw[block], dict):
+        return "broken", None
+    return ("given", raw[block][name]) if name in raw[block] else ("default", entries[key].get("default"))
 
 
 def bootstrap_lines(listed, panel, how, kind, judge, opening, chosen, raw=None):
@@ -8818,31 +8839,38 @@ def bootstrap_lines(listed, panel, how, kind, judge, opening, chosen, raw=None):
     this judge and this way of opening, from the settings list (its presets and its by_kind values) and the panel of
     practices. It chooses nothing and writes nothing. The settings are those of the project's first commit, always a
     trial (one account, the architect's own, and paused), whatever the way of opening asked: the values for opening
-    follow as LATER lines. With raw (the project's file as it stands), only the settings it gives otherwise are said."""
+    follow as LATER lines, and opening to any account is the founder's decision. A by_kind value never stands for a
+    setting a preset gives: the way of opening decides those. With raw (the project's file as it stands), only the
+    settings it gives otherwise are said, and a file open to any account is always said."""
     kinds, entries = listed["project_kinds"], {entry["key"]: entry for entry in listed["settings"]}
-    lines = [f"KIND {kind}: {kinds[kind]['name']}; progress is {kinds[kind]['progress']}."]
-    if not kinds[kind]["judges"]:
-        lines.append(f"NOJUDGE {kind}: the hive holds no judge kind for it yet ("
-                     + ("docs/proof-judge.md" if kind == "prove" else "docs/agreement-judge.md")
-                     + " proposes one, on the founder's decision). No setting and no task: none would be judged.")
-    elif judge is None:
-        lines.append(f"JUDGE choose: {' or '.join(kinds[kind]['judges'])} (.claude/skills/bee-architect/, \"2. Choosing a judge\").")
-    elif judge not in kinds[kind]["judges"]:
-        raise HiveError(f"a project of kind {kind} takes a judge of kind {' or '.join(kinds[kind]['judges'])}, not {judge}")
-    else:
-        lines.append(f"JUDGE {judge}: fits a project of kind {kind}.")
+    judges = kinds[kind]["judges"]
+    if judge is not None and judge not in judges:
+        raise HiveError(f"a project of kind {kind} takes " + (f"a judge of kind {' or '.join(judges)}" if judges else "no judge the hive holds")
+                        + f", not {judge}")
+    for key, entry in entries.items():
+        if entry.get("by_kind") and (entry.get("presets") or entry["section"] not in ("limits", "cutter")):
+            raise HiveError(f"{SETTINGS_LIST}: {key} has a value by kind, but only a setting of the limits or the cutter, with no preset, may")
     for practice in chosen:
         if practice not in panel or panel[practice]["cells"][kind] != "option":
             raise HiveError(f"{practice} is no option for a project of kind {kind} ({PRACTICES_DOC}, \"The panel\")")
         if practice not in how:
             raise HiveError(f"{practice} is not built: there is nothing to turn on ({PRACTICES_DOC}, \"How each option is turned on\")")
-    if kinds[kind]["judges"] and judge is not None:
+    lines = [f"KIND {kind}: {kinds[kind]['name']}; progress is {kinds[kind]['progress']}."]
+    if not judges:
+        lines.append(f"NOJUDGE {kind}: the hive holds no judge kind for it yet ("
+                     + ("docs/proof-judge.md" if kind == "prove" else "docs/agreement-judge.md")
+                     + " proposes one, on the founder's decision). No setting and no task: none would be judged.")
+    elif judge is None:
+        lines.append(f"JUDGE choose: {' or '.join(judges)} (.claude/skills/bee-architect/, \"2. Choosing a judge\").")
+    else:
+        lines.append(f"JUDGE {judge}: fits a project of kind {kind}.")
+    if judge is not None:
         first = {"paused": (True, "the first commit is paused until the first run (.claude/skills/bee-architect/, \"7. The first run\")"),
                  "judge.kind": (judge, "the judge chosen")}
         for key, entry in entries.items():
             if "trial" in entry.get("presets", {}):
                 first[key] = (entry["presets"]["trial"], "the trial preset: one account, the architect's own, for the first commit")
-            if kind in entry.get("by_kind", {}):
+            elif kind in entry.get("by_kind", {}):
                 value, source = entry["by_kind"][kind]["value"], entry["by_kind"][kind]["from"]
                 first[key] = (value, f"for a project of kind {kind}, as {source} holds it (one trial account: a start, not a rule)")
         same = 0
@@ -8850,14 +8878,21 @@ def bootstrap_lines(listed, panel, how, kind, judge, opening, chosen, raw=None):
             if raw is None:
                 lines.append(f"SETTING {key} {preset_word(value)}: {why}.")
                 continue
-            block, _, name = key.partition(".")
-            holder = raw.get(block) if name else raw
-            present = isinstance(holder, dict) and (name or block) in holder
-            effective = holder[name or block] if present else entries.get(key, {}).get("default")
-            if isinstance(value, dict) and "ask" in value or key == "paused" or effective == value:
+            state, held = held_setting(raw, key, entries)
+            if state == "broken":
+                lines.append(f"DIFFERS {key}: the file's block {key.partition('.')[0]} is not an object; recommended {preset_word(value)}.")
+            elif isinstance(value, dict) and "ask" in value:
+                if isinstance(held, list) and held:
+                    same += 1
+                elif held is not None and not isinstance(held, list):
+                    lines.append(f"DIFFERS {key}: the file gives {json.dumps(held)}, which is not a list of accounts; recommended {preset_word(value)}.")
+                else:
+                    lines.append(f"DIFFERS {key}: the file names no account, so any account that meets the other rules may work: open, "
+                                 f"which is the founder's decision; recommended {preset_word(value)}: {why}.")
+            elif key == "paused" or (held == value and type(held) is type(value)):
                 same += 1
             else:
-                lines.append(f"DIFFERS {key}: the file gives {json.dumps(holder[name or block]) if present else 'nothing, so the default ' + json.dumps(effective)}, "
+                lines.append(f"DIFFERS {key}: the file gives {json.dumps(held) if state == 'given' else 'nothing, so the default ' + json.dumps(held)}, "
                              f"recommended {preset_word(value)}: {why}.")
         if raw is not None:
             lines.append(f"SAME {same} setting(s) as recommended, or the architect's to give (an account list, paused).")
@@ -8865,7 +8900,9 @@ def bootstrap_lines(listed, panel, how, kind, judge, opening, chosen, raw=None):
             for key, entry in entries.items():
                 presets = entry.get("presets", {})
                 if opening in presets and presets[opening] != presets.get("trial"):
-                    lines.append(f"LATER {key} {preset_word(presets[opening])}: when the project opens ({opening}), not before its first run.")
+                    said = "the founder's decision, not before the hive's review" if presets[opening] is None and key == "members.only" \
+                        else "not before its first run"
+                    lines.append(f"LATER {key} {preset_word(presets[opening])}: when the project opens ({opening}), {said}.")
             if opening == "open":
                 lines.append("LATER opening: opening a project to any account is the founder's decision, not the architect's, and waits for "
                              "the hive's review (.claude/skills/bee-architect/, rule 3).")
@@ -8873,16 +8910,16 @@ def bootstrap_lines(listed, panel, how, kind, judge, opening, chosen, raw=None):
         cell, unbuilt = entry["cells"][kind], entry["status"].startswith("not built")
         if cell == "on" and not unbuilt:
             lines.append(f"PRACTICE {practice} on: {entry['name']} ({entry['status']}).")
-        elif cell == "option" and practice in how:
+        elif cell == "option" and practice in how and judges:
             word = "CHARTER" if practice in chosen else "OFFER"
             lines.append(f"{word} {practice}: {entry['name']}. {how[practice]}")
         elif cell != "—":
             lines.append(f"NOT_YET {practice}: {entry['name']}: "
                          + ("fits this kind, not built for it." if cell == "later" else "fits this kind, not built."))
-    if kinds[kind]["judges"] and judge is not None:
+    if judge is not None:
         lines.append("NEXT write the files with the architect (.claude/skills/bee-architect/, \"4. Writing the files\"), then hive.py doctor, "
                      "then hive.py measure for the step and the bounds.")
-    return lines
+    return [ascii_words(line) for line in lines]
 
 
 def cmd_bootstrap(args):
@@ -8893,15 +8930,15 @@ def cmd_bootstrap(args):
     try:
         with open(path, "rb") as f:
             listed = json.loads(f.read(SETTINGS_BYTES).decode("utf-8"))
-        listed["project_kinds"][args.kind], listed["settings"]
+        listed["project_kinds"][args.kind]["judges"], [(entry["key"], entry["section"]) for entry in listed["settings"]]
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise HiveError(f"{SETTINGS_LIST} of the hive's own tree cannot be read for kinds ({type(error).__name__})") from None
     panel, how = practices_panel(args.registry)
     chosen = sorted(set(args.option or ()))
     raw = None
+    if bool(args.repo) != bool(args.project):
+        raise HiveError("--repo and --project go together: a clone of the project, and its repository (owner/name)")
     if args.repo:
-        if not args.project:
-            raise HiveError("--repo needs --project, the project's repository (owner/name)")
         _, commit = published_tip(args.repo, "origin")
         data = blob_at(args.repo, commit, PROJECT_FILE)
         if data is None:

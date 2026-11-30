@@ -13532,6 +13532,8 @@ class TestTheSettingsList(unittest.TestCase):
                     self.assertIn(kind, hive.PRACTICE_KINDS)
                     self.assertTrue(kinds[kind]["judges"], "no value for a kind the hive cannot judge")
                     self.assertEqual(sorted(recommended), ["from", "value"])
+                    self.assertFalse(entry.get("presets"), "the way of opening decides a setting that has presets")
+                    self.assertIn(entry["section"], ("limits", "cutter"))
                     self.assertRegex(recommended["from"], r"\ABee-ruche/[A-Za-z]+Bee\b")
                     self.assertIsInstance(recommended["value"], int)
                     self.assertLessEqual(entry.get("least", recommended["value"]), recommended["value"])
@@ -13962,7 +13964,62 @@ class TestTheBootstrap(unittest.TestCase):
         self.assertTrue(any(line.startswith("DIFFERS limits.files: the file gives 3, recommended 1:") for line in lines))
         self.assertTrue(any(line.startswith("DIFFERS cutter.open: the file gives nothing, so the default 10, recommended 6:") for line in lines))
         self.assertFalse([line for line in lines if line.startswith("SETTING ")])
-        self.assertTrue(any(line.startswith("SAME 8 ") for line in lines))
+        proposed = len([line for line in hive.bootstrap_lines(listed, panel, how, "build", "reference", "trial", []) if line.startswith("SETTING ")])
+        self.assertTrue(any(line.startswith(f"SAME {proposed - len(differs)} ") for line in lines))
+
+    def test_run_again_a_file_open_to_any_account_a_block_that_is_no_object_and_a_number_for_a_truth_are_said(self):
+        listed = json.loads((self.TREE / hive.SETTINGS_LIST).read_text(encoding="utf-8"))
+        panel, how = hive.practices_panel(self.TREE)
+        for members in ({}, {"only": None}, {"only": []}):
+            with self.subTest(members=members):
+                lines = hive.bootstrap_lines(listed, panel, how, "optimise", "common", "trial", [], {"members": members})
+                self.assertTrue(any(line.startswith("DIFFERS members.only: the file names no account") and "founder's decision" in line
+                                    for line in lines))
+        lines = hive.bootstrap_lines(listed, panel, how, "optimise", "common", "trial", [], {"members": {"only": 7}})
+        self.assertTrue(any(line.startswith("DIFFERS members.only: the file gives 7, which is not a list of accounts") for line in lines))
+        lines = hive.bootstrap_lines(listed, panel, how, "build", "reference", "trial", [], {"limits": 5, "paused": 1})
+        self.assertTrue(any(line.startswith("DIFFERS limits.files: the file's block limits is not an object") for line in lines))
+        self.assertFalse([line for line in lines if line.startswith("DIFFERS paused")], "paused is the architect's, whatever it says")
+        lines = hive.bootstrap_lines(listed, panel, how, "optimise", "common", "trial", [], {"backoff_hours": False})
+        self.assertTrue(any(line.startswith("DIFFERS backoff_hours: the file gives false, recommended 0") for line in lines),
+                        "false is no number, even where Python says it equals 0")
+
+    def test_run_again_reads_the_file_of_the_published_branch_and_wants_both_words(self):
+        file = json.dumps({"members": {"only": [7]}, "limits": {"files": 1, "file_bytes": 65536}, "cutter": {"open": 6}}).encode()
+        out = io.StringIO()
+        with mock.patch.object(hive, "published_tip", return_value=("main", "a" * 40)) as tip, \
+                mock.patch.object(hive, "blob_at", return_value=file) as blob, mock.patch("sys.stdout", out):
+            hive.main(["bootstrap", "--registry", str(self.TREE), "--kind", "build", "--judge", "reference", "--project", "o/p", "--repo", "/r"])
+        self.assertEqual((tip.call_args.args, blob.call_args.args), (("/r", "origin"), ("/r", "a" * 40, hive.PROJECT_FILE)))
+        printed = out.getvalue().splitlines()
+        self.assertFalse([line for line in printed if line.startswith(("SETTING ", "DIFFERS limits", "DIFFERS cutter", "DIFFERS members.only"))], printed)
+        self.assertTrue(any(line.startswith("DIFFERS members.deals_per_day: the file gives nothing, so the default 5, recommended 50") for line in printed))
+        self.assertTrue(any(line.startswith("SAME ") for line in printed))
+        self.assertEqual(self.run_it("--kind", "build", "--judge", "reference", "--project", "o/p")[0], 2)
+        self.assertEqual(self.run_it("--kind", "build", "--judge", "reference", "--repo", "/r")[0], 2)
+
+    def test_the_options_words_are_the_pages_in_plain_quotes(self):
+        panel, how = hive.practices_panel(self.TREE)
+        code, lines = self.run_it("--kind", "explore", "--judge", "common")
+        for practice in ("P10", "P11", "P12"):
+            line = next(line for line in lines if line.startswith(f"OFFER {practice}:"))
+            self.assertTrue(line.endswith(hive.ascii_words(how[practice])), line)
+            self.assertNotIn("?", line, "every character of the page's words has its plain form")
+        self.assertIn('"all"', next(line for line in lines if line.startswith("OFFER P11:")))
+
+    def test_a_kind_with_no_judge_refuses_a_judge_and_a_value_by_kind_on_a_preset_is_refused(self):
+        code, lines = self.run_it("--kind", "prove", "--judge", "common")
+        self.assertEqual((code, lines), (2, []))
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copytree(self.TREE / "hive", Path(tmp) / "hive")
+            shutil.copytree(self.TREE / "docs", Path(tmp) / "docs")
+            listed = json.loads((Path(tmp) / hive.SETTINGS_LIST).read_text(encoding="utf-8"))
+            for entry in listed["settings"]:
+                if entry["key"] == "backoff_hours":
+                    entry["by_kind"] = {"optimise": {"value": 5, "from": "Bee-ruche/squeezeBee"}}
+            (Path(tmp) / hive.SETTINGS_LIST).write_text(json.dumps(listed), encoding="utf-8")
+            self.assertEqual(self.run_it("--kind", "optimise", "--judge", "common", registry=tmp)[0], 2,
+                             "a value by kind never stands for what the way of opening decides")
 
     def test_a_panel_that_does_not_read_stops_the_command(self):
         with tempfile.TemporaryDirectory() as tmp:

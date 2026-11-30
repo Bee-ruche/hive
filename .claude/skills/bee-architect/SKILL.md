@@ -132,11 +132,13 @@ which of the five kinds the project is, from the most closed to the most open: o
 explore with machine-checked evidence, or open and fuzzy (`docs/practices.md`). That page lists, for each kind, the
 practices the hive applies always, those the architect may turn on (each a line of the charter or a setting), and
 those the kind would need and the hive does not have yet. Say all three plainly; write the options the architect
-chooses into the charter. Once the judge is chosen (section 2), `hive bootstrap --kind <kind> --judge <judge>`
-(with `--opening` and each `--option` the architect chose) prints the same from the hive's own lists, and the settings
-of the first commit, each with where its value comes from (`docs/architect.md`, "The bootstrap"). Its lines are
-proposals like yours: the architect decides each one, and the first commit stays a paused trial whatever they print. « Prove » and « open and fuzzy » need a judge kind the hive does not hold yet (section 2,
+chooses into the charter. « Prove » and « open and fuzzy » need a judge kind the hive does not hold yet (section 2,
 "When none fits").
+
+Once the judge is chosen (section 2), `hive bootstrap --kind <kind> --judge <judge>` (with `--opening` and each
+`--option` the architect chose) prints the same from the hive's own lists, and the settings of the first commit, each
+with where its value comes from (`docs/architect.md`, "The bootstrap"). Its lines are proposals like yours: the
+architect decides each one, and the first commit stays a paused trial whatever they print.
 
 ## 2. Choosing a judge
 

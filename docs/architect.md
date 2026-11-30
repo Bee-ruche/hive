@@ -86,7 +86,8 @@ python3 -I ~/.hive/architect/tools/hive/hive.py bootstrap --kind build --judge r
 - `NOJUDGE` says that a kind has no judge in the hive yet (prove, and open and fuzzy). Then no setting is proposed.
 
 Run it again later, with `--project <owner/project> --repo <clone>`. It then says only the settings your file gives
-otherwise than recommended (`DIFFERS`), and how many agree.
+otherwise than recommended (`DIFFERS`), always a file that names no account (open to any account), and how many
+agree.
 
 ## 2. A judge
 
