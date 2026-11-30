@@ -534,8 +534,13 @@ again on that same page ("Enable workflow"), or with `gh workflow enable hive.ym
 load allows and drops some at busy times. The registry's run, scheduled every hour at minute 17, started eleven
 times from 16 to 19 November 2026, about three times a day, and the projects' runs did no better in late
 November. So the example caller asks three times an hour, at minutes 17, 37 and 57: each request is one more chance,
-one run at a time still holds, and a run that finds nothing new costs the project a few minutes of its Actions. When
-GitHub drops them all, a worker still waits hours for its first task, and a candidate that long for its judgement;
+one run at a time still holds, and a run that finds nothing new costs the project a few minutes of its Actions (and,
+with the page's caller, one more deployment of the page). While a run judges for hours, GitHub keeps one request of
+the group waiting and drops the older ones: nothing is lost, since each run reads everything afresh, and a run starts
+soon after a long one ends. The counts the protocol keeps in runs then come sooner: six runs without an answer,
+which close a deal at no cost to its member, and three failures of a candidate's own doing while the judge's machine
+works, which refuse it and may now come within an hour ("What holds over time" in `docs/protocol.md`). When GitHub
+drops them all, a worker still waits hours for its first task, and a candidate that long for its judgement;
 the deals lose nothing by it, since a deal expires only at a run that finds no candidate for it. A lead who wants a
 run sooner starts it by hand ("Run workflow" on the workflow's page, or `gh workflow run hive.yml`).
 

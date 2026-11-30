@@ -351,7 +351,7 @@ otherwise, even where your tools could: a rule that guards the project is set by
    number alone, `backoff_hours` 0, `members.deals_per_day` 50. Check them again before anything runs.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml` replaced by the
    commit you took (on the hive's main), on `<published>`, with the architect's yes and through the review their
-   rules ask. From then on GitHub starts the run every hour, as it can (`docs/hosting.md`, "GitHub starts it when it
+   rules ask. From then on GitHub starts the run as it can (`docs/hosting.md`, "GitHub starts it when it
    can"), and a paused project's runs do no work. Fetch and run the doctor again: only now does it check the caller's
    guard and the commit (`hive-commit`). That line must read OK. CANNOT there (the commit is not on the hive's main
    as your clone knows it, or your clone lacks it) still ends with 0, and is a stop: take the hive afresh, run the

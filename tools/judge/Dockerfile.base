@@ -12,8 +12,8 @@
 FROM mirror.gcr.io/library/ubuntu@sha256:24737cef17f4e22b1977df7d9a05e77c4e28b7da5b8911f8d8ccda136bf3573c
 
 # gcc, make, libc6-dev: compiling the project, the harness and the chrono launcher; binutils: analysis of the
-# objects (nm, objdump); valgrind: instruction count; python3-minimal: the projects' tooling. Each download is tried
-# up to five times: a mirror's passing failure would otherwise fail the run's build.
+# objects (nm, objdump); valgrind: instruction count; python3-minimal: the projects' tooling. A failed
+# download is retried up to five times: a mirror's passing failure would otherwise fail the run's build.
 RUN apt-get -o Acquire::Retries=5 update -q \
  && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y -q --no-install-recommends \
       gcc make binutils libc6-dev valgrind python3-minimal \

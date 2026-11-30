@@ -1,5 +1,5 @@
 # The hive's run for one project (docs/hosting.md says how a project sets it up, docs/protocol.md what each job may do).
-# A reusable workflow, and nothing else: a project calls it from a short workflow of its own, every hour, pinned to a
+# A reusable workflow, and nothing else: a project calls it from a short workflow of its own, pinned to a
 # commit of this repository's main branch (examples/project/.github/workflows/hive.yml). It runs in the project's
 # repository with the project's own GITHUB_TOKEN, whose reach is that repository alone: no secret, no GitHub App, no
 # environment. Four jobs: plan (reads the forks; reads only), record (writes the project's branch hive-state), judge

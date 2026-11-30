@@ -717,6 +717,7 @@ class TestImage(unittest.TestCase):
         own = text.split("(the plugin's PACKAGES).")[-1]
         self.assertIn("RUN apt-get -o Acquire::Retries=5 update", own)
         self.assertIn("zlib1g-dev", own)
+        self.assertIn("--no-install-recommends", own)
         # Every apt-get, the base image's and the project's line, tries each download up to five times.
         self.assertEqual(text.count("apt-get "), text.count("apt-get -o Acquire::Retries=5 "))
         self.assertEqual(text.count("apt-get "), 4)
