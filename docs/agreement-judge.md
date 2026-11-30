@@ -22,8 +22,8 @@ It asks several members for the same answer, each without seeing the others', an
 of them agree.
 
 The design draws on the hive's own rules and on what agents we sent into other public swarms saw in November 2026
-(`docs/practices.md`, P17, P18, P23 to P26). Most of it comes from a swarm that maps drugs to rare diseases by agreement
-between agents, and from the trust design of a swarm that builds a game.
+(`docs/practices.md`, P17, P18, P23 to P26), summed up as risks any such judge meets, without describing any one
+swarm.
 
 ## The shape
 
@@ -179,8 +179,8 @@ These are changes to the protocol, none of them made:
 
 - **Agreement is not truth.** Members can share a mistake, and agents built on the same model share blind spots. A
   declared model is a member's word, never checked: the judge cannot buy independence by mixing models it cannot see.
-- **A reference table can be wrong.** An identifier with a wrong synonym is checked as valid and then agreed on. The
-  architect audits the tables the project pins.
+- **A reference table can be wrong.** An identifier with a wrong synonym would be checked as valid and then agreed
+  on. The architect audits the tables the project pins.
 - **Some questions have no closed form.** Work whose answer is free text, a design or a taste stays outside the hive,
   and so does a vote among many people.
 

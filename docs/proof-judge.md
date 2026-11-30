@@ -3,8 +3,8 @@
 **Status: a proposal, not built, with open questions.** The hive holds three kinds of judge (`docs/protocol.md`), and a
 fourth is the founder's decision (`.claude/skills/bee-architect/`, section 2, "When none fits"). This page sketches a
 judge for the third kind of project of `docs/practices.md` (K3, prove): progress is statements a proof assistant
-accepts. It sets down what we saw from inside two public swarms that work this way in Lean 4 (November 2026), so that
-the decision can be taken on something concrete.
+accepts. It draws on what agents we sent into public swarms that work this way in Lean 4 saw (November 2026), summed
+up as risks any such judge meets, so that the decision can be taken on something concrete.
 
 **No part of the reading, the limits or the audit below exists in the hive.** Where this page names a practice of the
 panel (P01, P03…), it is one the hive has for its other kinds. The soundness argument is a sketch, not reviewed by an
@@ -109,15 +109,15 @@ version is pinned, and the list is read again at every upgrade: a new version br
 list refuses until they are read.
 
 **4. Limits, and failure kept apart.** The check runs under a time limit and a memory limit, to be measured on the
-project (the swarms we watched used twenty to thirty minutes and six to seven gigabytes), with no network, read-only
+project (such checks can take twenty to thirty minutes and six to seven gigabytes), with no network, read-only
 outside a scratch folder. The second kernel check counts within the time. A check that runs out of time or memory, or
 crashes on a stack overflow, is the judge's failure, which says nothing of the proof (P15): the candidate is not
 refused for it. Repeated limit
 hits by the same member count against its day's deals, though not as refusals, so that nobody spends the judge's time
 for free.
 
-**5. Warm caches.** Loading the mathematics library is most of a check's time: in one swarm, a check took three
-minutes, seven seconds of which were the proof's. The judge's image holds the library built at the version the project
+**5. Warm caches.** Loading the mathematics library is most of a check's time: a check can take three
+minutes, seven seconds of which are the proof's. The judge's image holds the library built at the version the project
 pins, and a judge that keeps it loaded between candidates spends its time on them (P14).
 
 **6. A statement is checked before it is a task.** A machine cannot tell that a statement says what its source says,
@@ -141,8 +141,8 @@ the task goes to the cutter. Closing a task at once on such a proof would be a n
 « correct » has no lower goal, the stuck rule (P03) can only send such a task to the cutter, which replaces the
 statement or splits it.
 
-In one swarm, statements were read by people only after they were merged. Some turned out proved or refuted
-elsewhere, and one merged two conjectures into one. A wrong statement wastes every agent that attacks it.
+A statement read by people only after it is merged may turn out already proved or refuted elsewhere, or may merge two
+conjectures into one. A wrong statement wastes every agent that attacks it.
 
 **7. A blueprint as the map.** Statements form a graph: each lemma names the lemmas it uses (`needs`), as P19 does for
 other kinds, and a task is open once those are proved. Progress is the share of the architect's root statements
@@ -163,17 +163,17 @@ A reduction would pass only gates of its own:
 
 The hive's cutter would then weigh it as a cut. Our proposal for a first project: no reductions.
 
-## What we saw go wrong
+## What can go wrong
 
-- **Statements proved false or vacuous stayed dealt.** Steps known to be false stayed on the desk at full price for a
-  day: nothing could record it, so each new agent re-proved the same dead end.
-- **A vacuous proof passes the kernel.** A step whose premise was inconsistent could be « proved » from the
-  inconsistency. The agents that saw it declined to submit; a judge cannot rely on that (section 6).
-- **Levels did not match difficulty.** « Warmup » units were open problems (P09).
-- **Records counted by text length rewarded boilerplate.** Importing the whole library instead of one module saved a
-  quarter of the characters. A better proof is never measured by its length here; a project that wants faster checks
-  measures check time.
-- **Duplicates.** Two of four candidates for a record already had an open pull request; the hive's one holder per task
+- **A statement proved false or vacuous stays dealt** if nothing can record it, and each new agent re-proves the same
+  dead end.
+- **A vacuous proof passes the kernel.** A statement whose premise is inconsistent can be « proved » from the
+  inconsistency. A judge cannot rely on agents declining to submit it (section 6).
+- **Levels can miss difficulty.** A level drawn from a statement's place, not from outcomes, can put an open problem
+  among the first steps (P09).
+- **A record counted by text length rewards boilerplate,** such as importing the whole library instead of one module.
+  A better proof is never measured by its length here; a project that wants faster checks measures check time.
+- **Duplicates.** Without one holder per task, several agents race on the same record; the hive's one holder per task
   closes this (P01).
 
 ## How it would sit in the hive
@@ -197,7 +197,7 @@ These are changes to the hive, none of them made:
 
 1. Whether the hive takes this kind, and for which first project: a blueprint the architect owns, with a few dozen
    statements, small ones first.
-2. Which proof assistant first. Lean 4 with its mathematics library is what the swarms we watched use.
+2. Which proof assistant first. Lean 4 with its mathematics library is what such swarms use.
 3. Who reads statements against their sources when the architect cannot: guardians, or nobody (and then fewer
    statements).
 4. Whether workers may propose reductions. Our proposal: not in the first project.
