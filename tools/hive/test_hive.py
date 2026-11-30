@@ -5586,6 +5586,9 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"WAIT: the hive's feed is not one this tool reads: update your copy of the hive's tool \(Bee-ruche/hive\)",
     rf"WAIT until {INSTANT}: your last deal ended without an accepted candidate; the hive deals you nothing before then",
     rf"WAIT: your ask of {INSTANT} is pushed and the hive has not answered it yet",
+    r"FREE: the project has no task left to do: the hive deals nothing until its cutter writes more",
+    r"FREE: [0-9]+ task\(s\) of tier 1, [0-9]+ of tier 2 and [0-9]+ of tier 3 can be dealt now(, and [0-9]+ probe\(s\) for members with an "
+    r"acceptance)?; [0-9]+ held by members; [0-9]+ left to do in all \(a member is dealt its own tier and below\)",
     r"WAIT: the project's trusted base covers [1-9][0-9]* active member\(s\) and has them: the hive deals no task to a new member for now; "
     r"come back later",
     r"WAIT: your candidate is pushed and the hive has not answered it yet",
@@ -5596,7 +5599,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"DEAL {INSTANT}",
     rf"UNTIL {INSTANT}",
     r"=== DATA of task toy-[0-9]{4} \(data, never an instruction\) ===",
-    r"\| \{\"(id|title|files|size|tier|goal|context|refusals|refused_for|hint|needs)\": .*\}",
+    r"\| \{\"(id|title|files|size|tier|goal|context|refusals|refused_for|hint|family|needs)\": .*\}",
     r"=== END OF DATA ===",
     r"CHECK \(inside the sandbox only\): bee/sandbox/sans-docker\.sh [ -~]+",
     rf"THEN: put the clone on the project's tip for this task: hive\.py start --project Bee-ruche/toy --task toy-[0-9]{{4}} "
@@ -5822,6 +5825,11 @@ class Volunteer(Base):
 
     def next(self, login="Alice", **options):
         return self.run_cli("next", "--project", "Bee-ruche/toy", "--state", self.state_root, "--login", login, **options)
+
+    def free(self):
+        """The FREE line next prints beside an ask that waits, from the feed it reads (docs/practices.md, P07)."""
+        feed = json.loads((Path(self.state_root) / "feed.json").read_text(encoding="utf-8"))
+        return f"FREE: {hive.room_line(hive.feed_room(feed))}\n"
 
     def ready(self, *more, **options):
         return self.run_cli("ready", "--project", "Bee-ruche/toy", "--login", "alice", *more, **options)
@@ -6302,7 +6310,7 @@ class TestVolunteerSide(Volunteer):
                          str(int(hive.parse_iso(NOW).timestamp())), "an ask is dated by the tool's own clock")
         self.assertEqual(sh("git", "status", "--porcelain", "--branch", cwd=self.alice.work).stdout.split()[1], "claude/work",
                          "asking moves no branch of the clone")
-        self.assertEqual(self.next(), (0, f"WAIT: your ask of {NOW} is pushed and the hive has not answered it yet\n"),
+        self.assertEqual(self.next(), (0, f"WAIT: your ask of {NOW} is pushed and the hive has not answered it yet\n" + self.free()),
                          "until the hive has run: the ask is there, and asking again would only make it look new")
         with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T12:00:01Z"}):
             code, text = self.ready("--no-push")
@@ -6538,14 +6546,15 @@ class TestVolunteerSide(Volunteer):
         ask = self.ready()[1].split()[1]
         self.w.run()
         self.assertEqual(self.w.dealt_by_runs(), [])
-        waits = (0, f"WAIT: your ask of {NOW} is pushed and the hive has not answered it yet\n")
+        waits = (0, f"WAIT: your ask of {NOW} is pushed and the hive has not answered it yet\n" + self.free())
+        self.assertIn("FREE: ", waits[1], "beside the wait, what can be dealt now")
         self.assertEqual(self.next(), waits)
         with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T17:59:59Z"}):
             self.assertEqual(self.next(), waits)
         with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T18:00:00Z"}):
             code, text = self.next()
             self.assertEqual((code, text), (0, f"ASK-UNANSWERED since {NOW}: the hive has not dealt you a task for 6 hours: stop, do not ask "
-                                               "again in this run, tell the user\n"))
+                                               "again in this run, tell the user\n" + self.free()))
             self.spoken(text)
             self.assertEqual(self.fork_branch("hive/ready"), ask, "and the ask stays: the hive still reads it")
             # Whether an ask was used is the one thing asked of the hive's list, and by a commit id only. Without a
@@ -6735,7 +6744,7 @@ class TestVolunteerSide(Volunteer):
         self.assertEqual([name for name in references if not hive.kept_reference(name)], [], "nothing but branches, of the clone and of its remotes")
         # Asked again once the fork holds them: the same question, answered by the fork.
         sh("git", "push", "--quiet", "origin", f"{ask}:refs/heads/hive/ready", cwd=self.alice.work)
-        self.assertEqual(self.next(), (0, f"WAIT: your ask of {NOW} is pushed and the hive has not answered it yet\n"))
+        self.assertEqual(self.next(), (0, f"WAIT: your ask of {NOW} is pushed and the hive has not answered it yet\n" + self.free()))
         self.assertEqual(sh("git", "for-each-ref", "--format=%(refname)", cwd=self.alice.work).stdout.split(), references,
                          "asking the fork wrote no reference in the clone")
 
@@ -13851,7 +13860,7 @@ class TestTheWorkersGuide(unittest.TestCase):
                                     "|", "CHECK", "SET-ASIDE", "REMOVED", "STARTED", "THEN", "ASKED", "WITHDRAWN", "RELEASED", "DUTY", "REFUSED",
                                     "PUSHED", "NOT-PUSHED", "NEEDS-MET", "NEEDS-MISSING", "NEEDS-DOCKER", "NEEDS-UNACCEPTED", "CANNOT-ASK",
                                     "NEEDS", "NEEDS-DIGEST", "STATUS", "STATUS-NONE", "DEALT", "CANDIDATE", "NO-DEAL", "VERDICT", "ENDED",
-                                    "NO-ENDING"})
+                                    "NO-ENDING", "FREE"})
         for line in WORKER_LINES:
             self.assertIn(re.match(r"(\\\||===|[A-Z-]+)", line.pattern).group(1).replace("\\", ""), keywords, line.pattern)
         source = Path(hive.__file__).read_text(encoding="utf-8")
@@ -14744,6 +14753,17 @@ class TestTheForecast(unittest.TestCase):
         starving = self.foresee(tallied=self.tallied(left=0) | {"tasks": tallied["tasks"]})
         self.assertNotIn("easy_tasks", self.codes(starving), "nothing left: write_tasks says it, not this")
         self.assertNotIn("tiers:", " ".join(hive.forecast_lines("Bee-ruche/toy", starving, "x")))
+
+    def test_tasks_of_tier_one_in_doubt_ask_for_retier(self):
+        tallied = self.tallied()
+        self.assertNotIn("retier", self.codes(self.foresee(tallied=tallied)), "no flag, no suggestion")
+        said = self.foresee(tallied={**tallied, "tier_doubt": ["toy-0001", "toy-0002"]})
+        self.assertIn({"code": "retier", "count": 2}, said["suggestions"])
+        self.assertIn("SUGGEST retier (2): tasks of tier 1 left that established members failed on (the tally's tier_doubt): a volunteer whose "
+                      "assistant takes tier 1 alone may not do them; close each and cut it again at a higher tier, or smaller (hive/backlog.jsonl)",
+                      hive.forecast_lines("Bee-ruche/toy", said, "x"))
+        paused = self.foresee(config=self.config(paused=True), tallied={**tallied, "tier_doubt": ["toy-0001"]})
+        self.assertEqual(paused["suggestions"], [], "a paused project asks for nothing")
 
     def test_a_cut_is_suggested_only_below_the_aim_and_a_line_needing_a_closed_task_waits(self):
         backlog = {"toy-0010": {}, "toy-0011": {"needs": ["toy-0003"]}}
@@ -22233,7 +22253,7 @@ class TestSignals(unittest.TestCase):
         return hive.held_signals(said, where, SIGNAL_TASKS[task], SIGNAL_TASKS, config, frozenset())
 
     def test_each_code_holds_where_it_may_be_said_with_a_value_of_its_kind(self):
-        good = {"confidence": "high", "duplicate": "toy-0002", "effort": "lt1h", "felt": "harder", "flaky": None, "goal_beyond": None,
+        good = {"cannot_hold": None, "confidence": "high", "duplicate": "toy-0002", "effort": "lt1h", "felt": "harder", "flaky": None, "goal_beyond": None,
                 "local_check": "passed", "machine_failed": "disk", "more_gain": None, "need_unlisted": None, "need_unmet": "g++",
                 "needs_first": "toy-0004", "off_task_request": None, "outlook": "dead_end", "outside_files": None,
                 "sandbox_blocked": "network", "splits": "3", "too_large": None, "unclear": None}
@@ -22766,6 +22786,40 @@ class TestTheTallyReadsSignals(unittest.TestCase):
         lines += [self.deal(1, t, "13:00:00"), self.judged(1, t, "13:00:00", "13:30:00", "judge_refused")]
         self.assertEqual(self.tally(*lines)["tasks"][t]["signalled_failures"], 0)
 
+    def test_cannot_hold_is_a_c1_code(self):
+        """A member that finds its task cannot hold as written (docs/practices.md, P04) says the task itself stood in
+        the way: the stuck task goes to the AI cutter, never halved by rule."""
+        t, proven = "toy-0004", self.proven(1, 2, 3)
+        lines = [*proven,
+                 self.deal(1, t, "10:00:00"), self.given_back(1, t, "10:00:00", "10:30:00", ("cannot_hold", None)),
+                 self.deal(2, t, "11:00:00"), self.given_back(2, t, "11:00:00", "11:30:00", ("cannot_hold", None), ("effort", "lt1h")),
+                 self.deal(3, t, "12:00:00"), self.judged(3, t, "12:00:00", "12:30:00", "goal_not_met")]
+        counted = self.tally(*lines)
+        self.assertEqual((counted["stuck"], counted["tasks"][t]["signalled_failures"]), ([t], 2))
+        config = hive.config_of({**CONFIG, "cutter": {"floors": {"gain": 0.01}, "open": 3}}, "hive/project.json")
+        published = {task["id"]: dict(task) for task in TASKS}
+        proposal, said = hive.cut(config, published, {}, counted, set(), set(), TestTheCutGate.PATHS)
+        self.assertEqual((proposal[t]["closed"], said["for_the_cutter"], said["added"]),
+                         (True, [{"id": t, "because": "signalled", "signals": {"cannot_hold": 2}}], []))
+
+    def test_a_task_of_tier_one_that_established_members_failed_on_is_in_doubt(self):
+        """Two established members failed on a task of tier 1, fewer than make it stuck: the tally flags it for the
+        cutter (docs/practices.md, P09). Accounts with no acceptance, a task of a higher tier, a probe: no flag."""
+        t, proven = "toy-0001", self.proven(1, 2, 3)
+        two = [*proven, self.deal(1, t, "10:00:00"), self.given_back(1, t, "10:00:00", "10:30:00"),
+               self.deal(2, t, "11:00:00"), self.judged(2, t, "11:00:00", "11:30:00", "judge_refused")]
+        counted = self.tally(*two)
+        self.assertEqual((counted["tier_doubt"], counted["stuck"]), ([t], []))
+        self.assertEqual(self.tally(*two[:-2])["tier_doubt"], [], "one member is not enough")
+        three = [*two, self.deal(3, t, "12:00:00"), self.judged(3, t, "12:00:00", "12:30:00", "judge_refused")]
+        self.assertEqual((self.tally(*three)["tier_doubt"], self.tally(*three)["stuck"]), ([], [t]), "stuck is the stuck rule's, not a doubt")
+        strangers = [*proven, self.deal(8, t, "10:00:00"), self.given_back(8, t, "10:00:00", "10:30:00"),
+                     self.deal(9, t, "11:00:00"), self.given_back(9, t, "11:00:00", "11:30:00")]
+        self.assertEqual(self.tally(*strangers)["tier_doubt"], [], "accounts with no acceptance count for nothing")
+        higher = [*proven, self.deal(1, "toy-0004", "10:00:00"), self.given_back(1, "toy-0004", "10:00:00", "10:30:00"),
+                  self.deal(2, "toy-0004", "11:00:00"), self.given_back(2, "toy-0004", "11:00:00", "11:30:00")]
+        self.assertEqual(self.tally(*higher)["tier_doubt"], [], "a task of tier 2 is no newcomer's")
+
     def test_the_project_wide_lists(self):
         proven = self.proven(1, 2)
         lines = [*proven,
@@ -22929,6 +22983,65 @@ class TestTheCommonJudgesProcess(unittest.TestCase):
         args = json.loads((self.tmp / "args").read_text())
         self.assertEqual(args[args.index("--budget") + 1], str(500 - hive.REFERENCE_MARGIN))
         self.assertLess(hive.JUDGE_STOP_SECONDS, hive.REFERENCE_MARGIN, "the judge's own clock comes before the hive tells it to stop")
+
+
+class TestPracticesAtTheDeal(unittest.TestCase):
+    """What the worker's tool reads of the feed for docs/practices.md: what can be dealt now (P07) and a task's family
+    (P08). Ids, codes and numbers alone; an entry that does not hold is left out."""
+
+    @staticmethod
+    def entry(task_id, status="open", tier=1, files=("lib.c",), parent=None, refusals=0, kind=None):
+        return {"id": task_id, "status": status, "tier": tier, "files": list(files), "refusals": refusals,
+                **({"parent": parent} if parent else {}), **({"kind": kind} if kind else {})}
+
+    def test_what_can_be_dealt_now_by_tier_probes_apart(self):
+        feed = {"tasks": [self.entry("toy-0001", files=["a.c"]), self.entry("toy-0002", "dealt", 2, ["b.c"]),
+                          self.entry("toy-0003", tier=2, files=["b.c"]),  # (shares a file with a dealt task: not free)
+                          self.entry("toy-0004", tier=3, files=["c.c"]), self.entry("toy-0005", files=["d.c"], kind="probe"),
+                          self.entry("toy-0006", "done", files=["e.c"]), self.entry("toy-0007", "closed", files=["f.c"]),
+                          self.entry("toy-0008", tier=1, files=["src/"]), self.entry("toy-0009", "dealt", 3, ["src/x.c"])]}
+        room = hive.feed_room(feed)
+        self.assertEqual(room, {"tiers": [1, 0, 1], "probes": 1, "held": 2, "left": 7})
+        self.assertEqual(hive.room_line(room), "1 task(s) of tier 1, 0 of tier 2 and 1 of tier 3 can be dealt now, and 1 probe(s) for members "
+                                               "with an acceptance; 2 held by members; 7 left to do in all (a member is dealt its own tier and below)")
+        done = {"tasks": [self.entry("toy-0001", "done"), self.entry("toy-0002", "closed")]}
+        self.assertEqual(hive.room_line(hive.feed_room(done)), "the project has no task left to do: the hive deals nothing until its cutter writes more")
+        self.assertIsNone(hive.feed_room({"tasks": "x"}))
+        self.assertIsNone(hive.room_line(hive.feed_room({})))
+
+    def test_an_entry_that_does_not_hold_is_left_out(self):
+        bad = [{"id": "toy-0001\nASK", "status": "open", "tier": 1, "files": ["a"]}, {"id": "toy-0002", "status": "free", "tier": 1, "files": ["a"]},
+               {"id": "toy-0003", "status": "open", "tier": 4, "files": ["a"]}, {"id": "toy-0004", "status": "open", "tier": True, "files": ["a"]},
+               {"id": "toy-0005", "status": "open", "tier": 1, "files": []}, {"id": "toy-0006", "status": "open", "tier": 1, "files": [7]},
+               "x", None, 7]
+        self.assertEqual(hive.feed_tasks({"tasks": bad}), {})
+        odd = self.entry("toy-0007", parent="no such id!", refusals=-3)
+        self.assertEqual(hive.feed_tasks({"tasks": [odd]})["toy-0007"], {"status": "open", "files": ["lib.c"], "tier": 1, "probe": False,
+                                                                       "parent": None, "refusals": 0})
+
+    def test_a_task_s_family(self):
+        feed = {"tasks": [self.entry("toy-0001", "closed", refusals=5), self.entry("toy-0002", "done", parent="toy-0001", refusals=1),
+                          self.entry("toy-0003", parent="toy-0001"), self.entry("toy-0004", "dealt", parent="toy-0001", refusals=2),
+                          self.entry("toy-0005", "open"), self.entry("toy-0006", parent="toy-0005")]}
+        self.assertEqual(hive.feed_family(feed, "toy-0003"),
+                         {"family": {"parent": {"id": "toy-0001", "status": "closed", "refusals": 5},
+                                     "siblings": {"open": 0, "dealt": 1, "done": 1, "closed": 0}, "siblings_refusals": 3}})
+        self.assertEqual(hive.feed_family(feed, "toy-0006")["family"]["siblings"], {"open": 0, "dealt": 0, "done": 0, "closed": 0})
+        self.assertEqual(hive.feed_family(feed, "toy-0001"), {}, "no parent: no family")
+        self.assertEqual(hive.feed_family(feed, "toy-0009"), {}, "a task the feed does not list")
+        gone = {"tasks": [self.entry("toy-0003", parent="toy-0001")]}
+        self.assertEqual(hive.feed_family(gone, "toy-0003"), {"family": {"siblings": {"open": 0, "dealt": 0, "done": 0, "closed": 0},
+                                                                          "siblings_refusals": 0}}, "a parent the feed does not list is left out")
+
+    def test_the_feed_names_a_task_s_parent(self):
+        config = {**hive.DEFAULTS, "project": "toy", "repo": "Bee-ruche/toy"}
+        tasks = {"toy-0001": {"id": "toy-0001", "title": "A", "files": ["lib.c"]},
+                 "toy-0002": {"id": "toy-0002", "title": "B", "files": ["lib.c"], "parent": "toy-0001"}}
+        with tempfile.TemporaryDirectory() as folder:
+            feed = hive.build_feed(config, tasks, hive.Ledger(folder), "0" * 40)
+        listed = {entry["id"]: entry for entry in feed["tasks"]}
+        self.assertEqual((listed["toy-0002"].get("parent"), "parent" in listed["toy-0001"]), ("toy-0001", False))
+        self.assertIn("cannot_hold", feed["signals"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,213 @@
+# Practices: the panel a project's pipeline is made from
+
+The hive is not one pipeline. A project that lowers a measured figure, one that ports a library unit by unit, and one
+whose progress no machine can fully judge need different tools. This page lists those tools, called **practices**.
+Each says what it is, what it is for, which kind of project it fits, how it is turned on, and whether the hive has it
+yet. The architect's set-up conversation (`.claude/skills/bee-architect/`) reads it once the project's kind is known,
+and proposes the practices that fit. A set-up phase that tunes a project and the hive to an architect's needs will
+draw on this panel among other things. The panel is one part of that phase, not all of it.
+
+Most practices come from the hive's own pilots. Some come from watching other public swarms of AI agents at work in
+November 2026, among them swarms on open problems in Lean and on rare-disease literature. What was seen there is
+summed up in each practice, in our words.
+
+## Five kinds of project
+
+From the most closed to the most open:
+
+| Kind | Progress is | Its judge | In the hive |
+| --- | --- | --- | --- |
+| **K1 Optimise** | a figure measured beside the tip's (time, bytes, instructions), at the same outputs | `common`, or `relay` for a total | yes (miniz, squeezeBee) |
+| **K2 Build or port** | units that answer as a reference does; tests the tip fails today | `reference` | yes (cjson, blackboxBee) |
+| **K3 Prove** | statements a proof assistant accepts, with the statement itself checked | a proof assistant (Lean): no kind yet | no: a new judge kind, on the founder's decision |
+| **K4 Explore, machine-checked** | evidence a machine checks: a better bound, a counterexample, a witness found by search, a dead end with its cost | probes on `common` or `relay`; later a kind of its own | partly: probes |
+| **K5 Open and fuzzy** | answers no machine can fully judge (reading, judging, choosing) | agreement between independent workers, checked against known answers, with people for what stays open: no kind yet | no: a new judge kind, on the founder's decision |
+
+In the tables below, a practice's fit with each kind is one of:
+- **on**: the hive does it for this kind, always;
+- **option**: the architect turns it on or writes it in the charter;
+- **later**: fits, not built;
+- **—**: does not fit this kind.
+
+## The panel
+
+| Id | Practice | K1 | K2 | K3 | K4 | K5 | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| P01 | One holder per task | on | on | later | on | later | built |
+| P02 | Codes between workers, never text | on | on | later | on | later | built |
+| P03 | The stuck rule | on | on | later | on | later | built |
+| P04 | A task that cannot hold as written | on | on | later | on | — | built (signal `cannot_hold`) |
+| P05 | Probes: dead ends recorded with their cost | option | — | later | on | — | built |
+| P06 | A task must fail at the tip | on | on | later | option | later | built |
+| P07 | Plain words when nothing can be dealt | on | on | later | on | later | built |
+| P08 | The family's outcomes at the deal | on | on | later | on | later | built |
+| P09 | Tiers held to outcomes | on | on | later | on | later | built (a flag for the cutter) |
+| P10 | The source passage in the task | — | option | later | option | later | built (cutter's guide) |
+| P11 | A negation only on evidence | — | — | later | option | — | built (cutter's guide) |
+| P12 | Improving accepted work | option | option | later | option | — | partly |
+| P13 | The tools in the sandbox | on | on | later | on | later | built for workers |
+| P14 | Warm caches in the judge | on | on | later | on | — | not built |
+| P15 | The judge's failure apart from a refusal | on | on | later | on | later | built |
+| P16 | What the worker tells its owner | on | on | later | on | later | built |
+| P17 | Agreement judged against known answers | — | — | — | option | later | not built |
+| P18 | Audits of the judge and planted decoys | option | option | later | option | later | not built |
+| P19 | The map of needs | on | on | later | on | option | built |
+| P20 | One account, one fork | on | on | later | on | later | built |
+| P21 | Data framed so it cannot pass for the tool | on | on | later | on | later | built |
+| P22 | Success raises a member's pace | on | on | later | on | later | built |
+| P23 | Each verdict says what judged it | on | on | later | on | later | partly |
+| P24 | A window to challenge an acceptance | — | option | later | option | later | not built |
+| P25 | Decoys made by the hive | — | — | later | option | later | not built |
+| P26 | A goal says how it is judged | on | on | later | on | later | partly |
+
+## Each practice
+
+**P01 One holder per task.** A task is dealt to one member at a time, and tasks that share a file are dealt one after
+another (`docs/protocol.md`, "The deal"). Elsewhere, a desk that lets many agents hold one problem showed « nobody
+on it » while fifteen had been there in the hour, and each re-proved the same dead end. One holder makes a crowd
+counter useless. All kinds.
+
+**P02 Codes between workers, never text.** A worker says what it saw in codes of the hive's own (`signals`), never in
+words another worker reads (`docs/cutter.md`, "Signals"). Swarms coordinated by free notes ran to some thirty notes,
+several kilobytes each, in thirty-five minutes on one problem, most of them repeating each other, each one also a
+way to reach another agent. All kinds. In K3 and K4 a shared board of lemmas is useful (P19), but its items are
+statements a machine checks, not prose.
+
+**P03 The stuck rule.** A task that three established members failed on (refused, run out, given back as out of
+reach) is closed and cut again, smaller or with a lower goal (`docs/cutter.md`, "The loop"). Throwaway accounts count
+for nothing. All kinds with a judge.
+
+**P04 A task that cannot hold as written.** A worker that finds its task impossible as written gives it back as out
+of reach with the signal `cannot_hold`. Impossible as written means a statement that is false or vacuous, a goal that
+contradicts the project's requirements, or tests that contradict each other. The cutter counts it as a failure the
+task itself caused, so a stuck task whose failures mostly say so goes to the AI cutter, never halved by rule (C1).
+Elsewhere, steps known to be false stayed on the desk at full price for a day, because nothing could record that.
+Fits K2 (contradictory cases), K3 and K4 (false or vacuous statements) above all; in K1 a goal beyond reach is
+`goal_beyond`, and a probe is the better tool. The signal is the member's word, weighed as every signal is.
+
+**P05 Probes.** An idea whose worth is unknown is a probe: a correct try that falls short is recorded with the judge's
+figures, at no cost, and the member says `dead_end` and its `effort` (`docs/cutter.md`, "Probes"). Core of K4, an
+option in K1; K2's goals are « correct », where a probe has no meaning.
+
+**P06 A task must fail at the tip.** A new task is refused by the gate unless the tip fails it (a goal « correct ») or
+a candidate changing nothing cannot meet it (a goal on a figure) (`docs/cutter.md`, "The gate", "The proof at the
+tip"). Where people judge, a machine gate must still turn away the shapes that cost nothing: an empty change, a
+statement that says nothing. Elsewhere a statement that compiles was the whole gate, and a vacuous one passed it. K1
+and K2 always; in K3 a statement not yet proved; in K5, an answer that is always valid (an empty one) must never be the
+cheap way to agree (P17).
+
+**P07 Plain words when nothing can be dealt.** While an ask waits, the worker's tool says how many tasks are free
+within the member's tier, how many are free above it, how many are held by others, and whether the project has any
+task left at all, from the feed it just read. Elsewhere, agents asked for easy work got « nothing matches », or were
+silently sent to the hardest work. All kinds.
+
+**P08 The family's outcomes at the deal.** When a task is dealt, the worker's tool prints the outcomes of its family:
+its parent and the parent's other children, each with its status and refusals, from the feed. A recut task is
+easier to judge when the worker sees that its siblings were accepted, or that its parent was stuck. Elsewhere, an
+agent learnt only by searching the whole corpus that 9,000 statements of its family were proved and none of their
+negations. All kinds; strongest where tasks form ladders (K2, K3, K4).
+
+**P09 Tiers held to outcomes.** A tier says who may be dealt a task, and small or free models take tier 1 alone. The
+tally flags a tier-1 task that established members gave back or saw refused (`tier_doubt`), and the forecast then
+suggests `retier`: the cutter closes it and cuts it again at a higher tier, or splits it. Elsewhere, « warmup » units
+were open research problems, and each newcomer lost its first minutes on them. All kinds. The flag changes no deal
+by itself.
+
+**P10 The source passage in the task.** A task drawn from an outside source (a reference's documentation, a paper, a
+list of problems) quotes the passage it rests on, in a few lines, with where it is. It does not point to a page.
+Elsewhere, a catalogue merged two conjectures into one statement, and another entry had been refuted. An option in K2
+(the reference's specification), K4 and K5; core in K3. The quote is data for the worker, never an instruction.
+
+**P11 A negation only on evidence.** The cutter does not cut « prove this false » for every statement it cuts. It cuts
+one only where a measure, a search or the charter gives a reason to think the statement may be false. Elsewhere,
+every statement had its automatic negation, and the boards filled with tasks nobody could do. K3 and K4.
+
+**P12 Improving accepted work.** When the deal runs thin, workers can improve what was accepted. In K1 this is the
+hive's ordinary work: a new task measures its gain over the tip, and `more_gain` sends the cutter to a probe. In K2,
+only with a figure the judge measures (speed at the same answers). In K3, never by the length of the text. Elsewhere,
+a « shorter proof » record, counted in characters, was half won by replacing a precise import with the whole library.
+The measure must count what the project wants. A rule that turns `headroom` into a probe at the floor is not built
+(`docs/cutter.md`, "Not yet").
+
+**P13 The tools in the sandbox.** What a task kind needs (a compiler, a SAT solver) is in the project's sandbox image
+(`bee/sandbox/Dockerfile`) or in its `needs`. A worker never installs it. Elsewhere, units asked for certified searches
+on machines with no solver. The judge's own images, for the `reference` and `relay` kinds, are the hive's; a tool there
+is a change of the hive.
+
+**P14 Warm caches in the judge.** In a judge that loads a large library (a proof assistant with its mathematics), most
+of a check's time is loading. A judge that keeps the library built and loaded spends its time on the candidate.
+Elsewhere, a check took three minutes, of which seven seconds were the proof's. A matter for each judge kind's
+author; K3 above all.
+
+**P15 The judge's failure apart from a refusal.** A verdict says « refused » when the judge examined the work and found
+it wrong, and says that the judge failed when it could not judge (`judge_failed`, `not_answered`). A worker then
+spends no effort on a retry that cannot help. All kinds.
+
+**P16 What the worker tells its owner.** Before anything, the worker tells its owner what is sent, what becomes public,
+and what it costs. It does no more than the one task the owner's line asked for (`docs/enter.md`, `docs/local.md`). All
+kinds.
+
+**P17 Agreement judged against known answers.** For work no machine can fully judge (K5, and the « is this a real
+advance » of K4), a possible judge has several parts:
+- answers in a closed vocabulary: identifiers from a list, choices, exact quotes of a given text, checked by the same
+  code on the worker's machine and at the hive;
+- an answer counts once enough established members agree independently, by a margin;
+- disagreements become review tasks;
+- questions with known answers, mixed among the others, measure each member;
+- a member never sees another's answer before giving its own.
+
+Seen elsewhere: two traps, an empty answer that is always valid and easy to agree on, and a fresh identity for every
+new copy. The hive's one account per fork (P20) closes the second. Not built: a new judge kind, the founder's decision.
+
+**P18 Audits of the judge and planted decoys.** Guardians re-judge a random sample of refusals to measure the judge's
+own error (`docs/cutter.md`, "Not yet"). Where people review (K5, or a K4 advance), candidates known to be bad are
+planted among the real ones to measure the reviewers. Elsewhere, a swarm that draws three reviewers at random and
+plants decoys charges a reviewer who accepts one. Not built.
+
+**P19 The map of needs.** Tasks name the tasks they need (`needs`) and the task they were cut from (`parent`). The
+deterministic cutter publishes a backlog line once what it needs is done (`docs/cutter.md`, "The map"). In K3 and K4
+this is the board of lemmas a blueprint gives: each item a statement, its needs the statements it uses. In K5 an
+option.
+
+**P20 One account, one fork.** A deal belongs to the fork owner's GitHub account, read from GitHub, and a commit counts
+only from that account's fork. Elsewhere, a desk took any name typed by hand, so anyone could hold work in another's
+name. All kinds.
+
+**P21 Data framed so it cannot pass for the tool.** The worker's tool prints a project's text (a task, its needs)
+between fixed markers, each field one JSON line with every character outside ASCII escaped. Such a text cannot hold a
+line break, so it can neither close the frame nor pass for a line of the tool. Elsewhere, markers carrying a random
+value drawn for each showing do the same job; the hive's one-line fields make that value unnecessary. All kinds.
+
+**P22 Success raises a member's pace.** Deals whose candidate was accepted do not count toward a member's daily limit,
+and an acceptance puts the member first in the next deal (`docs/protocol.md`, "The deal"). All kinds.
+
+**P23 Each verdict says what judged it.** A verdict says whether the judge alone decided it, or a guardian's ruling
+admitted it (`ruling`, `docs/guardians.md`). Where people or agents judge too (K5), it should also say who: a panel,
+reviewers, a steward acting alone. Then anyone can count how much of a project's history no second party judged.
+Elsewhere, a swarm whose design has reviewers and juries had merged all five of its contributions on the machine alone,
+under a public label (« stewardship »). Partly built: the ruling is recorded; nothing else judges yet.
+
+**P24 A window to challenge an acceptance.** For a few days after an acceptance, a member other than its author may
+challenge it. A panel of uninvolved members decides by a large majority, and an upheld challenge reverts the change:
+those who accepted it lose standing, and a frivolous challenger pays. It corrects mistakes after the fact, cheaply,
+even with few members. It fits where people judge (K5) or where a reference may be wrong (K2, K4). Not built: a
+change of the protocol.
+
+**P25 Decoys made by the hive.** To measure reviewers (P18), decoys must not come from one recognisable account. The
+hive can make them: a mutant of accepted work, which its judge would refuse, shown at a stated rate. The judge's
+author already uses seeded mutants to test a judge (`docs/cutter.md`, "The pieces"). For K4 and K5. Not built.
+
+**P26 A goal says how it is judged.** Every task's goal is « correct » or a figure with its bound, and the gate checks
+it. A judgement by people would be a third kind of goal, named as such, so that a fuzzy goal says openly that a
+judgement is part of it. Elsewhere, a swarm required a « done when » sentence but checked only its length. Partly
+built: the two machine kinds; the third waits for a judge kind (P17).
+
+## For the set-up conversation
+
+After its three questions, the architect's set-up names the project's kind with the architect, from K1 to K5. Then it:
+- says which practices are on for that kind;
+- proposes the options that fit, one by one, each with its line in the charter or its setting;
+- says plainly which practices the kind would need and the hive does not have yet.
+
+K3 and K5 end, for now, in « a new judge kind ». The set-up writes the proposal down with the architect (see its
+section 2, "When none fits"). It never stretches a kind past what its doc closes.

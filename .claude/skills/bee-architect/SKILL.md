@@ -127,6 +127,14 @@ hive's tasks then make pass: tests the tip fails are the `reference` kind's rout
 way than the hive. Write no settings for a project
 whose second question has no answer.
 
+**The project's kind, and its practices.** Once the three questions of section 1 are answered, name with the architect
+which of the five kinds the project is, from the most closed to the most open: optimise, build or port, prove,
+explore with machine-checked evidence, or open and fuzzy (`docs/practices.md`). That page lists, for each kind, the
+practices the hive applies always, those the architect may turn on (each a line of the charter or a setting), and
+those the kind would need and the hive does not have yet. Say all three plainly; write the options the architect
+chooses into the charter. « Prove » and « open and fuzzy » need a judge kind the hive does not hold yet (section 2,
+"When none fits").
+
 ## 2. Choosing a judge
 
 The hive holds three kinds of judge (`judge.kind` in `hive/project.json`). Choose with the architect, from the

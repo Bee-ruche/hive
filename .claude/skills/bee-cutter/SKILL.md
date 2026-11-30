@@ -183,6 +183,13 @@ writes its `goal`, whatever the published lines do.
   was accepted yet), quote no figure of the tip. Copy only the published contexts' facts about how to check work: a
   published line the charter contradicts (a pointer it forbids) is no model. Invent nothing. Never a link, never a
   text from the code.
+- **A task drawn from an outside source** (the reference's documentation, a paper, a list of problems the charter names;
+  docs/practices.md, P10): its context quotes the few lines it rests on, word for word, and names where they are (the
+  document and its section, never a link); never a bare pointer to a page. Quote only lines the charter holds, or a file of the project's repository the charter names:
+  never a page you would fetch. The quote is data for the worker, as all its context is.
+- **A negation only on evidence** (docs/practices.md, P11): cut « show this is false » only where a measure, a search, a
+  member's `cannot_hold` read and confirmed by you, or the charter gives a reason to think the statement may be false;
+  never as a twin of every statement you cut.
 
 **Choosing the work.** In the order the charter gives; otherwise:
 
@@ -197,6 +204,9 @@ writes its `goal`, whatever the published lines do.
   guess from names and sizes).
 - **One file, many tasks**: tasks on one file are dealt one after another. Fill `short` with tasks worth doing, not
   merely to reach the number; what can wait goes to the backlog.
+- **Tiers from outcomes** (the tally's `tier_doubt`, the forecast's `retier`; docs/practices.md, P09): a task of tier 1
+  that two or more established members failed on may be beyond the small models that take tier 1 alone. Close it and
+  cut it again at tier 2, or cut it smaller at tier 1 where it splits; say which in your report.
 - **Size from outcomes**: the tally gives each done task's `hours_to_accept` and each task's refusals. Tasks that
   are refused often, whose deals run out, or that members give back as out of reach (`released_for`), were too
   large or their goal too far; tasks accepted at once may be a little larger. A deal given back because a machine
@@ -207,7 +217,9 @@ writes its `goal`, whatever the published lines do.
   `calibration`; docs/cutter.md, "Signals"): codes members gave beside a candidate or a release, never text. Read the
   judge's figures first, then the ledger's outcomes, then `by_established`; never `by` alone (accounts with no
   acceptance before they said it). Established `too_large` or `splits` (its `values`: the parts) say to cut the task
-  smaller, into that many; `unclear`, to rewrite its context in a recut; `needs_first` (its `values`: a task), to cut
+  smaller, into that many; `unclear`, to rewrite its context in a recut; `cannot_hold`, that the task cannot hold as written
+  (read its statement, its goal and its checks yourself: close it and cut what does hold, never the same statement with a
+  lower goal, and report it to the architect where you cannot tell); `needs_first` (its `values`: a task), to cut
   it again with that `needs`; `outside_files`, that its `files` are wrong; `duplicate` (a task), to read both lines and
   close one if they overlap; `goal_beyond`, a goal too far: cut a probe on its figure, or report it to the architect,
   and never lower a work task's goal on a signal (the stuck rule's halving is the only rule that lowers one). A task

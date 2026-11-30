@@ -79,6 +79,7 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
   ASK-UNANSWERED since <instant>: <sentence>
                                   next: your ask has waited six hours: stop, do not ask again, tell the user
   WAIT: <sentence>                next: nothing to do in this run (or WAIT until <instant>: <sentence>): stop
+  FREE: <counts>                  next: beside an ask that waits: what can be dealt now, by tier, as the feed says; asks nothing
   TASK <id>                       next: the task the hive dealt you; then, in this order:
   DEAL <instant>                  next: the deal's instant, which start and submit need
   UNTIL <instant>                 next: the task is yours alone until then
@@ -288,6 +289,7 @@ ACTIONS = ("ready", "submit", "release")
 # the project's, as its tasks write it), « need » (the name of one of the project's needs); whether the value may be
 # left out).
 SIGNALS = {
+    "cannot_hold": (("out_of_reach",), None, None, False),
     "confidence": (("submit",), "word", ("low", "medium", "high"), False),
     "duplicate": (("submit", "out_of_reach"), "task", None, False),
     "effort": (("submit", "out_of_reach"), "word", ("lt15m", "lt1h", "lt3h", "ge3h"), False),
@@ -5163,6 +5165,8 @@ def build_feed(config, tasks, ledger, tip, plan_=None):
                        "tier": tier, "hint": min(3, tier + len(refused_members.get(task["id"], ())) // 3), "status": status,
                        "refusals": sum(refusals.get(task["id"], {}).values()), "refused_for": refusals.get(task["id"], {}),
                        "context": task.get("context", ""),
+                       # The task it was cut from, where it names one: an id the hive checked (docs/practices.md, P08).
+                       **({"parent": task["parent"]} if isinstance(task.get("parent"), str) and TASK_ID.match(task["parent"]) else {}),
                        # A probe says so, how many answers it asks, and how many it has: numbers and a word the hive checked.
                        **({"kind": "probe", "answers_asked": answers_asked(task), "answers": answers.get(task["id"], 0)}
                           if task.get("kind") == "probe" else {})})
@@ -5234,11 +5238,15 @@ def build_stats(ledger):
 # The tally: what the ledger says of each task, for the project's cutter (docs/cutter.md)
 
 STUCK_MEMBERS = 3  # a task is stuck once this many distinct members, each with an acceptance on the project, failed on it
+# TIER DOUBT (docs/practices.md, P09): a task of tier 1 left to do, no probe, that this many distinct established members
+# failed on, and fewer than STUCK_MEMBERS. Small, free and local models take tier 1 alone, and such a task may not be one
+# for them: a flag for the cutter (the forecast's `retier`), which changes no deal and no task by itself.
+TIER_DOUBT_MEMBERS = 2
 # C1 (docs/cutter.md, "The deterministic cutter"): the signals that say the task, not its goal, stood in the way. A stuck
 # task more than half of whose counted failures are releases out of reach carrying one of them is closed and left to
 # the AI cutter, never cut again with a lower goal by rule: halving a goal mends no task that is unclear, too large,
 # another's, or that needs something first.
-SIGNALLED_FAILURES = ("duplicate", "needs_first", "off_task_request", "outside_files", "too_large", "unclear")
+SIGNALLED_FAILURES = ("cannot_hold", "duplicate", "needs_first", "off_task_request", "outside_files", "too_large", "unclear")
 FAILING_REASONS = ("judge_refused", "goal_not_met", "requirement_not_met")  # the judge examined the candidate and refused it
 ERROR_KINDS = ("judge", "push", "hive", "none")  # the kinds of an « error » line (a mark): no kind is the judge's
 FIGURE_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
@@ -5372,6 +5380,10 @@ def tally(tasks, lines, instant, active=None, taken=None):
     shares a file with one is dealt), and `areas` the separate areas of the project: sets of tasks left to do, none of
     which shares a file with a task of another set (rivals_of). At least that many tasks can be held at once, one in
     each area; an area may hold more, when its tasks share files only through a third (a folder and two of its files).
+
+    A task is IN TIER DOUBT (`tier_doubt`) when it is of tier 1, no probe, left to do, and TIER_DOUBT_MEMBERS distinct
+    established members failed on it, fewer than STUCK_MEMBERS (docs/practices.md, P09): small, free and local models
+    take tier 1 alone, and such a task may not be one for them. A flag for the cutter, counted as « stuck » counts.
 
     THE TIP'S FIGURES (`tip`): the judge's report on the project's latest accepted candidate, the last one the ledger
     holds: its task, the instant of its line, whether a guardian's ruling admitted it (`ruling`: a figure may then be
@@ -5534,7 +5546,9 @@ def tally(tasks, lines, instant, active=None, taken=None):
                 seen.add(current)
                 todo.extend(other for other in rivals[current] if other in left)
     stuck = sorted(task_id for task_id in left if rows[task_id]["established_failures"] >= STUCK_MEMBERS)
-    return {"as_of": until, "stuck_members": STUCK_MEMBERS, "tasks": rows, "stuck": stuck, "short_of_members": short, "left": len(left),
+    tier_doubt = sorted(task_id for task_id in left if rows[task_id]["tier"] == 1 and rows[task_id]["kind"] != "probe"
+                        and TIER_DOUBT_MEMBERS <= rows[task_id]["established_failures"] < STUCK_MEMBERS)
+    return {"as_of": until, "stuck_members": STUCK_MEMBERS, "tasks": rows, "stuck": stuck, "tier_doubt": tier_doubt, "short_of_members": short, "left": len(left),
             "open": sum(rows[task_id]["status"] == "open" for task_id in left), "dealable": len(dealable), "areas": areas,
             "starving": not left, "active_members": active, "tip": tip,
             "headroom": sorted(gathered["headroom"]), "disagreements": dict(sorted(gathered["disagreements"].items())),
@@ -6801,6 +6815,8 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "assistant_refusals": ("the tasks' own text", "volunteers' assistants would not do some tasks left (released assistant_refused): see "
                            "which, and whether each says plainly what is asked and why; never word a task to get round an assistant's own "
                            "rules"),
+    "retier": ("hive/backlog.jsonl", "tasks of tier 1 left that established members failed on (the tally's tier_doubt): a volunteer whose assistant "
+               "takes tier 1 alone may not do them; close each and cut it again at a higher tier, or smaller"),
     "easy_tasks": ("hive/backlog.jsonl", "no task of tier 1 is left that a newcomer may be dealt: a volunteer whose assistant takes tier 1 alone (a small, free or "
                    "local model) is dealt nothing; publish or write a few small, plain tasks of tier 1, each with a goal the "
                    "judge settles plainly"),
@@ -6835,7 +6851,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
                   Active members count every account holding a deal, established or not (active_members)
       level       « paused » (its file pauses it: no suggestion then), « starving » (nothing left to do), « unknown » (too few acceptances to tell), « urgent », « soon » or « ok »
       suggestions each code of SUGGESTIONS whose condition holds, with a count where one says more (assistant_refusals: tasks left that
-                  members gave back as assistant_refused); easy_tasks: tasks are left and none of tier 1 but probes)"""
+                  members gave back as assistant_refused; retier: tasks of tier 1 left that TIER_DOUBT_MEMBERS established members failed on);
+                  easy_tasks: tasks are left and none of tier 1 but probes)"""
     days = PACE_HOURS / 24
     paced = open_aim(config, lines, deals, instant)
     k, held, aim = paced["accepted"], paced["held"], paced["aim"]
@@ -6946,6 +6963,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
     if refused:
         suggest("assistant_refusals", refused)
     # A probe is dealt to established members alone: a newcomer with a small model is dealt none, so none counts here.
+    if tallied.get("tier_doubt"):
+        suggest("retier", len(tallied["tier_doubt"]))
     if left and not any(row["status"] in ("open", "dealt") and row.get("tier", 1) == 1 and row.get("kind") != "probe" for row in rows.values()):
         suggest("easy_tasks")
     return said
@@ -8297,7 +8316,7 @@ def report_rows(template, summaries):
             ("tasks accepted with more gain in sight", counted("headroom")),
             ("tasks closed for the AI cutter by C1, not cut again yet", counted("signalled")),
             *[(f"signal {code}, by established accounts", count("signals_established", code))
-              for code in ("goal_beyond", "outside_files", "unclear", "needs_first", "too_large", "duplicate", "off_task_request", "splits")],
+              for code in ("cannot_hold", "goal_beyond", "outside_files", "unclear", "needs_first", "too_large", "duplicate", "off_task_request", "splits")],
             *[(f"felt {word}, candidates and releases of established members", count("felt", word)) for word in SIGNALS["felt"][2]]]
 
 
@@ -12797,6 +12816,76 @@ def feed_counts(feed, task_id):
     return counts
 
 
+FEED_STATUSES = ("open", "dealt", "done", "closed")
+
+
+def feed_tasks(feed):
+    """The feed's tasks this tool reads, id -> entry: an id of the project's form, a status of the feed's own, a list
+    of paths, a tier from 1 to 3, a parent where one is given (an id of that form), and whether it is a probe. An
+    entry that does not hold is left out. Ids, codes and numbers alone: no text of the feed."""
+    listed, kept = feed.get("tasks"), {}
+    for entry in listed if isinstance(listed, list) else ():
+        if not (isinstance(entry, dict) and isinstance(entry.get("id"), str) and TASK_ID.match(entry["id"])
+                and entry.get("status") in FEED_STATUSES and isinstance(entry.get("files"), list) and entry["files"]
+                and all(isinstance(path, str) and path for path in entry["files"])
+                and type(entry.get("tier")) is int and 1 <= entry["tier"] <= 3):
+            continue
+        parent = entry.get("parent")
+        refusals = entry.get("refusals")
+        kept[entry["id"]] = {"status": entry["status"], "files": entry["files"], "tier": entry["tier"],
+                             "probe": entry.get("kind") == "probe",
+                             "parent": parent if isinstance(parent, str) and TASK_ID.match(parent) else None,
+                             "refusals": refusals if type(refusals) is int and 0 <= refusals <= 10 ** 6 else 0}
+    return kept
+
+
+def feed_room(feed):
+    """What the feed says a member could be dealt now (docs/practices.md, P07): the open tasks no held task shares a
+    path with, by tier, probes apart (a probe is dealt to members with an acceptance alone); the tasks others hold; and
+    the tasks left to do (open or dealt). Numbers alone; None where the feed lists no task this tool reads."""
+    tasks = feed_tasks(feed)
+    if not tasks:
+        return None
+    rivals = rivals_of(tasks)
+    free = [task_id for task_id, entry in tasks.items() if entry["status"] == "open"
+            and all(tasks[other]["status"] != "dealt" for other in rivals[task_id] if other != task_id)]
+    return {"tiers": [sum(1 for task_id in free if tasks[task_id]["tier"] == tier and not tasks[task_id]["probe"]) for tier in (1, 2, 3)],
+            "probes": sum(1 for task_id in free if tasks[task_id]["probe"]),
+            "held": sum(1 for entry in tasks.values() if entry["status"] == "dealt"),
+            "left": sum(1 for entry in tasks.values() if entry["status"] in ("open", "dealt"))}
+
+
+def room_line(room):
+    """What follows « FREE: » on the line next prints while a member holds no task: what can be dealt now, as the
+    feed it just read says (feed_room). The tool's own words around numbers."""
+    if room is None:
+        return None
+    if not room["left"]:
+        return "the project has no task left to do: the hive deals nothing until its cutter writes more"
+    one, two, three = room["tiers"]
+    probes = f", and {room['probes']} probe(s) for members with an acceptance" if room["probes"] else ""
+    return (f"{one} task(s) of tier 1, {two} of tier 2 and {three} of tier 3 can be dealt now{probes}; "
+            f"{room['held']} held by members; {room['left']} left to do in all (a member is dealt its own tier and below)")
+
+
+def feed_family(feed, task_id):
+    """A task's family as the feed gives it (docs/practices.md, P08): the task it was cut from (`parent`: its id, its
+    status and its refusals) and the parent's other children (`siblings`: how many of them are done, open, dealt or
+    closed, and their refusals added up). Empty where the feed names no parent for the task (a run at an older commit
+    names none). Ids, codes and numbers alone."""
+    tasks = feed_tasks(feed)
+    parent = (tasks.get(task_id) or {}).get("parent")
+    if parent is None:
+        return {}
+    family = {}
+    if parent in tasks:
+        family["parent"] = {"id": parent, "status": tasks[parent]["status"], "refusals": tasks[parent]["refusals"]}
+    siblings = [entry for other, entry in tasks.items() if other != task_id and entry["parent"] == parent]
+    family["siblings"] = {status: sum(1 for entry in siblings if entry["status"] == status) for status in FEED_STATUSES}
+    family["siblings_refusals"] = sum(entry["refusals"] for entry in siblings)
+    return {"family": family}
+
+
 def fork_tip(clone, url, branch):
     """(commit id, message, date in seconds) of the tip of a branch of the member's own fork: asked of the fork
     itself, not of this clone, which may be a new one. None if the fork has no such branch or cannot be reached.
@@ -12985,6 +13074,12 @@ def cmd_next(args):
                   "ask again in this run, tell the user")
         else:
             print(f"WAIT: your ask of {iso(asked)} is pushed and the hive has not answered it yet")
+        if asked is not None and not wait and covered is None:
+            # While an ask waits, what can be dealt now, as the feed just read says (docs/practices.md, P07): numbers
+            # alone, asking nothing.
+            room = room_line(feed_room(feed))
+            if room:
+                print(f"FREE: {room}")
         return
     task = tasks.get(deal["task"])
     left = (parse_iso(deal["until"]) - now()).total_seconds() / 3600
@@ -13007,7 +13102,7 @@ def cmd_next(args):
                 # worker's guide says what that changes). Said only when the project's own run knows probes, as its
                 # feed shows (probe_in_feed): a run at an older commit takes the line for a work task, and so does this.
                 **({"kind": "probe"} if task.get("kind") == "probe" and probe_in_feed(feed, task["id"]) else {}),
-                **feed_counts(feed, task["id"])}
+                **feed_counts(feed, task["id"]), **feed_family(feed, task["id"])}
         listed = needs_data(config, args.needs_home, args.needs_shown)  # (the project's files and documents, where each is: data, as the task's text is)
         if listed:
             data["needs"] = listed

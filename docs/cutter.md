@@ -196,8 +196,8 @@ and the ledger's outcomes: a signal is its member's word, said at no cost beyond
 - **What the tally gives**, for each task: `signals`, each code with `by` (how many accounts said it), `by_established`
   (of them, those with an acceptance on the project before they said it last) and `values` (the latest values of the
   established, counted); and `signalled_failures`, of the failures the stuck rule counts, the releases out of reach
-  whose member said the task, not its goal, stood in the way (`outside_files`, `unclear`, `needs_first`, `duplicate`,
-  `too_large`, `off_task_request`). A probe's answers carry the member's `outlook` (`promising`, `dead_end`,
+  whose member said the task, not its goal, stood in the way (`cannot_hold`, `outside_files`, `unclear`, `needs_first`,
+  `duplicate`, `too_large`, `off_task_request`). A probe's answers carry the member's `outlook` (`promising`, `dead_end`,
   `inconclusive`) and `effort` where it said them: a dead end recorded with its cost. Project-wide, from established
   members alone: `headroom` (tasks accepted with `more_gain`), `disagreements` (per task, candidates the judge examined
   and refused, `judge_refused`, that their member's own check passed: read per judge kind, since a reference judge
@@ -213,8 +213,9 @@ and the ledger's outcomes: a signal is its member's word, said at no cost beyond
   goal, or none). It never cuts a task or sets a goal because of a signal.
 - **How to read them.** The judge's figures first, then the ledger's outcomes (refusals, deals run out, releases),
   then the established members' signals; the others' never. Several established members who say `too_large` or
-  `splits` of a task tell how to cut it again; `unclear`, that its context needs rewriting; `needs_first`, that a task
-  should come before it; `duplicate`, that two tasks overlap (read both lines yourself). `headroom` sends an idea to a
+  `splits` of a task tell how to cut it again; `unclear`, that its context needs rewriting; `cannot_hold`, that the task cannot hold as written
+  (read its statement, its goal and its checks yourself: close it, and cut what does hold, never the same statement with
+  a lower goal); `needs_first`, that a task should come before it; `duplicate`, that two tasks overlap (read both lines yourself). `headroom` sends an idea to a
   probe, never to a work task's threshold: that would be a guess; `goal_beyond` too sends the idea to a probe, or to the
   architect, and the stuck rule's halving stays the only rule that lowers a goal. An alarm is for the architect, who
   reads the task and its files; the AI cutter writes no task on those files until then. A later task states what was found in the cutter's own words and counts (« two members gave it back as
@@ -354,6 +355,9 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
     or local model) is then dealt nothing: a few small, plain tasks of tier 1 (one function or one small file, a
     goal the judge settles plainly, a short context that says where to look and the main trap) open the project to
     them. A project whose work has no such step may leave it.
+  - `retier`: tasks of tier 1 are left that two or more established members failed on, fewer than make a task stuck
+    (the tally's `tier_doubt`, docs/practices.md, P09). A volunteer whose assistant takes tier 1 alone may not do them:
+    the cutter closes each and cuts it again at a higher tier, or smaller. The flag changes no deal by itself.
 
 ## The loop
 
@@ -590,7 +594,8 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
 
 ## Kinds of project
 
-The cutter keeps one set of rules per kind, brought in one at a time, as the judge for each kind is ready.
+The cutter keeps one set of rules per kind, brought in one at a time, as the judge for each kind is ready. Which
+practices each kind takes, from the most closed project to the most open, is in [practices.md](practices.md).
 
 | Kind | The map comes from | Tasks | Progress shown as | When |
 | --- | --- | --- | --- | --- |
