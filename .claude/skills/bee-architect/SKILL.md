@@ -168,7 +168,9 @@ holds), say so: the project needs a new kind of judge. A kind is the hive's own 
 hardened by a judge's author, and the hive builds one only on its founder's decision. What you can do is write down
 with the architect what that judge would check, what it would measure, which paths a candidate would change, and
 why a stranger could not fool it: a proposal for the hive, as an issue of `Bee-ruche/hive` that the architect posts,
-or not. Never write a judge of your own outside the three, nor stretch a kind past what its doc says it closes.
+or not. For work whose answers fit a closed form (identifiers, choices, exact quotes) but that no machine can
+judge alone, `docs/agreement-judge.md` already proposes a judge by agreement between members: name it to the architect
+as a proposal, never as something the hive does. Never write a judge of your own outside the three, nor stretch a kind past what its doc says it closes.
 
 ## 3. An open goal
 
