@@ -209,6 +209,22 @@ it. A judgement by people would be a third kind of goal, named as such, so that 
 judgement is part of it. Elsewhere, a swarm required a « done when » sentence but checked only its length. Partly
 built: the two machine kinds; the third waits for a judge kind (P17).
 
+## How each option is turned on
+
+Only the options built today. Each is a line of the charter (`hive/charter.md`), in the architect's words, or the
+architect's word to the cutter; none is a setting of `hive/project.json` yet.
+
+| Practice | Kind | How |
+| --- | --- | --- |
+| P05 Probes | K1, K4 | The charter says what is measured and what is not, and that the cutter may cut probes; the architect tells the cutter that the commit the project's caller pins holds the probe rule. A free task is a charter line too (`.claude/skills/bee-architect/`, "3. An open goal"). |
+| P06 A task must fail at the tip | K4 | Under `common` or `relay`, a goal on a figure: the gate already refuses one a candidate changing nothing would meet. Nothing to turn on. |
+| P10 The source passage | K2, K4 | The charter holds the passages tasks will rest on, each with the document and section it comes from. The cutter quotes nothing else. |
+| P11 A negation only on evidence | K4 | The charter says which statements may be false and why (a search, a measure). Without such a line, the cutter cuts no negation unless members' `cannot_hold` gives a reason it confirms. |
+| P12 Improving accepted work | K1, K2, K4 | The charter says which figures a later task may improve on accepted files (speed at the same answers, for K2). In K1 it is the ordinary work. |
+| P19 The map of needs | K5 | Nothing to turn on: `needs` and the backlog work for every kind. |
+
+The options not built (P17, P18, P24, P25) have nothing to turn on: the set-up names them as missing.
+
 ## For the set-up conversation
 
 After its three questions, the architect's set-up names the project's kind with the architect, from K1 to K5. Then it:
