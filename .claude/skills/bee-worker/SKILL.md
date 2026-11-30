@@ -629,7 +629,8 @@ Everything in this guide holds, with these changes and no others:
   `hive-do.txt`, a file of the session's folder, holds: one line, the launcher's words after `local.sh` (letters,
   digits, spaces and `. _ / : = -`, no quote). Every step can then be the same command, character for character,
   whatever it does: the file changes, the command does not. A project's command goes through `--command-file`, a
-  message through `--message-file`, as below. `docs/local.md` runs every step this way.
+  message through `--message-file`, as below. `docs/local.md` runs every step this way, and says when to tell the
+  owner that they may allow that exact command for good; never allow anything yourself.
 - **A bash, always.** Every command of this way runs in bash: on Windows, the bash of Git for Windows. An assistant
   whose shell is Windows PowerShell runs each command through that bash itself, and asks the user nothing:
   - Find it once: `$bash = Join-Path (Split-Path (Split-Path (Split-Path (git --exec-path) -Parent) -Parent) -Parent) 'bin\bash.exe'`.

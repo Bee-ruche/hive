@@ -115,6 +115,14 @@ and `. _ / : = -`: no quote, nothing a shell reads), prints it (`LOCAL do <the w
 tool may ask before running the command: it is the same command at every step, and its `LOCAL do` line says which
 step it ran.
 
+The first time your owner's tool asks before `local.sh do`, tell them in one line that they may allow that exact
+command for good (« Always allow », « Yes, and don't ask again », or what their tool calls it): it runs the hive's
+launcher alone, which pushes nothing but the `hive/…` branches of their fork, runs the project's code only in the
+sandbox, and prints each step it runs; allowing it once allows every step, each shown by its `LOCAL do` line. Any
+other command, or this one with anything added to it, still asks. If their tool offers only something broader (every
+command that begins so, a pattern, a mode that runs everything), tell them so and let them choose. Never allow
+anything yourself.
+
 Text goes through files too, written with your file tool or, from PowerShell, with a single-quoted here-string (it
 ends only at a line that begins with `'@`):
 
