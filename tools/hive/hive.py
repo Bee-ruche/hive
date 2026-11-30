@@ -193,6 +193,7 @@ import signal
 import socket
 import ssl
 import stat
+import statistics
 import struct
 import subprocess
 import sys
@@ -9037,19 +9038,22 @@ def first_task_lines(repo, commit, read_at, judge, units, unit_file, files, most
 
 TRIAL_MARGIN = 1.5  # how much a proposed deal_hours gives beyond the longest wait from a deal to its acceptance
 TRIAL_NEAR = 0.75  # a longest wait past this share of deal_hours asks for more hours (trial_lines)
-TRIAL_EXPIRED = 0.2  # so does this share of the deals run out at their member's cost
+TRIAL_EXPIRED = 0.2  # so does this share of the deals run out at their member's cost,
+TRIAL_EXPIRED_DEALS = 5  # once the trial has had this many deals at least
 
 
 def trial_lines(raw, tasks, events, instant, entries):
     """The bootstrap's reading of a trial with real bees (docs/architect.md, "The bootstrap"): what the project's ledger
-    says of its first deals, in numbers and ids alone, and what it proposes from them. TRIAL lines: the deals, the
-    acceptances, the refusals by reason, the deals that ran out at their member's cost and those given back; the hours
-    from a deal to its acceptance (a run is needed at each end, and GitHub starts few, so they are upper bounds); the
-    acceptances by the model a member declared (a model the file lists, or « undeclared ») and by tier; the tasks stuck
-    or in tier doubt (tally). PROPOSE deal_hours when the longest wait passed TRIAL_NEAR of it, or TRIAL_EXPIRED of the
-    deals ran out at their member's cost: TRIAL_MARGIN times that wait, rounded up, within its bounds."""
-    lines_ = [line for line in map(tally_line, events) if line is not None]
-    counted = tally(tasks, lines_, instant)
+    says of its first deals, read as the tally reads it (tally_line: numbers, codes and ids alone, nothing dated after
+    `instant`), and what it proposes from them. TRIAL lines: the deals, the acceptances, the refusals by reason, the
+    deals that ran out at their member's cost and those given back; the hours from a deal to its acceptance (a run is
+    needed at each end, and GitHub starts few, so they are upper bounds); the judged verdicts, probes' answers aside, by
+    the model a member declared (one the file lists, or « undeclared ») and by tier, as the tally reads a tier; the
+    tasks stuck or in tier doubt (tally). PROPOSE deal_hours, only above its value and within its bounds, when the
+    longest wait passed TRIAL_NEAR of it, or TRIAL_EXPIRED of TRIAL_EXPIRED_DEALS deals or more ran out at their
+    member's cost (which may be members giving up, not short deals): TRIAL_MARGIN times the wait, rounded up."""
+    read = [(event, line) for event, line in ((event, tally_line(event)) for event in events) if line is not None]
+    counted = tally(tasks, [line for _, line in read], instant)
     rows = counted["tasks"].values()
     deals = sum(row["deals"] for row in rows)
     accepted = sum(row["accepted"] for row in rows)
@@ -9066,23 +9070,27 @@ def trial_lines(raw, tasks, events, instant, entries):
     waits = sorted(row["hours_to_accept"] for row in rows if row["hours_to_accept"] is not None)
     hours = raw.get("deal_hours", entries["deal_hours"]["default"])
     if waits:
-        lines.append(f"TRIAL hours from a deal to its acceptance: {len(waits)} acceptance(s), median {waits[len(waits) // 2]:.1f}, longest "
-                     f"{waits[-1]:.1f}, against deal_hours {hours} (each wait includes the time to the runs at its two ends).")
-    if isinstance(hours, int) and ((waits and waits[-1] > TRIAL_NEAR * hours) or expired > TRIAL_EXPIRED * deals):
-        longest = waits[-1] if waits and waits[-1] > TRIAL_NEAR * hours else hours
-        proposed = min(max(math.ceil(TRIAL_MARGIN * longest), hours + 1), entries["deal_hours"]["most"])
-        lines.append(f"PROPOSE deal_hours {proposed}: " + (f"the longest wait ({longest:.1f} h) is past {int(TRIAL_NEAR * 100)} % of the "
-                     f"{hours} h a deal gives" if waits and waits[-1] > TRIAL_NEAR * hours else
-                     f"{expired} of {deals} deals ran out at their member's cost") + f"; {TRIAL_MARGIN} times it, rounded up. The architect decides.")
-    listed = set(raw.get("models", [])) if isinstance(raw.get("models"), list) else set()
+        lines.append(f"TRIAL hours from a deal to its acceptance (upper bounds): {len(waits)} acceptance(s), median "
+                     f"{statistics.median(waits):.1f}, longest {waits[-1]:.1f}, against deal_hours {safe_text(hours, 20)}.")
+    if type(hours) is int:
+        near = bool(waits) and waits[-1] > TRIAL_NEAR * hours
+        lapsed = deals >= TRIAL_EXPIRED_DEALS and expired > TRIAL_EXPIRED * deals
+        proposed = min(max(math.ceil(TRIAL_MARGIN * (waits[-1] if near else hours)), hours + 1), entries["deal_hours"]["most"])
+        if (near or lapsed) and proposed > hours:
+            lines.append(f"PROPOSE deal_hours {proposed}: " + (f"the longest wait ({waits[-1]:.1f} h, an upper bound) is past "
+                         f"{int(TRIAL_NEAR * 100)} % of the {hours} h a deal gives" if near else
+                         f"{expired} of {deals} deals ran out at their member's cost (members who gave up count too)")
+                         + f"; {TRIAL_MARGIN} times it, rounded up. The architect decides.")
+    listed = {m for m in raw.get("models", []) if isinstance(m, str)} if isinstance(raw.get("models"), list) else set()
+    until = iso(instant)
     by_model = {}
-    for event in events:
-        if not (isinstance(event, dict) and event.get("type") == "verdict" and event.get("judged") is True and event.get("task") in tasks):
+    for event, line in read:
+        if line["type"] != "verdict" or not line["judged"] or line["at"] > until or line.get("answer") is not None \
+                or line["task"] not in counted["tasks"]:
             continue
-        model = event.get("model") if event.get("model") in listed else "undeclared"
-        tier = max(1, int(tasks[event["task"]].get("tier", 1))) if isinstance(tasks[event["task"]].get("tier", 1), int) else 1
-        seen = by_model.setdefault(model, {}).setdefault(tier, [0, 0])
-        seen[0] += event.get("result") == "accepted"
+        model = event.get("model") if isinstance(event.get("model"), str) and event.get("model") in listed else "undeclared"
+        seen = by_model.setdefault(model, {}).setdefault(counted["tasks"][line["task"]]["tier"], [0, 0])
+        seen[0] += line["result"] == "accepted"
         seen[1] += 1
     for model, tiers in sorted(by_model.items()):
         lines.append(f"TRIAL model {model}: " + ", ".join(f"tier {tier} {a}/{n} accepted" for tier, (a, n) in sorted(tiers.items())) + ".")
@@ -9180,8 +9188,14 @@ def cmd_bootstrap(args):
     if args.state:
         if raw is None:
             raise HiveError("--state reads a trial's ledger: give --project and --repo, for a project with its file")
-        listed_tasks = tasks_of((blob_at(args.repo, commit, TASKS_FILE) or b"").decode("utf-8").splitlines(), TASKS_FILE)
-        trial = trial_lines(raw, listed_tasks, Ledger(args.state).events, now(), {e["key"]: e for e in listed["settings"]})
+        if not (Path(args.state) / "ledger.jsonl").is_file():
+            raise HiveError("--state: no ledger.jsonl there; give a clone of the project's branch hive-state")
+        try:
+            listed_tasks = tasks_of((blob_at(args.repo, commit, TASKS_FILE) or b"").decode("utf-8").splitlines(), TASKS_FILE)
+            trial = trial_lines(raw, listed_tasks, Ledger(args.state).events, now(), {e["key"]: e for e in listed["settings"]})
+        except (ValueError, TypeError):
+            raise HiveError(f"{TASKS_FILE} on the project's published branch cannot be read as the tally reads it (a tier that is "
+                            "no whole number, for one)") from None
     for line in bootstrap_lines(listed, panel, how, args.kind, judge, args.opening, chosen, raw) + tasks + trial:
         print(bounded_line(line))
 

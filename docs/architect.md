@@ -103,15 +103,16 @@ your project has a file, it reads your default branch instead. Its `READ` line s
 one integer. Your judge must refuse both. A `WRONG` line means a careless worker would be accepted: read the change,
 then mend the judge's cases or the task's goal first. A `NOTE` leaves that task untried.
 
-**A trial with real bees.** Your first run is a trial: one account, yours, many deals a day and no wait (section 7).
-Let workers of several models take the first tasks there, each declaring its model. Then
-`--state <a clone of your branch hive-state>`, with `--project` and `--repo`, reads what your ledger says:
+**A trial with real bees.** Your first run is a trial: one account, yours, many deals a day and no wait (section 7
+below). Let workers of several models take the first tasks there, each declaring its model. Then
+`hive.py bootstrap --kind <kind> --project <owner/project> --repo <clone> --state <a clone of your branch hive-state>`
+reads what your ledger says, with the judge your file names:
 - `TRIAL` lines: the deals, acceptances, refusals by reason, and deals run out; the hours from a deal to its
   acceptance; the acceptances by model and tier; and the tasks stuck or in tier doubt;
-- `PROPOSE deal_hours` when deals ran close to their time.
+- `PROPOSE deal_hours` when deals ran close to their time, or when many ran out.
 
-The hours include the wait for the hive's runs at both ends, so they are upper bounds. Read them before you open
-the project.
+The hours include the wait for the hive's runs at both ends, so they are upper bounds. A deal that ran out may be a
+member who gave up, which more hours would not mend. Read them before you open the project.
 
 Run it again later, with `--project <owner/project> --repo <clone>`; it takes the judge your file names. It then
 says only the settings your file gives otherwise than recommended (`DIFFERS`), always a file that names no account

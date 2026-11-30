@@ -14159,36 +14159,94 @@ class TestTheBootstrap(unittest.TestCase):
                 self.assertEqual(self.first_tasks(clone, commit, *words)[0], 2)
         self.assertEqual(self.run_it("--kind", "optimise", "--judge", "common", "--files", "src/a.c")[0], 2, "a clone is needed")
 
+    NOON = hive.dt.datetime(2026, 11, 30, 12, tzinfo=hive.dt.timezone.utc)
+    TRIAL_TASKS = {"p-0001": {"id": "p-0001", "files": ["a.c"], "tier": 1}, "p-0002": {"id": "p-0002", "files": ["b.c"], "tier": 2},
+                   "p-0003": {"id": "p-0003", "files": ["c.c"]}}
+
+    @staticmethod
+    def deal(task, at):
+        return {"type": "deal", "task": task, "member_id": 7, "member": "m", "at": at, "until": at}
+
+    @staticmethod
+    def verdict(task, deal_at, at, result, model, reason=None, **more):
+        return {"type": "verdict", "task": task, "member_id": 7, "member": "m", "at": at, "deal": deal_at, "result": result,
+                "judged": True, "model": model, "commit": "a" * 40, **({"reason": reason} if reason else {}), **more}
+
+    def trial(self, raw, events, tasks=None):
+        listed = json.loads((self.TREE / hive.SETTINGS_LIST).read_text(encoding="utf-8"))
+        return hive.trial_lines(raw, tasks or self.TRIAL_TASKS, events, self.NOON, {entry["key"]: entry for entry in listed["settings"]})
+
+    def first_trial(self):
+        return [self.deal("p-0001", "2026-11-30T00:00:00Z"),
+                self.verdict("p-0001", "2026-11-30T00:00:00Z", "2026-11-30T00:30:00Z", "accepted", "m-one"),
+                self.deal("p-0002", "2026-11-30T01:00:00Z"),
+                self.verdict("p-0002", "2026-11-30T01:00:00Z", "2026-11-30T03:36:00Z", "accepted", "m-two"),
+                self.deal("p-0003", "2026-11-30T04:00:00Z"),
+                self.verdict("p-0003", "2026-11-30T04:00:00Z", "2026-11-30T05:00:00Z", "refused", "m-one", "judge_refused")]
+
     def test_a_trial_with_real_bees_is_read_from_the_ledger_and_proposes_more_hours_when_deals_run_close(self):
         """The trial's reading: deals, acceptances, refusals by reason, deals run out; the hours from a deal to its
-        acceptance; acceptances by declared model (one the file lists, or undeclared) and tier; and deal_hours proposed
-        when the longest wait passed three quarters of it."""
-        listed = json.loads((self.TREE / hive.SETTINGS_LIST).read_text(encoding="utf-8"))
-        entries = {entry["key"]: entry for entry in listed["settings"]}
-        NOON = hive.dt.datetime(2026, 11, 30, 12, tzinfo=hive.dt.timezone.utc)
-        tasks = {"p-0001": {"id": "p-0001", "files": ["a.c"], "tier": 1}, "p-0002": {"id": "p-0002", "files": ["b.c"], "tier": 2},
-                 "p-0003": {"id": "p-0003", "files": ["c.c"]}}
-
-        def deal(task, at):
-            return {"type": "deal", "task": task, "member_id": 7, "member": "m", "at": at, "until": at}
-
-        def verdict(task, deal_at, at, result, model, reason=None):
-            return {"type": "verdict", "task": task, "member_id": 7, "member": "m", "at": at, "deal": deal_at, "result": result,
-                    "judged": True, "model": model, "commit": "a" * 40, **({"reason": reason} if reason else {})}
-        events = [deal("p-0001", "2026-11-30T00:00:00Z"), verdict("p-0001", "2026-11-30T00:00:00Z", "2026-11-30T00:30:00Z", "accepted", "m-one"),
-                  deal("p-0002", "2026-11-30T01:00:00Z"), verdict("p-0002", "2026-11-30T01:00:00Z", "2026-11-30T03:36:00Z", "accepted", "m-two"),
-                  deal("p-0003", "2026-11-30T04:00:00Z"),
-                  verdict("p-0003", "2026-11-30T04:00:00Z", "2026-11-30T05:00:00Z", "refused", "m-one", "judge_refused")]
-        lines = hive.trial_lines({"models": ["m-one"], "deal_hours": 3}, tasks, events, NOON, entries)
+        acceptance; judged verdicts by declared model (one the file lists, or undeclared) and tier; and deal_hours
+        proposed when the longest wait passed three quarters of it."""
+        lines = self.trial({"models": ["m-one", "m-never"], "deal_hours": 3}, self.first_trial())
+        said = {line.split(" ")[0] + " " + line.split(" ")[1]: line for line in lines}
         self.assertEqual(lines[0], "TRIAL deals 3: 2 accepted, 1 refused (judge_refused 1), 0 ran out at their member's cost, 0 given back.")
-        self.assertTrue(lines[1].startswith("TRIAL hours from a deal to its acceptance: 2 acceptance(s), median 2.6, longest 2.6"), lines[1])
-        self.assertTrue(lines[2].startswith("PROPOSE deal_hours 4: the longest wait (2.6 h) is past 75 % of the 3 h"), lines[2])
+        self.assertTrue(said["TRIAL hours"].startswith("TRIAL hours from a deal to its acceptance (upper bounds): 2 acceptance(s), "
+                                                       "median 1.6, longest 2.6, against deal_hours 3."), said["TRIAL hours"])
+        self.assertTrue(said["PROPOSE deal_hours"].startswith("PROPOSE deal_hours 4: the longest wait (2.6 h, an upper bound) is past 75 %"))
         self.assertIn("TRIAL model m-one: tier 1 1/2 accepted.", lines, "a task with no tier is of tier 1")
         self.assertIn("TRIAL model undeclared: tier 2 1/1 accepted.", lines, "a model the file does not list is undeclared")
-        self.assertFalse([line for line in lines if "m-two" in line], "no text a member wrote, beyond the file's own list")
-        calm = hive.trial_lines({"models": [], "deal_hours": 6}, tasks, events, NOON, entries)
-        self.assertFalse([line for line in calm if line.startswith("PROPOSE ")], "a deal that leaves room asks nothing")
-        self.assertEqual(hive.trial_lines({}, tasks, [], NOON, entries)[1][:15], "TRIAL none yet:")
+        self.assertFalse([line for line in lines if "m-two" in line or "m-never" in line], "no text a member wrote; no model unused")
+        self.assertFalse([line for line in self.trial({"deal_hours": 6}, self.first_trial()) if line.startswith("PROPOSE ")],
+                         "a deal that leaves room asks nothing")
+        self.assertTrue(any(line.startswith("PROPOSE deal_hours 4:") for line in self.trial({}, self.first_trial())), "deal_hours left at 3")
+        self.assertEqual(self.trial({}, [])[1][:15], "TRIAL none yet:")
+
+    def test_a_trial_proposes_nothing_at_or_below_the_value_nor_for_a_truth_and_wants_deals_before_reading_expiries(self):
+        self.assertFalse([line for line in self.trial({"deal_hours": 168}, self.first_trial()) if line.startswith("PROPOSE")])
+        self.assertFalse([line for line in self.trial({"deal_hours": True}, self.first_trial()) if line.startswith("PROPOSE")])
+        quick = [self.deal("p-0001", "2026-11-30T00:00:00Z"),
+                 self.verdict("p-0001", "2026-11-30T00:00:00Z", "2026-11-30T00:54:00Z", "accepted", "m")]
+        self.assertTrue(any(line.startswith("PROPOSE deal_hours 2:") for line in self.trial({"deal_hours": 1}, quick)),
+                        "1.5 times 0.9 is 2 hours rounded up, and always more than the value")
+        lapsed = [event for n in range(6) for event in
+                  ([self.deal(f"p-000{1 + n % 3}", f"2026-11-30T0{n}:00:00Z")] + ([{"type": "expired", "task": f"p-000{1 + n % 3}", "member_id": 7,
+                    "at": f"2026-11-30T0{n}:30:00Z", "deal": f"2026-11-30T0{n}:00:00Z"}] if n < 2 else []))]
+        self.assertTrue(any(line.startswith("PROPOSE deal_hours 5: 2 of 6 deals ran out at their member's cost (members who gave up count")
+                            for line in self.trial({"deal_hours": 3}, lapsed)))
+        self.assertFalse([line for line in self.trial({"deal_hours": 3}, lapsed[:3]) if line.startswith("PROPOSE")], "too few deals to tell")
+
+    def test_a_trial_reads_the_ledger_as_the_tally_reads_it_whatever_a_line_holds(self):
+        events = self.first_trial() + [
+            "a text", ["a", "list"], {"type": "verdict", "task": ["p-0001"], "model": {"x": 1}},
+            self.verdict("p-0001", "2026-11-30T05:00:00Z", "2026-11-30T06:00:00Z", "refused", ["m-one"], "judge_refused"),
+            self.verdict("p-0002", "2026-11-30T05:00:00Z", "2026-12-01T06:00:00Z", "refused", "m-one", "judge_refused"),
+            self.verdict("p-0003", "2026-11-30T05:00:00Z", "not a time", "refused", "m-one", "judge_refused"),
+            self.verdict("p-0001", "2026-11-30T05:00:00Z", "2026-11-30T07:00:00Z", "refused", "m-one", "judge_refused", judged=False)]
+        lines = self.trial({"models": ["m-one"], "deal_hours": 3}, events)
+        self.assertIn("TRIAL model m-one: tier 1 1/2 accepted.", lines, "only the lines the tally takes, none dated after now, none unjudged")
+        self.assertIn("TRIAL model undeclared: tier 1 0/1 accepted, tier 2 1/1 accepted.", lines, "a model that is no name is undeclared")
+        tasks = {**self.TRIAL_TASKS, "p-0003": {"id": "p-0003", "files": ["c.c"], "tier": 3}}
+        self.assertIn("TRIAL model m-one: tier 1 1/1 accepted, tier 3 0/1 accepted.", self.trial({"models": ["m-one"]}, self.first_trial(), tasks))
+
+    def test_a_trial_is_read_through_the_command_from_a_state_clone(self):
+        clone, commit = self.project_at({"hive/project.json": json.dumps({"judge": {"kind": "common"}, "models": ["m-one"], "deal_hours": 3}),
+                                         "hive/tasks.jsonl": "".join(json.dumps(task) + "\n" for task in self.TRIAL_TASKS.values())})
+        state = Path(tempfile.mkdtemp(dir=Path(clone).parent))
+        (state / "ledger.jsonl").write_text("".join(json.dumps(event) + "\n" for event in self.first_trial()), encoding="utf-8")
+        out = io.StringIO()
+        with mock.patch.object(hive, "published_tip", return_value=("main", commit)), mock.patch.object(hive, "now", return_value=self.NOON), \
+                mock.patch("sys.stdout", out):
+            hive.main(["bootstrap", "--registry", str(self.TREE), "--project", "o/p", "--repo", clone, "--kind", "optimise", "--state", str(state)])
+        printed = out.getvalue().splitlines()
+        self.assertIn("TRIAL model m-one: tier 1 1/2 accepted.", printed)
+        self.assertTrue(any(line.startswith("PROPOSE deal_hours 4:") for line in printed))
+        empty = Path(tempfile.mkdtemp(dir=Path(clone).parent))
+        self.assertEqual(self.first_tasks(clone, commit, "--kind", "optimise", "--state", str(empty))[0], 2, "no ledger there")
+        clone, commit = self.project_at({"hive/project.json": json.dumps({"judge": {"kind": "common"}}),
+                                         "hive/tasks.jsonl": json.dumps({"id": "p-0001", "files": ["a.c"], "tier": "two"}) + "\n"})
+        with mock.patch.object(hive, "now", return_value=self.NOON):
+            self.assertEqual(self.first_tasks(clone, commit, "--kind", "optimise", "--state", str(state))[0], 2, "a tier that is no number")
         self.assertEqual(self.run_it("--kind", "optimise", "--judge", "common", "--state", "/s")[0], 2, "a trial reads a project with its file")
 
     def test_a_panel_that_does_not_read_stops_the_command(self):
