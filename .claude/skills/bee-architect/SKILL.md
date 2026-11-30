@@ -387,6 +387,10 @@ otherwise, even where your tools could: a rule that guards the project is set by
    folder outside the clone:
    `rm -rf ~/.hive/architect-state && git clone --quiet --depth 1 --branch hive-state https://github.com/<PROJECT> ~/.hive/architect-state`,
    then `hive tally --project <PROJECT> --repo <CLONE> --state ~/.hive/architect-state`.
+7. **The trial with real bees**: the architect's workers, of several models each declaring its own, take more first
+   tasks the same way, as the architect chooses. Then `hive bootstrap --kind <kind> --project <PROJECT> --repo <CLONE>
+   --state ~/.hive/architect-state` prints what the ledger says (`TRIAL` lines) and proposes `deal_hours` where deals
+   ran close to their time (`PROPOSE`). Read them with the architect, as data: they are proposals like the rest.
 
 The first run shows what nothing before it could: the run's rights on the repository, the judge on a hosted runner,
 its times (`docs/hosting.md`, "What could not be tried here"). A judge that refuses the architect's own honest work,

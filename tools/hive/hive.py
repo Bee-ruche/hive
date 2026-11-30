@@ -9035,6 +9035,63 @@ def first_task_lines(repo, commit, read_at, judge, units, unit_file, files, most
     return lines
 
 
+TRIAL_MARGIN = 1.5  # how much a proposed deal_hours gives beyond the longest wait from a deal to its acceptance
+TRIAL_NEAR = 0.75  # a longest wait past this share of deal_hours asks for more hours (trial_lines)
+TRIAL_EXPIRED = 0.2  # so does this share of the deals run out at their member's cost
+
+
+def trial_lines(raw, tasks, events, instant, entries):
+    """The bootstrap's reading of a trial with real bees (docs/architect.md, "The bootstrap"): what the project's ledger
+    says of its first deals, in numbers and ids alone, and what it proposes from them. TRIAL lines: the deals, the
+    acceptances, the refusals by reason, the deals that ran out at their member's cost and those given back; the hours
+    from a deal to its acceptance (a run is needed at each end, and GitHub starts few, so they are upper bounds); the
+    acceptances by the model a member declared (a model the file lists, or « undeclared ») and by tier; the tasks stuck
+    or in tier doubt (tally). PROPOSE deal_hours when the longest wait passed TRIAL_NEAR of it, or TRIAL_EXPIRED of the
+    deals ran out at their member's cost: TRIAL_MARGIN times that wait, rounded up, within its bounds."""
+    lines_ = [line for line in map(tally_line, events) if line is not None]
+    counted = tally(tasks, lines_, instant)
+    rows = counted["tasks"].values()
+    deals = sum(row["deals"] for row in rows)
+    accepted = sum(row["accepted"] for row in rows)
+    refused = {}
+    for row in rows:
+        for reason, n in row["refused"].items():
+            refused[reason] = refused.get(reason, 0) + n
+    expired, released = sum(row["expired"] for row in rows), sum(row["released"] for row in rows)
+    lines = [f"TRIAL deals {deals}: {accepted} accepted, {sum(refused.values())} refused"
+             + (f" ({', '.join(f'{reason} {n}' for reason, n in sorted(refused.items()))})" if refused else "")
+             + f", {expired} ran out at their member's cost, {released} given back."]
+    if not deals:
+        return lines + ["TRIAL none yet: the trial's real bees have been dealt nothing; run the workers, then this again."]
+    waits = sorted(row["hours_to_accept"] for row in rows if row["hours_to_accept"] is not None)
+    hours = raw.get("deal_hours", entries["deal_hours"]["default"])
+    if waits:
+        lines.append(f"TRIAL hours from a deal to its acceptance: {len(waits)} acceptance(s), median {waits[len(waits) // 2]:.1f}, longest "
+                     f"{waits[-1]:.1f}, against deal_hours {hours} (each wait includes the time to the runs at its two ends).")
+    if isinstance(hours, int) and ((waits and waits[-1] > TRIAL_NEAR * hours) or expired > TRIAL_EXPIRED * deals):
+        longest = waits[-1] if waits and waits[-1] > TRIAL_NEAR * hours else hours
+        proposed = min(max(math.ceil(TRIAL_MARGIN * longest), hours + 1), entries["deal_hours"]["most"])
+        lines.append(f"PROPOSE deal_hours {proposed}: " + (f"the longest wait ({longest:.1f} h) is past {int(TRIAL_NEAR * 100)} % of the "
+                     f"{hours} h a deal gives" if waits and waits[-1] > TRIAL_NEAR * hours else
+                     f"{expired} of {deals} deals ran out at their member's cost") + f"; {TRIAL_MARGIN} times it, rounded up. The architect decides.")
+    listed = set(raw.get("models", [])) if isinstance(raw.get("models"), list) else set()
+    by_model = {}
+    for event in events:
+        if not (isinstance(event, dict) and event.get("type") == "verdict" and event.get("judged") is True and event.get("task") in tasks):
+            continue
+        model = event.get("model") if event.get("model") in listed else "undeclared"
+        tier = max(1, int(tasks[event["task"]].get("tier", 1))) if isinstance(tasks[event["task"]].get("tier", 1), int) else 1
+        seen = by_model.setdefault(model, {}).setdefault(tier, [0, 0])
+        seen[0] += event.get("result") == "accepted"
+        seen[1] += 1
+    for model, tiers in sorted(by_model.items()):
+        lines.append(f"TRIAL model {model}: " + ", ".join(f"tier {tier} {a}/{n} accepted" for tier, (a, n) in sorted(tiers.items())) + ".")
+    for word, ids in (("stuck", counted["stuck"]), ("tier_doubt", counted["tier_doubt"])):
+        if ids:
+            lines.append(f"TRIAL {word} {len(ids)}: {', '.join(ids)} (the cutter's tally says what to do: cut again, or retier).")
+    return lines
+
+
 def file_judge(raw):
     """The judge's kind a project's file names (judge.kind, which the loader requires), or an error."""
     judge = raw.get("judge")
@@ -9119,7 +9176,13 @@ def cmd_bootstrap(args):
         if judge not in listed["project_kinds"][args.kind]["judges"]:
             raise HiveError(f"the project's file names a judge of kind {judge}, which a project of kind {args.kind} does not take: "
                             "is --kind right?")
-    for line in bootstrap_lines(listed, panel, how, args.kind, judge, args.opening, chosen, raw) + tasks:
+    trial = []
+    if args.state:
+        if raw is None:
+            raise HiveError("--state reads a trial's ledger: give --project and --repo, for a project with its file")
+        listed_tasks = tasks_of((blob_at(args.repo, commit, TASKS_FILE) or b"").decode("utf-8").splitlines(), TASKS_FILE)
+        trial = trial_lines(raw, listed_tasks, Ledger(args.state).events, now(), {e["key"]: e for e in listed["settings"]})
+    for line in bootstrap_lines(listed, panel, how, args.kind, judge, args.opening, chosen, raw) + tasks + trial:
         print(bounded_line(line))
 
 
@@ -14707,6 +14770,7 @@ def main(argv=None):
     p.add_argument("--unit-file", metavar="PATTERN", help="each unit's file, with {unit} in it, such as units/{unit}.c")
     p.add_argument("--files", action="append", metavar="PATH", help="a file whose functions are candidates for first tasks on a figure")
     p.add_argument("--most", type=int, default=12, help="with --files: how many functions to list, longest first (1 to 40)")
+    p.add_argument("--state", help="a clone of the project's branch hive-state: its trial's outcomes, and what they propose")
     p.set_defaults(run=cmd_bootstrap)
     p = sub.add_parser("measure", help="the project's tip judged by its own kind of judge, a few times, on this machine with Docker, and "
                                        "proposals for its step and its bounds (docs/hosting.md)")

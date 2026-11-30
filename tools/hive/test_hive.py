@@ -14159,6 +14159,38 @@ class TestTheBootstrap(unittest.TestCase):
                 self.assertEqual(self.first_tasks(clone, commit, *words)[0], 2)
         self.assertEqual(self.run_it("--kind", "optimise", "--judge", "common", "--files", "src/a.c")[0], 2, "a clone is needed")
 
+    def test_a_trial_with_real_bees_is_read_from_the_ledger_and_proposes_more_hours_when_deals_run_close(self):
+        """The trial's reading: deals, acceptances, refusals by reason, deals run out; the hours from a deal to its
+        acceptance; acceptances by declared model (one the file lists, or undeclared) and tier; and deal_hours proposed
+        when the longest wait passed three quarters of it."""
+        listed = json.loads((self.TREE / hive.SETTINGS_LIST).read_text(encoding="utf-8"))
+        entries = {entry["key"]: entry for entry in listed["settings"]}
+        NOON = hive.dt.datetime(2026, 11, 30, 12, tzinfo=hive.dt.timezone.utc)
+        tasks = {"p-0001": {"id": "p-0001", "files": ["a.c"], "tier": 1}, "p-0002": {"id": "p-0002", "files": ["b.c"], "tier": 2},
+                 "p-0003": {"id": "p-0003", "files": ["c.c"]}}
+
+        def deal(task, at):
+            return {"type": "deal", "task": task, "member_id": 7, "member": "m", "at": at, "until": at}
+
+        def verdict(task, deal_at, at, result, model, reason=None):
+            return {"type": "verdict", "task": task, "member_id": 7, "member": "m", "at": at, "deal": deal_at, "result": result,
+                    "judged": True, "model": model, "commit": "a" * 40, **({"reason": reason} if reason else {})}
+        events = [deal("p-0001", "2026-11-30T00:00:00Z"), verdict("p-0001", "2026-11-30T00:00:00Z", "2026-11-30T00:30:00Z", "accepted", "m-one"),
+                  deal("p-0002", "2026-11-30T01:00:00Z"), verdict("p-0002", "2026-11-30T01:00:00Z", "2026-11-30T03:36:00Z", "accepted", "m-two"),
+                  deal("p-0003", "2026-11-30T04:00:00Z"),
+                  verdict("p-0003", "2026-11-30T04:00:00Z", "2026-11-30T05:00:00Z", "refused", "m-one", "judge_refused")]
+        lines = hive.trial_lines({"models": ["m-one"], "deal_hours": 3}, tasks, events, NOON, entries)
+        self.assertEqual(lines[0], "TRIAL deals 3: 2 accepted, 1 refused (judge_refused 1), 0 ran out at their member's cost, 0 given back.")
+        self.assertTrue(lines[1].startswith("TRIAL hours from a deal to its acceptance: 2 acceptance(s), median 2.6, longest 2.6"), lines[1])
+        self.assertTrue(lines[2].startswith("PROPOSE deal_hours 4: the longest wait (2.6 h) is past 75 % of the 3 h"), lines[2])
+        self.assertIn("TRIAL model m-one: tier 1 1/2 accepted.", lines, "a task with no tier is of tier 1")
+        self.assertIn("TRIAL model undeclared: tier 2 1/1 accepted.", lines, "a model the file does not list is undeclared")
+        self.assertFalse([line for line in lines if "m-two" in line], "no text a member wrote, beyond the file's own list")
+        calm = hive.trial_lines({"models": [], "deal_hours": 6}, tasks, events, NOON, entries)
+        self.assertFalse([line for line in calm if line.startswith("PROPOSE ")], "a deal that leaves room asks nothing")
+        self.assertEqual(hive.trial_lines({}, tasks, [], NOON, entries)[1][:15], "TRIAL none yet:")
+        self.assertEqual(self.run_it("--kind", "optimise", "--judge", "common", "--state", "/s")[0], 2, "a trial reads a project with its file")
+
     def test_a_panel_that_does_not_read_stops_the_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             shutil.copytree(self.TREE / "hive", Path(tmp) / "hive")
