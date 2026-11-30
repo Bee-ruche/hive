@@ -211,17 +211,20 @@ built: the two machine kinds; the third waits for a judge kind (P17).
 
 ## How each option is turned on
 
-Only the options built today. Each is a line of the charter (`hive/charter.md`), in the architect's words, or the
-architect's word to the cutter; none is a setting of `hive/project.json` yet.
+Only the practices built today. Each is a line of the charter (`hive/charter.md`), in the architect's words, or the
+architect's word to the cutter in its prompt. The figures a goal may use and the floors probes ask come from
+`hive/project.json` (`judge.metrics`, `cutter.floors`), set at the set-up. The charter directs the cutter only
+within its guide, and never lifts one of its rules (`.claude/skills/bee-cutter/`, rule 1; `docs/cutter.md`, "The
+backlog and the charter").
 
-| Practice | Kind | How |
+| Practice | Kinds | How |
 | --- | --- | --- |
-| P05 Probes | K1, K4 | The charter says what is measured and what is not, and that the cutter may cut probes; the architect tells the cutter that the commit the project's caller pins holds the probe rule. A free task is a charter line too (`.claude/skills/bee-architect/`, "3. An open goal"). |
-| P06 A task must fail at the tip | K4 | Under `common` or `relay`, a goal on a figure: the gate already refuses one a candidate changing nothing would meet. Nothing to turn on. |
-| P10 The source passage | K2, K4 | The charter holds the passages tasks will rest on, each with the document and section it comes from. The cutter quotes nothing else. |
-| P11 A negation only on evidence | K4 | The charter says which statements may be false and why (a search, a measure). Without such a line, the cutter cuts no negation unless members' `cannot_hold` gives a reason it confirms. |
-| P12 Improving accepted work | K1, K2, K4 | The charter says which figures a later task may improve on accepted files (speed at the same answers, for K2). In K1 it is the ordinary work. |
-| P19 The map of needs | K5 | Nothing to turn on: `needs` and the backlog work for every kind. |
+| P05 Probes | K1, K4 | The charter says what is measured and what is not; `cutter.floors` gives the least step a probe asks. The architect says in its prompt to the cutter that the commit the project's caller pins holds the probe rule: the charter cannot say it. No probe before a task is done, and never probes alone. A free task is a charter line too (`.claude/skills/bee-architect/`, "3. An open goal"), and every rule of the guide still holds over it. |
+| P06 A task must fail at the tip | K1, K2, K4 | On by itself: the gate refuses a goal on a figure that a candidate changing nothing would meet. A goal « correct » waits for the judge's run at the tip, or the architect's own word (`--failing`). Nothing in the charter turns it on. |
+| P10 The source passage | K2, K4 | The charter holds the passages tasks will rest on, each with the document and section it comes from. The cutter quotes only the charter's lines or those the architect's prompt gives; for any other passage it names the document and section, and asks the architect to add it. |
+| P11 A negation only on evidence | K4 | The charter gives a reason a statement may be false (a search, a measure), per statement or kind of statement, never a blanket « all ». Otherwise the cutter cuts a negation only on a measure or a search it holds, or on members' `cannot_hold` it has read and confirmed itself, never alone; never as the twin of every statement. |
+| P12 Improving accepted work | K1, K2, K4 | The charter says which figures of `judge.metrics` a later task may improve on accepted files (speed at the same answers, for K2). The cutter then cuts a probe on a task in `headroom`, never a work task with a guessed threshold. No rule makes it automatic yet (partly built). In K1 it is the ordinary work. |
+| P19 The map of needs | all | Nothing to turn on: the architect writes `needs` on backlog lines, and the cutter on its tasks. Under K5 it waits for a judge kind (P17). |
 
 The options not built (P17, P18, P24, P25) have nothing to turn on: the set-up names them as missing.
 
