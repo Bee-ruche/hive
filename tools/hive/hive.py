@@ -9776,59 +9776,92 @@ def asked(ask, task):
             answer["reason"] if isinstance(answer, dict) and isinstance(answer.get("reason"), str) else None)
 
 
-FAKE_TASKS = 10  # the most open tasks measure --fakes makes fake candidates for (two each)
+FAKE_TASKS = 10  # the most open tasks measure --fakes makes fake candidates for (two each), the first by id
 FAKE_LITERAL = re.compile(r"(?<![\w.])(\d+)(?![\w.])")  # an integer written alone, the one a mutant changes
 
 
 def mutated(text, suffix):
-    """The text with one integer changed (n written n + 1), the first one written alone in the longest function the
-    outline finds, on a line that is no comment; None when there is none (or the file's language is not the
-    outline's). A change a judge whose cases reach that function must refuse: it is what a careless worker writes."""
+    """(text, line, before, after): the text with one integer changed (n written n + 1), the first one written alone in
+    the body of the longest function the outline finds, in code (neutral_text: never in a comment, a string or a
+    directive), its line number and the change; None when there is none, or the file's language is not the outline's.
+    A change a judge whose cases reach that code must refuse: what a careless worker writes. It may still change
+    nothing a judge can see (a branch never taken): a WRONG on a mutant is to be read before mending anything."""
     if suffix not in OUTLINE_SUFFIXES:
         return None
+    neutral, _ = neutral_text(text, suffix)
+    lines, plain = text.split("\n"), neutral.split("\n")
     functions = sorted(outline_text(text, suffix), key=lambda f: (-f[2], f[1]))
-    lines = text.split("\n")
     for _, first, length in functions[:1]:
-        for number in range(first, min(first + length, len(lines))):
-            line = lines[number - 1] if number >= 1 else ""
-            if line.lstrip().startswith(("//", "/*", "*", "#")):
-                continue
-            found = FAKE_LITERAL.search(line)
+        opened = False
+        for number in range(first, min(first + length - 1, len(lines)) + 1):
+            code = plain[number - 1]
+            if not opened:
+                if "{" not in code:
+                    continue
+                opened, code = True, " " * (code.index("{") + 1) + code[code.index("{") + 1:]
+            found = FAKE_LITERAL.search(code)
             if found:
-                lines[number - 1] = line[:found.start()] + str(int(found.group(1)) + 1) + line[found.end():]
-                return "\n".join(lines)
+                before = found.group(1)
+                after = str(int(before) + 1)
+                line = lines[number - 1]
+                lines[number - 1] = line[:found.start()] + after + line[found.end():]
+                return "\n".join(lines), number, before, after
     return None
 
 
 def fake_candidates(repo, tip, task):
-    """The fake candidates for a task (hive.py measure --fakes): [(name, path, bytes)]. « empty »: its first file
-    emptied (or left empty where the tip has none), which writes nothing a judge can accept; « mutant »: the same
-    file with one integer changed (mutated), where the tip holds that file as text the outline reads."""
+    """The fake candidates for a task (hive.py measure --fakes): ([(name, path, bytes, what)], notes). « empty »: its
+    first file emptied (or an empty file where the tip has none), which writes nothing a judge can accept; « mutant »:
+    the same file with one integer changed (mutated), where the tip holds it as UTF-8 text the outline reads. `notes`
+    say why no mutant was made."""
     path = next((f for f in task.get("files", ()) if not f.endswith("/")), None)
     if path is None:
-        return []
-    fakes = [("empty", path, b"")]
-    data = blob_at(repo, tip, path, most=OUTLINE_FILE_BYTES)
-    if data is not None:
-        changed = mutated(data.decode("utf-8", errors="strict") if data.isascii() else "", os.path.splitext(path)[1].lower())
-        if changed is not None:
-            fakes.append(("mutant", path, changed.encode("utf-8")))
-    return fakes
+        return [], ["the task names folders only: no fake is made"]
+    fakes, notes = [("empty", path, b"", f"{path} emptied")], []
+    try:
+        data = blob_at(repo, tip, path, most=OUTLINE_FILE_BYTES)
+    except HiveError:
+        return fakes, [f"no mutant: {path} is no plain file the outline reads at the tip"]
+    if data is None:
+        return fakes, [f"no mutant: the tip holds no {path}"]
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return fakes, [f"no mutant: {path} is not UTF-8 text"]
+    changed = mutated(text, os.path.splitext(path)[1].lower())
+    if changed is None:
+        return fakes, [f"no mutant: no integer in the code of the longest function of {path}, or a language the outline does not read"]
+    text, line, before, after = changed
+    fakes.append(("mutant", path, text.encode("utf-8"), f"{path} line {line}: {before} written {after}"))
+    return fakes, notes
+
+
+class FakeRefused(Exception):
+    """A fake that cannot be written in the candidate's tree (a link or a file in its way): asked takes it as a failure
+    to judge, a NOTE, and measure goes on."""
 
 
 def judge_fake(repo, judge, folder, tip, tree, task, path, content, history=(), read=None, **named):
     """One judgement of a fake candidate, as judge_trees makes one: the tip's tree written out twice, the candidate's
-    copy with one file replaced by `content`, nothing written to the clone; the folder removed whatever happens."""
+    copy with one file replaced by `content`, nothing written to the clone; the folder removed whatever happens. No
+    part of the path in the candidate's tree may be a link, nor a folder in the file's place, so that nothing is
+    written outside it."""
     folder = Path(folder)
     try:
         materialize(repo, tree, folder / "base")
         with_history(repo, folder / "base", history)
         materialize(repo, tree, folder / "candidate")
-        target = folder / "candidate" / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.is_symlink() or target.is_dir():
-            raise HiveError(f"{path}: the tip holds no plain file there; no fake is made")
-        target.write_bytes(content)
+        place = folder / "candidate"
+        parts = path.split("/")
+        for depth, part in enumerate(parts):
+            place = place / part
+            if place.is_symlink() or (depth < len(parts) - 1 and place.exists() and not place.is_dir()) \
+                    or (depth == len(parts) - 1 and place.is_dir()):
+                raise FakeRefused(f"{path}: a link or a file in its way in the tip's tree")
+        if not str(place.resolve()).startswith(str((folder / "candidate").resolve()) + os.sep):
+            raise FakeRefused(f"{path}: outside the candidate's tree")
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.write_bytes(content)
         return judge(folder / "base", folder / "candidate", task, tip, tip, **named)
     finally:
         if read is not None:
@@ -9836,26 +9869,33 @@ def judge_fake(repo, judge, folder, tip, tree, task, path, content, history=(), 
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def fake_lines(out, ask_fake, repo, tip, tasks):
-    """The fake candidates judged, a line each: OK when the judge refused it, or accepted it short of the task's goal;
-    WRONG when it would be accepted (the judge's cases miss that change, or the goal asks nothing a fake misses);
-    NOTE when the judge failed on it (no verdict either way). True when one would be accepted."""
+def fake_lines(out, ask_fake, repo, tip, tasks, require=()):
+    """The fake candidates judged, a line each, decided as the run decides a candidate: refused by the judge (code 1),
+    then by the project's requirements, then by the task's goal, all OK; WRONG when the fake would be accepted (the
+    judge's cases miss that change, or the goal asks too little; a mutant may also change nothing a judge can see);
+    NOTE when the judge failed on it or none could be made: that task is not trialled. True when one would be accepted."""
     wrong = False
     for task in tasks:
-        for name, path, content in fake_candidates(repo, tip, task):
+        fakes, notes = fake_candidates(repo, tip, task)
+        for note in notes:
+            out.say("NOTE", f"fake-{task['id']}", f"{note}: not trialled that way")
+        for name, path, content, what in fakes:
             code, figures, _, reason = asked(lambda t: ask_fake(t, path, content), task)
             said = f"; the judge said: {reason}" if reason else ""
             check = f"fake-{task['id']}-{name}"
             if code == 1:
-                out.say("OK", check, f"refused, as it must be ({path} {'emptied' if name == 'empty' else 'with one integer changed'}){said}")
+                out.say("OK", check, f"refused, as it must be ({what}){said}")
             elif code == 2:
-                out.say("NOTE", check, f"the judge failed on it: no verdict, the run would try again{said}")
+                out.say("NOTE", check, f"the judge failed on it ({what}): no verdict, not trialled{said}")
+            elif not all(requirement_met(condition, figures) for condition in require):
+                out.say("OK", check, f"the judge passed it, but the project's requirements refuse it ({what})")
             elif goal_met(task, figures):
                 wrong = True
-                out.say("WRONG", check, f"it would be accepted: {path} {'emptied' if name == 'empty' else 'with one integer changed'} meets the "
-                                        "task's goal; the judge's cases or the goal miss this change, so a careless worker would be accepted")
+                out.say("WRONG", check, f"it would be accepted ({what}): the judge's cases or the task's goal miss this change, so a careless "
+                                        "worker would be accepted" + (" (read the change first: it may touch nothing a judge can see)"
+                                                                       if name == "mutant" else ""))
             else:
-                out.say("OK", check, f"the judge passed it, but short of the task's goal: refused by its goal, not by the judge's cases{said}")
+                out.say("OK", check, f"the judge passed it, but short of the task's goal: refused by its goal, not by the judge's cases ({what})")
     return wrong
 
 
@@ -10062,8 +10102,12 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
     judge = judge_of(args.registry, settings, str(work / "judge"))
     question = {"question": True} if kind in ("relay", "reference") else {}
     tree, history, chosen = tree_of(repo, tip), settings.get("history") or (), measure_tasks(kind, manifest, config, tasks)
+    open_tasks = [task for _, task in sorted(tasks.items()) if not task.get("closed")]
+    faked = open_tasks[:FAKE_TASKS] if getattr(args, "fakes", False) else []
     out.say("OK", "plan", f"{len(chosen) * args.times} judgement(s): {args.times} for each of {len(chosen)} task(s), each at most "
-                          f"{settings.get('timeout_seconds', 3600)} s")
+                          f"{settings.get('timeout_seconds', 3600)} s"
+            + (f"; then up to {2 * len(faked)} of fake candidates, for the open tasks {faked[0]['id']} to {faked[-1]['id']}"
+               + (f" (the first {FAKE_TASKS} of {len(open_tasks)} by id)" if len(open_tasks) > FAKE_TASKS else "") if faked else ""))
 
     def ask(task, **named):
         heard = []
@@ -10095,7 +10139,10 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
             answer = judge_fake(repo, judge, Path(tempfile.mkdtemp(prefix="fake-", dir=work / "trees")), tip, tree, task, path, content, history,
                                 read=lambda folder: heard.append(judges_reason(folder)), **question)
             return {**answer, "reason": heard[0]} if isinstance(answer, dict) and heard and heard[0] else answer
-        fake_lines(out, ask_fake, repo, tip, [task for _, task in sorted(tasks.items()) if not task.get("closed")][:FAKE_TASKS])
+        if any(code == 2 for _, code, _, _, _, _ in runs):
+            out.say("NOTE", "fakes", "not judged: the judge failed on the tip, and would fail on each fake")
+        else:
+            fake_lines(out, ask_fake, repo, tip, faked, config["judge"]["require"])
     answered = [figures for _, code, figures, _, _, _ in runs if code == 0 or (code == 1 and figures)]
     for name in sorted({name for figures in answered for name in figures}):
         values = [figures[name] for figures in answered if name in figures]

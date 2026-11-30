@@ -163,17 +163,6 @@ written inside another value (an address with a user and a password, a proxy's) 
 and the judge's own work go to a folder of measure's own (`--workdir`, which must exist, or the system's temporary
 folder), removed after.
 
-**Fake candidates** (`--fakes`). For each open task (ten at most), two candidates are judged after the tip, each from
-a copy of the tip's tree; nothing is written to the clone:
-- the task's first file emptied;
-- that file with one integer changed, the first one written alone on a line of code of its longest function. This
-  one is made only for a text file in a language the outline reads.
-
-The verdicts:
-- `OK fake-<task>-<empty|mutant>`: the judge refused the fake, or passed it short of the task's goal.
-- `WRONG`: the fake meets the goal, so a careless worker would be accepted. The command then ends with 1.
-- `NOTE`: the judge failed on it, which gives no verdict.
-
 It first says how many judgements it will make, and how long each may take:
 
 - **A reference or relay project:** the tip judged as a candidate, as the run asks it for a planned task, `--times`
@@ -196,6 +185,22 @@ It prints, in the doctor's form:
 - the judgements' own duration on this machine, against `judge.timeout_seconds`;
 - CANNOT where the kind does not measure something: the relay judge reports no build time and no build memory; the
   reference judge bounds its containers and measures none; the common judge's phases are its plug-in's.
+
+**Fake candidates** (`--fakes`). After the tip, two candidates are judged for each open task, ten tasks at most (the
+first ten by id, as the plan line says). Each is made from a copy of the tip's tree, and nothing is written to the
+clone:
+- the task's first file emptied;
+- that file with one integer changed: the first written alone in the code of its longest function, never in a
+  comment or a string. This one is made only for a UTF-8 file in a language the outline reads.
+
+A path that meets a link in the tip's tree is not written. No fake is judged when the judge failed on the tip.
+
+The verdicts:
+- `OK fake-<task>-<empty|mutant>`: refused, as the run decides: by the judge, then by the project's requirements,
+  then by the task's goal.
+- `WRONG`: the fake would be accepted, and the command ends with 1. The judge's cases or the goal miss that change; a
+  mutant may also touch code no case reaches, so read it first.
+- `NOTE`: no fake could be made, or the judge failed on it. That task is not trialled.
 
 Then, as `DECIDE` lines, its proposals. Each says the rule it used and the numbers it came from; the architect
 decides:

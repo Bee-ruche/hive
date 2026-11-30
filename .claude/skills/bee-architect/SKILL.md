@@ -314,13 +314,6 @@ what it costs:
   program to grow, not only for the tip as it is. The same pilot's charter: its first tip took under a second a
   phase; its tip of 23 November 2026 took 54 seconds to encode, the whole margin its bound of 90 seconds then left,
   and the bound was raised to 150.
-
-**The fakes** (`--fakes`, the bootstrap's trial with fake bees): for each open task, two fake candidates are judged
-as a worker's would be. One has the task's first file emptied, the other has one integer changed in its longest
-function. A judge must refuse both. `OK` says it did, or that the task's goal refused what the judge passed; `WRONG`
-says one would be accepted. Then the judge's cases miss what that file does, or the goal asks too little. Mend the
-judge's cases or the goal with the architect before the first run. A `NOTE` (the judge failed on a fake) gives no
-verdict either way.
   `--factor` (2 unless said) is that room, and a hosted runner may be slower than this machine. Say when to measure
   again: when the tip has moved far, or refusals show a phase near its bound.
 - **The time of a judgement** (`judge.timeout_seconds`): no less than what `measure` proposes; the run gives each
@@ -328,6 +321,16 @@ verdict either way.
 
 The architect decides each number. You write it where its line says (`hive/project.json`; a manifest on both
 branches), push with their yes, and run the doctor again.
+
+**The fakes** (`--fakes`, the bootstrap's trial with fake bees). Once the first tasks are written, `measure` judges two
+fake candidates for each open task, as a worker's candidate would be judged. The first has the task's first file
+emptied. The second has one integer changed in the code of its longest function, as the line says.
+- `OK`: the judge refused the fake, or the project's requirements or the task's goal refused what it passed.
+- `WRONG`: a fake would be accepted. Read the change with the architect first: a mutant may touch code no case
+  reaches (a branch never taken). Otherwise the judge's cases miss what that file does, or the goal asks too little:
+  mend them with the architect before the first run.
+- `NOTE`: no fake was made, or the judge failed on it. That task is not trialled; say so, and do not call the trial
+  done.
 
 ## 6. The repository's settings: you prepare, the architect applies
 

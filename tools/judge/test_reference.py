@@ -984,9 +984,9 @@ class TestTheJudgeInContainers(Base):
         self.assertGreaterEqual(timeout, reference.budget(manifest) + hive.REFERENCE_MARGIN)
 
     def test_fake_bees_are_refused_by_the_judge_itself(self):
-        """hive.py measure --fakes on the toy, with the reference judge in its containers: the unit's file emptied, and
-        changed by one integer (return 1 written return 2, an answer the driver stops on), are each refused; the tip's
-        own tree is left as it was, and the trees are removed."""
+        """hive.py measure --fakes on the toy, with the reference judge in its containers: the unit squeeze's file emptied
+        (it no longer builds), and changed by one integer (k = 0 written k = 1: its answers change), are each refused; the
+        tip's own tree is left as it was, and the trees are removed."""
         import hive
         if not hasattr(hive, "fake_lines"):
             self.skipTest("this hive does not hold the fakes yet")
@@ -995,15 +995,17 @@ class TestTheJudgeInContainers(Base):
             return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *words],
                                   cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
 
-        repo = write_tree(self.root / "repo", {"port/upper.c": UPPER})
+        repo = write_tree(self.root / "repo", {"port/upper.c": UPPER, "port/squeeze.c": SQUEEZE})
         git("init", "-q", "-b", "main")
         git("add", "-A")
-        git("commit", "-q", "-m", "the project, its unit written")
+        git("commit", "-q", "-m", "the project, its units written")
         tip = git("rev-parse", "HEAD")
         judge = hive.judge_of(str(HERE.parent.parent), {"kind": "reference", "timeout_seconds": 1200}, str(self.root / "work"))
         (self.root / "trees").mkdir()
-        task = {"id": "toy-0001", "files": ["port/upper.c"], "options": {"unit": "upper"}}
-        self.assertEqual([name for name, _, _ in hive.fake_candidates(str(repo), tip, task)], ["empty", "mutant"])
+        task = {"id": "toy-0001", "files": ["port/squeeze.c"], "options": {"unit": "squeeze"}}
+        fakes, notes = hive.fake_candidates(str(repo), tip, task)
+        self.assertEqual(([name for name, *_ in fakes], notes), (["empty", "mutant"], []))
+        self.assertIn("size_t i, k = 1;", fakes[1][2].decode())
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             wrong = hive.fake_lines(hive.Doctor(), lambda task, path, content: hive.judge_fake(
@@ -1013,7 +1015,7 @@ class TestTheJudgeInContainers(Base):
         self.assertFalse(wrong, lines)
         self.assertEqual([line.split(":")[0] for line in lines], ["OK fake-toy-0001-empty", "OK fake-toy-0001-mutant"], lines)
         self.assertTrue(all("refused, as it must be" in line for line in lines), lines)
-        self.assertEqual((repo / "port/upper.c").read_text(), UPPER)
+        self.assertEqual((repo / "port/squeeze.c").read_text(), SQUEEZE)
         self.assertEqual(os.listdir(self.root / "trees"), [], "the trees are removed")
 
 
