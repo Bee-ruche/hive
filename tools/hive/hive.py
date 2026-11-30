@@ -8923,51 +8923,88 @@ def bootstrap_lines(listed, panel, how, kind, judge, opening, chosen, raw=None):
 
 
 UNITS_MOST = 200  # the most units a units' table may name for the bootstrap
-UNIT_NAME = re.compile(r"[a-z0-9][a-z0-9_]{0,39}\Z")  # a unit's name, as a units' table writes it between backticks
+UNIT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}\Z")  # a unit's name, as a units' table writes it between backticks
 FUNCTIONS_MOST = 40  # the most functions the bootstrap lists as candidates
+FUNCTION_FILES_MOST = 20  # the most files whose functions it lists
 
 
-def first_task_lines(repo, commit, kind, judge, units, unit_file, files, most):
-    """The bootstrap's first tasks, read from the project's published branch at commit (docs/architect.md, "The
-    bootstrap"). For a port (a judge of kind reference): one TASK line per unit that a units' table names (each row
-    whose first cell is a name between backticks), its file from the pattern given ({unit} replaced), its unit in
-    its options and its goal « correct », as the pilots' first tasks were. For a figure (common or relay): FUNCTION
-    lines, the functions of the files named, longest first: candidates, since a function's length says nothing of the
-    time spent in it. A TASK line has no id, no title, no context, no size and no tier: the hive's loader does not take
-    such a line, so it cannot be dealt before the architect writes them. Nothing is built or run."""
-    lines = []
-    if judge is None:
-        raise HiveError("first tasks need the judge's kind (--judge)")
+def units_of(text):
+    """The units a table names: in each table row outside a fenced block, the first cell when it is a plain name
+    between backticks (UNIT_NAME); and how many rows begin with something else between backticks (a header, a name
+    with other characters), which are skipped. A name twice is an error."""
+    names, skipped, fenced = [], 0, False
+    for row in text.splitlines():
+        if row.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            continue
+        found = None if fenced else re.match(r"\|\s*`([^`]*)`\s*\|", row)
+        if not found:
+            continue
+        if not UNIT_NAME.match(found.group(1)):
+            skipped += 1
+        elif found.group(1) in names:
+            raise HiveError(f"--units: the table names the unit {found.group(1)} twice")
+        else:
+            names.append(found.group(1))
+    return names, skipped
+
+
+def first_task_lines(repo, commit, read_at, judge, units, unit_file, files, most, patterns, owned):
+    """The bootstrap's first tasks (docs/architect.md, "The bootstrap"), read at commit: the tip of the branch the hive
+    writes, or of the default branch for a project with no file yet (read_at says which, on a READ line). For a port
+    (a judge of kind reference): one TASK line per unit of a units' table (units_of), its file from the pattern given
+    ({unit} replaced), its unit in its options and its goal « correct », as the pilots' first tasks were; a unit whose
+    file is protected (the hive's own files, a protected name, the project's patterns) is said, never proposed, and
+    so is one whose file a task of the project already names (owned: path to task id). For a figure (common or
+    relay): FUNCTION lines, the functions of the files named, longest first: candidates, since a function's length
+    says nothing of the time spent in it. A TASK line holds no id: the hive's loader takes no line without one, so it
+    cannot be dealt before the architect writes it. Nothing of the project is built or run."""
+    lines = [f"READ {read_at} at {commit}."]
     if units or unit_file:
         if judge != "reference":
             raise HiveError("a units' table makes the tasks of a port, whose judge is of kind reference")
         if not (units and unit_file):
             raise HiveError("--units (the table) and --unit-file (each unit's file, with {unit}) go together")
-        if unit_file.count("{unit}") != 1 or not OUTLINE_PATH.match(unit_file.replace("{unit}", "u")) \
-                or ".." in unit_file.split("/"):
+        if not OUTLINE_PATH.match(units) or ".." in units.split("/"):
+            raise HiveError(f"--units: {safe_text(units, 60)} is no path in the project")
+        if unit_file.count("{unit}") != 1 or not OUTLINE_PATH.match(unit_file.replace("{unit}", "u")) or ".." in unit_file.split("/"):
             raise HiveError("--unit-file: a path in the project with {unit} once, such as units/{unit}.c")
         data = blob_at(repo, commit, units, most=OUTLINE_FILE_BYTES)
         if data is None:
-            raise HiveError(f"--units: the project's published branch holds no file {units}")
-        names = []
-        for row in data.decode("utf-8", errors="replace").splitlines():
-            found = re.match(r"\|\s*`([^`]*)`\s*\|", row)
-            if found:
-                if not UNIT_NAME.match(found.group(1)) or found.group(1) in names:
-                    raise HiveError(f"--units: a row names a unit that is no plain name, or a unit twice ({safe_text(found.group(1), 40)})")
-                names.append(found.group(1))
+            raise HiveError(f"--units: {read_at} holds no file {units}")
+        names, skipped = units_of(data.decode("utf-8", errors="replace"))
         if not names or len(names) > UNITS_MOST:
             raise HiveError(f"--units: the table names no unit, or more than {UNITS_MOST}")
+        proposed = 0
         for name in names:
             path = unit_file.replace("{unit}", name)
-            held = "exists" if blob_at(repo, commit, path, most=OUTLINE_FILE_BYTES) is not None else "to write"
+            if not OUTLINE_PATH.match(path) or ".." in path.split("/"):
+                raise HiveError(f"--unit-file: the unit {name} gives {safe_text(path, 80)}, no path the hive takes")
+            if protected(path, patterns):
+                lines.append(f"PROTECTED {path}: the unit {name}'s file is one no contribution may change; no task.")
+                continue
+            if path in owned:
+                lines.append(f"ALREADY {path}: the task {owned[path]} names it; no new task for the unit {name}.")
+                continue
+            try:
+                held = "exists" if blob_at(repo, commit, path, most=OUTLINE_FILE_BYTES) is not None else "to write"
+            except HiveError:
+                held = "exists, and is not a plain file the size of a unit"
+            proposed += 1
             lines.append("TASK " + json.dumps({"files": [path], "options": {"unit": name}, "goal": {"kind": "correct"}}, sort_keys=True)
-                         + f": a unit of the table, its file {held}; write its id, title, context, size and tier.")
-        lines.append(f"UNITS {len(names)} unit(s) in {units}: one task each, as the pilots' ports began.")
+                         + f": the unit {name}, its file {held}.")
+        lines.append(f"UNITS {len(names)} unit(s) in {units}, {proposed} proposed"
+                     + (f", {skipped} row(s) skipped (a header, or a name other than letters, digits, - and _)" if skipped else "")
+                     + ". Each TASK holds no id: write its id, title, context, size and tier before it goes into the tasks file.")
     if files:
         if judge == "reference":
             raise HiveError("--files lists functions for a goal on a figure, whose judge is of kind common or relay")
-        rows = []
+        if not 1 <= most <= FUNCTIONS_MOST:
+            raise HiveError(f"--most: from 1 to {FUNCTIONS_MOST}")
+        files = list(dict.fromkeys(files))
+        if len(files) > FUNCTION_FILES_MOST:
+            raise HiveError(f"--files: {FUNCTION_FILES_MOST} files at most")
+        rows, total = [], 0
         for path in files:
             if not OUTLINE_PATH.match(path) or ".." in path.split("/"):
                 raise HiveError(f"--files: {safe_text(path, 60)} is no path the outline reads")
@@ -8976,16 +9013,51 @@ def first_task_lines(repo, commit, kind, judge, units, unit_file, files, most):
                 continue
             data = blob_at(repo, commit, path, most=OUTLINE_FILE_BYTES)
             if data is None:
-                raise HiveError(f"--files: the project's published branch holds no file {path}")
+                raise HiveError(f"--files: {read_at} holds no file {path}")
+            total += len(data)
+            if total > OUTLINE_BYTES:
+                raise HiveError(f"--files: more than {OUTLINE_BYTES} bytes in all")
             for name, line, length in outline_text(data.decode("utf-8", errors="replace"), os.path.splitext(path)[1].lower()):
                 rows.append((length, path, name, line))
         rows.sort(key=lambda row: (-row[0], row[1], row[3]))
-        for length, path, name, line in rows[:min(most, FUNCTIONS_MOST)]:
-            lines.append(f"FUNCTION {path} {name}: line {line}, {length} lines.")
-        lines.append(f"FUNCTIONS {len(rows)} in the files named, the {min(len(rows), most, FUNCTIONS_MOST)} longest above: candidates, "
-                     "longest first. Length is no measure of time: choose with the architect where the time goes, then write each "
-                     "task with a goal on a gain figure no lower than its floor (hive.py measure proposes the floors).")
+        for length, path, name, line in rows[:most]:
+            lines.append(f"FUNCTION {path} {name}: line {line}, {length} lines" + (", protected" if protected(path, patterns) else "") + ".")
+        lines.append(f"FUNCTIONS {len(rows)} in the files named, the {min(len(rows), most)} longest above: candidates, longest first. "
+                     "Length is no measure of time: choose with the architect where the time goes, then write each task with a goal on "
+                     "a gain figure no lower than its floor (hive.py measure proposes the floors).")
     return lines
+
+
+def first_tasks_of(args, published, raw):
+    """first_task_lines for the bootstrap's words: the judge's kind the project's file names (--judge must agree with it), or
+    --judge for a project with no file yet; the tip of the branch the hive writes where the file names one, or of the
+    default branch; the hive's own protected paths with the file's; and the files the tasks file's tasks already name."""
+    if raw is not None:
+        judge = raw.get("judge", {}).get("kind", "common") if isinstance(raw.get("judge", {}), dict) else None
+        if judge not in JUDGES:
+            raise HiveError(f"{PROJECT_FILE}: its judge's kind cannot be read")
+        if args.judge is not None and args.judge != judge:
+            raise HiveError(f"--judge {args.judge}: the project's file names a judge of kind {judge}")
+        branch = raw.get("branch", "main")
+        if not isinstance(branch, str) or not branch:
+            raise HiveError(f"{PROJECT_FILE}: the branch the hive writes cannot be read")
+        commit, read_at = work_tip(args.repo, {"branch": branch}), f"the branch the hive writes ({safe_text(branch, 60)})"
+        patterns = list(ALWAYS_PROTECTED) + [p for p in raw.get("protected", []) if isinstance(p, str)] \
+            if isinstance(raw.get("protected", []), list) else list(ALWAYS_PROTECTED)
+    else:
+        if args.judge is None:
+            raise HiveError("first tasks need the judge's kind (--judge) while the project has no file")
+        judge, commit, read_at, patterns = args.judge, published, "the default branch (the project has no file yet)", list(ALWAYS_PROTECTED)
+    owned = {}
+    listed = blob_at(args.repo, published, TASKS_FILE)
+    for line in (listed or b"").decode("utf-8", errors="replace").splitlines():
+        try:
+            task = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(task, dict) and isinstance(task.get("id"), str) and isinstance(task.get("files"), list):
+            owned.update({path: task["id"] for path in task["files"] if isinstance(path, str)})
+    return first_task_lines(args.repo, commit, read_at, judge, args.units, args.unit_file, args.files or (), args.most, patterns, owned)
 
 
 def cmd_bootstrap(args):
@@ -9022,8 +9094,11 @@ def cmd_bootstrap(args):
             if not isinstance(raw, dict):
                 raise HiveError(f"{PROJECT_FILE} on the project's published branch is not an object")
         if asked:
-            tasks = first_task_lines(args.repo, commit, args.kind, args.judge, args.units, args.unit_file, args.files or (), args.most)
-    for line in bootstrap_lines(listed, panel, how, args.kind, args.judge, args.opening, chosen, raw) + tasks:
+            tasks = first_tasks_of(args, commit, raw)
+    judge = args.judge
+    if raw is not None and judge is None and isinstance(raw.get("judge", {}), dict):
+        judge = raw.get("judge", {}).get("kind", "common")  # run again: the judge the file names
+    for line in bootstrap_lines(listed, panel, how, args.kind, judge, args.opening, chosen, raw) + tasks:
         print(bounded_line(line))
 
 
@@ -14473,7 +14548,7 @@ def main(argv=None):
     p.add_argument("--units", metavar="PATH", help="a port's table of units in the project (a row per unit, its name between backticks first)")
     p.add_argument("--unit-file", metavar="PATTERN", help="each unit's file, with {unit} in it, such as units/{unit}.c")
     p.add_argument("--files", action="append", metavar="PATH", help="a file whose functions are candidates for first tasks on a figure")
-    p.add_argument("--most", type=int, default=12, help="how many functions to list, longest first (40 at most)")
+    p.add_argument("--most", type=int, default=12, help="with --files: how many functions to list, longest first (1 to 40)")
     p.set_defaults(run=cmd_bootstrap)
     p = sub.add_parser("measure", help="the project's tip judged by its own kind of judge, a few times, on this machine with Docker, and "
                                        "proposals for its step and its bounds (docs/hosting.md)")
