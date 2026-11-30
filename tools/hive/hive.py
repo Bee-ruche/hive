@@ -12817,7 +12817,8 @@ def feed_counts(feed, task_id):
 
 
 FEED_STATUSES = ("open", "dealt", "done", "closed")
-FEED_TASKS_READ = 5000  # the most tasks of a feed the FREE line reads: past them, no line (rivals_of is quadratic in paths)
+FEED_TASKS_READ = 2000  # the most tasks, and
+FEED_PATHS_READ = 20000  # the most paths, of a feed the FREE line reads: past either, no line (rivals_of is quadratic in paths)
 
 
 def feed_tasks(feed):
@@ -12845,7 +12846,7 @@ def feed_room(feed):
     path with (they look free; the deal also weighs a member's day, its history and the project's pace), by tier, probes apart (a probe is dealt to members with an acceptance alone); the tasks others hold; and
     the tasks left to do (open or dealt). Numbers alone; None where the feed lists no task this tool reads."""
     tasks = feed_tasks(feed)
-    if not tasks or len(tasks) > FEED_TASKS_READ:
+    if not tasks or len(tasks) > FEED_TASKS_READ or sum(len(entry["files"]) for entry in tasks.values()) > FEED_PATHS_READ:
         return None
     rivals = rivals_of(tasks)
     free = [task_id for task_id, entry in tasks.items() if entry["status"] == "open"
@@ -12876,7 +12877,7 @@ def feed_family(feed, task_id):
     names none). Ids, codes and numbers alone."""
     tasks = feed_tasks(feed)
     parent = (tasks.get(task_id) or {}).get("parent")
-    if parent is None or len(tasks) > FEED_TASKS_READ:
+    if parent is None:
         return {}
     family = {}
     if parent in tasks:

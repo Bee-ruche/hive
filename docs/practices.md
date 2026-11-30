@@ -77,8 +77,8 @@ statements a machine checks, not prose.
 reach) is closed and cut again, smaller or with a lower goal (`docs/cutter.md`, "The loop"). Throwaway accounts count
 for nothing. All kinds with a judge.
 
-**P04 A task that cannot hold as written.** A worker that finds its task impossible as written gives it back as out
-of reach with the signal `cannot_hold`. Impossible as written means a statement that is false or vacuous, a goal that
+**P04 A task that cannot hold as written.** A worker that finds its task impossible as written, after an honest try,
+gives it back as out of reach with the signal `cannot_hold`; never for a task it merely could not finish. Impossible as written means a statement that is false or vacuous, a goal that
 contradicts the project's requirements, or tests that contradict each other. The cutter counts it as a failure the
 task itself caused, so a stuck task whose failures mostly say so goes to the AI cutter, never halved by rule (C1).
 Elsewhere, steps known to be false stayed on the desk at full price for a day, because nothing could record that.

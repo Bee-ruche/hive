@@ -23011,7 +23011,10 @@ class TestPracticesAtTheDeal(unittest.TestCase):
         self.assertIsNone(hive.room_line(hive.feed_room({})))
         many = {"tasks": [self.entry(f"toy-{n:04d}", files=[f"f{n}.c"]) for n in range(1, hive.FEED_TASKS_READ + 2)]}
         self.assertIsNone(hive.feed_room(many), "past the most tasks the line reads: no line")
-        self.assertEqual(hive.feed_family({"tasks": many["tasks"] + [self.entry("toy-9999", parent="toy-0001")]}, "toy-9999"), {})
+        wide = {"tasks": [self.entry("toy-0001", files=[f"d{n}/" for n in range(hive.FEED_PATHS_READ + 1)])]}
+        self.assertIsNone(hive.feed_room(wide), "past the most paths: no line")
+        family = hive.feed_family({"tasks": many["tasks"] + [self.entry("toy-9999", parent="toy-0001")]}, "toy-9999")
+        self.assertEqual(family["family"]["parent"]["id"], "toy-0001", "a family is read whatever the feed's size: it is linear")
 
     def test_an_entry_that_does_not_hold_is_left_out(self):
         bad = [{"id": "toy-0001\nASK", "status": "open", "tier": 1, "files": ["a"]}, {"id": "toy-0002", "status": "free", "tier": 1, "files": ["a"]},
