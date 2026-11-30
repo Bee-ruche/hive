@@ -314,6 +314,13 @@ what it costs:
   program to grow, not only for the tip as it is. The same pilot's charter: its first tip took under a second a
   phase; its tip of 23 November 2026 took 54 seconds to encode, the whole margin its bound of 90 seconds then left,
   and the bound was raised to 150.
+
+**The fakes** (`--fakes`, the bootstrap's trial with fake bees): for each open task, two fake candidates are judged
+as a worker's would be. One has the task's first file emptied, the other has one integer changed in its longest
+function. A judge must refuse both. `OK` says it did, or that the task's goal refused what the judge passed; `WRONG`
+says one would be accepted. Then the judge's cases miss what that file does, or the goal asks too little. Mend the
+judge's cases or the goal with the architect before the first run. A `NOTE` (the judge failed on a fake) gives no
+verdict either way.
   `--factor` (2 unless said) is that room, and a hosted runner may be slower than this machine. Say when to measure
   again: when the tip has moved far, or refusals show a phase near its bound.
 - **The time of a judgement** (`judge.timeout_seconds`): no less than what `measure` proposes; the run gives each

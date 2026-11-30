@@ -163,6 +163,17 @@ written inside another value (an address with a user and a password, a proxy's) 
 and the judge's own work go to a folder of measure's own (`--workdir`, which must exist, or the system's temporary
 folder), removed after.
 
+**Fake candidates** (`--fakes`). For each open task (ten at most), two candidates are judged after the tip, each from
+a copy of the tip's tree; nothing is written to the clone:
+- the task's first file emptied;
+- that file with one integer changed, the first one written alone on a line of code of its longest function. This
+  one is made only for a text file in a language the outline reads.
+
+The verdicts:
+- `OK fake-<task>-<empty|mutant>`: the judge refused the fake, or passed it short of the task's goal.
+- `WRONG`: the fake meets the goal, so a careless worker would be accepted. The command then ends with 1.
+- `NOTE`: the judge failed on it, which gives no verdict.
+
 It first says how many judgements it will make, and how long each may take:
 
 - **A reference or relay project:** the tip judged as a candidate, as the run asks it for a planned task, `--times`

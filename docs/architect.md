@@ -98,6 +98,11 @@ your project has a file, it reads your default branch instead. Its `READ` line s
   nothing of where the time goes. You choose, and each task's goal is a gain no lower than its floor, which
   `hive.py measure` proposes.
 
+**A trial with fake bees.** Once the first tasks are in your project, `hive.py measure ... --fakes` (`docs/hosting.md`,
+"Measuring a project") also judges two fake candidates for each open task: its first file emptied, and changed by
+one integer. Your judge must refuse both. A `WRONG` line means a careless worker would be accepted: mend the judge's
+cases or the task's goal first.
+
 Run it again later, with `--project <owner/project> --repo <clone>`; it takes the judge your file names. It then
 says only the settings your file gives otherwise than recommended (`DIFFERS`), always a file that names no account
 (open to any account), and how many agree.

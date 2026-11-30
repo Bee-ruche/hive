@@ -18498,6 +18498,41 @@ class TestTheMeasure(Base):
         self.assertIn("; the judge said: the tip's build failed:?[31m red", failures[0])
         self.assertIn("; the judge wrote no reason (it stopped before it could)", failures[1])
 
+    def test_a_mutant_changes_one_integer_of_the_longest_function_on_a_line_that_is_no_comment(self):
+        text = "int small(void) {\n  return 1;\n}\n\nint big(int a) {\n  // 7 is said here\n  int b = a * 31;\n  return b + 2;\n}\n"
+        self.assertEqual(hive.mutated(text, ".c"), text.replace("a * 31", "a * 32"))
+        self.assertIsNone(hive.mutated("def f():\n    return 1\n", ".py"), "outside the outline's languages")
+        self.assertIsNone(hive.mutated("int f(void) {\n  return x;\n}\n", ".c"), "no integer to change")
+        self.assertEqual(hive.mutated("int f(void) {\n  return 0x10 + v1 + 3;\n}\n", ".c"), "int f(void) {\n  return 0x10 + v1 + 4;\n}\n",
+                         "a number inside a name or a hexadecimal is left alone")
+
+    def test_fakes_are_judged_for_each_open_task_and_a_fake_the_judge_would_accept_fails_the_command(self):
+        """measure --fakes: for each open task, its first file emptied and changed by one integer, each judged as the tip
+        is (the tip's tree written out twice, the candidate's copy changed, nothing written to the clone). A refusal is
+        OK; a fake the judge passes short of the goal is OK; one it would accept is WRONG and fails the command."""
+        self.healthy()
+        source = "int lib(int a) {\n  return a + 40;\n}\n"
+        self.w.upstream_commit("lib.c", source)
+        seen = []
+
+        def judge(base, candidate, task, tip, commit, **named):
+            text = (candidate / "lib.c").read_bytes() if (candidate / "lib.c").is_file() else None
+            seen.append((task["id"], text, (base / "lib.c").read_bytes() if (base / "lib.c").is_file() else None))
+            if text == (base / "lib.c").read_bytes():
+                return {"code": 0, "report": {"gain": 0.0, "sure_gain": 0, "outputs_compared": 1}}
+            return {"code": 1} if text == b"" else {"code": 0, "report": {"gain": 0.5, "sure_gain": 1, "outputs_compared": 1}}
+
+        with mock.patch.object(TestTheMeasure, "stand_in", lambda test, answers: judge):
+            code, lines, _ = self.measure([], "--times", "1", "--plugin-runs-here", "--fakes")
+        fakes = [line for line in lines if " fake-" in line]
+        self.assertTrue(fakes, lines)
+        self.assertTrue(any(line.startswith("OK fake-toy-0004-empty: refused, as it must be (lib.c emptied)") for line in fakes), fakes)
+        self.assertTrue(any(line.startswith("WRONG fake-toy-0004-mutant: it would be accepted") for line in fakes), fakes)
+        self.assertEqual(code, 1, "a fake that would be accepted fails the command")
+        mutants = [text for task, text, base in seen if task == "toy-0004" and text not in (b"", base)]
+        self.assertEqual(mutants, [source.replace("40", "41").encode()])
+        self.assertTrue(all(base == source.encode() for task, text, base in seen if base is not None), "the tip's own tree is never changed")
+
     TRIAL = f"size=1m,nr_inodes=16,mode=0700,nosuid,nodev,uid={os.getuid()},gid={os.getgid()}"
     TRIAL_REFUSED = "the trial mount failed: mount of an execution's tmpfs failed (root or sudo -n required): permission denied"
 
