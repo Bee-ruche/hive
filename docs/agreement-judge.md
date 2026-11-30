@@ -48,23 +48,27 @@ anyone can read it. So every answer goes in two steps.
   of its own. The hive recomputes the seal from the opener's own account and the unit's hash, so a seal matches only
   its own member and unit. A seal identical to an earlier one counts for nothing.
 - **The closing.** A unit closes at the first run of the hive that has read a seal from every member dealt it, or
-  once its deadline has passed. Only the order in which the hive's runs read the ledger counts; a commit's own date is
-  its member's word.
-- **The opening.** After the closing, each member pushes its salt and its answer. An opening read by the run before
-  the closing counts for nothing, and so does a seal left unopened at the opening deadline, which is recorded as
-  « nothing here ».
+  once its seal deadline has passed. The seals that count are exactly those that run has read; one first read after
+  the closing counts for nothing. Only the order in which the hive's runs read the ledger counts; a commit's own date
+  is its member's word.
+- **The opening.** After the closing, each member pushes its salt and its answer, within an opening deadline fixed for
+  the unit at its closing. An opening read before the closing counts for nothing. **A seal left unopened is no vote
+  at all**: it counts for nothing in the agreement and in the weights, it scores as wrong on a gold unit, it lowers
+  its member's accuracy, and the recorded line names it. Withholding an opening, even after seeing the others',
+  only takes away one's own vote, at a cost to one's accuracy: it adds weight to no value.
+- **A second step outside the deal.** The opening is an obligation after the deal: an unattended worker must run
+  again to make it, and its member is held until then.
 
 To keep every counted member blind, **all the members a unit may need are dealt at once**: `k_most` of them, and each
 seals before anyone opens. A member dealt the unit after an opening (to settle a tie the first ones left) has seen
 the answers: its answer is marked not independent, counts only to break a tie, and never makes an agreement by itself.
 
 **3. An answer is recorded field by field, on agreement.** A field settles when:
-- at least `agree` independent members sealed the same value;
-- the weight for it exceeds all the weight against it by a margin;
-- no member who quoted the text quoted it against that value.
+- at least `agree` independent members opened the same value;
+- the weight for it, counting each opened answer with its member's weight, exceeds all the weight against it by a
+  margin. A member who quoted the text against the value is a vote against it, with its weight, not a veto.
 
-« Nothing here » is a value like the others. It settles when `agree` members sealed it and none quoted the text for
-another value.
+« Nothing here » is a value like the others, opened as any value is, and settles the same way.
 
 When a field does not settle among the `k_most` members, the unit is **disputed**: final, recorded as such, and
 offered to the architect. A verdict is never forced. Nothing is ever recorded on one member's word.
@@ -85,14 +89,27 @@ answers must stay secret until they are scored, and the hive's run holds no secr
   holds only while it is.
 - **Gold covers both kinds of answer**: some whose answer is a value, so that a member who always abstains scores
   badly, and some whose answer is « nothing here », so that a member who always answers a value does too.
+- **A commitment hashes the answer's canonical encoding** (fields in a fixed order, values as the schema writes them),
+  so that a reveal never fails on formatting alone. The commitments sit in a file of the project's `hive/` folder,
+  pinned by its hash in the project's file.
 
 **6. Who weighs, and the first acceptance.** The hive counts only established members: accounts with an acceptance
 on the project, for the stuck rule, probes and the hint alike (`docs/protocol.md`). Under this kind no candidate is
 integrated, so the first acceptance needs a route of its own, and the proposal depends on it (question 4 below):
 - An account becomes established on the project once it reaches a gold score of at least `gold_least` over at least
-  `gold_units` revealed gold units. That counts as its acceptance.
-- Before that, its answers weigh nothing toward agreement. They are scored on gold units only, and at most
-  `newcomers_most` such accounts are dealt one unit.
+  `gold_units` revealed gold units. That counts as its acceptance, and lapses as an acceptance does.
+- **Guessing must not pass.** `gold_least` and `gold_units` are set so that an account answering at random, or always
+  giving the commonest answer, passes with a chance of at most one in a thousand, over the fields' real answer
+  spaces and the project's gold mix. A unit scores right only if every field is right; the score is the mean hit rate
+  per kind of true answer (balanced accuracy), and the gold mix is balanced across kinds. For one yes-or-no field,
+  that is about twenty gold units at 0.9; fields with large spaces (exact quotes, identifiers) need fewer.
+- **No two accounts are scored on the same gold units**, since openings are public: an account admitted by copying
+  another's opened gold answers learns nothing it can use.
+- Before that, an account's answers weigh nothing toward agreement. It is dealt gold units mixed with ordinary ones
+  (whose answers weigh nothing either), so it cannot tell which count. At most `newcomers_most` such accounts hold a
+  unit at once, and a slot frees at the unit's seal deadline.
+- The architect writes gold in proportion to the accounts to admit (about `gold_units` for each), since a revealed
+  gold unit is retired. If the architect reveals nothing, nobody is established and nothing is recorded.
 - An established member's weight comes from its accuracy on revealed gold units and its agreement with fields it did
   not settle alone. The weight and the accuracy are public numbers on the member's account, so every member sees its
   own outcome.
@@ -105,13 +122,15 @@ weights, how many gold units each had been scored on, and whether a review chose
 the record rests on few members.
 
 **8. A window to challenge.** For a few days after a field is recorded, an established member may challenge it with a
-quote of the text. The unit is then dealt again, all at once, to members who did not answer it. If they settle it
-otherwise, the record changes, and the weights of those who settled it first go down (P24).
+quote of the text, a few times per window at most. The unit is then dealt again, all at once, to members who did not
+answer it. If they settle it otherwise, the record changes, and the weights of those who settled it first go down;
+if they settle it the same way, the challenger's weight goes down (P24).
 
-**9. Decoys from the hive.** To check that reviewers read, the hive can show, at a stated rate, units built from
-recorded answers altered so that the text plainly contradicts them. It is an adaptation of P25, which mutates
-accepted work. Their answer is known, they carry a commitment like every unit, and they are scored as gold units.
-Nobody plants them by hand.
+**9. Decoys for reviewers.** To check that reviewers read, units are shown, at a stated rate and to reviewers only,
+whose answers were altered so that the text plainly contradicts them. The hive's run holds no secret, so it cannot
+make them alone: altered from public records by a rule, a reviewer could find them by comparing. **The architect
+writes them**, with a commitment like every gold unit, before they are shown. It is an adaptation of P25 under the
+rule that the run holds no secret; whether it is worth the architect's work is for the founder.
 
 ## With one to five members
 
@@ -121,12 +140,19 @@ there are none, and every disputed unit goes to the architect. With the defaults
 | Established members | What the judge does |
 | --- | --- |
 | 0 or 1 | Records nothing. It deals gold units, so that accounts can become established. Ordinary units wait. |
-| 2 | Deals each unit to both. Records a field when both sealed the same value and neither quoted against it. Disputed otherwise. |
+| 2 | Deals each unit to both. Records a field, provisionally, when both opened the same value. Disputed otherwise. |
 | 3 or 4 | Deals each unit to three. Records on 2 of 3. No review: a disputed unit goes to the architect. |
 | 5 | As with three or four; a disputed unit may be reviewed by the two who did not answer it. |
 
-A project starts with a set of gold units the architect wrote: five to ten per account give a usable first accuracy.
-Until then, the page says plainly that nothing is recorded yet, and why.
+With two to four established members, two accounts can agree on anything, and the recorded line is the only trace:
+every field they record is **provisional** until its challenge window closes with at least one member who did not
+settle it having had the chance to challenge, and nothing provisional is final before the architect has read it.
+
+Which members of four are dealt a unit is drawn by a fixed function of the ledger's lines, so that every machine
+draws the same, and of the closing of earlier units, so that no member can know it before.
+
+A project starts with a set of gold units the architect wrote: enough for the bound in section 6, about twenty per
+account for a yes-or-no field. Until then, the page says plainly that nothing is recorded yet, and why.
 
 ## How it would sit in the hive
 
@@ -135,6 +161,10 @@ These are changes to the protocol, none of them made:
   - the unit's text, its hash and its commitment under `hive/`;
   - the fields and their tables, pinned by hash in the project's file;
   - `k_most`, `agree`, the margin, the deadlines, `gold_least`, `gold_units`, `newcomers_most`, the reveal date.
+- **Several holders at once.** A unit is dealt to `k_most` members at once, each with its own seal: an exception to
+  one holder per task and to the rule that tasks sharing a file are held one after another. Both rules exist so that
+  nobody copies another's public push, and before the closing only seals are public. A member stays held until the
+  closing and its opening; with three or four established members, one unit may hold them all.
 - **Two new commit kinds** beside those a worker pushes today: the seal, and the opening.
 - **The deal** ends when the seal is read; the opening is a second step after the closing, with its own deadline.
 - **The judge's job is the form check alone.** Agreement is worked out by the hive's run from the ledger's lines, as
@@ -158,7 +188,8 @@ These are changes to the protocol, none of them made:
 
 1. Whether the hive takes this fourth kind at all, and for which first project. A pilot whose units are short, whose
    gold units the architect can write, and whose answers fit a closed form.
-2. Whether two pushes per unit (seal, then opening) are acceptable for the members' tools.
+2. Whether two pushes per unit (seal, then opening) are acceptable for the members' tools, and the wait the opening
+   puts on an unattended worker.
 3. The defaults: `k_most`, `agree`, the margin, the deadlines, the newcomers' cap and the challenge window.
 4. **The route to a first acceptance under this kind** (section 6). The proposal depends on it: without one, nobody is
    ever established and nothing is recorded. With a route that is too easy, accounts made for the purpose weigh.
