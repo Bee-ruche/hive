@@ -1,5 +1,5 @@
-# The hive's hourly run, and the project's page made again after each run, in a project's own repository
-# (docs/hosting.md in Bee-ruche/hive, "The project's page, after each run"). The same as
+# The hive's run, asked for three times an hour, and the project's page made again after each run, in a project's
+# own repository (docs/hosting.md in Bee-ruche/hive, "The project's page, after each run"). The same as
 # examples/project/.github/workflows/hive.yml, with one job more: a project copies this one in its place, to
 # .github/workflows/hive.yml on its default branch, once its repository's Pages source is GitHub Actions. Both uses
 # lines name the same commit of Bee-ruche/hive's main (the forty zeros below stand for it, and nothing runs until one is
@@ -8,7 +8,7 @@
 name: Hive
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17,37,57 * * * *"
   workflow_dispatch:
 permissions: {}
 concurrency:

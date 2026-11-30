@@ -9043,15 +9043,16 @@ class TestTheRunWorkflow(unittest.TestCase):
         self.assertGreaterEqual(self.jobs["judge"]["timeout-minutes"] * 60, allowed + one + 1800)
         self.assertLessEqual(self.jobs["judge"]["timeout-minutes"], 360, "GitHub's own limit for a job")
 
-    def test_the_example_caller_runs_it_hourly_on_the_default_branch_pinned_and_no_wider_than_its_jobs(self):
-        """A project's caller (examples/project/.github/workflows/hive.yml): every hour, away from the hour, and by
-        hand; one run at a time, never cancelled by a newer one; only on the project's default branch, the one its
-        settings name as published; nothing for the run as a whole, and for its one job what the reusable workflow's
-        jobs ask for at most (a permission no job asks for, or a wider one, is not given); the reusable workflow of
-        Bee-ruche/hive, by a commit's full id (forty zeros in the example: no commit, and nothing runs until the
-        project writes one of Bee-ruche/hive's main there), with no input and no secret."""
+    def test_the_example_caller_runs_it_thrice_hourly_on_the_default_branch_pinned_and_no_wider_than_its_jobs(self):
+        """A project's caller (examples/project/.github/workflows/hive.yml): three times an hour (GitHub drops
+        most scheduled runs), away from the hour, and by hand; one run at a time, never cancelled by a newer one; only
+        on the project's default branch, the one its settings name as published; nothing for the run as a whole, and
+        for its one job what the reusable workflow's jobs ask for at most (a permission no job asks for, or a wider
+        one, is not given); the reusable workflow of Bee-ruche/hive, by a commit's full id (forty zeros in the
+        example: no commit, and nothing runs until the project writes one of Bee-ruche/hive's main there), with no
+        input and no secret."""
         self.assertEqual(set(self.caller), {"name", "on", "permissions", "concurrency", "jobs"})
-        self.assertEqual(self.caller["on"], {"schedule": [{"cron": "17 * * * *"}], "workflow_dispatch": None})
+        self.assertEqual(self.caller["on"], {"schedule": [{"cron": "17,37,57 * * * *"}], "workflow_dispatch": None})
         self.assertEqual(self.caller["permissions"], {})
         self.assertEqual(self.caller["concurrency"], {"group": "hive", "cancel-in-progress": False})
         self.assertIs(self.caller["concurrency"]["cancel-in-progress"], False)

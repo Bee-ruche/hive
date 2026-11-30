@@ -4,10 +4,10 @@ A protocol that lets people point their AI coding agents at one precise project.
 
 The hive holds no project: it is a set of rules, and the code that applies them, for working with people and AIs one
 does not know. A project's lead sets the project up in the project's own repository: its file of settings, its tasks,
-its judge and the accounts it trusts, and a short workflow that calls the hive's run every hour
+its judge and the accounts it trusts, and a short workflow that asks for the hive's run three times an hour
 ([docs/hosting.md](docs/hosting.md)). Volunteers fork the project and run their own AI agent in their fork. The agent
 asks for a task, is dealt one that is its alone for three hours by default, and pushes its work to the volunteer's
-fork, and nowhere else. The run reads the forks every hour, has each candidate judged by the project's automated
+fork, and nowhere else. Each run reads the forks, has each candidate judged by the project's automated
 judge (candidates' code runs only in a container without network), and integrates what the judge accepts as one
 commit credited to the volunteer, on a branch of the hive's own from which the project's maintainers publish what they
 have read. Work from strangers reaches the project only through that judge. Accounts the project names as trusted

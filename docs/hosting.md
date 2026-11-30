@@ -235,8 +235,8 @@ All of it in the project's own repository. Copies of the first test project's ar
 3. **The caller, `.github/workflows/hive.yml`**, on the default branch, copied from
    [`examples/project/.github/workflows/hive.yml`](../examples/project/.github/workflows/hive.yml) with two changes:
    the forty zeros replaced by the full id of the commit of `Bee-ruche/hive`'s main that the project runs, and the
-   branch its `if` names set to the project's default branch. It asks GitHub to run the hive every hour (below, "GitHub
-   starts it when it can"), and runs it by hand too, one run at a time, and gives the run's jobs the project's own token with no more than they ask for.
+   branch its `if` names set to the project's default branch. It asks GitHub to run the hive three times an hour (below,
+   "GitHub starts it when it can"), and runs it by hand too, one run at a time, and gives the run's jobs the project's own token with no more than they ask for.
    A project that also wants its public page made again after each run copies
    [`examples/page/.github/workflows/hive.yml`](../examples/page/.github/workflows/hive.yml) instead, with the same
    changes made in both of its jobs ("The project's page, after each run", below).
@@ -532,10 +532,12 @@ again on that same page ("Enable workflow"), or with `gh workflow enable hive.ym
 
 **GitHub starts it when it can.** A schedule is a request, not a promise: GitHub starts scheduled workflows as its
 load allows and drops some at busy times. The registry's run, scheduled every hour at minute 17, started eleven
-times from 16 to 19 November 2026, about three times a day. A worker then waits that long for its first task, and a
-candidate that long for its judgement; the deals lose nothing by it, since a deal expires only at a run that finds
-no candidate for it. A lead who wants a run sooner starts it by hand ("Run workflow" on the workflow's page, or
-`gh workflow run hive.yml`).
+times from 16 to 19 November 2026, about three times a day, and the projects' runs did no better in late
+November. So the example caller asks three times an hour, at minutes 17, 37 and 57: each request is one more chance,
+one run at a time still holds, and a run that finds nothing new costs the project a few minutes of its Actions. When
+GitHub drops them all, a worker still waits hours for its first task, and a candidate that long for its judgement;
+the deals lose nothing by it, since a deal expires only at a run that finds no candidate for it. A lead who wants a
+run sooner starts it by hand ("Run workflow" on the workflow's page, or `gh workflow run hive.yml`).
 
 ## The project's page, after each run
 

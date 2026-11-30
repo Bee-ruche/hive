@@ -157,8 +157,9 @@ def dockerfile(packages):
             raise JudgeError(f"invalid package name in the plugin: {p!r}")
     if packages:
         text += ("\n# The project's own packages (the plugin's PACKAGES).\n"
-                 "RUN apt-get update -q \\\n"
-                 " && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \\\n"
+                 "RUN apt-get -o Acquire::Retries=5 update -q \\\n"
+                 " && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y -q \\\n"
+                 "      --no-install-recommends \\\n"
                  f"      {' '.join(packages)} \\\n"
                  " && rm -rf /var/lib/apt/lists/*\n")
     return text + "\n# The unprivileged user everything else runs as (Docker.launch passes --user too).\nUSER 65534:65534\nWORKDIR /\n"

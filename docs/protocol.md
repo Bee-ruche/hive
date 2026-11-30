@@ -874,7 +874,7 @@ duty line, and a duty is no deal. A trusted account that is also a member is dea
 
 ## What holds over time
 
-The hive runs every hour, for ever, among accounts that may take tasks and leave them, push what fails, what never
+The hive runs again and again, for ever, among accounts that may take tasks and leave them, push what fails, what never
 ends or what the project's repository declines, and on machines that sometimes break. Five rules are written, and
 tested over schedules drawn at random (`tools/hive/test_schedule.py`):
 
