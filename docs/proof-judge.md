@@ -31,11 +31,21 @@ of the namespaces (`_root_.`), and may write its type as `type_of% @Project.stat
 worker, not the check: names resolve in the candidate's own scope, and a declaration of its own, an `open` or a
 `variable` could make the written type another one.
 
-So after compiling, a program of the judge's own reads the compiled file and:
-- looks up both constants by their full names;
-- requires that the candidate's is exactly one theorem, neither `unsafe` nor `partial`;
-- requires that its type equals the statement's (universe parameters compared up to renaming);
+So a program of the judge's own, in the environment the compilation built:
+- looks up both constants by their full names in the environment (`env.find?`), never through name resolution, an
+  `open` or an alias;
+- requires that the statement is a theorem whose type is a proposition (a `def … : Prop` would make the comparison
+  empty), and that the candidate's is exactly one theorem, neither `unsafe` nor `partial` nor `private`;
+- requires that the two types are the same term up to binder names and annotations (`Expr.eqv` after removing
+  metadata), never by unfolding (`isDefEq` would accept a changed statement). Instance arguments, hypotheses a
+  `variable` adds and implicit arguments are all part of the elaborated type, so a change to any of them is a
+  difference. Universe parameters must be as many, compared by position, with levels compared by `Level.isEquiv`;
 - collects its axioms (`Lean.collectAxioms`), rather than reading the text of `#print axioms`.
+
+The environment is built from the project's modules as they are at the judged tip, already compiled. The candidate is
+exactly one file, whose module name collides with no imported module, and its imports resolve to the tip's compiled
+modules, never to files the candidate brings. The compilation must end with no error at all: an elaboration error
+inserts `sorryAx`, which the audit would catch, but the file is refused before that.
 
 A refutation is the negation of the same type, a task of its own, cut only on evidence, as P11 says for other kinds.
 
@@ -48,17 +58,28 @@ against a bug in the one kernel.
 When a statement becomes a task, its own type is audited the same way: a project definition built on `sorry` or on an
 axiom would make every candidate refused, or the statement meaningless.
 
-**3. A file may hold only what a proof file holds: a whitelist, read by Lean's own parser.** A list of what is banned
-always misses something in a language one can extend. So the judge parses the file with Lean's parser and walks the
-syntax tree. It does not read it with patterns, which nested comments, `«»` names and escapes defeat. It refuses every
-command, term and tactic not on the list.
+**3. A file may hold only what a proof file holds: a whitelist, read by Lean's own parser, inside the compilation.**
+A list of what is banned always misses something in a language one can extend. So the judge refuses every command,
+term and tactic whose kind of syntax node is not on the list. It does not read the file with patterns, which nested
+comments, `«»` names and escapes defeat.
+
+The reading runs inside the real compilation loop: each command is parsed, checked against the list, and only then
+elaborated, in the same environment. A reading done apart, before compiling, can parse differently: what a command
+parses to depends on syntax that imports and earlier `open` commands bring.
 
 What the list allows:
 - the header's `import` lines, of modules of the pinned library and of the project only, and no `prelude`;
-- `theorem`, `lemma`, `def`, `instance`, `structure`, `inductive`, `abbrev`;
-- `namespace`, `section`, `end`, `open`, `variable`, `universe`;
+- `theorem`, `lemma`, `def`, `instance`, `structure`, `inductive`, `abbrev`, `class`;
+- among a declaration's modifiers, `noncomputable` and `protected` only;
+- `namespace`, `section`, `end`, `open` (with no renaming or hiding), `variable`, `universe`;
 - attributes from a short list (`simp`, `ext`, `reducible`, `instance`), on a declaration or as `attribute [local …]`;
-- `set_option` for named numbers alone (`maxHeartbeats`, `maxRecDepth`), at any level.
+- `deriving` of `DecidableEq`, `Inhabited`, `Nonempty`, `Fintype`, `Ord`, `Repr` alone: their handlers are Lean's own
+  code, not the candidate's;
+- `set_option` for named numbers alone, with a ceiling (`maxHeartbeats` at most a million, `maxRecDepth` at most ten
+  thousand), at any level;
+- in proofs and terms, a named list of kinds (`by`, `fun`, `show`, `have`, `calc`, `exact`, `refine`, `intro`,
+  `apply`, `rw`, `simp`, `omega`, `linarith`, `nlinarith`, `norm_num`, `ring`, `field_simp`, `decide`, `rfl`,
+  `induction`, `cases`, `rcases`, `obtain`, `use`…), everything else refused.
 
 What falls outside the list, by name, so that nobody mistakes the list for a suggestion:
 - every `#` command (`#eval`, `#exit`…);
@@ -69,20 +90,29 @@ What falls outside the list, by name, so that nobody mistakes the list for a sug
   `implemented_by`, `simproc`, any `builtin_…`);
 - `axiom`, `opaque`, `unsafe`, `partial`, `sorry`, `admit`;
 - `set_option` of anything else: `debug.skipKernelTC` would skip the kernel itself;
-- `native_decide` and its kin;
+- `native_decide` and its kin, and any name ending in `reduceBool`, `reduceNat`, `ofReduceBool` or `trustCompiler`:
+  written as a term, they make the kernel run the candidate's compiled code while it checks, before the audit could
+  refuse it (`decide +kernel` stays allowed: the kernel evaluates terms, not compiled code);
+- `export`, `deriving instance`, the modifiers `partial`, `unsafe`, `private`, `nonrec`, and the attributes
+  `csimp`, `implemented_by`, `extern`, `export`;
+- tactics that search or reach outside (`exact?`, `apply?`, `hint`, `says`, `polyrith`, which asks a server);
 - quotations, and string literals, which carry `include_str` (reading a file at compile time) and syntax built from
   strings.
 
 `noncomputable` is allowed: ordinary files that use `Classical.choice` need it. Instances and `Inhabited` tricks cannot
-fake a proof once the judge compares the elaborated types.
+change the type the judge compares, and the proof stays checked by the kernel. `structure … extends` and `inductive`
+add no axiom: the kernel checks them.
 
 The judge compiles with a plain `lean` against the pinned workspace, never with a lakefile or a toolchain file of the
-candidate's. The worker runs the same reading on its machine, as it runs the hive's `check_structure` today. The two
-swarms we watched refuse a list of this kind, before any build.
+candidate's. The worker runs the same loop on its machine, as it runs the hive's `check_structure` today. The Lean
+version is pinned, and the list is read again at every upgrade: a new version brings new kinds of syntax, which the
+list refuses until they are read.
 
-**4. Limits, and failure kept apart.** The check runs under a time limit (twenty to thirty minutes) and a memory limit
-(six to seven gigabytes), with no network, read-only outside a scratch folder. A check that runs out of time or memory
-is the judge's failure, which says nothing of the proof (P15): the candidate is not refused for it. Repeated limit
+**4. Limits, and failure kept apart.** The check runs under a time limit and a memory limit, to be measured on the
+project (the swarms we watched used twenty to thirty minutes and six to seven gigabytes), with no network, read-only
+outside a scratch folder. The second kernel check counts within the time. A check that runs out of time or memory, or
+crashes on a stack overflow, is the judge's failure, which says nothing of the proof (P15): the candidate is not
+refused for it. Repeated limit
 hits by the same member count against its day's deals, though not as refusals, so that nobody spends the judge's time
 for free.
 
@@ -93,17 +123,23 @@ pins, and a judge that keeps it loaded between candidates spends its time on the
 **6. A statement is checked before it is a task.** A machine cannot tell that a statement says what its source says,
 nor always that it says anything. A new statement is a task only once:
 - **it compiles with exactly one open body**, and its type passes the audit of section 2;
-- **its hypotheses are shown satisfiable.** The project names them as a definition, and publishes a witness the same
-  judge checks: `example : ∃ x, Hyps x`, or `Hyps c` for a concrete `c`. Without it, a statement whose premises
-  contradict each other lets anything be « proved », and the kernel accepts that.
+- **its hypotheses are shown satisfiable.** Every statement has the shape « for all these, `Hyps` of them implies the
+  conclusion », with `Hyps` a constant of the project. From that shape the judge derives, mechanically, the type a
+  witness must have, « there exist these such that `Hyps` of them », and the project publishes a witness in a module
+  of its own (the statement's module holds a `sorry` the reading refuses). The same judge checks it. A witness about
+  another constant does not count, and a statement with no hypotheses needs none. Without a witness, a statement whose
+  premises contradict each other lets anything be « proved », and the kernel accepts that. A witness made of
+  degenerate values still passes: that is for the architect's reading.
 - **the architect has read it against its source**, which the task quotes (P10 has the cutter quote it; the
   architect's reading is a requirement of this kind). The reading looks for what no witness catches: junk values
   (`x / 0 = 0`), subtraction truncated at zero on the naturals, conventions on empty sums, coercions, and a
   conclusion that is trivial.
 
-A worker that shows a statement's hypotheses contradictory, with a proof of `¬ Hyps` this judge checks, has given the
-best possible evidence for `cannot_hold` (P04): the statement is closed and replaced. Since a goal « correct » has no
-lower goal, the stuck rule (P03) can only send such a task to the cutter, which replaces the statement or splits it.
+A worker that shows a statement's hypotheses contradictory, with a proof this judge checks of their negation (whose
+type the judge derives from the statement as for the witness), has given strong evidence for `cannot_hold` (P04), and
+the task goes to the cutter. Closing a task at once on such a proof would be a new rule (below). Since a goal
+« correct » has no lower goal, the stuck rule (P03) can only send such a task to the cutter, which replaces the
+statement or splits it.
 
 In one swarm, statements were read by people only after they were merged. Some turned out proved or refuted
 elsewhere, and one merged two conjectures into one. A wrong statement wastes every agent that attacks it.
@@ -154,6 +190,8 @@ These are changes to the hive, none of them made:
   reading and auditing the module again, so that the next candidate imports a proved statement.
 - **A new statement goes through the gate** only with its witness checked and the architect's word that it was read
   against its source.
+- **A checked proof that a statement's hypotheses contradict each other** could close its task at once: a new rule,
+  since a signal changes nothing the hive decides today.
 
 ## What the founder would decide
 
