@@ -169,8 +169,12 @@ hardened by a judge's author, and the hive builds one only on its founder's deci
 with the architect what that judge would check, what it would measure, which paths a candidate would change, and
 why a stranger could not fool it: a proposal for the hive, as an issue of `Bee-ruche/hive` that the architect posts,
 or not. For work whose answers fit a closed form (identifiers, choices, exact quotes) but that no machine can
-judge alone, `docs/agreement-judge.md` already proposes a judge by agreement between members: name it to the architect
-as a proposal, never as something the hive does. Never write a judge of your own outside the three, nor stretch a kind past what its doc says it closes.
+judge alone, `docs/agreement-judge.md` only proposes (not built) a judge by agreement between members: name it to the
+architect as a proposal, never as something the hive does. The hive does not hold it: write no `judge.kind`, no task of
+that kind and no setting for it; the project waits for the founder's decision, or takes a part a machine can check
+(section 1).
+
+Never write a judge of your own outside the three, nor stretch a kind past what its doc says it closes.
 
 ## 3. An open goal
 

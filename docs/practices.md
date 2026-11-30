@@ -163,7 +163,8 @@ advance » of K4), a possible judge has several parts:
 
 Seen elsewhere: two traps, an empty answer that is always valid and easy to agree on, and a fresh identity for every
 new copy. The hive's one account per fork (P20) closes the second. Not built: a new judge kind, the founder's decision.
-[agreement-judge.md](agreement-judge.md) proposes such a judge in full, and what it would do with one to five members.
+[agreement-judge.md](agreement-judge.md) sketches such a judge as a proposal (not built, with open questions), and what
+it would do with one to five members.
 
 **P18 Audits of the judge and planted decoys.** Guardians re-judge a random sample of refusals to measure the judge's
 own error (`docs/cutter.md`, "Not yet"). Where people review (K5, or a K4 advance), candidates known to be bad are
