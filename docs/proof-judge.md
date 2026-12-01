@@ -186,13 +186,18 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
 - **The first step** (`checker/Compile.lean`, the program `bee_compile`): the candidate's file compiled command by
   command. Each command's syntax is read, in that same loop and environment, against `allowed-kinds.txt` before it is
   elaborated. Attributes, `set_option` (two options, each with a ceiling, never 0) and `deriving` have short lists of
-  their own, and names that make the kernel run compiled code are refused. Only the project's modules may be imported
-  (and `Init`). Any error refuses the candidate. The step writes the candidate's compiled module; it gives no verdict.
+  their own. A tactic's configuration may only switch an option on or off (`+arith`, `-zeta`): a value written there
+  (`(config := …)`) would be evaluated as compiled code while the file compiles. Names that run code, reach the
+  system or make the kernel run compiled code are refused. Only the project's modules may be imported (and `Init`), with no mark
+  (`all`, `public`, `meta`). Any error refuses the candidate. The step writes the candidate's compiled module; it gives
+  no verdict.
 - **The second step** (`checker/Verify.lean`, the program `bee_verify`), in a process of its own, gives the verdict:
   - it never imports the candidate's module, whose precomputed data its own code wrote;
-  - it imports the project's modules, reads the candidate's constants from the compiled file as data, and has the
-    kernel check each of them again there (`replay`);
-  - it refuses an axiom, an unsafe constant, or a name the project holds;
+  - it imports the project's modules, and reads the candidate's constants from the compiled file as data;
+  - before the kernel sees them, it refuses an axiom, a name the project holds, and any constant that names one making
+    the kernel run compiled code (or `sorryAx`); an unsafe constant, the compiler's alone (deriving makes such
+    helpers), is left out, and the kernel refuses any safe constant that would use it;
+  - it has the kernel check each constant again there (`replay`), and reads the solution from what the kernel checked;
   - it finds `<statement>.solution`, a theorem, and compares its type with the statement's: term for term
     (`Expr.eqv`), each binder's annotation too (an argument made implicit is another statement), the universe
     parameters as many;
@@ -202,12 +207,20 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   attacks that must each be refused for their own reason. Among the attacks: `#eval`, `run_cmd`, macros, `notation`,
   `elab`, `axiom`, `sorry`, `native_decide` and `decide +native`, `Lean.ofReduceBool`, `set_option debug.skipKernelTC`,
   `maxHeartbeats 0`, `implemented_by`, `@[init]`, `prelude`, other imports, strings, `unsafe`, `partial`, `private`,
-  `opaque`, `export`, `open … renaming`, `exact?`, `#exit`, a weaker statement, an added hypothesis, an argument made
-  implicit, another universe. The cases that say so are compiled again by plain Lean, with no whitelist, as a subverted
-  first step would leave them: the second step alone must still refuse them.
+  `opaque`, `export`, `open … renaming`, `exact?`, `#exit`, tactic configurations with values, `unsafeBaseIO`,
+  `import all`, `maxHeartbeats` past its ceiling, a weaker statement, an added hypothesis, an argument made implicit,
+  local instances that change what `+` means, another universe, a name holding a line break. Honest files with
+  structures, inductive types, `deriving`, `@[simp]`, recursive definitions and a `set_option` within its ceiling must
+  be accepted. The cases that say so are compiled again by plain Lean, with no whitelist, as a subverted first step
+  would leave them: the second step alone must still refuse them.
 
-Not built yet: the limits of section 4, the statements' gate of section 6, the second independent kernel, a warm
-library (Mathlib), and the judge kind below.
+The judge that runs these two programs must take its verdict from the second one's exit code alone (0 and a last line
+`ACCEPTED`), run it fresh, give it a search path the candidate cannot write, and take any other ending (a signal, a
+time or memory limit) as its own failure.
+
+Not built yet: the limits of section 4, the statements' gate of section 6, the second independent kernel (the Lean
+release ships `lean4lean` and `nanoda`, independent kernels, and `leanchecker`), a warm library (Mathlib), and the judge
+kind below.
 
 ## How it would sit in the hive
 

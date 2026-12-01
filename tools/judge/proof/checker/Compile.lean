@@ -24,14 +24,16 @@ partial def kindsOf (stx : Syntax) (acc : Array Name) : Array Name :=
 /-- Names whose use makes the kernel run compiled code, or skips a check, whatever kind of syntax holds them. -/
 def bannedName (n : Name) : Bool :=
   let s := n.toString
-  ["reduceBool", "reduceNat", "ofReduceBool", "trustCompiler", "native_decide", "sorryAx", "implemented_by",
-   "skipKernelTC", "debug"].any (fun bad => s.endsWith bad || (s.splitOn bad).length > 1)
+  ["reduceBool", "reduceNat", "ofReduceBool", "ofReduceNat", "trustCompiler", "native_decide", "sorryAx",
+   "implemented_by", "skipKernelTC", "debug", "unsafe", "RealWorld", "BaseIO", "EIO", "EStateM", "IO", "System",
+   "Task", "evalExpr", "Lean.Elab", "Lean.Meta", "Lean.Environment", "Lean.Compiler", "addDecl", "ptrAddr",
+   "Lean.Parser", "Lean.Syntax", "Macro", "Process", "FS"].any (fun bad => s.endsWith bad || (s.splitOn bad).length > 1)
 
 /-- The attributes a candidate may write, by name (`Lean.Parser.Attr.simple` holds any name: this list decides). -/
 def allowedAttributes : List String := ["simp", "ext", "reducible", "instance", "local", "scoped"]
 
 /-- The classes a `deriving` clause may name: their handlers are Lean's own code. -/
-def allowedDeriving : List String := ["DecidableEq", "Inhabited", "Nonempty", "Ord", "Repr", "BEq", "Hashable"]
+def allowedDeriving : List String := ["DecidableEq", "Inhabited", "Nonempty", "Ord", "Repr", "BEq", "Hashable", "Fintype"]
 
 /-- The options `set_option` may set, each with its ceiling; 0 means « no limit » for both, and is refused. -/
 def allowedOptions : List (String × Nat) := [("maxHeartbeats", 1000000), ("maxRecDepth", 10000)]
@@ -63,6 +65,13 @@ def ruleFor (k : Name) (args : Array Syntax) : Option String :=
       | name, none => some s!"set_option {name} with no whole number"
     | _ => some "a set_option that does not read"
   else if k == `Lean.Parser.Command.open && (namesIn node).isEmpty then some "an open with no name"
+  else if k == `Lean.Parser.Module.import then
+    args.findSome? fun a => match a with
+      | .atom _ v => if ["all", "public", "meta", "private"].contains v.trimAscii.toString then some s!"an import marked {v}" else none
+      | .node _ _ inner => inner.findSome? fun b => match b with
+        | .atom _ v => if ["all", "public", "meta", "private"].contains v.trimAscii.toString then some s!"an import marked {v}" else none
+        | _ => none
+      | _ => none
   else none
 
 /-- The first thing in a command the whitelist refuses: a kind of node not listed (every notation of the imported
@@ -75,7 +84,7 @@ partial def refusedIn (allowed : NameSet) (stx : Syntax) : Option String :=
       (ruleFor k args).orElse fun _ => args.findSome? (refusedIn allowed)
     else some s!"syntax of the kind {k}"
   | .ident _ _ n _ => if bannedName n || n.toString == "native" then some s!"the name {n}" else none
-  | .atom _ v => if bannedName (Name.mkSimple v) || v == "native" || v == "+native" then some s!"the word {v}" else none
+  | .atom _ v => if ["native", "+native", "native_decide"].contains v.trimAscii.toString then some s!"the word {v}" else none
   | .missing => some "a missing piece of syntax (a parse error)"
 
 def refuse (why : String) : IO UInt32 := do

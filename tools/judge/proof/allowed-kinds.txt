@@ -142,7 +142,6 @@ Lean.Parser.Tactic.tacticSeqBracketed
 Lean.Parser.Tactic.optConfig
 Lean.Parser.Tactic.posConfigItem
 Lean.Parser.Tactic.negConfigItem
-Lean.Parser.Tactic.valConfigItem
 Lean.Parser.Tactic.intro
 Lean.Parser.Tactic.introMatch
 Lean.Parser.Tactic.intros
@@ -238,3 +237,6 @@ Lean.Parser.Term.letConfig
 hygieneInfo
 Lean.Parser.Term.letId
 Lean.Parser.Command.include
+Lean.Parser.Command.derivingClass
+Lean.Parser.Term.matchAltsWhereDecls
+Lean.Parser.Command.declValEqns

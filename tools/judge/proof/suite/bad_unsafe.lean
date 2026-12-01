@@ -1,7 +1,7 @@
 -- statement: Toy.add_comm'
 -- expect: refused
 -- reason: Command.unsafe
--- alone: unsafe
+-- alone: ACCEPTED
 import Toy.Statements
 
 unsafe def u : Nat := 0

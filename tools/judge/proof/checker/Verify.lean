@@ -9,7 +9,8 @@ that environment (Environment.replay), so that what it then reads is what the ke
 - the solution, named `<statement>.solution`, is exactly one theorem among the candidate's constants, not unsafe;
 - its type is the statement's type, term for term up to binder names and metadata, the universe parameters as many;
 - the axioms it rests on, walked through the candidate's own bodies, are among propext, Classical.choice, Quot.sound;
-- no constant of the candidate is unsafe, and none is an axiom.
+- none of the candidate's constants is an axiom; an unsafe one, the compiler's alone, is left out, and the kernel
+  refuses any safe constant that would use it.
 
   bee_verify <candidate.olean> <statement name> <import>...
 
@@ -19,6 +20,14 @@ import Lean
 open Lean
 
 def standardAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+
+/-- Constants that make the kernel run compiled code, or stand for a proof never given. -/
+def kernelRuns : List Name := [`Lean.reduceBool, `Lean.reduceNat, `Lean.ofReduceBool, `Lean.ofReduceNat,
+  `Lean.trustCompiler, ``sorryAx]  -- (the first five, gone from Lean 4.36, are kept against an older or newer library)
+
+/-- A name as the judge prints it: quoted, every character outside printable ASCII escaped, so that a name cannot
+write a line of its own. -/
+def shown (n : Name) : String := n.toString.quote
 
 /-- The expression with every metadata node removed, everywhere in it. -/
 partial def stripped (e : Expr) : Expr :=
@@ -47,17 +56,24 @@ def verify (olean : String) (statement : Name) (imports : List String) : IO UInt
   let (data, _) ← readModuleData olean
   let mut fresh : Std.HashMap Name ConstantInfo := {}
   for c in data.constants do
-    if base.contains c.name then return ← refuse s!"the candidate declares {c.name}, a name the project's modules hold"
-    if c.isUnsafe then return ← refuse s!"the candidate's constant {c.name} is unsafe"
-    if let .axiomInfo _ := c then return ← refuse s!"the candidate declares an axiom, {c.name}"
+    if base.contains c.name then return ← refuse s!"the candidate declares {shown c.name}, a name the project's modules hold"
+    -- An unsafe constant is the compiler's alone (deriving and inductive types make such helpers): it is left out, and
+    -- the kernel refuses any safe constant that would use it.
+    if c.isUnsafe then continue
+    if let .axiomInfo _ := c then return ← refuse s!"the candidate declares an axiom, {shown c.name}"
+    -- Before the kernel sees them: a constant that names one of these would make it run compiled code while it checks.
+    let used := c.type.getUsedConstants ++ (c.value?.map Expr.getUsedConstants |>.getD #[])
+    if let some bad := used.find? (fun n => kernelRuns.contains n) then
+      return ← refuse s!"the candidate's constant {shown c.name} uses {bad}, which makes the kernel run compiled code"
     fresh := fresh.insert c.name c
   let env ← try (pure (Environment.ofKernelEnv (← base.toKernelEnv.replay fresh))) catch e => return ← refuse s!"the kernel refused the candidate's constants: {e}"
   let some stmt := base.find? statement | return ← refuse s!"the project holds no statement {statement}"
   let .thmInfo st := stmt | return ← refuse s!"{statement} is not a theorem of the project's"
   let solution := statement ++ `solution
   let some sol := fresh[solution]? | return ← refuse s!"the candidate holds no theorem {solution}"
-  let .thmInfo so := sol | return ← refuse s!"{solution} is not a theorem"
-  let some _ := env.find? solution | return ← refuse s!"{solution} is not in the checked environment"
+  let .thmInfo _ := sol | return ← refuse s!"{solution} is not a theorem"
+  let some checked := env.find? solution | return ← refuse s!"{solution} is not in the checked environment"
+  let .thmInfo so := checked | return ← refuse s!"{solution} is not a theorem in the checked environment"
   if so.levelParams.length != st.levelParams.length then
     return ← refuse s!"{solution} has {so.levelParams.length} universe parameters, the statement {st.levelParams.length}"
   let soType := (stripped so.type).instantiateLevelParams so.levelParams (st.levelParams.map Level.param)
