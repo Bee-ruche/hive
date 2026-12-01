@@ -191,9 +191,13 @@ below.
   machine, or because the assistant would not do it, may come back to it when no other task is left for it.
 - **Released by all** (`released_by_all` in the tally): an open task that every established member the project takes
   gave back as out of reach, one at least after its own first acceptance. Nobody who could do it is dealt it any
-  more, and on a project with fewer established members than make a task stuck it would stay open for ever: the
-  deterministic cutter closes it and cuts it again as it does a stuck task (`closed` with `because`
-  `released_by_all`). An account with no acceptance counts neither way.
+  more, and on a project with fewer established members than make a task stuck it would stay open for ever. The
+  flag reports and decides nothing: the deterministic cutter lists the task in `for_the_cutter` (`because`
+  `released_by_all`), open and untouched, at every cut while it stays open, and the forecast names it
+  (`released_by_all`). The AI cutter or the architect decides whether to close it and cut it again, or to leave it
+  for newcomers. No rule closes it or halves its goal: one established account, the only one early in a project,
+  could otherwise have hard tasks closed by giving them back, then take the easier ones, which is why « stuck » asks
+  three members. An account with no acceptance counts neither way.
 - **A probe is never given back as out of reach**: its answer is a correct try, which the worker submits. It may be
   given back because the machine cannot run the sandbox.
 - **The pin.** A hive at an older commit reads no release: the worker's tool then gives nothing back, and the deal runs
@@ -257,8 +261,7 @@ the tally, and the files of the project's tip (the branch the hive writes, where
 writes the task file its rules propose, once the gate passes it (`cut` in `tools/hive/hive.py`). In this order, and
 within `cutter.changes` lines added or closed:
 
-1. **A stuck task is closed** (and so is a task the tally says is `released_by_all`, "Deals given back"), unless it
-   is dealt now, **and cut again with a lower goal** when its goal is on
+1. **A stuck task is closed**, unless it is dealt now, **and cut again with a lower goal** when its goal is on
    figures the project floors (`cutter.floors`): each such condition asks half as much, never less than its floor;
    the proof it holds stays, so that a candidate that changes nothing still meets none of it. The new task names
    the old one as its `parent`, and its context says what was lowered, after the architect's own words.
@@ -382,6 +385,8 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
   - `retier`: tasks of tier 1 are left that two or more established members failed on, fewer than make a task stuck
     (the tally's `tier_doubt`, docs/practices.md, P09). A volunteer whose assistant takes tier 1 alone may not do them:
     the cutter closes each and cuts it again at a higher tier, or smaller. The flag changes no deal by itself.
+  - `released_by_all`: open tasks every established member gave back as out of reach, with how many ("Deals given
+    back"): none of them is dealt such a task again; the architect or the AI cutter reads each and decides.
   - `probes_only`: every task left (open or dealt) is a probe, with how many: a probe is dealt only to members with
     an acceptance on the project, so a newcomer is dealt nothing, whatever its tier ("Probes"). Tasks that are not
     probes open the project again; `hive doctor` says the same queue `MISSING tasks`.

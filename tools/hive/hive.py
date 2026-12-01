@@ -5411,8 +5411,11 @@ def tally(tasks, lines, instant, active=None, taken=None):
     (an acceptance of its own on the project; neither banned nor left out where the project is open by invitation)
     gave it back as out of its reach, one at least after its own first acceptance. None of them is dealt it again
     (Ledger.released_out_of_reach), and on a project with fewer established members than STUCK_MEMBERS it would
-    never be stuck: the cutter closes it and cuts it again as a stuck task (cut). An account with no acceptance
-    counts neither way: it neither makes the flag nor holds it back.
+    never be stuck. The flag reports and decides nothing: the deterministic cutter lists such a task for the AI
+    cutter or the architect (cut, for_the_cutter), and the forecast names it (released_by_all), at every cycle while
+    it stays open; it is never closed or cut again by rule, since one established account, the only one early in a
+    project, could otherwise have hard tasks closed and their goals halved. An account with no acceptance counts
+    neither way: it neither makes the flag nor holds it back.
 
     The project STARVES when none of its tasks is left to do, open or dealt: volunteers then ask and are dealt
     nothing, and nobody would notice. `dealable` counts the open tasks a member new to the project could be dealt now
@@ -5590,7 +5593,7 @@ def tally(tasks, lines, instant, active=None, taken=None):
     # Given back as out of reach by every member who could be dealt it: open, and no established member the project
     # takes is left that has not given it back, while one at least did so after its own first acceptance (as a
     # failure counts for « stuck »). Such a task is dealt to none of them again (plan), and a project with fewer
-    # established members than STUCK_MEMBERS would keep it open for ever.
+    # established members than STUCK_MEMBERS would keep it open for ever. Reported, for the cutter to decide.
     eligible = set(first) if taken is None else set(first) & set(taken)
     released_by_all = sorted(task_id for task_id in left if rows[task_id]["status"] == "open" and not eligible - set(gave_up[task_id])
                              and any(member in eligible and first[member] < at for member, at in gave_up[task_id].items()))
@@ -6871,6 +6874,9 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "easy_tasks": ("hive/backlog.jsonl", "no task of tier 1 is left that a newcomer may be dealt: a volunteer whose assistant takes tier 1 alone (a small, free or "
                    "local model) is dealt nothing; publish or write a few small, plain tasks of tier 1, each with a goal the "
                    "judge settles plainly"),
+    "released_by_all": ("hive/tasks.jsonl", "open tasks every established member gave back as out of reach (the tally's released_by_all): "
+                        "none of them is dealt such a task again; read each and decide whether to close it and cut it again, or leave it "
+                        "for newcomers"),
     "probes_only": ("hive/backlog.jsonl", "every task left to do is a probe, and a probe is dealt only to a member with an accepted "
                     "contribution on the project: a newcomer is dealt nothing; publish or write tasks that are not probes"),
 }
@@ -6917,7 +6923,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
       suggestions each code of SUGGESTIONS whose condition holds, with a count where one says more (assistant_refusals: tasks left that
                   members gave back as assistant_refused; retier: tasks of tier 1 left that TIER_DOUBT_MEMBERS established members failed on);
                   easy_tasks: tasks are left and none of tier 1 but probes; probes_only: every task left is a probe, with
-                  how many are left; needs_closed: the backlog's lines that need a task closed without being done)"""
+                  how many are left; needs_closed: the backlog's lines that need a task closed without being done;
+                  released_by_all: the tally's tasks every established member gave back as out of reach)"""
     days = PACE_HOURS / 24
     paced = open_aim(config, lines, deals, instant)
     k, held, aim = paced["accepted"], paced["held"], paced["aim"]
@@ -7042,6 +7049,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
         suggest("easy_tasks")
     if probes:
         suggest("probes_only", probes)
+    if tallied.get("released_by_all"):  # (reported alone: the cutter's rules never close them)
+        suggest("released_by_all", len(tallied["released_by_all"]))
     return said
 
 
@@ -7153,8 +7162,9 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
 
     In this order, and within cutter.changes lines added or closed:
       1. each stuck task (tally) is closed, unless it is dealt now; and cut again with a lower goal (easier) when its
-         goal is on figures the project floors, above their floors; and so is each task every member who could be
-         dealt it gave back as out of reach (the tally's « released_by_all », said « released_by_all »);
+         goal is on figures the project floors, above their floors; a task every established member gave back as
+         out of reach (the tally's « released_by_all ») is not: it is listed for the cutter (for_the_cutter,
+         « released_by_all »), open and untouched, at every cut while it stays open;
       2. the backlog's tasks that are not published yet are published in its order while fewer than the aim (`aim`:
          open_aim's, or cutter.open) are left to do, each once what it needs is done, its parent closed or done, its
          files on the tip and none protected, and, for a goal « correct », once it is shown to fail; a line the gate would refuse
@@ -7172,16 +7182,12 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
     said = {"closed": [], "added": [], "waiting": [], "for_the_cutter": []}
     numbers = [int(task_id.rpartition("-")[2]) for task_id in [*published, *backlog] if task_id.rpartition("-")[0] == config["project"]]
     following, used = max(numbers, default=0) + 1, 0
-    # The stuck tasks, then those every member who could be dealt them gave back as out of reach (the tally's
-    # « released_by_all »: a lone project's stuck tasks), each cut again the same way.
-    closing = {**dict.fromkeys(counted["stuck"], "stuck"),
-               **{task_id: "released_by_all" for task_id in counted.get("released_by_all", ()) if task_id not in counted["stuck"]}}
-    for task_id, because in closing.items():
+    for task_id in counted["stuck"]:
         if task_id in live or used >= cutter["changes"]:
             said["waiting"].append({"id": task_id, "because": "dealt" if task_id in live else "changes"})
             continue
         proposal[task_id], used = {**published[task_id], "closed": True}, used + 1
-        said["closed"].append({"id": task_id, "because": because, "failures": rows[task_id]["established_failures"]})
+        said["closed"].append({"id": task_id, "because": "stuck", "failures": rows[task_id]["established_failures"]})
         if 2 * rows[task_id].get("signalled_failures", 0) > rows[task_id]["established_failures"]:
             # C1: most of its failures are releases whose members said the task stood in the way, not its goal: the AI
             # cutter's, or the architect's, with the established members' counts of what they said.
@@ -7205,6 +7211,12 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
             proposal[new_id] = {"id": new_id, **child, "parent": task_id}
             following, used = following + 1, used + 1
             said["added"].append({"id": new_id, "from": "easier", "parent": task_id, "lowered": [list(change) for change in lowered]})
+    # The tasks every established member gave back as out of reach (the tally's « released_by_all »), stuck ones
+    # aside: listed for the AI cutter or the architect, at every cut while they stay open, and never closed or cut
+    # again by rule. One established account, the only one early in a project, could otherwise have hard tasks
+    # closed and their goals halved by giving them back, then take the easier ones: « stuck » asks STUCK_MEMBERS.
+    said["for_the_cutter"] += [{"id": task_id, "because": "released_by_all"} for task_id in counted.get("released_by_all", ())
+                               if task_id not in counted["stuck"]]
     left = sum(1 for task_id, task in proposal.items() if task_id not in done and task.get("closed") is not True)
     # The lines that need a task closed and not done, directly or through other lines of the backlog, wait for ever:
     # a task the cut closes now among them, as for a parent.

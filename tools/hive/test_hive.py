@@ -15121,17 +15121,22 @@ class TestTheCut(unittest.TestCase):
         self.assertEqual(self.cut(backlog=[task(16, title="one\ntwo", needs=["toy-0003"])])[1]["waiting"], [{"id": "toy-0016", "because": "gate"}],
                          "what the gate refuses first, as before")
 
-    def test_a_task_released_by_all_is_closed_and_cut_again_as_a_stuck_one(self):
+    def test_a_task_released_by_all_is_listed_for_the_cutter_open_and_untouched(self):
+        """A task every established member gave back as out of reach (the tally's released_by_all) is reported, never
+        closed or cut again by rule: one established account, the only one early in a project, could otherwise have
+        hard tasks closed and their goals halved by giving them back. It is listed at every cut while it stays open;
+        a stuck one is cut as a stuck one, once."""
         counted = {"stuck": ["toy-0001"], "released_by_all": ["toy-0001", "toy-0004"],
                    "tasks": {task_id: {"established_failures": 1} for task_id in self.published}}
-        proposal, said = hive.cut(self.config, self.published, {}, counted, set(), set(), self.PATHS)
-        self.assertEqual(hive.cut_check(self.config, self.published, proposal, set(), set(), self.PATHS), [])
-        self.assertEqual(said["closed"], [{"id": "toy-0001", "because": "stuck", "failures": 1},
-                                          {"id": "toy-0004", "because": "released_by_all", "failures": 1}], "each once, the stuck first")
-        self.assertEqual([(entry["parent"], entry["from"]) for entry in said["added"]], [("toy-0004", "easier")])
-        self.assertEqual(said["for_the_cutter"], [{"id": "toy-0001", "because": "no_rule"}])
-        _, said = hive.cut(self.config, self.published, {}, counted, {"toy-0004"}, set(), self.PATHS)
-        self.assertIn({"id": "toy-0004", "because": "dealt"}, said["waiting"], "never closed under its holder")
+        for _ in range(2):
+            proposal, said = hive.cut(self.config, self.published, {}, counted, set(), set(), self.PATHS)
+            self.assertEqual(hive.cut_check(self.config, self.published, proposal, set(), set(), self.PATHS), [])
+            self.assertEqual((said["closed"], proposal["toy-0004"]), ([{"id": "toy-0001", "because": "stuck", "failures": 1}], self.published["toy-0004"]),
+                             "open and untouched")
+            self.assertEqual((said["added"], said["for_the_cutter"]),
+                             ([], [{"id": "toy-0001", "because": "no_rule"}, {"id": "toy-0004", "because": "released_by_all"}]))
+        self.assertEqual(hive.cut(self.config, self.published, {}, {**counted, "released_by_all": []}, set(), set(), self.PATHS)[1]["for_the_cutter"],
+                         [{"id": "toy-0001", "because": "no_rule"}], "no longer flagged: no longer listed")
 
     def test_closed_needs_follows_the_backlogs_lines_alone(self):
         planned = {"a": {"needs": ["p"]}, "b": {"needs": ["c"]}, "d": {"needs": ["e"]}, "e": {"needs": ["d"]}, "f": {"needs": ["nothing", "b"]}}
@@ -15511,6 +15516,16 @@ class TestTheForecast(unittest.TestCase):
             row.update(status="done", kind="probe")
         self.assertNotIn("probes_only", self.codes(self.foresee(tallied=self.tallied(left=0, dealable=0) | {"tasks": tallied["tasks"]})),
                          "nothing left: write_tasks says it, not this")
+
+    def test_tasks_every_established_member_gave_back_are_named_for_a_decision(self):
+        self.assertNotIn("released_by_all", self.codes(self.foresee()))
+        said = self.foresee(tallied={**self.tallied(), "released_by_all": ["toy-0002", "toy-0003"]})
+        self.assertIn({"code": "released_by_all", "count": 2}, said["suggestions"])
+        self.assertIn("SUGGEST released_by_all (2): open tasks every established member gave back as out of reach (the tally's released_by_all): "
+                      "none of them is dealt such a task again; read each and decide whether to close it and cut it again, or leave it for "
+                      "newcomers (hive/tasks.jsonl)", hive.forecast_lines("Bee-ruche/toy", said, "x"))
+        paused = self.foresee(config=self.config(paused=True), tallied={**self.tallied(), "released_by_all": ["toy-0002"]})
+        self.assertEqual(paused["suggestions"], [], "a paused project asks for nothing")
 
     def test_tasks_of_tier_one_in_doubt_ask_for_retier(self):
         tallied = self.tallied()

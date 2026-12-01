@@ -89,9 +89,7 @@ code (the branch the hive writes), which the outline read and whose files tasks 
 `hive cut` fails (its `REFUSED` lines name a line of the backlog the gate refuses, or an error), publish nothing and
 report its lines (a trusted account on a live duty proposes nothing instead: "Nothing to cut").
 
-- `closed`: the stuck tasks it closed (three members accepted elsewhere failed on each), `because` `stuck`, and the
-  tasks every established member gave back as out of reach (`released_by_all`: nobody who could do them is dealt
-  them again), cut again the same way; `added`: what it added,
+- `closed`: the stuck tasks it closed (three members accepted elsewhere failed on each); `added`: what it added,
   `from` `easier` (a stuck task cut again with a lower goal) or `backlog` (a planned task whose needs are done); a
   planned task « correct » also says on whose word it was shown to fail at the tip: `shown` `judge` (a run of the
   project's judge) or `word` (the architect's, `--failing`).
@@ -104,6 +102,11 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   `signalled` ones first**, before any task you write because the project is short: no rule will cut them, and the
   tally keeps listing them (`signalled`: closed by C1, no task cut from them yet) in later cycles until one of yours
   names them as its `parent`.
+  It also lists, with `released_by_all`, open tasks it did not close: every established member gave each back as out
+  of reach, and none of them is dealt it again. Read each (its refusals, releases and signals in the tally) and
+  decide: close it and cut it again ("Writing tasks"), or leave it open for newcomers and say so in your report. One
+  member's word alone is weak evidence: on a project with one established member, report it to the architect rather
+  than halve a goal on that word. It is listed at every cycle while it stays open.
 - `waiting`: tasks it left for later, with the reason (`dealt`, `needs_closed`, `needs`, `parent`, `files`, `not_shown_failing`,
   `shown_passing`, `gate`, `enough_open`, `changes`): what holds a line back of its own first, `enough_open` and
   `changes` only when nothing else does. Nothing to do for them in this run, but `files`,
