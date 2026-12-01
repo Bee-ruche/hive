@@ -260,3 +260,9 @@ Lean.Parser.Term.nomatch
 Lean.Parser.Term.subst
 Lean.Parser.Tactic.renameI
 Lean.Parser.Tactic.repeat'
+
+# grind, Lean 4.36.0's own automation (ok_grind.lean): its proof term is checked by the kernel like any other, and its
+# time is the judge's limits'. Its suggestion form (grind?) and its interactive mode (grind => …) stay refused.
+Lean.Parser.Tactic.grind
+Lean.Parser.Tactic.grindParam
+Lean.Parser.Tactic.grindLemma
