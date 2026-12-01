@@ -730,7 +730,9 @@ class TestImage(unittest.TestCase):
         """The network a build reaches fails at times for minutes: a failed build is tried again after each pause, and the
         last attempt's answer is the build's, success or not."""
         failed, built = (subprocess.CompletedProcess([], code, "", "E: cannot connect") for code in (1, 0))
-        for answers, calls, pauses in (([failed, failed, built], 3, [30, 90]), ([failed] * 3, 3, [30, 90]), ([built], 1, [])):
+        down = subprocess.CompletedProcess([], 1, "", "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.")
+        for answers, calls, pauses in (([failed, failed, built], 3, [30, 90]), ([failed] * 3, 3, [30, 90]), ([built], 1, []),
+                                       ([down], 1, [])):  # a Docker that does not answer is not waited for
             with mock.patch.object(container.subprocess, "run", side_effect=answers) as run, \
                     mock.patch.object(container.time, "sleep") as sleep:
                 r = container.docker_build(["docker", "build", "-q", "-t", "x", "."])

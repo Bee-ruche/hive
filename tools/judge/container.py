@@ -172,10 +172,10 @@ def dockerfile(packages):
 
 def docker_build(command):
     """Runs an image build (`docker build …`), tried again after each of BUILD_PAUSES while it fails; the last attempt's
-    result is returned, success or not."""
+    result is returned, success or not. A Docker that does not answer at all is not waited for: no pause brings it back."""
     for pause in BUILD_PAUSES:
         r = subprocess.run(command, capture_output=True, text=True)
-        if r.returncode == 0:
+        if r.returncode == 0 or "Cannot connect to the Docker daemon" in r.stderr:
             return r
         log(f"the image build failed ({clean(r.stderr[-300:], 300)}); tried again in {pause} s")
         time.sleep(pause)
@@ -197,7 +197,7 @@ def build_image(packages, network=None):
     finally:
         shutil.rmtree(context, ignore_errors=True)
     if r.returncode != 0:
-        raise JudgeError("image build failed: " + r.stderr[-2000:])
+        raise JudgeError("image build failed: " + clean(r.stderr[-2000:], 2000))
     return label
 
 

@@ -187,7 +187,7 @@ def image_of():
         finally:
             shutil.rmtree(context, ignore_errors=True)
         if built.returncode != 0:
-            raise JudgeError("the proof judge's image could not be built: " + built.stderr[-2000:])
+            raise JudgeError("the proof judge's image could not be built: " + clean(built.stderr[-2000:], 2000))
     return container.image_id(label)
 
 

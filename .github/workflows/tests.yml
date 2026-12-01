@@ -17,6 +17,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      fresh_images:
+        description: Build the judges' images from the network, without the kept ones
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,10 +63,11 @@ jobs:
         run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - name: The judges' images, as an earlier run on main built them from the same files (never a pull request's own)
         id: images
+        if: ${{ !inputs.fresh_images }}
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/images
-          key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/container.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
+          key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/*.py', '!tools/judge/test_*.py', 'tools/judge/**/project.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
       - name: Loaded where found; the judge builds only an image whose label (its Dockerfile's fingerprint) the machine lacks
         if: steps.images.outputs.cache-hit == 'true'
         run: docker load --input "$RUNNER_TEMP/images/images.tar"
@@ -102,10 +108,11 @@ jobs:
         run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - name: The judges' images, as an earlier run on main built them from the same files (never a pull request's own)
         id: images
+        if: ${{ !inputs.fresh_images }}
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/images
-          key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/container.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
+          key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/*.py', '!tools/judge/test_*.py', 'tools/judge/**/project.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
       - name: Loaded where found; the judge builds only an image whose label (its Dockerfile's fingerprint) the machine lacks
         if: steps.images.outputs.cache-hit == 'true'
         run: docker load --input "$RUNNER_TEMP/images/images.tar"
@@ -142,17 +149,19 @@ jobs:
         run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - name: The judges' images, as an earlier run on main built them from the same files (never a pull request's own)
         id: images
+        if: ${{ !inputs.fresh_images }}
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/images
-          key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/container.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
+          key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/*.py', '!tools/judge/test_*.py', 'tools/judge/**/project.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
       - name: Loaded where found; the judge builds only an image whose label (its Dockerfile's fingerprint) the machine lacks
         if: steps.images.outputs.cache-hit == 'true'
         run: docker load --input "$RUNNER_TEMP/images/images.tar"
       - name: Its image (Lean 4.36.0 at its digest), the one step with network, made as the run's image step makes it
         run: |
           python3 -B tools/judge/proof.py --tip tools/judge/proof_toy --image-only 2> "$RUNNER_TEMP/image.log" || { cat "$RUNNER_TEMP/image.log"; exit 1; }
-          image=$(sed -n 's/^judge: image ready: //p' "$RUNNER_TEMP/image.log")
+          cat "$RUNNER_TEMP/image.log" >&2
+          image=$(sed -n "s/^judge: image ready: //p" "$RUNNER_TEMP/image.log" | tail -n 1)
           test -n "$image" && docker tag "$image" bee-proof-judge:ci
       - name: Its suite on its toy, without network, as an unprivileged user
         run: >-
