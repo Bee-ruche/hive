@@ -5392,8 +5392,9 @@ def tally(tasks, lines, instant, active=None, taken=None):
     lines) is counted by its reason and makes no task stuck: it says more of the candidate than of the task.
 
     The project STARVES when none of its tasks is left to do, open or dealt: volunteers then ask and are dealt
-    nothing, and nobody would notice. `dealable` counts the open tasks a member could be dealt now (no task that
-    shares a file with one is dealt), and `areas` the separate areas of the project: sets of tasks left to do, none of
+    nothing, and nobody would notice. `dealable` counts the open tasks a member new to the project could be dealt now
+    (no task that shares a file with one is dealt, and no probe: a probe is dealt only to a member with an acceptance
+    on the project, plan), and `areas` the separate areas of the project: sets of tasks left to do, none of
     which shares a file with a task of another set (rivals_of). At least that many tasks can be held at once, one in
     each area; an area may hold more, when its tasks share files only through a third (a folder and two of its files).
 
@@ -5549,7 +5550,7 @@ def tally(tasks, lines, instant, active=None, taken=None):
     left = {task_id for task_id, row in rows.items() if row["status"] in ("open", "dealt")}
     short = sorted(task_id for task_id in left if "answers" in rows[task_id] and rows[task_id]["answerers_left"] < rows[task_id]["answers_needed"])
     rivals = rivals_of(tasks)
-    dealable = [task_id for task_id in left if rows[task_id]["status"] == "open"
+    dealable = [task_id for task_id in left if rows[task_id]["status"] == "open" and rows[task_id]["kind"] != "probe"
                 and all(rows[other]["status"] != "dealt" for other in rivals[task_id])]
     areas, seen = 0, set()
     for task_id in sorted(left):
@@ -6836,7 +6837,17 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "easy_tasks": ("hive/backlog.jsonl", "no task of tier 1 is left that a newcomer may be dealt: a volunteer whose assistant takes tier 1 alone (a small, free or "
                    "local model) is dealt nothing; publish or write a few small, plain tasks of tier 1, each with a goal the "
                    "judge settles plainly"),
+    "probes_only": ("hive/backlog.jsonl", "every task left to do is a probe, and a probe is dealt only to a member with an accepted "
+                    "contribution on the project: a newcomer is dealt nothing; publish or write tasks that are not probes"),
 }
+
+
+def probes_only(tallied):
+    """How many tasks are left to do (open or dealt) when every one of them is a probe, and 0 otherwise (nothing left
+    included). A probe is dealt only to a member with an acceptance on the project already (plan): such a queue deals
+    nothing to a member new to the project, though tasks are left."""
+    left = [row for row in tallied["tasks"].values() if row["status"] in ("open", "dealt")]
+    return len(left) if left and all(row.get("kind") == "probe" for row in left) else 0
 
 
 def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, tip=None):
@@ -6862,13 +6873,15 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
                   which the forecast cannot ask without the project's history); none when the proofs or the tip are unknown, or the judge cannot answer (TIP_KINDS)
       cuts        how often a cut duty is dealt (trusted.cut_hours), or none where the project trusts no account to cut
       room        how many more members the project could take now (`more`), and what bounds it (`limited_by`, each code
-                  at that least): « dealable », the open tasks a member could be dealt now; « cover », what its guardians
+                  at that least): « dealable », the open tasks a member new to the project could be dealt now (no probe,
+                  which is dealt only to members with an acceptance: the tally's own count); « cover », what its guardians
                   cover less its active members; « invited », the accounts members.only names less the active ones.
                   Active members count every account holding a deal, established or not (active_members)
       level       « paused » (its file pauses it: no suggestion then), « starving » (nothing left to do), « unknown » (too few acceptances to tell), « urgent », « soon » or « ok »
       suggestions each code of SUGGESTIONS whose condition holds, with a count where one says more (assistant_refusals: tasks left that
                   members gave back as assistant_refused; retier: tasks of tier 1 left that TIER_DOUBT_MEMBERS established members failed on);
-                  easy_tasks: tasks are left and none of tier 1 but probes)"""
+                  easy_tasks: tasks are left and none of tier 1 but probes; probes_only: every task left is a probe, with
+                  how many are left)"""
     days = PACE_HOURS / 24
     paced = open_aim(config, lines, deals, instant)
     k, held, aim = paced["accepted"], paced["held"], paced["aim"]
@@ -6955,7 +6968,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
         suggest("no_cut_duty")
     if config["cutter"]["open_more"] and paced_want(config, held, k) > config["cutter"]["open"] + config["cutter"]["open_more"]:
         suggest("raise_open_more", paced_want(config, held, k))
-    if left and not tallied["dealable"] and active >= tallied["areas"]:
+    probes = probes_only(tallied)  # (every task left a probe: probes_only says it, and more separate files would not)
+    if left and not tallied["dealable"] and active >= tallied["areas"] and not probes:
         suggest("more_areas", tallied["areas"])
     if members.get("only") is not None and active >= len(members["only"]):
         suggest("invite_more", len(members["only"]))
@@ -6983,6 +6997,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
         suggest("retier", len(tallied["tier_doubt"]))
     if left and not any(row["status"] in ("open", "dealt") and row.get("tier", 1) == 1 and row.get("kind") != "probe" for row in rows.values()):
         suggest("easy_tasks")
+    if probes:
+        suggest("probes_only", probes)
     return said
 
 
@@ -7022,7 +7038,7 @@ def forecast_lines(repository, said, as_of):
     lines.append(f"cuts: a cut duty every {said['cuts']['hours']} hours" if said["cuts"] else
                  "cuts: no account is dealt cut duties; the backlog is published only when someone runs a cut")
     left_invited = None if room["invited"] is None else room["invited"] - room["active"]
-    bounds = {"dealable": f"{room['dealable']} open task(s) can be dealt now, in {room['areas']} separate area(s) of files",
+    bounds = {"dealable": f"{room['dealable']} open task(s) can be dealt to a new member now, in {room['areas']} separate area(s) of files",
               "cover": f"the guardians cover {room['cover']} active member(s), and they are reached",
               "invited": f"every account the project invites ({room['invited']}) is already active" if left_invited is not None and left_invited <= 0
               else f"{left_invited} invited account(s) not active yet"}
@@ -9398,7 +9414,8 @@ def tally_of(seen):
 
 
 def doctor_tasks(out, seen):
-    """The tasks as the cutter's tally counts them (a project with nothing left to do starves), and the backlog."""
+    """The tasks as the cutter's tally counts them (a project with nothing left to do starves, and one whose tasks
+    left are all probes deals nothing to a newcomer: probes_only), and the backlog."""
     if seen.tasks is None:
         if seen.files is not None and seen.files.get(TASKS_FILE) is not None and seen.config is None:
             out.say("CANNOT", "tasks", "the settings do not load: the tasks are read with them")
@@ -9409,6 +9426,9 @@ def doctor_tasks(out, seen):
            + ("" if seen.state else " (no state: as before a first run)") + seen.unreadable
     if result["starving"]:
         out.say("MISSING", "tasks", f"the project starves, nothing is left to deal; cut tasks (docs/cutter.md, \"The loop\"): {said}")
+    elif probes_only(result):
+        out.say("MISSING", "tasks", "every task left to do is a probe, which is dealt only to a member with an accepted contribution on "
+                                    f"the project: a newcomer is dealt nothing; cut tasks that are not probes (docs/cutter.md, \"Probes\"): {said}")
     else:
         out.say("OK", "tasks", said)
     seen.backlog, unread = backlog_at(seen.repo, seen.commit, seen.config, seen.tasks)

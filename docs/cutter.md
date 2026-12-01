@@ -110,9 +110,11 @@ thing to be tried without knowing whether it helps, and records what the judge m
 - **It is done** once as many distinct **established** members answered as it asks: members with an acceptance of
   their own on the project before their answer. A probe is dealt only to such members, so every answer counts when
   it is given. On a project's first day nobody is established: a project whose open tasks are probes alone deals
-  nothing, so never open a project with probes alone, and cut none before a task is done. An answered probe
-  satisfies what `needs` it, whatever was found: so do not put `needs` on a probe when the task that follows
-  depends on what was found; write that task once you have read the answer.
+  nothing, so never open a project with probes alone, and cut none before a task is done. Later too, tasks left that
+  are probes alone deal nothing to a newcomer: `hive doctor` says so (`MISSING tasks`), the forecast suggests
+  `probes_only`, and the tally's `dealable` (what a member new to the project could be dealt now) counts no probe.
+  An answered probe satisfies what `needs` it, whatever was found: so do not put `needs` on a probe when the task
+  that follows depends on what was found; write that task once you have read the answer.
 - **What the cutter reads**: `hive tally` gives, for each probe, how many answers it asks, each answer (its
   instant, its reason, the judge's figures, and whether its member had an acceptance on the project before it),
   how many distinct members answered and of them how many had, how many answers it still needs from established
@@ -330,7 +332,8 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
 - **The level**: `paused` (its file pauses the project), `starving` (nothing left to do), `unknown` (too few
   acceptances), `urgent` (the queue runs out before the next cut, or within three days where nobody is dealt cuts, or
   the stock within three days, at the fastest), `soon` (the stock within fourteen days at the fastest), or `ok`.
-- **Room for more volunteers**: the least of the open tasks a member could be dealt now, what the guardians cover
+- **Room for more volunteers**: the least of the open tasks a member new to the project could be dealt now (no
+  probe, which only members with an acceptance are dealt: the tally's `dealable`), what the guardians cover
   less the active members (`members.per_guardian`), and the accounts `members.only` invites less the active ones; it
   names what bounds it. Active members count every account holding a deal, established or not.
 - **Suggestions**, from a closed list, each with the setting or file it means:
@@ -358,6 +361,9 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
   - `retier`: tasks of tier 1 are left that two or more established members failed on, fewer than make a task stuck
     (the tally's `tier_doubt`, docs/practices.md, P09). A volunteer whose assistant takes tier 1 alone may not do them:
     the cutter closes each and cuts it again at a higher tier, or smaller. The flag changes no deal by itself.
+  - `probes_only`: every task left (open or dealt) is a probe, with how many: a probe is dealt only to members with
+    an acceptance on the project, so a newcomer is dealt nothing, whatever its tier ("Probes"). Tasks that are not
+    probes open the project again; `hive doctor` says the same queue `MISSING tasks`.
 
 ## The loop
 
@@ -628,9 +634,10 @@ hive reads; it is sent nothing, and it posts nothing for anyone.
   home that holds nothing. Nothing of the machine is sent, and nothing is written elsewhere. It runs on the hive's
   side (Linux), wherever git can reach GitHub.
   It adds up what the tally says of each project (above) and prints JSON. For each project: the two commits it read;
-  its tasks by status; what is left to do, what can be dealt now and in how many separate areas; the stuck tasks, by
-  id; whether it starves, whether it is paused; how many members are active (each project counts its own: an
-  account active in two projects is two in the totals); its deals, acceptances, refusals by reason, deals run out at
+  its tasks by status; what is left to do, what can be dealt now to a member new to the project (no probe) and in how
+  many separate areas; the stuck tasks, by id; whether it starves, whether it is paused; how many members are active
+  (each project counts its own: an account active in two projects is two in the totals); its deals, acceptances,
+  refusals by reason, deals run out at
   the member's cost or at nobody's, and deals given back, by code; the ledger's `error` marks by kind (`judge`: the
   judge did not answer; `hive`: the hive's machine; `push`: the project's repository declined the commit; `none`: the
   judge started and gave no answer in the run) and the tasks they fell on; acceptance by kind and by size of task;

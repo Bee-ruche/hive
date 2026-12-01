@@ -14716,6 +14716,24 @@ class TestTally(unittest.TestCase):
         self.assertEqual({t: row["status"] for t, row in done["tasks"].items()},
                          {"toy-0001": "done", "toy-0002": "done", "toy-0003": "closed", "toy-0004": "done", "toy-0005": "done"})
 
+    def test_a_probe_is_left_to_do_and_not_dealable_to_a_member_new_to_the_project(self):
+        """A probe is dealt only to a member with an acceptance on the project already (plan): `dealable`, the open
+        tasks a member new to the project could be dealt now, counts none, and a queue of probes alone (probes_only)
+        deals nothing to a newcomer though tasks are left."""
+        probe = lambda task: {**task, "kind": "probe", "goal": PROVED_GAIN}  # noqa: E731
+        tasks = {**self.TASKS, "toy-0002": probe(self.TASKS["toy-0002"])}
+        tallied = hive.tally(tasks, [], hive.parse_iso(self.at("20:00:00")))
+        self.assertEqual((tallied["left"], tallied["open"], tallied["dealable"], tallied["areas"], hive.probes_only(tallied)), (4, 4, 3, 2, 0),
+                         "toy-0002 is left to do and open, in an area of its own, and a newcomer cannot be dealt it")
+        alone = {t: task if task.get("closed") else probe(task) for t, task in self.TASKS.items()}
+        tallied = hive.tally(alone, [], hive.parse_iso(self.at("20:00:00")))
+        self.assertEqual((tallied["left"], tallied["dealable"], tallied["starving"], hive.probes_only(tallied)), (4, 0, False, 4))
+        dealt = hive.tally(alone, [hive.tally_line(self.deal(1, "toy-0002", "19:00:00"))], hive.parse_iso(self.at("20:00:00")))
+        self.assertEqual(hive.probes_only(dealt), 4, "a dealt probe is left to do as well")
+        self.assertEqual(hive.probes_only(self.tally()), 0)
+        mixed = {**alone, "toy-0003": {**alone["toy-0003"], "closed": False}}
+        self.assertEqual(hive.probes_only(hive.tally(mixed, [], hive.parse_iso(self.at("20:00:00")))), 0, "one task that is no probe is enough")
+
     def test_the_best_figure_and_the_time_to_accept(self):
         t = "toy-0004"  # its goal: a gain of 2 % at least, proven
         result = self.tally(self.deal(1, t, "10:00:00"), self.judged(1, t, "10:00:00", "10:30:00", "goal_not_met", report={"gain": 0.011, "sure_gain": 1}),
@@ -15414,6 +15432,32 @@ class TestTheForecast(unittest.TestCase):
         self.assertNotIn("easy_tasks", self.codes(starving), "nothing left: write_tasks says it, not this")
         self.assertNotIn("tiers:", " ".join(hive.forecast_lines("Bee-ruche/toy", starving, "x")))
 
+    def test_a_queue_of_probes_alone_is_said_and_takes_no_newcomer(self):
+        """A probe is dealt only to a member with an acceptance on the project (plan): when every task left is one, a
+        newcomer is dealt nothing. The forecast says so (probes_only, with how many are left); its room counts the
+        tally's `dealable`, which counts no probe, and more separate files would not help."""
+        tallied = self.tallied(left=7, dealable=0, active=3)
+        for row in tallied["tasks"].values():
+            row["kind"] = "probe"
+        said = self.foresee(tallied=tallied)
+        self.assertIn({"code": "probes_only", "count": 7}, said["suggestions"])
+        self.assertNotIn("more_areas", self.codes(said), "every area held or not, more separate files would hold probes all the same")
+        self.assertEqual((said["room"]["more"], said["room"]["limited_by"]), (0, ["dealable"]))
+        self.assertIn("SUGGEST probes_only (7): every task left to do is a probe, and a probe is dealt only to a member with an accepted "
+                      "contribution on the project: a newcomer is dealt nothing; publish or write tasks that are not probes (hive/backlog.jsonl)",
+                      hive.forecast_lines("Bee-ruche/toy", said, "x"))
+        self.assertEqual(self.foresee(config=self.config(paused=True), tallied=tallied)["suggestions"], [], "a paused project asks for nothing")
+        tallied["tasks"]["toy-0001"].update(status="dealt")
+        tallied["tasks"]["toy-0002"].update(status="done", kind="work")
+        self.assertIn({"code": "probes_only", "count": 6}, self.foresee(tallied=tallied)["suggestions"], "dealt probes are left; a done task is not")
+        tallied["tasks"]["toy-0003"]["kind"] = "work"
+        self.assertNotIn("probes_only", self.codes(self.foresee(tallied=tallied)), "one task left that is no probe is enough")
+        self.assertNotIn("probes_only", self.codes(self.foresee()), "rows of no kind are work")
+        for row in tallied["tasks"].values():
+            row.update(status="done", kind="probe")
+        self.assertNotIn("probes_only", self.codes(self.foresee(tallied=self.tallied(left=0, dealable=0) | {"tasks": tallied["tasks"]})),
+                         "nothing left: write_tasks says it, not this")
+
     def test_tasks_of_tier_one_in_doubt_ask_for_retier(self):
         tallied = self.tallied()
         self.assertNotIn("retier", self.codes(self.foresee(tallied=tallied)), "no flag, no suggestion")
@@ -15452,7 +15496,7 @@ class TestTheForecast(unittest.TestCase):
         self.assertIn("cuts: no account is dealt cut duties; the backlog is published only when someone runs a cut", lines)
         self.assertIn("volunteers: 1 active; room for 0 more now: every account the project invites (1) is already active", lines)
         two = hive.forecast_lines("Bee-ruche/toy", self.foresee(config=self.config(members={"only": [7, 8]}), tallied=self.tallied(dealable=1)), "x")
-        self.assertIn("volunteers: 1 active; room for 1 more now: 1 open task(s) can be dealt now, in 3 separate area(s) of files; "
+        self.assertIn("volunteers: 1 active; room for 1 more now: 1 open task(s) can be dealt to a new member now, in 3 separate area(s) of files; "
                       "1 invited account(s) not active yet", two)
         self.assertEqual([line.split(":")[0] for line in lines if line.startswith("SUGGEST")],
                          ["SUGGEST cut_now (1)", "SUGGEST no_cut_duty", "SUGGEST invite_more (1)"])
@@ -18062,6 +18106,23 @@ class TestTheDoctor(Base):
         self.assertTrue(self.text(lines, "tasks").startswith("the project starves, nothing is left to deal"), "the explanation first")
         self.published_file(hive.TASKS_FILE, None)
         self.assertEqual(self.word(self.doctor()[1], "tasks"), "MISSING")
+
+    def test_tasks_left_that_are_all_probes_deal_nothing_to_a_newcomer(self):
+        """A probe is dealt only to a member with an acceptance on the project (plan): a project whose tasks left are
+        probes alone deals nothing to a newcomer, though it does not starve."""
+        self.healthy()
+        probe = {"id": "toy-0001", "title": "Try an order-4 model", "files": ["lib.c"], "kind": "probe", "goal": PROVED_GAIN}
+        self.w.tasks_file.write_text(json.dumps(probe) + "\n" + json.dumps(TASKS[2]) + "\n")
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "tasks")), (1, "MISSING"), lines)
+        self.assertEqual(self.text(lines, "tasks"), "every task left to do is a probe, which is dealt only to a member with an accepted "
+                                                    "contribution on the project: a newcomer is dealt nothing; cut tasks that are not probes "
+                                                    "(docs/cutter.md, \"Probes\"): 2 listed, 1 left to do, 1 open, 0 dealable now, 0 stuck, "
+                                                    "1 short of members", "(nobody has an acceptance yet: nobody can answer it)")
+        self.w.tasks_file.write_text(json.dumps(probe) + "\n" + json.dumps(TASKS[1]) + "\n")
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "tasks")), (0, "OK"), "one task left that is no probe")
+        self.assertIn("2 listed, 2 left to do, 2 open, 1 dealable now", self.text(lines, "tasks"), "the probe is not dealable to a newcomer")
 
     def test_the_tasks_are_counted_on_the_projects_ledger(self):
         """The gate's view of the tasks (tally): a task dealt now is left to do and not open, and those that share its

@@ -438,8 +438,8 @@ def attention(tallied, titles):
       errors       the ledger's « error » marks by kind (a run spent on a candidate without an answer), in the order of
                    ERROR_WORDS, and the tasks they fell on (errors_on)
       left, open, dealable, areas, starving
-                   how many tasks are left to do, open, dealable now, and in how many separate areas; and whether the
-                   project starves (nothing left to do)
+                   how many tasks are left to do, open, dealable now (to a member new to the project: no probe), and in
+                   how many separate areas; and whether the project starves (nothing left to do)
 
     Each list keeps ATTENTION_SHOWN rows, the first by its own order, and counts the rest (<list>_left_out)."""
     rows, sums = tallied["tasks"], hive.tally_sums(tallied)
@@ -1486,7 +1486,7 @@ def attention_block(attention):
                                           "until the project publishes new tasks.")))
     block.append(el("div", [tile("Left to do", attention["left"], "open or dealt"),
                             tile("Open", attention["open"]),
-                            tile("Dealable now", attention["dealable"], "no task sharing a file is dealt"),
+                            tile("Dealable now", attention["dealable"], "to a newcomer: no probe, no task sharing a file with a dealt one"),
                             tile("Separate areas", attention["areas"], "at least this many tasks can be held at once")], class_="tiles"))
     if attention["stuck"]:
         rows = [[task_cell(item), item["failures"], reasons_cell(item["refused"]), item["expired"], item["released"]] for item in attention["stuck"]]

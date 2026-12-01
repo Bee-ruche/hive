@@ -42,8 +42,10 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `published`: the branch the clone's origin names as its default (`refs/remotes/origin/HEAD`). Without it the
   command stops there, with 1.
 - `settings` and `tasks`: `hive/project.json` and `hive/tasks.jsonl` load on that branch, as a run loads them. The
-  tasks are counted as the cutter's tally counts them on the ledger: listed, left to do, open, dealable now, stuck,
-  short of members. A project with nothing left to do starves: MISSING.
+  tasks are counted as the cutter's tally counts them on the ledger: listed, left to do, open, dealable now (to a
+  member new to the project: no probe), stuck, short of members. A project with nothing left to do starves: MISSING.
+  So is one whose tasks left are all probes, which only members with an acceptance are dealt: a newcomer is dealt
+  nothing.
 - `backlog`: `hive/backlog.jsonl`, if there is one, reads as the cutter reads it.
 - `caller`, for each workflow job of the published branch that calls `Bee-ruche/hive`'s `run.yml`:
   - the call names a commit's full id, not the forty zeros;
