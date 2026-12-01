@@ -1313,7 +1313,8 @@ class TestOrderAndFingerprints(unittest.TestCase):
         """ruche-0117: each container's folders are on a tmpfs mounted for it alone, of fixed bounds: whatever the containers
         before it wrote, each finds a mount point of its own, of type tmpfs (/proc/self/mountinfo), on a device other than its
         parent folder's, of the same size and files, holding only what the judge put there (its outputs folder empty when it
-        starts), and nothing of it remains after the judge. The device's number is not compared from one container to the
+        starts; a file left at its root after each container would show in the next one's listing, were a tmpfs reused
+        uncleaned), and nothing of it remains after the judge. The device's number is not compared from one container to the
         next: the kernel hands out anonymous device numbers to the whole host and reuses them once freed, so they agree only
         on a quiet host (the judge cannot make them agree on a busy one; test_same_mounts compares which paths share one)."""
         seen_items = []
@@ -1325,6 +1326,8 @@ class TestOrderAndFingerprints(unittest.TestCase):
             seen_items.append((os.path.ismount(root), fstype_of(root), os.stat(root).st_dev != os.stat(os.path.dirname(root)).st_dev,
                                os.stat(written).st_dev == os.stat(root).st_dev, fs.f_blocks * fs.f_frsize, fs.f_files))
             self.assertEqual(sorted(os.listdir(root)), ["chrono", "etc", "inputs", "outputs", "variant"])
+            with open(os.path.join(root, "left_behind"), "w", encoding="ascii") as f:  # gone with its tmpfs, or seen next time
+                f.write("x")
         _, emulated = self.run_the_judge(after)
         self.assertEqual(len(seen_items), len(emulated.containers))
         self.assertEqual(set(seen_items), {(True, "tmpfs", True, True, 4 << 30, 262144)})
@@ -2991,7 +2994,11 @@ def split_by_mode(raws):
     """The keys (REST aside) whose raw numbers (renumbered's second part) split the containers [(mode, raw)] by mode: one
     value in every timed container, and in none of the others (verification, instruction count), a difference the judge
     would make; {key: (timed values, others')}. The host's noise sets containers apart at random moments: the verification
-    containers at the start, never yet them and the instruction count's together while every timed one agreed."""
+    containers at the start, never yet them and the instruction count's together while every timed one agreed.
+    What it cannot see: a split that sets apart the verification containers alone, or the first container (the noise of
+    the runs 45027451866 and 45284136413 made exactly that, which is why the instruction count stays among the others); a
+    split where the timed containers hold two values or more; and, renumbered having erased them, the gaps between the ids
+    of one container and their numeric order."""
     found = {}
     for key in sorted(set().union(*(r for _, r in raws))):
         if key in REST or key.startswith(REST_PREFIXES):
@@ -3465,6 +3472,8 @@ class TestJudgeAgainstVariants(unittest.TestCase):
                     else:
                         self.assertEqual(len(set(values_of)), 1, values_of)
         self.assertEqual(sorted(mode for mode, _ in raws), ["instructions"] * 2 + ["timed"] * 8 + ["verification"] * 2)
+        for _, raw_numbers in raws:  # the readings matched: an empty raw record would make split_by_mode's {} vacuous
+            self.assertLessEqual({"mount:/chrono", "mount:/inputs", "mount:/outputs", "stat:/inputs", "stat:/outputs"}, set(raw_numbers))
         self.assertEqual(split_by_mode(raws), {})
 
     def run_modes(self, source_b, modes):

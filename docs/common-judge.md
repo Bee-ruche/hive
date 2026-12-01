@@ -108,14 +108,21 @@ of Docker's own (4 at most: `/sys/fs/cgroup/cpu` under cgroup v1), through the i
 (`/.root/…/.root/variant` is `/variant`), so all are mounted in one order, whatever order Docker draws
 (test_one_mount_order_whatever_docker_draws; with Docker, test_depths). `/etc`'s three files stay at their depth. Identical
 scenarios thus find the same inodes, devices, links, sizes, directory order, free space and mount lines, change and birth times
-as old (`f_fsid` is drawn by the kernel at each mount), and no container's outputs share space with another's while it runs
-(test_same_mounts). What still follows the progress, as the clock does: the container's root, Docker's overlay on the host's
+as old (`f_fsid` is drawn by the kernel at each mount), mount ids and anonymous devices the same by their rank (below), and no
+container's outputs share space with another's while it runs (test_same_mounts). What still follows the progress, as the clock does: the container's root, Docker's overlay on the host's
 disk (its inode, free space and, with the containerd image store, its layers' numbers in `/proc/self/mountinfo`), and
 kernel-wide counters (unique mount ids, the inode numbers of each container's cgroup and message queues, the host's process
 count in `/proc`'s links). The mount ids and anonymous device numbers (major 0) in mount lines, `statx` and an `f_fsid` taken
 from the device come from pools the kernel shares with the whole host and reuses once freed: the same in every container on a
 quiet host, they may differ on a busy one, which the judge cannot prevent; what stays fixed is the tree of mounts and which
-paths share a device (test_same_mounts compares them by their rank in each container's record).
+paths share a device. test_same_mounts compares them by their rank of first appearance in each container's record
+(`renumbered`, shown without Docker by TestRenumbered), and test_each_execution_on_its_own_tmpfs no longer compares each
+execution's tmpfs device number from one container to the next (each is a tmpfs of its own, on a device other than its
+parent folder's). The raw numbers are still checked for one pattern, a split by mode (`split_by_mode`): the same value in
+every timed container and in no verification or instruction-count container. That check cannot see a split that sets apart
+the verification containers alone or the first container (the host's own noise does exactly that on GitHub's runners), a
+split where the timed containers hold two values or more, nor the gaps between one container's ids and their numeric order,
+which the ranks erase.
 
 **Per-scenario isolation (ruche-0036).** In the measurements and the instruction count, each scenario runs in its own
 container (above), with a fresh `/tmp` and a fresh output folder mounted on `/outputs`: of all the outputs, it sees only its
