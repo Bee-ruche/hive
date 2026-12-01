@@ -16,7 +16,6 @@ Lean.Parser.Command.optDeclSig
 Lean.Parser.Command.declValSimple
 Lean.Parser.Command.declValEqns
 Lean.Parser.Command.whereStructInst
-Lean.Parser.Command.whereStructField
 Lean.Parser.Command.theorem
 Lean.Parser.Command.definition
 Lean.Parser.Command.instance
@@ -37,7 +36,6 @@ Lean.Parser.Command.ctor
 Lean.Parser.Command.optDeriving
 Lean.Parser.Command.namespace
 Lean.Parser.Command.section
-Lean.Parser.Command.noncomputableSection
 Lean.Parser.Command.end
 Lean.Parser.Command.open
 Lean.Parser.Command.openSimple
@@ -71,27 +69,20 @@ Lean.Parser.Term.tuple
 Lean.Parser.Term.typeAscription
 Lean.Parser.Term.fun
 Lean.Parser.Term.basicFun
-Lean.Parser.Term.funBinder
 Lean.Parser.Term.byTactic
 Lean.Parser.Term.byTactic'
 Lean.Parser.Term.show
 Lean.Parser.Term.fromTerm
 Lean.Parser.Term.have
-Lean.Parser.Term.haveDecl
-Lean.Parser.Term.haveIdDecl
-Lean.Parser.Term.haveId
-Lean.Parser.Term.haveIdLhs
 Lean.Parser.Term.suffices
 Lean.Parser.Term.sufficesDecl
 Lean.Parser.Term.let
 Lean.Parser.Term.letDecl
 Lean.Parser.Term.letIdDecl
-Lean.Parser.Term.letIdLhs
 Lean.Parser.Term.letPatDecl
 Lean.Parser.Term.explicit
 Lean.Parser.Term.typeOf
 Lean.Parser.Term.typeSpec
-Lean.Parser.Term.optType
 Lean.Parser.Term.anonymousCtor
 Lean.Parser.Term.proj
 Lean.Parser.Term.arrow
@@ -108,17 +99,12 @@ Lean.Parser.Term.syntheticHole
 Lean.Parser.Term.prop
 Lean.Parser.Term.type
 Lean.Parser.Term.sort
-Lean.Parser.Term.num
-Lean.Parser.Term.scientific
-Lean.Parser.Term.ident
 Lean.Parser.Term.dotIdent
 Lean.Parser.Term.cdot
 Lean.Parser.Term.match
 Lean.Parser.Term.matchAlts
 Lean.Parser.Term.matchAlt
 Lean.Parser.Term.matchDiscr
-Lean.Parser.Term.trueVal
-Lean.Parser.Term.falseVal
 Lean.Parser.Term.noindex
 Lean.Parser.Term.structInst
 Lean.Parser.Term.structInstFields
@@ -153,7 +139,6 @@ Lean.Parser.Tactic.apply
 Lean.Parser.Tactic.constructor
 Lean.Parser.Tactic.assumption
 Lean.Parser.Tactic.contradiction
-Lean.Parser.Tactic.exfalso
 Lean.Parser.Tactic.rwSeq
 Lean.Parser.Tactic.rewriteSeq
 Lean.Parser.Tactic.rwRuleSeq
@@ -163,7 +148,6 @@ Lean.Parser.Tactic.locationHyp
 Lean.Parser.Tactic.locationWildcard
 Lean.Parser.Tactic.simp
 Lean.Parser.Tactic.simpAll
-Lean.Parser.Tactic.simpArgs
 Lean.Parser.Tactic.simpLemma
 Lean.Parser.Tactic.simpErase
 Lean.Parser.Tactic.simpStar
@@ -180,7 +164,6 @@ Lean.Parser.Tactic.inductionAlts
 Lean.Parser.Tactic.inductionAltLHS
 Lean.Parser.Tactic.elimTarget
 Lean.Parser.Tactic.cases
-Lean.Parser.Tactic.casesTarget
 Lean.Parser.Tactic.rcases
 Lean.Parser.Tactic.obtain
 Lean.Parser.Tactic.rcasesPatMed
@@ -188,7 +171,6 @@ Lean.Parser.Tactic.rcasesPatLo
 Lean.Parser.Tactic.rcasesPat.one
 Lean.Parser.Tactic.rcasesPat.ignore
 Lean.Parser.Tactic.rcasesPat.tuple
-Lean.Parser.Tactic.rcasesPat.alts
 Lean.Parser.Tactic.rcasesPat.paren
 Lean.Parser.Tactic.rcasesPat.clear
 Lean.Parser.Tactic.case
@@ -196,26 +178,18 @@ Lean.Parser.Tactic.caseArg
 Lean.Parser.Tactic.«tactic_<;>_»
 Lean.Parser.Tactic.first
 Lean.Parser.Tactic.focus
-Lean.Parser.Tactic.cdot
 Lean.Parser.Tactic.paren
-Lean.Parser.Tactic.tacticHave_
 Lean.Parser.Tactic.tacticSuffices_
-Lean.Parser.Tactic.tacticShow_
-Lean.Parser.Tactic.tacticLet_
-Lean.Parser.Tactic.calcTactic
 Lean.Parser.Tactic.unfold
 Lean.Parser.Tactic.change
 Lean.Parser.Tactic.specialize
 Lean.Parser.Tactic.generalize
 Lean.Parser.Tactic.generalizeArg
-Lean.Parser.Tactic.byCases
 Lean.Parser.Tactic.split
 Lean.Parser.Tactic.tacticTrivial
-Lean.Parser.Tactic.exists
 Lean.Parser.Tactic.subst
 Lean.Parser.Tactic.symm
 Lean.Parser.Tactic.injection
-Lean.Parser.Tactic.tacticNext_=>_
 Lean.Parser.Tactic.allGoals
 Lean.Parser.Tactic.anyGoals
 Lean.Parser.Tactic.tacticRepeat_
@@ -223,12 +197,7 @@ Lean.Parser.Tactic.tacticTry_
 Lean.Parser.Tactic.skip
 Lean.Parser.Tactic.done
 Lean.Parser.Tactic.tacticExact_mod_cast_
-Lean.Parser.Tactic.tacticNorm_cast_
 Lean.Parser.Tactic.pushCast
-Lean.Parser.Term.calc
-Lean.Parser.Term.calcSteps
-Lean.Parser.Term.calcFirstStep
-Lean.Parser.Term.calcStep
 Lean.Parser.Command.in
 Lean.Parser.Tactic.tacticHave__
 Lean.Parser.Term.hygienicLParen
@@ -240,3 +209,36 @@ Lean.Parser.Command.include
 Lean.Parser.Command.derivingClass
 Lean.Parser.Term.matchAltsWhereDecls
 Lean.Parser.Command.declValEqns
+
+# The names Lean 4.36.0 really gives the constructs above, read with `bee_compile --kinds` on the suite's ok cases
+# (ok_corpus.lean): the list held names of its own for them, which no file ever produces, so these constructs were
+# refused. suite.sh now fails on any listed kind that no ok case produces.
+# Doc comments, sections (the header's words are the first step's own rule: `noncomputable` alone), `extends`.
+Lean.Parser.Command.commentBody
+Lean.Parser.Command.sectionHeader
+Lean.Parser.Command.structParent
+# `attribute [local simp]`.
+Lean.Parser.Term.local
+# Binders of `∃ x, …` and `∃ (x : α), …`, a `case`'s and `cases h : e`'s names; `h.1`, `h.2`; `1.5`.
+Lean.binderIdent
+Lean.explicitBinders
+Lean.unbracketedExplicitBinders
+Lean.bracketedExplicitBinders
+fieldIdx
+scientific
+# The focusing dot `·`, and `calc` as a term and as a tactic.
+Lean.cdot
+Lean.cdotTk
+Lean.calc
+Lean.calcSteps
+Lean.calcFirstStep
+Lean.calcStep
+Lean.calcTactic
+# Tactics: show, let, exfalso, norm_cast, next, by_cases, exists.
+Lean.Parser.Tactic.show
+Lean.Parser.Tactic.tacticLet__
+Lean.Parser.Tactic.tacticExfalso
+Lean.Parser.Tactic.tacticNorm_cast__
+Lean.Parser.Tactic.«tacticNext_=>_»
+«tacticBy_cases_:_»
+Lean.Parser.Tactic.«tacticExists_,,»

@@ -77,6 +77,15 @@ def ruleFor (k : Name) (args : Array Syntax) : Option String :=
         | .atom _ v => if ["all", "public", "meta", "private"].contains v.trimAscii.toString then some s!"an import marked {v}" else none
         | _ => none
       | _ => none
+  else if k == `Lean.Parser.Command.sectionHeader then
+    -- A section's header may say `noncomputable` and nothing else: `meta` and `public` change how what the section
+    -- declares is compiled or exported, and attributes (`@[expose]`) what it exports.
+    let word (b : Syntax) : Option String := match b with
+      | .atom _ v => if v.trimAscii.toString == "noncomputable" then none else some s!"a section marked {v}"
+      | _ => none
+    args.findSome? fun a => match a with
+      | .node _ inner_k inner => if inner_k == nullKind then inner.findSome? word else none
+      | _ => word a
   else none
 
 /-- The first thing in a command the whitelist refuses: a kind of node not listed (every notation of the imported

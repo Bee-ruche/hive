@@ -74,4 +74,27 @@ for case in "$HERE"/suite/*.lean; do
     failed=1
   fi
 done
+
+# Every kind of the list is one Lean really gives: some accepted case of the suite produces it (`bee_compile --kinds`).
+# A name of the list's own, which no file produces, refuses the construct it was meant for without anyone noticing
+# (the first real project met such names: the focusing dot, `calc`, `next`, `by_cases`, doc comments, sections).
+seen=$(mktemp)
+listed=$(mktemp)
+for case in "$HERE"/suite/*.lean; do
+  [ "$(sed -n '2s/^-- expect: //p' "$case")" = accepted ] || continue
+  if ! timeout 300 "$BIN/bee_compile" --kinds "$case" >> "$seen"; then
+    echo "FAIL $(basename "$case" .lean): its kinds were not read"
+    failed=1
+  fi
+done
+LC_ALL=C sort -u -o "$seen" "$seen"
+grep -v '^#' "$KINDS" | grep -v '^[[:space:]]*$' | LC_ALL=C sort -u > "$listed"
+unused=$(LC_ALL=C comm -23 "$listed" "$seen")
+rm -f "$seen" "$listed"
+if [ -n "$unused" ]; then
+  for k in $unused; do echo "FAIL the list's kind $k: no accepted case of the suite produces it"; done
+  failed=1
+else
+  echo "ok   every kind of the list is produced by an accepted case"
+fi
 exit $failed
