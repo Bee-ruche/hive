@@ -18801,9 +18801,11 @@ class TestTheDoctor(Base):
         code, lines = self.doctor()
         self.assertEqual((code, self.word(lines, "judge")), (1, "WRONG"), lines)
         self.assertIn("the manifest's lean: 4.36.0", self.text(lines, "judge"))
-        self.proof_project([{"id": "toy-0001", "title": "Prove two", "files": ["Proofs/add_comm.lean", "Proofs/double.lean"]},
-                            {"id": "toy-0002", "title": "Prove another", "files": ["Proofs/missing.lean"]},
-                            {"id": "toy-0003", "title": "Closed", "files": ["lib.c"], "closed": True}])
+        self.w.upstream_commit("bee/proof/project.json", json.dumps(manifest))
+        self.w.tasks_file.write_text("".join(json.dumps(task) + "\n" for task in (
+            {"id": "toy-0001", "title": "Prove two", "files": ["Proofs/add_comm.lean", "Proofs/double.lean"]},
+            {"id": "toy-0002", "title": "Prove another", "files": ["Proofs/missing.lean"]},
+            {"id": "toy-0003", "title": "Closed", "files": ["lib.c"], "closed": True})))
         code, lines = self.doctor()
         self.assertEqual((code, [word for word, _ in self.said(lines, "judge-tasks")]), (1, ["WRONG", "WRONG"]), lines)
         self.assertIn("toy-0002: its files are not exactly one, Proofs/<statement>.lean, for a statement of the manifest", self.text(lines, "judge-tasks"))
