@@ -215,7 +215,8 @@ class TestTheRunner(unittest.TestCase):
         path = os.path.join(folder, "big.lean")
         with open(path, "w", encoding="utf-8") as f:
             f.write("-- " + "x" * run.SOURCE_MAX + "\n")
-        self.assertEqual(self.judge(candidate=path), {"verdict": "refused", "step": "input", "reason": f"a file over {run.SOURCE_MAX} bytes"})
+        self.assertEqual(self.judge(candidate=path), {"verdict": "refused", "step": "input", "reason": f"a file over {run.SOURCE_MAX} bytes",
+                                                      "seconds": {}}, "refused before any step: no step timed")
 
     def test_a_candidate_that_is_no_regular_file_is_refused_and_a_missing_one_is_the_callers_error(self):
         """A link (even to an honest file), a folder or a pipe is the candidate's own doing: refused before any step. A file
