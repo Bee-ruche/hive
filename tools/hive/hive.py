@@ -9055,18 +9055,18 @@ def band_lines(by_model):
             tiers[tier][0] += a
             tiers[tier][1] += n
     low, high = TRIAL_BAND
-    band = f"the band ({int(100 * low)} to {int(100 * high)} %)"
+    band = f"the band ({round(100 * low)} to {round(100 * high)} %)"
     for tier, (a, n) in sorted(tiers.items()):
         if n < TRIAL_BAND_JUDGED:
             lines.append(f"BAND tier {tier}: {a}/{n} accepted, too few to tell ({TRIAL_BAND_JUDGED} judged at least).")
         elif a / n > high:
-            lines.append(f"BAND tier {tier}: {a}/{n} accepted ({100 * a // n} %), above {band}: its tasks are easier than they could be; "
+            lines.append(f"BAND tier {tier}: {a}/{n} accepted ({100 * a / n:.1f} %), above {band}: its tasks are easier than they could be; "
                          "cut them larger, or give new tasks a higher tier.")
         elif a / n < low:
-            lines.append(f"BAND tier {tier}: {a}/{n} accepted ({100 * a // n} %), below {band}: its tasks are out of reach; cut them "
+            lines.append(f"BAND tier {tier}: {a}/{n} accepted ({100 * a / n:.1f} %), below {band}: its tasks are out of reach; cut them "
                          "smaller or with a lower goal, or give them a higher tier for stronger models; never loosen the judge.")
         else:
-            lines.append(f"BAND tier {tier}: {a}/{n} accepted ({100 * a // n} %), within {band}: just beyond reach, as progress wants.")
+            lines.append(f"BAND tier {tier}: {a}/{n} accepted ({100 * a / n:.1f} %), within {band}: just beyond reach, as progress wants.")
     for model, model_tiers in sorted(by_model.items()):
         top = max(model_tiers)
         a, n = model_tiers[top]
@@ -9119,7 +9119,7 @@ def trial_lines(raw, tasks, events, instant, entries):
         proposed = min(max(math.ceil(TRIAL_MARGIN * (waits[-1] if near else hours)), hours + 1), entries["deal_hours"]["most"])
         if (near or lapsed) and proposed > hours:
             lines.append(f"PROPOSE deal_hours {proposed}: " + (f"the longest wait ({waits[-1]:.1f} h, an upper bound) is past "
-                         f"{int(TRIAL_NEAR * 100)} % of the {hours} h a deal gives" if near else
+                         f"{round(TRIAL_NEAR * 100)} % of the {hours} h a deal gives" if near else
                          f"{expired} of {deals} deals ran out at their member's cost (members who gave up count too)")
                          + f"; {TRIAL_MARGIN} times it, rounded up. The architect decides.")
     listed = {m for m in raw.get("models", []) if isinstance(m, str)} if isinstance(raw.get("models"), list) else set()
@@ -9130,7 +9130,10 @@ def trial_lines(raw, tasks, events, instant, entries):
                 or line["task"] not in counted["tasks"]:
             continue
         model = event.get("model") if isinstance(event.get("model"), str) and event.get("model") in listed else "undeclared"
-        seen = by_model.setdefault(model, {}).setdefault(counted["tasks"][line["task"]]["tier"], [0, 0])
+        row = counted["tasks"][line["task"]]
+        if row["kind"] == "probe":
+            continue  # a probe's outcomes say what an idea is worth, not how hard its tier is
+        seen = by_model.setdefault(model, {}).setdefault(min(3, row["tier"]), [0, 0])
         seen[0] += line["result"] == "accepted"
         seen[1] += 1
     for model, tiers in sorted(by_model.items()):

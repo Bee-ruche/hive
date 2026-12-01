@@ -14237,9 +14237,9 @@ class TestTheBootstrap(unittest.TestCase):
         lines = hive.band_lines(by_model)
         said = {" ".join(line.split(" ")[:3]).rstrip(":"): line for line in lines}
         self.assertIn("above the band (30 to 85 %)", said["BAND tier 1"])
-        self.assertIn("7/7 accepted (100 %)", said["BAND tier 1"])
-        self.assertIn("5/8 accepted (62 %), within the band", said["BAND tier 2"])
-        self.assertIn("0/5 accepted (0 %), below the band", said["BAND tier 3"])
+        self.assertIn("7/7 accepted (100.0 %)", said["BAND tier 1"])
+        self.assertIn("5/8 accepted (62.5 %), within the band", said["BAND tier 2"])
+        self.assertIn("0/5 accepted (0.0 %), below the band", said["BAND tier 3"])
         self.assertIn("never loosen the judge", said["BAND tier 3"])
         self.assertIn("1/2 accepted, too few to tell", said["BAND tier 4"])
         self.assertEqual([line for line in lines if line.startswith("BAND model")], [], "no model past the band at its highest tier")
@@ -14249,8 +14249,25 @@ class TestTheBootstrap(unittest.TestCase):
         self.assertFalse([line for line in climbing if line.startswith("BAND model undeclared")], "an undeclared model is no one to advise")
         self.assertIn("BAND model m-one: 9/10 accepted at tier 3, its highest so far: the highest tier there is: tasks of tier 3 could be larger "
                       "for it.", hive.band_lines({"m-one": {3: [9, 10]}}), "no tier beyond 3")
-        self.assertTrue([line for line in self.trial({"models": ["m-one"]}, self.first_trial()) if line.startswith("BAND tier ")],
-                        "the trial prints the band")
+        lines = self.trial({"models": ["m-one"]}, self.first_trial())
+        firsts = [n for n, line in enumerate(lines) if line.startswith(("TRIAL model", "BAND tier"))]
+        self.assertEqual([lines[n].split(" ")[0] for n in firsts], ["TRIAL", "TRIAL", "BAND", "BAND"], "the band follows the models")
+        for a, n, word in ((6, 7, "above"), (17, 20, "within"), (6, 20, "within"), (21, 24, "above"), (5, 17, "below")):
+            with self.subTest(share=f"{a}/{n}"):
+                line = hive.band_lines({"m": {1: [a, n]}})[0]
+                self.assertIn(f" {word} ", line)
+                self.assertIn(f"({100 * a / n:.1f} %)", line, "the figure says what the verdict read")
+
+    def test_the_band_leaves_probes_out_and_reads_no_tier_beyond_three(self):
+        tasks = {**self.TRIAL_TASKS, "p-0004": {"id": "p-0004", "files": ["d.c"], "kind": "probe", "goal": {"kind": "metric", "name": "g",
+                 "min": 0.1}}, "p-0005": {"id": "p-0005", "files": ["e.c"], "tier": 5}}
+        events = self.first_trial() + [self.deal("p-0004", "2026-11-30T06:00:00Z"),
+                                       self.verdict("p-0004", "2026-11-30T06:00:00Z", "2026-11-30T06:30:00Z", "accepted", "m-one"),
+                                       self.deal("p-0005", "2026-11-30T07:00:00Z"),
+                                       self.verdict("p-0005", "2026-11-30T07:00:00Z", "2026-11-30T07:30:00Z", "accepted", "m-one")]
+        lines = self.trial({"models": ["m-one"]}, events, tasks)
+        self.assertIn("TRIAL model m-one: tier 1 1/2 accepted, tier 3 1/1 accepted.", lines, "no probe; a tier of 5 read as 3")
+        self.assertFalse([line for line in lines if line.startswith(("BAND tier 4", "BAND tier 5"))])
 
     def test_a_trial_is_read_through_the_command_from_a_state_clone(self):
         clone, commit = self.project_at({"hive/project.json": json.dumps({"judge": {"kind": "common"}, "models": ["m-one"], "deal_hours": 3}),
