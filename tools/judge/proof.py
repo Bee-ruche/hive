@@ -183,7 +183,7 @@ def image_of():
                 shutil.copyfile(os.path.join(PROOF, relative), os.path.join(context, relative))
             network = os.environ.get("BEE_JUDGE_NETWORK")
             command = ["docker", "build", "-q", "-t", label] + (["--network", network] if network else []) + [context]
-            built = subprocess.run(command, capture_output=True, text=True)
+            built = container.docker_build(command)
         finally:
             shutil.rmtree(context, ignore_errors=True)
         if built.returncode != 0:

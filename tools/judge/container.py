@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 
 from reading import JudgeError, MachineFailure, Refusal, clean, copy_out, log
 
@@ -38,6 +39,10 @@ GRACE = 30  # a container the judge launches for its own commands ends itself th
 # The judge's caller may name every container of one judgement by a label of its own (BEE_JUDGE_LABEL, the hive's common kind),
 # to remove those left running by a judge it had to kill (hive.py: judge_process).
 LABEL = re.compile(r"[0-9a-f]{16,64}")
+# An image build reaches the network (the base image's mirror, Ubuntu's archive), which fails at times for minutes: a failed
+# build is tried again after each of these pauses (seconds). A build that fails for the project's own reason (a package
+# that does not exist) fails the same way each time, and the judge says so once they are spent.
+BUILD_PAUSES = (30, 90)
 
 
 def place_at(mounts):
@@ -165,6 +170,18 @@ def dockerfile(packages):
     return text + "\n# The unprivileged user everything else runs as (Docker.launch passes --user too).\nUSER 65534:65534\nWORKDIR /\n"
 
 
+def docker_build(command):
+    """Runs an image build (`docker build …`), tried again after each of BUILD_PAUSES while it fails; the last attempt's
+    result is returned, success or not."""
+    for pause in BUILD_PAUSES:
+        r = subprocess.run(command, capture_output=True, text=True)
+        if r.returncode == 0:
+            return r
+        log(f"the image build failed ({clean(r.stderr[-300:], 300)}); tried again in {pause} s")
+        time.sleep(pause)
+    return subprocess.run(command, capture_output=True, text=True)
+
+
 def build_image(packages, network=None):
     text = dockerfile(packages)
     label = "bee-common-judge:" + hashlib.sha256(text.encode()).hexdigest()[:16]
@@ -176,7 +193,7 @@ def build_image(packages, network=None):
         with open(os.path.join(context, "Dockerfile"), "w", encoding="utf-8") as f:
             f.write(text)
         command = ["docker", "build", "-q", "-t", label] + (["--network", network] if network else []) + [context]
-        r = subprocess.run(command, capture_output=True, text=True)
+        r = docker_build(command)
     finally:
         shutil.rmtree(context, ignore_errors=True)
     if r.returncode != 0:

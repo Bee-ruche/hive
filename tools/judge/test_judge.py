@@ -726,6 +726,18 @@ class TestImage(unittest.TestCase):
             with self.assertRaises(reading.JudgeError):
                 container.dockerfile([wrong_one])
 
+    def test_a_failed_build_is_tried_again_after_each_pause(self):
+        """The network a build reaches fails at times for minutes: a failed build is tried again after each pause, and the
+        last attempt's answer is the build's, success or not."""
+        failed, built = (subprocess.CompletedProcess([], code, "", "E: cannot connect") for code in (1, 0))
+        for answers, calls, pauses in (([failed, failed, built], 3, [30, 90]), ([failed] * 3, 3, [30, 90]), ([built], 1, [])):
+            with mock.patch.object(container.subprocess, "run", side_effect=answers) as run, \
+                    mock.patch.object(container.time, "sleep") as sleep:
+                r = container.docker_build(["docker", "build", "-q", "-t", "x", "."])
+            self.assertEqual(r.returncode, answers[-1].returncode)
+            self.assertEqual(run.call_count, calls)
+            self.assertEqual([c.args[0] for c in sleep.call_args_list], pauses)
+
 
 # ------------------------------------------------------------------ ruche-0037: the same conditions in every mode
 
