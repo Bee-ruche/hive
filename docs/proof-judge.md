@@ -8,8 +8,9 @@ progress is statements a proof assistant accepts. It draws on what agents we sen
 in Lean 4 saw (November 2026), summed up as risks any such judge meets, so that the decision can be taken on something
 concrete.
 
-**Only the checker and the runner of "What is built" exist; the measured limits, the statements' gate and the rest
-are not built.** Where this page names a practice of the panel (P01, P03…), it is one the hive has for its other kinds. The soundness argument
+**Only the checker, the runner and the second kernel of "What is built" exist; the measured limits, the statements'
+gate and the rest are not built.** Where this page names a practice of the panel (P01, P03…), it is one the hive has
+for its other kinds. The soundness argument
 is a sketch, not reviewed by an expert of Lean's kernel: the judge's author hardens it with a suite of known attacks it
 must refuse, as the hive's other judges have.
 
@@ -226,18 +227,27 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     or a special file is refused.
   - Only the first step's one compiled file crosses, a regular file under a bound of size, into a read-only folder
     holding it alone; anything else the first step left is the judge's failure.
-  - The verdict comes from the second step alone: accepted on its exit code 0 with a last line `ACCEPTED`, refused on
-    its exit code 1 with a last line `REFUSED`; what the first step prints counts only when it refuses. Any other
+  - The verdict comes from the second step: refused on its exit code 1 with a last line `REFUSED`; on its exit code 0
+    with a last line `ACCEPTED`, a third step must agree before the candidate is accepted. What the first step prints
+    counts only when it refuses. Any other
     ending, and Docker's own failures, are the judge's failure; a step stopped at its time or memory bound is a
     « limit », kept apart from both (section 4). Who pays for repeated limits is for the hive's ruling, with the kind.
+  - **The third step, a second kernel**, in a container of its own: Lean's exporter (`lean4export`, in the release)
+    writes the solution and all it rests on, and `nanoda`, a type checker written apart from Lean's kernel (in Rust,
+    also in the release), checks them again with the three axioms alone. The export must leave no error and end with
+    the solution, since the exporter ends well even where it finds no such constant and then exports nothing. A
+    disagreement is the judge's failure, never an acceptance. (`lean4lean`, also in the release, cannot read this
+    release's compiled files.)
   - Its tests play misbehaving steps with shell scripts: a first step that prints `ACCEPTED`, leaves another file, a
     link or a folder, or a module too large; a second step that writes, sees more than its module, or whose code and
-    last line disagree; a step past its time or its memory, or writing past its tmpfs. Every case of the suite goes through the runner, and the
+    last line disagree; a step past its time or its memory, or writing past its tmpfs; and a second step that accepts everything, after
+    plain Lean, which the second kernel does not follow on an axiom, a `sorry` or a missing solution. Every case of the
+    suite goes through the runner, and the
     cases marked `alone` go through it with plain Lean as the first step.
 
-Not built yet: the measured limits of section 4, the statements' gate of section 6, the second independent kernel (the Lean
-release ships `lean4lean` and `nanoda`, independent kernels, and `leanchecker`), a warm library (Mathlib), and the judge
-kind below.
+Not built yet: the measured limits of section 4 (the third step writes its export in the container's `/tmp`, 64 MiB,
+which a project on a large library would need raised), the statements' gate of section 6, a warm library (Mathlib), and
+the judge kind below.
 
 ## How it would sit in the hive
 

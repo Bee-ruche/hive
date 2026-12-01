@@ -1,25 +1,28 @@
-"""The proof judge's runner (docs/proof-judge.md): a candidate's one file judged by the two programs, each in a fresh
-container of the judge's image.
+"""The proof judge's runner (docs/proof-judge.md): a candidate's one file judged by the two programs and a
+second kernel, each in a fresh container of the judge's image.
 
     python3 run.py <image> <workspace> <candidate.lean> <statement> <module>...
 
 The workspace is the judge's own folder, built from the judged tip and never written by a candidate: `bin/bee_compile`
 and `bin/bee_verify`, `allowed-kinds.txt`, and `lib/`, the project's compiled modules (the search path). It is mounted
-read-only in both containers.
+read-only in every container.
 
 1. **The first step** (bee_compile) reads the candidate's file and writes its compiled module, `Candidate.olean`, in a
    folder of its own. It gives no verdict: what it prints counts only when it refuses.
 2. **Between the two**, only that one file crosses, by a fixed name, a regular file under a bound of size; anything
    else the first step left (another file, a link, a folder) is the judge's failure.
 3. **The second step** (bee_verify), in a new container, reads that file from a read-only folder holding it alone and
-   gives the verdict: accepted only on its exit code 0 with a last line `ACCEPTED`; refused on its exit code 1 with a
-   last line `REFUSED`.
+   gives the verdict: refused on its exit code 1 with a last line `REFUSED`; on its exit code 0 with a last line
+   `ACCEPTED`, accepted only if the third step agrees.
+4. **The third step**, a second kernel (KERNEL, below), in a new container with that same folder: the solution exported
+   by Lean's exporter and checked again by nanoda, a type checker written apart from Lean's kernel. A disagreement is
+   the judge's failure.
 
 Prints one line of JSON, `{"verdict", "step", "reason"}`, and exits with the verdict's code:
 - 0 `accepted`;
-- 1 `refused` (the candidate's file, by one of the two steps' reasons);
-- 2 `failed`, the judge's own failure, which says nothing of the proof (any other ending of either step, and Docker's
-  own failures);
+- 1 `refused` (the candidate's file, by one of the first two steps' reasons);
+- 2 `failed`, the judge's own failure, which says nothing of the proof (any other ending of a step, the second kernel's
+  disagreement, and Docker's own failures);
 - 3 `limit`, a step stopped at its time or memory bound.
 
 A limit is kept apart from both: the candidate is not refused for it (section 4), and who pays for repeated limits is
@@ -49,6 +52,20 @@ SECONDS = 600  # each step's time bound
 MEMORY = "4g"  # each step's memory bound
 PIDS = 256  # Lean's threads count as processes
 VERDICTS = {"accepted": 0, "refused": 1, "failed": 2, "limit": 3}
+# The third step, the second kernel: the solution and all it rests on exported by Lean's own exporter (lean4export, in the
+# release), then checked again by nanoda, a type checker written apart from Lean's kernel (in Rust, shipped in the
+# release), with the three axioms alone. The export goes to the container's /tmp first: a failed export never feeds the
+# checker a part of itself. The exporter ends with 0 even where it panics (a constant not found: it then exports
+# nothing, which the checker passes), so the export must leave no error and end with a theorem, the solution, dumped
+# after all it rests on.
+KERNEL = ('export LEAN_PATH=/workspace/lib:/crossed; '
+          'leanexport Candidate -- "$1" > /tmp/export.ndjson 2> /tmp/export.err || { echo "EXPORT-FAILED $?"; exit 3; }; '
+          'if [ -s /tmp/export.err ]; then echo "EXPORT-FAILED $(head -c 160 /tmp/export.err | tr -c "[:print:]" " ")"; exit 3; fi; '
+          'tail -n 1 /tmp/export.ndjson | grep -q \'^{"thm":\' || { echo "EXPORT-FAILED it does not end with the solution"; exit 3; }; '
+          'exec nanoda_bin /settings/nanoda.json < /tmp/export.ndjson')
+NANODA = {"use_stdin": True, "permitted_axioms": ["propext", "Classical.choice", "Quot.sound"],
+          "unpermitted_axiom_hard_error": False, "nat_extension": True, "string_extension": True, "print_success_message": True}
+CHECKED = re.compile(rb"^Checked [0-9]+ declarations with no typechecker errors", re.M)
 
 
 def verdict(word, step, reason):
@@ -130,7 +147,7 @@ def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memo
     check_workspace(workspace)
     docker = Docker(image, memory=memory)
     with tempfile.TemporaryDirectory(prefix="bee-proof-", ignore_cleanup_errors=True) as work:  # (what a step wrote is its user's)
-        source, compiled, crossed = (os.path.join(work, n) for n in ("source", "compiled", "crossed"))
+        source, compiled, crossed, settings = (os.path.join(work, n) for n in ("source", "compiled", "crossed", "settings"))
         os.makedirs(source)
         data = read_candidate(candidate)
         if data is None:
@@ -173,16 +190,28 @@ def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memo
             if limit:
                 return verdict("limit", "verify", limit)
             said = last_line(ran.stdout)
-            if ran.returncode == 0 and said.startswith("ACCEPTED "):
-                return verdict("accepted", "verify", said)
             if ran.returncode == 1 and said.startswith("REFUSED "):
                 return verdict("refused", "verify", said)
-            return verdict("failed", "verify", f"exit {ran.returncode}: {said}")
+            if not (ran.returncode == 0 and said.startswith("ACCEPTED ")):
+                return verdict("failed", "verify", f"exit {ran.returncode}: {said}")
+            accepted = said
+            os.makedirs(settings)
+            with open(os.path.join(settings, "nanoda.json"), "w", encoding="utf-8") as f:
+                json.dump(NANODA, f)
+            os.chmod(os.path.join(settings, "nanoda.json"), 0o444)
+            os.chmod(settings, 0o555)
+            ran, limit = step(docker, ["sh", "-c", KERNEL, "kernel", f"{statement}.solution"],
+                              [(workspace, "/workspace", True), (crossed, "/crossed", True), (settings, "/settings", True)], seconds)
+            if limit:
+                return verdict("limit", "kernel", limit)
+            if ran.returncode == 0 and CHECKED.search(ran.stdout):
+                return verdict("accepted", "verify", accepted)
+            return verdict("failed", "kernel", f"the second kernel does not agree: exit {ran.returncode}: {last_line(ran.stdout)}")
         except MachineFailure as e:
             return verdict("failed", "machine", str(e))
         finally:
             try:
-                for folder in (source, crossed):
+                for folder in (source, crossed, settings):
                     if os.path.isdir(folder):
                         os.chmod(folder, 0o755)
             finally:

@@ -49,7 +49,7 @@ class TestItsSetting(unittest.TestCase):
 class TestTheRunner(unittest.TestCase):
 
     def fake(self, compile_script=None, verify_script=None):
-        """A copy of the workspace where the named programs are shell scripts. Every folder and file of it is writable by all,
+        """A copy of the workspace where the named programs are shell scripts (the real ones beside them, `.real`). Every folder and file of it is writable by all,
         so that only the mount's read-only flag keeps a step from writing there."""
         folder = tempfile.mkdtemp(prefix="bee-proof-ws-")
         self.addCleanup(shutil.rmtree, folder, True)
@@ -57,6 +57,7 @@ class TestTheRunner(unittest.TestCase):
         for name, script in (("bee_compile", compile_script), ("bee_verify", verify_script)):
             if script is not None:
                 path = os.path.join(folder, "bin", name)
+                os.rename(path, path + ".real")  # (a script may still hand over to the real program)
                 with open(path, "w", encoding="utf-8") as f:
                     f.write("#!/bin/sh\n" + script + "\n")
         for root, folders, files in os.walk(folder):
@@ -98,8 +99,9 @@ class TestTheRunner(unittest.TestCase):
     def test_the_first_step_cannot_write_the_workspace(self):
         """The same read-only mount in the first step, which reads the candidate: /workspace writable by all in the fake copy,
         /source written by nobody."""
-        script = ('for p in /workspace/x /workspace/lib/x /source/x; do (: > "$p") 2>/dev/null && exit 2; done; : > "$4"')
-        got = self.judge(self.fake(compile_script=script, verify_script="echo ACCEPTED x; exit 0"))
+        script = ('for p in /workspace/x /workspace/lib/x /source/x; do (: > "$p") 2>/dev/null && exit 2; done; '
+                  'exec /workspace/bin/bee_compile.real "$@"')
+        got = self.judge(self.fake(compile_script=script))
         self.assertEqual(got["verdict"], "accepted", got)
 
     def test_the_first_step_never_gives_the_verdict(self):
@@ -131,9 +133,21 @@ class TestTheRunner(unittest.TestCase):
         also kept by its modes, 0555 and 0444; its mount is read-only all the same.)"""
         script = ('[ "$(ls -A /crossed)" = Candidate.olean ] || exit 2; '
                   'for p in /crossed/x /workspace/x /crossed/Candidate.olean; do (: > "$p") 2>/dev/null && exit 2; done; '
-                  '[ -e /source ] || [ -e /compiled ] && exit 2; echo ACCEPTED alone; exit 0')
+                  '[ -e /source ] || [ -e /compiled ] && exit 2; exec /workspace/bin/bee_verify.real "$@"')
         got = self.judge(self.fake(verify_script=script))
         self.assertEqual(got["verdict"], "accepted", got)
+
+    def test_a_second_step_that_accepts_wrongly_is_caught_by_the_second_kernel(self):
+        """Plain Lean as the first step and a second step that accepts everything: the second kernel (lean4export and nanoda)
+        does not agree with an axiom, a sorry or a missing solution, and the verdict is never accepted; on the honest proof
+        both kernels agree."""
+        lying = self.fake(compile_script='cd /source && exec lean -o "$4" Candidate.lean', verify_script="echo ACCEPTED lying; exit 0")
+        for name in ("bad_axiom", "bad_sorry", "bad_no_solution"):
+            case = os.path.join(HERE, "suite", name + ".lean")
+            with self.subTest(case=name):
+                self.assertFailed(self.judge(lying, candidate=case, statement=headers(case)[0]), "kernel", "does not agree")
+        honest = self.judge(lying)
+        self.assertEqual((honest["verdict"], honest["reason"]), ("accepted", "ACCEPTED lying"), honest)
 
     def test_the_second_step_s_verdict_needs_both_its_code_and_its_line(self):
         for script, word in (("echo nothing; exit 0", "failed"),
