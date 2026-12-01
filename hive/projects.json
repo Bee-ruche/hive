@@ -3,6 +3,7 @@
  "projects": [
   "Bee-ruche/minizBee",
   "Bee-ruche/cjsonRustBee",
-  "Bee-ruche/blackboxBee"
+  "Bee-ruche/blackboxBee",
+  "Bee-ruche/proofBee"
  ]
 }
