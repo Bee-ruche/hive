@@ -8,8 +8,8 @@ the hive", below). It has judged no project on a hosted runner yet. A fourth kin
 `docs/practices.md` (K3, prove): progress is statements a proof assistant accepts. It draws on what agents we sent into
 public swarms that work this way in Lean 4 saw (November 2026), summed up as risks any such judge meets.
 
-**The checker, the runner, the second kernel and the judge kind of "What is built" exist; the measured limits, the
-statements' gate, reductions and the rest are not built.** Where this page names a practice of the panel (P01, P03…), it is one the hive has
+**The checker, the runner, the second kernel, the judge kind and the statements' gate of "What is built" exist; the
+measured limits, reductions and the rest are not built.** Where this page names a practice of the panel (P01, P03…), it is one the hive has
 for its other kinds. The soundness argument
 is a sketch, not reviewed by an expert of Lean's kernel: the judge's author hardens it with a suite of known attacks it
 must refuse, as the hive's other judges have.
@@ -139,6 +139,8 @@ nor always that it says anything. A new statement is a task only once:
   another constant does not count, and a statement with no hypotheses needs none. Without a witness, a statement whose
   premises contradict each other lets anything be « proved », and the kernel accepts that. A witness made of
   degenerate values still passes: that is for the architect's reading.
+  (Built, "What is built": the statements' gate, which derives the witness's type from the statement's binders, as
+  said there, rather than from a constant `Hyps`.)
 - **the architect has read it against its source**, which the task quotes (P10 has the cutter quote it; the
   architect's reading is a requirement of this kind). The reading looks for what no witness catches: junk values
   (`x / 0 = 0`), subtraction truncated at zero on the naturals, conventions on empty sums, coercions, and a
@@ -257,6 +259,27 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     itself refusing a theorem whose proof was replaced by its statement. Every case of the
     suite goes through the runner, and the
     cases marked `alone` go through it with plain Lean as the first step.
+- **The statements' gate** (`proof.py --statements-gate`, its Lean program `gate/Gate.lean`, tested by
+  `tools/judge/test_proof.py`), section 6's first two points, in the kind's image without network: the project's
+  statements compiled, its witnesses (`bee/proof/Witnesses.lean`, the module `Witnesses`, theorems
+  `Witnesses.<statement>`) compiled where it holds them, then one line for each statement of the manifest:
+  - WRONG where the statement is no theorem of the module, its type is no proposition, its type rests on an axiom
+    beyond the standard three (a definition built on `sorry` or on an axiom), or its body is not left open (it does not
+    rest on `sorryAx`: a task for it would be done already);
+  - with hypotheses, its witness's type is derived from the statement alone: its binders up to its last hypothesis,
+    each data binder (and each hypothesis a later binder names) made `∃`, each other hypothesis `∧`, in their order.
+    A hypothesis is a binder whose type is a proposition and whose name is the author's own, as `(h : P)` writes one;
+    a premise written in the conclusion (`P → Q`, `∀ x ∈ s, …`) gets a name of Lean's making and stays the
+    conclusion's. The witness must be a theorem of that type (up to definitional equality: a proof of the one is a
+    proof of the other), with the statement's universe parameters, resting on the standard axioms alone: WRONG
+    otherwise, and a NOTE where there is none (its hypotheses are not shown satisfiable, and the architect's reading
+    stands for them, as the founder chose for the first project);
+  - OK otherwise.
+  Exit code 0 when no line says WRONG, 1 when one does or the statements or the witnesses do not compile, 2 when the
+  gate could not run. `hive.py measure` runs it first; a project's own check can run it on a pull request. Its axioms
+  are read as Lean's `collectAxioms` reads them, from what each module's compilation recorded: the gate guards against
+  the architect's mistakes, not against a statements file written to fool it. It is not run by the hive's run: a task
+  is still cut on the architect's reading.
 - **The judge kind** (`tools/judge/proof.py`, tested by `tools/judge/test_proof.py` on the toy `tools/judge/proof_toy/`,
   in the same CI job): what the hive's judging step calls, as it calls the other kinds (below, "How it sits in the
   hive").
@@ -309,9 +332,13 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   and every file of `tools/judge/proof/` beside the protocol's other judge programs (`judge_identity`), and holds
   across the commits that change only other tasks' files, for the reason `docs/cutter.md` gives.
 - **The doctor and the measure** read the manifest as the kind does; the doctor holds each open task to one statement's
-  proof file, and notes a statement whose proof file the tip does not hold. The measure judges the tip against itself
-  (the canary through every step): the kind measures no time or memory of a step, and says the manifest's `memory_mb`
-  beside the memory of the machine it runs on.
+  proof file, notes a statement whose proof file the tip does not hold, and holds the witnesses to a plain file (it
+  runs no file of the project: their gate is the measure's). The measure runs the statements' gate, judges the tip
+  against itself (the canary through every step), then the project's own proofs as candidates (a `--proofs` folder of
+  the architect's, and the tip's proof files that are no stubs). The kind's report says the seconds each step took
+  (its own two, and the runner's three), which no verdict depends on: the measure says the longest beside the
+  manifest's `seconds`, and proposes a bound from the project's own steps. It measures no memory of a step, and says
+  the manifest's `memory_mb` beside the memory of the machine it runs on.
 
 ## Not built yet
 
@@ -321,9 +348,11 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
 - Bounds that fit the run's machine: the canary passes on any machine, so a manifest whose `memory_mb` or `seconds` the
   machine that judges cannot give (the hosted runner of the project's run) stops honest proofs at a limit, and each
   costs its deal a failure. `hive.py measure` says `memory_mb` beside the memory of the machine it runs on (NOTE
-  memory); the architect keeps the bounds within the run's machine.
-- The statements' gate of section 6 (the witness, the audit of a statement's own type): the architect reads each
-  statement against its source, as the founder chose for the first project.
+  memory) and the seconds of each step of the canary and of the project's proofs on that machine; the architect keeps
+  the bounds within the run's machine.
+- The statements' gate in the run: `hive.py measure` and a project's own check run it, but a task is cut on the
+  architect's reading, and no run stops a statement the gate refuses. A witness is not required: a statement with
+  hypotheses and none is a NOTE.
 - A warm library (Mathlib) and its versions in the manifest: the first project uses Lean's own library alone.
 - The blueprint of section 7: a proof that imports other proofs, reductions, progress over root statements.
 - A checked proof that a statement's hypotheses contradict each other closing its task: a new rule.

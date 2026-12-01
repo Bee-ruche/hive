@@ -74,6 +74,54 @@ theorem _root_.Statements.add_comm.solution {a b : Nat} : a + b = b + a := by
 """
 
 
+# The statements' gate on the toy, with statements of its own added (TestTheJudge.test_the_statements_gate), their
+# witnesses, and (name, the gate's word, words of what it says) for each.
+GATE_STATEMENTS = """
+theorem le_step (a b : Nat) (h : a ≤ b) : a ≤ b + 1 := sorry
+
+theorem two_hyps (a b : Nat) (hab : a < b) (hb : b < 10) : a < 10 := sorry
+
+theorem no_witness (n : Nat) (h : 0 < n) : n - 1 < n := sorry
+
+theorem in_conclusion (l : List Nat) : ∀ x ∈ l, x ∈ l := sorry
+
+theorem arrow (n : Nat) : n = 5 → n + 1 = 6 := sorry
+
+theorem proved (n : Nat) : n = n := rfl
+
+def hole : Nat := sorry
+
+theorem on_hole : hole = hole := sorry
+
+theorem leaning (n : Nat) (h : n = 5) : n + 1 = 6 := sorry
+
+theorem witness_no_theorem (n : Nat) (h : n = 1) : n + 1 = 2 := sorry
+"""
+GATE_WITNESSES = """import Statements
+
+namespace Witnesses
+
+theorem le_step : ∃ (a b : Nat), a ≤ b := ⟨1, 2, by decide⟩
+
+theorem two_hyps : ∃ (a : Nat), ∃ (b : Nat), a < b := ⟨0, 1, by decide⟩
+
+theorem leaning : ∃ (n : Nat), n = 5 := sorry
+
+def witness_no_theorem : Nat := 1
+
+end Witnesses
+"""
+GATE_CASES = (("le_step", "OK", "shown satisfiable by its witness"),
+              ("two_hyps", "WRONG", "its witness does not have the type its hypotheses give"),
+              ("no_witness", "NOTE", "not shown satisfiable: no witness"),
+              ("in_conclusion", "OK", "no hypothesis"),
+              ("arrow", "OK", "no hypothesis"),
+              ("proved", "WRONG", "its body is not left open"),
+              ("on_hole", "WRONG", "its type rests on [sorryAx]"),
+              ("leaning", "WRONG", "its witness rests on [sorryAx]"),
+              ("witness_no_theorem", "WRONG", "its witness is not a theorem"))
+
+
 def write_tree(root, changes=None, source=TOY):
     """The toy's tree (or `source`'s) written at root, each change a file's text or None to remove it."""
     root = Path(root)
@@ -167,6 +215,60 @@ class TestTheManifest(unittest.TestCase):
         self.assertIn("| some (.thmInfo _) => pure ()", text)
 
 
+class TestTheGatesProgram(unittest.TestCase):
+    """The statements' gate (proof.py --statements-gate, docs/proof-judge.md, section 6): its Lean file, and how its
+    lines are read, with Docker stood in for. The gate itself runs in the kind's image: TestTheJudge."""
+
+    def test_its_file_imports_the_witnesses_only_where_the_project_holds_them_and_names_each_statement(self):
+        with_witnesses, without = proof.gate_program(MANIFEST, True), proof.gate_program(MANIFEST, False)
+        self.assertTrue(with_witnesses.startswith("import Lean\nimport Statements\nimport Witnesses\n"))
+        self.assertTrue(without.startswith("import Lean\nimport Statements\n/-!"), without[:60])
+        for name in MANIFEST["statements"]:
+            self.assertEqual(without.count(f'#eval beeGate "{name}" `Statements.«{name}» `Witnesses.«{name}»\n'), 1)
+        self.assertEqual(without.count("\n#eval beeGate"), len(MANIFEST["statements"]))
+
+    def gate(self, stdout, witnesses=True, raised=None):
+        """(what proof.gate says, the script its container ran) on the toy, with or without witnesses, the container
+        stood in for: it prints `stdout`, or raises `raised`."""
+        tmp = Path(tempfile.mkdtemp(prefix="bee-proof-gate-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        tip = write_tree(tmp / "tip", {"bee/proof/Witnesses.lean": "import Statements\n"} if witnesses else None)
+        ran = type("Ran", (), {"stdout": stdout.encode(), "returncode": 0})
+        proof.STATE.clear()
+        with mock.patch.object(proof, "TMPFS", False), mock.patch.object(proof, "image_of", return_value="sha256:" + "0" * 64), \
+                mock.patch.object(proof.reference, "launch", side_effect=raised or (lambda *args, **named: ran)) as launch:
+            said = proof.gate(type("Args", (), {"tip": str(tip)}), str(tmp))
+        return said, launch.call_args[0][1][2]
+
+    def test_its_lines_are_read_one_for_each_statement_in_the_manifests_order(self):
+        lines = ("noise\nBEE-GATE sum_upto OK no hypothesis: no witness needed\nBEE-GATE add_comm NOTE no witness\n"
+                 "BEE-GATE double WRONG its witness rests on [sorryAx]\n")
+        said, script = self.gate(lines)
+        self.assertEqual(said, [("add_comm", "NOTE", "no witness"), ("double", "WRONG", "its witness rests on [sorryAx]"),
+                                ("sum_upto", "OK", "no hypothesis: no witness needed")])
+        self.assertIn("lean -o /built/Witnesses.olean Witnesses.lean", script)
+        said, script = self.gate(lines, witnesses=False)
+        self.assertNotIn("Witnesses", script, "no witnesses compiled where the project holds none")
+
+    def test_a_statement_it_says_nothing_of_or_a_line_it_should_not_say_is_the_gates_failure(self):
+        for lines in ("BEE-GATE add_comm OK x\nBEE-GATE double OK x\n",
+                      "BEE-GATE add_comm OK x\nBEE-GATE double OK x\nBEE-GATE sum_upto OK x\nBEE-GATE add_comm OK y\n",
+                      "BEE-GATE add_comm OK x\nBEE-GATE double OK x\nBEE-GATE sum_upto OK x\nBEE-GATE other OK x\n"):
+            with self.subTest(lines=lines), self.assertRaises(JudgeError) as caught:
+                self.gate(lines)
+            self.assertNotIsInstance(caught.exception, Refusal)
+
+    def test_statements_or_witnesses_that_do_not_compile_are_the_projects_doing(self):
+        for status, words in ((3, "the project's statements (bee/proof/Statements.lean) do not compile: oops"),
+                              (4, "the project's witnesses (bee/proof/Witnesses.lean) do not compile: oops")):
+            with self.subTest(status=status), self.assertRaises(Refusal) as caught:
+                self.gate("", raised=JudgeError(f"the statements' gate: exit status {status}. oops"))
+            self.assertEqual(str(caught.exception), words)
+        with self.assertRaises(JudgeError) as caught:
+            self.gate("", raised=JudgeError("the statements' gate: exit status 5. the gate's own program"))
+        self.assertNotIsInstance(caught.exception, Refusal)
+
+
 class TestTheOutcomes(unittest.TestCase):
     """How each ending of a step is answered, with Docker stood in for: a step stopped at its time or memory bound, in
     the runner, and a container of the kind's own past its time, are failures to judge (2), never refusals (1)."""
@@ -221,6 +323,19 @@ class TestTheOutcomes(unittest.TestCase):
                 self.assertEqual((got, report["code"], "fault" in report), (code, code, False), report)
                 if said["verdict"] == "limit":
                     self.assertIn("says nothing of the proof", report["reason"])
+
+    def test_the_report_holds_the_seconds_of_each_step_that_ran(self):
+        """The seconds each step took (hive.py measure reads them; no verdict depends on them): the kind's own two, and the
+        runner's three as it says them, numbers alone and under its steps' names alone."""
+        said = {"verdict": "accepted", "step": "verify", "reason": "ACCEPTED x",
+                "seconds": {"compile": 1.5, "verify": 2, "kernel": 0.5, "other": 3, "workspace": 9, "bad": "x"}}
+        got, report = self.answer(runner=self.runner(said))
+        self.assertEqual(got, 0, report)
+        self.assertEqual(sorted(report["seconds"]), ["compile", "kernel", "statements", "verify", "workspace"], report)
+        self.assertEqual((report["seconds"]["compile"], report["seconds"]["verify"], report["seconds"]["kernel"]), (1.5, 2, 0.5))
+        self.assertLess(report["seconds"]["workspace"], 9, "the kind's own step timed by the kind, never as the runner says it")
+        got, report = self.answer(runner=self.runner({"verdict": "refused", "step": "compile", "reason": "REFUSED x", "seconds": "x"}))
+        self.assertEqual((got, sorted(report["seconds"])), (1, ["statements", "workspace"]), report)
 
     def test_a_docker_timeout_in_the_runner_is_a_limit_and_a_failure_to_judge(self):
         """The real runner, its containers stood in for: Docker.launch's word for a container stopped at its time (a
@@ -372,6 +487,39 @@ class TestTheJudge(unittest.TestCase):
                 self.assertEqual(answer, {"code": 2, "report": {}, "fault": "tip"}, reason)
                 self.assertIn(words, reason)
                 self.assertEqual(self.ask(None, statement, base, itself=True)[0], {"code": 2, "report": {}, "fault": "tip"})
+
+    def gate(self, changes):
+        """(exit code, report) of proof.py --statements-gate on the toy with these changes, in the kind's image."""
+        tip = write_tree(self.trees() / "tip", changes)
+        report = tip.parent / "gate.json"
+        ran = subprocess.run([sys.executable, str(Path(self.registry) / "tools/judge/proof.py"), "--tip", str(tip), "--statements-gate",
+                              "--workdir", str(self.root / "work"), "--json", str(report)], capture_output=True, text=True, timeout=1200)
+        return ran.returncode, (json.loads(report.read_text(encoding="utf-8")) if report.exists() else ran.stderr)
+
+    def test_the_statements_gate(self):
+        """Section 6, built: each statement a theorem whose type rests on the standard axioms alone and whose body is left
+        open; with hypotheses, a witness of the type derived from the statement alone, on the standard axioms alone. A
+        statement with hypotheses and no witness is a NOTE; anything else wrong, a WRONG and the code 1."""
+        code, report = self.gate({})
+        self.assertEqual((code, [(g["statement"], g["word"]) for g in report["gate"]]),
+                         (0, [(name, "OK") for name in MANIFEST["statements"]]), report)
+        statements = (TOY / "bee/proof/Statements.lean").read_text(encoding="utf-8").replace("end Statements", GATE_STATEMENTS + "\nend Statements")
+        manifest = json.dumps({**MANIFEST, "statements": MANIFEST["statements"] + [name for name, _, _ in GATE_CASES]})
+        code, report = self.gate({"bee/proof/Statements.lean": statements, "bee/proof/Witnesses.lean": GATE_WITNESSES,
+                                  "bee/proof/project.json": manifest})
+        self.assertEqual(code, 1, report)
+        said = {g["statement"]: (g["word"], g["what"]) for g in report["gate"]}
+        for name, word, words in GATE_CASES:
+            with self.subTest(name):
+                self.assertEqual(said[name][0], word, said[name])
+                self.assertIn(words, said[name][1])
+        code, report = self.gate({"bee/proof/project.json": manifest, "bee/proof/Statements.lean": statements,
+                                  "bee/proof/Witnesses.lean": "import Statements\ntheorem x : oops := sorry\n"})
+        self.assertEqual(code, 1, report)
+        self.assertIn("the project's witnesses (bee/proof/Witnesses.lean) do not compile", report["reason"])
+        code, report = self.gate({"bee/proof/Statements.lean": "namespace Statements\ntheorem add_comm : oops := sorry\nend Statements\n"})
+        self.assertEqual(code, 1, report)
+        self.assertIn("the project's statements (bee/proof/Statements.lean) do not compile", report["reason"])
 
     def test_the_tip_judged_as_a_candidate_through_the_bases_own_judging(self):
         """The question the cutter's gate takes as its proof (judging: about_the_tip), on a real repository: the toy's tip

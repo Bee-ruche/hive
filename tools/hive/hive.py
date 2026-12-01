@@ -9934,10 +9934,30 @@ def doctor_judge(out, seen):
                                  "the run does not ask the judge whether the tip fails their task (it asks only about a task whose file the tip "
                                  "holds), though the judge, asked, refuses a missing file as it refuses a stub (failing); the architect's word "
                                  "stands for those tasks (a stub in each lets the run ask: docs/cutter.md, \"The proof at the tip\")")
+    if "statements" in manifest:
+        doctor_witnesses(out, entries, module)
     doctor_judge_tasks(out, seen, kind, manifest, module)
     seen.bounds = [f"judge.{kind}.{name}: {manifest[name]} (the kind takes {low} to {high})" for name, (low, high) in module.NUMBERS.items()] \
         + [f"judge.timeout_seconds: {given_seconds} s for one judgement, of which the judge gives the manifest's bounds {room} s (it keeps "
            f"{REFERENCE_MARGIN} s for its own copies and checks); they add up to {needed} s."]
+
+
+def doctor_witnesses(out, entries, module):
+    """A proof project's witnesses (docs/proof-judge.md, section 6), as files: bee/proof/Witnesses.lean, where the tip
+    holds it, a plain file within the bound the gate reads. What they prove is the statements' gate's to say: it compiles
+    them, and the doctor runs no file of the project; hive measure runs it (proof.py --statements-gate)."""
+    path = module.WITNESSES
+    mode, size = entries.get(path, (None, 0))
+    gate = "hive measure runs the statements' gate, which compiles them (the doctor runs no file of the project)"
+    if not inside(entries, path):
+        out.say("NOTE", "witnesses", f"the tip holds no {path}: no statement's hypotheses are shown satisfiable (docs/proof-judge.md, "
+                                     f"section 6); {gate} and names the statements that would need one")
+    elif mode not in ("100644", "100755"):
+        out.say("WRONG", "witnesses", f"{path} is not a plain file of the tip")
+    elif size > module.STATEMENTS_BYTES:
+        out.say("WRONG", "witnesses", f"{path} weighs {size} bytes, above the {module.STATEMENTS_BYTES} the statements' gate reads")
+    else:
+        out.say("NOTE", "witnesses", f"{path}, a plain file; whether each witness has the type its statement's hypotheses give: {gate}")
 
 
 def doctor_judge_tasks(out, seen, kind, manifest, module):
@@ -10031,6 +10051,127 @@ def judges_reason(folder):
             if isinstance(reason, str) and reason.strip():
                 return safe_text(reason.strip(), 240)
     return None
+
+
+PROOF_STEPS = ("workspace", "statements", "compile", "verify", "kernel")  # the proof judge's steps, as its report times them
+
+
+def judges_seconds(folder):
+    """The seconds each step took, as the proof judge's report says them in the folder of one judgement (« seconds »:
+    {step: seconds}, PROOF_STEPS alone, numbers alone); {} where it says none."""
+    status, report = read_untrusted(Path(folder) / "proof.json", STATE_BYTES)
+    seconds = report.get("seconds") if status == "ok" and isinstance(report, dict) else None
+    return {step: value for step, value in seconds.items() if step in PROOF_STEPS and number(value) and 0 <= value < 1e6} \
+        if isinstance(seconds, dict) else {}
+
+
+MEASURE_PROOFS = 20  # the most proofs of the project's own a proof project's measure judges as candidates, besides the canary
+GATE_SECONDS = 1800 + 3 * 600  # the statements' gate at most: its image made, and its container at three times the kind's longest step
+
+
+def statements_gate(registry, tree, workdir, timeout=GATE_SECONDS):
+    """(code, report) of the proof kind's statements' gate (proof.py --statements-gate, docs/proof-judge.md, section 6) on
+    a tree written out: 0 every statement passes or lacks a witness alone, 1 one does not (or the statements or the
+    witnesses do not compile), 2 the gate could not run. The report is the gate's own, read as untrusted data; a report
+    that does not agree with the exit code is a failure (2)."""
+    out = Path(workdir) / "gate.json"
+    command = [sys.executable, str(Path(registry) / "tools/judge/proof.py"), "--tip", str(tree), "--statements-gate",
+               "--workdir", str(workdir), "--json", str(out)]
+    try:
+        ran = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 2, {"reason": f"the gate did not end within {timeout} s"}
+    status, report = read_untrusted(out, STATE_BYTES)
+    if status != "ok" or not isinstance(report, dict) or report.get("code") != ran.returncode or ran.returncode not in (0, 1, 2):
+        return 2, {"reason": safe_text(ran.stderr.decode("utf-8", "replace").strip()[-400:] or "the gate wrote no report", 400)}
+    return ran.returncode, report
+
+
+def gate_lines(out, code, report):
+    """The statements' gate, said: a WRONG line for each statement it refuses (8 at most, then how many more), one NOTE
+    for those whose hypotheses no witness shows satisfiable, an OK line when it refuses none; a WRONG line when the
+    statements or the witnesses do not compile, or the gate could not run."""
+    said = [entry for entry in report.get("gate") or () if isinstance(entry, dict)] if code in (0, 1) else []
+    if code == 2 or (code == 1 and not said):
+        out.say("WRONG", "statements", (("the statements' gate could not run: " if code == 2 else "") + safe_text(report.get("reason") or "", 300))
+                or "the statements' gate failed and said nothing")
+        return
+    wrong = [entry for entry in said if entry.get("word") == "WRONG"]
+    unshown = [str(entry.get("statement")) for entry in said if entry.get("word") == "NOTE"]
+    for entry in wrong[:8]:
+        out.say("WRONG", f"statement-{safe_text(entry.get('statement'), 64)}", safe_text(entry.get("what"), 300))
+    if len(wrong) > 8:
+        out.say("WRONG", "statements", f"{len(wrong) - 8} more statement(s) the gate refuses")
+    if unshown:
+        out.say("NOTE", "witnesses", wrapped_names(f"{len(unshown)} statement(s) with hypotheses no witness shows satisfiable "
+                                                   "(docs/proof-judge.md, section 6: the architect's reading stands for them)", unshown))
+    if not wrong:
+        witnessed = sum(1 for entry in said if entry.get("word") == "OK" and "witness needed" not in str(entry.get("what")))
+        out.say("OK", "statements", f"{len(said)} statement(s) pass the statements' gate (docs/proof-judge.md, section 6): each a theorem "
+                                    f"left open, its type on the standard axioms alone; {witnessed} with hypotheses shown satisfiable by "
+                                    "a witness")
+
+
+def wrapped_names(sentence, names, most=12):
+    """A sentence and the first `most` names, then how many more."""
+    shown = ", ".join(safe_text(name, 64) for name in names[:most])
+    return f"{sentence}: {shown}" + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def proofs_to_time(repo, tip, manifest, given):
+    """The proofs of the project's own measure judges as candidates, to time real proofs and not the canary alone:
+    [(statement, its bytes, where it comes from)]. First the files of `given` (--proofs: a folder of
+    <statement>.lean, the architect's own), then the tip's own proof files that hold no « sorry » (the stubs refused
+    anyway), MEASURE_PROOFS at most, each statement once."""
+    found = []
+    if given:
+        for name in manifest["statements"]:
+            path = Path(given) / f"{name}.lean"
+            if path.is_file() and not path.is_symlink():
+                data = path.read_bytes()[:(1 << 20) + 1]
+                found.append((name, data, f"--proofs {name}.lean"))
+    for name in manifest["statements"]:
+        if len(found) >= MEASURE_PROOFS:
+            break
+        if any(name == other for other, _, _ in found):
+            continue
+        try:
+            data = blob_at(repo, tip, f"Proofs/{name}.lean", most=1 << 20)
+        except HiveError:  # (a link, or a file too large: not a proof the judge takes)
+            data = None
+        if data and b"sorry" not in data:
+            found.append((name, data, "the tip"))
+    return found[:MEASURE_PROOFS]
+
+
+def measure_proofs(out, repo, judge, work, tip, tree, history, config, manifest, given):
+    """The proofs of the project's own (proofs_to_time), each judged once as a candidate for its statement's task, as
+    the run judges one: a line each (OK accepted, WRONG refused or not judged, with the judge's reason), and
+    ([(id, code, {}, seconds, fault, reason)], [the seconds of its steps]) for the bounds. A proof the judge refuses is
+    WRONG: the architect's proof of a statement, or one the hive accepted, that the judge refuses now says the statement,
+    the judge or the bounds have moved."""
+    runs, steps = [], []
+    for name, data, source in proofs_to_time(repo, tip, manifest, given):
+        heard = []
+        task = {"id": f"{config['project']}-measure-{name}", "files": [f"Proofs/{name}.lean"]}
+
+        def ask(task, data=data, heard=heard):
+            return judge_fake(repo, judge, Path(tempfile.mkdtemp(prefix="proof-", dir=work / "trees")), tip, tree, task, task["files"][0], data,
+                              history, read=lambda folder: heard.append((judges_reason(folder), judges_seconds(folder))), question=True)
+
+        start = measure_clock()
+        code, _, fault, _ = asked(ask, task)
+        seconds = measure_clock() - start
+        reason, timed = heard[0] if heard else (None, {})
+        runs.append((task["id"], code, {}, seconds, fault, reason))
+        steps.append(timed)
+        said = f"; the judge said: {reason}" if reason else ""
+        if code == 0:
+            out.say("OK", f"proof-{name}", f"accepted in {seconds:.0f} s, judged as a candidate ({source})")
+        else:
+            out.say("WRONG", f"proof-{name}", f"{'refused' if code == 1 else 'not judged (code 2)'} after {seconds:.0f} s, judged as a candidate "
+                                              f"({source}){said}")
+    return runs, steps
 
 
 def docker_here():
@@ -10320,11 +10461,14 @@ def measure_floors(kind, metrics, floors, answered):
     return lines
 
 
-def measure_bounds(out, kind, module, manifest, settings, runs, factor):
+def measure_bounds(out, kind, module, manifest, settings, runs, factor, steps=None):
     """The phases against their bounds, and the DECIDE lines for the bounds: for a relay judge, each phase's processor
     time and memory as the judge measured the tip's program (judged as a candidate), against what the manifest gives a
     candidate and the tip (tip_bound), and a proposal of `factor` times what it took, within the kind's own bounds, held
-    with the rest of the manifest to the time a judgement is given (the kind's own budget); for every kind, the
+    with the rest of the manifest to the time a judgement is given (the kind's own budget); for a proof judge, its steps' seconds as its report
+    says them (steps: the canary's judgements, then the project's proofs'), the longest against the manifest's bound, and
+    a proposal of `factor` times the longest step of the project's own (its statements compiled, or a step of one of its
+    proofs), within the kind's bounds, or a NOTE that no proof of the project's was timed; for every kind, the
     judgements' own duration against judge.timeout_seconds, and a proposal of `factor` times the longest, no less
     than the manifest's worst case and the judge's margin."""
     lines, answered = [], [figures for _, code, figures, _, _, _ in runs if code == 0 or (code == 1 and figures)]
@@ -10357,7 +10501,31 @@ def measure_bounds(out, kind, module, manifest, settings, runs, factor):
     elif kind == "reference":
         out.say("CANNOT", "phases", "the reference judge bounds each container's time and measures none: no time or memory of a phase is known")
     elif kind == "proof":
-        out.say("CANNOT", "phases", "the proof judge bounds each step's time and memory and measures none: no time or memory of a step is known")
+        canary, proofs = steps or ([], [])
+        timed = [said for said in canary + proofs if said]
+        if not timed or manifest is None:
+            out.say("CANNOT", "steps", "the proof judge's reports said the time of no step")
+        else:
+            step, took = max(((name, value) for said in timed for name, value in said.items()), key=lambda item: item[1])
+            bound = manifest["seconds"]
+            out.say("WRONG" if took > bound else "OK", "steps",
+                    f"the longest step took {took:g} s ({step}) over {len(timed)} judgement(s), {sum(1 for said in proofs if said)} of them of "
+                    f"the project's proofs; the manifest gives each step {bound} s" + (": a proof as slow is stopped at its bound" if took > bound else ""))
+            own = [(name, value) for said in timed for name, value in said.items() if name == "statements"] \
+                + [(name, value) for said in proofs for name, value in said.items() if name in ("compile", "verify", "kernel")]
+            if any(proofs):
+                name, value = max(own, key=lambda item: item[1])
+                low, high = module.NUMBERS["seconds"]
+                proposed["seconds"] = min(high, max(low, math.ceil(factor * value)))
+                lines.append(f"judge.proof.seconds: propose {proposed['seconds']}. Rule: {factor} times the longest step of the project's own "
+                             f"({value:g} s, {name}: the statements compiled, or a step of one of the {sum(1 for said in proofs if said)} proof(s) "
+                             f"judged), within the kind's {low} to {high}; the manifest says {bound}. A harder statement's proof may take "
+                             "longer than those judged, and a runner may be slower than this machine. The architect decides.")
+            else:
+                out.say("NOTE", "proofs", "no proof of the project's went through the three steps, the kind's canary alone: the tip holds "
+                                          "stubs alone, and no --proofs folder was given (its <statement>.lean files are judged as "
+                                          "candidates); judge.proof.seconds is not proposed")
+        out.say("CANNOT", "step-memory", "the proof judge bounds each step's memory and measures none: no memory of a step is known")
         memory = machine_resources(".")["memory_mb"]  # (MemTotal, and this process's control group's bound, in MiB)
         if manifest is not None and memory is None:
             out.say("CANNOT", "memory", "this machine's memory is not known: judge.proof.memory_mb is not compared with it")
@@ -10433,6 +10601,8 @@ def cmd_measure(args):
             raise HiveError(f"{module.MANIFEST}: {safe_text(error, 200)}") from None
     if kind == "common" and not args.plugin_runs_here:
         raise HiveError(PLUGIN_HERE)
+    if getattr(args, "proofs", None) and (kind != "proof" or not os.path.isdir(args.proofs)):
+        raise HiveError("--proofs: a folder of <statement>.lean files, for a project whose judge is of the proof kind")
     if args.workdir:  # (made where it is not yet, as the judges make theirs: a folder named and missing is no reason to stop)
         try:
             os.makedirs(args.workdir, exist_ok=True)
@@ -10467,6 +10637,9 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
     (work / "judge").mkdir()
     (work / "trees").mkdir()
     judge = judge_of(args.registry, settings, str(work / "judge"))
+    if kind == "proof":  # (the statements' gate first: a statement it refuses makes every task on it worthless, whatever the judge's time)
+        materialize(repo, tree_of(repo, tip), work / "gate-tip")
+        gate_lines(out, *statements_gate(args.registry, work / "gate-tip", work / "judge"))
     # (a proof tip holds stubs the judge refuses as a candidate: it is measured against itself, the kind's canary through every step;
     # a fake is a candidate all the same, and the kinds that take `question` judge it as one, never as the tip itself)
     question = {"question": True} if kind in ("relay", "reference") else {}
@@ -10479,10 +10652,12 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
             + (f"; then up to {2 * len(faked)} of fake candidates, for the open tasks {faked[0]['id']} to {faked[-1]['id']}"
                + (f" (the first {FAKE_TASKS} of {len(open_tasks)} by id)" if len(open_tasks) > FAKE_TASKS else "") if faked else ""))
 
+    canary_steps = []  # (the proof judge's steps, timed by its report: the canary's here, the project's proofs below)
+
     def ask(task, **named):
         heard = []
         answer = judge_trees(repo, judge, Path(tempfile.mkdtemp(prefix="judge-", dir=work / "trees")), tip, tree, task, tip, history,
-                             read=lambda folder: heard.append(judges_reason(folder)), **named)
+                             read=lambda folder: (heard.append(judges_reason(folder)), canary_steps.append(judges_seconds(folder))), **named)
         return {**answer, "reason": heard[0]} if isinstance(answer, dict) and heard and heard[0] else answer
 
     if kind == "common":
@@ -10514,6 +10689,9 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
             out.say("NOTE", "fakes", "not judged: the judge failed on the tip, and would fail on each fake")
         else:
             fake_lines(out, ask_fake, repo, tip, faked, config["judge"]["require"])
+    proof_runs, proof_steps = [], []
+    if kind == "proof" and not any(code == 2 for _, code, _, _, _, _ in runs):
+        proof_runs, proof_steps = measure_proofs(out, repo, judge, work, tip, tree, history, config, manifest, getattr(args, "proofs", None))
     answered = [figures for _, code, figures, _, _, _ in runs if code == 0 or (code == 1 and figures)]
     for name in sorted({name for figures in answered for name in figures}):
         values = [figures[name] for figures in answered if name in figures]
@@ -10522,7 +10700,7 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
                 + (f"{values[0]}" if same else f"{', '.join(str(v) for v in values[:VALUES_SHOWN])}{', ...' if len(values) > VALUES_SHOWN else ''} "
                                                f"(spread {max(values) - min(values):.6g} over {len(values)})"))
     lines = measure_floors(kind, config["judge"]["metrics"], config["cutter"]["floors"], answered)
-    lines += measure_bounds(out, kind, module, manifest, settings, runs, args.factor)
+    lines += measure_bounds(out, kind, module, manifest, settings, runs + proof_runs, args.factor, (canary_steps, proof_steps))
     print("DECIDE")
     for line in lines:
         print(bounded_line(f"DECIDE {line}"))
@@ -14953,7 +15131,7 @@ def of_the_clone(entry):
     return root is not None and (place == root or place.startswith(root.rstrip(os.sep) + os.sep))
 
 
-HIVE_PATHS = ("registry", "state", "repo", "out", "bundle", "plan", "workdir", "judge_workdir", "verdicts")
+HIVE_PATHS = ("registry", "state", "repo", "out", "bundle", "plan", "workdir", "judge_workdir", "verdicts", "proofs")
 
 
 def whole_paths(args):
@@ -15093,6 +15271,8 @@ def main(argv=None):
                                                                     "on this machine, as it does in the run")
     p.add_argument("--fakes", action="store_true", help="also judge fake candidates for each task: its file emptied, and changed by one "
                                                         "integer; each must be refused (the bootstrap's trial, docs/architect.md)")
+    p.add_argument("--proofs", help="for a proof project: a folder of proofs of the project's statements, <statement>.lean, each judged "
+                                    "as a candidate, to time real proofs (the tip's own proofs are judged too, the stubs aside)")
     p.set_defaults(run=cmd_measure)
 
     def reads_the_projects(p):

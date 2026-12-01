@@ -104,6 +104,7 @@ class TestTheRunner(unittest.TestCase):
                   'exec /workspace/bin/bee_compile.real "$@"')
         got = self.judge(self.fake(compile_script=script))
         self.assertEqual(got["verdict"], "accepted", got)
+        self.assertEqual(sorted(got["seconds"]), ["compile", "kernel", "verify"], "the seconds each of the three steps took, beside the verdict")
 
     def test_the_first_step_never_gives_the_verdict(self):
         says = self.fake(compile_script='echo ACCEPTED x; : > "$4"', verify_script="echo REFUSED no; exit 1")
@@ -193,7 +194,10 @@ class TestTheRunner(unittest.TestCase):
 
     def test_bounds_are_limits_not_refusals(self):
         slow = self.fake(compile_script="sleep 120")
-        self.assertEqual(self.judge(slow, seconds=5), {"verdict": "limit", "step": "compile", "reason": "stopped at its time bound (5 s)"})
+        got = self.judge(slow, seconds=5)
+        self.assertEqual({**got, "seconds": sorted(got["seconds"])},
+                         {"verdict": "limit", "step": "compile", "reason": "stopped at its time bound (5 s)", "seconds": ["compile"]})
+        self.assertGreaterEqual(got["seconds"]["compile"], 5, "the seconds the step took, its bound reached")
         heavy = self.fake(compile_script=': > "$4"', verify_script="tail /dev/zero")
         got = self.judge(heavy, memory="128m")
         self.assertEqual((got["verdict"], got["step"]), ("limit", "verify"), got)

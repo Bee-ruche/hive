@@ -18,7 +18,8 @@ read-only in every container.
    by Lean's exporter and checked again by nanoda, a type checker written apart from Lean's kernel. A disagreement is
    the judge's failure.
 
-Prints one line of JSON, `{"verdict", "step", "reason"}`, and exits with the verdict's code:
+Prints one line of JSON, `{"verdict", "step", "reason", "seconds"}` (the seconds each step that ran took, which no verdict
+depends on), and exits with the verdict's code:
 - 0 `accepted`;
 - 1 `refused` (the candidate's file, by one of the first two steps' reasons);
 - 2 `failed`, the judge's own failure, which says nothing of the proof (any other ending of a step, the second kernel's
@@ -39,6 +40,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/judge: the common judge's launcher
 from container import GRACE, Docker, mount_point, open_folder  # noqa: E402
@@ -82,15 +84,20 @@ def last_line(data):
     return lines[-1] if lines else ""
 
 
-def step(docker, command, mounts, seconds):
+def step(docker, command, mounts, seconds, took=None, name=None):
     """One step in its container: (ran, None), or (None, a verdict « limit ») where it was stopped at a bound. Docker's own
-    failure (MachineFailure) goes to the caller."""
+    failure (MachineFailure) goes to the caller. The seconds the step took, on this machine's clock and with its
+    container's start and end, go to took[name] (hive.py measure reads them: no verdict depends on them)."""
+    start = time.monotonic()
     try:
         ran = docker.launch(["timeout", "-s", "KILL", str(seconds + GRACE)] + command, mounts, pids=PIDS, timeout_seconds=seconds)
     except MachineFailure:
         raise
     except Refusal:  # Docker.launch's word for a container that ran and was stopped at its time
         return None, f"stopped at its time bound ({seconds} s)"
+    finally:
+        if took is not None:
+            took[name] = round(time.monotonic() - start, 1)
     if ran.oom_killed:
         return None, "stopped at its memory bound"
     return ran, None
@@ -137,6 +144,12 @@ def check_workspace(workspace):
 
 
 def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memory=MEMORY, olean_max=OLEAN_MAX, tmpfs=True):
+    """judged's verdict, with the seconds each step that ran took (« seconds »: {step: seconds}), which no verdict depends on."""
+    took = {}
+    return {**judged(image, workspace, candidate, statement, modules, seconds, memory, olean_max, tmpfs, took), "seconds": took}
+
+
+def judged(image, workspace, candidate, statement, modules, seconds, memory, olean_max, tmpfs, took):
     """The verdict on one candidate file, as a dict (see the module's text). Raises JudgeError on a wrong configuration or
     where the host cannot mount. The first step writes in a tmpfs of its own, bounded in size and in files, mounted on the
     host as root or through sudo -n as the common judge's executions are (container.mount_point), and unmounted after:
@@ -168,7 +181,7 @@ def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memo
         try:
             ran, limit = step(docker, lean_path + ["/workspace/bin/bee_compile", "/workspace/allowed-kinds.txt",
                                                     f"/source/{MODULE}.lean", MODULE, f"/compiled/{MODULE}.olean"] + modules,
-                              [(workspace, "/workspace", True), (source, "/source", True), (compiled, "/compiled", False)], seconds)
+                              [(workspace, "/workspace", True), (source, "/source", True), (compiled, "/compiled", False)], seconds, took, "compile")
             if limit:
                 return verdict("limit", "compile", limit)
             said = last_line(ran.stdout)
@@ -189,7 +202,7 @@ def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memo
             os.chmod(os.path.join(crossed, names[0]), 0o444)
             os.chmod(crossed, 0o555)
             ran, limit = step(docker, lean_path + ["/workspace/bin/bee_verify", f"/crossed/{MODULE}.olean", statement] + modules,
-                              [(workspace, "/workspace", True), (crossed, "/crossed", True)], seconds)
+                              [(workspace, "/workspace", True), (crossed, "/crossed", True)], seconds, took, "verify")
             if limit:
                 return verdict("limit", "verify", limit)
             said = last_line(ran.stdout)
@@ -204,7 +217,7 @@ def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memo
             os.chmod(os.path.join(settings, "nanoda.json"), 0o444)
             os.chmod(settings, 0o555)
             ran, limit = step(docker, ["sh", "-c", KERNEL, "kernel", f"{statement}.solution"],
-                              [(workspace, "/workspace", True), (crossed, "/crossed", True), (settings, "/settings", True)], seconds)
+                              [(workspace, "/workspace", True), (crossed, "/crossed", True), (settings, "/settings", True)], seconds, took, "kernel")
             if limit:
                 return verdict("limit", "kernel", limit)
             if ran.returncode == 0 and CHECKED.search(ran.stdout):

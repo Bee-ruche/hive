@@ -79,6 +79,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   - for a proof judge: its statements (`bee/proof/Statements.lean`), a plain file within the bound the judge reads;
     the folder `Proofs`; no folder where a statement's proof file goes; and a NOTE for each statement whose proof file
     the tip does not hold (a stub the judge refuses lets the run ask the judge whether the tip fails its task);
+    and its witnesses (`bee/proof/Witnesses.lean`), where the tip holds them, a plain file within that bound (a NOTE
+    where it holds none): what they prove is the statements' gate's, which compiles them, and `measure` runs it (below);
   - the paths a candidate writes (a unit's files, a relay's program, a proof file) not protected, or every candidate would be
     refused.
 
@@ -179,12 +181,25 @@ It first says how many judgements it will make, and how long each may take:
   - A relay tip refused as a candidate (its program passes a candidate's bound) is asked again as the tip itself, at
     the tip's own bound, and its phases' figures say by how much.
 - **A common project:** the tip judged against itself, as the run asks it after a failure to judge.
-- **A proof project:** the tip judged against itself, as the run asks it after a failure to judge, `--times` times,
-  for the proof file of the first statement an open task names: the project's statements compiled, that statement
-  found, and the kind's canary judged through every step (the tip's own proof files are stubs the judge refuses).
-  The canary passes on any machine, so it says nothing of the bounds: a manifest whose `memory_mb` or `seconds` the
+- **A proof project:**
+  - first, the statements' gate ([proof-judge.md](proof-judge.md), section 6: `proof.py --statements-gate`) on the
+    tip's tree, in the kind's image without network: each statement a theorem whose type rests on the standard
+    axioms alone and whose body is left open; with hypotheses, a witness of the type derived from the statement. A
+    statement it refuses is `WRONG statement-<name>` and fails the command; statements whose hypotheses no witness
+    shows satisfiable are one `NOTE witnesses`;
+  - then the tip judged against itself, as the run asks it after a failure to judge, `--times` times, for the proof
+    file of the first statement an open task names: the project's statements compiled, that statement found, and the
+    kind's canary judged through every step (the tip's own proof files are stubs the judge refuses);
+  - then the project's own proofs, each judged once as a candidate for its statement's task: the files of a
+    `--proofs` folder (`<statement>.lean`, the architect's own, written nowhere in the clone), then the tip's own proof
+    files that hold no `sorry`, 20 at most. `OK proof-<name>` when accepted; `WRONG proof-<name>` when refused or not
+    judged: an accepted proof, or the architect's, that the judge refuses says the statement, the judge or the bounds
+    have moved.
+
+  The canary passes on any machine, so it says nothing of the bounds. A manifest whose `memory_mb` or `seconds` the
   run's machine (the hosted runner) cannot give stops honest proofs at a limit, a failure to judge counted against each
-  deal. Keep them within what that machine gives; measure says `memory_mb` beside this machine's memory (below).
+  deal. Keep them within what that machine gives; measure says `memory_mb` beside this machine's memory, and the
+  seconds each step took (below).
 
 A judgement that fails or refuses is said with the reason the judge wrote in its own report, read before the
 judgement's folder is removed. A judge that stopped before it could write one is said to have written none. (In the
@@ -196,8 +211,15 @@ It prints, in the doctor's form:
 - for a relay judge, each phase's processor time and memory as the judge measured the tip's program, against what
   the manifest gives a candidate and the tip;
 - the judgements' own duration on this machine, against `judge.timeout_seconds`;
+- for a proof judge, the seconds each step took as its report says them (its workspace, the statements compiled, the
+  three steps of the runner): the longest, over the canary's judgements and the proofs', against the manifest's
+  `seconds`; and `judge.proof.seconds` proposed at `--factor` times the longest step of the project's own (the
+  statements compiled, or a step of one of its proofs), within the kind's bounds. Where no proof of the project's was
+  judged, a NOTE says so, and nothing is proposed: the canary's steps say nothing of a real proof's. A harder
+  statement's proof may still take longer than those judged;
 - CANNOT where the kind does not measure something: the relay judge reports no build time and no build memory; the
-  reference and proof judges bound their containers and measure none; the common judge's phases are its plug-in's.
+  reference judge bounds its containers and measures none, and the proof judge measures no step's memory; the common
+  judge's phases are its plug-in's.
 - for a proof judge, the manifest's `memory_mb` beside this machine's memory (MemTotal and its control group's bound): a
   NOTE, which says when a step could be stopped by the machine before its own bound; CANNOT where the machine does not
   say. The run judges on another machine.
@@ -243,6 +265,7 @@ It ends with 1 when a judgement fails to judge (code 2) or a phase passes its bo
 - another system than Linux;
 - no Docker;
 - a common project without `--plugin-runs-here`;
+- a `--proofs` that is not a folder, or given for a project whose judge is not of the proof kind;
 - settings or a manifest that do not load;
 - a `--workdir` where no folder can be made (a file stands there, or no right to write);
 - a trial mount that fails: after the refusals above, before anything is made, `measure` mounts a small memory file

@@ -18824,6 +18824,25 @@ class TestTheDoctor(Base):
         self.w.set_config({"protected": ["tests/**", "bee/**", "Proofs/**"], "judge": {"kind": "proof", "timeout_seconds": 1800}})
         self.assertIn("Proofs/add_comm.lean is protected", self.text(self.doctor()[1], "judge"))
 
+    def test_a_proof_projects_witnesses_are_a_plain_file_and_the_gate_is_measures(self):
+        """docs/proof-judge.md, section 6: the witnesses (bee/proof/Witnesses.lean), where the tip holds them, a plain file
+        within the bound the gate reads; what they prove is the statements' gate's, which compiles them, and hive measure
+        runs it: the doctor runs no file of the project. Their absence is a note, which fails nothing."""
+        self.proof_project()
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "witnesses")[0][0]), (0, "NOTE"), lines)
+        self.assertIn("the tip holds no bee/proof/Witnesses.lean: no statement's hypotheses are shown satisfiable", self.text(lines, "witnesses"))
+        self.assertIn("hive measure runs the statements' gate", self.text(lines, "witnesses"))
+        self.w.upstream_commit("bee/proof/Witnesses.lean", "import Statements\n")
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "witnesses")), (0, "NOTE"), lines)
+        self.assertIn("bee/proof/Witnesses.lean, a plain file; whether each witness has the type", self.text(lines, "witnesses"))
+        self.tip_change(lambda seed: ((seed / "bee/proof/Witnesses.lean").unlink(), (seed / "bee/proof/Witnesses.lean").mkdir(),
+                                      (seed / "bee/proof/Witnesses.lean/x").write_text("x")), "a folder")
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "witnesses")), (1, "WRONG"), lines)
+        self.assertIn("is not a plain file of the tip", self.text(lines, "witnesses"))
+
     def test_a_charter_is_said_where_it_is_and_noted_where_a_cutter_block_has_none(self):
         """No run reads the charter, and no rule asks a cutter block for one: its absence is a note, which fails nothing;
         a charter that is not a plain file is WRONG, and the checks after it run."""
@@ -18974,6 +18993,7 @@ class TestTheMeasure(Base):
         self.registry, self.hive_commit, self.off_main = self.hives_clone()
         self.asked = []
         self.trials, self.trial_environments = [], []  # the parent folder given to each trial mount, and the environment it ran in
+        self.gate_said, self.gate_trees = self.PROOF_GATE_OK, []  # what the statements' gate says (a proof project's), the trees it was given
 
     def stand_in(self, answers):
         """A judge function as judge_of gives one, answering from `answers` in turn (an exception is thrown), and noting
@@ -19001,6 +19021,8 @@ class TestTheMeasure(Base):
                     self.trials.append(parent), self.trial_environments.append(dict(os.environ)), None if root else self.TRIAL_REFUSED)[-1]), \
                 mock.patch.object(hive, "make_image", side_effect=lambda registry, kind, tree: made.append((kind, sorted(os.listdir(tree)))) or image), \
                 mock.patch.object(hive, "judge_of", return_value=self.stand_in(answers)), \
+                mock.patch.object(hive, "statements_gate", side_effect=lambda registry, tree, workdir: (
+                    self.gate_trees.append((tree, sorted(os.listdir(tree)))), self.gate_said)[-1]), \
                 mock.patch.object(hive, "measure_clock", side_effect=lambda: next(clock)):
             try:
                 hive.main(["measure", "--project", "Bee-ruche/toy", "--repo", str(self.clone()), "--registry", str(REGISTRY), *words])
@@ -19450,7 +19472,88 @@ class TestTheMeasure(Base):
         self.assertEqual([(asked["task"]["files"], asked["named"], asked["same"][0] == asked["same"][1]) for asked in self.asked],
                          [(["Proofs/add_comm.lean"], {}, True), (["Proofs/add_comm.lean"], {"question": True}, True)])
         self.assertTrue(any(line.startswith("OK fake-toy-0001-empty: refused, as it must be") for line in lines), lines)
-        self.assertIn("CANNOT phases: the proof judge bounds each step's time and memory and measures none", "\n".join(lines))
+        self.assertIn("CANNOT steps: the proof judge's reports said the time of no step", lines, "the stand-in judge writes no report")
+
+    PROOF_GATE_OK = (0, {"code": 0, "gate": [{"statement": "add_comm", "word": "OK", "what": "no hypothesis: no witness needed"},
+                                             {"statement": "double", "word": "OK", "what": "its hypotheses are shown satisfiable by its witness"},
+                                             {"statement": "sum_upto", "word": "OK", "what": "no hypothesis: no witness needed"}]})
+
+    def test_a_proof_projects_statements_go_through_the_gate_first(self):
+        """docs/proof-judge.md, section 6: measure runs the kind's statements' gate (proof.py --statements-gate) on the tip's
+        tree before any judgement: a statement it refuses is WRONG, and fails the command; one whose hypotheses no witness
+        shows satisfiable is a NOTE; statements that do not compile, or a gate that cannot run, are WRONG."""
+        self.proof_project()
+        for gate, words, code in (
+                (self.PROOF_GATE_OK, ["OK statements: 3 statement(s) pass the statements' gate (docs/proof-judge.md, section 6): each a theorem "
+                                      "left open, its type on the standard axioms alone; 1 with hypotheses shown satisfiable by a witness"], 0),
+                ((1, {"code": 1, "gate": [{"statement": "add_comm", "word": "WRONG", "what": "its body is not left open (sorry)"},
+                                          {"statement": "double", "word": "NOTE", "what": "no witness"},
+                                          {"statement": "sum_upto", "word": "NOTE", "what": "no witness"}]}),
+                 ["WRONG statement-add_comm: its body is not left open (sorry)",
+                  "NOTE witnesses: 2 statement(s) with hypotheses no witness shows satisfiable (docs/proof-judge.md, section 6: the "
+                  "architect's reading stands for them): double, sum_upto"], 1),
+                ((1, {"code": 1, "reason": "the statements' gate: WRONG: the project's statements (bee/proof/Statements.lean) do not compile: x"}),
+                 ["WRONG statements: the statements' gate: WRONG: the project's statements (bee/proof/Statements.lean) do not compile: x"], 1),
+                ((2, {"reason": "Docker"}), ["WRONG statements: the statements' gate could not run: Docker"], 1)):
+            with self.subTest(gate=gate):
+                self.asked.clear()
+                self.gate_said = gate
+                got, lines, err = self.measure([{"code": 0, "report": {}}], "--times", "1")
+                self.assertEqual((got, err), (code, ""), lines)
+                self.assertEqual([word for word in words if word in lines], words, lines)
+                self.assertTrue(any(line.startswith("OK statements: ") for line in lines) == (code == 0), lines)
+                self.assertEqual(len(self.asked), 1, "the tip judged all the same: the gate's word is a line of its own")
+        self.assertTrue({"Proofs", "bee"} <= set(self.gate_trees[-1][1]), ("the gate given the tip's tree, written out", self.gate_trees))
+
+    def test_a_proof_projects_own_proofs_are_judged_as_candidates_and_their_steps_timed(self):
+        """The canary alone says nothing of a real proof's time: measure judges, as candidates, the proofs of a --proofs
+        folder (the architect's own, <statement>.lean) and the tip's own proof files that are no stubs, each once, and
+        proposes judge.proof.seconds from the longest step of the project's own (the statements compiled, or a step of a
+        proof). A proof refused is WRONG: the statement, the judge or the bounds have moved."""
+        self.proof_project()
+        self.w.upstream_commit("Proofs/add_comm.lean", "import Statements\n\ntheorem _root_.Statements.add_comm.solution : "
+                                                       "type_of% @Statements.add_comm := by\n  intro a b\n  omega\n")
+        given = Path(self.tmp.name) / "proofs"
+        given.mkdir()
+        (given / "double.lean").write_text("import Statements\n-- the architect's\n")
+        (given / "nothing.lean").write_text("a statement the manifest does not list\n")
+        timed = iter([{"workspace": 2.0, "statements": 3.0, "compile": 1.0, "verify": 1.0, "kernel": 1.0},
+                      {"workspace": 2.0, "statements": 3.5, "compile": 6.0, "verify": 2.0, "kernel": 1.0}, {}])
+        with mock.patch.object(hive, "judges_seconds", side_effect=lambda folder: next(timed)):
+            code, lines, err = self.measure([{"code": 0, "report": {}}, {"code": 0, "report": {}}, {"code": 1, "report": {}}],
+                                            "--times", "1", "--proofs", str(given), durations=[4, 9, 5])
+        self.assertEqual((code, err), (1, ""), lines)
+        self.assertEqual([(asked["task"]["files"], asked["named"]) for asked in self.asked],
+                         [(["Proofs/add_comm.lean"], {}), (["Proofs/double.lean"], {"question": True}), (["Proofs/add_comm.lean"], {"question": True})],
+                         "the canary first, then the folder's proofs, then the tip's own (its stubs aside), each as a candidate")
+        written = self.asked[1]["base"].parent / "candidate" / "Proofs/double.lean"
+        self.assertEqual(self.line(lines, "OK proof-double: "), "OK proof-double: accepted in 9 s, judged as a candidate (--proofs double.lean)")
+        self.assertTrue(self.line(lines, "WRONG proof-add_comm: ").startswith("WRONG proof-add_comm: refused after 5 s, judged as a candidate (the tip)"))
+        self.assertFalse(written.exists(), "the candidate's tree removed after its judgement")
+        self.assertEqual(self.line(lines, "OK steps: "), "OK steps: the longest step took 6 s (compile) over 2 judgement(s), 1 of them of the "
+                                                         "project's proofs; the manifest gives each step 300 s")
+        self.assertIn("CANNOT step-memory: the proof judge bounds each step's memory and measures none: no memory of a step is known", lines)
+        self.assertTrue(self.line(self.decided(lines), "judge.proof.seconds: ").startswith(
+            "judge.proof.seconds: propose 12. Rule: 2 times the longest step of the project's own (6 s, compile: the statements compiled, "
+            "or a step of one of the 1 proof(s) judged), within the kind's 10 to 600; the manifest says 300."))
+        self.assertEqual(self.line(lines, "OK duration: "), "OK duration: 3 judgement(s) took 4, 9, 5 s on this machine; the hive gives one 1800 s")
+
+    def test_a_proof_project_with_stubs_alone_times_the_canary_and_says_so(self):
+        self.proof_project()
+        with mock.patch.object(hive, "judges_seconds", return_value={"workspace": 2.0, "statements": 3.0, "compile": 1.0, "verify": 1.0, "kernel": 1.0}):
+            code, lines, err = self.measure([{"code": 0, "report": {}}], "--times", "1")
+        self.assertEqual((code, err, len(self.asked)), (0, "", 1), lines)
+        self.assertTrue(self.line(lines, "OK steps: ").startswith("OK steps: the longest step took 3 s (statements) over 1 judgement(s), 0 of them"))
+        self.assertTrue(self.line(lines, "NOTE proofs: ").startswith("NOTE proofs: no proof of the project's went through the three steps"))
+        self.assertFalse(any(line.startswith("judge.proof.seconds: ") for line in self.decided(lines)), "no proposal from the canary alone")
+
+    def test_proofs_are_a_folder_for_a_proof_project(self):
+        words, answers = self.measure_kind("relay")
+        code, _, err = self.measure(answers, "--times", "1", "--proofs", self.tmp.name, *words)
+        self.assertEqual((code, "--proofs: a folder of <statement>.lean files, for a project whose judge is of the proof kind" in err), (2, True), err)
+        self.proof_project()
+        code, _, err = self.measure([], "--proofs", str(Path(self.tmp.name) / "nowhere"))
+        self.assertEqual((code, "--proofs: a folder" in err), (2, True), err)
 
     def test_a_proof_projects_memory_bound_is_said_beside_this_machines_memory(self):
         """The canary passes on any machine: a manifest whose memory_mb the machine cannot give stops honest proofs at a

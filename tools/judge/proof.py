@@ -5,9 +5,12 @@ accepts, of the statement its task names among those the project published (docs
   proof.py --tip TREE --candidate TREE --task-file PATH --budget SECONDS [--tip-itself] [--workdir DIR] [--json FILE]
            [--keep]
   proof.py --tip TREE --image-only
+  proof.py --tip TREE --statements-gate [--workdir DIR] [--json FILE]
 
 Exit code: 0 correct, 1 refused (the candidate's doing), 2 failure to judge (the machine's, the project's or the
 registry's own).
+With --statements-gate (gate_main): 0 every statement passes the gate of docs/proof-judge.md, section 6 (or lacks a
+witness alone: a NOTE), 1 one does not (the project's doing), 2 the gate could not run.
 
 Who holds what. This file, the runner and its two programs (proof/run.py, proof/checker/), the list of kinds a proof
 file may hold (proof/allowed-kinds.txt), the image (proof/Dockerfile), the canary (proof/canary/) and the isolation
@@ -45,13 +48,14 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import container  # noqa: E402
 import reference  # noqa: E402  (the second kind's reading of trees and its bounded folders, as the relay kind uses them)
-from reading import JudgeError, Refusal, clean, log, read_output  # noqa: E402
+from reading import JudgeError, MachineFailure, Refusal, clean, log, read_output  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROOF = os.path.join(HERE, "proof")
@@ -61,6 +65,10 @@ STATEMENTS = "bee/proof/Statements.lean"  # the project's statements: the Lean m
 STATEMENTS_BYTES = 1 << 20
 MODULE = "Statements"
 PROOFS = "Proofs"  # a task's one file: Proofs/<name>.lean
+WITNESSES = "bee/proof/Witnesses.lean"  # the project's witnesses, where it holds them: the Lean module `Witnesses` (section 6)
+WITNESSES_MODULE = "Witnesses"
+GATE = os.path.join(PROOF, "gate", "Gate.lean")  # the statements' gate's own program (gate_main)
+GATE_LINE = re.compile(r"BEE-GATE ([a-z][a-z0-9_]*) (OK|NOTE|WRONG) (.*)")
 LEAN = "4.36.0"  # the Lean release the image holds (proof/Dockerfile): a project's manifest names it, and no other
 # A statement's name, as the manifest lists it and a task's file names it: lower-case, so that no file system folds two
 # into one, and with no « ' », which a file name would carry badly.
@@ -283,6 +291,23 @@ def seal(ws):
         os.chmod(ws, 0o755)
 
 
+def timed(name, step, *words):
+    """A step of the kind's own, its seconds on this machine's clock in the report (STATE["seconds"], which hive.py measure
+    reads: no verdict depends on them), whether it ends well or not."""
+    start = time.monotonic()
+    try:
+        return step(*words)
+    finally:
+        STATE["seconds"][name] = round(time.monotonic() - start, 1)
+
+
+def steps_of(said):
+    """The seconds the runner says each of its steps took ({step: seconds}), as numbers alone."""
+    seconds = said.get("seconds") if isinstance(said, dict) else None
+    return {step: value for step, value in (seconds or {}).items() if step in ("compile", "verify", "kernel")
+            and type(value) in (int, float) and 0 <= value < 1e6} if isinstance(seconds, dict) else {}
+
+
 def verdict_of(said, what):
     """The runner's verdict as this kind answers it: accepted, or Refusal, or a failure to judge (JudgeError)."""
     STATE["runner"] = said
@@ -321,22 +346,118 @@ def judge(args, work):
     image = image_of()
     docker = container.Docker(image, memory=f"{manifest['memory_mb']}m")
     with scratch(os.path.join(work, "workspace"), WORKSPACE_MB) as ws:
-        STATE["step"] = "workspace"
-        workspace(docker, ws)
+        STATE["step"], STATE["seconds"] = "workspace", {}
+        timed("workspace", workspace, docker, ws)
         STATE["step"] = "statements"
-        statements(docker, args.tip, name, work, ws, manifest["seconds"])
+        timed("statements", statements, docker, args.tip, name, work, ws, manifest["seconds"])
         seal(ws)
         bounds = {"seconds": manifest["seconds"], "memory": f"{manifest['memory_mb']}m", "tmpfs": TMPFS}
         if args.tip_itself:
             STATE["step"] = "canary"
             said = runner.judge(image, ws, os.path.join(PROOF, "canary", "Solution.lean"), CANARY, ["BeeCanary"], **bounds)
+            STATE["runner"] = said
+            STATE["seconds"].update(steps_of(said))
             if said["verdict"] != "accepted":
-                STATE["runner"] = said
                 raise JudgeError(f"the kind's own canary is not accepted on this machine ({said['verdict']}, {said['step']}: {said['reason']})")
             return {}
         STATE["step"] = "judged"
-        verdict_of(runner.judge(image, ws, candidate, f"{MODULE}.{name}", [MODULE], **bounds), path)
+        said = runner.judge(image, ws, candidate, f"{MODULE}.{name}", [MODULE], **bounds)
+        STATE["seconds"].update(steps_of(said))
+        verdict_of(said, path)
     return {}
+
+
+# ---------------------------------------------------------------- the statements' gate (docs/proof-judge.md, section 6)
+
+def gate_program(manifest, witnesses):
+    """The gate's Lean file: the imports, the gate's own program (gate/Gate.lean), and one line per statement of the
+    manifest. The names are the manifest's, checked (NAME), and written between « » as Lean reads any name."""
+    with open(GATE, encoding="utf-8") as f:
+        program = f.read()
+    imports = "import Lean\nimport Statements\n" + (f"import {WITNESSES_MODULE}\n" if witnesses else "")
+    lines = "".join(f'#eval beeGate "{name}" `Statements.«{name}» `{WITNESSES_MODULE}.«{name}»\n' for name in manifest["statements"])
+    return imports + program + "\n" + lines
+
+
+def gate(args, work):
+    """The statements of the tip (--tip) through the gate of section 6, in the kind's image, without network: the
+    statements compiled, the witnesses compiled where the project holds them (WITNESSES), then the gate's program
+    (gate/Gate.lean), whose lines say, for each statement of the manifest, OK, NOTE or WRONG and why. [(name, word,
+    what)], in the manifest's order. Statements or witnesses that do not compile: Refusal (the project's doing). The
+    machine's failures, or a program that does not say one line for each statement: JudgeError."""
+    STATE["step"] = "manifest"
+    manifest = read_manifest(args.tip)
+    sources = {}
+    for path, module in ((STATEMENTS, MODULE), (WITNESSES, WITNESSES_MODULE)):
+        try:
+            data = read_output(args.tip, path, STATEMENTS_BYTES)
+        except (Refusal, OSError) as error:
+            raise Refusal(f"{path}: not a plain file within {STATEMENTS_BYTES} bytes ({clean(str(error), 200)})") from None
+        if data is not None:
+            sources[module] = data
+    if MODULE not in sources:
+        raise Refusal(f"the project's tip holds no statements ({STATEMENTS})")
+    witnesses = WITNESSES_MODULE in sources
+    source = os.path.join(work, "statements")
+    for module, data in sources.items():
+        reference.keep_file(source, f"{module}.lean", data)
+    reference.keep_file(source, "Gate.lean", gate_program(manifest, witnesses).encode("utf-8"))
+    docker = container.Docker(image_of(), memory=f"{manifest['memory_mb']}m")
+    STATE["step"] = "gate"
+    with scratch(os.path.join(work, "built"), BUILT_MB) as built:
+        script = (f"set -e; cd /statements; "
+                  f"lean -o /built/{MODULE}.olean {MODULE}.lean > /built/log 2>&1 || {{ tail -c 600 /built/log >&2; exit 3; }}; "
+                  + (f"LEAN_PATH=/built lean -o /built/{WITNESSES_MODULE}.olean {WITNESSES_MODULE}.lean > /built/log 2>&1 "
+                     "|| { tail -c 600 /built/log >&2; exit 4; }; " if witnesses else "")
+                  + "LEAN_PATH=/built lean Gate.lean 2> /built/log || { tail -c 600 /built/log >&2; exit 5; }")
+        try:
+            ran = reference.launch(docker, ["sh", "-c", script], [(source, "/statements", True), (built, "/built", False)], 256,
+                                   3 * manifest["seconds"], JudgeError, "the statements' gate")
+        except MachineFailure:
+            raise
+        except JudgeError as error:
+            said = str(error)
+            if "exit status 3." in said:
+                raise Refusal(f"the project's statements ({STATEMENTS}) do not compile: {said.partition('exit status 3.')[2].strip()}") from None
+            if "exit status 4." in said:
+                raise Refusal(f"the project's witnesses ({WITNESSES}) do not compile: {said.partition('exit status 4.')[2].strip()}") from None
+            raise
+    found = {}
+    for line in ran.stdout.decode("utf-8", "replace").splitlines():
+        heard = GATE_LINE.fullmatch(line.strip())
+        if heard is None:
+            continue
+        name, word, what = heard.groups()
+        if name not in manifest["statements"] or name in found:
+            raise JudgeError(f"the gate's program said a line it should not ({clean(line, 200)})")
+        found[name] = (word, clean(what, 300))
+    missing = [name for name in manifest["statements"] if name not in found]
+    if missing:
+        raise JudgeError(f"the gate's program said nothing of {len(missing)} statement(s) ({', '.join(missing[:5])})")
+    return [(name, *found[name]) for name in manifest["statements"]]
+
+
+def gate_main(args):
+    """--statements-gate: the gate (gate), its lines on the standard output, one per statement, and its report (--json):
+    {"kind": "proof", "gate": [{"statement", "word", "what"}], "code"}. 0 when no line says WRONG, 1 when one does or the
+    statements or witnesses do not compile, 2 when the gate could not run (entry, as a judgement's)."""
+    if args.workdir:
+        os.makedirs(args.workdir, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="proof-gate-", dir=args.workdir)
+    try:
+        said = gate(args, work)
+    except Refusal as refusal:
+        message = f"the statements' gate: WRONG: {clean(str(refusal), 2000)}"
+        print(message, file=sys.stderr)
+        write_report(args.json, {"kind": "proof", "code": 1, "reason": message, **STATE})
+        return 1
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    for name, word, what in said:
+        print(f"{word} {name}: {what}")
+    code = 1 if any(word == "WRONG" for _, word, _ in said) else 0
+    write_report(args.json, {"kind": "proof", "code": code, "gate": [{"statement": n, "word": w, "what": t} for n, w, t in said], **STATE})
+    return code
 
 
 def write_report(path, report):
@@ -367,7 +488,10 @@ def main(argv=None):
     parser.add_argument("--json", help="where the report is written")
     parser.add_argument("--keep", action="store_true", help="keep the work folder")
     parser.add_argument("--image-only", action="store_true", help="prepare the judge's image, and stop")
+    parser.add_argument("--statements-gate", action="store_true", help="the tip's statements and witnesses through the gate of section 6, and stop")
     args = parser.parse_args(argv)
+    if args.statements_gate:
+        return gate_main(args)
     if args.image_only:
         read_manifest(args.tip)  # (a manifest the judge cannot take stops the run's image step: nothing would be judged)
         log("image ready: " + image_of())
