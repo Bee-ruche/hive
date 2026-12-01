@@ -958,8 +958,9 @@ with it the tasks that share a file with that one.
   otherwise the hive's own right to push is as likely the cause (a rule added, a token that lost its rights), and
   the candidate only loses its place. A decline is the commit's only if the branch is still at the judged tip when
   the hive reads it again, right after: a rule can decline a push because another writer moved the branch before
-  the rule was checked (GitHub then speaks of a force-push), and a branch that moved, or that cannot be read, leaves
-  the promise open for the next run, as a push that did not land does.
+  the rule was checked (the likely cause of a decline GitHub gave once as a force-push, on a run that only added to
+  the branch), and a branch that moved, or that cannot be read, leaves the promise open for the next run, as a
+  push that did not land does.
 - **A deal's time starts when it is published**, not when it was planned: the `record` job writes it, with the
   feed, before anything is judged. In the same way, a verdict is dated when the write job records it: a wait
   counts from the moment its member can see the answer, however long the judging took.

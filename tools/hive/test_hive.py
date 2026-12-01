@@ -2256,8 +2256,9 @@ class TestApply(Base):
 
     def test_a_rule_that_declines_a_branch_that_moved_meanwhile_is_not_held_against_the_candidate(self):
         """On a real run GitHub declined an integration with « GH013 … Cannot force-push to this branch », though the
-        push only adds to history: another writer had moved the branch after git read it and before the rule was
-        checked. The lease held when git looked, the rule saw a rewrite. After a decline the hive reads the branch
+        push only adds to history; the likely cause is that another writer moved the branch after git read it and
+        before the rule was checked: the lease held when git looked, the rule saw a rewrite. This test plays that
+        cause. After a decline the hive reads the branch
         again: one that moved, or that cannot be read, is not the candidate's doing, and its promise stays open for
         the next run; one still at the judged tip is declined as before
         (test_a_branch_that_moved_is_told_from_a_rule_of_the_repository)."""
@@ -2302,6 +2303,15 @@ class TestApply(Base):
             error, _, _ = self.said(lambda: hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True))
         self.assertIsInstance(error, hive.HiveError, "a branch the hive cannot read again is not held against the commit")
         self.assertEqual((listings, self.w.tip()), ([("ls-remote", "origin", "refs/heads/main")], tip), "one listing, after the decline")
+
+        def failed_yet_says_the_tip(repo, *args, **options):  # git fails, though what it printed names the judged tip
+            if args[:1] == ("ls-remote",):
+                return subprocess.CompletedProcess(args, 128, f"{tip}\trefs/heads/main\n", "fatal: the connection was reset")
+            return real_git(repo, *args, **options)
+
+        with mock.patch.object(hive, "git", side_effect=failed_yet_says_the_tip):
+            error, _, _ = self.said(lambda: hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True))
+        self.assertIsInstance(error, hive.HiveError, "a listing git says failed is not read, whatever it printed")
         landed, _, _ = self.said(lambda: hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True))
         self.assertIs(landed, False, "control: read, and still at the judged tip, the decline is the commit's")
 

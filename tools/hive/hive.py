@@ -4712,9 +4712,10 @@ def guarded_push(repo, remote, branch, expected, new, allow_local=False, isolate
     When it did not land, the log says why, in git's own words, one line for each (push_said): a branch that moved
     meanwhile is told from a rule of the repository.
 
-    A decline is the commit's only while the branch is still at the expected tip. A rule of GitHub's can decline a
-    push whose lease held when git looked, because another writer moved the branch before the rule was checked
-    (« GH013 … Cannot force-push »): the rule saw a push that would rewrite history, which this commit never does. So
+    A decline is the commit's only while the branch is still at the expected tip. A rule of GitHub's declined once,
+    on a real run, a push that only added to the branch, as « GH013 … Cannot force-push »; the likely cause is that
+    another writer moved the branch after git looked (the lease held then) and before the rule was checked, so that
+    the rule saw a push that would rewrite history, which this commit never does. So
     after a decline the branch's tip is read once more, in one listing, and a branch that is no longer at the expected
     tip, or that cannot be read, raises HiveError: the hive cannot tell, and the next run, which reads the tip again,
     settles it."""
