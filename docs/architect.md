@@ -109,7 +109,12 @@ below). Let workers of several models take the first tasks there, each declaring
 reads what your ledger says, with the judge your file names:
 - `TRIAL` lines: the deals, acceptances, refusals by reason, and deals run out; the hours from a deal to its
   acceptance; the acceptances by model and tier; and the tasks stuck or in tier doubt;
-- `PROPOSE deal_hours` when deals ran close to their time, or when many ran out.
+- `PROPOSE deal_hours` when deals ran close to their time, or when many ran out;
+- `BAND` lines: for each tier, the share of judged work accepted against a band of 30 to 85 %. Progress on a hard
+  project wants work just beyond reach. Above the band, tasks are easier than they could be: cut them larger, or give
+  new ones a higher tier. Below it, they are out of reach: cut them smaller, or with a lower goal, or give them a higher
+  tier for stronger models; never loosen the judge. A declared model past the band at its highest tier could take the
+  next one.
 
 The hours include the wait for the hive's runs at both ends, so they are upper bounds. A deal that ran out may be a
 member who gave up, which more hours would not mend. Read them before you open the project.

@@ -9036,6 +9036,47 @@ def first_task_lines(repo, commit, read_at, judge, units, unit_file, files, most
     return lines
 
 
+TRIAL_BAND = (0.3, 0.85)  # the share of judged candidates accepted a project aims at, at each tier: work just beyond reach
+TRIAL_BAND_JUDGED = 5  # how many judged candidates at a tier (or for a model at a tier) before its share says anything
+
+
+def band_lines(by_model):
+    """BAND lines (trial_lines): for each tier, the share of judged candidates accepted, all models together, against
+    TRIAL_BAND, once TRIAL_BAND_JUDGED were judged there. Progress on a hard project needs work just beyond what its
+    members do: above the band, the tasks of that tier are easier than they could be (cut them larger, or give new tasks
+    a higher tier); below it, they are out of reach (cut them smaller, or with a lower goal on a figure, or give them a
+    higher tier, for stronger models alone), never by loosening the judge. Then, for each declared model past the band's
+    top at its highest tier, with TRIAL_BAND_JUDGED judged there, that its workers could take the next tier (a worker's
+    Hive-Tier is its own word). Advice for the architect and the cutter: it changes nothing by itself."""
+    lines, tiers = [], {}
+    for model_tiers in by_model.values():
+        for tier, (a, n) in model_tiers.items():
+            tiers.setdefault(tier, [0, 0])
+            tiers[tier][0] += a
+            tiers[tier][1] += n
+    low, high = TRIAL_BAND
+    band = f"the band ({int(100 * low)} to {int(100 * high)} %)"
+    for tier, (a, n) in sorted(tiers.items()):
+        if n < TRIAL_BAND_JUDGED:
+            lines.append(f"BAND tier {tier}: {a}/{n} accepted, too few to tell ({TRIAL_BAND_JUDGED} judged at least).")
+        elif a / n > high:
+            lines.append(f"BAND tier {tier}: {a}/{n} accepted ({100 * a // n} %), above {band}: its tasks are easier than they could be; "
+                         "cut them larger, or give new tasks a higher tier.")
+        elif a / n < low:
+            lines.append(f"BAND tier {tier}: {a}/{n} accepted ({100 * a // n} %), below {band}: its tasks are out of reach; cut them "
+                         "smaller or with a lower goal, or give them a higher tier for stronger models; never loosen the judge.")
+        else:
+            lines.append(f"BAND tier {tier}: {a}/{n} accepted ({100 * a // n} %), within {band}: just beyond reach, as progress wants.")
+    for model, model_tiers in sorted(by_model.items()):
+        top = max(model_tiers)
+        a, n = model_tiers[top]
+        if model != "undeclared" and n >= TRIAL_BAND_JUDGED and a / n > high:
+            lines.append(f"BAND model {model}: {a}/{n} accepted at tier {top}, its highest so far: " + (
+                f"its workers could take tier {top + 1} (Hive-Tier, the worker's own word, docs/protocol.md)." if top < 3 else
+                "the highest tier there is: tasks of tier 3 could be larger for it."))
+    return lines
+
+
 TRIAL_MARGIN = 1.5  # how much a proposed deal_hours gives beyond the longest wait from a deal to its acceptance
 TRIAL_NEAR = 0.75  # a longest wait past this share of deal_hours asks for more hours (trial_lines)
 TRIAL_EXPIRED = 0.2  # so does this share of the deals run out at their member's cost,
@@ -9094,6 +9135,7 @@ def trial_lines(raw, tasks, events, instant, entries):
         seen[1] += 1
     for model, tiers in sorted(by_model.items()):
         lines.append(f"TRIAL model {model}: " + ", ".join(f"tier {tier} {a}/{n} accepted" for tier, (a, n) in sorted(tiers.items())) + ".")
+    lines += band_lines(by_model)
     for word, ids in (("stuck", counted["stuck"]), ("tier_doubt", counted["tier_doubt"])):
         if ids:
             lines.append(f"TRIAL {word} {len(ids)}: {', '.join(ids)} (the cutter's tally says what to do: cut again, or retier).")
