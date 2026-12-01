@@ -293,6 +293,8 @@ It is read from the ledger alone, in numbers. An account with no acceptance rais
 stuck: deals taken by accounts made for the purpose do not make the cutter publish more, and an acceptance is a task
 the judge found done. `cutter.open_more` is a hard ceiling, and `cutter.changes` still bounds each cut, so a pace
 read wrong cannot flood the project; tasks that share files are dealt one after the other whatever the aim (`areas`).
+So name files, not folders, in a task's `files`: a folder is a rival of every file below it (`rivals_of`), and a task
+that names one waits for every task on a file in it, and holds them all back while it is dealt.
 With few members the pace is noisy, and the floor and the ceiling do most of the work. No run reads `open_more`: a
 run deals a cut duty early while fewer tasks are left than `cutter.open`, and otherwise every `trusted.cut_hours`,
 the horizon the aim is measured over. `cut` says the aim and what it read (`pace`); `cut-check` says the aim too.
@@ -385,7 +387,10 @@ GitHub starts a project's run a few times a day ([hosting.md](hosting.md), "GitH
    admitted it (`ruling`: a figure may then be beyond a bound the ruling waived), and the figures as numbers under
    the project's own names (for a judge that measures the project, its figures at the tip; for one that measures a
    gain, the gain over the tip before it). They are the figures at the tip as long as nothing but the hive moved the
-   project's branch since; `null` before the first acceptance. A task's context quotes the tip from there.
+   project's branch since; `null` before the first acceptance. A task's context quotes the tip from there, and
+   says when it was read: a figure with the commit or the date it was read at (« 41,230 bytes at the tip of 30
+   November »), never as the project's figure now. A published line never changes, and the tip moves past it; what
+   the figures are now is the deal's and the feed's to say, not a task's context.
 2. **The deterministic cutter** applies its rules ("The deterministic cutter", above). A planned task « correct » is
    published at the first cycle after two quiet runs of the project's hive (no candidate, no task held), six hours
    apart, judged the tip as a candidate for it and saw it fail ("The proof at the tip"): the cutter runs nothing of the

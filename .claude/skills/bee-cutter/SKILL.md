@@ -150,7 +150,8 @@ writes its `goal`, whatever the published lines do.
   refuses one the tasks file holds.
 - `files`: files of the project's tip that the outline lists with `"protected": false`. A task that names the file
   of another task is dealt only once that one is not: **spread the tasks over separate files** when the work
-  allows it, so that several volunteers can work at once (`areas` in the tally).
+  allows it, so that several volunteers can work at once (`areas` in the tally). Name files, not folders: a folder
+  is a rival of every file below it, so a task that names one waits for every task on a file in it, and they for it.
 - `goal`: a shape the project already uses. Copy a published goal on the same figures and change only its bounds;
   a goal on a figure holds the same proof (`sure_…`, `min` 1) as the published ones. Never a figure the project's
   `judge.metrics` does not list, never below `cutter.floors`. The bound of a goal on a figure, when no measure
@@ -182,7 +183,10 @@ writes its `goal`, whatever the published lines do.
   report on the latest accepted candidate: numbers under the project's names, with its task and instant), never from
   a probe's answer or a refusal. A figure that is a gain there (`gain`, or `gain_…`) is a gain over the tip before
   it, not a figure of the tip; with `ruling` true, a guardian waived a bound for it. Where `tip` is null (nothing
-  was accepted yet), quote no figure of the tip. Copy only the published contexts' facts about how to check work: a
+  was accepted yet), quote no figure of the tip. A figure you quote names the commit or the date it was read at
+  (« 41,230 bytes at the tip of 30 November », with the `tip`'s instant), never « the project is at 41,230 bytes »:
+  a published line never changes while the tip moves on, and the figures as they are now are the deal's and the
+  feed's to give, not the context's. Copy only the published contexts' facts about how to check work: a
   published line the charter contradicts (a pointer it forbids) is no model. Invent nothing. Never a link, never a
   text from the code.
 - **A task drawn from an outside source** (the reference's documentation, a paper, a list of problems;
