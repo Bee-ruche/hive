@@ -40,7 +40,10 @@
 #
 # The project's sandbox image is built from the project's commit « start » printed, its bee/sandbox taken from the
 # project into this launcher's store, never from the clone. It is built with the network, as its own Dockerfile says
-# (every pilot's installs packages): that file is one of the project's protected ones.
+# (every pilot's installs packages): that file is one of the project's protected ones. A project whose commit holds no
+# bee/sandbox/Dockerfile but the proof judge's manifest (bee/proof/project.json) gets the hive's proof checker instead:
+# the proof judge's image, built from tools/judge/proof of the hive at the commit the project's run uses (proof_checker),
+# with the hive's check of one proof file shown read-only (tools/hive/proof_check.sh).
 #
 # Written for bash 3.2 (macOS's own) and Git Bash: no associative array, no ${x,,}, no mapfile.
 # Nothing of the caller's shell traces, exports or stands in for a program here: no xtrace or verbose (bash -x,
@@ -646,6 +649,59 @@ build_settings() {  # BUILD_ENV for a project's build: Docker's settings of this
   BUILD_ENV=(DOCKER_CONFIG="$(host_path "$folder")")
   [ -z "$endpoint" ] || BUILD_ENV+=(DOCKER_HOST="$endpoint")
 }
+PROOF_FILES="Dockerfile allowed-kinds.txt checker/Compile.lean checker/Verify.lean checker/lakefile.lean"  # the proof judge's image's files (proof.py IMAGE_FILES)
+proof_check_mount() {  # PROOF_MOUNT: the hive's check of a proof file (tools/hive/proof_check.sh, the protocol's), read-only at
+  # /hive/proof-check.sh, for a project whose judge is of the proof kind, whichever image runs it (the CHECK line of
+  # such a project that names no check of its own: hive.py check_of). In an image that holds no proof checker, the
+  # check says so (its exit code 3).
+  local check
+  check=$(placed "$PROTOCOL_TOOLS/proof_check.sh" "$PROTOCOL_TOOLS/proof_check.sh" "the protocol's proof_check.sh") || exit 2
+  [ -f "$check" ] || die "the protocol holds no tools/hive/proof_check.sh: take the protocol afresh"
+  PROOF_MOUNT=(--mount "type=bind,source=$(host_path "$check"),target=/hive/proof-check.sh,readonly")
+}
+proof_checker() {  # SANDBOX_IMAGE for a project whose judge is of the proof kind and that has no image of its own
+  # The hive's proof checker: the proof judge's own image (Lean at its pinned release, the judge's two programs and its
+  # list of kinds), built from tools/judge/proof at the commit of the hive the project's run uses, the one its caller
+  # names (.github/workflows/hive.yml at the commit « start » printed: « uses: Bee-ruche/hive/…/run.yml@<commit> »),
+  # never from the protocol's clone, whose commit may be another: what the check accepts there, the judge's own steps
+  # accept. That commit is fetched from the hive's own address into a store of its own; its files are taken as plain
+  # files only (a link would be written as what it leads to here, into a context a build with network reads). The
+  # commit is the project's choice, as for its run: the image is trusted as a project's own bee/sandbox/Dockerfile is,
+  # built the same way (with network, none of the user's sign-ins), and its container runs as the project's sandbox
+  # does, with no network.
+  local caller pins pin path mode
+  caller=$(store_git_within /dev/null show "$TIP:.github/workflows/hive.yml" 2>/dev/null | head -c 65536 | tr -d '\r')
+  pins=$(printf '%s\n' "$caller" \
+    | sed -n -E 's|^[[:space:]]*uses:[[:space:]]*["'\'']?[Bb][Ee][Ee]-[Rr][Uu][Cc][Hh][Ee]/[Hh][Ii][Vv][Ee]/\.github/workflows/run\.yml@([0-9a-f]{40})["'\'']?[[:space:]]*(#.*)?$|\1|p' \
+    | sort -u)
+  { [[ $pins =~ $SHA_RE ]] && [ "$pins" != 0000000000000000000000000000000000000000 ]; } \
+    || die "the project's commit names no one commit of the hive its run uses (.github/workflows/hive.yml, uses: Bee-ruche/hive/.github/workflows/run.yml@<commit>): the hive's proof checker is not built here"
+  pin="$pins"
+  # The hive's objects in a store of their own, which nothing but the hive's address fills: git fetches no object its
+  # store already holds, and the project's store holds the project's commits, so a project naming one of its own
+  # commits would have it taken for the hive's. (Read through store_git, which reads STORE: here, this one.)
+  local STORE="$HIVE/push/.hive.git"
+  ensure_store
+  store_git_within /dev/null fetch --quiet --no-tags "$GITHUB/Bee-ruche/hive" "$pin" >/dev/null 2>&1 && store_git cat-file -e "$pin^{commit}" 2>/dev/null \
+    || die "the hive's commit the project's run uses ($pin) could not be fetched from $GITHUB/Bee-ruche/hive: run the command again"
+  for path in $PROOF_FILES; do
+    mode=$(store_git_within /dev/null ls-tree "$pin" -- "tools/judge/proof/$path" 2>/dev/null | cut -c1-12)
+    [ "$mode" = "100644 blob " ] || [ "$mode" = "100755 blob " ] \
+      || die "the hive's commit $pin holds no plain file tools/judge/proof/$path: the hive's proof checker is not built from it here"
+  done
+  # shellcheck disable=SC2086  # (the five paths, one word each)
+  store_git_within /dev/null archive --format=tar "$pin" $(for path in $PROOF_FILES; do printf 'tools/judge/proof/%s ' "$path"; done) 2>/dev/null \
+    | tar -x -C "$CONTEXT_DIR" 2>/dev/null
+  for path in $PROOF_FILES; do
+    [ -f "$CONTEXT_DIR/tools/judge/proof/$path" ] && [ ! -L "$CONTEXT_DIR/tools/judge/proof/$path" ] \
+      || die "the hive's proof checker's files could not be taken from the commit $pin: run the command again"
+  done
+  SANDBOX_IMAGE="hive-proof-checker:$pin"
+  build_settings
+  build_or_say "build-proof-checker.log" "the hive's proof checker (tools/judge/proof of the hive at $pin)" /dev/null \
+    --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/tools/judge/proof")"
+  say "LOCAL proof-checker $pin"
+}
 if ! "$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1; then
   # Built from the protocol's commit, never from its work tree, nor pulled from a registry (its bytes copied aside
   # first, so that the build runs in this shell, not in a pipe's subshell, and leaves nothing behind).
@@ -1242,24 +1298,30 @@ case "$COMMAND" in
     ensure_store
     store_git_within /dev/null fetch --quiet --no-tags "$PROJECT_URL" "$TIP" >/dev/null 2>&1 && store_git cat-file -e "$TIP^{commit}" 2>/dev/null \
       || die "the project's commit the last start was on could not be fetched from $PROJECT_URL: run the command again"
-    # Every entry of bee/sandbox a plain file, before anything of it is written here: some tar (Git Bash's) writes a
-    # link as a copy of what it leads to on this machine, a file of the user's among them, into the context that a
-    # build with network then reads; a submodule names another repository. (git quotes an odd name: no line is forged.)
-    modes=$(store_git_within /dev/null ls-tree -r "$TIP" -- bee/sandbox 2>/dev/null) || die "the project's bee/sandbox could not be listed: run the command again"
-    [ -z "$(printf '%s\n' "$modes" | sed -n '/./{/^100644 blob \|^100755 blob /!p}')" ] \
-      || die "the project's bee/sandbox holds an entry that is no plain file (a link or a submodule): its sandbox's image is not built here"
     CONTEXT_DIR=$(mktemp -d "$HIVE/push/.context.XXXXXX") || die "no room under $HIVE"
     COPY="$CONTEXT_DIR"
-    store_git_within /dev/null archive --format=tar "$TIP" bee/sandbox 2>/dev/null | tar -x -C "$CONTEXT_DIR" 2>/dev/null
-    [ -f "$CONTEXT_DIR/bee/sandbox/Dockerfile" ] || die "the project's commit holds no bee/sandbox/Dockerfile: it has no sandbox's image for this machine"
-    # Its tag: a digest of the project's name, in lower case as GitHub reads it (owner and name joined by a « - » would
-    # give a-b/c and a/b-c one tag, and may be longer than a tag may be).
-    SANDBOX_IMAGE="hive-sandbox:$(printf '%s' "$(lower "$OWNER/$NAME")" | sha256 | cut -c1-16)"
-    build_settings
-    # (--load: the image goes into Docker's own store whatever builder buildx takes with these settings. On Docker
-    # Desktop, the first build in a fresh folder of settings left its image in the build's cache alone.)
-    build_or_say "build-sandbox-$(lower "$OWNER")__$(lower "$NAME").log" "the project's sandbox's image (bee/sandbox/Dockerfile)" /dev/null \
-      --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
+    PROOF_MOUNT=()
+    if store_git cat-file -e "$TIP:bee/proof/project.json" 2>/dev/null; then proof_check_mount; fi
+    if ! store_git cat-file -e "$TIP:bee/sandbox/Dockerfile" 2>/dev/null && store_git cat-file -e "$TIP:bee/proof/project.json" 2>/dev/null; then
+      proof_checker  # (a project whose judge is of the proof kind, with no image of its own: the hive's proof checker)
+    else
+      # Every entry of bee/sandbox a plain file, before anything of it is written here: some tar (Git Bash's) writes a
+      # link as a copy of what it leads to on this machine, a file of the user's among them, into the context that a
+      # build with network then reads; a submodule names another repository. (git quotes an odd name: no line is forged.)
+      modes=$(store_git_within /dev/null ls-tree -r "$TIP" -- bee/sandbox 2>/dev/null) || die "the project's bee/sandbox could not be listed: run the command again"
+      [ -z "$(printf '%s\n' "$modes" | sed -n '/./{/^100644 blob \|^100755 blob /!p}')" ] \
+        || die "the project's bee/sandbox holds an entry that is no plain file (a link or a submodule): its sandbox's image is not built here"
+      store_git_within /dev/null archive --format=tar "$TIP" bee/sandbox 2>/dev/null | tar -x -C "$CONTEXT_DIR" 2>/dev/null
+      [ -f "$CONTEXT_DIR/bee/sandbox/Dockerfile" ] || die "the project's commit holds no bee/sandbox/Dockerfile: it has no sandbox's image for this machine"
+      # Its tag: a digest of the project's name, in lower case as GitHub reads it (owner and name joined by a « - » would
+      # give a-b/c and a/b-c one tag, and may be longer than a tag may be).
+      SANDBOX_IMAGE="hive-sandbox:$(printf '%s' "$(lower "$OWNER/$NAME")" | sha256 | cut -c1-16)"
+      build_settings
+      # (--load: the image goes into Docker's own store whatever builder buildx takes with these settings. On Docker
+      # Desktop, the first build in a fresh folder of settings left its image in the build's cache alone.)
+      build_or_say "build-sandbox-$(lower "$OWNER")__$(lower "$NAME").log" "the project's sandbox's image (bee/sandbox/Dockerfile)" /dev/null \
+        --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
+    fi
     watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
     user="$OWNER_IDS"
     [ "${user%%:*}" = 0 ] && user=65534:65534  # (Docker Desktop shows the machine's files as root's: the sandbox is never root)
@@ -1295,7 +1357,7 @@ case "$COMMAND" in
     # as the launcher leaves. (A stop that runs no trap, kill -9, leaves the container to run on.)
     SANDBOXING="hive-sandbox-$$-$RANDOM"
     GIT_MEMORY_KB="" within "$SANDBOX_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=sandbox --user "$user" \
-      --name "$SANDBOXING" -e HOME=/tmp/home -e LANG=C.UTF-8 --tmpfs /tmp:rw,exec,mode=1777 -w /work "${MOUNTS[@]}" "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
+      --name "$SANDBOXING" -e HOME=/tmp/home -e LANG=C.UTF-8 --tmpfs /tmp:rw,exec,mode=1777 -w /work "${MOUNTS[@]}" ${PROOF_MOUNT[@]+"${PROOF_MOUNT[@]}"} "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
     code=$?
     [ "$code" -eq 0 ] || "$DOCKER" rm -f "$SANDBOXING" >/dev/null 2>&1
     SANDBOXING=""

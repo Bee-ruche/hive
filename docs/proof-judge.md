@@ -113,7 +113,10 @@ change the type the judge compares, and the proof stays checked by the kernel. `
 add no axiom: the kernel checks them.
 
 The judge compiles with a plain `lean` against the pinned workspace, never with a lakefile or a toolchain file of the
-candidate's. The worker runs the same loop on its machine, as it runs the hive's `check_structure` today. The Lean
+candidate's. The worker runs the same loop on its machine, as it runs the hive's `check_structure` today (built: a
+proof project with no sandbox of its own gets the hive's proof checker, the judge's image built from the hive at the
+commit the project's run uses, and the CHECK line `sh /hive/proof-check.sh <statement>`, which runs the three steps
+there: `tools/hive/proof_check.sh`, `docs/local.md`). The Lean
 version is pinned, and the list is read again at every upgrade: a new version brings new kinds of syntax, which the
 list refuses until they are read.
 

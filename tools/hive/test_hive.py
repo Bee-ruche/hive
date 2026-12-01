@@ -14,6 +14,7 @@ from fractions import Fraction
 import io
 import json
 import os
+import importlib.util
 import re
 import shlex
 import shutil
@@ -9558,6 +9559,30 @@ class TestAWorkerReadsTheProjectWhereTheHiveDoes(Volunteer):
     the project's default branch, from the project's own address, as bytes it hashes, and never the copy its fork or
     its clone holds; and it reads the feed from the project's branch hive-state, which its guide takes afresh."""
 
+    def test_a_proof_project_that_names_no_check_gets_the_hives_check_of_its_tasks_proof_file(self):
+        """A project whose judge is of the proof kind and that names no check: « next » (and « start ») give the hive's
+        check of the task's proof file, which the local bee's launcher runs in the hive's proof checker
+        (tools/hive/proof_check.sh at /hive/proof-check.sh); a check the project names stays its own."""
+        self.w.set_config({"judge": {"kind": "proof", "timeout_seconds": 1800}})
+        self.w.tasks_file.write_text(json.dumps({"id": "toy-0001", "title": "Prove add_comm", "files": ["Proofs/add_comm.lean"]}) + "\n")
+        self.w.deal(self.alice, "toy-0001")
+        self.w.run()
+        lines = self.spoken(self.next()[1])
+        self.assertIn("CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh sh /hive/proof-check.sh add_comm", lines)
+        self.w.set_config({"judge": {"kind": "proof", "timeout_seconds": 1800}, "check": "make proofs"})
+        self.assertIn("CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh make proofs", self.spoken(self.next()[1]))
+
+    def test_the_hives_check_of_a_proof_file_is_for_a_proof_project_and_one_proof_file_alone(self):
+        proof = {"judge": {"kind": "proof"}}
+        self.assertEqual(hive.check_of(proof, {"files": ["Proofs/add_comm.lean"]}), "sh /hive/proof-check.sh add_comm")
+        for config, files in (({"judge": {"kind": "reference"}}, ["Proofs/add_comm.lean"]), ({}, ["Proofs/add_comm.lean"]),
+                              (proof, ["Proofs/add_comm.lean", "Proofs/double.lean"]), (proof, ["Proofs/Add.lean"]), (proof, ["Proofs/x;y.lean"]),
+                              (proof, ["Proofs/a/b.lean"]), (proof, ["lib.c"]), (proof, []), (proof, [3])):
+            with self.subTest(config=config, files=files):
+                self.assertEqual(hive.check_of(config, {"files": files}), "")
+        self.assertEqual(hive.check_of({**proof, "check": "make x"}, {"files": ["Proofs/a.lean"]}), "make x")
+
+
     def test_the_task_and_the_check_come_from_the_projects_published_settings_never_from_the_forks_copy(self):
         self.w.set_config({"check": "tests/run.sh --quick"})
         dealt = self.w.deal(self.alice, "toy-0001")
@@ -18843,6 +18868,17 @@ class TestTheDoctor(Base):
         self.assertEqual((code, self.word(lines, "witnesses")), (1, "WRONG"), lines)
         self.assertIn("is not a plain file of the tip", self.text(lines, "witnesses"))
 
+    def test_a_proof_project_needs_no_sandbox_of_its_own(self):
+        """local.sh gives a proof project's workers the hive's proof checker: a proof project with no
+        bee/sandbox/sans-docker.sh is a note, which fails nothing; any other project without it stays MISSING."""
+        self.proof_project()
+        self.tip_change(lambda seed: (seed / self.SANDBOX).unlink(), "no sandbox")
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "sandbox")), (0, "NOTE"), lines)
+        self.assertIn("a proof project's workers through Docker get the hive's proof checker", self.text(lines, "sandbox"))
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "judge": {"kind": "relay"}})
+        self.assertEqual(self.word(self.doctor()[1], "sandbox"), "MISSING")
+
     def test_a_charter_is_said_where_it_is_and_noted_where_a_cutter_block_has_none(self):
         """No run reads the charter, and no rule asks a cutter block for one: its absence is a note, which fails nothing;
         a charter that is not a plain file is WRONG, and the checks after it run."""
@@ -24367,6 +24403,32 @@ class TestPracticesAtTheDeal(unittest.TestCase):
         listed = {entry["id"]: entry for entry in feed["tasks"]}
         self.assertEqual((listed["toy-0002"].get("parent"), "parent" in listed["toy-0001"]), ("toy-0001", False))
         self.assertIn("cannot_hold", feed["signals"])
+
+
+class TestTheProofCheck(unittest.TestCase):
+    """tools/hive/proof_check.sh, the worker's check of a proof file in the hive's proof checker, runs the judge's own
+    three steps as tools/judge/proof/run.py runs them: its words held to the runner's here (its run in the kind's image:
+    tools/judge/test_proof.py)."""
+
+    def test_its_steps_are_the_runners(self):
+        spec = importlib.util.spec_from_file_location("bee_proof_run_for_check", REGISTRY / "tools/judge/proof/run.py")
+        run = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(run)
+        text = (REGISTRY / "tools/hive/proof_check.sh").read_text(encoding="utf-8")
+        settings = re.search(r"printf '%s\\n' '(\{.*\})'", text)
+        self.assertIsNotNone(settings, "the second kernel's settings, written by the check")
+        self.assertEqual(json.loads(settings.group(1)), run.NANODA, "nanoda's settings, the runner's own")
+        self.assertIn("/opt/bee/bin/bee_compile /opt/bee/allowed-kinds.txt \"$work/source/Candidate.lean\" Candidate \\\n"
+                      "    \"$work/crossed/Candidate.olean\" Statements", text)
+        self.assertIn('/opt/bee/bin/bee_verify "$work/crossed/Candidate.olean" "Statements.$name" Statements', text)
+        self.assertIn('leanexport Candidate -- "Statements.$name.solution"', text)
+        self.assertIn("leanexport Candidate -- \"$1\"", run.KERNEL, "the runner's export, as the check writes it")
+        self.assertEqual(run.MODULE, "Candidate")
+        self.assertIn("'^Checked [0-9]* declarations with no typechecker errors'", text)
+        self.assertEqual(run.CHECKED.pattern, rb"^Checked [0-9]+ declarations with no typechecker errors")
+        self.assertIn("grep -q '^{\"thm\":'", text, "the export ends with the solution, as the runner asks")
+        self.assertIn("grep -q '^{\"thm\":'", run.KERNEL)
+
 
 
 if __name__ == "__main__":

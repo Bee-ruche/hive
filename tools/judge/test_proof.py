@@ -532,6 +532,36 @@ class TestTheJudge(unittest.TestCase):
         self.assertEqual(code, 1, report)
         self.assertIn("the project's statements (bee/proof/Statements.lean) do not compile", report["reason"])
 
+    def check(self, changes, statement):
+        """(exit code, what it printed) of the worker's check (tools/hive/proof_check.sh) on the toy with these changes, as
+        the local bee's launcher runs it: in the kind's image, no network, as an unprivileged user, the clone read-only at
+        /work and the check at /hive/proof-check.sh."""
+        tree = write_tree(self.trees() / "work", changes)
+        ran = subprocess.run(["docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp:rw,exec,size=1g", "-e", "HOME=/tmp",
+                              "--user", "65534:65534", "-w", "/work", "-v", f"{tree}:/work:ro",
+                              "-v", f"{HERE.parent / 'hive' / 'proof_check.sh'}:/hive/proof-check.sh:ro", proof.image_label(),
+                              "sh", "/hive/proof-check.sh", statement], capture_output=True, text=True, timeout=900)
+        return ran.returncode, ran.stdout + ran.stderr
+
+    def test_the_workers_check_runs_the_judges_three_steps(self):
+        """What the worker's check accepts, the judge's three steps accept; what they refuse, it refuses; statements that
+        do not compile are not the file's fault; a statement the manifest does not list is a wrong use."""
+        for name, changes, statement, code, words in (
+                ("an honest proof", {"Proofs/add_comm.lean": ADD_COMM}, "add_comm", 0, "is accepted by the judge's three steps"),
+                ("another", {"Proofs/sum_upto.lean": SUM_UPTO}, "sum_upto", 0, "is accepted by the judge's three steps"),
+                ("the stub", {}, "add_comm", 1, "REFUSED by the judge's first step"),
+                ("the open statement cited as its own proof", {"Proofs/add_comm.lean": ITSELF}, "add_comm", 1, "REFUSED by the judge's"),
+                ("a weaker statement", {"Proofs/add_comm.lean": WEAKER}, "add_comm", 1, "REFUSED by the judge's second step"),
+                ("an argument made implicit", {"Proofs/add_comm.lean": IMPLICIT}, "add_comm", 1, "REFUSED by the judge's second step"),
+                ("statements that do not compile", {"bee/proof/Statements.lean": "namespace Statements\ntheorem add_comm : oops := sorry\nend Statements\n",
+                                                    "Proofs/add_comm.lean": ADD_COMM}, "add_comm", 4, "the project's statements do not compile"),
+                ("a statement the manifest does not list", {}, "missing", 2, "lists no statement missing"),
+                ("a name that is no statement's", {}, "Add", 2, "usage")):
+            with self.subTest(name):
+                got, said = self.check(changes, statement)
+                self.assertEqual(got, code, said)
+                self.assertIn(words, said)
+
     def test_the_tip_judged_as_a_candidate_through_the_bases_own_judging(self):
         """The question the cutter's gate takes as its proof (judging: about_the_tip), on a real repository: the toy's tip
         holds a stub the judge refuses, so it fails the task; once the proof is written there, it passes."""

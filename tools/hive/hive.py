@@ -9673,6 +9673,11 @@ def doctor_sandbox(out, seen):
         out.say("CANNOT", "sandbox", "the settings do not load")
     elif seen.tip is None:
         out.say("CANNOT", "sandbox", f"no branch {seen.config['branch']}: a worker starts from that branch's tip")
+    elif (seen.config.get("judge") or {}).get("kind") == "proof" and SANDBOX not in tree_entries(seen.repo, seen.tip):
+        # (local.sh gives a proof project's workers the hive's proof checker, its image built from the hive at the
+        # commit the project's run uses: the project needs no sandbox of its own for them)
+        out.say("NOTE", "sandbox", f"no {SANDBOX}: a proof project's workers through Docker get the hive's proof checker (docs/local.md); "
+                                   "the plain way has no sandbox for this project")
     else:
         doctor_file(out, "sandbox", seen.repo, seen.config, seen.tip, SANDBOX, "a worker runs project code only through it")
 
@@ -10842,6 +10847,20 @@ OBJECTS_SECONDS = 300  # how long git may take to hand over the objects one comm
 PROJECT_COMMITS = 500  # how far back from the project's tip a worker looks for the commit a candidate starts from
 FOLDER_MODE = 0o40000  # the mode of an entry that is a folder
 SANDBOX = "bee/sandbox/sans-docker.sh"  # the hive's projects keep their sandbox there, protected from contributions
+PROOF_CHECK = "sh /hive/proof-check.sh"  # the hive's check of one proof file, as the local bee's launcher shows it in the proof checker
+
+
+def check_of(config, task):
+    """The command of the CHECK line « next » and « start » give: the project's own (« check »); or, for a project whose
+    judge is of the proof kind and that names none, the hive's check of the task's proof file (PROOF_CHECK <statement>:
+    tools/hive/proof_check.sh, which the local bee's launcher runs in the hive's proof checker, docs/local.md); "" where
+    there is none."""
+    check = config.get("check", "")
+    if check or (config.get("judge") or {}).get("kind", "common") != "proof":
+        return check
+    files = task.get("files") or []
+    found = re.fullmatch(r"Proofs/([a-z][a-z0-9_]{0,63}).lean", files[0]) if len(files) == 1 and isinstance(files[0], str) else None
+    return f"{PROOF_CHECK} {found.group(1)}" if found else ""
 # What a coding tool runs, or offers the agent as its own skill, agent or command (a fork's .claude/skills/bee-worker
 # is offered under the guide's own name): setup says so (NOTE), and the worker follows only the protocol's copy.
 TOOL_FILES = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json", ".cursor", ".claude/skills", ".claude/agents",
@@ -14139,7 +14158,7 @@ def cmd_next(args):
     elif left < WORK_MARGIN_HOURS:
         print(f"WAIT: your deal ends at {deal['until']}, under {WORK_MARGIN_HOURS} hour from now: too late to start")
     else:
-        check = config.get("check", "")
+        check = check_of(config, task)
         if check and not ONE_LINE.match(check):
             raise HiveError("the project's check is not one plain command line")
         data = {"id": task["id"], "title": task.get("title", ""), "files": task["files"], "size": task.get("size", "S"),
@@ -14572,7 +14591,7 @@ def cmd_start(args):
     print(f"STARTED {branch} at {tip}")
     # The project's check again, as « next » gave it: the local bee's launcher keeps this line with STARTED, and runs it
     # in the sandbox itself (local.sh sandbox --check), so that no assistant copies a project's text into a command.
-    check = config.get("check", "")
+    check = check_of(config, task)
     if check and ONE_LINE.match(check):
         print(f"CHECK (inside the sandbox only): {SANDBOX} {check}")
     print(f"THEN: change only the task's files; build and test inside the sandbox only, never on the host; run no git command "

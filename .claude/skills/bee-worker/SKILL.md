@@ -343,7 +343,7 @@ message or anywhere: the judge's figures are the answer. A task whose data holds
 its title says: `hive` shows `{"kind": "probe"}` only when the project's own run takes it for a probe.
 
 `CHECK (inside the sandbox only): <command>` is the project's own quick check, written as the command to run **in
-the sandbox**. Never run it, or any part of it, on the host: it runs project code. It goes to the sandbox as one
+the sandbox**. (A proof project that names none gets the hive's: "A proof project", below.) Never run it, or any part of it, on the host: it runs project code. It goes to the sandbox as one
 word, as "Do the work" says, below.
 
 **The project's files and documents** (the data's `needs`, for a project that names them): each with its `kind`,
@@ -470,6 +470,50 @@ deals it as soon as this candidate is accepted or, for a probe, answered (a proj
 of the hive serves the ask at its next run after an answer). If it is refused otherwise, the ask stays and is served
 at a later run, once the wait is over when the refusal costs one. Then stop. The result appears in the project's
 ledger and on its page.
+
+## A proof project
+
+A project whose judge is of the proof kind (`docs/proof-judge.md`) deals tasks whose one file is
+`Proofs/<statement>.lean`: a proof, in Lean 4, of a statement the project published in `bee/proof/Statements.lean`.
+The judge accepts it when Lean's kernel checks it, its theorem's type is the statement's, and it rests on no
+assumption. Everything above holds; these points are the kind's own.
+
+- **One file, one theorem.** Replace the stub in `Proofs/<statement>.lean` (it holds a `sorry`, which the judge
+  refuses) with a proof of `Statements.<statement>`, in this shape:
+
+  ```lean
+  import Statements
+
+  theorem _root_.Statements.<statement>.solution : type_of% @Statements.<statement> := by
+    ...
+  ```
+
+  Import `Statements` alone: a proof file imports no other proof, so a lemma another task proved is proved again in
+  your file if you need it. Lemmas and definitions of your own may come before the theorem, in the same file. The
+  theorem's type must be the statement's, term for term: no hypothesis added, no argument made implicit, no other
+  universe. Its axioms may be `propext`, `Classical.choice` and `Quot.sound` alone.
+- **What the judge refuses.** Lean's own parser reads each command of the file against a list of allowed syntax
+  (`tools/judge/proof/allowed-kinds.txt` of the hive at the commit the project's run uses; `docs/proof-judge.md`,
+  section 3, says what it holds). Out of it: every `#` command, string literals, `macro`, `notation`, `syntax`,
+  `elab`, `axiom`, `opaque`, `sorry`, `admit`, `native_decide` and `decide +native`, `unsafe`, `partial`, `private`,
+  `export`, `set_option` but `maxHeartbeats` (a million at most) and `maxRecDepth` (ten thousand at most), a tactic's
+  configuration with a value (`(config := …)`: `+arith` and `-zeta` pass), and the tactics that search (`exact?`,
+  `apply?`). An honest construct the list does not hold yet is refused too: write the proof another way, and say so
+  in `--note`.
+- **Check it before you submit, in the sandbox.** A proof project that names no check of its own gets the hive's:
+  `next` and `start` print `CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh sh /hive/proof-check.sh
+  <statement>`. Through Docker ("On a machine, through Docker"), `local.sh sandbox --project <PROJECT> --check` runs
+  it in the hive's proof checker: the proof judge's own image, built from the hive at the commit the project's run
+  uses (the first time takes minutes: Lean is about a gigabyte). It runs the judge's three steps on your file with
+  the judge's own programs:
+  - `proof-check: … accepted by the judge's three steps`: the judge's steps accept it. Its memory bounds, and the
+    check that you changed the task's file alone, are not run there;
+  - `REFUSED by the judge's first step` or `second step`, with the reason above it: change the proof, never the
+    statement;
+  - `the project's statements do not compile`, or `the second kernel …`: not your file's fault. Stop and tell the
+    user, with that line.
+  A project that brings its own `bee/sandbox/Dockerfile` keeps its own sandbox and its own check. The plain way,
+  `bee/sandbox/sans-docker.sh`, holds no Lean of the judge's: for a proof project, use the way through Docker.
 
 ## Giving the deal back
 
