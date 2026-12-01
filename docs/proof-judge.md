@@ -1,15 +1,15 @@
 # A judge by proof assistant: a proposal
 
-**Status: adopted by the founder on 1 December 2026; its first step is built, not yet a judge kind.** The checker and
-its suite of attacks are in `tools/judge/proof/` ("What is built", below); no project can use it yet. The hive holds
-three kinds of judge (`docs/protocol.md`); a fourth was the founder's decision (`.claude/skills/bee-architect/`, section
-2, "When none fits"). This page sketches a judge for the third kind of project of `docs/practices.md` (K3, prove):
+**Status: adopted by the founder on 1 December 2026; its first step is built, not yet a judge kind.** The checker, its
+suite of attacks and its runner are in `tools/judge/proof/` ("What is built", below); no project can use it yet. The
+hive holds three kinds of judge (`docs/protocol.md`); a fourth was the founder's decision
+(`.claude/skills/bee-architect/`, section 2, "When none fits"). This page sketches a judge for the third kind of project of `docs/practices.md` (K3, prove):
 progress is statements a proof assistant accepts. It draws on what agents we sent into public swarms that work this way
 in Lean 4 saw (November 2026), summed up as risks any such judge meets, so that the decision can be taken on something
 concrete.
 
-**Only the checker of "What is built" exists; the limits, the statements' gate and the rest are not built.** Where
-this page names a practice of the panel (P01, P03…), it is one the hive has for its other kinds. The soundness argument
+**Only the checker and the runner of "What is built" exist; the measured limits, the statements' gate and the rest
+are not built.** Where this page names a practice of the panel (P01, P03…), it is one the hive has for its other kinds. The soundness argument
 is a sketch, not reviewed by an expert of Lean's kernel: the judge's author hardens it with a suite of known attacks it
 must refuse, as the hive's other judges have.
 
@@ -214,11 +214,24 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   be accepted. The cases that say so are compiled again by plain Lean, with no whitelist, as a subverted first step
   would leave them: the second step alone must still refuse them.
 
-The judge that runs these two programs must take its verdict from the second one's exit code alone (0 and a last line
-`ACCEPTED`), run it fresh, give it a search path the candidate cannot write, and take any other ending (a signal, a
-time or memory limit) as its own failure.
+- **The runner** (`run.py`, tested by `test_run.py` in the same CI job) runs the two programs, each in a fresh
+  container of the image, with the common judge's launcher: no network, a read-only system, no capability, user 65534,
+  bounds of time, memory and processes.
+  - The judge's workspace (the two programs, the list of kinds, the project's compiled modules: `workspace.sh` builds
+    the toy's) is mounted read-only in both. The candidate's module name is the runner's, `Candidate`, and no project
+    module may take it.
+  - Only the first step's one compiled file crosses, a regular file under a bound of size, into a read-only folder
+    holding it alone; anything else the first step left is the judge's failure.
+  - The verdict comes from the second step alone: accepted on its exit code 0 with a last line `ACCEPTED`, refused on
+    its exit code 1 with a last line `REFUSED`; what the first step prints counts only when it refuses. Any other
+    ending, and Docker's own failures, are the judge's failure; a step stopped at its time or memory bound is a
+    « limit », kept apart from both (section 4). Who pays for repeated limits is for the hive's ruling, with the kind.
+  - Its tests play misbehaving steps with shell scripts: a first step that prints `ACCEPTED`, leaves another file, a
+    link or a folder, or a module too large; a second step that writes, sees more than its module, or whose code and
+    last line disagree; a step past its time or its memory. Every case of the suite goes through the runner, and the
+    cases marked `alone` go through it with plain Lean as the first step.
 
-Not built yet: the limits of section 4, the statements' gate of section 6, the second independent kernel (the Lean
+Not built yet: the measured limits of section 4, the statements' gate of section 6, the second independent kernel (the Lean
 release ships `lean4lean` and `nanoda`, independent kernels, and `leanchecker`), a warm library (Mathlib), and the judge
 kind below.
 

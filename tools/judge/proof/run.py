@@ -1,0 +1,156 @@
+"""The proof judge's runner (docs/proof-judge.md): a candidate's one file judged by the two programs, each in a fresh
+container of the judge's image.
+
+    python3 run.py <image> <workspace> <candidate.lean> <statement> <module>...
+
+The workspace is the judge's own folder, built from the judged tip and never written by a candidate: `bin/bee_compile`
+and `bin/bee_verify`, `allowed-kinds.txt`, and `lib/`, the project's compiled modules (the search path). It is mounted
+read-only in both containers.
+
+1. **The first step** (bee_compile) reads the candidate's file and writes its compiled module, `Candidate.olean`, in a
+   folder of its own. It gives no verdict: what it prints counts only when it refuses.
+2. **Between the two**, only that one file crosses, by a fixed name, a regular file under a bound of size; anything
+   else the first step left (another file, a link, a folder) is the judge's failure.
+3. **The second step** (bee_verify), in a new container, reads that file from a read-only folder holding it alone and
+   gives the verdict: accepted only on its exit code 0 with a last line `ACCEPTED`; refused on its exit code 1 with a
+   last line `REFUSED`.
+
+Prints one line of JSON, `{"verdict", "step", "reason"}`, and exits with the verdict's code:
+- 0 `accepted`;
+- 1 `refused` (the candidate's file, by one of the two steps' reasons);
+- 2 `failed`, the judge's own failure, which says nothing of the proof (any other ending of either step, and Docker's
+  own failures);
+- 3 `limit`, a step stopped at its time or memory bound.
+
+A limit is kept apart from both: the candidate is not refused for it (section 4), and who pays for repeated limits is
+for the hive's ruling, not for this runner. Run as a user that can run Docker; no network is given to either step.
+"""
+
+import json
+import os
+import re
+import shutil
+import stat
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/judge: the common judge's launcher
+from container import GRACE, Docker, open_folder  # noqa: E402
+from reading import JudgeError, MachineFailure, Refusal, clean  # noqa: E402
+
+MODULE = "Candidate"  # the candidate's module name, the runner's and never the candidate's choice
+NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_']*(\.[A-Za-z_][A-Za-z0-9_']*)*")
+SOURCE_MAX = 1 << 20  # bytes of the candidate's file
+OLEAN_MAX = 64 << 20  # bytes of the compiled module that crosses between the two steps
+SECONDS = 600  # each step's time bound
+MEMORY = "4g"  # each step's memory bound
+PIDS = 256  # Lean's threads count as processes
+VERDICTS = {"accepted": 0, "refused": 1, "failed": 2, "limit": 3}
+
+
+def verdict(word, step, reason):
+    return {"verdict": word, "step": step, "reason": clean(reason, 500)}
+
+
+def last_line(data):
+    lines = [x.strip() for x in data.decode("utf-8", "replace").splitlines() if x.strip()]
+    return lines[-1] if lines else ""
+
+
+def step(docker, command, mounts, seconds):
+    """One step in its container: (ran, None), or (None, a verdict « limit ») where it was stopped at a bound. Docker's own
+    failure (MachineFailure) goes to the caller."""
+    try:
+        ran = docker.launch(["timeout", "-s", "KILL", str(seconds + GRACE)] + command, mounts, pids=PIDS, timeout_seconds=seconds)
+    except MachineFailure:
+        raise
+    except Refusal:  # Docker.launch's word for a container that ran and was stopped at its time
+        return None, f"stopped at its time bound ({seconds} s)"
+    if ran.oom_killed:
+        return None, "stopped at its memory bound"
+    return ran, None
+
+
+def check_workspace(workspace):
+    for path in ("bin/bee_compile", "bin/bee_verify", "allowed-kinds.txt", "lib"):
+        if not os.path.exists(os.path.join(workspace, path)):
+            raise JudgeError(f"the workspace has no {path}")
+
+
+def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memory=MEMORY, olean_max=OLEAN_MAX):
+    """The verdict on one candidate file, as a dict (see the module's text). Raises JudgeError on a wrong configuration."""
+    if not NAME.fullmatch(statement) or not modules or not all(NAME.fullmatch(m) for m in modules):
+        raise JudgeError("a statement and modules must be Lean names")
+    if any(m == MODULE or m.startswith(MODULE + ".") for m in modules + [statement]):
+        raise JudgeError(f"the name {MODULE} is the candidate's module: no project module or statement may take it")
+    workspace = os.path.abspath(workspace)
+    check_workspace(workspace)
+    docker = Docker(image, memory=memory)
+    with tempfile.TemporaryDirectory(prefix="bee-proof-", ignore_cleanup_errors=True) as work:  # (what a step wrote is its user's)
+        source, compiled, crossed = (os.path.join(work, n) for n in ("source", "compiled", "crossed"))
+        os.makedirs(source)
+        try:
+            if os.path.getsize(candidate) > SOURCE_MAX:
+                return verdict("refused", "input", f"a file over {SOURCE_MAX} bytes")
+            shutil.copyfile(candidate, os.path.join(source, MODULE + ".lean"))
+        except OSError as e:
+            raise JudgeError(f"the candidate's file cannot be read: {e}") from None
+        os.chmod(source, 0o555)
+        open_folder(compiled)
+        lean_path = ["env", "LEAN_PATH=/workspace/lib"]
+        try:
+            ran, limit = step(docker, lean_path + ["/workspace/bin/bee_compile", "/workspace/allowed-kinds.txt",
+                                                    f"/source/{MODULE}.lean", MODULE, f"/compiled/{MODULE}.olean"] + modules,
+                              [(workspace, "/workspace", True), (source, "/source", True), (compiled, "/compiled", False)], seconds)
+            if limit:
+                return verdict("limit", "compile", limit)
+            said = last_line(ran.stdout)
+            if ran.returncode == 1 and said.startswith("REFUSED "):
+                return verdict("refused", "compile", said)
+            if ran.returncode != 0:
+                return verdict("failed", "compile", f"exit {ran.returncode}: {said}")
+            names = sorted(os.listdir(compiled))
+            if names != [MODULE + ".olean"]:
+                return verdict("failed", "compile", f"the first step left {len(names)} entries, not its one module")
+            info = os.lstat(os.path.join(compiled, names[0]))
+            if not stat.S_ISREG(info.st_mode):
+                return verdict("failed", "compile", "the first step's module is not a regular file")
+            if info.st_size > olean_max:
+                return verdict("failed", "compile", f"the first step's module is over {olean_max} bytes")
+            os.makedirs(crossed)
+            shutil.copyfile(os.path.join(compiled, names[0]), os.path.join(crossed, names[0]))
+            os.chmod(os.path.join(crossed, names[0]), 0o444)
+            os.chmod(crossed, 0o555)
+            ran, limit = step(docker, lean_path + ["/workspace/bin/bee_verify", f"/crossed/{MODULE}.olean", statement] + modules,
+                              [(workspace, "/workspace", True), (crossed, "/crossed", True)], seconds)
+            if limit:
+                return verdict("limit", "verify", limit)
+            said = last_line(ran.stdout)
+            if ran.returncode == 0 and said.startswith("ACCEPTED"):
+                return verdict("accepted", "verify", said)
+            if ran.returncode == 1 and said.startswith("REFUSED "):
+                return verdict("refused", "verify", said)
+            return verdict("failed", "verify", f"exit {ran.returncode}: {said}")
+        except MachineFailure as e:
+            return verdict("failed", "machine", str(e))
+        finally:
+            for folder in (source, crossed):
+                if os.path.isdir(folder):
+                    os.chmod(folder, 0o755)
+
+
+def main(argv):
+    if len(argv) < 5:
+        print(__doc__.strip().splitlines()[3].strip(), file=sys.stderr)
+        return 2
+    image, workspace, candidate, statement, *modules = argv
+    try:
+        result = judge(image, workspace, candidate, statement, modules)
+    except JudgeError as e:
+        result = verdict("failed", "configuration", str(e))
+    print(json.dumps(result, ensure_ascii=True))
+    return VERDICTS[result["verdict"]]
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

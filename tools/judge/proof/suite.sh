@@ -14,6 +14,15 @@ for case in "$HERE"/suite/*.lean; do
   statement=$(sed -n '1s/^-- statement: //p' "$case")
   expect=$(sed -n "2s/^-- expect: //p" "$case")
   reason=$(sed -n "3s/^-- reason: //p" "$case")
+  # A case's headers are read where they must be, or the case fails: a verdict of the two, a reason for every refusal,
+  # and `-- alone:` on line 4 only (elsewhere, the second loop would skip it).
+  if [ -z "$statement" ] || { [ "$expect" != accepted ] && [ "$expect" != refused ]; } \
+     || { [ "$expect" = refused ] && [ -z "$reason" ]; } \
+     || [ "$(grep -c '^-- alone:' "$case")" != "$(sed -n '4p' "$case" | grep -c '^-- alone:')" ]; then
+    echo "FAIL $name: its headers (statement, expect, a reason for a refusal, alone on line 4)"
+    failed=1
+    continue
+  fi
   out=$(mktemp -d)
   said=$(timeout 300 "$BIN/bee_compile" "$KINDS" "$case" Candidate "$out/Candidate.olean" Toy.Statements 2>&1)
   code=$?
@@ -52,12 +61,16 @@ for case in "$HERE"/suite/*.lean; do
     rm -rf "$out"
     continue
   fi
-  said=$(timeout 300 "$BIN/bee_verify" "$out/Candidate.olean" "$statement" Toy.Statements 2>&1 | tail -n 1 | cut -c1-200)
+  said=$(timeout 300 "$BIN/bee_verify" "$out/Candidate.olean" "$statement" Toy.Statements 2>&1)
+  code=$?
+  said=$(printf '%s' "$said" | tail -n 1 | cut -c1-200)
   rm -rf "$out"
-  if printf "%s" "$said" | grep -qF -- "$alone"; then
+  # The exit code too: 0 where the words are ACCEPTED, 1 (a refusal) for every other.
+  case $alone in ACCEPTED*) want=0 ;; *) want=1 ;; esac
+  if [ $code -eq $want ] && printf "%s" "$said" | grep -qF -- "$alone"; then
     echo "ok   $name (alone): $said"
   else
-    echo "FAIL $name (alone): expected « $alone », got ($said)"
+    echo "FAIL $name (alone): expected « $alone » with exit $want, got exit $code ($said)"
     failed=1
   fi
 done

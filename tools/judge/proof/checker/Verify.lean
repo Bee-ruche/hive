@@ -52,8 +52,11 @@ instance : MonadEnv (ReaderT Environment Id) where
   getEnv := read
   modifyEnv _ := pure ()
 
+/-- A message on one line: a line break in it (a name, an error quoting the candidate) cannot write a line of its own. -/
+def oneLine (s : String) : String := s.map fun c => if c == '\n' || c == '\r' then ' ' else c
+
 def refuse (why : String) : IO UInt32 := do
-  IO.println s!"REFUSED {why}"
+  IO.println s!"REFUSED {oneLine why}"
   return 1
 
 def verify (olean : String) (statement : Name) (imports : List String) : IO UInt32 := do
@@ -102,5 +105,5 @@ unsafe def main (args : List String) : IO UInt32 := do
       IO.eprintln "usage: bee_verify <candidate.olean> <statement> <import>..."
       return 2
   catch e =>
-    IO.println s!"JUDGE-FAILED {e}"
+    IO.println s!"JUDGE-FAILED {oneLine (toString e)}"
     return 2

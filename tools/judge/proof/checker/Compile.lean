@@ -92,8 +92,11 @@ partial def refusedIn (allowed : NameSet) (stx : Syntax) : Option String :=
   | .atom _ v => if ["native", "+native", "native_decide"].contains v.trimAscii.toString then some s!"the word {v}" else none
   | .missing => some "a missing piece of syntax (a parse error)"
 
+/-- A message on one line: a line break in it (a name, an error quoting the candidate) cannot write a line of its own. -/
+def oneLine (s : String) : String := s.map fun c => if c == '\n' || c == '\r' then ' ' else c
+
 def refuse (why : String) : IO UInt32 := do
-  IO.println s!"REFUSED {why}"
+  IO.println s!"REFUSED {oneLine why}"
   return 1
 
 def errorsIn (log : MessageLog) : IO (Option String) := do
@@ -169,5 +172,5 @@ unsafe def main (args : List String) : IO UInt32 := do
       IO.eprintln "usage: Compile.lean <allowed-kinds> <candidate.lean> <module> <out.olean> <import>..."
       return 2
   catch e =>
-    IO.println s!"JUDGE-FAILED {e}"
+    IO.println s!"JUDGE-FAILED {oneLine (toString e)}"
     return 2

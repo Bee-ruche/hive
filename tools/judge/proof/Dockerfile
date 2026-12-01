@@ -17,5 +17,8 @@ RUN curl -fsSL --retry 5 -o /tmp/lean.tar.zst \
  && rm /tmp/lean.tar.zst
 
 ENV PATH=/opt/lean/bin:$PATH
+# Link to the root, as in the common judge's base: the runner (run.py) mounts each folder through it at a depth of its
+# own (container.LINK).
+RUN ln -s / /.root
 USER 65534:65534
 WORKDIR /

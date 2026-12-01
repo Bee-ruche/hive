@@ -74,7 +74,7 @@ jobs:
   proof:
     name: The proof judge's checker
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -83,8 +83,19 @@ jobs:
         run: docker build --tag bee-proof-judge:ci tools/judge/proof
       - name: Its suite on its toy, without network, as an unprivileged user
         run: >-
-          docker run --rm --network none --read-only --tmpfs /tmp:rw,exec,size=2g --cap-drop ALL --pids-limit 4096 --memory 6g --user 65534:65534
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,exec,size=2g --cap-drop ALL --pids-limit 4096 --memory 6g --memory-swap 6g --user 65534:65534
           --security-opt no-new-privileges -v "$PWD/tools/judge/proof:/src:ro" bee-proof-judge:ci sh -ec '
           mkdir -p /tmp/w && cp -r /src/checker /src/toy /src/suite /src/suite.sh /src/allowed-kinds.txt /tmp/w/ &&
           cd /tmp/w/checker && HOME=/tmp lake build && cd /tmp/w/toy && lean -o Toy/Statements.olean Toy/Statements.lean &&
           sh /tmp/w/suite.sh'
+      - name: Its runner's workspace (workspace.sh), built without network
+        run: >-
+          mkdir -p "$RUNNER_TEMP/ws" && chmod 777 "$RUNNER_TEMP/ws" &&
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,exec,size=2g --cap-drop ALL --pids-limit 4096 --memory 6g --memory-swap 6g
+          --user 65534:65534 --security-opt no-new-privileges -v "$PWD/tools/judge/proof:/src:ro" -v "$RUNNER_TEMP/ws:/ws"
+          bee-proof-judge:ci sh /src/workspace.sh /src /ws
+      - name: Its runner (run.py), each step in a container of its own
+        env:
+          PROOF_IMAGE: bee-proof-judge:ci
+          PROOF_REQUIRED: "1"
+        run: cd tools/judge/proof && PROOF_WS="$RUNNER_TEMP/ws" python3 -m unittest -v test_run
