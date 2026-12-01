@@ -1518,6 +1518,15 @@ class Ledger:
         """The probes a member answered (probe_answer): it is never dealt one of them again, whatever else is left."""
         return {e.get("task") for e in self.events if e.get("member_id") == member_id and probe_answer(e) is not None}
 
+    def released_out_of_reach(self, member_id):
+        """The tasks a member gave back as out of its reach (a release « out_of_reach », whose deal ended at no fault of
+        the hive's or the project's): it is never dealt one of them again, whatever else is left, as a probe it
+        answered (plan). Its word on the task stands: the task goes to others, or to the cutter (tally,
+        « released_by_all »). A release for want of a machine (cannot_run), or because its assistant would not do
+        the task (assistant_refused), says nothing of the task, and keeps the rule for what it held in vain."""
+        return {e.get("task") for e in self.events if e.get("member_id") == member_id and e.get("type") == "expired"
+                and e.get("released") == "out_of_reach" and not e.get("fault")}
+
     def accepted_members(self):
         return {e.get("member_id") for e in self.events if e.get("type") == "verdict" and e.get("result") == "accepted"}
 
@@ -3298,7 +3307,9 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
        without one: Ledger.held_in_vain) while two at least of them are left; among all of them otherwise. A task
        that failed in a member's hands goes first to another member, or waits. The rule never names a task: it
        narrows the draw only where the draw still has two tasks to choose from. A probe the member answered
-       (Ledger.answered) is never among them, however few are left. These tasks are `mine` below.
+       (Ledger.answered) is never among them, however few are left, nor a task it gave back as out of its reach
+       (Ledger.released_out_of_reach): a member may take a task out of its own draw that way, at the cost of a
+       release and its wait, and of no other member's. These tasks are `mine` below.
        Tasks that share a file are never held by two members at
        once: such a task is dealt only when the others are free too. A member that holds a candidate in this run is dealt
        conditionally: its new deal is recorded, and its ask used, only if that candidate is accepted in this run, or is
@@ -3577,8 +3588,10 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             continue
         # A probe is dealt only to a member with an acceptance of its own on the project already: only its answer
         # completes the probe (Ledger.done), and a member who answered is never dealt it again, whatever else is left
-        # (its answer would be the same evidence twice). In the ordinary and the conditional deal alike.
-        answered = ledger.answered(member_id)
+        # (its answer would be the same evidence twice). Nor is a task the member gave back as out of its reach
+        # (Ledger.released_out_of_reach): dealt again to it, alone on a project, it came straight back (23 November
+        # 2026). In the ordinary and the conditional deal alike.
+        answered = ledger.answered(member_id) | ledger.released_out_of_reach(member_id)
         mine = [t for t in dealable if int(tasks[t].get("tier", 1)) <= tier and t not in answered
                 and (tasks[t].get("kind") != "probe" or member_id in established)]
         if not mine:
@@ -5095,7 +5108,8 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
         # no wait; the day's limit (an answer's deal stays a deal of the day, an accepted one leaves the count); the
         # base's cover (an acceptance keeps its member active, an answer does not: a member that holds no place now is
         # a new member, dealt only while the active members and those this loop admits are fewer than the base covers:
-        # active_members, cover_of); and never a probe its member has answered (Ledger.answered). A member an answer
+        # active_members, cover_of); and never a probe its member has answered (Ledger.answered), nor a task it gave
+        # back as out of its reach (Ledger.released_out_of_reach). A member an answer
         # frees was active when the plan counted the places it gave new members (it held its probe): the places this
         # loop gives such members are ones the plan counted as taken, whether the plan's own deals are written yet or not.
         if (deal["task"], deal["member_id"]) in written:
@@ -5106,7 +5120,8 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
         _, wait, today = ledger.standing(deal["member_id"], instant, config)
         new = cover is not None and deal["member_id"] not in active
         if (all(sha in accepted or sha in probe_answers for sha in deal["after"]) and not wait and today < config["members"]["deals_per_day"]
-                and deal["task"] not in ledger.answered(deal["member_id"]) and not (new and len(active) + len(admitted) >= cover)):
+                and deal["task"] not in ledger.answered(deal["member_id"]) | ledger.released_out_of_reach(deal["member_id"])
+                and not (new and len(active) + len(admitted) >= cover)):
             kept_deals.append(deal)
             if new:
                 admitted.add(deal["member_id"])
@@ -5392,6 +5407,13 @@ def tally(tasks, lines, instant, active=None, taken=None):
     the figure, and the stopwatch could not say more. A refusal before the judge (a path outside the task, too many
     lines) is counted by its reason and makes no task stuck: it says more of the candidate than of the task.
 
+    A task is RELEASED BY ALL (`released_by_all`) when it is open and every established member the project takes
+    (an acceptance of its own on the project; neither banned nor left out where the project is open by invitation)
+    gave it back as out of its reach, one at least after its own first acceptance. None of them is dealt it again
+    (Ledger.released_out_of_reach), and on a project with fewer established members than STUCK_MEMBERS it would
+    never be stuck: the cutter closes it and cuts it again as a stuck task (cut). An account with no acceptance
+    counts neither way: it neither makes the flag nor holds it back.
+
     The project STARVES when none of its tasks is left to do, open or dealt: volunteers then ask and are dealt
     nothing, and nobody would notice. `dealable` counts the open tasks a member new to the project could be dealt now
     (no task that shares a file with one is dealt, and no probe: a probe is dealt only to a member with an acceptance
@@ -5417,7 +5439,7 @@ def tally(tasks, lines, instant, active=None, taken=None):
             first[line["member_id"]] = line["at"]
         if line["type"] == "verdict" and line["result"] == "accepted":
             tip = {"task": line["task"], "at": line["at"], "ruling": line["ruling"], "report": dict(line["report"])}
-    rows, failed, holders, latest, answered, asked = {}, {}, {}, {}, {}, {}
+    rows, failed, holders, latest, answered, asked, gave_up = {}, {}, {}, {}, {}, {}, {}
     # The members' signals (signals_of): each account's latest value of each code on each task (`said`), whether each
     # member's latest failure on a task carried a code of SIGNALLED_FAILURES (`marked`), and what the project-wide lists
     # gather, from established members alone (`gathered`).
@@ -5462,7 +5484,7 @@ def tally(tasks, lines, instant, active=None, taken=None):
                          "signals": {}, "signalled_failures": 0}
         if rows[task_id]["kind"] == "probe":  # what was found, even nothing: each answer's figures, and by whom, in numbers
             rows[task_id].update(answers_asked=answers_asked(task), answers=[], answered_by=0, answered_by_established=0)
-        failed[task_id], holders[task_id], marked[task_id], said[task_id] = {}, set(), {}, {}
+        failed[task_id], holders[task_id], marked[task_id], said[task_id], gave_up[task_id] = {}, set(), {}, {}, {}
     for line in lines:
         row = rows.get(line["task"])
         if row is None:
@@ -5486,6 +5508,7 @@ def tally(tasks, lines, instant, active=None, taken=None):
             heard(line, row)
             if code == "out_of_reach":
                 failed[line["task"]][member] = line["at"]
+                gave_up[line["task"]][member] = line["at"]  # (its latest: a member never dealt the task again, plan)
                 marked[line["task"]][member] = any(c in SIGNALLED_FAILURES for c in line.get("signals", {}))
         elif line["type"] == "expired":
             row["expired_free" if line["fault"] else "expired"] += 1
@@ -5564,9 +5587,17 @@ def tally(tasks, lines, instant, active=None, taken=None):
                 seen.add(current)
                 todo.extend(other for other in rivals[current] if other in left)
     stuck = sorted(task_id for task_id in left if rows[task_id]["established_failures"] >= STUCK_MEMBERS)
+    # Given back as out of reach by every member who could be dealt it: open, and no established member the project
+    # takes is left that has not given it back, while one at least did so after its own first acceptance (as a
+    # failure counts for « stuck »). Such a task is dealt to none of them again (plan), and a project with fewer
+    # established members than STUCK_MEMBERS would keep it open for ever.
+    eligible = set(first) if taken is None else set(first) & set(taken)
+    released_by_all = sorted(task_id for task_id in left if rows[task_id]["status"] == "open" and not eligible - set(gave_up[task_id])
+                             and any(member in eligible and first[member] < at for member, at in gave_up[task_id].items()))
     tier_doubt = sorted(task_id for task_id in left if rows[task_id]["tier"] == 1 and rows[task_id]["kind"] != "probe"
                         and TIER_DOUBT_MEMBERS <= rows[task_id]["established_failures"] < STUCK_MEMBERS)
-    return {"as_of": until, "stuck_members": STUCK_MEMBERS, "tasks": rows, "stuck": stuck, "tier_doubt": tier_doubt, "short_of_members": short, "left": len(left),
+    return {"as_of": until, "stuck_members": STUCK_MEMBERS, "tasks": rows, "stuck": stuck, "released_by_all": released_by_all,
+            "tier_doubt": tier_doubt, "short_of_members": short, "left": len(left),
             "open": sum(rows[task_id]["status"] == "open" for task_id in left), "dealable": len(dealable), "areas": areas,
             "starving": not left, "active_members": active, "tip": tip,
             "headroom": sorted(gathered["headroom"]), "disagreements": dict(sorted(gathered["disagreements"].items())),
@@ -7122,7 +7153,8 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
 
     In this order, and within cutter.changes lines added or closed:
       1. each stuck task (tally) is closed, unless it is dealt now; and cut again with a lower goal (easier) when its
-         goal is on figures the project floors, above their floors;
+         goal is on figures the project floors, above their floors; and so is each task every member who could be
+         dealt it gave back as out of reach (the tally's « released_by_all », said « released_by_all »);
       2. the backlog's tasks that are not published yet are published in its order while fewer than the aim (`aim`:
          open_aim's, or cutter.open) are left to do, each once what it needs is done, its parent closed or done, its
          files on the tip and none protected, and, for a goal « correct », once it is shown to fail; a line the gate would refuse
@@ -7140,12 +7172,16 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
     said = {"closed": [], "added": [], "waiting": [], "for_the_cutter": []}
     numbers = [int(task_id.rpartition("-")[2]) for task_id in [*published, *backlog] if task_id.rpartition("-")[0] == config["project"]]
     following, used = max(numbers, default=0) + 1, 0
-    for task_id in counted["stuck"]:
+    # The stuck tasks, then those every member who could be dealt them gave back as out of reach (the tally's
+    # « released_by_all »: a lone project's stuck tasks), each cut again the same way.
+    closing = {**dict.fromkeys(counted["stuck"], "stuck"),
+               **{task_id: "released_by_all" for task_id in counted.get("released_by_all", ()) if task_id not in counted["stuck"]}}
+    for task_id, because in closing.items():
         if task_id in live or used >= cutter["changes"]:
             said["waiting"].append({"id": task_id, "because": "dealt" if task_id in live else "changes"})
             continue
         proposal[task_id], used = {**published[task_id], "closed": True}, used + 1
-        said["closed"].append({"id": task_id, "because": "stuck", "failures": rows[task_id]["established_failures"]})
+        said["closed"].append({"id": task_id, "because": because, "failures": rows[task_id]["established_failures"]})
         if 2 * rows[task_id].get("signalled_failures", 0) > rows[task_id]["established_failures"]:
             # C1: most of its failures are releases whose members said the task stood in the way, not its goal: the AI
             # cutter's, or the architect's, with the established members' counts of what they said.

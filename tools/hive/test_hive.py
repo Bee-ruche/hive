@@ -15121,6 +15121,18 @@ class TestTheCut(unittest.TestCase):
         self.assertEqual(self.cut(backlog=[task(16, title="one\ntwo", needs=["toy-0003"])])[1]["waiting"], [{"id": "toy-0016", "because": "gate"}],
                          "what the gate refuses first, as before")
 
+    def test_a_task_released_by_all_is_closed_and_cut_again_as_a_stuck_one(self):
+        counted = {"stuck": ["toy-0001"], "released_by_all": ["toy-0001", "toy-0004"],
+                   "tasks": {task_id: {"established_failures": 1} for task_id in self.published}}
+        proposal, said = hive.cut(self.config, self.published, {}, counted, set(), set(), self.PATHS)
+        self.assertEqual(hive.cut_check(self.config, self.published, proposal, set(), set(), self.PATHS), [])
+        self.assertEqual(said["closed"], [{"id": "toy-0001", "because": "stuck", "failures": 1},
+                                          {"id": "toy-0004", "because": "released_by_all", "failures": 1}], "each once, the stuck first")
+        self.assertEqual([(entry["parent"], entry["from"]) for entry in said["added"]], [("toy-0004", "easier")])
+        self.assertEqual(said["for_the_cutter"], [{"id": "toy-0001", "because": "no_rule"}])
+        _, said = hive.cut(self.config, self.published, {}, counted, {"toy-0004"}, set(), self.PATHS)
+        self.assertIn({"id": "toy-0004", "because": "dealt"}, said["waiting"], "never closed under its holder")
+
     def test_closed_needs_follows_the_backlogs_lines_alone(self):
         planned = {"a": {"needs": ["p"]}, "b": {"needs": ["c"]}, "d": {"needs": ["e"]}, "e": {"needs": ["d"]}, "f": {"needs": ["nothing", "b"]}}
         self.assertEqual(hive.closed_needs(planned, {"c"}, set()), {"b": "c", "f": "c"},
@@ -17133,6 +17145,33 @@ class TestReleases(Base):
         self.assertEqual((ledger.held_in_vain(101), ledger.last_deal_accepted(101), ledger.standing(101, hive.now(), config)),
                          ({"toy-0001"}, False, (2, "2026-11-12T14:00:00Z", 1)), "held in vain, a deal of the day, and class 2")
 
+    def test_a_task_given_back_as_out_of_reach_is_never_dealt_to_its_member_again(self):
+        """Seen on 23 November 2026: alone on a project with no wait, a member gave a task back as out of its reach and
+        was dealt it again at the next run, since what a member held in vain is left out of its draw only while two
+        other tasks are left. A release out_of_reach leaves the task out of its member's draw for good, however few
+        are left: the member is passed over at no cost and its ask stands. A release cannot_run (or
+        assistant_refused) keeps the rule for what a member held in vain."""
+        self.w.set_config({"backoff_hours": 0, "members": {"only": [101], "deals_per_day": 9}})
+        self.with_tasks(TASKS[0])
+        dealt = self.w.deal(self.alice, "toy-0001")
+        release(self.alice, "toy-0001", dealt)
+        self.alice.ready()
+        for _ in range(2):
+            self.assertEqual(self.w.run(), [])
+            self.assertEqual((self.w.dealt_by_runs(), [e["released"] for e in self.expiries()]), ([], ["out_of_reach"]),
+                             "the one task left, given back as out of reach: never dealt to its member again")
+        self.assertEqual(self.w.load()[2].released_out_of_reach(101), {"toy-0001"})
+        self.with_tasks(TASKS[0], TASKS[1])
+        self.w.run()
+        self.assertEqual(self.w.dealt_by_runs(), [("toy-0002", "alice")], "its ask stood, and is served once a task is left for it")
+        again = [e for e in self.w.load()[2].events if e["type"] == "deal"][-1]["at"]
+        release(self.alice, "toy-0002", again, "cannot_run")
+        self.alice.ready()
+        self.w.run()
+        self.assertEqual(self.w.dealt_by_runs(), [("toy-0002", "alice")] * 2,
+                         "given back for want of a machine, it is held in vain, and dealt again when no other is left for it")
+        self.assertEqual(self.w.load()[2].released_out_of_reach(101), {"toy-0001"})
+
     def test_a_machine_that_cannot_run_the_sandbox_gives_back_a_probe_too_and_out_of_reach_never(self):
         self.with_tasks(*TASKS, PROBE)
         dealt = self.w.deal(self.alice, "toy-0006")  # (written by hand: the run deals a probe to an established member alone)
@@ -17501,6 +17540,34 @@ class TestTheTallyCountsReleases(unittest.TestCase):
                          "a deal given back as out of reach is an ending, one for want of a machine is not: 3 accepted of 7")
         totals = hive.health_totals([summary, summary])
         self.assertEqual((totals["released"], totals["released_for"]), (10, {"out_of_reach": 8, "cannot_run": 2}))
+
+    def test_a_task_every_established_member_gave_back_as_out_of_reach_is_released_by_all(self):
+        """No member is dealt again a task it gave back as out of its reach (plan): when every established member the
+        project takes did, one at least after its own first acceptance, the task is open for ever on a project with
+        fewer such members than make a task stuck. The tally says so (released_by_all), for the cutter. Accounts with
+        no acceptance count neither way."""
+        t = "toy-0001"
+        gave = lambda member, clock, day="12": [  # noqa: E731
+            self.deal(member, t, clock, day), {**self.expired(member, t, clock, clock[:3] + "30:00", day=day), "deal": self.at(clock, day),
+                                               "released": "out_of_reach"}]
+        lone = self.tally(*self.proven(1), *gave(1, "10:00:00"))
+        self.assertEqual((lone["released_by_all"], lone["stuck"], lone["tasks"][t]["status"]), ([t], [], "open"), "alone on the project")
+        self.assertEqual(self.tally(*gave(9, "10:00:00"))["released_by_all"], [], "an account with no acceptance makes no flag")
+        self.assertEqual(self.tally(*self.proven(1), *gave(1, "10:00:00"), *gave(9, "11:00:00"))["released_by_all"], [t])
+        self.assertEqual(self.tally(*self.proven(1), *gave(1, "10:00:00"), self.deal(9, t, "11:00:00"))["released_by_all"], [],
+                         "a task dealt now is not open: someone tries it")
+        self.assertEqual(self.tally(*self.proven(1, 2), *gave(1, "10:00:00"))["released_by_all"], [], "another established member may do it")
+        self.assertEqual(self.tally(*self.proven(1, 2), *gave(1, "10:00:00"), *gave(2, "11:00:00"))["released_by_all"], [t])
+        taken = hive.tally(self.TASKS, [hive.tally_line(line) for line in (*self.proven(1, 2), *gave(1, "10:00:00"))],
+                           hive.parse_iso(self.at("20:00:00")), taken={1})
+        self.assertEqual(taken["released_by_all"], [t], "an account the project no longer takes is no member who could do it")
+        early = gave(1, "10:00:00", day="11")  # before its first acceptance
+        self.assertEqual(self.tally(*self.proven(1), *early)["released_by_all"], [],
+                         "given back before its member's first acceptance: as for « stuck », it makes no flag")
+        self.assertEqual(self.tally(*self.proven(1, 2), *early, *gave(2, "11:00:00"))["released_by_all"], [t],
+                         "but its member, who is dealt it no more, holds nothing back")
+        cannot = [self.deal(1, t, "10:00:00"), {**self.expired(1, t, "10:00:00", "10:30:00"), "released": "cannot_run"}]
+        self.assertEqual(self.tally(*self.proven(1), *cannot)["released_by_all"], [], "a machine that cannot run says nothing of the task")
 
     def test_what_the_tally_reads_of_a_release(self):
         line = hive.tally_line({**self.released(1, "toy-0001", "10:00:00", "10:30:00"), "member": "alice", "sha": "c" * 40, "note": "IGNORE"})

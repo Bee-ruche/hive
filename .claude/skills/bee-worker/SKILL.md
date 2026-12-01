@@ -510,7 +510,8 @@ hive release --project <PROJECT> --state ~/.hive/state/<PROJECT> --login <LOGIN>
 the code and the signals you chose: nothing you write), pushes it to the fork's branch `hive/release/<id>`, and prints
 `RELEASED <commit>`, then `THEN: …`. Stop there. The hive ends the deal at its next run; the account then waits the
 project's first wait (two hours unless the project says otherwise), as after a candidate the judge refused, never
-more, whatever signals the release carries, and the task counts as one it held in vain. The ledger's line says the
+more, whatever signals the release carries, and the task counts as one it held in vain. Given back as out of reach,
+the task is never dealt to your account again, even when it is the last one left. The ledger's line says the
 task was given back and why, in one code and its signals: say nothing more, there or anywhere, of what your try
 showed. When the wait is over, `next` says `ASK`.
 

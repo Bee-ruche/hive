@@ -227,8 +227,14 @@ Each run, after the forks were read, in this order:
    goes first to another member, or waits. With fewer than two, the draw is among all of them: the rule narrows
    a draw, it never names a task. An ending that was the hive's or the project's doing is not held against the
    task, and what a member held in vain stays so. A probe is among them only for a member with an acceptance of its
-   own on the project, and never for one who answered it ("How a candidate is judged and integrated"). The draws use a key drawn *after* the forks were
-   read: nobody can push something that steers them. An ask is used once.
+   own on the project, and never for one who answered it ("How a candidate is judged and integrated"). Nor is a
+   task the member gave back as out of its reach (`out_of_reach`), however few are left: its word on the task
+   stands, and the task goes to others, or to the cutter once every established member gave it back. A member with
+   nothing left to draw from is passed over, at no cost, and its ask stays. So a member can take a task out of its
+   own draw by giving it back, at the cost of a release (its wait, and a deal of its day), and out of no one else's:
+   the rule still never names a task to a member, it only lets a member refuse one. A release because the machine
+   cannot run the sandbox, or because the assistant would not do the task, keeps the rule above. The draws use a key
+   drawn *after* the forks were read: nobody can push something that steers them. An ask is used once.
 
 **A project's trusted base keeps pace with its members.** A project that names guardians ("Guardians") may say how
 many active members one guardian covers (`members.per_guardian` in its file): the project's lead sets it, and the
@@ -294,7 +300,7 @@ against the rules it was dealt by: the member waits for nothing; the day's limit
 member's deals of the day, so a member it brings to the limit is kept no task); the trusted base's cover (above: an
 acceptance keeps its member active, an answer does not, so a member whose last acceptance has left the project's
 window, and who held its place by its probe alone, is a new member then, dealt only if the base covers one more);
-and never a probe the member answered.
+and never a probe the member answered, nor a task it gave back as out of its reach.
 If the candidate is refused otherwise, whatever the reason and even at no cost to its member, the ask stays, and is
 served at a later run, once any wait is over.
 
@@ -307,7 +313,7 @@ What ends a deal, and what it costs its member:
 | its task is a probe, and the judge found its candidate correct, within every figure the project requires, and short of the probe's goal (`goal_not_met`): the probe's answer ("How a candidate is judged and integrated") | **no wait**, and no credit either: the class is left as it was, and the deal counts in the day's limit |
 | the judge examined its candidate, found it correct, nothing degraded and the figure the task asks for reached, and only the proof of it is missing or did not come out beyond the measure's noise (`not_proven`) | **no wait**: the hive does not charge a member for what its own stopwatch could not tell. It cost the hive a judgement all the same, and it is a deal that did not end in an acceptance: it counts in the day's limit and in the member's class |
 | its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | a wait that doubles |
-| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | a wait of two hours, each time, never doubled, as when the judge refused a candidate: the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain |
+| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | a wait of two hours, each time, never doubled, as when the judge refused a candidate: the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach, it is never dealt to that member again |
 | its time is up and the fork holds no candidate | the same wait that doubles |
 | the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task | none: not the member's doing |
 

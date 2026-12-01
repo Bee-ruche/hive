@@ -89,7 +89,9 @@ code (the branch the hive writes), which the outline read and whose files tasks 
 `hive cut` fails (its `REFUSED` lines name a line of the backlog the gate refuses, or an error), publish nothing and
 report its lines (a trusted account on a live duty proposes nothing instead: "Nothing to cut").
 
-- `closed`: the stuck tasks it closed (three members accepted elsewhere failed on each); `added`: what it added,
+- `closed`: the stuck tasks it closed (three members accepted elsewhere failed on each), `because` `stuck`, and the
+  tasks every established member gave back as out of reach (`released_by_all`: nobody who could do them is dealt
+  them again), cut again the same way; `added`: what it added,
   `from` `easier` (a stuck task cut again with a lower goal) or `backlog` (a planned task whose needs are done); a
   planned task « correct » also says on whose word it was shown to fail at the tip: `shown` `judge` (a run of the
   project's judge) or `word` (the architect's, `--failing`).

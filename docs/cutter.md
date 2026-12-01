@@ -186,6 +186,14 @@ below.
   say ("Signals"); without one, its goal is likely beyond what the idea gives, or the task too large for a deal: cut
   it smaller, or turn the idea into a probe ("Probes"), whose answer records the judge's figures. One release from
   one member says little.
+- **Never dealt again to its member**: a task given back as out of reach is left out of that member's draw for good,
+  however few tasks are left ([protocol.md](protocol.md), "How tasks are dealt", 4); one given back for want of a
+  machine, or because the assistant would not do it, may come back to it when no other task is left for it.
+- **Released by all** (`released_by_all` in the tally): an open task that every established member the project takes
+  gave back as out of reach, one at least after its own first acceptance. Nobody who could do it is dealt it any
+  more, and on a project with fewer established members than make a task stuck it would stay open for ever: the
+  deterministic cutter closes it and cuts it again as it does a stuck task (`closed` with `because`
+  `released_by_all`). An account with no acceptance counts neither way.
 - **A probe is never given back as out of reach**: its answer is a correct try, which the worker submits. It may be
   given back because the machine cannot run the sandbox.
 - **The pin.** A hive at an older commit reads no release: the worker's tool then gives nothing back, and the deal runs
@@ -249,7 +257,8 @@ the tally, and the files of the project's tip (the branch the hive writes, where
 writes the task file its rules propose, once the gate passes it (`cut` in `tools/hive/hive.py`). In this order, and
 within `cutter.changes` lines added or closed:
 
-1. **A stuck task is closed**, unless it is dealt now, **and cut again with a lower goal** when its goal is on
+1. **A stuck task is closed** (and so is a task the tally says is `released_by_all`, "Deals given back"), unless it
+   is dealt now, **and cut again with a lower goal** when its goal is on
    figures the project floors (`cutter.floors`): each such condition asks half as much, never less than its floor;
    the proof it holds stays, so that a candidate that changes nothing still meets none of it. The new task names
    the old one as its `parent`, and its context says what was lowered, after the architect's own words.
