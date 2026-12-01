@@ -17,13 +17,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "hive"))
 
 import proof  # noqa: E402
-from reading import JudgeError  # noqa: E402
+from reading import JudgeError, Refusal  # noqa: E402
 
 TOY = HERE / "proof_toy"
 INTEGRATION = os.environ.get("BEE_JUDGE_INTEGRATION") == "1"
@@ -164,6 +165,111 @@ class TestTheManifest(unittest.TestCase):
         self.assertIn("#check @Statements.double\n", text)
         self.assertIn("find? `Statements.double with", text)
         self.assertIn("| some (.thmInfo _) => pure ()", text)
+
+
+class TestTheOutcomes(unittest.TestCase):
+    """How each ending of a step is answered, with Docker stood in for: a step stopped at its time or memory bound, in
+    the runner, and a container of the kind's own past its time, are failures to judge (2), never refusals (1)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="bee-proof-outcomes-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.tip = write_tree(self.tmp / "tip")
+        self.candidate = write_tree(self.tmp / "candidate", {"Proofs/add_comm.lean": ADD_COMM})
+        self.report = self.tmp / "proof.json"
+        patches = [mock.patch.object(proof, "TMPFS", False), mock.patch.object(proof, "image_of", return_value="sha256:" + "0" * 64)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        proof.STATE.clear()
+
+    def answer(self, *, workspace=None, statements=None, runner=None, launch=None):
+        """entry()'s exit code and the report it wrote, for the toy's honest candidate, each named step stood in for."""
+        def filled(docker, ws):  # (a workspace as the image's copy leaves it)
+            for path in ("bin/bee_compile", "bin/bee_verify", "allowed-kinds.txt", "lib/Statements.olean"):
+                os.makedirs(os.path.dirname(os.path.join(ws, path)), exist_ok=True)
+                Path(ws, path).write_bytes(b"x")
+        stands = [mock.patch.object(proof, "workspace", side_effect=workspace or filled)]
+        stands.append(mock.patch.object(proof, "statements", side_effect=statements or (lambda *args: None)))
+        if runner is not None:
+            stands.append(mock.patch.object(proof, "load_runner", return_value=runner))
+        if launch is not None:
+            stands.append(mock.patch.object(proof.container.Docker, "launch", side_effect=launch))
+        proof.STATE.clear()
+        for stand in stands:
+            stand.start()
+        try:
+            code = proof.entry(["--tip", str(self.tip), "--candidate", str(self.candidate), "--task-file", "Proofs/add_comm.lean",
+                                "--workdir", str(self.tmp / "work"), "--json", str(self.report)])
+        finally:
+            for stand in stands:
+                stand.stop()
+        return code, json.loads(self.report.read_text(encoding="utf-8"))
+
+    def runner(self, said):
+        return type("Runner", (), {"SOURCE_MAX": 1 << 20, "judge": staticmethod(lambda *args, **named: said)})
+
+    def test_each_verdict_of_the_runner_is_answered_by_its_code(self):
+        for said, code in (({"verdict": "accepted", "step": "verify", "reason": "ACCEPTED x"}, 0),
+                           ({"verdict": "refused", "step": "compile", "reason": "REFUSED x"}, 1),
+                           ({"verdict": "limit", "step": "compile", "reason": "stopped at its time bound (300 s)"}, 2),
+                           ({"verdict": "limit", "step": "verify", "reason": "stopped at its memory bound"}, 2),
+                           ({"verdict": "limit", "step": "kernel", "reason": "stopped at its time bound (300 s)"}, 2),
+                           ({"verdict": "failed", "step": "machine", "reason": "Docker"}, 2)):
+            with self.subTest(said=said):
+                got, report = self.answer(runner=self.runner(said))
+                self.assertEqual((got, report["code"], "fault" in report), (code, code, False), report)
+                if said["verdict"] == "limit":
+                    self.assertIn("says nothing of the proof", report["reason"])
+
+    def test_a_docker_timeout_in_the_runner_is_a_limit_and_a_failure_to_judge(self):
+        """The real runner, its containers stood in for: Docker.launch's word for a container stopped at its time (a
+        Refusal), and a container the kernel ended for its memory, are a « limit », answered 2."""
+        def timed_out(*args, **named):
+            raise Refusal("timeout of 300 s exceeded in the container (timeout)")
+
+        def out_of_memory(*args, **named):
+            ran = subprocess.CompletedProcess(args, 137, b"", b"")
+            ran.oom_killed = True
+            return ran
+
+        for launch, words in ((timed_out, "stopped at its time bound"), (out_of_memory, "stopped at its memory bound")):
+            with self.subTest(words=words):
+                code, report = self.answer(launch=launch)
+                self.assertEqual((code, report["code"], report["runner"]["verdict"], "fault" in report), (2, 2, "limit", False), report)
+                self.assertIn(words, report["reason"])
+
+    def test_a_timeout_of_the_kinds_own_containers_is_a_failure_to_judge_on_the_side_it_is(self):
+        """The workspace's copy past its time is the machine's failure; the project's statements past theirs, the tip's
+        (before anything of the candidate's runs): both 2, never a refusal."""
+        def timed_out(*args, **named):
+            raise Refusal("timeout of 130 s exceeded in the container (timeout)")
+
+        code, report = self.answer(workspace=proof.workspace, launch=timed_out)
+        self.assertEqual((code, report["code"], report["step"], "fault" in report), (2, 2, "workspace", False), report)
+        self.assertIn("stopped at its time bound", report["reason"])
+        code, report = self.answer(statements=proof.statements, launch=timed_out)
+        self.assertEqual((code, report["code"], report["step"], report.get("fault")), (2, 2, "statements", "tip"), report)
+        self.assertIn("stopped at its time bound", report["reason"])
+
+    def test_the_work_folder_is_the_judges_own_and_the_workspace_is_closed_once_filled(self):
+        seen = {}
+
+        def look(*args, **named):
+            work = next(Path(self.tmp / "work").iterdir())
+            ws = work / "workspace"
+            seen.update(work=work.stat().st_mode & 0o777, ws=ws.stat().st_mode & 0o777, bin=(ws / "bin").stat().st_mode & 0o777)
+            return {"verdict": "accepted", "step": "verify", "reason": "ACCEPTED x"}
+
+        runner = type("Runner", (), {"SOURCE_MAX": 1 << 20, "judge": staticmethod(look)})
+        self.assertEqual(self.answer(runner=runner)[0], 0)
+        self.assertEqual(seen, {"work": 0o700, "ws": 0o755, "bin": 0o755})
+        sealed = self.tmp / "sealed"
+        for folder in ("bin", "lib"):
+            (sealed / folder).mkdir(parents=True)
+        with mock.patch.object(proof, "TMPFS", True), mock.patch.object(proof.container, "mount_point") as mount:
+            proof.seal(str(sealed))  # (on a memory file system: remounted read-only)
+        mount.assert_called_once_with("mount", "-o", "remount,ro,nosuid,nodev", str(sealed), timeout=60)
 
 
 @unittest.skipUnless(INTEGRATION, "BEE_JUDGE_INTEGRATION=1: Docker and the judge's image")

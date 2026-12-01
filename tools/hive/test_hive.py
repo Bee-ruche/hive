@@ -18804,6 +18804,8 @@ class TestTheDoctor(Base):
         code, lines = self.doctor()
         self.assertEqual(self.said(lines, "judge")[-1][0], "NOTE", lines)
         self.assertIn("the tip holds no proof file for 1 statement(s) (more)", self.text(lines, "judge"))
+        self.assertIn("the run does not ask the judge whether the tip fails their task (it asks only about a task whose file the tip holds), "
+                      "though the judge, asked, refuses a missing file as it refuses a stub (failing)", self.text(lines, "judge"))
         self.assertEqual(code, 0, "a note fails nothing")
         self.w.upstream_commit("bee/proof/project.json", json.dumps({**manifest, "lean": "4.35.0"}))
         code, lines = self.doctor()
@@ -19445,6 +19447,22 @@ class TestTheMeasure(Base):
         self.assertTrue(any(line.startswith("OK fake-toy-0001-empty: refused, as it must be") for line in lines), lines)
         self.assertIn("CANNOT phases: the proof judge bounds each step's time and memory and measures none", "\n".join(lines))
 
+    def test_a_proof_projects_memory_bound_is_said_beside_this_machines_memory(self):
+        """The canary passes on any machine: a manifest whose memory_mb the machine cannot give stops honest proofs at a
+        limit, each a failure counted against its deal. measure says the bound beside this machine's memory (MemTotal and
+        its control group's bound), a NOTE that fails nothing; CANNOT where the machine does not say."""
+        self.proof_project()
+        for have, words in ((2048, ["NOTE memory: judge.proof.memory_mb gives each step 4096 MB; this machine has 2048 MiB: a step may be "
+                                    "stopped by the machine before its own bound. The run judges on another machine"]),
+                            (65536, ["NOTE memory: judge.proof.memory_mb gives each step 4096 MB; this machine has 65536 MiB. The run judges"]),
+                            (None, ["CANNOT memory: this machine's memory is not known"])):
+            with self.subTest(have=have):
+                resources = {"processors": 4, "memory_mb": have, "disk_mb": 1 << 20, "architecture": "x86_64"}
+                with mock.patch.object(hive, "machine_resources", return_value=resources):
+                    code, lines, err = self.measure([{"code": 0, "report": {}}], "--times", "1")
+                self.assertEqual((code, err), (0, ""), lines)
+                self.assertEqual([word for word in words if any(line.startswith(word) for line in lines)], words, lines)
+
     def test_a_kind_whose_judge_mounts_nothing_is_not_asked_for_root(self):
         """The refusal is the kind's: a kind JUDGE_MOUNTS does not name is judged without root or sudo (no kind is such
         today: here the relay kind is taken out of the table for the test)."""
@@ -19521,7 +19539,7 @@ class TestTheMeasure(Base):
         mount, or stops, is seen here; and no string of the judges' code names mount or umount outside mount_point."""
         kinds, strays, mounting = self.judges_mounts(REGISTRY / "tools/judge")
         # (the proof kind mounts through its own module, proof.scratch, and through its runner, which the module loads by its path)
-        self.assertTrue({("container", "Execution"), ("reference", "bounded_folder"), ("proof", "scratch"), ("proof/run", "judge")} <= mounting,
+        self.assertTrue({("container", "Execution"), ("reference", "bounded_folder"), ("proof", "scratch"), ("proof", "seal"), ("proof/run", "judge")} <= mounting,
                         sorted(mounting))
         self.assertEqual((kinds, strays), (set(hive.JUDGE_MOUNTS), []), sorted(mounting))
         for module, text in self.STRINGS_NAMING_MOUNT:
@@ -19546,8 +19564,8 @@ class TestTheMeasure(Base):
             ("an import in a function", indent + "from container import mount_point as put\n" + indent + 'put("mount", "-t", "tmpfs", "tmpfs", path)\n',
              'put("umount", path)', mounting, []),
             # (relay.py defines a Judgement too, which still mounts: the reference judge must not be counted for it; the proof
-            # kind's module mounts through reference.bounded_folder, and its runner, loaded by its path, is not in the copy)
-            ("no mount at all", indent + "pass\n", "pass", mounting - {"reference", "proof"}, []))
+            # kind's module still mounts by itself, remounting its workspace read-only: proof.seal)
+            ("no mount at all", indent + "pass\n", "pass", mounting - {"reference"}, []))
         for name, line, umount, kinds_expected, expected in variants:
             with self.subTest(name):
                 copy = Path(tempfile.mkdtemp(dir=self.tmp.name))

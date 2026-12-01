@@ -271,6 +271,18 @@ def statements(docker, tip, name, work, ws, seconds):
     reference.keep_file(os.path.join(ws, "lib"), f"{MODULE}.olean", compiled)
 
 
+def seal(ws):
+    """The workspace, once filled, closed to every writer: its folders no longer open to all (the containers' user wrote
+    there), and its memory file system remounted read-only, so that no other user of a shared host, and no later step,
+    can change a program or a module between the steps (the steps mount it read-only besides)."""
+    for folder in ("bin", "lib"):
+        os.chmod(os.path.join(ws, folder), 0o755)
+    if TMPFS:
+        container.mount_point("mount", "-o", "remount,ro,nosuid,nodev", ws, timeout=60)
+    else:
+        os.chmod(ws, 0o755)
+
+
 def verdict_of(said, what):
     """The runner's verdict as this kind answers it: accepted, or Refusal, or a failure to judge (JudgeError)."""
     STATE["runner"] = said
@@ -313,8 +325,7 @@ def judge(args, work):
         workspace(docker, ws)
         STATE["step"] = "statements"
         statements(docker, args.tip, name, work, ws, manifest["seconds"])
-        for folder in ("bin", "lib"):
-            os.chmod(os.path.join(ws, folder), 0o755)
+        seal(ws)
         bounds = {"seconds": manifest["seconds"], "memory": f"{manifest['memory_mb']}m", "tmpfs": TMPFS}
         if args.tip_itself:
             STATE["step"] = "canary"
@@ -365,8 +376,7 @@ def main(argv=None):
         raise JudgeError("--candidate is needed, unless --tip-itself")
     if args.workdir:
         os.makedirs(args.workdir, exist_ok=True)
-    work = tempfile.mkdtemp(prefix="proof-", dir=args.workdir)
-    os.chmod(work, 0o755)
+    work = tempfile.mkdtemp(prefix="proof-", dir=args.workdir)  # (0700: Docker's daemon, root, mounts what is in it; no other user reads it)
     try:
         figures = judge(args, work)
     finally:
@@ -393,16 +403,22 @@ def stopped(number, frame):
     raise Stopped(f"stopped by its caller (signal {number})")
 
 
-if __name__ == "__main__":
-    where = next((sys.argv[i + 1] for i, word in enumerate(sys.argv[:-1]) if word == "--json"), None)
-    signal.signal(signal.SIGTERM, stopped)
+def entry(argv):
+    """The judge's exit code for its command line: main's, or the code of how it stopped (1 refused; 2 a failure to judge,
+    on the tip's side or not; 2 a defect of the judge's own), with the report written as it stopped."""
+    where = next((argv[i + 1] for i, word in enumerate(argv[:-1]) if word == "--json"), None)
     try:
-        sys.exit(main())
+        return main(argv)
     except Refusal as refusal:
-        sys.exit(stop(1, f"judge: REFUSED: {clean(str(refusal), 2000)}", where))
+        return stop(1, f"judge: REFUSED: {clean(str(refusal), 2000)}", where)
     except TipFault as error:
-        sys.exit(stop(2, f"judge: failure to judge, on the tip's side (not the candidate's): {clean(str(error), 2000)}", where, "tip"))
+        return stop(2, f"judge: failure to judge, on the tip's side (not the candidate's): {clean(str(error), 2000)}", where, "tip")
     except JudgeError as error:
-        sys.exit(stop(2, f"judge: failure to judge: {clean(str(error), 2000)}", where))
+        return stop(2, f"judge: failure to judge: {clean(str(error), 2000)}", where)
     except Exception:  # noqa: BLE001 — a defect of the judge itself: never a success, never a raw trace
-        sys.exit(stop(2, "judge: internal error: " + clean(traceback.format_exc(), 3000), where))
+        return stop(2, "judge: internal error: " + clean(traceback.format_exc(), 3000), where)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stopped)
+    sys.exit(entry(sys.argv[1:]))

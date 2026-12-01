@@ -56,7 +56,8 @@ A refutation is the negation of the same type, a task of its own, cut only on ev
 among `propext`, `Classical.choice` and `Quot.sound`. Dependence on the open declaration shows as `sorryAx`, and is
 refused with everything else outside that set. `native_decide` and its kin (`decide +native`, `bv_decide`) show as
 `Lean.ofReduceBool`. A second, independent check of the compiled file (`lean4checker`, or an external kernel) guards
-against a bug in the one kernel.
+against a bug in the one kernel. (Built, "What is built": that second kernel re-checks that the solution type-checks; the
+comparison with the statement's type and the audit of the axioms stay Lean's own kernel's, in the second step.)
 
 When a statement becomes a task, its own type is audited the same way: a project definition built on `sorry` or on an
 axiom would make every candidate refused, or the statement meaningless.
@@ -234,7 +235,11 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     « limit », kept apart from both (section 4). Who pays for repeated limits is for the hive's ruling, with the kind.
   - **The third step, a second kernel**, in a container of its own: Lean's exporter (`lean4export`, in the release)
     writes the solution and all it rests on, and `nanoda`, a type checker written apart from Lean's kernel (in Rust,
-    also in the release), checks them again with the three axioms alone. The export must leave no error and end with
+    also in the release), checks again that they type-check. It is no audit of the statement: it compares no type with
+    the statement's, and runs with the three axioms listed but `unpermitted_axiom_hard_error` false. The guarantees on
+    the statement's type and on the axioms are the second step's (Lean's own kernel, `Verify.lean`); this step guards
+    against a bug in that kernel's type checking. (In the runner's tests nanoda also refuses an export that holds an
+    axiom or a `sorry`, by an error of its own; the judge does not rely on it.) The export must leave no error and end with
     a theorem whose name ends in `solution` (the exporter writes the constant asked for after all it rests on), since
     the exporter ends well even where it finds no such constant and then exports nothing. A
     disagreement is the judge's failure, never an acceptance. (`lean4lean`, also in the release, could not read this
@@ -258,7 +263,8 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     statement compiled (`proof/canary/`); a failure there is the machine's. Then the project's statements, compiled
     from the tip's tree, never the candidate's, and the statement the task names found there as a theorem, written as
     a candidate writes it: a failure there is on the tip's side (`"fault": "tip"`), before anything of the
-    candidate's runs. Last the runner, on the candidate's file.
+    candidate's runs. The workspace is then closed to every writer (remounted read-only), and the judgement's folder is
+    the judge's alone (mode 0700: Docker's daemon, root, mounts from it). Last the runner, on the candidate's file.
   - Accepted is 0, refused 1. A step stopped at its time or memory bound is a failure to judge (2), as section 4 says:
     the hive then asks about the tip itself and counts the failure against the deal, three times at most, never as a
     refusal. The runner's own failures are 2 as well.
@@ -298,12 +304,18 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   across the commits that change only other tasks' files, for the reason `docs/cutter.md` gives.
 - **The doctor and the measure** read the manifest as the kind does; the doctor holds each open task to one statement's
   proof file, and notes a statement whose proof file the tip does not hold. The measure judges the tip against itself
-  (the canary through every step): the kind measures no time or memory of a step.
+  (the canary through every step): the kind measures no time or memory of a step, and says the manifest's `memory_mb`
+  beside the memory of the machine it runs on.
 
 ## Not built yet
 
-- The measured limits of section 4: each step's bounds are the manifest's, the third step writes its export in the
-  container's `/tmp` (64 MiB), and repeated limit hits by one member are counted as any failure to judge is.
+- The measured limits of section 4: each step's bounds are the manifest's, and the third step writes its export in the
+  container's `/tmp` (64 MiB). Repeated limit hits by one member do not count against its day's deals yet: each is a
+  failure to judge, counted against its deal as any is (judged again at the next run, three times at most).
+- Bounds that fit the run's machine: the canary passes on any machine, so a manifest whose `memory_mb` or `seconds` the
+  machine that judges cannot give (the hosted runner of the project's run) stops honest proofs at a limit, and each
+  costs its deal a failure. `hive.py measure` says `memory_mb` beside the memory of the machine it runs on (NOTE
+  memory); the architect keeps the bounds within the run's machine.
 - The statements' gate of section 6 (the witness, the audit of a statement's own type): the architect reads each
   statement against its source, as the founder chose for the first project.
 - A warm library (Mathlib) and its versions in the manifest: the first project uses Lean's own library alone.

@@ -8596,8 +8596,8 @@ JUDGE_MODULES = {"common": "judge", "reference": "reference", "relay": "relay", 
 JUDGE_MOUNTS = {"common": "a memory file system for each execution of the built variants (container.Execution)",
                 "reference": "a memory file system for each container's output, cases and answers (reference.bounded_folder)",
                 "relay": "a memory file system for each phase (relay.Judgement, reference.bounded_folder)",
-                "proof": "a memory file system for each judgement's workspace and the project's statements (proof.scratch, reference.bounded_folder), and one "
-                         "for the first step's output (proof/run.py)"}
+                "proof": "a memory file system for each judgement's workspace, its statements and its first step (proof.scratch, proof.seal, "
+                         "proof/run.py)"}
 ONLY_ON_LINUX_DOCTOR = ("the doctor runs on Linux only, as the hive's run does (each git it starts is bounded in a way other systems "
                         "do not offer): run it on a Linux machine, in a Linux container or in a cloud session")
 
@@ -9819,7 +9819,7 @@ def doctor_judge(out, seen):
     its files plain and within program_files and program_bytes (program_files), the data the tip holds held to the
     manifest's size and SHA-256 (checked), and each open task's files under the program (judge); for a proof judge, its
     statements a plain file within the bound the judge reads, the folder Proofs and no folder where a proof file goes, a
-    NOTE for each statement whose proof file the tip does not hold (the judge cannot be asked about the tip for it), and
+    NOTE for each statement whose proof file the tip does not hold (the run does not ask the judge about the tip for it), and
     each open task the proof file of one statement of the manifest (judge); the paths a candidate
     writes not protected, or every candidate would be refused; and the worst case (the kind's own budget) within the
     time a judgement is given, less the judge's margin, as the judge holds it. Sets the DECIDE lines of the judge's
@@ -9930,8 +9930,9 @@ def doctor_judge(out, seen):
     if unwritten:
         shown = ", ".join(unwritten[:5]) + (", ..." if len(unwritten) > 5 else "")
         out.say("NOTE", "judge", f"the tip holds no proof file for {len(unwritten)} statement(s) ({shown}): "
-                                 "the judge cannot be asked whether the tip fails their task, and the architect's word stands for it (a stub "
-                                 "the judge refuses, in each, lets it be asked: docs/cutter.md, \"The proof at the tip\")")
+                                 "the run does not ask the judge whether the tip fails their task (it asks only about a task whose file the tip "
+                                 "holds), though the judge, asked, refuses a missing file as it refuses a stub (failing); the architect's word "
+                                 "stands for those tasks (a stub in each lets the run ask: docs/cutter.md, \"The proof at the tip\")")
     doctor_judge_tasks(out, seen, kind, manifest, module)
     seen.bounds = [f"judge.{kind}.{name}: {manifest[name]} (the kind takes {low} to {high})" for name, (low, high) in module.NUMBERS.items()] \
         + [f"judge.timeout_seconds: {given_seconds} s for one judgement, of which the judge gives the manifest's bounds {room} s (it keeps "
@@ -10356,6 +10357,14 @@ def measure_bounds(out, kind, module, manifest, settings, runs, factor):
         out.say("CANNOT", "phases", "the reference judge bounds each container's time and measures none: no time or memory of a phase is known")
     elif kind == "proof":
         out.say("CANNOT", "phases", "the proof judge bounds each step's time and memory and measures none: no time or memory of a step is known")
+        memory = machine_resources(".")["memory_mb"]  # (MemTotal, and this process's control group's bound, in MiB)
+        if manifest is not None and memory is None:
+            out.say("CANNOT", "memory", "this machine's memory is not known: judge.proof.memory_mb is not compared with it")
+        elif manifest is not None:
+            out.say("NOTE", "memory", f"judge.proof.memory_mb gives each step {manifest['memory_mb']} MB; this machine has {memory} MiB"
+                    + (": a step may be stopped by the machine before its own bound" if manifest["memory_mb"] > memory else "")
+                    + ". The run judges on another machine, and the canary passes on any: bounds the run's machine cannot give stop honest "
+                      "proofs at a limit, each a failure to judge counted against its deal (docs/hosting.md, \"Measuring a project\")")
     elif kind == "common":
         out.say("CANNOT", "phases", "the common judge's plug-in measures the project's own figures; no bound of a phase is the hive's to propose")
     durations = [seconds for _, code, _, seconds, _, _ in runs if code in (0, 1)]

@@ -182,6 +182,9 @@ It first says how many judgements it will make, and how long each may take:
 - **A proof project:** the tip judged against itself, as the run asks it after a failure to judge, `--times` times,
   for the proof file of the first statement an open task names: the project's statements compiled, that statement
   found, and the kind's canary judged through every step (the tip's own proof files are stubs the judge refuses).
+  The canary passes on any machine, so it says nothing of the bounds: a manifest whose `memory_mb` or `seconds` the
+  run's machine (the hosted runner) cannot give stops honest proofs at a limit, a failure to judge counted against each
+  deal. Keep them within what that machine gives; measure says `memory_mb` beside this machine's memory (below).
 
 A judgement that fails or refuses is said with the reason the judge wrote in its own report, read before the
 judgement's folder is removed. A judge that stopped before it could write one is said to have written none. (In the
@@ -195,6 +198,9 @@ It prints, in the doctor's form:
 - the judgements' own duration on this machine, against `judge.timeout_seconds`;
 - CANNOT where the kind does not measure something: the relay judge reports no build time and no build memory; the
   reference and proof judges bound their containers and measure none; the common judge's phases are its plug-in's.
+- for a proof judge, the manifest's `memory_mb` beside this machine's memory (MemTotal and its control group's bound): a
+  NOTE, which says when a step could be stopped by the machine before its own bound; CANNOT where the machine does not
+  say. The run judges on another machine.
 
 **Fake candidates** (`--fakes`). After the tip, two candidates are judged for each open task, ten tasks at most (the
 first ten by id, as the plan line says). Each is made from a copy of the tip's tree, and nothing is written to the
