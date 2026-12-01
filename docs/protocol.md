@@ -228,11 +228,13 @@ Each run, after the forks were read, in this order:
    a draw, it never names a task. An ending that was the hive's or the project's doing is not held against the
    task, and what a member held in vain stays so. A probe is among them only for a member with an acceptance of its
    own on the project, and never for one who answered it ("How a candidate is judged and integrated"). Nor is a
-   task the member gave back as out of its reach (`out_of_reach`), however few are left. Its word on the task
-   stands: the task goes to others, and once every established member gave it back it is named to the cutter, which
+   task the member gave back as out of its reach (`out_of_reach`), however few are left; the releases already in the
+   ledger count as new ones do. Its word on the task stands: the task goes to others, and once every member active
+   now with an acceptance of its own gave it back (one at least after its own first acceptance; accounts that left
+   the project's active window, and accounts with no acceptance, count neither way) it is named to the cutter, which
    decides. A member with nothing left to draw from is passed over, at no cost, and its ask stays. So a member can
-   take a task out of its
-   own draw by giving it back, at the cost of a release (its wait, and a deal of its day), and out of no one else's:
+   take a task out of its own draw by giving it back, at the cost of a release (its wait, and a deal of its day), and
+   out of no one else's:
    the rule still never names a task to a member, it only lets a member refuse one. A release because the machine
    cannot run the sandbox, or because the assistant would not do the task, keeps the rule above. The draws use a key
    drawn *after* the forks were read: nobody can push something that steers them. An ask is used once.

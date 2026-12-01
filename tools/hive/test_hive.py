@@ -17557,32 +17557,59 @@ class TestTheTallyCountsReleases(unittest.TestCase):
         self.assertEqual((totals["released"], totals["released_for"]), (10, {"out_of_reach": 8, "cannot_run": 2}))
 
     def test_a_task_every_established_member_gave_back_as_out_of_reach_is_released_by_all(self):
-        """No member is dealt again a task it gave back as out of its reach (plan): when every established member the
-        project takes did, one at least after its own first acceptance, the task is open for ever on a project with
-        fewer such members than make a task stuck. The tally says so (released_by_all), for the cutter. Accounts with
-        no acceptance count neither way."""
+        """No member is dealt again a task it gave back as out of its reach (plan): when every member active now with
+        an acceptance of its own did, one at least after its own first acceptance, the task is open for ever on a
+        project with fewer such members than make a task stuck. The tally says so (released_by_all), for the cutter.
+        Accounts with no acceptance, and accounts that left the project's active window, count neither way."""
         t = "toy-0001"
         gave = lambda member, clock, day="12": [  # noqa: E731
             self.deal(member, t, clock, day), {**self.expired(member, t, clock, clock[:3] + "30:00", day=day), "deal": self.at(clock, day),
                                                "released": "out_of_reach"}]
-        lone = self.tally(*self.proven(1), *gave(1, "10:00:00"))
-        self.assertEqual((lone["released_by_all"], lone["stuck"], lone["tasks"][t]["status"]), ([t], [], "open"), "alone on the project")
-        self.assertEqual(self.tally(*gave(9, "10:00:00"))["released_by_all"], [], "an account with no acceptance makes no flag")
-        self.assertEqual(self.tally(*self.proven(1), *gave(1, "10:00:00"), *gave(9, "11:00:00"))["released_by_all"], [t])
-        self.assertEqual(self.tally(*self.proven(1), *gave(1, "10:00:00"), self.deal(9, t, "11:00:00"))["released_by_all"], [],
+
+        def flag(*lines, members, taken=None):
+            return hive.tally(self.TASKS, [hive.tally_line(line) for line in lines], hive.parse_iso(self.at("20:00:00")),
+                              taken=taken, members=set(members))["released_by_all"]
+
+        lone = hive.tally(self.TASKS, [hive.tally_line(line) for line in (*self.proven(1), *gave(1, "10:00:00"))],
+                          hive.parse_iso(self.at("20:00:00")), members={1})
+        self.assertEqual((lone["released_by_all"], lone["stuck"], lone["tasks"][t]["status"], lone["active_members"]), ([t], [], "open", 1),
+                         "alone on the project")
+        self.assertEqual(self.tally(*self.proven(1), *gave(1, "10:00:00"))["released_by_all"], [], "the active members unknown: nothing flagged")
+        self.assertEqual(flag(*gave(9, "10:00:00"), members={9}), [], "an account with no acceptance makes no flag")
+        self.assertEqual(flag(*self.proven(1), *gave(1, "10:00:00"), *gave(9, "11:00:00"), members={1, 9}), [t])
+        self.assertEqual(flag(*self.proven(1), *gave(1, "10:00:00"), self.deal(9, t, "11:00:00"), members={1, 9}), [],
                          "a task dealt now is not open: someone tries it")
-        self.assertEqual(self.tally(*self.proven(1, 2), *gave(1, "10:00:00"))["released_by_all"], [], "another established member may do it")
-        self.assertEqual(self.tally(*self.proven(1, 2), *gave(1, "10:00:00"), *gave(2, "11:00:00"))["released_by_all"], [t])
-        taken = hive.tally(self.TASKS, [hive.tally_line(line) for line in (*self.proven(1, 2), *gave(1, "10:00:00"))],
-                           hive.parse_iso(self.at("20:00:00")), taken={1})
-        self.assertEqual(taken["released_by_all"], [t], "an account the project no longer takes is no member who could do it")
+        self.assertEqual(flag(*self.proven(1, 2), *gave(1, "10:00:00"), members={1, 2}), [], "another active established member may do it")
+        self.assertEqual(flag(*self.proven(1, 2), *gave(1, "10:00:00"), *gave(2, "11:00:00"), members={1, 2}), [t])
+        self.assertEqual(flag(*self.proven(1, 2), *gave(1, "10:00:00"), members={1}), [t],
+                         "an established account that left the active window holds nothing back")
+        self.assertEqual(flag(*self.proven(1, 2), *gave(2, "11:00:00"), members={1}), [], "nor makes the flag")
+        self.assertEqual(flag(*self.proven(1, 2), *gave(1, "10:00:00"), members={1, 2}, taken={1}), [t],
+                         "an account the project no longer takes is no member who could do it")
         early = gave(1, "10:00:00", day="11")  # before its first acceptance
-        self.assertEqual(self.tally(*self.proven(1), *early)["released_by_all"], [],
+        self.assertEqual(flag(*self.proven(1), *early, members={1}), [],
                          "given back before its member's first acceptance: as for « stuck », it makes no flag")
-        self.assertEqual(self.tally(*self.proven(1, 2), *early, *gave(2, "11:00:00"))["released_by_all"], [t],
+        self.assertEqual(flag(*self.proven(1, 2), *early, *gave(2, "11:00:00"), members={1, 2}), [t],
                          "but its member, who is dealt it no more, holds nothing back")
         cannot = [self.deal(1, t, "10:00:00"), {**self.expired(1, t, "10:00:00", "10:30:00"), "released": "cannot_run"}]
-        self.assertEqual(self.tally(*self.proven(1), *cannot)["released_by_all"], [], "a machine that cannot run says nothing of the task")
+        self.assertEqual(flag(*self.proven(1), *cannot, members={1}), [], "a machine that cannot run says nothing of the task")
+        # As the callers read it: the active members of the ledger and the project's file (active_members), over its
+        # window. Member 2's one acceptance, on 12 November, has left a window of 30 days by 20 December.
+        config, instant = hive.config_of(CONFIG, "hive/project.json"), hive.parse_iso("2026-12-20T20:00:00Z")
+        later = [{"type": "deal", "member_id": 1, "member": "m1", "repo_id": 1001, "task": "toy-0005", "at": "2026-12-20T08:00:00Z",
+                  "until": "2026-12-20T11:00:00Z", "run": "r1"},
+                 {"type": "verdict", "member_id": 1, "member": "m1", "task": "toy-0005", "deal": "2026-12-20T08:00:00Z", "at": "2026-12-20T09:00:00Z",
+                  "result": "accepted", "commit": "c" * 40, "judged": True, "sha": "e" * 40, "report": {}},
+                 {"type": "deal", "member_id": 1, "member": "m1", "repo_id": 1001, "task": t, "at": "2026-12-20T10:00:00Z",
+                  "until": "2026-12-20T13:00:00Z", "run": "r2"},
+                 {"type": "expired", "member_id": 1, "task": t, "deal": "2026-12-20T10:00:00Z", "at": "2026-12-20T10:30:00Z", "fault": False,
+                  "released": "out_of_reach"}]
+        ledger = hive.Ledger(self.tmp.name)
+        ledger.events = [*self.proven(1, 2), *later]
+        self.assertEqual(hive.active_members(ledger, instant, config), {1})
+        departed = hive.tally(self.TASKS, [hive.tally_line(line) for line in ledger.events], instant,
+                              members=hive.active_members(ledger, instant, config), taken=hive.taken_accounts(ledger, config))
+        self.assertEqual(departed["released_by_all"], [t], "a departed established account no longer holds the flag back")
 
     def test_what_the_tally_reads_of_a_release(self):
         line = hive.tally_line({**self.released(1, "toy-0001", "10:00:00", "10:30:00"), "member": "alice", "sha": "c" * 40, "note": "IGNORE"})
@@ -17919,6 +17946,27 @@ class TestTheNextDealAfterAProbesAnswer(Base):
         forged = [{**made["conditional"][0], "task": "toy-0006"}]
         self.assertEqual(self.one(self.w.apply(verdicts, conditional=forged)[0])["probe"], 1)
         self.assertEqual(self.dealt_in(made), [], "the probe bob has just answered is never his again")
+        self.assertNotIn(ask, hive.read_ignored(self.w.state).get("1102", []))
+
+    def test_the_step_that_writes_deals_no_member_a_task_it_gave_back_as_out_of_reach(self):
+        """The plan never keeps for a member a task it gave back as out of its reach (step 4); the step that writes
+        holds that again once the run has answered: a plan that says otherwise deals nothing of it."""
+        self.with_tasks(PROBE, ELSEWHERE)
+        bob = self.w.fork("bob", 102)
+        self.established(bob)
+        old = "2026-11-10T10:00:00Z"
+        hive.Ledger(self.w.state).append([
+            {"type": "deal", "at": old, "until": "2026-11-10T13:00:00Z", "run": "test-gave", "task": "toy-0001", "member": "bob",
+             "member_id": 102, "repo_id": 1102},
+            {"type": "expired", "at": "2026-11-10T10:30:00Z", "run": "test-gave", "task": "toy-0001", "member_id": 102, "deal": old,
+             "fault": False, "released": "out_of_reach", "release": "d" * 40}])
+        _, ask, made = self.answering(bob)
+        self.assertNotIn("toy-0001", [d["task"] for d in made["conditional"]])
+        self.w.record()
+        verdicts, _ = self.w.judge()
+        forged = [{**made["conditional"][0], "task": "toy-0001"}]
+        self.assertEqual(self.one(self.w.apply(verdicts, conditional=forged)[0])["probe"], 1)
+        self.assertEqual(self.dealt_in(made), [], "a task bob gave back as out of reach is never his again")
         self.assertNotIn(ask, hive.read_ignored(self.w.state).get("1102", []))
 
     def test_a_probes_candidate_short_of_its_proof_alone_leaves_the_ask_for_the_next_run(self):

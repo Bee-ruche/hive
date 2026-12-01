@@ -188,10 +188,17 @@ below.
   one member says little.
 - **Never dealt again to its member**: a task given back as out of reach is left out of that member's draw for good,
   however few tasks are left ([protocol.md](protocol.md), "How tasks are dealt", 4); one given back for want of a
-  machine, or because the assistant would not do it, may come back to it when no other task is left for it.
-- **Released by all** (`released_by_all` in the tally): an open task that every established member the project takes
-  gave back as out of reach, one at least after its own first acceptance. Nobody who could do it is dealt it any
-  more, and on a project with fewer established members than make a task stuck it would stay open for ever. The
+  machine, or because the assistant would not do it, may come back to it when no other task is left for it. The
+  rule reads the ledger as it is: the releases out of reach already in it, made before this rule, count as new ones
+  do, for the draw and for the flag below.
+- **Released by all** (`released_by_all` in the tally): an open task that every member active now with an acceptance
+  of its own gave back as out of reach, among the accounts the project takes, and one of them at least after its own
+  first acceptance. *Active now* is the project's own reading (a live deal, or an acceptance within
+  `members.active_days`): an account that left that window, and an account with no acceptance, count neither way,
+  so neither makes the flag nor holds it back. A release made before its member's first acceptance keeps the task
+  out of that member's draw, and so keeps the member from holding the flag back, but makes no flag by itself, as
+  such a failure makes no task stuck. None of the members who gave the task back is dealt it any more, and on a
+  project with fewer established members than make a task stuck it would stay open for ever. The
   flag reports and decides nothing: the deterministic cutter lists the task in `for_the_cutter` (`because`
   `released_by_all`), open and untouched, at every cut while it stays open, and the forecast names it
   (`released_by_all`). The AI cutter or the architect decides whether to close it and cut it again, or to leave it

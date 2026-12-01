@@ -102,8 +102,12 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   `signalled` ones first**, before any task you write because the project is short: no rule will cut them, and the
   tally keeps listing them (`signalled`: closed by C1, no task cut from them yet) in later cycles until one of yours
   names them as its `parent`.
-  It also lists, with `released_by_all`, open tasks it did not close: every established member gave each back as out
-  of reach, and none of them is dealt it again. Read each (its refusals, releases and signals in the tally) and
+  It also lists, with `released_by_all`, open tasks it did not close: every member active now with an acceptance of
+  its own (a live deal, or an acceptance within the project's window), among the accounts the project takes, gave
+  each back as out of reach, one of them at least after its first acceptance (departed accounts and accounts with no
+  acceptance count neither way; a release from before a member's first acceptance makes no flag by itself, and
+  keeps that member from holding it back). None of the members who gave a task back is dealt it again. Read each
+  (its refusals, releases and signals in the tally) and
   decide: close it and cut it again ("Writing tasks"), or leave it open for newcomers and say so in your report. One
   member's word alone is weak evidence: on a project with one established member, report it to the architect rather
   than halve a goal on that word. It is listed at every cycle while it stays open.

@@ -943,7 +943,7 @@ def read_forecast(state, now, listed, project, repository=None, backlog=None, he
                 (Path(folder) / hive.TIP_FILE).write_bytes(answers)
             proofs = hive.read_tip_answers(folder) if answers is not None else None
         lines = [line for line in map(hive.tally_line, ledger.events) if line is not None]
-        tallied = hive.tally(listed, lines, now, active=len(hive.active_members(ledger, now, config)), taken=hive.taken_accounts(ledger, config))
+        tallied = hive.tally(listed, lines, now, members=hive.active_members(ledger, now, config), taken=hive.taken_accounts(ledger, config))
         planned = read_backlog(backlog, config, listed) if backlog is not None else None
         tip = read_heads(heads, config["branch"]) if heads is not None else None
         said = hive.forecast(config, tallied, lines, ledger.deals(), now, planned, proofs, tip)

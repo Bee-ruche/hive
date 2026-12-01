@@ -5372,13 +5372,14 @@ def taken_accounts(ledger, config):
     return {member_id for member_id, named in logins.items() if not any(barred({"id": member_id, "login": login}, config) for login in named)}
 
 
-def tally(tasks, lines, instant, active=None, taken=None):
+def tally(tasks, lines, instant, active=None, taken=None, members=None):
     """What the ledger says of each of the project's tasks, in numbers and ids alone (docs/cutter.md, "The loop"): the
     cutter's reading of the judge's answers, and the project page's section on the tasks that need attention. `lines`
     are tally_line()'s, in the ledger's order; a line dated after `instant` says nothing yet. `active` is how many
     members are active (active_members), given by a caller that read the project's file, and `taken` the accounts with an
     acceptance that the project's file still takes (taken_accounts), given by such a caller too: without it, every
-    account with an acceptance counts as one that could still answer a probe.
+    account with an acceptance counts as one that could still answer a probe. `members` is the set of the active
+    members themselves (active_members), which « released_by_all » reads; `active` is its size when not given.
 
     For each task: its status as the feed gives it; how many deals it had and how many members held it; how many of
     those deals ran out at their member's cost (`expired`) and at nobody's (`expired_free`); how many its members gave
@@ -5407,15 +5408,18 @@ def tally(tasks, lines, instant, active=None, taken=None):
     the figure, and the stopwatch could not say more. A refusal before the judge (a path outside the task, too many
     lines) is counted by its reason and makes no task stuck: it says more of the candidate than of the task.
 
-    A task is RELEASED BY ALL (`released_by_all`) when it is open and every established member the project takes
-    (an acceptance of its own on the project; neither banned nor left out where the project is open by invitation)
-    gave it back as out of its reach, one at least after its own first acceptance. None of them is dealt it again
-    (Ledger.released_out_of_reach), and on a project with fewer established members than STUCK_MEMBERS it would
+    A task is RELEASED BY ALL (`released_by_all`) when it is open, every member that is active now (`members`: a
+    live deal, or an acceptance within the project's window, and taken by the project's file: active_members) and
+    has an acceptance of its own on the project gave it back as out of its reach, and one of them at least did so
+    after its own first acceptance. A release made before its member's first acceptance keeps the task out of that
+    member's draw (Ledger.released_out_of_reach) and keeps the member from holding the flag back, but makes no flag
+    by itself, as such a failure makes no task stuck. An account that left the project's active window, and one with
+    no acceptance, count neither way: neither makes the flag nor holds it back. The releases already in a ledger
+    count as the new ones do. On a project with fewer established members than STUCK_MEMBERS such a task would
     never be stuck. The flag reports and decides nothing: the deterministic cutter lists such a task for the AI
     cutter or the architect (cut, for_the_cutter), and the forecast names it (released_by_all), at every cycle while
     it stays open; it is never closed or cut again by rule, since one established account, the only one early in a
-    project, could otherwise have hard tasks closed and their goals halved. An account with no acceptance counts
-    neither way: it neither makes the flag nor holds it back.
+    project, could otherwise have hard tasks closed and their goals halved.
 
     The project STARVES when none of its tasks is left to do, open or dealt: volunteers then ask and are dealt
     nothing, and nobody would notice. `dealable` counts the open tasks a member new to the project could be dealt now
@@ -5435,6 +5439,7 @@ def tally(tasks, lines, instant, active=None, taken=None):
     moved the project's branch since. None before the project's first acceptance, and an empty report where the judge
     gave no figures."""
     until = iso(instant)
+    active = len(members) if active is None and members is not None else active
     lines = [line for line in lines if line["at"] <= until]
     first, tip = {}, None  # each member's first acceptance on the project: a failure counts only after it
     for line in lines:
@@ -5590,13 +5595,14 @@ def tally(tasks, lines, instant, active=None, taken=None):
                 seen.add(current)
                 todo.extend(other for other in rivals[current] if other in left)
     stuck = sorted(task_id for task_id in left if rows[task_id]["established_failures"] >= STUCK_MEMBERS)
-    # Given back as out of reach by every member who could be dealt it: open, and no established member the project
-    # takes is left that has not given it back, while one at least did so after its own first acceptance (as a
-    # failure counts for « stuck »). Such a task is dealt to none of them again (plan), and a project with fewer
-    # established members than STUCK_MEMBERS would keep it open for ever. Reported, for the cutter to decide.
-    eligible = set(first) if taken is None else set(first) & set(taken)
-    released_by_all = sorted(task_id for task_id in left if rows[task_id]["status"] == "open" and not eligible - set(gave_up[task_id])
-                             and any(member in eligible and first[member] < at for member, at in gave_up[task_id].items()))
+    # Given back as out of reach by every member who is active now and established: open, each active member
+    # (`members`, active_members) with an acceptance of its own, among those the project takes, gave it back, and one
+    # of them at least after its first acceptance (as a failure counts for « stuck »). Such a task is dealt to none of
+    # them again (plan), and a project with fewer established members than STUCK_MEMBERS would keep it open for ever.
+    # Reported, for the cutter to decide. Without `members` nothing is flagged.
+    eligible = set() if members is None else set(members) & set(first) & (set(first) if taken is None else set(taken))
+    released_by_all = sorted(task_id for task_id in left if rows[task_id]["status"] == "open" and eligible <= set(gave_up[task_id])
+                             and any(first[member] < gave_up[task_id][member] for member in eligible))
     tier_doubt = sorted(task_id for task_id in left if rows[task_id]["tier"] == 1 and rows[task_id]["kind"] != "probe"
                         and TIER_DOUBT_MEMBERS <= rows[task_id]["established_failures"] < STUCK_MEMBERS)
     return {"as_of": until, "stuck_members": STUCK_MEMBERS, "tasks": rows, "stuck": stuck, "released_by_all": released_by_all,
@@ -6311,7 +6317,7 @@ def cmd_tally(args):
     config, tasks = settings_on(args.repo, commit, branch, repository)
     ledger, instant = Ledger(cutters_state(args.state, config)), now()
     lines = [line for line in map(tally_line, ledger.events) if line is not None]
-    result = tally(tasks, lines, instant, active=len(active_members(ledger, instant, config)), taken=taken_accounts(ledger, config))
+    result = tally(tasks, lines, instant, members=active_members(ledger, instant, config), taken=taken_accounts(ledger, config))
     print(json.dumps({"project": config["project"], "published": commit, **result}, sort_keys=True, indent=1, ensure_ascii=True))
 
 
@@ -7270,7 +7276,8 @@ def cmd_cut(args):
     judged, passing = ({t for t, answer in shown.items() if answer == kind} for kind in ("failing", "passing"))
     failing = judged | word
     paced = open_aim(config, lines, ledger.deals(), instant)
-    proposal, said = cut(config, published, backlog, tally(published, lines, instant, taken=taken_accounts(ledger, config)), live, done, paths,
+    counted = tally(published, lines, instant, taken=taken_accounts(ledger, config), members=active_members(ledger, instant, config))
+    proposal, said = cut(config, published, backlog, counted, live, done, paths,
                          failing, passing, paced["aim"])
     said["pace"] = {"held": paced["held"], "accepted": paced["accepted"], "hours": PACE_HOURS, "open": config["cutter"]["open"],
                     "open_more": config["cutter"]["open_more"]}
@@ -8197,11 +8204,11 @@ def health(projects, read, instant):
             if any(len(task_id) > ID_CHARS for task_id in tasks) or sum(len(task["files"]) for task in tasks.values()) > HEALTH_FILES_MOST:
                 raise Unread("tasks")
             try:
-                active = len(active_members(ledger, instant, config))
+                active = active_members(ledger, instant, config)
             except (KeyError, TypeError, AttributeError, ValueError):  # (a line of the ledger that is not as the hive writes it)
                 raise Unread("ledger") from None
             try:
-                tallied = tally(tasks, [line for line in map(tally_line, ledger.events) if line is not None], instant, active=active,
+                tallied = tally(tasks, [line for line in map(tally_line, ledger.events) if line is not None], instant, members=active,
                                 taken=taken_accounts(ledger, config))
             except (KeyError, TypeError, AttributeError, ValueError, OverflowError):  # (a value of the tasks the tally cannot count)
                 raise Unread("tasks") from None
@@ -9502,7 +9509,7 @@ def tally_of(seen):
     """The cutter's tally of the tasks on the ledger, as cmd_tally makes it (an empty ledger when there is none)."""
     instant, ledger = now(), seen.ledger
     lines = [line for line in map(tally_line, ledger.events) if line is not None] if ledger else []
-    return tally(seen.tasks, lines, instant, active=len(active_members(ledger, instant, seen.config)) if ledger else 0,
+    return tally(seen.tasks, lines, instant, members=active_members(ledger, instant, seen.config) if ledger else set(),
                  taken=taken_accounts(ledger, seen.config) if ledger else set())
 
 
