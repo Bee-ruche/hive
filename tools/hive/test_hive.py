@@ -30,6 +30,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hive  # noqa: E402
+import agreement  # noqa: E402
 
 REAL_GIT = hive.git  # (git as the tool runs it, for a test that replaces it for one repository alone)
 
@@ -13869,6 +13870,90 @@ class TestTheSettingsList(unittest.TestCase):
                                      "members.per_guardian", covered)
                     self.assertEqual(hive.cover_of(self.load(file)), covered * len(guardians))
             self.assertFalse(self.loads(self.laid(self.MINIMAL, "members.per_guardian", covered)), "and do not load where it names none")
+
+
+class TestTheAgreementCore(unittest.TestCase):
+    """The judge by agreement's pure core (tools/hive/agreement.py, docs/agreement-judge.md): the answers' form, seals
+    and openings, agreement field by field, gold commitments and scores, and the bound that keeps guessing from passing
+    the gold route. Wired to nothing yet."""
+    TEXT = b"Aspirin was given to the patients. Ibuprofen was not."
+    SCHEMA = {"drug": {"kind": "table", "table": "drugs"}, "effect": {"kind": "word", "words": ["helps", "harms", "none"]},
+              "dose": {"kind": "number", "least": 0, "most": 1000}, "where": {"kind": "quotes"}}
+    TABLES = {"drugs": {"D1", "D2"}}
+    UNIT = hashlib.sha256(b"unit").digest()
+    SALT = bytes(range(32))
+
+    def answer(self, **changes):
+        return {"drug": "D1", "effect": "helps", "dose": 100, "where": [[0, 7]], **changes}
+
+    def test_an_answer_takes_only_the_units_fields_and_values_and_nothing_everywhere(self):
+        self.assertEqual(agreement.check_answer(self.answer(), self.SCHEMA, self.TABLES, self.TEXT), self.answer())
+        nothing = {field: agreement.NOTHING for field in self.SCHEMA}
+        self.assertEqual(agreement.check_answer(nothing, self.SCHEMA, self.TABLES, self.TEXT), nothing, "« nothing here » is a value")
+        for wrong in (self.answer(drug="D9"), self.answer(effect="cures"), self.answer(dose=1001), self.answer(dose=float("nan")),
+                      self.answer(dose=True), self.answer(where=[]), self.answer(where=[[5, 5]]), self.answer(where=[[0, 99]]),
+                      self.answer(where=[[10, 20], [0, 5]]), self.answer(where=[[0, 5], [3, 9]]), self.answer(where=[[0, 1]] * 17),
+                      {**self.answer(), "note": "free text"}, {k: v for k, v in self.answer().items() if k != "dose"}, "text"):
+            with self.subTest(wrong=wrong):
+                with self.assertRaises(agreement.FormError):
+                    agreement.check_answer(wrong, self.SCHEMA, self.TABLES, self.TEXT)
+
+    def test_a_seal_binds_its_member_and_its_unit_and_opens_only_with_its_own_salt_and_answer(self):
+        sealed = agreement.seal(self.UNIT, 7, self.SALT, self.answer())
+        self.assertTrue(agreement.opens(sealed, self.UNIT, 7, self.SALT, self.answer()))
+        self.assertTrue(agreement.opens(sealed, self.UNIT, 7, self.SALT, dict(reversed(list(self.answer().items())))),
+                        "the canonical encoding: field order changes nothing")
+        for account, unit, salt, answer in ((8, self.UNIT, self.SALT, self.answer()), (7, hashlib.sha256(b"other").digest(), self.SALT, self.answer()),
+                                            (7, self.UNIT, bytes(32), self.answer()), (7, self.UNIT, self.SALT, self.answer(effect="harms"))):
+            with self.subTest(account=account):
+                self.assertFalse(agreement.opens(sealed, unit, account, salt, answer), "a copied seal opens for nobody else")
+        self.assertFalse(agreement.opens(sealed, self.UNIT, 7, b"short", self.answer()))
+        self.assertFalse(agreement.opens(None, self.UNIT, 7, self.SALT, self.answer()))
+
+    def test_a_field_settles_on_enough_independent_members_and_weight_past_the_margin_or_is_disputed(self):
+        weights = {"a": 1.0, "b": 1.0, "c": 1.0, "d": 0.5}
+        settle = agreement.settle_field
+        self.assertEqual(settle([("a", "helps", True), ("b", "helps", True), ("c", "harms", True)], weights, 2, 0.5, 3), ("settled", "helps"))
+        self.assertEqual(settle([("a", "helps", True), ("b", "harms", True), ("c", "none", True)], weights, 2, 0.5, 3), ("disputed", None))
+        self.assertEqual(settle([("a", "helps", True), ("b", "harms", True)], weights, 2, 0.5, 3), ("open", None), "more members may come")
+        self.assertEqual(settle([("a", "helps", True), ("b", "helps", True), ("c", "harms", True)], weights, 2, 1.5, 3), ("disputed", None),
+                         "two against one, short of the margin")
+        self.assertEqual(settle([("a", "helps", True), ("x", "helps", True), ("c", "harms", True)], weights, 2, 0.5, 3), ("disputed", None),
+                         "an account with no weight adds no weight, though it counts toward agree")
+        self.assertEqual(settle([("a", "helps", True), ("d", "helps", False)], weights, 2, 0.1, 3), ("open", None),
+                         "a member dealt after an opening never makes an agreement by itself")
+        tie = [("a", "helps", True), ("b", "helps", True), ("c", "harms", True), ("e", "harms", True), ("d", "helps", False)]
+        self.assertEqual(settle(tie, {**weights, "e": 1.0}, 2, 0.1, 5), ("settled", "helps"), "it breaks a tie between two values")
+        self.assertEqual(settle([("a", agreement.NOTHING, True), ("b", agreement.NOTHING, True)], weights, 2, 0.5, 3),
+                         ("settled", agreement.NOTHING), "« nothing here » settles as a value does")
+        with self.assertRaises(ValueError):
+            settle([("a", "helps", True), ("a", "harms", True)], weights, 2, 0.5, 3)
+
+    def test_a_unit_is_settled_field_by_field(self):
+        openings = [("a", self.answer(), True), ("b", self.answer(dose=200), True), ("c", self.answer(dose=300), True)]
+        outcome = agreement.settle_unit(openings, {"a": 1, "b": 1, "c": 1}, 2, 0.5, 3)
+        self.assertEqual((outcome["drug"], outcome["effect"], outcome["dose"]), (("settled", "D1"), ("settled", "helps"), ("disputed", None)))
+
+    def test_gold_scores_balanced_accuracy_so_that_neither_abstaining_nor_always_answering_passes(self):
+        value, nothing = self.answer(), {field: agreement.NOTHING for field in self.SCHEMA}
+        golds = [value] * 5 + [nothing] * 5
+        self.assertEqual(agreement.gold_score([(truth, truth) for truth in golds]), (1.0, 10))
+        self.assertEqual(agreement.gold_score([(nothing, truth) for truth in golds]), (0.5, 10), "always abstaining")
+        self.assertEqual(agreement.gold_score([(value, truth) for truth in golds]), (0.5, 10), "always the same value")
+        self.assertEqual(agreement.gold_score([(None, truth) for truth in golds]), (0.0, 10), "a seal left unopened scores as wrong")
+        self.assertFalse(agreement.gold_hit(self.answer(dose=101), value), "a unit is right only if every field is")
+        sealed = agreement.commitment(self.UNIT, self.SALT, value)
+        self.assertEqual(sealed, agreement.commitment(self.UNIT, self.SALT, dict(reversed(list(value.items())))))
+        self.assertNotEqual(sealed, agreement.commitment(self.UNIT, bytes(32), value))
+
+    def test_guessing_passes_the_gold_route_with_a_chance_of_at_most_one_in_a_thousand(self):
+        self.assertAlmostEqual(agreement.chance_to_pass(0.5, 20, 0.9), (190 + 20 + 1) / 2 ** 20)
+        units = agreement.least_gold_units(0.5, 0.9)
+        self.assertEqual(units, 14, "a yes-or-no field at 0.9")
+        self.assertLessEqual(agreement.chance_to_pass(0.5, units, 0.9), 1 / 1000)
+        self.assertGreater(agreement.chance_to_pass(0.5, units - 1, 0.9), 1 / 1000)
+        self.assertLess(agreement.least_gold_units(0.01, 0.9), units, "a field with a large space needs fewer units")
+        self.assertIsNone(agreement.least_gold_units(0.95, 0.9), "no number of units keeps a near-certain guess out")
 
 
 class TestTheBootstrap(unittest.TestCase):

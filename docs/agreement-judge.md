@@ -1,11 +1,33 @@
 # A judge by agreement: a proposal
 
-**Status: a proposal, not built, with open questions.** The hive holds three kinds of judge, all machines; a
-guardian's ruling can only admit a refused candidate (`docs/protocol.md`, "How a candidate is judged and integrated";
-`docs/guardians.md`). A fourth kind is the founder's decision (`.claude/skills/bee-architect/`, section 2, "When none
-fits"). This page sketches what that kind could be, so that the decision can be taken on something concrete. Nothing
-here changes what the hive does today. Section "How it would sit in the hive" lists changes to the protocol, none of
-them made.
+**Status: adopted by the founder on 1 December 2026; its pure core is built, wired to nothing.** The hive holds three
+kinds of judge, all machines; a guardian's ruling can only admit a refused candidate (`docs/protocol.md`, "How a
+candidate is judged and integrated"; `docs/guardians.md`). A fourth kind was the founder's decision
+(`.claude/skills/bee-architect/`, section 2, "When none fits"). This page sketches that kind. Only the core of "What is
+built" exists: no project can use it, and nothing here changes what the hive does today. Section "How it would sit in
+the hive" lists changes to the protocol, none of them made; they wait for the questions at the end of this page.
+
+## What is built
+
+`tools/hive/agreement.py`, pure functions with no input or output of their own, tested in `tools/hive/test_hive.py`
+(`TestTheAgreementCore`):
+- `check_answer`: an answer's form against its unit (section 1). The unit's fields are answered and no other; each
+  value is « nothing here » or one of its kind's: an identifier of a pinned table, a word of a list, a number within
+  bounds, or quotes as byte ranges of the text, in order, not overlapping, none empty.
+- `seal` and `opens`: the seal of section 2. It is sha256 of the unit's hash, the member's account on 8 bytes, a salt
+  of 32 bytes and the answer's canonical bytes; it opens only for its own member, unit, salt and answer.
+- `settle_field` and `settle_unit`: the agreement of section 3, field by field. A field settles on `agree`
+  independent members and a weight past all the weight against it by the margin. A member dealt after an opening
+  counts only to break a tie between two values. A field that does not settle among `k_most` members is disputed.
+- `commitment`, `gold_hit` and `gold_score`: the gold units of sections 5 and 6. A unit is right only if every field
+  is; a seal left unopened scores as wrong; the score is balanced accuracy over the kinds of true answer, so neither
+  abstaining nor always answering passes.
+- `chance_to_pass` and `least_gold_units`: the bound of section 6. Guessing passes the gold route with a chance of at
+  most one in a thousand. For one yes-or-no field at 0.9, that takes 14 gold units (the page said about twenty: the
+  bound itself is what holds).
+
+Not built: the task of kind `agree`, several holders at once, the seal and opening commits, the closing, the draw of
+members, the recorded file, reviews, challenges and decoys.
 
 ## What it is for
 
