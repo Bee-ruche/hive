@@ -27,7 +27,12 @@ def kernelRuns : List Name := [`Lean.reduceBool, `Lean.reduceNat, `Lean.ofReduce
 
 /-- A name as the judge prints it: quoted, every character outside printable ASCII escaped, so that a name cannot
 write a line of its own. -/
-def shown (n : Name) : String := n.toString.quote
+def shown (n : Name) : String :=
+  let escape (c : Char) : String :=
+    if c == '"' || c == '\\' then "\\" ++ c.toString
+    else if ' ' ≤ c && c ≤ '~' then c.toString
+    else "\\u{" ++ String.ofList (Nat.toDigits 16 c.toNat) ++ "}"
+  "\"" ++ String.join (n.toString.toList.map escape) ++ "\""
 
 /-- The expression with every metadata node removed, everywhere in it. -/
 partial def stripped (e : Expr) : Expr :=

@@ -21,13 +21,18 @@ partial def kindsOf (stx : Syntax) (acc : Array Name) : Array Name :=
   | .ident _ _ n _ => acc.push (`ident ++ n)
   | _ => acc
 
-/-- Names whose use makes the kernel run compiled code, or skips a check, whatever kind of syntax holds them. -/
+/-- Names whose use runs code, reaches the system, skips a check or makes the kernel run compiled code, whatever kind
+of syntax holds them. Some are refused wherever they appear in a name (`unsafeBaseIO`, `ofReduceBool`); others only
+as a whole part of it (`IO.FS.writeFile`, but not a lemma whose name happens to hold the letters « IO »); the
+elaborator's own namespaces as a prefix (`Lean.Elab…`). -/
 def bannedName (n : Name) : Bool :=
   let s := n.toString
+  let parts := s.splitOn "."
   ["reduceBool", "reduceNat", "ofReduceBool", "ofReduceNat", "trustCompiler", "native_decide", "sorryAx",
-   "implemented_by", "skipKernelTC", "debug", "unsafe", "RealWorld", "BaseIO", "EIO", "EStateM", "IO", "System",
-   "Task", "evalExpr", "Lean.Elab", "Lean.Meta", "Lean.Environment", "Lean.Compiler", "addDecl", "ptrAddr",
-   "Lean.Parser", "Lean.Syntax", "Macro", "Process", "FS"].any (fun bad => s.endsWith bad || (s.splitOn bad).length > 1)
+   "implemented_by", "skipKernelTC", "unsafe", "evalExpr", "ptrAddr", "addDecl"].any (fun bad => (s.splitOn bad).length > 1)
+  || ["IO", "BaseIO", "EIO", "EStateM", "RealWorld", "System", "Task", "FS", "Process", "Macro", "debug"].any parts.contains
+  || ["Lean.Elab", "Lean.Meta", "Lean.Environment", "Lean.Compiler", "Lean.Parser", "Lean.Syntax", "Lean.Kernel",
+      "Lean.Core", "Lean.Server"].any (fun bad => s.startsWith bad || s.startsWith ("_root_." ++ bad))
 
 /-- The attributes a candidate may write, by name (`Lean.Parser.Attr.simple` holds any name: this list decides). -/
 def allowedAttributes : List String := ["simp", "ext", "reducible", "instance", "local", "scoped"]
