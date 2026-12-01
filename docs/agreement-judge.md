@@ -97,8 +97,10 @@ the answers: its answer is marked not independent, counts only to break a tie, a
 
 « Nothing here » is a value like the others, opened as any value is, and settles the same way.
 
-When a field does not settle among the `k_most` members, the unit is **disputed**: final, recorded as such, and
-offered to the architect. A verdict is never forced. Nothing is ever recorded on one member's word.
+When exactly two values tie, each with `agree` members of some weight, the field is **tied**: a member dealt after the
+openings may break the tie, and counts for nothing else. When a field does not settle among the `k_most` members, or
+a tie stays unbroken at the opening deadline, the unit is **disputed**: final, recorded as such, and offered to the
+architect. A verdict is never forced. Nothing is ever recorded on one member's word.
 
 **4. Reviews choose; they never add.** A disputed field can become a review unit, dealt to members who did not answer
 it. It shows the earlier answers without names, in an order drawn at random for each showing, and asks for a choice

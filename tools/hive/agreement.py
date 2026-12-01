@@ -146,13 +146,14 @@ def settle_field(openings, weights, agree, margin, k_most, closed=False):
     exceeds all the weight against it, every other member's who opened another value, by more than `margin`. A tie
     between exactly two values, each of some weight and with `agree` such members, is broken by members dealt after an
     opening (not independent), when their weight for one exceeds theirs for the other by more than `margin`; they count
-    toward nothing else. Returns ("settled", value); ("tied", None) while such a tie waits for a late member;
+    toward nothing else. Returns ("settled", value); ("tied", None) while such a tie waits for a late member (the caller
+    passes `closed` at the opening deadline, after which a tie no late member broke is disputed);
     ("disputed", None) once `k_most` independent members opened, or the unit `closed`, and none settled; ("open", None)."""
     members = [m for m, _, _ in openings]
     if len(members) != len(set(members)):
         raise ValueError("a member opened a field twice")
-    if margin < 0:
-        raise ValueError("a margin is zero or more")
+    if isinstance(margin, bool) or not isinstance(margin, (int, float, Fraction)) or (isinstance(margin, float) and not math.isfinite(margin)) or margin < 0:
+        raise ValueError("a margin is a number of zero or more")
     tally = {}
     for member, value, independent in openings:
         weight = _weight(weights, member)
@@ -202,7 +203,10 @@ def commitment(unit_hash, salt, answer):
 def gold_hit(answer, truth):
     """True if an opened answer is right on a gold unit: every field right. A seal left unopened (answer None), or any
     answer that is not a dict of the same fields, scores as wrong."""
-    return isinstance(answer, dict) and set(answer) == set(truth) and all(canonical(answer[f]) == canonical(truth[f]) for f in truth)
+    try:
+        return isinstance(answer, dict) and set(answer) == set(truth) and all(canonical(answer[f]) == canonical(truth[f]) for f in truth)
+    except (TypeError, ValueError):  # a value that has no canonical form (NaN, a set…) is no right answer
+        return False
 
 
 def answer_kind(truth):

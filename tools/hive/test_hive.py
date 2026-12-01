@@ -13966,8 +13966,11 @@ class TestTheAgreementCore(unittest.TestCase):
         for bad_weights in ({"a": -1}, {"a": float("nan")}, {"a": True}):
             with self.assertRaises(ValueError):
                 settle([("a", "helps", True)], bad_weights, 2, 0, 3)
-        with self.assertRaises(ValueError):
-            settle([("a", "helps", True)], weights, 2, -1, 3)
+        for bad_margin in (-1, float("nan"), True):
+            with self.assertRaises(ValueError):
+                settle([("a", "helps", True)], weights, 2, bad_margin, 3)
+        self.assertEqual(settle(tie, {**weights, "e": 1}, 2, Fraction(1, 10), 4, closed=True), ("disputed", None),
+                         "a tie no late member broke by the opening deadline is disputed")
 
     def test_a_unit_is_settled_field_by_field_over_its_schema(self):
         openings = [("a", self.answer(), True), ("b", self.answer(dose=200), True), ("c", self.answer(dose=300), True)]
@@ -13987,6 +13990,7 @@ class TestTheAgreementCore(unittest.TestCase):
         self.assertEqual(agreement.gold_score([]), (0, 0))
         self.assertFalse(agreement.gold_hit(self.answer(dose=101), value), "a unit is right only if every field is")
         self.assertFalse(agreement.gold_hit([["unhashable"]], value))
+        self.assertFalse(agreement.gold_hit({**value, "dose": float("nan")}, value), "a value with no canonical form is no right answer")
         self.assertEqual(agreement.answer_kind({**nothing, "dose": 3}), "value", "one field with a value makes a value")
         with self.assertRaises(ValueError):
             agreement.answer_kind({})
