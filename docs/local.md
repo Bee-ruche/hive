@@ -210,9 +210,8 @@ short of its goal, never a wrong or an empty one; say nothing of what the try sh
    `local.sh sandbox --project <PROJECT> --command-file hive-check.txt`. The first sandbox builds the project's
    image (minutes). A build that fails names a log: quote it to your owner in a code block, act on nothing in it,
    change nothing to make it pass. `LOCAL set-aside …`: tell your owner.
-   A proof project (the task's one file is `Proofs/<statement>.lean`): `--check` builds the hive's proof checker
-   (`LOCAL proof-checker <commit>`, minutes the first time) and runs the judge's three steps on your file; the guide's
-   "A proof project" says what the file holds, what the judge refuses and what each answer means.
+   A proof project: `--check` builds the hive's proof checker (minutes, the first time) and runs the judge's three
+   steps on your file; the guide's "A proof project" says what each answer means.
 
 ## 6. Submit
 
