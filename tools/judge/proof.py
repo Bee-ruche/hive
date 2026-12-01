@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""Bee's judge of the fourth kind, « proof »: a candidate is right when its one file is a proof, which Lean's kernel
+accepts, of the statement its task names among those the project published (docs/proof-judge.md).
+
+  proof.py --tip TREE --candidate TREE --task-file PATH --budget SECONDS [--tip-itself] [--workdir DIR] [--json FILE]
+           [--keep]
+  proof.py --tip TREE --image-only
+
+Exit code: 0 correct, 1 refused (the candidate's doing), 2 failure to judge (the machine's, the project's or the
+registry's own).
+
+Who holds what. This file, the runner and its two programs (proof/run.py, proof/checker/), the list of kinds a proof
+file may hold (proof/allowed-kinds.txt), the image (proof/Dockerfile), the canary (proof/canary/) and the isolation
+(container.py, reading.py) are the registry's. The project's part is at ITS TIP, under paths a candidate cannot change: a
+manifest that is data (bee/proof/project.json) and its statements, one Lean module (bee/proof/Statements.lean, the
+module `Statements`), each statement a theorem `Statements.<name>` whose body the project leaves open. The candidate
+brings ONE file, `Proofs/<name>.lean`, which proves `Statements.<name>` as the runner's contract says:
+`theorem _root_.Statements.<name>.solution : type_of% @Statements.<name> := …`, importing `Statements` alone (and
+Lean's `Init`).
+
+One judgement, the tip's side first (as the reference and relay kinds do):
+  1. the manifest, the task's one file and the statement it names, the time it needs against the budget, the tip's own
+     shape; for a candidate, its tree the tip's everywhere but at that file, and the file's bytes read once;
+  2. the workspace (a memory file system of its own): the two programs and the list of kinds, copied from the image, and
+     the canary's statement, compiled there; a failure is the machine's or the registry's;
+  3. the project's statements compiled from the TIP's tree, never the candidate's, and the statement the task names
+     found there as a theorem; a failure is on the tip's side (`"fault": "tip"`): nothing of the candidate's has run;
+  4. the candidate's file judged by the runner (proof/run.py): compiled under the whitelist, checked again by the kernel
+     in a process of its own, its type compared with the statement's, its axioms audited, and checked by a second
+     kernel. Accepted: 0. Refused: 1. A step stopped at its time or memory bound says nothing of the proof
+     (docs/proof-judge.md, section 4): a failure to judge, which the hive counts against the deal, never as a refusal.
+The tip against itself stops after step 3 and judges the canary's own proof through step 4's every container instead:
+a machine that cannot mount or run the three steps says so before any candidate is charged for it.
+"""
+
+import argparse
+import contextlib
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import container  # noqa: E402
+import reference  # noqa: E402  (the second kind's reading of trees and its bounded folders, as the relay kind uses them)
+from reading import JudgeError, Refusal, clean, log, read_output  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROOF = os.path.join(HERE, "proof")
+MANIFEST = "bee/proof/project.json"
+MANIFEST_BYTES = 64 * 1024
+STATEMENTS = "bee/proof/Statements.lean"  # the project's statements: the Lean module `Statements`
+STATEMENTS_BYTES = 1 << 20
+MODULE = "Statements"
+PROOFS = "Proofs"  # a task's one file: Proofs/<name>.lean
+LEAN = "4.36.0"  # the Lean release the image holds (proof/Dockerfile): a project's manifest names it, and no other
+# A statement's name, as the manifest lists it and a task's file names it: lower-case, so that no file system folds two
+# into one, and with no « ' », which a file name would carry badly.
+NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
+# What the first step refuses in any name a candidate writes (proof/checker/Compile.lean, bannedName), among what a
+# NAME can hold: a statement whose name holds one of these could never be proved (`Statements.<name>.solution`).
+# test_proof.py holds this list to Compile.lean's.
+BANNED_INSIDE = ("native_decide", "implemented_by", "unsafe")
+BANNED_PARTS = ("debug",)
+NUMBERS = {"seconds": (10, 600), "memory_mb": (512, 8192)}  # each step's time bound and memory bound
+OVERHEAD = 10  # seconds counted for one container's start and end, as the reference kind counts them
+COPY_SECONDS = 120  # the workspace's copy from the image, and the canary's compilation: the kind's own files
+OLEAN_BYTES = 64 << 20  # the project's compiled statements, as the workspace takes them
+WORKSPACE_MB = 1024  # the workspace's memory file system: the two programs (about 470 MB) and the compiled modules
+BUILT_MB = 128  # the project's statements compiled: what that container may write
+CANARY = "BeeCanary.zero_add"
+# The image's own name, from the files it is built from (the registry's: proof/Dockerfile and what it copies): an
+# image built from other files is another image, never taken for this one.
+IMAGE_FILES = ("Dockerfile", "allowed-kinds.txt", "checker/Compile.lean", "checker/Verify.lean", "checker/lakefile.lean")
+TMPFS = True  # the workspace and the first step's output on memory file systems (False only in a copy the tests make,
+#               on a host whose mounts the Docker daemon does not see: test_proof.py)
+STATE = {}  # what the report says of a judgement that stops: the step, the statement, the runner's word
+
+
+class TipFault(JudgeError):
+    """A failure to judge on the TIP's side: the project's statements do not compile, or do not hold the statement the
+    task names as a theorem (step 3). Nothing of the candidate's has run by then: its file was only read. Said as such
+    in the report (`"fault": "tip"`), as the reference and relay kinds say it: the base then stops judging and charges
+    no candidate."""
+
+
+class Stopped(JudgeError):
+    """The judge's caller told it to stop (SIGTERM: the hive's judge_process at its time): unwound as a failure to
+    judge, its containers removed and its memory file systems unmounted on the way."""
+
+
+# ---------------------------------------------------------------- the manifest: data, every field checked
+
+def banned(name):
+    return any(word in name for word in BANNED_INSIDE) or any(part in name.split(".") for part in BANNED_PARTS)
+
+
+def check_manifest(raw):
+    """The manifest as the kind uses it. Anything else than the fields below, in the shapes below: a failure to judge."""
+    if not isinstance(raw, dict) or set(raw) != {"lean", "statements", *NUMBERS}:
+        raise JudgeError("the manifest: exactly the fields lean, statements, " + ", ".join(sorted(NUMBERS)))
+    if raw["lean"] != LEAN:
+        raise JudgeError(f"the manifest's lean: {LEAN}, the release the judge's image holds")
+    names = raw["statements"]
+    if not isinstance(names, list) or not 1 <= len(names) <= 256 or not all(isinstance(n, str) and NAME.fullmatch(n) for n in names):
+        raise JudgeError("the manifest's statements: 1 to 256 names of lower-case letters, digits and underscores, a letter first")
+    if len(set(names)) != len(names):
+        raise JudgeError("the manifest's statements: a name is listed twice")
+    for name in names:
+        if banned(name):
+            raise JudgeError(f"the manifest's statement {name}: its name holds a word the first step refuses in any name, so no proof of it "
+                             "could be written")
+    manifest = {"lean": LEAN, "statements": list(names)}
+    for name, (low, high) in NUMBERS.items():
+        if type(raw[name]) is not int or not low <= raw[name] <= high:
+            raise JudgeError(f"the manifest's {name}: a whole number from {low} to {high}")
+        manifest[name] = raw[name]
+    return manifest
+
+
+def proof_file(name):
+    return f"{PROOFS}/{name}.lean"
+
+
+def budget(manifest):
+    """The worst case of a candidate's whole judgement, in seconds: every container at its time bound (the workspace's
+    copy, the statements, then the runner's three steps). The question about the tip itself needs as much (the canary
+    goes through the same three) and is asked the same."""
+    return COPY_SECONDS + OVERHEAD + 4 * (manifest["seconds"] + OVERHEAD)
+
+
+def statement_of(task_files, manifest):
+    """The statement a task names: its files must be exactly one, Proofs/<name>.lean, with <name> in the manifest. Else the
+    task is the project's error, never a candidate's."""
+    files = list(task_files or [])
+    found = re.fullmatch(rf"{PROOFS}/([a-z][a-z0-9_]*)\.lean", files[0]) if len(files) == 1 else None
+    if found is None or found.group(1) not in manifest["statements"]:
+        raise JudgeError(f"the task's files must be exactly one, {PROOFS}/<statement>.lean, for a statement the manifest lists")
+    return found.group(1)
+
+
+def read_manifest(tip):
+    try:
+        data = read_output(tip, MANIFEST, MANIFEST_BYTES)
+    except (Refusal, OSError) as error:
+        raise JudgeError(f"the project's manifest ({MANIFEST}) cannot be read: {clean(str(error), 200)}") from None
+    if data is None:
+        raise JudgeError(f"the project's tip holds no manifest ({MANIFEST})")
+    try:
+        return check_manifest(json.loads(data.decode("utf-8")))
+    except (ValueError, RecursionError) as error:
+        raise JudgeError(f"the project's manifest is not JSON: {clean(str(error), 200)}") from None
+
+
+# ---------------------------------------------------------------- the image
+
+def image_label():
+    digest = hashlib.sha256()
+    for relative in IMAGE_FILES:
+        with open(os.path.join(PROOF, relative), "rb") as f:
+            digest.update(relative.encode() + b"\0" + f.read() + b"\0")
+    return "bee-proof-judge:" + digest.hexdigest()[:16]
+
+
+def image_of():
+    """The image's id, built from the registry's own files where the machine does not hold it yet (the only step with
+    network: a build context of those files alone, no candidate's or project's file on the machine for it)."""
+    label = image_label()
+    if subprocess.run(["docker", "image", "inspect", label], capture_output=True).returncode != 0:
+        log(f"building the image {label} (the only step with network, before any candidate's file)")
+        context = tempfile.mkdtemp(prefix="bee-proof-image-")
+        try:
+            for relative in IMAGE_FILES:
+                os.makedirs(os.path.dirname(os.path.join(context, relative)), exist_ok=True)
+                shutil.copyfile(os.path.join(PROOF, relative), os.path.join(context, relative))
+            network = os.environ.get("BEE_JUDGE_NETWORK")
+            command = ["docker", "build", "-q", "-t", label] + (["--network", network] if network else []) + [context]
+            built = subprocess.run(command, capture_output=True, text=True)
+        finally:
+            shutil.rmtree(context, ignore_errors=True)
+        if built.returncode != 0:
+            raise JudgeError("the proof judge's image could not be built: " + built.stderr[-2000:])
+    return container.image_id(label)
+
+
+def load_runner():
+    """The runner (proof/run.py), under a name of its own: never `run` in a process that imports this kind (the hive's
+    doctor and measure)."""
+    spec = importlib.util.spec_from_file_location("bee_proof_run", os.path.join(PROOF, "run.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# ---------------------------------------------------------------- one judgement
+
+@contextlib.contextmanager
+def scratch(path, megabytes):
+    """A folder containers write in, of bounded size (reference.bounded_folder), gone when the step ends."""
+    if TMPFS:
+        with reference.bounded_folder(path, megabytes) as folder:
+            yield folder
+    else:  # (as the memory file system would be: mode 0777, the containers' user writes there)
+        os.mkdir(path)
+        os.chmod(path, 0o777)
+        yield path
+
+
+def probe(name):
+    """The judge's own Lean file, compiled against the project's statements: the statement the task names is found
+    there, written as a candidate writes it (an identifier: `#check`), and by its full name as a theorem."""
+    return ("import Lean\nimport Statements\n"
+            f"#check @Statements.{name}\n"
+            "open Lean Elab Command in\n"
+            "#eval show CommandElabM Unit from do\n"
+            f"  match (← getEnv).find? `Statements.{name} with\n"
+            "  | some (.thmInfo _) => pure ()\n"
+            f"  | _ => throwError \"BEE-PROBE: Statements.{name} is not a theorem of the module\"\n")
+
+
+def workspace(docker, ws):
+    """Step 2: the two programs and the list of kinds copied from the image, and the canary's statement compiled, in the
+    workspace. The kind's own files alone: a failure is the machine's or the registry's (JudgeError)."""
+    canary = os.path.join(os.path.dirname(ws), "canary")
+    os.makedirs(canary)
+    shutil.copyfile(os.path.join(PROOF, "canary", "BeeCanary.lean"), os.path.join(canary, "BeeCanary.lean"))
+    os.chmod(canary, 0o755)
+    for folder in ("bin", "lib"):
+        container.open_folder(os.path.join(ws, folder))
+    script = ("set -e; cp /opt/bee/bin/bee_compile /opt/bee/bin/bee_verify /ws/bin/; cp /opt/bee/allowed-kinds.txt /ws/; "
+              "cd /canary && lean -o /ws/lib/BeeCanary.olean BeeCanary.lean > /dev/null")
+    reference.launch(docker, ["sh", "-c", script], [(canary, "/canary", True), (ws, "/ws", False)], 64, COPY_SECONDS, JudgeError,
+                     "the workspace's copy from the image")
+
+
+def statements(docker, tip, name, work, ws, seconds):
+    """Step 3: the project's statements, read from the TIP's tree, compiled; the statement `name` found there as a
+    theorem (probe). Only the compiled module crosses into the workspace, a regular file within OLEAN_BYTES. What fails
+    is on the tip's side (TipFault)."""
+    try:
+        data = read_output(tip, STATEMENTS, STATEMENTS_BYTES)
+    except (Refusal, OSError) as error:
+        raise TipFault(f"the project's statements ({STATEMENTS}): {clean(str(error), 200)}") from None
+    if data is None:
+        raise TipFault(f"the project's tip holds no statements ({STATEMENTS})")
+    source = os.path.join(work, "statements")
+    reference.keep_file(source, f"{MODULE}.lean", data)
+    reference.keep_file(source, "Probe.lean", probe(name).encode())
+    with scratch(os.path.join(work, "built"), BUILT_MB) as built:
+        script = (f"set -e; cd /statements; "
+                  f"lean -o /built/{MODULE}.olean {MODULE}.lean > /built/log 2>&1 || {{ tail -c 600 /built/log >&2; exit 3; }}; "
+                  "LEAN_PATH=/built lean Probe.lean > /built/log 2>&1 || { tail -c 600 /built/log >&2; exit 4; }")
+        reference.launch(docker, ["sh", "-c", script], [(source, "/statements", True), (built, "/built", False)], 256, seconds, TipFault,
+                         "the project's statements")
+        compiled = reference.left(built, f"{MODULE}.olean", OLEAN_BYTES, TipFault, "the project's statements")
+        if compiled is None:
+            raise TipFault("the project's statements: no compiled module")
+    reference.keep_file(os.path.join(ws, "lib"), f"{MODULE}.olean", compiled)
+
+
+def verdict_of(said, what):
+    """The runner's verdict as this kind answers it: accepted, or Refusal, or a failure to judge (JudgeError)."""
+    STATE["runner"] = said
+    if said["verdict"] == "accepted":
+        return
+    if said["verdict"] == "refused":
+        raise Refusal(f"{what}: {said['step']}: {said['reason']}")
+    if said["verdict"] == "limit":
+        raise JudgeError(f"{what}: a step stopped at its bound ({said['step']}: {said['reason']}): the judge's failure, which says nothing "
+                         "of the proof (docs/proof-judge.md, section 4)")
+    raise JudgeError(f"{what}: the judge failed ({said['step']}: {said['reason']})")
+
+
+def judge(args, work):
+    """One judgement, step by step (the module's text). Returns the report's figures; Refusal: code 1; JudgeError: code 2."""
+    STATE["step"] = "manifest"
+    manifest = read_manifest(args.tip)
+    name = statement_of(args.task_file, manifest)
+    STATE["statement"] = name
+    needed = budget(manifest)
+    if needed > args.budget:
+        raise JudgeError(f"the manifest's bounds add up to {needed} s, above the {args.budget} s a judgement of this project is given")
+    path = proof_file(name)
+    reference.tip_is_ready(args.tip, [path])
+    runner, candidate = load_runner(), None
+    if not args.tip_itself:  # what can be told of a candidate without running anything is told first
+        STATE["step"] = "candidate's tree"
+        reference.only_the_unit_differs(args.tip, args.candidate, [path])
+        try:
+            data = read_output(args.candidate, path, runner.SOURCE_MAX)
+        except Refusal as error:
+            raise Refusal(f"{path}: not a plain file within {runner.SOURCE_MAX} bytes ({clean(str(error), 200)})") from None
+        if data is None:
+            raise Refusal(f"the candidate holds no {path}")
+        candidate = os.path.join(reference.keep_file(os.path.join(work, "candidate"), f"{name}.lean", data), f"{name}.lean")
+    image = image_of()
+    docker = container.Docker(image, memory=f"{manifest['memory_mb']}m")
+    with scratch(os.path.join(work, "workspace"), WORKSPACE_MB) as ws:
+        STATE["step"] = "workspace"
+        workspace(docker, ws)
+        STATE["step"] = "statements"
+        statements(docker, args.tip, name, work, ws, manifest["seconds"])
+        for folder in ("bin", "lib"):
+            os.chmod(os.path.join(ws, folder), 0o755)
+        bounds = {"seconds": manifest["seconds"], "memory": f"{manifest['memory_mb']}m", "tmpfs": TMPFS}
+        if args.tip_itself:
+            STATE["step"] = "canary"
+            said = runner.judge(image, ws, os.path.join(PROOF, "canary", "Solution.lean"), CANARY, ["BeeCanary"], **bounds)
+            if said["verdict"] != "accepted":
+                STATE["runner"] = said
+                raise JudgeError(f"the kind's own canary is not accepted on this machine ({said['verdict']}, {said['step']}: {said['reason']})")
+            return {}
+        STATE["step"] = "judged"
+        verdict_of(runner.judge(image, ws, candidate, f"{MODULE}.{name}", [MODULE], **bounds), path)
+    return {}
+
+
+def write_report(path, report):
+    """The report, whole or not at all."""
+    if not path:
+        return
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=folder, prefix=".proof-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(report, indent=1, sort_keys=True) + "\n")
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Bee's judge of the fourth kind: a proof Lean's kernel accepts.")
+    parser.add_argument("--tip", required=True, help="the project's tip, written out (the base's tree)")
+    parser.add_argument("--candidate", help="the candidate's tree, written out")
+    parser.add_argument("--task-file", action="append", help="the file the task lists: Proofs/<statement>.lean")
+    parser.add_argument("--budget", type=int, default=3600, help="seconds a whole judgement of this project is given")
+    parser.add_argument("--tip-itself", action="store_true", help="the commit judged is the tip's: does the machine work?")
+    parser.add_argument("--workdir", help="where this judgement's folders are made")
+    parser.add_argument("--json", help="where the report is written")
+    parser.add_argument("--keep", action="store_true", help="keep the work folder")
+    parser.add_argument("--image-only", action="store_true", help="prepare the judge's image, and stop")
+    args = parser.parse_args(argv)
+    if args.image_only:
+        read_manifest(args.tip)  # (a manifest the judge cannot take stops the run's image step: nothing would be judged)
+        log("image ready: " + image_of())
+        return 0
+    if not args.tip_itself and not args.candidate:
+        raise JudgeError("--candidate is needed, unless --tip-itself")
+    if args.workdir:
+        os.makedirs(args.workdir, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="proof-", dir=args.workdir)
+    os.chmod(work, 0o755)
+    try:
+        figures = judge(args, work)
+    finally:
+        if args.keep:
+            log(f"work folder kept: {work}")
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+    write_report(args.json, {"kind": "proof", "code": 0, **STATE, **figures})
+    log(f"correct: {STATE.get('statement')}")
+    return 0
+
+
+def stop(code, message, json_path, fault=None):
+    """The judge stops (1 refused, 2 failure to judge): the reason on the error output, and in the report."""
+    print(message, file=sys.stderr)
+    try:
+        write_report(json_path, {"kind": "proof", "code": code, "reason": message, **({"fault": fault} if fault else {}), **STATE})
+    except (OSError, ValueError):
+        pass
+    return code
+
+
+def stopped(number, frame):
+    raise Stopped(f"stopped by its caller (signal {number})")
+
+
+if __name__ == "__main__":
+    where = next((sys.argv[i + 1] for i, word in enumerate(sys.argv[:-1]) if word == "--json"), None)
+    signal.signal(signal.SIGTERM, stopped)
+    try:
+        sys.exit(main())
+    except Refusal as refusal:
+        sys.exit(stop(1, f"judge: REFUSED: {clean(str(refusal), 2000)}", where))
+    except TipFault as error:
+        sys.exit(stop(2, f"judge: failure to judge, on the tip's side (not the candidate's): {clean(str(error), 2000)}", where, "tip"))
+    except JudgeError as error:
+        sys.exit(stop(2, f"judge: failure to judge: {clean(str(error), 2000)}", where))
+    except Exception:  # noqa: BLE001 — a defect of the judge itself: never a success, never a raw trace
+        sys.exit(stop(2, "judge: internal error: " + clean(traceback.format_exc(), 3000), where))

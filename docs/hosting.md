@@ -67,7 +67,7 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `branch`: the branch the hive writes exists.
 - `judge`: what the project's kind of judge needs, at the tip of the branch the hive writes, where the judge reads it:
   - the common judge: its plugin, read as a file and never loaded (the judge checks its contract when it loads it);
-  - a reference or relay judge: its manifest, no larger than its kind reads, held to the kind's own check, and its
+  - a reference, relay or proof judge: its manifest, no larger than its kind reads, held to the kind's own check, and its
     worst case within the time a judgement is given less the judge's own margin;
   - the paths a reference or relay manifest names, as the judge copies them: plain files and folders alone (no link,
     no sub-module), within the judge's count of files and bytes;
@@ -76,12 +76,16 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   - for a relay judge: each program path in the tip, its files plain and within `program_files` and `program_bytes`;
     the data the tip holds, held to the manifest's size and SHA-256 (data given by an address is fetched at the image
     step, and not looked at here);
-  - the paths a candidate writes (a unit's files, a relay's program) not protected, or every candidate would be
+  - for a proof judge: its statements (`bee/proof/Statements.lean`), a plain file within the bound the judge reads;
+    the folder `Proofs`; no folder where a statement's proof file goes; and a NOTE for each statement whose proof file
+    the tip does not hold (a stub the judge refuses lets the run ask the judge whether the tip fails its task);
+  - the paths a candidate writes (a unit's files, a relay's program, a proof file) not protected, or every candidate would be
     refused.
 
   The plugin or the manifest is itself protected from contributions (item 6 below).
-- `judge-tasks`, for a reference or relay judge: each open task is one the judge takes. A reference task names a unit
-  of the manifest (`options.unit`), with exactly that unit's files; a relay task's files lie under the program.
+- `judge-tasks`, for a reference, relay or proof judge: each open task is one the judge takes. A reference task names a
+  unit of the manifest (`options.unit`), with exactly that unit's files; a relay task's files lie under the program; a
+  proof task's files are exactly one, `Proofs/<statement>.lean`, for a statement of the manifest.
 - `sandbox`: `bee/sandbox/sans-docker.sh` at that tip, protected: a worker runs project code only through it.
 - `needs`: what the settings say a worker's machine needs ([protocol.md](protocol.md), "What a worker's machine
   needs"), counted by kind; the settings' loader holds their rules. A NOTE when they name files or documents and the
@@ -115,7 +119,7 @@ Then `DECIDE`, the decisions left to the architect, with what each needs. The co
   task's goal may ask of it, which the cutter's gate holds. A stuck task on that figure is cut again with a lower goal
   only where the figure has a floor;
 - the judge's bounds:
-  - for reference and relay, the manifest's numbers beside the bounds its kind takes, and the time a judgement is
+  - for reference, relay and proof, the manifest's numbers beside the bounds its kind takes, and the time a judgement is
     given, of which the judge gives the manifest's bounds all but its own margin;
   - for the common judge, that time and how many times each measure is taken;
 - one line on what the command does not measure: the noise of each figure, and the time and memory the tip takes, on
@@ -135,7 +139,8 @@ ends with one line, `hive: …`, and 2, when it cannot start:
 machine, and proposes the step and the bounds from what it measured. It needs Linux and Docker, and root or sudo that
 runs `mount` and `umount` without asking a password, as on a hosted runner: every kind of judge mounts memory file
 systems for its containers (the common judge for each execution of the built variants, the reference judge for
-each container's output, cases and answers, the relay judge for each phase), and `measure` tries it before it starts:
+each container's output, cases and answers, the relay judge for each phase, the proof judge for each judgement's
+workspace and the first step's output), and `measure` tries it before it starts:
 it mounts a small one and unmounts it, and stops if that fails. It reads the clone as `doctor` does, writes nothing to
 it and pushes nothing.
 
@@ -174,6 +179,9 @@ It first says how many judgements it will make, and how long each may take:
   - A relay tip refused as a candidate (its program passes a candidate's bound) is asked again as the tip itself, at
     the tip's own bound, and its phases' figures say by how much.
 - **A common project:** the tip judged against itself, as the run asks it after a failure to judge.
+- **A proof project:** the tip judged against itself, as the run asks it after a failure to judge, `--times` times,
+  for the proof file of the first statement an open task names: the project's statements compiled, that statement
+  found, and the kind's canary judged through every step (the tip's own proof files are stubs the judge refuses).
 
 A judgement that fails or refuses is said with the reason the judge wrote in its own report, read before the
 judgement's folder is removed. A judge that stopped before it could write one is said to have written none. (In the
@@ -186,7 +194,7 @@ It prints, in the doctor's form:
   the manifest gives a candidate and the tip;
 - the judgements' own duration on this machine, against `judge.timeout_seconds`;
 - CANNOT where the kind does not measure something: the relay judge reports no build time and no build memory; the
-  reference judge bounds its containers and measures none; the common judge's phases are its plug-in's.
+  reference and proof judges bound their containers and measure none; the common judge's phases are its plug-in's.
 
 **Fake candidates** (`--fakes`). After the tip, two candidates are judged for each open task, ten tasks at most (the
 first ten by id, as the plan line says). Each is made from a copy of the tip's tree, and nothing is written to the
@@ -267,7 +275,8 @@ All of it in the project's own repository. Copies of the first test project's ar
    from the published branch. What the judge accepted lands there, one commit per task; the maintainers move the
    published branch to what they have read, and bring to the hive's branch what they commit on the published one.
 6. What the project's judge needs: its sandbox and its judge's tooling (`bee/`), named in the settings' `protected`
-   list ([common-judge.md](common-judge.md), [reference-judge.md](reference-judge.md), [relay-judge.md](relay-judge.md)).
+   list ([common-judge.md](common-judge.md), [reference-judge.md](reference-judge.md), [relay-judge.md](relay-judge.md),
+   [proof-judge.md](proof-judge.md)).
    A project of the relay kind may also give its data by an address, which the judging job's image step fetches
    (held to the manifest's SHA-256) at every run on a hosted runner; a project that keeps its data in its own tree
    fetches nothing. Every project protects

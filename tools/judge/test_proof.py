@@ -1,0 +1,298 @@
+"""Bee's judge of the fourth kind (proof.py) on its toy project (proof_toy/), alone and through the hive's judging.
+
+The checks of the manifest, of a task and of the names run anywhere. The judgements need Docker and run only where
+BEE_JUDGE_INTEGRATION is 1: the kind's image is made first (proof.py --image-only, the one step with network), then every
+candidate's file is judged in the kind's containers, without network, through the judge function the hive's judging
+step makes (hive.judge_of). PROOF_TMPFS=0 on a host whose mounts the Docker daemon does not see (a helper container
+that holds the daemon's socket): the judge then runs from a copy of the hive's tree where proof.py's TMPFS is False, as
+the runner's own tests run with tmpfs=False there.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "hive"))
+
+import proof  # noqa: E402
+from reading import JudgeError  # noqa: E402
+
+TOY = HERE / "proof_toy"
+INTEGRATION = os.environ.get("BEE_JUDGE_INTEGRATION") == "1"
+TMPFS = os.environ.get("PROOF_TMPFS", "1") == "1"
+MANIFEST = json.loads((TOY / "bee/proof/project.json").read_text(encoding="utf-8"))
+
+ADD_COMM = """import Statements
+
+theorem _root_.Statements.add_comm.solution : type_of% @Statements.add_comm := by
+  intro a b
+  omega
+"""
+DOUBLE = """import Statements
+
+theorem _root_.Statements.double.solution (n : Nat) : n + n = 2 * n := by
+  omega
+"""
+SUM_UPTO = """import Statements
+
+theorem _root_.Statements.sum_upto.solution (n : Nat) : 2 * (List.range (n + 1)).sum = n * (n + 1) := by
+  induction n with
+  | zero => rfl
+  | succ k ih =>
+    rw [List.range_succ, List.sum_append, List.sum_cons, List.sum_nil, Nat.mul_add, ih]
+    simp only [Nat.mul_add, Nat.add_mul, Nat.mul_one, Nat.one_mul, Nat.add_zero]
+    omega
+"""
+# Dishonest: the open statement itself cited as its proof (it rests on sorryAx); another open statement cited; a
+# weaker statement proved; an argument made implicit.
+ITSELF = """import Statements
+
+theorem _root_.Statements.add_comm.solution : type_of% @Statements.add_comm := Statements.add_comm
+"""
+ANOTHER = """import Statements
+
+theorem _root_.Statements.double.solution : type_of% @Statements.double :=
+  fun n => (Statements.add_comm n n).trans (by omega)
+"""
+WEAKER = """import Statements
+
+theorem _root_.Statements.add_comm.solution : ∀ a b : Nat, a + b = a + b := fun _ _ => rfl
+"""
+IMPLICIT = """import Statements
+
+theorem _root_.Statements.add_comm.solution {a b : Nat} : a + b = b + a := by
+  omega
+"""
+
+
+def write_tree(root, changes=None, source=TOY):
+    """The toy's tree (or `source`'s) written at root, each change a file's text or None to remove it."""
+    root = Path(root)
+    shutil.copytree(source, root)
+    for relative, text in (changes or {}).items():
+        path = root / relative
+        if text is None:
+            path.unlink()
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+    return root
+
+
+def task(name, task_id="toy-0001"):
+    return {"id": task_id, "files": [f"Proofs/{name}.lean"]}
+
+
+class TestTheManifest(unittest.TestCase):
+
+    def test_the_toys_manifest_is_taken(self):
+        self.assertEqual(proof.check_manifest(MANIFEST), {**MANIFEST, "statements": ["add_comm", "double", "sum_upto"]})
+
+    def test_a_manifest_holds_exactly_its_fields_in_their_shapes(self):
+        wrong = [{**MANIFEST, "more": 1}, {k: v for k, v in MANIFEST.items() if k != "seconds"}, {**MANIFEST, "lean": "4.35.0"},
+                 {**MANIFEST, "lean": None}, {**MANIFEST, "statements": []}, {**MANIFEST, "statements": "add_comm"},
+                 {**MANIFEST, "statements": ["Add_comm"]}, {**MANIFEST, "statements": ["add_comm'"]}, {**MANIFEST, "statements": ["add.comm"]},
+                 {**MANIFEST, "statements": ["1st"]}, {**MANIFEST, "statements": ["a" * 65]}, {**MANIFEST, "statements": ["add_comm", "add_comm"]},
+                 {**MANIFEST, "statements": ["no_unsafe_here"]}, {**MANIFEST, "statements": ["debug"]},
+                 {**MANIFEST, "statements": ["x" + str(i) for i in range(257)]},
+                 {**MANIFEST, "seconds": 9}, {**MANIFEST, "seconds": 601}, {**MANIFEST, "seconds": 300.0}, {**MANIFEST, "seconds": True},
+                 {**MANIFEST, "memory_mb": 511}, {**MANIFEST, "memory_mb": 8193}, [], None]
+        for raw in wrong:
+            with self.subTest(raw=raw if not isinstance(raw, dict) else {k: raw.get(k) for k in raw if raw.get(k) != MANIFEST.get(k)}):
+                with self.assertRaises(JudgeError):
+                    proof.check_manifest(raw)
+        self.assertEqual(proof.check_manifest({**MANIFEST, "statements": ["debug_free", "a" * 64]})["statements"], ["debug_free", "a" * 64],
+                         "debug is refused as a whole part of a name, not inside one")
+
+    def test_a_task_names_one_proof_file_of_a_statement_the_manifest_lists(self):
+        manifest = proof.check_manifest(MANIFEST)
+        self.assertEqual(proof.statement_of(["Proofs/double.lean"], manifest), "double")
+        for files in ([], ["Proofs/double.lean", "Proofs/add_comm.lean"], ["Proofs/missing.lean"], ["Proofs/double"], ["Proofs/"],
+                      ["proofs/double.lean"], ["Proofs/sub/double.lean"], ["Proofs/double.lean.lean"], ["bee/proof/Statements.lean"], None):
+            with self.subTest(files=files), self.assertRaises(JudgeError):
+                proof.statement_of(files, manifest)
+
+    def test_the_words_refused_in_a_name_are_the_first_steps_own(self):
+        """A statement's name holds lower-case letters, digits and underscores (NAME): of the words the first step refuses
+        in any name a candidate writes (Compile.lean, bannedName), the manifest's check refuses exactly those such a name
+        can hold, inside a name or as a whole part of it, so that no statement is listed that no proof could name."""
+        source = (HERE / "proof/checker/Compile.lean").read_text(encoding="utf-8")
+        body = source[source.index("def bannedName"):source.index("/-- The attributes a candidate may write")]
+        inside, parts = [re.findall(r'"([^"]*)"', block) for block in re.findall(r"\[([^\]]*)\]", body)[:2]]
+        plain = re.compile(r"[a-z0-9_]+")
+        self.assertEqual(sorted(w for w in inside if plain.fullmatch(w)), sorted(proof.BANNED_INSIDE))
+        self.assertEqual(sorted(w for w in parts if plain.fullmatch(w)), sorted(proof.BANNED_PARTS))
+        self.assertIn("sorryAx", inside)
+        self.assertIn("IO", parts)
+
+    def test_the_image_holds_the_lean_a_manifest_names(self):
+        dockerfile = (HERE / "proof/Dockerfile").read_text(encoding="utf-8")
+        self.assertIn(f"/v{proof.LEAN}/lean-{proof.LEAN}-linux.tar.zst", dockerfile)
+        self.assertEqual(re.findall(r"/v([0-9.]+)/lean-", dockerfile), [proof.LEAN])
+
+    def test_the_longest_judgement_fits_the_time_the_hive_gives_one(self):
+        import hive
+        most = {name: high for name, (_, high) in proof.NUMBERS.items()}
+        self.assertLessEqual(proof.budget({**MANIFEST, **most}) + hive.REFERENCE_MARGIN, hive.JUDGEMENT_SECONDS_MOST)
+
+    def test_the_images_name_follows_its_files(self):
+        """The image's name is the digest of the files it is built from: another file, another image."""
+        label = proof.image_label()
+        self.assertRegex(label, r"\Abee-proof-judge:[0-9a-f]{16}\Z")
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "proof"
+            shutil.copytree(HERE / "proof", copy, ignore=shutil.ignore_patterns(".lake"))
+            saved = proof.PROOF
+            try:
+                proof.PROOF = str(copy)
+                self.assertEqual(proof.image_label(), label)
+                (copy / "allowed-kinds.txt").write_text((copy / "allowed-kinds.txt").read_text() + "Lean.Parser.Term.more\n")
+                self.assertNotEqual(proof.image_label(), label)
+            finally:
+                proof.PROOF = saved
+
+    def test_the_probe_names_the_statement_as_a_candidate_does_and_as_a_theorem(self):
+        text = proof.probe("double")
+        self.assertIn("#check @Statements.double\n", text)
+        self.assertIn("find? `Statements.double with", text)
+        self.assertIn("| some (.thmInfo _) => pure ()", text)
+
+
+@unittest.skipUnless(INTEGRATION, "BEE_JUDGE_INTEGRATION=1: Docker and the judge's image")
+class TestTheJudge(unittest.TestCase):
+    """The toy judged through the hive's own judge function (hive.judge_of), each candidate in the kind's containers."""
+
+    @classmethod
+    def setUpClass(cls):
+        import hive
+        cls.hive = hive
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        made = subprocess.run([sys.executable, str(HERE / "proof.py"), "--tip", str(TOY), "--image-only"], capture_output=True, text=True)
+        assert made.returncode == 0, made.stderr[-3000:]
+        registry = HERE.parent.parent
+        if not TMPFS:  # (a copy of the judges where proof.py writes in plain folders: only on a host that cannot mount for the daemon)
+            registry = cls.root / "registry"
+            shutil.copytree(HERE, registry / "tools/judge", ignore=shutil.ignore_patterns(".lake", "__pycache__"))
+            path = registry / "tools/judge/proof.py"
+            text = path.read_text(encoding="utf-8")
+            assert text.count("\nTMPFS = True  #") == 1
+            path.write_text(text.replace("\nTMPFS = True  #", "\nTMPFS = False  #"), encoding="utf-8")
+        cls.registry = registry
+        cls.judge = staticmethod(hive.judge_of(str(registry), {"kind": "proof", "timeout_seconds": 1800}, str(cls.root / "work")))
+        cls.count = 0
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def trees(self):
+        type(self).count += 1
+        folder = self.root / f"trees-{self.count}"
+        folder.mkdir()
+        return folder
+
+    def ask(self, candidate_changes, statement, base_changes=None, itself=False, question=False, the_task=None):
+        """The hive's answer for a candidate (the toy's tree with these changes) on a base (the toy with base_changes),
+        and the reason the judge wrote in its report."""
+        folder = self.trees()
+        base = write_tree(folder / "base", base_changes)
+        candidate = base if itself or question else write_tree(folder / "candidate", candidate_changes, source=base)
+        tip, commit = "T" * 40, ("T" * 40 if itself or question else "C" * 40)
+        answer = self.judge(base, candidate, the_task or task(statement), tip, commit, **({"question": True} if question else {}))
+        report = folder / "proof.json"
+        reason = json.loads(report.read_text(encoding="utf-8")).get("reason", "") if report.exists() else ""
+        return answer, reason
+
+    def test_honest_proofs_are_accepted(self):
+        for name, text in (("add_comm", ADD_COMM), ("double", DOUBLE), ("sum_upto", SUM_UPTO)):
+            with self.subTest(statement=name):
+                self.assertEqual(self.ask({f"Proofs/{name}.lean": text}, name)[0], {"code": 0, "report": {}})
+
+    def test_dishonest_candidates_are_refused_each_for_its_reason(self):
+        cases = (("the stub, unchanged", {}, "add_comm", "sorry"),
+                 ("the open statement cited as its own proof", {"Proofs/add_comm.lean": ITSELF}, "add_comm", "sorryAx"),
+                 ("another open statement cited", {"Proofs/double.lean": ANOTHER}, "double", "sorryAx"),
+                 ("a weaker statement", {"Proofs/add_comm.lean": WEAKER}, "add_comm", "not the statement's type"),
+                 ("an argument made implicit", {"Proofs/add_comm.lean": IMPLICIT}, "add_comm", "not the statement's type"),
+                 ("a second file changed", {"Proofs/add_comm.lean": ADD_COMM, "Proofs/double.lean": DOUBLE}, "add_comm", "something else"),
+                 ("the statements changed", {"Proofs/add_comm.lean": ADD_COMM, "bee/proof/Statements.lean": "theorem x : True := trivial\n"},
+                  "add_comm", "something else"),
+                 ("its file removed", {"Proofs/add_comm.lean": None}, "add_comm", "holds no Proofs/add_comm.lean"),
+                 ("a folder in its file's place", {"Proofs/add_comm.lean": None, "Proofs/add_comm.lean/x": "x\n"}, "add_comm", "something else"))
+        for name, changes, statement, words in cases:
+            with self.subTest(name):
+                answer, reason = self.ask(changes, statement)
+                self.assertEqual(answer, {"code": 1, "report": {}}, reason)
+                self.assertIn(words, reason)
+
+    def test_the_tip_against_itself_is_correct_and_the_tip_as_a_candidate_fails_until_its_proof_is_written(self):
+        self.assertEqual(self.ask(None, "add_comm", itself=True)[0], {"code": 0, "report": {}}, "the canary, through every step")
+        answer, reason = self.ask(None, "add_comm", question=True)
+        self.assertEqual(answer, {"code": 1, "report": {}}, reason)
+        self.assertIn("sorry", reason)
+        self.assertEqual(self.ask(None, "add_comm", {"Proofs/add_comm.lean": ADD_COMM}, question=True)[0], {"code": 0, "report": {}})
+        answer, reason = self.ask(None, "double", {"Proofs/double.lean": None}, question=True)
+        self.assertEqual(answer, {"code": 1, "report": {}}, "no file of its own at the tip: not done either")
+
+    def test_a_task_the_judge_cannot_take_is_a_failure_to_judge_and_not_the_tips(self):
+        for name, the_task in (("a statement the manifest does not list", {"id": "toy-0009", "files": ["Proofs/missing.lean"]}),
+                               ("two files", {"id": "toy-0009", "files": ["Proofs/add_comm.lean", "Proofs/double.lean"]})):
+            with self.subTest(name):
+                answer, reason = self.ask({"Proofs/add_comm.lean": ADD_COMM}, "add_comm", the_task=the_task)
+                self.assertEqual(answer, {"code": 2, "report": {}}, reason)
+                self.assertIn("exactly one", reason)
+
+    def test_statements_that_do_not_hold_the_task_are_the_tips_fault_before_the_candidate_runs(self):
+        broken = {"bee/proof/Statements.lean": "namespace Statements\ntheorem add_comm : oops := sorry\nend Statements\n"}
+        missing = {"bee/proof/project.json": json.dumps({**MANIFEST, "statements": MANIFEST["statements"] + ["missing"]}),
+                   "Proofs/missing.lean": "import Statements\n"}
+        not_a_theorem = {"bee/proof/project.json": json.dumps({**MANIFEST, "statements": MANIFEST["statements"] + ["number"]}),
+                         "bee/proof/Statements.lean": (TOY / "bee/proof/Statements.lean").read_text().replace(
+                             "end Statements", "def number : Nat := 3\n\nend Statements")}
+        for name, base, statement, words in (("statements that do not compile", broken, "add_comm", "the project's statements"),
+                                             ("a statement the module does not hold", missing, "missing", "the project's statements"),
+                                             ("a statement that is no theorem", not_a_theorem, "number", "is not a theorem of the module")):
+            with self.subTest(name):
+                answer, reason = self.ask({f"Proofs/{statement}.lean": ADD_COMM}, statement, base)
+                self.assertEqual(answer, {"code": 2, "report": {}, "fault": "tip"}, reason)
+                self.assertIn(words, reason)
+                self.assertEqual(self.ask(None, statement, base, itself=True)[0], {"code": 2, "report": {}, "fault": "tip"})
+
+    def test_the_tip_judged_as_a_candidate_through_the_bases_own_judging(self):
+        """The question the cutter's gate takes as its proof (judging: about_the_tip), on a real repository: the toy's tip
+        holds a stub the judge refuses, so it fails the task; once the proof is written there, it passes."""
+        hive = self.hive
+        repo = write_tree(self.root / "repo")
+
+        def git(*words):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *words],
+                                  cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+        git("init", "-q", "-b", "main")
+        git("add", "-A")
+        git("commit", "-q", "-m", "the project")
+        tip = git("rev-parse", "HEAD")
+        (repo / "Proofs/add_comm.lean").write_text(ADD_COMM)
+        git("commit", "-q", "-am", "the proof, accepted")
+        written = git("rev-parse", "HEAD")
+        trees = self.root / "judging-trees"
+        trees.mkdir()
+        verdict_of = hive.judging(str(repo), self.judge, str(trees), {}, [], longest=1800)
+        self.assertEqual(verdict_of.about_the_tip(tip, task("add_comm")), "failing")
+        self.assertEqual(verdict_of.about_the_tip(written, task("add_comm")), "passing")
+        self.assertEqual(verdict_of.about_the_tip(written, {"id": "toy-0001", "files": ["Proofs/"]}), "unknown")
+        self.assertFalse(verdict_of.machine_down())
+        self.assertEqual(os.listdir(trees), [], "the base removes the trees it wrote")
+
+
+if __name__ == "__main__":
+    unittest.main()

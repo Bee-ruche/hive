@@ -5042,6 +5042,44 @@ class TestDealing(Base):
                     with mock.patch.object(hive.subprocess, "run", side_effect=ran):
                         self.assertEqual(judge(base, base, task, "T" * 40, commit, **named), expected)
 
+    def test_the_proof_kinds_call_asks_its_judge_as_the_other_kinds_and_keeps_no_figure(self):
+        """The proof kind's call runs its judge through judge_process (told to stop at its time, its containers removed
+        after), asks the tip against itself with --tip-itself and a candidate, or the tip as a candidate (`question`),
+        with --candidate; its answer is the judge's code where the report it wrote agrees with its exit status, with no
+        figure whatever the report holds, and `"fault": "tip"` on a failure to judge alone. Past its time: 2."""
+        judge = hive.judge_of("/registry", {"kind": "proof", "timeout_seconds": 900}, None)
+        task = {"id": "toy-0001", "files": ["Proofs/add_comm.lean"]}
+        cases = ((0, {"code": 0, "statement": "add_comm", "seconds": 3}, {"code": 0, "report": {}}),
+                 (1, {"code": 1, "reason": "x"}, {"code": 1, "report": {}}),
+                 (2, {"code": 2, "fault": "tip", "reason": "x"}, {"code": 2, "report": {}, "fault": "tip"}),
+                 (2, {"code": 2, "reason": "x"}, {"code": 2, "report": {}}),
+                 (1, {"code": 1, "fault": "tip"}, {"code": 1, "report": {}}),
+                 (0, {"code": 1}, {"code": 2, "report": {}}),
+                 (3, {"code": 3}, {"code": 2, "report": {}}),
+                 (2, {"code": 2, "fault": "Tip"}, {"code": 2, "report": {}}),
+                 (0, ["code", 0], {"code": 2, "report": {}}))
+        for exit_status, report, expected in cases:
+            for commit, named, word in (("C" * 40, {}, "--candidate"), ("T" * 40, {}, "--tip-itself"), ("T" * 40, {"question": True}, "--candidate")):
+                with self.subTest(report=report, commit=commit, **named), tempfile.TemporaryDirectory() as folder:
+                    base = Path(folder) / "base"
+                    base.mkdir()
+                    asked = []
+
+                    def ran(command, timeout):
+                        asked.append((command, timeout))
+                        (base.parent / "proof.json").write_text(json.dumps(report))
+                        return subprocess.CompletedProcess(command, exit_status, "", "")
+
+                    with mock.patch.object(hive, "judge_process", side_effect=ran):
+                        self.assertEqual(judge(base, base, task, "T" * 40, commit, **named), expected)
+                    (command, timeout), = asked
+                    self.assertEqual((command[1], timeout), ("/registry/tools/judge/proof.py", 900))
+                    self.assertIn(word, command)
+                    self.assertEqual(command[command.index("--task-file") + 1], "Proofs/add_comm.lean")
+                    self.assertEqual(command[command.index("--budget") + 1], str(900 - hive.REFERENCE_MARGIN))
+        with mock.patch.object(hive, "judge_process", return_value=None):
+            self.assertEqual(judge(base, base, task, "T" * 40, "C" * 40), {"code": 2}, "past its time")
+
     def test_the_relay_kinds_call_says_in_the_runs_log_that_a_step_of_the_tips_was_run_once_more(self):
         """The judge's own line about a step of the tip's run once more stays in its output, which the hive does not
         show. Its report counts them (tip_retried), whatever it answers: the call says it in the run's log, in its own
@@ -9733,7 +9771,7 @@ class TestTwoProjectsInOneHive(Base):
         self.assertEqual(code, 0, said)
         self.assertEqual([(r["task"], r["login"]) for r in self.w.run()], [(task, "alice")], "collected and judged as ever")
         # the second project's own workers are told which setting stops them, at every command, and nothing is pushed
-        refused = r"\Ahive: hive/project\.json: judge\.kind: a kind of judge this tool holds \(common, reference, relay\)\n\Z"
+        refused = r"\Ahive: hive/project\.json: judge\.kind: a kind of judge this tool holds \(common, proof, reference, relay\)\n\Z"
         def pushed():
             return sh("git", "for-each-ref", "--format=%(refname) %(objectname)", cwd=self.vera.bare).stdout
 
@@ -9864,8 +9902,8 @@ class TestTwoProjectsInOneHive(Base):
             self.assertEqual(printed.split()[-1], self.v.tip(), "integrated in the second project's own repository")
             self.assertEqual([(e["member"], e["report"]) for e in hive.Ledger(self.v.state).events if e["type"] == "verdict"],
                              [("vera", {"cases_compared": 64})])
-        self.assertEqual(sorted(hive.JUDGES), ["common", "reference", "relay"], "the kinds this tool holds by itself")
-        with self.assertRaisesRegex(hive.HiveError, r"judge\.kind: a kind of judge this tool holds \(common, reference, relay\)"):
+        self.assertEqual(sorted(hive.JUDGES), ["common", "proof", "reference", "relay"], "the kinds this tool holds by itself")
+        with self.assertRaisesRegex(hive.HiveError, r"judge\.kind: a kind of judge this tool holds \(common, proof, reference, relay\)"):
             self.v.load()
         for wrong in (None, 3, "", ["common"], "Common"):
             self.v.set_config({"judge": {"metrics": ["cases_compared"], "kind": wrong}})
@@ -13578,7 +13616,7 @@ class TestTheSettingsList(unittest.TestCase):
 
     def test_the_kinds_of_project_are_the_panels_and_a_value_by_kind_names_its_pilot_and_keeps_the_bounds(self):
         """The list's kinds of project are the five of docs/practices.md, in its order, each with the judge kinds it
-        takes today (none for prove and fuzzy). A setting's value for a kind (by_kind) is one the loader takes (its
+        takes today (none for fuzzy). A setting's value for a kind (by_kind) is one the loader takes (its
         type, its bounds) and names, in « from », the pilot that holds it: a recommendation from no pilot is none."""
         kinds = self.listed["project_kinds"]
         self.assertEqual(list(kinds), ["about", *hive.PRACTICE_KINDS])
@@ -13586,7 +13624,7 @@ class TestTheSettingsList(unittest.TestCase):
         for kind in hive.PRACTICE_KINDS:
             self.assertEqual(sorted(kinds[kind]), ["judges", "name", "progress"])
             self.assertLessEqual(set(kinds[kind]["judges"]), set(hive.JUDGES))
-        self.assertEqual((kinds["prove"]["judges"], kinds["fuzzy"]["judges"], kinds["build"]["judges"]), ([], [], ["reference"]))
+        self.assertEqual((kinds["prove"]["judges"], kinds["fuzzy"]["judges"], kinds["build"]["judges"]), (["proof"], [], ["reference"]))
         found = 0
         for key, entry in self.settings.items():
             for kind, recommended in entry.get("by_kind", {}).items():
@@ -14129,8 +14167,19 @@ class TestTheBootstrap(unittest.TestCase):
                             for line in lines))
         self.assertNotIn("limits.files", self.settings(self.run_it("--kind", "optimise", "--judge", "relay")[1]))
 
+    def test_a_project_that_proves_takes_the_proof_judge(self):
+        """Since 1 December 2026 the hive holds a judge for a project of kind prove: the proof kind, and no other. No pilot
+        of that kind has run yet, so no setting is recommended for it by kind."""
+        code, lines = self.run_it("--kind", "prove", "--judge", "proof")
+        self.assertIsNone(code)
+        self.assertIn("JUDGE proof: fits a project of kind prove.", lines)
+        self.assertEqual(self.settings(lines)["judge.kind"], '"proof"')
+        self.assertFalse([line for line in lines if line.startswith("NOJUDGE")])
+        self.assertFalse([line for line in lines if line.startswith("SETTING") and "for a project of kind prove" in line])
+        self.assertTrue(any(line.startswith("JUDGE choose: proof ") for line in self.run_it("--kind", "prove")[1]))
+
     def test_a_kind_with_no_judge_says_so_and_proposes_no_setting(self):
-        for kind, page in (("prove", "proof-judge.md"), ("fuzzy", "agreement-judge.md")):
+        for kind, page in (("fuzzy", "agreement-judge.md"),):
             with self.subTest(kind=kind):
                 code, lines = self.run_it("--kind", kind)
                 self.assertIsNone(code)
@@ -14221,8 +14270,9 @@ class TestTheBootstrap(unittest.TestCase):
         self.assertIn('"all"', next(line for line in lines if line.startswith("OFFER P11:")))
 
     def test_a_kind_with_no_judge_refuses_a_judge_and_a_value_by_kind_on_a_preset_is_refused(self):
-        code, lines = self.run_it("--kind", "prove", "--judge", "common")
+        code, lines = self.run_it("--kind", "fuzzy", "--judge", "common")
         self.assertEqual((code, lines), (2, []))
+        self.assertEqual(self.run_it("--kind", "prove", "--judge", "common"), (2, []), "a project that proves takes the proof judge alone")
         with tempfile.TemporaryDirectory() as tmp:
             shutil.copytree(self.TREE / "hive", Path(tmp) / "hive")
             shutil.copytree(self.TREE / "docs", Path(tmp) / "docs")
@@ -15992,8 +16042,8 @@ class TestTheTipAsACandidate(Base):
         branch_pin = sh("git", "rev-parse", "HEAD", cwd=self.v.seed).stdout.strip()
         self.assertIsNone(hive.run_pins(repo, branch_pin, ".github/workflows/hive.yml", {}),
                           "a pin that is a branch reads the same while the hive moves under it: it carries nothing")
-        self.assertEqual(hive.TIP_KINDS, ("reference",), "the files carried across are reasoned for the reference kind alone: a kind more is "
-                                                         "reasoned again (docs/cutter.md, \"The proof at the tip\")")
+        self.assertEqual(hive.TIP_KINDS, ("reference", "proof"), "the files carried across are reasoned for the reference and proof kinds alone: a "
+                                                                  "kind more is reasoned again (docs/cutter.md, \"The proof at the tip\")")
 
     def test_an_answer_is_carried_under_the_judge_that_gave_it_and_no_other(self):
         """What judges is recorded with each answer: the protocol's judge programs and the hive's call of them, and the
@@ -16013,6 +16063,19 @@ class TestTheTipAsACandidate(Base):
         self.assertNotEqual(called, hive.judge_identity(self.v.registry, config)[0], "the hive's call of the judge changed")
         self.assertNotEqual(hive.judge_identity(self.v.registry, {**config, "judge": {**config["judge"], "timeout_seconds": 60}})[1], settings,
                             "the project's judge settings changed")
+        # the proof kind: its own call, and every file of its own folder at any depth, its tests aside; the reference kind's digest moves with none
+        proof = {**config, "judge": {**config["judge"], "kind": "proof"}}
+        before, reference_before = hive.judge_identity(self.v.registry, proof)[0], hive.judge_identity(self.v.registry, config)[0]
+        self.assertNotEqual(before, reference_before, "the proof kind's call is not the reference kind's")
+        (judges / "proof" / "checker").mkdir(parents=True, exist_ok=True)
+        (judges / "proof" / "test_run.py").write_text("# a test\n")
+        self.assertEqual(hive.judge_identity(self.v.registry, proof)[0], before, "a test of the judge judges nothing")
+        (judges / "proof" / "checker" / "Verify.lean").write_text("-- the verdict\n")
+        self.assertNotEqual(hive.judge_identity(self.v.registry, proof)[0], before, "a program of the proof kind's, two folders down")
+        self.assertEqual(hive.judge_identity(self.v.registry, config)[0], reference_before, "the reference kind does not read the proof kind's folder")
+        with mock.patch.object(hive, "PROOF_CALL", hive.common_judge):
+            called = hive.judge_identity(self.v.registry, proof)[0]
+        self.assertNotEqual(called, hive.judge_identity(self.v.registry, proof)[0], "the hive's call of the proof kind changed")
         line = planned_leaf(2, ["src/a.c"])
         self.plan_backlog(line)
         self.run_leaves(), self.run_leaves(at=SIX_HOURS_ON)
@@ -18708,6 +18771,45 @@ class TestTheDoctor(Base):
         self.assertEqual((code, self.word(lines, "judge")), (0, "OK"), lines)
         self.assertIn("its data is fetched at the image step, and not looked at here", self.text(lines, "judge"))
 
+    def proof_project(self, tasks=None):
+        """The project with a judge of the proof kind: the toy proof project's files (its manifest, its statements, a stub
+        for each statement's proof) on the branch the hive writes, and a task for one statement."""
+        self.healthy()
+        toy = REGISTRY / "tools/judge/proof_toy"
+        for path in sorted(p for p in toy.rglob("*") if p.is_file()):
+            self.w.upstream_commit(str(path.relative_to(toy)), path.read_bytes())
+        self.w.tasks_file.write_text("".join(json.dumps(task) + "\n" for task in tasks or [{"id": "toy-0001", "title": "Prove add_comm",
+                                                                                              "files": ["Proofs/add_comm.lean"]}]))
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "judge": {"kind": "proof", "timeout_seconds": 1800}})
+
+    def test_a_proof_judges_manifest_its_statements_and_its_tasks(self):
+        """A proof project as docs/proof-judge.md says: its manifest held to the kind's check, its statements a plain file,
+        the folder of the proofs, each task one statement's proof file; a statement whose proof file the tip does not hold
+        is a note (the run cannot ask the judge about the tip for it); a task the judge cannot take is WRONG."""
+        self.proof_project()
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "judge"), self.word(lines, "judge-tasks")), (0, "OK", "OK"), lines)
+        self.assertIn("judge.proof.seconds: 300 (the kind takes 10 to 600)", self.decided(lines))
+        self.assertIn("each open task is one the judge takes: the proof file of one statement of the manifest", self.text(lines, "judge-tasks"))
+        manifest = json.loads((REGISTRY / "tools/judge/proof_toy/bee/proof/project.json").read_text())
+        self.w.upstream_commit("bee/proof/project.json", json.dumps({**manifest, "statements": manifest["statements"] + ["more"]}))
+        code, lines = self.doctor()
+        self.assertEqual(self.said(lines, "judge")[-1][0], "NOTE", lines)
+        self.assertIn("the tip holds no proof file for 1 statement(s) (more)", self.text(lines, "judge"))
+        self.assertEqual(code, 0, "a note fails nothing")
+        self.w.upstream_commit("bee/proof/project.json", json.dumps({**manifest, "lean": "4.35.0"}))
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "judge")), (1, "WRONG"), lines)
+        self.assertIn("the manifest's lean: 4.36.0", self.text(lines, "judge"))
+        self.proof_project([{"id": "toy-0001", "title": "Prove two", "files": ["Proofs/add_comm.lean", "Proofs/double.lean"]},
+                            {"id": "toy-0002", "title": "Prove another", "files": ["Proofs/missing.lean"]},
+                            {"id": "toy-0003", "title": "Closed", "files": ["lib.c"], "closed": True}])
+        code, lines = self.doctor()
+        self.assertEqual((code, [word for word, _ in self.said(lines, "judge-tasks")]), (1, ["WRONG", "WRONG"]), lines)
+        self.assertIn("toy-0002: its files are not exactly one, Proofs/<statement>.lean, for a statement of the manifest", self.text(lines, "judge-tasks"))
+        self.w.set_config({"protected": ["tests/**", "bee/**", "Proofs/**"], "judge": {"kind": "proof", "timeout_seconds": 1800}})
+        self.assertIn("Proofs/add_comm.lean is protected", self.text(self.doctor()[1], "judge"))
+
     def test_a_charter_is_said_where_it_is_and_noted_where_a_cutter_block_has_none(self):
         """No run reads the charter, and no rule asks a cutter block for one: its absence is a note, which fails nothing;
         a charter that is not a plain file is WRONG, and the checks after it run."""
@@ -18847,6 +18949,7 @@ class TestTheMeasure(Base):
         TestTheDoctor.hives_clone, TestTheDoctor.published_file, TestTheDoctor.caller, TestTheDoctor.state_branch, TestTheDoctor.healthy,
         TestTheDoctor.tip_change, TestTheDoctor.clone)
     reference_project, manifest, relay_project = TestTheDoctor.reference_project, TestTheDoctor.manifest, TestTheDoctor.relay_project
+    proof_project = TestTheDoctor.proof_project
     RELAY = {"message_bytes": 1000, "program_bytes": 2000, "total_bytes": 3000, "tip_total_bytes": 3000, "gain_total_bytes": 0.0,
              "sure_total_bytes": 0, "decode_seconds": 1.2, "encode_memory_kb": 50000, "decode_memory_kb": 40000, "builds": 2, "runs": 7,
              "tip_retried": 0}
@@ -19288,6 +19391,9 @@ class TestTheMeasure(Base):
             self.reference_project([{"id": "toy-0001", "title": "Port upper", "files": ["port/upper.c"], "options": {"unit": "upper"}}])
             self.manifest(json.loads((self.TOY / "bee/reference/project.json").read_text()))
             return (), [{"code": 0, "report": {"cases_compared": 1200, "builds": 2, "runs": 4}}]
+        if kind == "proof":
+            self.proof_project()
+            return (), [{"code": 0, "report": {}}]
         self.relay()
         return (), [{"code": 0, "report": {**self.RELAY, "encode_seconds": 1.0}}]
 
@@ -19314,6 +19420,9 @@ class TestTheMeasure(Base):
     def test_the_relay_judge_mounts_and_asks_for_root_or_sudo(self):
         self.mounting_kind_asks_for_root_or_sudo("relay")
 
+    def test_the_proof_judge_mounts_and_asks_for_root_or_sudo(self):
+        self.mounting_kind_asks_for_root_or_sudo("proof")
+
     def test_a_kind_whose_judge_mounts_nothing_is_not_asked_for_root(self):
         """The refusal is the kind's: a kind JUDGE_MOUNTS does not name is judged without root or sudo (no kind is such
         today: here the relay kind is taken out of the table for the test)."""
@@ -19337,6 +19446,9 @@ class TestTheMeasure(Base):
         mount_point), unless it is a docstring, a message of STRINGS_NAMING_MOUNT, or the first argument of a call to
         container.mount_point."""
         trees = {path.stem: ast.parse(path.read_text(encoding="utf-8")) for path in Path(folder).glob("*.py") if not path.name.startswith("test_")}
+        # (the proof kind's runner, which its module loads by its path: read as « proof/run », for its mounts and its strings)
+        trees.update({f"proof/{path.stem}": ast.parse(path.read_text(encoding="utf-8")) for path in Path(folder).glob("proof/*.py")
+                      if not path.name.startswith("test_")})
         self.assertTrue(set(hive.JUDGE_MODULES.values()) <= set(trees), sorted(trees))
         scopes = {}
         for module, tree in trees.items():
@@ -19386,7 +19498,9 @@ class TestTheMeasure(Base):
         """JUDGE_MOUNTS names exactly the kinds whose judge's code mounts (judges_mounts), so that a judge that comes to
         mount, or stops, is seen here; and no string of the judges' code names mount or umount outside mount_point."""
         kinds, strays, mounting = self.judges_mounts(REGISTRY / "tools/judge")
-        self.assertTrue({("container", "Execution"), ("reference", "bounded_folder")} <= mounting, sorted(mounting))
+        # (the proof kind mounts through its own module, proof.scratch, and through its runner, which the module loads by its path)
+        self.assertTrue({("container", "Execution"), ("reference", "bounded_folder"), ("proof", "scratch"), ("proof/run", "judge")} <= mounting,
+                        sorted(mounting))
         self.assertEqual((kinds, strays), (set(hive.JUDGE_MOUNTS), []), sorted(mounting))
         for module, text in self.STRINGS_NAMING_MOUNT:
             self.assertIn(json.dumps(text)[1:-1], (REGISTRY / f"tools/judge/{module}.py").read_text(encoding="utf-8"), "a message still there")
@@ -19409,8 +19523,9 @@ class TestTheMeasure(Base):
              mounting, [("reference", at + 1)]),
             ("an import in a function", indent + "from container import mount_point as put\n" + indent + 'put("mount", "-t", "tmpfs", "tmpfs", path)\n',
              'put("umount", path)', mounting, []),
-            # (relay.py defines a Judgement too, which still mounts: the reference judge must not be counted for it)
-            ("no mount at all", indent + "pass\n", "pass", mounting - {"reference"}, []))
+            # (relay.py defines a Judgement too, which still mounts: the reference judge must not be counted for it; the proof
+            # kind's module mounts through reference.bounded_folder, and its runner, loaded by its path, is not in the copy)
+            ("no mount at all", indent + "pass\n", "pass", mounting - {"reference", "proof"}, []))
         for name, line, umount, kinds_expected, expected in variants:
             with self.subTest(name):
                 copy = Path(tempfile.mkdtemp(dir=self.tmp.name))

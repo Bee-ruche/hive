@@ -1,0 +1,6 @@
+{
+ "lean": "4.36.0",
+ "statements": ["add_comm", "double", "sum_upto"],
+ "seconds": 300,
+ "memory_mb": 4096
+}

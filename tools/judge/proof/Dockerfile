@@ -17,6 +17,18 @@ RUN curl -fsSL --retry 5 -o /tmp/lean.tar.zst \
  && rm /tmp/lean.tar.zst
 
 ENV PATH=/opt/lean/bin:$PATH
+
+# The judge's two programs and its list of kinds, the hive's own sources (checker/, allowed-kinds.txt), built here once
+# against Lean's own library: the judge kind (tools/judge/proof.py) copies them from /opt/bee into each judgement's
+# workspace, so that no judgement builds them. The build's own folder is not kept.
+COPY checker /opt/bee/checker
+COPY allowed-kinds.txt /opt/bee/allowed-kinds.txt
+RUN cd /opt/bee/checker \
+ && HOME=/tmp lake build \
+ && mkdir /opt/bee/bin \
+ && cp .lake/build/bin/bee_compile .lake/build/bin/bee_verify /opt/bee/bin/ \
+ && rm -rf /opt/bee/checker/.lake /tmp/*
+
 # Link to the root, as in the common judge's base: the runner (run.py) mounts each folder through it at a depth of its
 # own (container.LINK).
 RUN ln -s / /.root

@@ -429,18 +429,22 @@ the hive runs those git commands with an empty attribute source.
   what may accept a candidate are the hive's, the same for every project; how a candidate is found right or wrong
   is a kind of judge's; what is asked of the judge's figures is the project's. A kind is code of the protocol's: a
   project's file can name one and never bring one, and a file that names a kind the tool does not hold is refused
-  when it is loaded, at every step. Three kinds exist. `common`, which a project that names none has, is the
+  when it is loaded, at every step. Four kinds exist. `common`, which a project that names none has, is the
   protocol's common judge (docs/common-judge.md): the candidate gives the same outputs as the project's tip, and
   is measured against it. `reference` (docs/reference-judge.md) is for a port or a rewrite: the unit a candidate
   writes answers exactly as the project's reference does, on cases drawn when it is judged. `relay`
   (docs/relay-judge.md) is for a program run in two phases, the second handed the first's message and nothing
   else, which must give the project's data back: what it measures is exact (the message's bytes and the built
   program's), and its proof is an exact comparison with the tip's figure, with no noise to be beyond (a
-  compressor and its decompressor). In all three, candidate code builds and runs only in a container without
-  network, and the verdict is derived on the host. Whatever the
+  compressor and its decompressor). `proof` (docs/proof-judge.md) is for a project that proves: the one
+  file a task names is a proof, in Lean 4, of the statement of the project's it names, which the proof assistant's
+  kernel accepts, with the statement's type, no axiom beyond the standard three, and nothing a proof file may not hold.
+  In all four, candidate code builds and runs only in a container without network, and the verdict is derived on the
+  host. Whatever the
   kind, code 0 is correct, 1 a refusal, 2 a failure to judge, and the project's tip judged against itself is
-  answered 0. Another question is asked of the reference kind alone, in a quiet run (no candidate, no task held): the tip
-  judged **as a candidate** for a task, where the unit the tip holds is built and run as a candidate's is. Its answer
+  answered 0. Another question is asked of the reference and proof kinds alone, in a quiet run (no candidate, no task held): the
+  tip judged **as a candidate** for a task, where the unit the tip holds is built and run as a candidate's is (for the
+  proof kind, its own file of the task, a stub until a proof replaces it, judged as a candidate's is). Its answer
   is no verdict and moves nobody: it
   tells the project's cutter whether a planned task « correct » fails at the tip ([cutter.md](cutter.md), "The proof
   at the tip").
@@ -457,7 +461,9 @@ the hive runs those git commands with an empty attribute source.
   judgement as the candidate, before anything of the candidate's runs, takes it from the report its judge wrote;
   the relay kind does, once the tip's own build or phases failed, the reference kind, once its reference or its
   control failed, before the candidate's build, and the common kind, once the base's own sources, the headers it
-  takes from the base or the base's build failed, before the candidate's build; each is taken as the tip's, not as
+  takes from the base or the base's build failed, before the candidate's build; and the proof kind, once the project's
+  statements did not compile or did not hold the task's statement as a theorem, before the candidate's file is judged;
+  each is taken as the tip's, not as
   proof that its code is wrong): the hive then does as when the judge fails on the tip itself, without asking it: the run stops
   judging, the candidate it was on pays nothing, and the log says that the judge found the fault on the tip's side,
   and for which task. The field is read on a failure to judge alone, in that one spelling; a kind that never writes it
@@ -1086,7 +1092,7 @@ The hive's files there:
   run until the ledger holds its answer. Only what is still at a tip of that fork is kept: what one fork pushes
   never costs another its entries.
 - `accounts.json`: when each account that owns a fork was created, asked of GitHub once.
-- `tip.json`, in a project whose judge answers about the tip (the reference kind): for each planned task « correct »
+- `tip.json`, in a project whose judge answers about the tip (the reference and proof kinds): for each planned task « correct »
   of the backlog, the judge's latest answer when the tip itself was judged as a candidate for it (`failing`,
   `passing` or `unknown`), the commit it judged, the SHA-256 of the task's line, the instant, how many runs in a row
   gave it, the key of the last, and digests of what judged. Written by the write job alone, in a run whose plan holds

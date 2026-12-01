@@ -3,7 +3,8 @@
 # test_schedule.py, test_page.py and test_artifact.py, on local git repositories and archives the tests make, without
 # network; and the local bee's network gate (test_egress.py), on the loopback, the network beyond stood in for. The judges' (tools/judge/): the common judge's unit tests and meta-tests against the honest toy project and
 # its malicious variants (test_judge.py), and the judge's second kind on its own toy project, alone and through the
-# hive's own judging (test_reference.py). The third kind's, on its own toy project (test_relay.py). The variants' code
+# hive's own judging (test_reference.py). The third kind's, on its own toy project (test_relay.py). The proof judge's checker and its suite, its runner
+# (proof/test_run.py) and its judge kind on its own toy project, through the hive's judging (test_proof.py). The variants' code
 # runs only in the judge's containers (without network, read-only). Read-only: no secret, no write, nothing of a pull
 # request runs with more than a read token.
 name: Tests
@@ -74,7 +75,7 @@ jobs:
   proof:
     name: The proof judge's checker
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -99,3 +100,7 @@ jobs:
           PROOF_IMAGE: bee-proof-judge:ci
           PROOF_REQUIRED: "1"
         run: cd tools/judge/proof && PROOF_WS="$RUNNER_TEMP/ws" python3 -m unittest -v test_run
+      - name: The judge kind (proof.py) on its toy project, through the hive's judging; its image made as the run's image step makes it
+        env:
+          BEE_JUDGE_INTEGRATION: "1"
+        run: python3 tools/judge/proof.py --tip tools/judge/proof_toy --image-only && python3 tools/judge/test_proof.py -v

@@ -132,8 +132,8 @@ which of the five kinds the project is, from the most closed to the most open: o
 explore with machine-checked evidence, or open and fuzzy (`docs/practices.md`). That page lists, for each kind, the
 practices the hive applies always, those the architect may turn on (each a line of the charter or a setting), and
 those the kind would need and the hive does not have yet. Say all three plainly; write the options the architect
-chooses into the charter. « Prove » and « open and fuzzy » need a judge kind the hive does not hold yet (section 2,
-"When none fits").
+chooses into the charter. « Prove » takes the `proof` judge (section 2); « open and fuzzy » needs a judge kind the hive
+does not hold yet (section 2, "When none fits").
 
 Once the judge is chosen (section 2), `hive bootstrap --kind <kind> --judge <judge>` (with `--opening` and each
 `--option` the architect chose) prints the same from the hive's own lists, and the settings of the first commit, each
@@ -142,7 +142,7 @@ architect decides each one, and the first commit stays a paused trial whatever t
 
 ## 2. Choosing a judge
 
-The hive holds three kinds of judge (`judge.kind` in `hive/project.json`). Choose with the architect, from the
+The hive holds four kinds of judge (`judge.kind` in `hive/project.json`). Choose with the architect, from the
 answer to the second question. Each kind's files sit at the tip of `<branch>`, where the judge reads them, under
 paths no candidate may change (`protected`).
 
@@ -151,6 +151,7 @@ paths no candidate may change (`protected`).
 | `common` | its outputs are the tip's, byte for byte, on inputs the judge draws | figures measured beside the tip's (speed, memory, instructions, a ratio), each with its proof (`sure_<measure>`) | a plug-in `bee/judge/project.py`, its harness and build script, its corpus; made for a library compiled to objects (miniz is its pilot) | `docs/common-judge.md` |
 | `reference` | the unit its task names answers exactly as the project's reference does, on cases drawn at each judgement | units that answer right: goals « correct » | a manifest `bee/reference/project.json`, the reference, the two drivers, the generator of cases, a blank for each unit's file, the build scripts | `docs/reference-judge.md` |
 | `relay` | run twice, the second run with the first's message alone, the program gives the project's data back, byte for byte | an exact total, the message's bytes plus the program's (`total_bytes`, and `gain_total_bytes` for a goal) | a manifest `bee/relay/project.json`, the build script and its skeleton, the data (a file of the tip, or an address and its SHA-256) | `docs/relay-judge.md` |
+| `proof` | its one file, `Proofs/<statement>.lean`, is a proof in Lean 4 of the statement its task names, which Lean's kernel accepts, with the statement's type and no axiom beyond the standard three | statements proved: goals « correct » | a manifest `bee/proof/project.json` (the Lean release, the statements' names, each step's bounds), the statements in one Lean module `bee/proof/Statements.lean` on Lean's own library alone, and a stub `Proofs/<statement>.lean` for each, which the judge refuses | `docs/proof-judge.md` |
 
 What to weigh:
 
@@ -167,8 +168,8 @@ What to weigh:
   tip, which always passes against itself, so such a task rests on the architect's word alone (`docs/cutter.md`,
   "The proof at the tip"). A goal made of tests that fail today is the `reference` kind's.
 
-**When none fits** (a figure within a tolerance rather than byte for byte, a score on a test set, a proof checked by
-a proof assistant, a program that needs the network or particular hardware, a build none of the kinds' images
+**When none fits** (a figure within a tolerance rather than byte for byte, a score on a test set, a proof that needs a
+library the proof judge's image does not hold, such as Mathlib, a program that needs the network or particular hardware, a build none of the kinds' images
 holds), say so: the project needs a new kind of judge. A kind is the hive's own code (`tools/judge/`), written and
 hardened by a judge's author, and the hive builds one only on its founder's decision. What you can do is write down
 with the architect what that judge would check, what it would measure, which paths a candidate would change, and
@@ -179,7 +180,9 @@ architect as a proposal, never as something the hive does. The hive does not hol
 that kind and no setting for it; the project waits for the founder's decision, or takes a part a machine can check
 (section 1).
 
-Never write a judge of your own outside the three, nor stretch a kind past what its doc says it closes.
+Never write a judge of your own outside the four, nor stretch a kind past what its doc says it closes. A statement of a
+`proof` project is read against its source by the architect: no machine tells that a statement says what its source
+says (`docs/proof-judge.md`, section 6).
 
 ## 3. An open goal
 

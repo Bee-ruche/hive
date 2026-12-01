@@ -537,7 +537,9 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   run: its proofs wait, and the architect's word (`--failing`) stays. The job judges **the
   plan's tip itself as a candidate** for planned tasks: the tip's own tree, written out as a candidate's is, judged
   as a candidate's is. For the reference judge that is the tip's own files of the unit, built and run as a
-  candidate's would be, on cases drawn then ([reference-judge.md](reference-judge.md)). No question is started that
+  candidate's would be, on cases drawn then ([reference-judge.md](reference-judge.md)). For the proof judge it is the tip's own file
+  of the task, `Proofs/<statement>.lean`, judged as a candidate's is: a stub the judge refuses until a proof replaces
+  it ([proof-judge.md](proof-judge.md)). No question is started that
   could end after the judging's time.
 - **What is asked.** Of the lines of the backlog at the plan's commit, those the deterministic cutter would publish
   but for the proof: not published yet, a goal « correct », held by the gate's rules for a new task's own line, what
@@ -601,8 +603,14 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   no task names, a protected one, a file of `hive/` or `.github/` beside those named; the task's own files; a commit
   of another line of history, or one the clone does not hold; more commits or changes than the tool reads; another
   judge. (Until 28 November 2026 any maintainer's commit set every answer aside: after a morning of publications, a
-  project's proofs came back only in half a day of quiet runs.) This is reasoned for the reference kind, the one kind
-  that answers: a kind more is reasoned again. The run then asks again at the tip as it is. The cutter holds an answer
+  project's proofs came back only in half a day of quiet runs.) A judge of the proof kind judges a task from its one
+  file and from the project's statements and manifest (`bee/proof/`, which a project protects), under its judge
+  settings and the protocol's judge programs, its own folder among them (`tools/judge/proof/`, which an answer records
+  with them); it takes a task whose file is exactly one statement's proof file, and a proof file imports the statements
+  alone, never another proof: another task's proof file, written or changed, is never read when it judges this one, so
+  the same changes change nothing of its judgement. This is reasoned for the reference and proof kinds, the two kinds
+  that answer: a kind more is reasoned again. (Should a proof come to import another, the reasoning no longer holds for
+  the proof kind: a change to the proof it imports would change this one's judgement.) The run then asks again at the tip as it is. The cutter holds an answer
   to the project's judge settings as its file says them now, and to the judge programs of the newest answer in the
   state: which commit of the hive the project's run uses, it cannot tell, and the newest answer comes from the latest
   run that asked. After the project changes the commit its caller names, the first quiet run sets aside every answer
@@ -625,7 +633,9 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
 - **What it costs.** Two judgements at most per quiet run, and nothing in any other. The project's runs go one at a
   time: a run queued behind one that asks waits for those judgements (the project's `judge.timeout_seconds` each at
   most) before it starts. A member who asks for a task while a quiet run asks waits that long more for its deal.
-- **Kinds.** The question is asked only of a judge that can answer it: the reference kind. The common judge compares
+- **Kinds.** The question is asked only of a judge that can answer it: the reference and proof kinds. A task of a
+  proof project is asked about only where the tip holds its file (the gate's rule: its files on the tip), which is why
+  such a project keeps a stub for each statement. The common judge compares
   a candidate with the tip, which always passes against itself: a project of that kind (miniz) is asked nothing, its
   goals on figures hold their own proof, and a goal « correct » there is published on the architect's word alone.
 - **Projects on an older pin.** A project whose caller names a commit of the hive older than this (the two test
@@ -757,7 +767,7 @@ runs the publisher on such a project.
 6. The proof at the tip: the project's run judges its tip as a candidate for planned tasks « correct », the write job
    records the answers in `tip.json`, and `hive cut` and `cut-check` take the proof from there ("The proof at the
    tip"). **Done**; it acts in a project once its caller names a commit of the hive that holds it. The last manual
-   step of a cycle on a project of the reference kind: with it, a cutter can run alone on a schedule.
+   step of a cycle on a project of the reference or proof kind: with it, a cutter can run alone on a schedule.
 7. Cutting by trusted accounts: the cut duty, its proposal held to the gate in the project's run, the publisher
    (`hive.py publish-cut`), and both sides in the cutter's guide. **Done** in the hive. Moving a pilot onto it (a
    trusted account cutting, the architect's schedule running the publisher): not yet.

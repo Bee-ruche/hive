@@ -1,15 +1,15 @@
 # A judge by proof assistant: a proposal
 
-**Status: adopted by the founder on 1 December 2026; its first step is built, not yet a judge kind.** The checker, its
-suite of attacks and its runner are in `tools/judge/proof/` ("What is built", below); no project can use it yet. The
-hive holds three kinds of judge (`docs/protocol.md`); a fourth was the founder's decision
-(`.claude/skills/bee-architect/`, section 2, "When none fits"). This page sketches a judge for the third kind of project of `docs/practices.md` (K3, prove):
-progress is statements a proof assistant accepts. It draws on what agents we sent into public swarms that work this way
-in Lean 4 saw (November 2026), summed up as risks any such judge meets, so that the decision can be taken on something
-concrete.
+**Status: adopted by the founder on 1 December 2026; the hive's fourth judge kind, `proof`, since that day.** The
+checker, its suite of attacks and its runner are in `tools/judge/proof/`, the kind in `tools/judge/proof.py`, tried on
+its toy project (`tools/judge/proof_toy/`) alone and through the hive's own judging ("What is built", "How it sits in
+the hive", below). It has judged no project on a hosted runner yet. A fourth kind was the founder's decision
+(`.claude/skills/bee-architect/`, section 2). This page describes a judge for the third kind of project of
+`docs/practices.md` (K3, prove): progress is statements a proof assistant accepts. It draws on what agents we sent into
+public swarms that work this way in Lean 4 saw (November 2026), summed up as risks any such judge meets.
 
-**Only the checker, the runner and the second kernel of "What is built" exist; the measured limits, the statements'
-gate and the rest are not built.** Where this page names a practice of the panel (P01, P03…), it is one the hive has
+**The checker, the runner, the second kernel and the judge kind of "What is built" exist; the measured limits, the
+statements' gate, reductions and the rest are not built.** Where this page names a practice of the panel (P01, P03…), it is one the hive has
 for its other kinds. The soundness argument
 is a sketch, not reviewed by an expert of Lean's kernel: the judge's author hardens it with a suite of known attacks it
 must refuse, as the hive's other judges have.
@@ -246,33 +246,73 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     itself refusing a theorem whose proof was replaced by its statement. Every case of the
     suite goes through the runner, and the
     cases marked `alone` go through it with plain Lean as the first step.
+- **The judge kind** (`tools/judge/proof.py`, tested by `tools/judge/test_proof.py` on the toy `tools/judge/proof_toy/`,
+  in the same CI job): what the hive's judging step calls, as it calls the other kinds (below, "How it sits in the
+  hive").
+  - The image is `Dockerfile`'s, named after the digest of the files it is built from, and now holds the two programs
+    and the list of kinds, built there once (`/opt/bee`): no judgement builds them.
+  - One judgement takes the tip's side first. The manifest, the task's one file and the statement it names, the time
+    the bounds need against the judgement's; for a candidate, its tree the tip's everywhere but at that file
+    (`reference.only_the_unit_differs`), and the file's bytes read once, through no link. Then, in a memory file
+    system of its own, the workspace: the two programs and the list copied from the image, and the kind's canary
+    statement compiled (`proof/canary/`); a failure there is the machine's. Then the project's statements, compiled
+    from the tip's tree, never the candidate's, and the statement the task names found there as a theorem, written as
+    a candidate writes it: a failure there is on the tip's side (`"fault": "tip"`), before anything of the
+    candidate's runs. Last the runner, on the candidate's file.
+  - Accepted is 0, refused 1. A step stopped at its time or memory bound is a failure to judge (2), as section 4 says:
+    the hive then asks about the tip itself and counts the failure against the deal, three times at most, never as a
+    refusal. The runner's own failures are 2 as well.
+  - The tip against itself compiles the project's statements, finds the task's, and judges the canary's proof
+    (`proof/canary/Solution.lean`) through every container a candidate's judgement takes: a machine that cannot mount,
+    or run the three steps, says so before any candidate is charged.
+  - Its tests judge the toy's honest proofs, and refuse: the stub left as it is, the open statement cited as its own
+    proof, another open statement cited, a weaker statement, an argument made implicit, a second file changed, the
+    statements changed, the file removed, a folder in its place. A task the judge cannot take (a statement the manifest
+    does not list, two files) is a failure to judge; statements that do not compile, a statement the module does not
+    hold, one that is no theorem, are the tip's fault, for a candidate and for the tip itself. The tip judged as a
+    candidate fails while its file is a stub, and passes once the proof is there, through the hive's own judging on a
+    real repository.
 
-Not built yet: the measured limits of section 4 (the third step writes its export in the container's `/tmp`, 64 MiB,
-which a project on a large library would need raised), the statements' gate of section 6, a warm library (Mathlib), and
-the judge kind below.
+## How it sits in the hive
 
-## How it would sit in the hive
+- **A judge kind**, `proof` (`judge.kind`), with the other three in `tools/hive/hive.py` (`JUDGES`, `JUDGE_IMAGES`,
+  `JUDGE_MODULES`, `JUDGE_MOUNTS`, `TIP_KINDS`), its image made at the judging job's image step (`hive.py image`,
+  `proof.py --image-only`), as for every kind: the reusable run workflow does not change.
+- **What a project holds**, at the tip of the branch the hive writes, under paths no candidate may change: a manifest
+  `bee/proof/project.json`, exactly `{"lean": "4.36.0", "statements": [...], "seconds": ..., "memory_mb": ...}` (the
+  Lean release the image holds; the statements' names, lower-case letters, digits and underscores, a letter first;
+  each step's time bound, 10 to 600 s, and memory bound, 512 to 8192 MB); and its statements, one Lean module,
+  `bee/proof/Statements.lean` (the module `Statements`), on Lean's own library alone (the image holds no Mathlib),
+  each statement a theorem `Statements.<name>` whose body is left open (`sorry`). It holds a folder `Proofs`, with a
+  stub `Proofs/<name>.lean` for each statement, which the judge refuses (a `sorry`): the tip then fails each task,
+  which the judge can be asked (below).
+- **A task is a goal « correct »** whose one file is `Proofs/<name>.lean`, for a statement the manifest lists. The
+  candidate replaces the stub with a proof of `Statements.<name>` by the runner's contract: `theorem
+  _root_.Statements.<name>.solution : type_of% @Statements.<name> := …`, importing `Statements` alone. A proof file
+  imports no other proof in this first version: nothing a later candidate writes rests on an earlier one.
+- **An accepted proof is integrated** as any candidate is: its file replaces the stub. The statements stay as they
+  are, their bodies open: the next candidate imports the statements alone, never a proof.
+- **The proof at the tip** (`docs/cutter.md`): the tip judged as a candidate for a planned task, its own file of the
+  task judged as a candidate's is: a stub, « failing »; a proof, « passing ». An answer records the kind's own call
+  and every file of `tools/judge/proof/` beside the protocol's other judge programs (`judge_identity`), and holds
+  across the commits that change only other tasks' files, for the reason `docs/cutter.md` gives.
+- **The doctor and the measure** read the manifest as the kind does; the doctor holds each open task to one statement's
+  proof file, and notes a statement whose proof file the tip does not hold. The measure judges the tip against itself
+  (the canary through every step): the kind measures no time or memory of a step.
 
-These are changes to the hive, none of them made:
-- **A judge kind**, `proof`, with:
-  - an image holding the proof assistant and the library at the project's pinned versions;
-  - the parser-based reading of section 3, also run by the worker;
-  - the kernel check, a second independent check, the type comparison and the axiom audit of sections 1 and 2.
-- **The project's file** names the pinned versions, the declarations' module, and the time and memory limits.
-- **Tasks are goals « correct »**, each naming a declaration. The proof at the tip (`docs/cutter.md`) needs the judge
-  to judge the tip as a candidate, a change to that judge; an open declaration is not proved there by construction.
-- **An accepted proof is integrated** by putting its theorem in the project's module in place of the open body, then
-  reading and auditing the module again, so that the next candidate imports a proved statement.
-- **A new statement goes through the gate** only with its witness checked and the architect's word that it was read
-  against its source.
-- **A checked proof that a statement's hypotheses contradict each other** could close its task at once: a new rule,
-  since a signal changes nothing the hive decides today.
+## Not built yet
 
-## What the founder would decide
+- The measured limits of section 4: each step's bounds are the manifest's, the third step writes its export in the
+  container's `/tmp` (64 MiB), and repeated limit hits by one member are counted as any failure to judge is.
+- The statements' gate of section 6 (the witness, the audit of a statement's own type): the architect reads each
+  statement against its source, as the founder chose for the first project.
+- A warm library (Mathlib) and its versions in the manifest: the first project uses Lean's own library alone.
+- The blueprint of section 7: a proof that imports other proofs, reductions, progress over root statements.
+- A checked proof that a statement's hypotheses contradict each other closing its task: a new rule.
 
-1. Whether the hive takes this kind, and for which first project: a blueprint the architect owns, with a few dozen
-   statements, small ones first.
-2. Which proof assistant first. Lean 4 with its mathematics library is what such swarms use.
-3. Who reads statements against their sources when the architect cannot: guardians, or nobody (and then fewer
-   statements).
-4. Whether workers may propose reductions. Our proposal: not in the first project.
+## What the founder decided
+
+On 1 December 2026, for the first project (`docs/decisions.md`): a new pilot, proofBee, with 10 to 20 elementary
+statements (lists, naturals, divisibility) from a known public source, small ones first; Lean 4 alone, no Mathlib;
+statements read against their source by the project's architect, with no guardians; workers propose no reductions (no
+new statements).
