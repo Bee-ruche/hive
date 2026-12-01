@@ -222,7 +222,8 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     module may take it.
   - The first step writes in a tmpfs of its own, bounded in size and in files, mounted on the host and unmounted after
     (as the common judge's executions): nothing it writes reaches the host's disk or outlives the judgement. The
-    candidate's file is read only if it is a regular file, through no link, under a bound of size.
+    candidate's file is read only if it is a regular file, through no link, under a bound of size; a link, a folder
+    or a special file is refused.
   - Only the first step's one compiled file crosses, a regular file under a bound of size, into a read-only folder
     holding it alone; anything else the first step left is the judge's failure.
   - The verdict comes from the second step alone: accepted on its exit code 0 with a last line `ACCEPTED`, refused on

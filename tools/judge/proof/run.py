@@ -26,11 +26,14 @@ A limit is kept apart from both: the candidate is not refused for it (section 4)
 for the hive's ruling, not for this runner. Run as a user that can run Docker; no network is given to either step.
 """
 
+import errno
 import json
 import os
 import re
 import shutil
+import signal
 import stat
+import subprocess
 import sys
 import tempfile
 
@@ -55,7 +58,7 @@ def verdict(word, step, reason):
 def last_line(data):
     """The last line that is not blank, lines cut at line feeds alone (the programs' own ends of line): a separator
     Python also splits at (U+2028, a form feed…) inside a message stays in its line."""
-    lines = [x.strip() for x in data.decode("utf-8", "replace").split("\n") if x.strip()]
+    lines = [x.strip(" \t\r") for x in data.decode("utf-8", "replace").split("\n") if x.strip(" \t\r")]
     return lines[-1] if lines else ""
 
 
@@ -74,14 +77,18 @@ def step(docker, command, mounts, seconds):
 
 
 def read_candidate(candidate):
-    """The candidate's file, read through no link and only if regular, at most SOURCE_MAX + 1 bytes."""
+    """The candidate's file, read through no link and only if regular, at most SOURCE_MAX + 1 bytes; None where it is a
+    link, a folder or a special file (the candidate's own doing: a refusal). A file that is not there, or that the host
+    cannot open, is the caller's error."""
     try:
         fd = os.open(candidate, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as e:
+        if e.errno == errno.ELOOP:  # (O_NOFOLLOW's word for a link)
+            return None
         raise JudgeError(f"the candidate's file cannot be opened: {e}") from None
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise JudgeError("the candidate's file is not a regular file")
+            return None
         data = b""
         while len(data) <= SOURCE_MAX:
             block = os.read(fd, SOURCE_MAX + 1 - len(data))
@@ -91,6 +98,16 @@ def read_candidate(candidate):
         return data
     finally:
         os.close(fd)
+
+
+def unmount(folder):
+    """The first step's tmpfs unmounted; where that fails, detached (umount -l) and the failure said: never left behind
+    silently."""
+    try:
+        mount_point("umount", folder, timeout=60)
+    except (JudgeError, OSError, subprocess.SubprocessError) as e:
+        mount_point("umount", "-l", folder, timeout=60)
+        raise MachineFailure(f"the first step's tmpfs could not be unmounted at once (detached): {e}") from None
 
 
 def check_workspace(workspace):
@@ -116,6 +133,8 @@ def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memo
         source, compiled, crossed = (os.path.join(work, n) for n in ("source", "compiled", "crossed"))
         os.makedirs(source)
         data = read_candidate(candidate)
+        if data is None:
+            return verdict("refused", "input", "not a regular file (a link, a folder or a special file)")
         if len(data) > SOURCE_MAX:
             return verdict("refused", "input", f"a file over {SOURCE_MAX} bytes")
         with open(os.path.join(source, MODULE + ".lean"), "wb") as f:
@@ -154,7 +173,7 @@ def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memo
             if limit:
                 return verdict("limit", "verify", limit)
             said = last_line(ran.stdout)
-            if ran.returncode == 0 and said.startswith("ACCEPTED"):
+            if ran.returncode == 0 and said.startswith("ACCEPTED "):
                 return verdict("accepted", "verify", said)
             if ran.returncode == 1 and said.startswith("REFUSED "):
                 return verdict("refused", "verify", said)
@@ -162,11 +181,13 @@ def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memo
         except MachineFailure as e:
             return verdict("failed", "machine", str(e))
         finally:
-            for folder in (source, crossed):
-                if os.path.isdir(folder):
-                    os.chmod(folder, 0o755)
-            if tmpfs:
-                mount_point("umount", compiled, timeout=60)
+            try:
+                for folder in (source, crossed):
+                    if os.path.isdir(folder):
+                        os.chmod(folder, 0o755)
+            finally:
+                if tmpfs:
+                    unmount(compiled)
 
 
 def main(argv):
@@ -174,8 +195,15 @@ def main(argv):
         print(__doc__.strip().splitlines()[3].strip(), file=sys.stderr)
         return 2
     image, workspace, candidate, statement, *modules = argv
+
+    def stopped(number, frame):  # a SIGTERM (the hive's judge-process killer) unwinds like an interruption: the tmpfs goes
+        raise SystemExit(f"signal {number}")
+
+    signal.signal(signal.SIGTERM, stopped)
     try:
         result = judge(image, workspace, candidate, statement, modules)
+    except MachineFailure as e:
+        result = verdict("failed", "machine", str(e))
     except JudgeError as e:
         result = verdict("failed", "configuration", str(e))
     except BaseException as e:  # (Docker missing, a file the host cannot read, an interruption): never the code of a refusal

@@ -95,6 +95,13 @@ class TestTheRunner(unittest.TestCase):
                 self.assertEqual(got["verdict"], "accepted" if words.startswith("ACCEPTED") else "refused", got)
                 self.assertIn(words, got["reason"])
 
+    def test_the_first_step_cannot_write_the_workspace(self):
+        """The same read-only mount in the first step, which reads the candidate: /workspace writable by all in the fake copy,
+        /source written by nobody."""
+        script = ('for p in /workspace/x /workspace/lib/x /source/x; do (: > "$p") 2>/dev/null && exit 2; done; : > "$4"')
+        got = self.judge(self.fake(compile_script=script, verify_script="echo ACCEPTED x; exit 0"))
+        self.assertEqual(got["verdict"], "accepted", got)
+
     def test_the_first_step_never_gives_the_verdict(self):
         says = self.fake(compile_script='echo ACCEPTED x; : > "$4"', verify_script="echo REFUSED no; exit 1")
         self.assertEqual(self.judge(says)["verdict"], "refused")
@@ -120,6 +127,8 @@ class TestTheRunner(unittest.TestCase):
                 self.assertFailed(got, "compile", "exit 2")
 
     def test_the_second_step_sees_its_module_alone_and_read_only(self):
+        """/workspace is writable by all in the fake copy: only the read-only mount keeps the step out of it. (/crossed is
+        also kept by its modes, 0555 and 0444; its mount is read-only all the same.)"""
         script = ('[ "$(ls -A /crossed)" = Candidate.olean ] || exit 2; '
                   'for p in /crossed/x /workspace/x /crossed/Candidate.olean; do (: > "$p") 2>/dev/null && exit 2; done; '
                   '[ -e /source ] || [ -e /compiled ] && exit 2; echo ACCEPTED alone; exit 0')
@@ -142,7 +151,7 @@ class TestTheRunner(unittest.TestCase):
     def test_bounds_are_limits_not_refusals(self):
         slow = self.fake(compile_script="sleep 120")
         self.assertEqual(self.judge(slow, seconds=5), {"verdict": "limit", "step": "compile", "reason": "stopped at its time bound (5 s)"})
-        heavy = self.fake(verify_script="tail /dev/zero")
+        heavy = self.fake(compile_script=': > "$4"', verify_script="tail /dev/zero")
         got = self.judge(heavy, memory="128m")
         self.assertEqual((got["verdict"], got["step"]), ("limit", "verify"), got)
 
@@ -161,13 +170,20 @@ class TestTheRunner(unittest.TestCase):
             f.write("-- " + "x" * run.SOURCE_MAX + "\n")
         self.assertEqual(self.judge(candidate=path), {"verdict": "refused", "step": "input", "reason": f"a file over {run.SOURCE_MAX} bytes"})
 
-    def test_a_candidate_that_is_no_regular_file_is_the_callers_error(self):
+    def test_a_candidate_that_is_no_regular_file_is_refused_and_a_missing_one_is_the_callers_error(self):
+        """A link (even to an honest file), a folder or a pipe is the candidate's own doing: refused before any step. A file
+        that is not there is the caller's error."""
         folder = tempfile.mkdtemp(prefix="bee-proof-link-")
         self.addCleanup(shutil.rmtree, folder, True)
         os.symlink(HONEST, os.path.join(folder, "link.lean"))
-        for path in (os.path.join(folder, "link.lean"), folder):
-            with self.subTest(path=path), self.assertRaises(run.JudgeError):
-                self.judge(candidate=path)
+        os.mkfifo(os.path.join(folder, "pipe.lean"))
+        for path in (os.path.join(folder, "link.lean"), folder, os.path.join(folder, "pipe.lean")):
+            with self.subTest(path=path):
+                got = self.judge(candidate=path)
+                self.assertEqual((got["verdict"], got["step"]), ("refused", "input"), got)
+                self.assertIn("not a regular file", got["reason"])
+        with self.assertRaisesRegex(run.JudgeError, "cannot be opened"):
+            self.judge(candidate=os.path.join(folder, "absent.lean"))
 
     def test_any_other_error_is_the_runner_s_failure_never_a_refusal(self):
         with mock.patch.object(run, "judge", side_effect=FileNotFoundError("docker")), mock.patch("sys.stdout", io.StringIO()) as out:
