@@ -14141,6 +14141,15 @@ class TestTheBootstrap(unittest.TestCase):
         self.assertEqual(self.run_it("--kind", "build", "--judge", "reference", "--project", "o/p")[0], 2)
         self.assertEqual(self.run_it("--kind", "build", "--judge", "reference", "--repo", "/r")[0], 2)
 
+    def test_a_file_that_names_no_kind_has_the_loaders_common_judge(self):
+        """judge.kind left out is « common » for the bootstrap as for the loader (hive.py: config_of); a kind the hive does
+        not hold, or no judge at all, stays an error."""
+        self.assertEqual(hive.file_judge({"judge": {"metrics": []}}), "common")
+        self.assertEqual(hive.file_judge({"judge": {"kind": "relay"}}), "relay")
+        for raw in ({"judge": {"kind": "other"}}, {"judge": {"kind": None}}, {"judge": []}, {}):
+            with self.assertRaises(hive.HiveError):
+                hive.file_judge(raw)
+
     def test_the_options_words_are_the_pages_in_plain_quotes(self):
         panel, how = hive.practices_panel(self.TREE)
         code, lines = self.run_it("--kind", "explore", "--judge", "common")

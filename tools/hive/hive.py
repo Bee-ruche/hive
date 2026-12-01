@@ -9146,11 +9146,12 @@ def trial_lines(raw, tasks, events, instant, entries):
 
 
 def file_judge(raw):
-    """The judge's kind a project's file names (judge.kind, which the loader requires), or an error."""
+    """The judge's kind a project's file names (judge.kind, « common » where it names none, as the loader reads it), or an
+    error."""
     judge = raw.get("judge")
-    if not (isinstance(judge, dict) and judge.get("kind") in JUDGES):
+    if not (isinstance(judge, dict) and judge.get("kind", "common") in JUDGES):
         raise HiveError(f"{PROJECT_FILE}: it names no judge's kind the hive holds (judge.kind)")
-    return judge["kind"]
+    return judge.get("kind", "common")
 
 
 def first_tasks_of(args, published, raw):
