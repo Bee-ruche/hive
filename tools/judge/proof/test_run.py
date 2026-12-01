@@ -150,7 +150,8 @@ class TestTheRunner(unittest.TestCase):
                 self.assertFailed(got, "kernel", "does not agree")
                 # an axiom or a sorry exports well and nanoda itself refuses it; a missing solution stops at the export
                 self.assertEqual("EXPORT-FAILED" in got["reason"], not by_nanoda, got)
-                self.assertNotIn("exit 0:", got["reason"])
+                if by_nanoda:  # (nanoda refuses by a panic of its own: exit 101, its words on its error stream)
+                    self.assertIn("exit 101:", got["reason"])
         honest = self.judge(lying)
         self.assertEqual((honest["verdict"], honest["reason"]), ("accepted", "ACCEPTED lying"), honest)
 
@@ -167,13 +168,15 @@ class TestTheRunner(unittest.TestCase):
                   '&& LEAN_PATH=/workspace/lib:/tmp leanexport Candidate -- "$1" > e || exit 9; '
                   'nanoda_bin /given/nanoda.json < e > /dev/null 2>&1; echo "honest=$?"; '
                   't=$(tail -n 1 e | sed -n \'s/.*"type":\\([0-9][0-9]*\\).*/\\1/p\'); '
-                  'sed -i "\\$ s/\\"value\\":[0-9]*/\\"value\\":$t/" e; '
-                  'nanoda_bin /given/nanoda.json < e > /dev/null 2>&1; echo "doctored=$?"')
+                  'tail -n 1 e > before; sed -i "\\$ s/\\"value\\":[0-9]*/\\"value\\":$t/" e; tail -n 1 e | cmp -s - before && exit 8; [ -n "$t" ] || exit 7; '
+                  'nanoda_bin /given/nanoda.json < e > d.log 2>&1; echo "doctored=$?"; grep -c "no typechecker errors" d.log; grep -o "def_eq" d.log')
         ran = run.Docker(IMAGE).launch(["sh", "-c", script, "check", STATEMENT + ".solution"],
                                        [(WORKSPACE, "/workspace", True), (folder, "/given", True)], pids=run.PIDS, timeout_seconds=600)
         said = ran.stdout.decode()
         self.assertIn("honest=0", said)
-        self.assertRegex(said, r"doctored=[1-9][0-9]*")
+        self.assertIn("doctored=101", said)  # nanoda's own refusal (a panic), not an export or a parse failure:
+        self.assertIn("def_eq", said)  # its check that the proof's type is the theorem's failed
+        self.assertNotRegex(said, r"(?m)^[1-9][0-9]*$")  # (no « no typechecker errors » line in its output)
 
     def test_the_second_step_s_verdict_needs_both_its_code_and_its_line(self):
         for script, word in (("echo nothing; exit 0", "failed"),
