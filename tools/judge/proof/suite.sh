@@ -47,7 +47,8 @@ for case in "$HERE"/suite/*.lean; do
   out=$(mktemp -d)
   cp "$case" "$out/Candidate.lean"
   if ! (cd "$out" && timeout 300 lean -o Candidate.olean Candidate.lean > lean.log 2>&1); then
-    echo "ok   $name (alone): plain Lean does not compile it"
+    echo "FAIL $name (alone): plain Lean does not compile it, so the second step alone is not tried: $(tail -n 1 "$out/lean.log" | cut -c1-160)"
+    failed=1
     rm -rf "$out"
     continue
   fi
