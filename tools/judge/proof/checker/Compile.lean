@@ -138,6 +138,9 @@ def compile (kindsFile candidate moduleName out : String) (imports : List String
                                          currNamespace := scope.currNamespace, openDecls := scope.openDecls }
     let (cmd, ps', messages') := parseCommand inputCtx pmctx ps commandState.messages
     ps := ps'
+    -- A parse error refuses the candidate: Lean's parser skips what it cannot read and goes on, and an error it
+    -- logs with no node of its own (`.missing`) would otherwise be lost once the command is elaborated.
+    if let some e ← errorsIn messages' then return ← refuse s!"a parse error: {e}"
     commandState := { commandState with messages := messages' }
     if cmd.isOfKind ``Lean.Parser.Command.eoi then break
     if isTerminalCommand cmd then return ← refuse "a command that ends the file early (#exit)"
