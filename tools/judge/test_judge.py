@@ -935,7 +935,8 @@ class TestRenumbered(unittest.TestCase):
 
     # Two containers of one side, made alike, as a GitHub runner recorded them (Tests run 45284136413, 23 November 2026, the f
     # side's first container and its second): the first's mount ids and devices came out other than the five next ones'. The
-    # stat:/proc lines are made up (REST: the run did not print them).
+    # mount lines are the run's, their options cut short; stat:/proc (REST: the run did not print it), the fsid:/chrono,
+    # stat:/inputs/#0 and stat:/variant/#0 lines are made up, to show a drawn fsid, an absent path and a device of major 8.
     FIRST = {"mount:/proc": "540 538 0:62 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw",
              "stat:/proc": "1 0:62 200 40555 0 0 0", "fsid:/proc": "3e:0",
              "mount:/dev": "541 538 0:63 / /dev rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755,inode64",
@@ -980,6 +981,23 @@ class TestRenumbered(unittest.TestCase):
                            ("stat:/variant/#0", "7 8:2 1 100755 0 0 9"), ("fsid:/proc", "3e:0"), ("fsid:/chrono", "1:0")):
             with self.subTest(key=key, value=value):
                 self.assertNotEqual(renumbered({**self.NEXT, key: value})[0], renumbered(self.FIRST)[0])
+
+    def test_a_split_by_mode_is_found_and_the_hosts_noise_is_not(self):
+        """test_same_mounts' check of the raw numbers, on the containers of a run, both sides (verification, two
+        repetitions of two timed scenarios, instruction count each)."""
+        modes = ["verification", "timed", "timed", "timed", "timed", "instructions"] * 2
+
+        def run(numbers):
+            return [(m, {"mount:/chrono": (n, "538", "0", "51"), "stat:/": ("0", n)}) for m, n in zip(modes, numbers)]
+        self.assertEqual(split_by_mode(run(["551"] * 12)), {})
+        self.assertEqual(split_by_mode(run(["551", "365", "365", "365", "365", "365"] * 2)), {})  # run 45284136413
+        self.assertEqual(split_by_mode(run(["503", "503", "503", "359", "359", "359"] * 2)), {})  # run 46072952201
+        self.assertEqual(split_by_mode(run([str(n) for n in range(12)])), {})  # every container its own
+        self.assertEqual(split_by_mode(run(["551", "365", "365", "365", "365", "551"] * 2)),
+                         {"mount:/chrono": ({("365", "538", "0", "51")}, {("551", "538", "0", "51")})})  # stat:/ is REST
+        self.assertEqual(list(split_by_mode(run(["551", "365", "365", "365", "365", "552"] + ["365"] * 6))), [])
+        self.assertEqual(list(split_by_mode(run(["551", "365", "365", "365", "365", "552", "553"] + ["365"] * 4 + ["554"]))),
+                         ["mount:/chrono"])
 
 
 class TestShuffle(unittest.TestCase):
@@ -2969,6 +2987,22 @@ def renumbered(survey):
     return result, raw
 
 
+def split_by_mode(raws):
+    """The keys (REST aside) whose raw numbers (renumbered's second part) split the containers [(mode, raw)] by mode: one
+    value in every timed container, and in none of the others (verification, instruction count), a difference the judge
+    would make; {key: (timed values, others')}. The host's noise sets containers apart at random moments: the verification
+    containers at the start, never yet them and the instruction count's together while every timed one agreed."""
+    found = {}
+    for key in sorted(set().union(*(r for _, r in raws))):
+        if key in REST or key.startswith(REST_PREFIXES):
+            continue
+        timed = {r[key] for mode, r in raws if mode == "timed" and key in r}
+        others = {r[key] for mode, r in raws if mode != "timed" and key in r}
+        if len(timed) == 1 and others and not timed & others:
+            found[key] = timed, others
+    return found
+
+
 # Every container of a side gets the same inputs, whatever the step, repetition or mode (test_same_mounts): four verification
 # inputs per side, two measured inputs and two mixed-in ones per repetition, as many in the instruction count.
 SAME_INPUTS = """
@@ -3431,13 +3465,7 @@ class TestJudgeAgainstVariants(unittest.TestCase):
                     else:
                         self.assertEqual(len(set(values_of)), 1, values_of)
         self.assertEqual(sorted(mode for mode, _ in raws), ["instructions"] * 2 + ["timed"] * 8 + ["verification"] * 2)
-        for key in sorted(set().union(*(r for _, r in raws))):
-            if key in REST or key.startswith(REST_PREFIXES):
-                continue
-            timed = {r[key] for mode, r in raws if mode == "timed" and key in r}
-            others = {r[key] for mode, r in raws if mode != "timed" and key in r}
-            with self.subTest(split_by_mode=key):
-                self.assertFalse(len(timed) == 1 and others and not timed & others, (timed, others))
+        self.assertEqual(split_by_mode(raws), {})
 
     def run_modes(self, source_b, modes):
         """B built and run by the judge's own containers on one /inputs (the f side of a repetition), once per mode:
