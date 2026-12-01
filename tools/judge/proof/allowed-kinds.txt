@@ -242,3 +242,21 @@ Lean.Parser.Tactic.tacticNorm_cast__
 Lean.Parser.Tactic.«tacticNext_=>_»
 «tacticBy_cases_:_»
 Lean.Parser.Tactic.«tacticExists_,,»
+
+# Shorthand for what the list already allows (ok_widened.lean): simpa, rintro, left and right, rwa, congr, funext, a
+# tactic match, nomatch, ▸, rename_i, repeat'.
+Lean.Parser.Tactic.simpa
+Lean.Parser.Tactic.simpaArgsRest
+Lean.Parser.Tactic.rintro
+Lean.Parser.Tactic.rintroPat.one
+Lean.Parser.Tactic.rintroPat.binder
+Lean.Parser.Tactic.left
+Lean.Parser.Tactic.right
+Lean.Parser.Tactic.rwa
+Lean.Parser.Tactic.congr
+tacticFunext___
+Lean.Parser.Tactic.match
+Lean.Parser.Term.nomatch
+Lean.Parser.Term.subst
+Lean.Parser.Tactic.renameI
+Lean.Parser.Tactic.repeat'
