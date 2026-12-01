@@ -2254,6 +2254,57 @@ class TestApply(Base):
         self.assertEqual(said[2:], ["remote: error: GH013: Repository rule violations found for refs/heads/main.",
                                     "remote: - Cannot update this protected ref."])
 
+    def test_a_rule_that_declines_a_branch_that_moved_meanwhile_is_not_held_against_the_candidate(self):
+        """On a real run GitHub declined an integration with « GH013 … Cannot force-push to this branch », though the
+        push only adds to history: another writer had moved the branch after git read it and before the rule was
+        checked. The lease held when git looked, the rule saw a rewrite. After a decline the hive reads the branch
+        again: one that moved, or that cannot be read, is not the candidate's doing, and its promise stays open for
+        the next run; one still at the judged tip is declined as before
+        (test_a_branch_that_moved_is_told_from_a_rule_of_the_repository)."""
+        sh("git", "pull", "--quiet", "origin", "main", cwd=self.w.seed)
+        (self.w.seed / "src/other.c").write_text("int other;\n")
+        sh("git", "add", "-A", cwd=self.w.seed)
+        sh("git", "commit", "--quiet", "-m", "another writer", cwd=self.w.seed)
+        moved = sh("git", "rev-parse", "HEAD", cwd=self.w.seed).stdout.strip()
+        sh("git", "push", "--quiet", "origin", f"{moved}:refs/heads/other", cwd=self.w.seed)
+        hook = self.w.upstream / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\n"  # another writer moves the branch while this push waits for the rule
+                        f"env -u GIT_QUARANTINE_PATH git update-ref refs/heads/main {moved}\n"
+                        "echo 'error: GH013: Repository rule violations found for refs/heads/main.' >&2\n"
+                        "echo '- Cannot force-push to this branch' >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        error, said, _ = self.said(lambda: self.w.apply(self.verdicts))
+        self.assertIsInstance(error, hive.HiveError)
+        self.assertIn("the branch moved meanwhile", str(error))
+        self.assertEqual(said[0], f"! {self.commit}:refs/heads/main [remote rejected] (pre-receive hook declined)", "declined, as git says")
+        self.assertEqual(self.w.tip(), moved)
+        self.assertEqual(self.w.events(), [], "neither an integration nor a failure of the candidate's")
+        self.assertEqual([e["type"] for e in self.w.promises()], ["intent"], "the hive cannot tell: its promise stays open")
+        hook.unlink()
+        self.assertEqual(self.one(self.w.run())["result"], "accepted", "the next run looks, and serves the candidate on the new tip")
+        self.assertEqual([e["type"] for e in self.w.promises()], ["intent", "void", "intent"])
+        self.assertEqual(self.w.events()[-1]["result"], "accepted")
+
+        self.w.fork("bob", 102).write("src/b.c", "int b;\n").commit().marker("toy-0002").push()
+        tip, _, outcomes = self.w.sweep()
+        new = self.one(outcomes)["commit"]
+        hook.write_text("#!/bin/sh\necho 'error: GH013: Repository rule violations found for refs/heads/main.' >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        real_git, listings = hive.git, []
+
+        def unreadable(repo, *args, **options):  # the branch stayed where it was judged, and cannot be listed
+            if args[:1] == ("ls-remote",):
+                listings.append(args)
+                return subprocess.CompletedProcess(args, 128, "", "fatal: unable to access")
+            return real_git(repo, *args, **options)
+
+        with mock.patch.object(hive, "git", side_effect=unreadable):
+            error, _, _ = self.said(lambda: hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True))
+        self.assertIsInstance(error, hive.HiveError, "a branch the hive cannot read again is not held against the commit")
+        self.assertEqual((listings, self.w.tip()), ([("ls-remote", "origin", "refs/heads/main")], tip), "one listing, after the decline")
+        landed, _, _ = self.said(lambda: hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True))
+        self.assertIs(landed, False, "control: read, and still at the judged tip, the decline is the commit's")
+
     def test_no_credential_and_nothing_a_hook_echoes_reaches_the_log_but_as_plain_bounded_lines(self):
         """The job hands its token to git as a header in the clone's settings, from a variable of its environment. Should
         any of it come back in what git or the project's repository says, the log holds none of it, in any of the forms

@@ -4710,7 +4710,14 @@ def guarded_push(repo, remote, branch, expected, new, allow_local=False, isolate
     Returns True when the push landed, False when the project's repository itself declined this commit (a rule
     or a hook on what may be pushed); raises HiveError for anything else (the branch moved, a lock, the network).
     When it did not land, the log says why, in git's own words, one line for each (push_said): a branch that moved
-    meanwhile is told from a rule of the repository."""
+    meanwhile is told from a rule of the repository.
+
+    A decline is the commit's only while the branch is still at the expected tip. A rule of GitHub's can decline a
+    push whose lease held when git looked, because another writer moved the branch before the rule was checked
+    (« GH013 … Cannot force-push »): the rule saw a push that would rewrite history, which this commit never does. So
+    after a decline the branch's tip is read once more, in one listing, and a branch that is no longer at the expected
+    tip, or that cannot be read, raises HiveError: the hive cannot tell, and the next run, which reads the tip again,
+    settles it."""
     need_sha(expected), need_sha(new)
     if git(repo, "merge-base", "--is-ancestor", expected, new, check=False).returncode != 0:
         raise HiveError("the commit to push does not descend from the judged tip: nothing is pushed")
@@ -4723,6 +4730,14 @@ def guarded_push(repo, remote, branch, expected, new, allow_local=False, isolate
     for line in said:
         log(PUSH_SAID + line)
     if any(line.startswith("!") and "[remote rejected]" in line and "declined" in line for line in pushed.stdout.splitlines()):
+        ref = f"refs/heads/{branch}"
+        listed = git(repo, "ls-remote", remote, ref, check=False, timeout=60, env={**transport(allow_local), "GIT_TERMINAL_PROMPT": "0"},
+                     isolated=isolated)
+        tips = [line.split("\t")[0] for line in listed.stdout.splitlines() if line.split("\t")[1:] == [ref]]
+        if listed.returncode != 0 or tips != [expected]:
+            raise HiveError("the project's repository declined the push, and its branch is no longer at the judged tip (the "
+                            "branch moved meanwhile, or could not be read): the decline is not held against the commit, "
+                            "and the next run looks again")
         return False
     raise HiveError(f"the push did not land (git's exit code {pushed.returncode}): "
                     + (f'its reasons are the {len(said)} line(s) "{PUSH_SAID.strip()}" above' if said
