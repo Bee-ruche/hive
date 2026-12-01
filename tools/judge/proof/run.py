@@ -62,6 +62,9 @@ KERNEL = ('export LEAN_PATH=/workspace/lib:/crossed; '
           'leanexport Candidate -- "$1" > /tmp/export.ndjson 2> /tmp/export.err || { echo "EXPORT-FAILED $?"; exit 3; }; '
           'if [ -s /tmp/export.err ]; then echo "EXPORT-FAILED $(head -c 160 /tmp/export.err | tr -c "[:print:]" " ")"; exit 3; fi; '
           'tail -n 1 /tmp/export.ndjson | grep -q \'^{"thm":\' || { echo "EXPORT-FAILED it does not end with the solution"; exit 3; }; '
+          'n=$(tail -n 1 /tmp/export.ndjson | sed -n \'s/.*"name":\\([0-9][0-9]*\\).*/\\1/p\'); '
+          'grep -q "^{\\"in\\":$n,\\"str\\":{\\"pre\\":[0-9]*,\\"str\\":\\"solution\\"}}$" /tmp/export.ndjson '
+          '|| { echo "EXPORT-FAILED its last theorem is not named solution"; exit 3; }; '
           'exec nanoda_bin /settings/nanoda.json < /tmp/export.ndjson')
 NANODA = {"use_stdin": True, "permitted_axioms": ["propext", "Classical.choice", "Quot.sound"],
           "unpermitted_axiom_hard_error": False, "nat_extension": True, "string_extension": True, "print_success_message": True}

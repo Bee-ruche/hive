@@ -235,13 +235,15 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   - **The third step, a second kernel**, in a container of its own: Lean's exporter (`lean4export`, in the release)
     writes the solution and all it rests on, and `nanoda`, a type checker written apart from Lean's kernel (in Rust,
     also in the release), checks them again with the three axioms alone. The export must leave no error and end with
-    the solution, since the exporter ends well even where it finds no such constant and then exports nothing. A
-    disagreement is the judge's failure, never an acceptance. (`lean4lean`, also in the release, cannot read this
-    release's compiled files.)
+    a theorem whose name ends in `solution` (the exporter writes the constant asked for after all it rests on), since
+    the exporter ends well even where it finds no such constant and then exports nothing. A
+    disagreement is the judge's failure, never an acceptance. (`lean4lean`, also in the release, could not read this
+    release's compiled files when we tried it.)
   - Its tests play misbehaving steps with shell scripts: a first step that prints `ACCEPTED`, leaves another file, a
     link or a folder, or a module too large; a second step that writes, sees more than its module, or whose code and
     last line disagree; a step past its time or its memory, or writing past its tmpfs; and a second step that accepts everything, after
-    plain Lean, which the second kernel does not follow on an axiom, a `sorry` or a missing solution. Every case of the
+    plain Lean, which the second kernel does not follow on an axiom, a `sorry` or a missing solution; and nanoda
+    itself refusing a theorem whose proof was replaced by its statement. Every case of the
     suite goes through the runner, and the
     cases marked `alone` go through it with plain Lean as the first step.
 

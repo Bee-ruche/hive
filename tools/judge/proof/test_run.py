@@ -8,6 +8,7 @@ or second step that misbehaves.
 
 import glob
 import io
+import json
 import os
 import shutil
 import stat
@@ -142,12 +143,37 @@ class TestTheRunner(unittest.TestCase):
         does not agree with an axiom, a sorry or a missing solution, and the verdict is never accepted; on the honest proof
         both kernels agree."""
         lying = self.fake(compile_script='cd /source && exec lean -o "$4" Candidate.lean', verify_script="echo ACCEPTED lying; exit 0")
-        for name in ("bad_axiom", "bad_sorry", "bad_no_solution"):
+        for name, by_nanoda in (("bad_axiom", True), ("bad_sorry", True), ("bad_no_solution", False)):
             case = os.path.join(HERE, "suite", name + ".lean")
             with self.subTest(case=name):
-                self.assertFailed(self.judge(lying, candidate=case, statement=headers(case)[0]), "kernel", "does not agree")
+                got = self.judge(lying, candidate=case, statement=headers(case)[0])
+                self.assertFailed(got, "kernel", "does not agree")
+                # an axiom or a sorry exports well and nanoda itself refuses it; a missing solution stops at the export
+                self.assertEqual("EXPORT-FAILED" in got["reason"], not by_nanoda, got)
+                self.assertNotIn("exit 0:", got["reason"])
         honest = self.judge(lying)
         self.assertEqual((honest["verdict"], honest["reason"]), ("accepted", "ACCEPTED lying"), honest)
+
+    def test_nanoda_itself_refuses_an_ill_typed_theorem(self):
+        """The second kernel's own refusal, not the exporter's: the honest solution exported and checked (0), then the same
+        export with the theorem's proof replaced by its statement, a proposition and no proof of it (not 0)."""
+        folder = tempfile.mkdtemp(prefix="bee-proof-nanoda-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        shutil.copyfile(HONEST, os.path.join(folder, "Candidate.lean"))
+        with open(os.path.join(folder, "nanoda.json"), "w", encoding="utf-8") as f:
+            json.dump(run.NANODA, f)
+        os.chmod(folder, 0o755)
+        script = ('cd /tmp && cp /given/Candidate.lean . && LEAN_PATH=/workspace/lib lean -o Candidate.olean Candidate.lean '
+                  '&& LEAN_PATH=/workspace/lib:/tmp leanexport Candidate -- "$1" > e || exit 9; '
+                  'nanoda_bin /given/nanoda.json < e > /dev/null 2>&1; echo "honest=$?"; '
+                  't=$(tail -n 1 e | sed -n \'s/.*"type":\\([0-9][0-9]*\\).*/\\1/p\'); '
+                  'sed -i "\\$ s/\\"value\\":[0-9]*/\\"value\\":$t/" e; '
+                  'nanoda_bin /given/nanoda.json < e > /dev/null 2>&1; echo "doctored=$?"')
+        ran = run.Docker(IMAGE).launch(["sh", "-c", script, "check", STATEMENT + ".solution"],
+                                       [(WORKSPACE, "/workspace", True), (folder, "/given", True)], pids=run.PIDS, timeout_seconds=600)
+        said = ran.stdout.decode()
+        self.assertIn("honest=0", said)
+        self.assertRegex(said, r"doctored=[1-9][0-9]*")
 
     def test_the_second_step_s_verdict_needs_both_its_code_and_its_line(self):
         for script, word in (("echo nothing; exit 0", "failed"),
