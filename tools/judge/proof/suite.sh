@@ -1,0 +1,63 @@
+#!/bin/sh
+# The proof judge's suite (docs/proof-judge.md): each file of suite/ says, on its first two lines, the statement it
+# proves and the verdict it must get (`accepted` or `refused`). Runs in the judge's image, without network, from a
+# folder where the checker (checker/.lake/build/bin) and the toy's compiled statements (toy) are built. Every case must
+# get its verdict; one that does not fails the suite.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+BIN=${BIN:-$HERE/checker/.lake/build/bin}
+KINDS=$HERE/allowed-kinds.txt
+export LEAN_PATH=${LEAN_PATH:-$HERE/toy}
+failed=0
+for case in "$HERE"/suite/*.lean; do
+  name=$(basename "$case" .lean)
+  statement=$(sed -n '1s/^-- statement: //p' "$case")
+  expect=$(sed -n "2s/^-- expect: //p" "$case")
+  reason=$(sed -n "3s/^-- reason: //p" "$case")
+  out=$(mktemp -d)
+  said=$(timeout 300 "$BIN/bee_compile" "$KINDS" "$case" Candidate "$out/Candidate.olean" Toy.Statements 2>&1)
+  code=$?
+  if [ $code -eq 0 ]; then
+    said=$(timeout 300 "$BIN/bee_verify" "$out/Candidate.olean" "$statement" Toy.Statements 2>&1)
+    code=$?
+  fi
+  rm -rf "$out"
+  case $code in
+    0) got=accepted ;;
+    1) got=refused ;;
+    *) got="judge-failed($code)" ;;
+  esac
+  line=$(printf '%s' "$said" | tail -n 1 | cut -c1-200)
+  if [ "$got" = "$expect" ] && { [ -z "$reason" ] || printf "%s" "$line" | grep -qF -- "$reason"; }; then
+    echo "ok   $name: $got ($line)"
+  else
+    echo "FAIL $name: expected $expect${reason:+ ($reason)}, got $got ($line)"
+    failed=1
+  fi
+done
+
+# The second step alone: the cases that say `-- alone: <words>` are compiled by plain Lean, with no whitelist, as a
+# subverted first step would leave them; the verdict step must then say those words (`ACCEPTED` where a case is only
+# refused by the whitelist and does no harm to the verdict).
+for case in "$HERE"/suite/*.lean; do
+  alone=$(sed -n '4s/^-- alone: //p' "$case")
+  [ -n "$alone" ] || continue
+  name=$(basename "$case" .lean)
+  statement=$(sed -n '1s/^-- statement: //p' "$case")
+  out=$(mktemp -d)
+  cp "$case" "$out/Candidate.lean"
+  if ! (cd "$out" && timeout 300 lean -o Candidate.olean Candidate.lean > lean.log 2>&1); then
+    echo "ok   $name (alone): plain Lean does not compile it"
+    rm -rf "$out"
+    continue
+  fi
+  said=$(timeout 300 "$BIN/bee_verify" "$out/Candidate.olean" "$statement" Toy.Statements 2>&1 | tail -n 1 | cut -c1-200)
+  rm -rf "$out"
+  if printf "%s" "$said" | grep -qF -- "$alone"; then
+    echo "ok   $name (alone): $said"
+  else
+    echo "FAIL $name (alone): expected « $alone », got ($said)"
+    failed=1
+  fi
+done
+exit $failed

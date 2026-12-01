@@ -1,15 +1,17 @@
 # A judge by proof assistant: a proposal
 
-**Status: a proposal, not built, with open questions.** The hive holds three kinds of judge (`docs/protocol.md`), and a
-fourth is the founder's decision (`.claude/skills/bee-architect/`, section 2, "When none fits"). This page sketches a
-judge for the third kind of project of `docs/practices.md` (K3, prove): progress is statements a proof assistant
-accepts. It draws on what agents we sent into public swarms that work this way in Lean 4 saw (November 2026), summed
-up as risks any such judge meets, so that the decision can be taken on something concrete.
+**Status: adopted by the founder on 1 December 2026; its first step is built, not yet a judge kind.** The checker and
+its suite of attacks are in `tools/judge/proof/` ("What is built", below); no project can use it yet. The hive holds
+three kinds of judge (`docs/protocol.md`); a fourth was the founder's decision (`.claude/skills/bee-architect/`, section
+2, "When none fits"). This page sketches a judge for the third kind of project of `docs/practices.md` (K3, prove):
+progress is statements a proof assistant accepts. It draws on what agents we sent into public swarms that work this way
+in Lean 4 saw (November 2026), summed up as risks any such judge meets, so that the decision can be taken on something
+concrete.
 
-**No part of the reading, the limits or the audit below exists in the hive.** Where this page names a practice of the
-panel (P01, P03…), it is one the hive has for its other kinds. The soundness argument is a sketch, not reviewed by an
-expert of Lean's kernel: the judge's author would harden it, with a suite of known attacks it must refuse, as the
-hive's other judges have.
+**Only the checker of "What is built" exists; the limits, the statements' gate and the rest are not built.** Where
+this page names a practice of the panel (P01, P03…), it is one the hive has for its other kinds. The soundness argument
+is a sketch, not reviewed by an expert of Lean's kernel: the judge's author hardens it with a suite of known attacks it
+must refuse, as the hive's other judges have.
 
 ## What the judge decides
 
@@ -175,6 +177,37 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   A better proof is never measured by its length here; a project that wants faster checks measures check time.
 - **Duplicates.** Without one holder per task, several agents race on the same record; the hive's one holder per task
   closes this (P01).
+
+## What is built
+
+`tools/judge/proof/`, run by the CI job « The proof judge's checker »:
+- **The image** (`Dockerfile`): Lean 4.36.0, the release's archive held to its SHA-256, on the common judge's pinned
+  base. Building it is the only step with network.
+- **The first step** (`checker/Compile.lean`, the program `bee_compile`): the candidate's file compiled command by
+  command. Each command's syntax is read, in that same loop and environment, against `allowed-kinds.txt` before it is
+  elaborated. Attributes, `set_option` (two options, each with a ceiling, never 0) and `deriving` have short lists of
+  their own, and names that make the kernel run compiled code are refused. Only the project's modules may be imported
+  (and `Init`). Any error refuses the candidate. The step writes the candidate's compiled module; it gives no verdict.
+- **The second step** (`checker/Verify.lean`, the program `bee_verify`), in a process of its own, gives the verdict:
+  - it never imports the candidate's module, whose precomputed data its own code wrote;
+  - it imports the project's modules, reads the candidate's constants from the compiled file as data, and has the
+    kernel check each of them again there (`replay`);
+  - it refuses an axiom, an unsafe constant, or a name the project holds;
+  - it finds `<statement>.solution`, a theorem, and compares its type with the statement's: term for term
+    (`Expr.eqv`), each binder's annotation too (an argument made implicit is another statement), the universe
+    parameters as many;
+  - it walks the solution's axioms through the candidate's own bodies, and takes `propext`, `Classical.choice` and
+    `Quot.sound` alone.
+- **The suite** (`suite/`, `suite.sh`, on the toy `toy/Toy/Statements.lean`): honest proofs that must be accepted, and
+  attacks that must each be refused for their own reason. Among the attacks: `#eval`, `run_cmd`, macros, `notation`,
+  `elab`, `axiom`, `sorry`, `native_decide` and `decide +native`, `Lean.ofReduceBool`, `set_option debug.skipKernelTC`,
+  `maxHeartbeats 0`, `implemented_by`, `@[init]`, `prelude`, other imports, strings, `unsafe`, `partial`, `private`,
+  `opaque`, `export`, `open … renaming`, `exact?`, `#exit`, a weaker statement, an added hypothesis, an argument made
+  implicit, another universe. The cases that say so are compiled again by plain Lean, with no whitelist, as a subverted
+  first step would leave them: the second step alone must still refuse them.
+
+Not built yet: the limits of section 4, the statements' gate of section 6, the second independent kernel, a warm
+library (Mathlib), and the judge kind below.
 
 ## How it would sit in the hive
 

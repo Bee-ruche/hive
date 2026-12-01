@@ -1,0 +1,85 @@
+/-
+The proof judge's second step (docs/proof-judge.md, sections 1 and 2), in a process of its own: the verdict.
+
+It never imports the candidate's module, whose compiled file the first step wrote from the candidate's own code, and
+whose precomputed data (an axioms' list among it) a subverted first step could forge. It imports the project's modules
+alone, reads the candidate's constants from that compiled file as data, and has the kernel check each of them again in
+that environment (Environment.replay), so that what it then reads is what the kernel accepted, in this process. Then:
+- the statement is a theorem of the project's, found by its full name;
+- the solution, named `<statement>.solution`, is exactly one theorem among the candidate's constants, not unsafe;
+- its type is the statement's type, term for term up to binder names and metadata, the universe parameters as many;
+- the axioms it rests on, walked through the candidate's own bodies, are among propext, Classical.choice, Quot.sound;
+- no constant of the candidate is unsafe, and none is an axiom.
+
+  bee_verify <candidate.olean> <statement name> <import>...
+
+Exit 0 with `ACCEPTED`; exit 1 with `REFUSED <reason>`; exit 2 with `JUDGE-FAILED <reason>`: the judge's own failure.
+-/
+import Lean
+open Lean
+
+def standardAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+
+/-- The expression with every metadata node removed, everywhere in it. -/
+partial def stripped (e : Expr) : Expr :=
+  e.replace fun e => if let .mdata _ inner := e then some (stripped inner) else none
+
+/-- The annotation of every binder of an expression (explicit, implicit, instance…), in order: `Expr.eqv` ignores
+them, and an argument made implicit, or an instance's, is another statement. -/
+partial def binderInfos (e : Expr) : Array BinderInfo :=
+  match e with
+  | .forallE _ t b bi | .lam _ t b bi => #[bi] ++ binderInfos t ++ binderInfos b
+  | .letE _ t v b _ => binderInfos t ++ binderInfos v ++ binderInfos b
+  | .app f a => binderInfos f ++ binderInfos a
+  | .mdata _ e | .proj _ _ e => binderInfos e
+  | _ => #[]
+
+instance : MonadEnv (ReaderT Environment Id) where
+  getEnv := read
+  modifyEnv _ := pure ()
+
+def refuse (why : String) : IO UInt32 := do
+  IO.println s!"REFUSED {why}"
+  return 1
+
+def verify (olean : String) (statement : Name) (imports : List String) : IO UInt32 := do
+  let base ← importModules (imports.toArray.map fun m => { module := m.toName }) {} (loadExts := true)
+  let (data, _) ← readModuleData olean
+  let mut fresh : Std.HashMap Name ConstantInfo := {}
+  for c in data.constants do
+    if base.contains c.name then return ← refuse s!"the candidate declares {c.name}, a name the project's modules hold"
+    if c.isUnsafe then return ← refuse s!"the candidate's constant {c.name} is unsafe"
+    if let .axiomInfo _ := c then return ← refuse s!"the candidate declares an axiom, {c.name}"
+    fresh := fresh.insert c.name c
+  let env ← try (pure (Environment.ofKernelEnv (← base.toKernelEnv.replay fresh))) catch e => return ← refuse s!"the kernel refused the candidate's constants: {e}"
+  let some stmt := base.find? statement | return ← refuse s!"the project holds no statement {statement}"
+  let .thmInfo st := stmt | return ← refuse s!"{statement} is not a theorem of the project's"
+  let solution := statement ++ `solution
+  let some sol := fresh[solution]? | return ← refuse s!"the candidate holds no theorem {solution}"
+  let .thmInfo so := sol | return ← refuse s!"{solution} is not a theorem"
+  let some _ := env.find? solution | return ← refuse s!"{solution} is not in the checked environment"
+  if so.levelParams.length != st.levelParams.length then
+    return ← refuse s!"{solution} has {so.levelParams.length} universe parameters, the statement {st.levelParams.length}"
+  let soType := (stripped so.type).instantiateLevelParams so.levelParams (st.levelParams.map Level.param)
+  unless soType.eqv (stripped st.type) && binderInfos soType == binderInfos (stripped st.type) do
+    return ← refuse s!"the type of {solution} is not the statement's type"
+  let axioms := Id.run ((collectAxioms (m := ReaderT Environment Id) solution).run env)
+  for ax in axioms do
+    unless standardAxioms.contains ax do
+      return ← refuse s!"{solution} rests on the axiom {ax}"
+  IO.println s!"ACCEPTED {solution}"
+  return 0
+
+unsafe def main (args : List String) : IO UInt32 := do
+  enableInitializersExecution
+  try
+    match args with
+    | olean :: statement :: imports =>
+      initSearchPath (← findSysroot)
+      verify olean statement.toName imports
+    | _ =>
+      IO.eprintln "usage: bee_verify <candidate.olean> <statement> <import>..."
+      return 2
+  catch e =>
+    IO.println s!"JUDGE-FAILED {e}"
+    return 2
