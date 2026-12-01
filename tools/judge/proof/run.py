@@ -35,7 +35,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/judge: the common judge's launcher
-from container import GRACE, Docker, open_folder  # noqa: E402
+from container import GRACE, Docker, mount_point, open_folder  # noqa: E402
 from reading import JudgeError, MachineFailure, Refusal, clean  # noqa: E402
 
 MODULE = "Candidate"  # the candidate's module name, the runner's and never the candidate's choice
@@ -53,7 +53,9 @@ def verdict(word, step, reason):
 
 
 def last_line(data):
-    lines = [x.strip() for x in data.decode("utf-8", "replace").splitlines() if x.strip()]
+    """The last line that is not blank, lines cut at line feeds alone (the programs' own ends of line): a separator
+    Python also splits at (U+2028, a form feed…) inside a message stays in its line."""
+    lines = [x.strip() for x in data.decode("utf-8", "replace").split("\n") if x.strip()]
     return lines[-1] if lines else ""
 
 
@@ -71,14 +73,38 @@ def step(docker, command, mounts, seconds):
     return ran, None
 
 
+def read_candidate(candidate):
+    """The candidate's file, read through no link and only if regular, at most SOURCE_MAX + 1 bytes."""
+    try:
+        fd = os.open(candidate, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as e:
+        raise JudgeError(f"the candidate's file cannot be opened: {e}") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise JudgeError("the candidate's file is not a regular file")
+        data = b""
+        while len(data) <= SOURCE_MAX:
+            block = os.read(fd, SOURCE_MAX + 1 - len(data))
+            if not block:
+                break
+            data += block
+        return data
+    finally:
+        os.close(fd)
+
+
 def check_workspace(workspace):
     for path in ("bin/bee_compile", "bin/bee_verify", "allowed-kinds.txt", "lib"):
         if not os.path.exists(os.path.join(workspace, path)):
             raise JudgeError(f"the workspace has no {path}")
 
 
-def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memory=MEMORY, olean_max=OLEAN_MAX):
-    """The verdict on one candidate file, as a dict (see the module's text). Raises JudgeError on a wrong configuration."""
+def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memory=MEMORY, olean_max=OLEAN_MAX, tmpfs=True):
+    """The verdict on one candidate file, as a dict (see the module's text). Raises JudgeError on a wrong configuration or
+    where the host cannot mount. The first step writes in a tmpfs of its own, bounded in size and in files, mounted on the
+    host as root or through sudo -n as the common judge's executions are (container.mount_point), and unmounted after:
+    nothing it writes reaches the host's disk or outlives the judgement. `tmpfs` False (tests on a host that cannot
+    mount) writes in a plain folder instead."""
     if not NAME.fullmatch(statement) or not modules or not all(NAME.fullmatch(m) for m in modules):
         raise JudgeError("a statement and modules must be Lean names")
     if any(m == MODULE or m.startswith(MODULE + ".") for m in modules + [statement]):
@@ -89,14 +115,16 @@ def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memo
     with tempfile.TemporaryDirectory(prefix="bee-proof-", ignore_cleanup_errors=True) as work:  # (what a step wrote is its user's)
         source, compiled, crossed = (os.path.join(work, n) for n in ("source", "compiled", "crossed"))
         os.makedirs(source)
-        try:
-            if os.path.getsize(candidate) > SOURCE_MAX:
-                return verdict("refused", "input", f"a file over {SOURCE_MAX} bytes")
-            shutil.copyfile(candidate, os.path.join(source, MODULE + ".lean"))
-        except OSError as e:
-            raise JudgeError(f"the candidate's file cannot be read: {e}") from None
+        data = read_candidate(candidate)
+        if len(data) > SOURCE_MAX:
+            return verdict("refused", "input", f"a file over {SOURCE_MAX} bytes")
+        with open(os.path.join(source, MODULE + ".lean"), "wb") as f:
+            f.write(data)
         os.chmod(source, 0o555)
         open_folder(compiled)
+        if tmpfs:
+            mount_point("mount", "-t", "tmpfs", "-o", f"size={olean_max + (1 << 20)},nr_inodes=16,mode=0777,nosuid,nodev,noexec",
+                        "tmpfs", compiled, timeout=60)
         lean_path = ["env", "LEAN_PATH=/workspace/lib"]
         try:
             ran, limit = step(docker, lean_path + ["/workspace/bin/bee_compile", "/workspace/allowed-kinds.txt",
@@ -137,6 +165,8 @@ def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memo
             for folder in (source, crossed):
                 if os.path.isdir(folder):
                     os.chmod(folder, 0o755)
+            if tmpfs:
+                mount_point("umount", compiled, timeout=60)
 
 
 def main(argv):
@@ -148,6 +178,8 @@ def main(argv):
         result = judge(image, workspace, candidate, statement, modules)
     except JudgeError as e:
         result = verdict("failed", "configuration", str(e))
+    except BaseException as e:  # (Docker missing, a file the host cannot read, an interruption): never the code of a refusal
+        result = verdict("failed", "runner", f"{type(e).__name__}: {e}")
     print(json.dumps(result, ensure_ascii=True))
     return VERDICTS[result["verdict"]]
 

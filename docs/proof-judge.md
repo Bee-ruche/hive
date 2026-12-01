@@ -220,6 +220,9 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   - The judge's workspace (the two programs, the list of kinds, the project's compiled modules: `workspace.sh` builds
     the toy's) is mounted read-only in both. The candidate's module name is the runner's, `Candidate`, and no project
     module may take it.
+  - The first step writes in a tmpfs of its own, bounded in size and in files, mounted on the host and unmounted after
+    (as the common judge's executions): nothing it writes reaches the host's disk or outlives the judgement. The
+    candidate's file is read only if it is a regular file, through no link, under a bound of size.
   - Only the first step's one compiled file crosses, a regular file under a bound of size, into a read-only folder
     holding it alone; anything else the first step left is the judge's failure.
   - The verdict comes from the second step alone: accepted on its exit code 0 with a last line `ACCEPTED`, refused on
@@ -228,7 +231,7 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     « limit », kept apart from both (section 4). Who pays for repeated limits is for the hive's ruling, with the kind.
   - Its tests play misbehaving steps with shell scripts: a first step that prints `ACCEPTED`, leaves another file, a
     link or a folder, or a module too large; a second step that writes, sees more than its module, or whose code and
-    last line disagree; a step past its time or its memory. Every case of the suite goes through the runner, and the
+    last line disagree; a step past its time or its memory, or writing past its tmpfs. Every case of the suite goes through the runner, and the
     cases marked `alone` go through it with plain Lean as the first step.
 
 Not built yet: the measured limits of section 4, the statements' gate of section 6, the second independent kernel (the Lean

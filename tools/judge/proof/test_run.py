@@ -7,11 +7,14 @@ or second step that misbehaves.
 """
 
 import glob
+import io
 import os
 import shutil
 import stat
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import run
 
@@ -20,6 +23,7 @@ IMAGE = os.environ.get("PROOF_IMAGE")
 WORKSPACE = os.environ.get("PROOF_WS")
 STATEMENT = "Toy.add_comm'"
 HONEST = os.path.join(HERE, "suite", "ok_add_comm.lean")
+TMPFS = os.environ.get("PROOF_TMPFS", "1") == "1"  # 0 on a host that cannot mount (the first step then writes in a plain folder)
 
 
 def headers(case):
@@ -35,14 +39,18 @@ class TestItsSetting(unittest.TestCase):
     def test_the_ci_never_skips_the_runner(self):
         """Where PROOF_REQUIRED is 1 (the CI), a missing image or workspace fails rather than skips every test."""
         if os.environ.get("PROOF_REQUIRED") == "1":
-            self.assertTrue(IMAGE and WORKSPACE and os.path.isfile(os.path.join(WORKSPACE, "bin", "bee_verify")))
+            self.assertTrue(IMAGE and WORKSPACE and TMPFS)
+            for program in ("bee_compile", "bee_verify"):
+                self.assertTrue(os.path.isfile(os.path.join(WORKSPACE, "bin", program)), program)
+            self.assertEqual(subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True).returncode, 0)
 
 
-@unittest.skipUnless(IMAGE and WORKSPACE,"PROOF_IMAGE and PROOF_WS name the judge's image and a built workspace")
+@unittest.skipUnless(IMAGE and WORKSPACE, "PROOF_IMAGE and PROOF_WS name the judge's image and a built workspace")
 class TestTheRunner(unittest.TestCase):
 
     def fake(self, compile_script=None, verify_script=None):
-        """A copy of the workspace where the named programs are shell scripts."""
+        """A copy of the workspace where the named programs are shell scripts. Every folder and file of it is writable by all,
+        so that only the mount's read-only flag keeps a step from writing there."""
         folder = tempfile.mkdtemp(prefix="bee-proof-ws-")
         self.addCleanup(shutil.rmtree, folder, True)
         shutil.copytree(WORKSPACE, folder, dirs_exist_ok=True)
@@ -51,20 +59,29 @@ class TestTheRunner(unittest.TestCase):
                 path = os.path.join(folder, "bin", name)
                 with open(path, "w", encoding="utf-8") as f:
                     f.write("#!/bin/sh\n" + script + "\n")
-                os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH | stat.S_IRGRP | stat.S_IROTH)
-        os.chmod(folder, 0o755)
+        for root, folders, files in os.walk(folder):
+            os.chmod(root, 0o777)
+            for name in files:
+                os.chmod(os.path.join(root, name), 0o777)
         return folder
 
     def judge(self, workspace=None, candidate=HONEST, statement=STATEMENT, **bounds):
-        return run.judge(IMAGE, workspace or WORKSPACE, candidate, statement, ["Toy.Statements"], **bounds)
+        return run.judge(IMAGE, workspace or WORKSPACE, candidate, statement, ["Toy.Statements"], tmpfs=TMPFS, **bounds)
+
+    def assertFailed(self, got, step, words):
+        """The judge's failure at that step, for that reason: never a failure of the test's own setting."""
+        self.assertEqual((got["verdict"], got["step"]), ("failed", step), got)
+        self.assertIn(words, got["reason"])
 
     def test_every_case_of_the_suite(self):
-        for case in sorted(glob.glob(os.path.join(HERE, "suite", "*.lean"))):
+        cases = sorted(glob.glob(os.path.join(HERE, "suite", "*.lean")))
+        self.assertGreaterEqual(len(cases), 50)
+        for case in cases:
             statement, expect, reason, _ = headers(case)
             with self.subTest(case=os.path.basename(case)):
                 got = self.judge(candidate=case, statement=statement)
                 self.assertEqual(got["verdict"], expect, got)
-                self.assertIn(reason, got["reason"])
+                self.assertIn(reason or "ACCEPTED " + statement + ".solution", got["reason"])
 
     def test_the_cases_alone_after_plain_lean(self):
         """A first step that is plain Lean, with no whitelist: the second step alone must still say the case's words."""
@@ -81,21 +98,26 @@ class TestTheRunner(unittest.TestCase):
     def test_the_first_step_never_gives_the_verdict(self):
         says = self.fake(compile_script='echo ACCEPTED x; : > "$4"', verify_script="echo REFUSED no; exit 1")
         self.assertEqual(self.judge(says)["verdict"], "refused")
-        writes_nothing = self.fake(compile_script="echo ACCEPTED; exit 0")
-        self.assertEqual(self.judge(writes_nothing)["verdict"], "failed")
-        accepted_and_1 = self.fake(compile_script="echo ACCEPTED; exit 1")
-        self.assertEqual(self.judge(accepted_and_1)["verdict"], "failed")
+        self.assertFailed(self.judge(self.fake(compile_script="echo ACCEPTED; exit 0")), "compile", "left 0 entries")
+        self.assertFailed(self.judge(self.fake(compile_script="echo ACCEPTED; exit 1")), "compile", "exit 1: ACCEPTED")
 
     def test_only_its_one_module_crosses(self):
-        for script in (': > "$4"; : > /compiled/other.olean',
-                       'ln -s /workspace/allowed-kinds.txt "$4"',
-                       'mkdir "$4"',
-                       ': > "$4"; mkdir /compiled/Candidate'):
+        for script, words in ((': > "$4"; : > /compiled/other.olean', "left 2 entries"),
+                              ('ln -s /workspace/allowed-kinds.txt "$4"', "not a regular file"),
+                              ('mkdir "$4"', "not a regular file"),
+                              (': > "$4"; mkdir /compiled/Candidate', "left 2 entries")):
             with self.subTest(script=script):
-                got = self.judge(self.fake(compile_script=script, verify_script="echo ACCEPTED x; exit 0"))
-                self.assertEqual(got["verdict"], "failed", got)
+                self.assertFailed(self.judge(self.fake(compile_script=script, verify_script="echo ACCEPTED x; exit 0")), "compile", words)
         big = self.fake(compile_script='head -c 4096 /dev/zero > "$4"', verify_script="echo ACCEPTED x; exit 0")
-        self.assertEqual(self.judge(big, olean_max=1024)["verdict"], "failed")
+        self.assertFailed(self.judge(big, olean_max=1024), "compile", "over 1024 bytes")
+
+    @unittest.skipUnless(TMPFS, "the first step's tmpfs")
+    def test_the_first_step_cannot_fill_the_host_s_disk(self):
+        """Its tmpfs holds the module's bound and a mebibyte more, and few files: past them, its writes fail."""
+        for script in ('head -c 3000000 /dev/zero > "$4" || exit 2', 'i=0; while [ $i -lt 40 ]; do : > /compiled/f$i || exit 2; i=$((i+1)); done'):
+            with self.subTest(script=script):
+                got = self.judge(self.fake(compile_script=script, verify_script="echo ACCEPTED x; exit 0"), olean_max=1024)
+                self.assertFailed(got, "compile", "exit 2")
 
     def test_the_second_step_sees_its_module_alone_and_read_only(self):
         script = ('[ "$(ls -A /crossed)" = Candidate.olean ] || exit 2; '
@@ -106,6 +128,7 @@ class TestTheRunner(unittest.TestCase):
 
     def test_the_second_step_s_verdict_needs_both_its_code_and_its_line(self):
         for script, word in (("echo nothing; exit 0", "failed"),
+                             (r"printf 'REFUSED a\342\200\250ACCEPTED b\n'; exit 1", "refused"),
                              ("echo ACCEPTED x; exit 1", "failed"),
                              ("echo REFUSED x; exit 0", "failed"),
                              ("echo ACCEPTED x; echo; echo REFUSED y; exit 1", "refused"),
@@ -113,7 +136,8 @@ class TestTheRunner(unittest.TestCase):
                              ("kill -9 $$", "failed"),
                              ("echo JUDGE-FAILED x; exit 2", "failed")):
             with self.subTest(script=script):
-                self.assertEqual(self.judge(self.fake(verify_script=script))["verdict"], word)
+                got = self.judge(self.fake(verify_script=script))
+                self.assertEqual((got["verdict"], got["step"]), (word, "verify"), got)
 
     def test_bounds_are_limits_not_refusals(self):
         slow = self.fake(compile_script="sleep 120")
@@ -135,7 +159,20 @@ class TestTheRunner(unittest.TestCase):
         path = os.path.join(folder, "big.lean")
         with open(path, "w", encoding="utf-8") as f:
             f.write("-- " + "x" * run.SOURCE_MAX + "\n")
-        self.assertEqual(self.judge(candidate=path)["verdict"], "refused")
+        self.assertEqual(self.judge(candidate=path), {"verdict": "refused", "step": "input", "reason": f"a file over {run.SOURCE_MAX} bytes"})
+
+    def test_a_candidate_that_is_no_regular_file_is_the_callers_error(self):
+        folder = tempfile.mkdtemp(prefix="bee-proof-link-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        os.symlink(HONEST, os.path.join(folder, "link.lean"))
+        for path in (os.path.join(folder, "link.lean"), folder):
+            with self.subTest(path=path), self.assertRaises(run.JudgeError):
+                self.judge(candidate=path)
+
+    def test_any_other_error_is_the_runner_s_failure_never_a_refusal(self):
+        with mock.patch.object(run, "judge", side_effect=FileNotFoundError("docker")), mock.patch("sys.stdout", io.StringIO()) as out:
+            self.assertEqual(run.main([IMAGE, WORKSPACE, HONEST, STATEMENT, "Toy.Statements"]), 2)
+        self.assertIn('"verdict": "failed"', out.getvalue())
 
 
 if __name__ == "__main__":
