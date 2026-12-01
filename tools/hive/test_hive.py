@@ -10,6 +10,7 @@ import ast
 import base64
 import contextlib
 import hashlib
+from fractions import Fraction
 import io
 import json
 import os
@@ -13886,17 +13887,33 @@ class TestTheAgreementCore(unittest.TestCase):
     def answer(self, **changes):
         return {"drug": "D1", "effect": "helps", "dose": 100, "where": [[0, 7]], **changes}
 
+    def check(self, answer):
+        return agreement.check_answer(answer, self.SCHEMA, self.TABLES, self.TEXT)
+
     def test_an_answer_takes_only_the_units_fields_and_values_and_nothing_everywhere(self):
-        self.assertEqual(agreement.check_answer(self.answer(), self.SCHEMA, self.TABLES, self.TEXT), self.answer())
+        self.assertEqual(self.check(self.answer()), self.answer())
         nothing = {field: agreement.NOTHING for field in self.SCHEMA}
-        self.assertEqual(agreement.check_answer(nothing, self.SCHEMA, self.TABLES, self.TEXT), nothing, "« nothing here » is a value")
-        for wrong in (self.answer(drug="D9"), self.answer(effect="cures"), self.answer(dose=1001), self.answer(dose=float("nan")),
-                      self.answer(dose=True), self.answer(where=[]), self.answer(where=[[5, 5]]), self.answer(where=[[0, 99]]),
-                      self.answer(where=[[10, 20], [0, 5]]), self.answer(where=[[0, 5], [3, 9]]), self.answer(where=[[0, 1]] * 17),
-                      {**self.answer(), "note": "free text"}, {k: v for k, v in self.answer().items() if k != "dose"}, "text"):
+        self.assertEqual(self.check(nothing), nothing, "« nothing here » is a value")
+        for wrong in (self.answer(drug="D9"), self.answer(effect="cures"), self.answer(dose=1001), self.answer(dose=-1),
+                      self.answer(dose=float("nan")), self.answer(dose=float("inf")), self.answer(dose=10 ** 400), self.answer(dose=2.5),
+                      self.answer(dose=True), self.answer(dose="100"), self.answer(where=[]), self.answer(where=[[5, 5]]),
+                      self.answer(where=[[0, 99]]), self.answer(where=[[10, 20], [0, 5]]), self.answer(where=[[0, 5], [3, 9]]),
+                      self.answer(where=[[0, 1.0]]), self.answer(where=[[0, True]]), self.answer(where=[[n, n + 1] for n in range(0, 34, 2)]),
+                      self.answer(drug=["D1"]), {**self.answer(), "note": "free text"}, {k: v for k, v in self.answer().items() if k != "dose"}, "text"):
             with self.subTest(wrong=wrong):
                 with self.assertRaises(agreement.FormError):
-                    agreement.check_answer(wrong, self.SCHEMA, self.TABLES, self.TEXT)
+                    self.check(wrong)
+
+    def test_an_answer_has_one_canonical_form_so_the_same_opinion_is_one_value(self):
+        self.assertEqual(self.check(self.answer(dose=100.0)), self.answer(dose=100))
+        self.assertEqual(self.check(self.answer(dose=-0.0, where=[[0, 3], [3, 7]])), self.answer(dose=0, where=[[0, 7]]),
+                         "2.0 is 2, -0.0 is 0, touching ranges are one")
+        for schema, tables in (({"x": {"kind": "word", "words": ["yes", agreement.NOTHING]}}, {}),
+                               ({"x": {"kind": "table", "table": "t"}}, {"t": {"a", agreement.NOTHING}}),
+                               ({"x": {"kind": "colour"}}, {}), ({"x": {"kind": "table", "table": "missing"}}, {})):
+            with self.subTest(schema=schema):
+                with self.assertRaises(ValueError):
+                    agreement.check_answer({"x": "yes"}, schema, tables, b"")
 
     def test_a_seal_binds_its_member_and_its_unit_and_opens_only_with_its_own_salt_and_answer(self):
         sealed = agreement.seal(self.UNIT, 7, self.SALT, self.answer())
@@ -13909,51 +13926,88 @@ class TestTheAgreementCore(unittest.TestCase):
                 self.assertFalse(agreement.opens(sealed, unit, account, salt, answer), "a copied seal opens for nobody else")
         self.assertFalse(agreement.opens(sealed, self.UNIT, 7, b"short", self.answer()))
         self.assertFalse(agreement.opens(None, self.UNIT, 7, self.SALT, self.answer()))
+        self.assertFalse(agreement.opens(sealed, self.UNIT, True, self.SALT, self.answer()), "an account is a number, not a truth")
+        self.assertNotEqual(sealed[:16], agreement.commitment(self.UNIT, self.SALT, self.answer())[:16], "a seal and a commitment are told apart")
 
-    def test_a_field_settles_on_enough_independent_members_and_weight_past_the_margin_or_is_disputed(self):
-        weights = {"a": 1.0, "b": 1.0, "c": 1.0, "d": 0.5}
+    def test_a_field_settles_on_enough_weighty_independent_members_and_weight_past_the_margin_or_is_disputed(self):
+        weights = {"a": 1, "b": 1, "c": 1, "d": Fraction(1, 2)}
         settle = agreement.settle_field
-        self.assertEqual(settle([("a", "helps", True), ("b", "helps", True), ("c", "harms", True)], weights, 2, 0.5, 3), ("settled", "helps"))
-        self.assertEqual(settle([("a", "helps", True), ("b", "harms", True), ("c", "none", True)], weights, 2, 0.5, 3), ("disputed", None))
-        self.assertEqual(settle([("a", "helps", True), ("b", "harms", True)], weights, 2, 0.5, 3), ("open", None), "more members may come")
-        self.assertEqual(settle([("a", "helps", True), ("b", "helps", True), ("c", "harms", True)], weights, 2, 1.5, 3), ("disputed", None),
+        self.assertEqual(settle([("a", "helps", True), ("b", "helps", True), ("c", "harms", True)], weights, 2, Fraction(1, 2), 3), ("settled", "helps"))
+        self.assertEqual(settle([("a", "helps", True), ("b", "harms", True), ("c", "none", True)], weights, 2, Fraction(1, 2), 3), ("disputed", None))
+        self.assertEqual(settle([("a", "helps", True), ("b", "harms", True)], weights, 2, Fraction(1, 2), 3), ("open", None), "more members may come")
+        self.assertEqual(settle([("a", "helps", True), ("b", "harms", True)], weights, 2, Fraction(1, 2), 3, closed=True), ("disputed", None),
+                         "a unit closed with fewer openings than k_most is disputed")
+        self.assertEqual(settle([("a", "helps", True), ("b", "helps", True), ("c", "harms", True)], weights, 2, Fraction(3, 2), 3), ("disputed", None),
                          "two against one, short of the margin")
-        self.assertEqual(settle([("a", "helps", True), ("x", "helps", True), ("c", "harms", True)], weights, 2, 0.5, 3), ("disputed", None),
-                         "an account with no weight adds no weight, though it counts toward agree")
-        self.assertEqual(settle([("a", "helps", True), ("d", "helps", False)], weights, 2, 0.1, 3), ("open", None),
+        self.assertEqual(settle([("a", "helps", True), ("x", "helps", True)], weights, 2, Fraction(1, 2), 3, closed=True), ("disputed", None),
+                         "an account with no weight counts toward no agreement: nothing rests on one member")
+        self.assertEqual(settle([("a", "helps", True), ("x", "helps", True)], {**weights, "x": 0}, 2, 0, 3, closed=True), ("disputed", None))
+        self.assertEqual(settle([("a", "helps", True), ("d", "helps", False)], weights, 2, Fraction(1, 10), 3, closed=True), ("disputed", None),
                          "a member dealt after an opening never makes an agreement by itself")
-        tie = [("a", "helps", True), ("b", "helps", True), ("c", "harms", True), ("e", "harms", True), ("d", "helps", False)]
-        self.assertEqual(settle(tie, {**weights, "e": 1.0}, 2, 0.1, 5), ("settled", "helps"), "it breaks a tie between two values")
-        self.assertEqual(settle([("a", agreement.NOTHING, True), ("b", agreement.NOTHING, True)], weights, 2, 0.5, 3),
+        tie = [("a", "helps", True), ("b", "helps", True), ("c", "harms", True), ("e", "harms", True)]
+        self.assertEqual(settle(tie, {**weights, "e": 1}, 2, Fraction(1, 10), 4), ("tied", None), "a tie waits for a late member")
+        self.assertEqual(settle(tie + [("d", "helps", False)], {**weights, "e": 1}, 2, Fraction(1, 10), 4), ("settled", "helps"),
+                         "which breaks it")
+        self.assertEqual(settle(tie + [("d", "none", False)], {**weights, "e": 1}, 2, Fraction(1, 10), 4), ("tied", None),
+                         "a late vote for a third value breaks nothing")
+        self.assertEqual(settle([("a", "helps", True), ("b", "helps", True), ("c", "harms", True), ("d", "harms", False)], weights, 2, Fraction(1, 2), 3),
+                         ("settled", "helps"), "a late member cannot swing what is no tie")
+        zeros = [("x", "helps", True), ("y", "helps", True), ("z", "harms", True), ("w", "harms", True), ("d", "helps", False)]
+        self.assertEqual(settle(zeros, weights, 2, 0, 4), ("disputed", None), "a tie of weightless accounts is no tie to break")
+        self.assertEqual(settle([("a", agreement.NOTHING, True), ("b", agreement.NOTHING, True)], weights, 2, Fraction(1, 2), 3),
                          ("settled", agreement.NOTHING), "« nothing here » settles as a value does")
+        thirds = {"a": 0.1, "b": 0.2, "c": 0.3}
+        orders = {settle(order, thirds, 2, 0, 3) for order in ([("a", "x", True), ("b", "x", True), ("c", "y", True)],
+                                                                [("c", "y", True), ("b", "x", True), ("a", "x", True)])}
+        self.assertEqual(len(orders), 1, "exact sums: the order of the lines changes nothing")
+        for bad in ([("a", "helps", True), ("a", "harms", True)],):
+            with self.assertRaises(ValueError):
+                settle(bad, weights, 2, Fraction(1, 2), 3)
+        for bad_weights in ({"a": -1}, {"a": float("nan")}, {"a": True}):
+            with self.assertRaises(ValueError):
+                settle([("a", "helps", True)], bad_weights, 2, 0, 3)
         with self.assertRaises(ValueError):
-            settle([("a", "helps", True), ("a", "harms", True)], weights, 2, 0.5, 3)
+            settle([("a", "helps", True)], weights, 2, -1, 3)
 
-    def test_a_unit_is_settled_field_by_field(self):
+    def test_a_unit_is_settled_field_by_field_over_its_schema(self):
         openings = [("a", self.answer(), True), ("b", self.answer(dose=200), True), ("c", self.answer(dose=300), True)]
-        outcome = agreement.settle_unit(openings, {"a": 1, "b": 1, "c": 1}, 2, 0.5, 3)
+        outcome = agreement.settle_unit(openings, self.SCHEMA, {"a": 1, "b": 1, "c": 1}, 2, Fraction(1, 2), 3)
         self.assertEqual((outcome["drug"], outcome["effect"], outcome["dose"]), (("settled", "D1"), ("settled", "helps"), ("disputed", None)))
+        with self.assertRaises(ValueError):
+            agreement.settle_unit([("a", {"drug": "D1"}, True)], self.SCHEMA, {"a": 1}, 2, 0, 3)
 
-    def test_gold_scores_balanced_accuracy_so_that_neither_abstaining_nor_always_answering_passes(self):
+    def test_gold_scores_balanced_accuracy_over_both_kinds_so_that_no_single_habit_passes(self):
         value, nothing = self.answer(), {field: agreement.NOTHING for field in self.SCHEMA}
         golds = [value] * 5 + [nothing] * 5
-        self.assertEqual(agreement.gold_score([(truth, truth) for truth in golds]), (1.0, 10))
-        self.assertEqual(agreement.gold_score([(nothing, truth) for truth in golds]), (0.5, 10), "always abstaining")
-        self.assertEqual(agreement.gold_score([(value, truth) for truth in golds]), (0.5, 10), "always the same value")
-        self.assertEqual(agreement.gold_score([(None, truth) for truth in golds]), (0.0, 10), "a seal left unopened scores as wrong")
+        self.assertEqual(agreement.gold_score([(truth, truth) for truth in golds]), (1, 10))
+        self.assertEqual(agreement.gold_score([(nothing, truth) for truth in golds]), (Fraction(1, 2), 10), "always abstaining")
+        self.assertEqual(agreement.gold_score([(value, truth) for truth in golds]), (Fraction(1, 2), 10), "always the same value")
+        self.assertEqual(agreement.gold_score([(None, truth) for truth in golds]), (0, 10), "a seal left unopened scores as wrong")
+        self.assertEqual(agreement.gold_score([(value, value)] * 10), (Fraction(1, 2), 10), "a gold mix of one kind alone admits nobody")
+        self.assertEqual(agreement.gold_score([]), (0, 0))
         self.assertFalse(agreement.gold_hit(self.answer(dose=101), value), "a unit is right only if every field is")
+        self.assertFalse(agreement.gold_hit([["unhashable"]], value))
+        self.assertEqual(agreement.answer_kind({**nothing, "dose": 3}), "value", "one field with a value makes a value")
+        with self.assertRaises(ValueError):
+            agreement.answer_kind({})
         sealed = agreement.commitment(self.UNIT, self.SALT, value)
         self.assertEqual(sealed, agreement.commitment(self.UNIT, self.SALT, dict(reversed(list(value.items())))))
         self.assertNotEqual(sealed, agreement.commitment(self.UNIT, bytes(32), value))
 
     def test_guessing_passes_the_gold_route_with_a_chance_of_at_most_one_in_a_thousand(self):
-        self.assertAlmostEqual(agreement.chance_to_pass(0.5, 20, 0.9), (190 + 20 + 1) / 2 ** 20)
-        units = agreement.least_gold_units(0.5, 0.9)
-        self.assertEqual(units, 14, "a yes-or-no field at 0.9")
-        self.assertLessEqual(agreement.chance_to_pass(0.5, units, 0.9), 1 / 1000)
-        self.assertGreater(agreement.chance_to_pass(0.5, units - 1, 0.9), 1 / 1000)
-        self.assertLess(agreement.least_gold_units(0.01, 0.9), units, "a field with a large space needs fewer units")
-        self.assertIsNone(agreement.least_gold_units(0.95, 0.9), "no number of units keeps a near-certain guess out")
+        even = agreement.chance_to_pass(Fraction(1, 2), 7, 7, Fraction(9, 10))
+        self.assertLessEqual(even, Fraction(1, 1000))
+        self.assertEqual(agreement.chance_to_pass(Fraction(1, 2), 10, 0, Fraction(9, 10)), 0, "one kind alone: the other counts 0")
+        uneven = agreement.chance_to_pass(Fraction(1, 2), 10, 4, Fraction(9, 10))
+        self.assertGreater(uneven, even, "an uneven mix is easier to guess through its small side")
+        units = agreement.least_gold_units(Fraction(1, 2), Fraction(9, 10))
+        self.assertIsNotNone(units)
+        for more in range(units, 201, 2):
+            with self.subTest(units=more):
+                self.assertLessEqual(agreement.chance_to_pass(Fraction(1, 2), more // 2, more // 2, Fraction(9, 10)), Fraction(1, 1000))
+        self.assertGreater(agreement.chance_to_pass(Fraction(1, 2), (units - 2) // 2, (units - 2) // 2, Fraction(9, 10)), Fraction(1, 1000))
+        self.assertLess(agreement.least_gold_units(Fraction(1, 100), Fraction(9, 10)), units, "a field with a large space needs fewer units")
+        self.assertIsNone(agreement.least_gold_units(Fraction(19, 20), Fraction(9, 10)), "no number of units keeps a near-certain guess out")
 
 
 class TestTheBootstrap(unittest.TestCase):
