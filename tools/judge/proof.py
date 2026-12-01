@@ -193,10 +193,15 @@ def image_of():
 
 def load_runner():
     """The runner (proof/run.py), under a name of its own: never `run` in a process that imports this kind (the hive's
-    doctor and measure)."""
+    doctor and measure). No compiled file is written beside it: the kind's folder is what an answer about the tip records
+    (the hive's judge_identity)."""
     spec = importlib.util.spec_from_file_location("bee_proof_run", os.path.join(PROOF, "run.py"))
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = before
     return module
 
 

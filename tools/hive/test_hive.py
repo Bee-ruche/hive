@@ -14336,6 +14336,10 @@ class TestTheBootstrap(unittest.TestCase):
         self.assertIn("outside the languages", functions[0])
         self.assertTrue(any(line.startswith("FUNCTIONS 2 ") and "Length is no measure of time" in line for line in lines))
         self.assertFalse([line for line in lines if line.startswith("TASK ")], "no task with a guessed goal")
+        for kind, judge in (("build", "reference"), ("prove", "proof")):
+            with self.subTest(judge=judge):
+                self.assertEqual(self.first_tasks(clone, commit, "--kind", kind, "--judge", judge, "--files", "src/a.c")[0], 2,
+                                 "functions are candidates for a goal on a figure: no figure under a judge whose goals are « correct »")
 
     def test_a_ports_table_skips_other_rows_and_fenced_blocks_and_never_proposes_a_protected_or_owned_file(self):
         table = ("| Unit | What |\n| --- | --- |\n| `hive` | x |\n| `Has-dash` | y |\n| `not ok!` | z |\n| `done` | w |\n| `dir` | v |\n"
@@ -16070,6 +16074,10 @@ class TestTheTipAsACandidate(Base):
         (judges / "proof" / "checker").mkdir(parents=True, exist_ok=True)
         (judges / "proof" / "test_run.py").write_text("# a test\n")
         self.assertEqual(hive.judge_identity(self.v.registry, proof)[0], before, "a test of the judge judges nothing")
+        for left in ("__pycache__/run.cpython-312.pyc", "checker/.lake/build/bin/bee_verify"):  # (what Python or Lake leave in a checkout)
+            (judges / "proof" / left).parent.mkdir(parents=True, exist_ok=True)
+            (judges / "proof" / left).write_bytes(b"\0compiled")
+        self.assertEqual(hive.judge_identity(self.v.registry, proof)[0], before, "nothing compiled in a checkout moves what judges")
         (judges / "proof" / "checker" / "Verify.lean").write_text("-- the verdict\n")
         self.assertNotEqual(hive.judge_identity(self.v.registry, proof)[0], before, "a program of the proof kind's, two folders down")
         self.assertEqual(hive.judge_identity(self.v.registry, config)[0], reference_before, "the reference kind does not read the proof kind's folder")
@@ -19424,6 +19432,18 @@ class TestTheMeasure(Base):
 
     def test_the_proof_judge_mounts_and_asks_for_root_or_sudo(self):
         self.mounting_kind_asks_for_root_or_sudo("proof")
+
+    def test_a_proof_tip_is_measured_against_itself_and_its_fakes_as_candidates(self):
+        """A proof project's tip holds stubs the judge refuses as a candidate: measure judges it against itself (the
+        kind's canary through every step), for the proof file of the statement an open task names. A fake is a candidate
+        all the same: judged with `question`, never as the tip itself, whose answer would say nothing of the fake."""
+        self.proof_project()
+        code, lines, err = self.measure([{"code": 0, "report": {}}, {"code": 1, "report": {}}], "--times", "1", "--fakes")
+        self.assertEqual((code, err), (0, ""), lines)
+        self.assertEqual([(asked["task"]["files"], asked["named"], asked["same"][0] == asked["same"][1]) for asked in self.asked],
+                         [(["Proofs/add_comm.lean"], {}, True), (["Proofs/add_comm.lean"], {"question": True}, True)])
+        self.assertTrue(any(line.startswith("OK fake-toy-0001-empty: refused, as it must be") for line in lines), lines)
+        self.assertIn("CANNOT phases: the proof judge bounds each step's time and memory and measures none", "\n".join(lines))
 
     def test_a_kind_whose_judge_mounts_nothing_is_not_asked_for_root(self):
         """The refusal is the kind's: a kind JUDGE_MOUNTS does not name is judged without root or sudo (no kind is such

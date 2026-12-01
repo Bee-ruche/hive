@@ -7446,8 +7446,8 @@ def judge_identity(registry_root, config):
     """(tools, settings): what judges, as two SHA-256 digests an answer about the tip records. tools: the protocol's
     judge programs (the files of TIP_JUDGE_FOLDER, their tests aside) and the hive's own call of the kind that answers
     (reference_judge, or proof_judge for the proof kind, as this file defines them), as this run holds them; for the proof
-    kind, also every file of its own folder (TIP_PROOF_FOLDER, at any depth, its tests aside: the runner, the two programs,
-    the list of kinds, the image, the canary); settings: the project's judge settings (settings_digest). An answer is
+    kind, also every file of its own folder (TIP_PROOF_FOLDER, at any depth, its tests aside, and what Python or Lake
+    leave there aside, __pycache__ and .lake: the runner, the two programs, the list of kinds, the image, the canary); settings: the project's judge settings (settings_digest). An answer is
     carried to another run only under the same two: a judge changed since may answer otherwise. The reference kind's
     digest is the one it had before the proof kind came."""
     proof = config["judge"]["kind"] == "proof"
@@ -7458,7 +7458,8 @@ def judge_identity(registry_root, config):
             digest.update(b"\0" + path.name.encode("utf-8", "surrogateescape") + b"\0" + path.read_bytes())
     folder = Path(registry_root) / TIP_PROOF_FOLDER
     if proof and folder.is_dir() and not folder.is_symlink():
-        for path in sorted((p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()), key=lambda p: p.relative_to(folder).as_posix()):
+        kept = (p for p in folder.rglob("*") if p.is_file() and not p.is_symlink() and not {"__pycache__", ".lake"} & set(p.relative_to(folder).parts))
+        for path in sorted(kept, key=lambda p: p.relative_to(folder).as_posix()):
             if not path.name.startswith("test_"):
                 digest.update(b"\0" + path.relative_to(folder).as_posix().encode("utf-8", "surrogateescape") + b"\0" + path.read_bytes())
     return digest.hexdigest(), settings_digest(config)
@@ -9197,7 +9198,7 @@ def first_task_lines(repo, commit, read_at, judge, units, unit_file, files, most
                      + (f", {skipped} row(s) skipped (a header, or a name other than letters, digits, - and _)" if skipped else "")
                      + ". Each TASK holds no id: write its id, title, context, size and tier before it goes into the tasks file.")
     if files:
-        if judge == "reference":
+        if judge in ("reference", "proof"):
             raise HiveError("--files lists functions for a goal on a figure, whose judge is of kind common or relay")
         if not 1 <= most <= FUNCTIONS_MOST:
             raise HiveError(f"--most: from 1 to {FUNCTIONS_MOST}")
@@ -10453,8 +10454,10 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
     (work / "judge").mkdir()
     (work / "trees").mkdir()
     judge = judge_of(args.registry, settings, str(work / "judge"))
-    # (a proof tip holds stubs the judge refuses as a candidate: it is measured against itself, the kind's canary through every step)
+    # (a proof tip holds stubs the judge refuses as a candidate: it is measured against itself, the kind's canary through every step;
+    # a fake is a candidate all the same, and the kinds that take `question` judge it as one, never as the tip itself)
     question = {"question": True} if kind in ("relay", "reference") else {}
+    as_a_candidate = {"question": True} if kind in ("relay", "reference", "proof") else {}
     tree, history, chosen = tree_of(repo, tip), settings.get("history") or (), measure_tasks(kind, manifest, config, tasks)
     open_tasks = [task for _, task in sorted(tasks.items()) if not task.get("closed")]
     faked = open_tasks[:FAKE_TASKS] if getattr(args, "fakes", False) else []
@@ -10492,7 +10495,7 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
         def ask_fake(task, path, content):
             heard = []
             answer = judge_fake(repo, judge, Path(tempfile.mkdtemp(prefix="fake-", dir=work / "trees")), tip, tree, task, path, content, history,
-                                read=lambda folder: heard.append(judges_reason(folder)), **question)
+                                read=lambda folder: heard.append(judges_reason(folder)), **as_a_candidate)
             return {**answer, "reason": heard[0]} if isinstance(answer, dict) and heard and heard[0] else answer
         if any(code == 2 for _, code, _, _, _, _ in runs):
             out.say("NOTE", "fakes", "not judged: the judge failed on the tip, and would fail on each fake")
