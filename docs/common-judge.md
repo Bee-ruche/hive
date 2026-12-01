@@ -112,7 +112,10 @@ as old (`f_fsid` is drawn by the kernel at each mount), and no container's outpu
 (test_same_mounts). What still follows the progress, as the clock does: the container's root, Docker's overlay on the host's
 disk (its inode, free space and, with the containerd image store, its layers' numbers in `/proc/self/mountinfo`), and
 kernel-wide counters (unique mount ids, the inode numbers of each container's cgroup and message queues, the host's process
-count in `/proc`'s links).
+count in `/proc`'s links). The mount ids and anonymous device numbers (major 0) in mount lines, `statx` and an `f_fsid` taken
+from the device come from pools the kernel shares with the whole host and reuses once freed: the same in every container on a
+quiet host, they may differ on a busy one, which the judge cannot prevent; what stays fixed is the tree of mounts and which
+paths share a device (test_same_mounts compares them by their rank in each container's record).
 
 **Per-scenario isolation (ruche-0036).** In the measurements and the instruction count, each scenario runs in its own
 container (above), with a fresh `/tmp` and a fresh output folder mounted on `/outputs`: of all the outputs, it sees only its

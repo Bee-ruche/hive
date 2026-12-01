@@ -60,8 +60,8 @@ test_verify_refuses_a_report_changed_after_it_was_published); a fixed metric rea
 (test_mixed_input_same_output_as_in_verification); each execution on its own tmpfs (test_each_execution_on_its_own_tmpfs),
 unmounted at once (test_tmpfs_in_use_is_an_error); the judge's mounts in one order whatever order Docker draws for those of
 equal depth (test_one_mount_order_whatever_docker_draws); with Docker, test_same_mounts: identical scenarios at different
-positions, variant passes, repetitions and modes see the same thing, mount by mount (REST aside), and none sees what another
-left in its outputs.
+positions, variant passes, repetitions and modes see the same thing, mount by mount (REST aside; mount ids and anonymous
+devices compared by their rank in each record, TestRenumbered), and none sees what another left in its outputs.
 
 ruche-0136: a failure of the machine (Docker, its runtime) is an error of the environment, read on Docker's own record; a judged
 code that mimics one stays a refusal (test_machine_failure_is_an_environment_error, test_judged_code_that_mimics_a_failure_stays_a_refusal,
@@ -928,6 +928,60 @@ class TestSameConditions(unittest.TestCase):
             self.assertEqual(reading.require(outputs[c], f"{s}/output"), s.encode())
 
 
+class TestRenumbered(unittest.TestCase):
+    """test_same_mounts, without Docker: mount ids and anonymous devices, numbers the kernel hands out to the whole host, are
+    compared by their rank in each container's record (renumbered), which keeps the tree of mounts and which paths share a
+    device: containers made alike compare equal whatever numbers the host left them, and any other tree or sharing differs."""
+
+    # Two containers of one side, made alike, as a GitHub runner recorded them (Tests run 45284136413, 23 November 2026, the f
+    # side's first container and its second): the first's mount ids and devices came out other than the five next ones'. The
+    # stat:/proc lines are made up (REST: the run did not print them).
+    FIRST = {"mount:/proc": "540 538 0:62 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw",
+             "stat:/proc": "1 0:62 200 40555 0 0 0", "fsid:/proc": "3e:0",
+             "mount:/dev": "541 538 0:63 / /dev rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755,inode64",
+             "stat:/dev": "1 0:63 5 40755 0 0 340",
+             "mount:/proc/kcore": "516 540 0:63 /null /proc/kcore rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755,inode64",
+             "stat:/proc/kcore": "5 0:63 1 20666 0 0 0",
+             "mount:/chrono": "551 538 0:51 /chrono /chrono ro,nosuid,nodev,relatime - tmpfs tmpfs rw,size=4194304k",
+             "stat:/chrono": "2 0:51 2 40755 1001 1001 60", "fsid:/chrono": "5d1b2c3a:9e0f4d21",
+             "mount:/inputs": "553 538 0:51 /inputs /inputs ro,nosuid,nodev,relatime - tmpfs tmpfs rw,size=4194304k",
+             "stat:/inputs": "11 0:51 4 40755 1001 1001 100", "stat:/inputs/#0": "absent", "stat:/variant/#0": "7 8:1 1 100755 0 0 9"}
+    NEXT = {"mount:/proc": "353 351 0:61 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw",
+            "stat:/proc": "1 0:61 200 40555 0 0 0", "fsid:/proc": "3d:0",
+            "mount:/dev": "354 351 0:62 / /dev rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755,inode64",
+            "stat:/dev": "1 0:62 5 40755 0 0 340",
+            "mount:/proc/kcore": "254 353 0:62 /null /proc/kcore rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755,inode64",
+            "stat:/proc/kcore": "5 0:62 1 20666 0 0 0",
+            "mount:/chrono": "365 351 0:46 /chrono /chrono ro,nosuid,nodev,relatime - tmpfs tmpfs rw,size=4194304k",
+            "stat:/chrono": "2 0:46 2 40755 1001 1001 60", "fsid:/chrono": "5d1b2c3a:9e0f4d21",
+            "mount:/inputs": "402 351 0:46 /inputs /inputs ro,nosuid,nodev,relatime - tmpfs tmpfs rw,size=4194304k",
+            "stat:/inputs": "11 0:46 4 40755 1001 1001 100", "stat:/inputs/#0": "absent", "stat:/variant/#0": "7 8:1 1 100755 0 0 9"}
+
+    def test_containers_made_alike_compare_equal(self):
+        self.assertNotEqual(self.FIRST, self.NEXT)
+        first, raw = renumbered(self.FIRST)
+        self.assertEqual(renumbered(self.NEXT)[0], first)
+        self.assertEqual([first[k].split(" - ")[0] for k in self.FIRST if k.startswith("mount:")],
+                         ["#0 #1 0:#0 / /proc rw,nosuid,nodev,noexec,relatime", "#2 #1 0:#1 / /dev rw,nosuid",
+                          "#3 #0 0:#1 /null /proc/kcore rw,nosuid", "#4 #1 0:#2 /chrono /chrono ro,nosuid,nodev,relatime",
+                          "#5 #1 0:#2 /inputs /inputs ro,nosuid,nodev,relatime"])
+        self.assertEqual([first[k] for k in ("stat:/proc/kcore", "fsid:/proc", "fsid:/chrono", "stat:/inputs/#0", "stat:/variant/#0")],
+                         ["5 0:#1 1 20666 0 0 0", "device 0:#0", "5d1b2c3a:9e0f4d21", "absent", "7 8:1 1 100755 0 0 9"])
+        self.assertEqual((raw["mount:/chrono"], raw["stat:/inputs"], raw["fsid:/proc"]), (("551", "538", "0", "51"), ("0", "51"), ("0", "62")))
+        self.assertEqual(set(raw), {k for k in self.FIRST if k.startswith(("mount:", "stat:"))} - {"stat:/inputs/#0"} | {"fsid:/proc"})
+        self.assertEqual((fsid_of_device(0, 61), fsid_of_device(0, 300), fsid_of_device(8, 1)), ("3d:0", "10002c:0", "801:0"))
+
+    def test_another_tree_or_sharing_differs(self):
+        for key, value in (("mount:/proc/kcore", "254 351 0:62 /null /proc/kcore rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755,inode64"),
+                           ("mount:/inputs", "402 365 0:46 /inputs /inputs ro,nosuid,nodev,relatime - tmpfs tmpfs rw,size=4194304k"),
+                           ("mount:/inputs", "365 351 0:46 /inputs /inputs ro,nosuid,nodev,relatime - tmpfs tmpfs rw,size=4194304k"),
+                           ("mount:/inputs", "402 351 0:70 /inputs /inputs ro,nosuid,nodev,relatime - tmpfs tmpfs rw,size=4194304k"),
+                           ("stat:/inputs", "11 0:62 4 40755 1001 1001 100"), ("stat:/chrono", "2 8:2 2 40755 1001 1001 60"),
+                           ("stat:/variant/#0", "7 8:2 1 100755 0 0 9"), ("fsid:/proc", "3e:0"), ("fsid:/chrono", "1:0")):
+            with self.subTest(key=key, value=value):
+                self.assertNotEqual(renumbered({**self.NEXT, key: value})[0], renumbered(self.FIRST)[0])
+
+
 class TestShuffle(unittest.TestCase):
     """Verification inputs are mixed into the measured inputs, drawn from the judge's seed (A and B get the same); every
     input is written shuffled and renamed, the plugin keeping its names."""
@@ -1141,6 +1195,17 @@ def emulated_variant(build_folder, folder):
     return folder
 
 
+def fstype_of(point):
+    """The type of the file system mounted last on `point` (a real path), read in /proc/self/mountinfo; None if none is."""
+    found = None
+    with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as f:
+        for line_text in f:
+            fields = line_text.split()
+            if re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[4]) == point:
+                found = fields[fields.index("-") + 1]
+    return found
+
+
 class TestOrderAndFingerprints(unittest.TestCase):
     """ruche-0036, without Docker: judge.main on the toy with two scenarios per side, container.Docker emulated."""
 
@@ -1228,17 +1293,24 @@ class TestOrderAndFingerprints(unittest.TestCase):
 
     def test_each_execution_on_its_own_tmpfs(self):
         """ruche-0117: each container's folders are on a tmpfs mounted for it alone, of fixed bounds: whatever the containers
-        before it wrote, each finds the same free space and the same device, and nothing of it remains after the judge."""
+        before it wrote, each finds a mount point of its own, of type tmpfs (/proc/self/mountinfo), on a device other than its
+        parent folder's, of the same size and files, holding only what the judge put there (its outputs folder empty when it
+        starts), and nothing of it remains after the judge. The device's number is not compared from one container to the
+        next: the kernel hands out anonymous device numbers to the whole host and reuses them once freed, so they agree only
+        on a quiet host (the judge cannot make them agree on a busy one; test_same_mounts compares which paths share one)."""
         seen_items = []
 
         def after(emulated):
             written = emulated.containers[-1]["written"][0]
-            st, fs = os.stat(written), os.statvfs(written)
-            seen_items.append((st.st_dev, fs.f_blocks * fs.f_frsize, fs.f_files, os.path.ismount(os.path.dirname(written))))
-            self.assertEqual(sorted(os.listdir(os.path.dirname(written))), ["chrono", "etc", "inputs", "outputs", "variant"])
+            root = os.path.realpath(os.path.dirname(written))
+            fs = os.statvfs(written)
+            seen_items.append((os.path.ismount(root), fstype_of(root), os.stat(root).st_dev != os.stat(os.path.dirname(root)).st_dev,
+                               os.stat(written).st_dev == os.stat(root).st_dev, fs.f_blocks * fs.f_frsize, fs.f_files))
+            self.assertEqual(sorted(os.listdir(root)), ["chrono", "etc", "inputs", "outputs", "variant"])
         _, emulated = self.run_the_judge(after)
         self.assertEqual(len(seen_items), len(emulated.containers))
-        self.assertEqual(set(seen_items), {(seen_items[0][0], 4 << 30, 262144, True)})
+        self.assertEqual(set(seen_items), {(True, "tmpfs", True, True, 4 << 30, 262144)})
+        self.assertEqual({(c["fresh"], c["tmpfs"]) for c in emulated.containers}, {(True, True)})
         self.assertFalse(any(os.path.ismount(os.path.dirname(c["written"][0])) for c in emulated.containers))
 
     def test_suspicious_most_serious_first(self):
@@ -2854,6 +2926,49 @@ def mounts_reading(text):
             for key, _, value in (line_text.partition("=") for line_text in text[beginning:end].splitlines()[1:])}
 
 
+MOUNT_LINE = re.compile(r"(\d+) (\d+) (\d+):(\d+) ")  # a mountinfo line's mount id, its parent's, its device
+STAT_LINE = re.compile(r"(\d+) (\d+):(\d+) ")  # MOUNTS' statx: inode, device
+
+
+def fsid_of_device(major, minor):
+    """statfs's f_fsid for a file system that gives none of its own (proc, devpts, mqueue…): its device, as the kernel
+    encodes it (new_encode_dev, the high word 0), printed as MOUNTS prints f_fsid."""
+    return f"{(minor & 0xff) | (major << 8) | ((minor & ~0xff) << 12):x}:0"
+
+
+def renumbered(survey):
+    """A record of MOUNTS with the numbers the kernel hands out to the whole host, and reuses once freed, replaced by their
+    rank of first appearance in the record (its own order: mountinfo's, then each tree's): the mount ids of the mount lines,
+    a line's own and its parent's in one numbering (the tree's shape is kept); anonymous devices (major 0), in mount lines,
+    statx and an f_fsid that is its path's device, in one numbering (which paths share a device is kept; any other major is
+    kept as it is). Two containers made alike thus give the same record whatever the host does meanwhile, which a raw
+    number shows only on a quiet host. Returns ({key: value renumbered}, {key: its raw numbers}, for each key renumbered)."""
+    ids, devices, result, raw = {}, {}, {}, {}
+
+    def rank(table, value, prefix):
+        return table.setdefault(value, f"{prefix}{len(table)}")
+
+    def device(major, minor):
+        return rank(devices, minor, "0:#") if major == "0" else f"{major}:{minor}"
+    for key, value in survey.items():
+        line = key.startswith("mount:") and MOUNT_LINE.match(value)
+        stat = key.startswith("stat:") and STAT_LINE.match(value)
+        if line:
+            mount_id, parent, major, minor = raw[key] = line.groups()
+            result[key] = f"{rank(ids, mount_id, '#')} {rank(ids, parent, '#')} {device(major, minor)} {value[line.end():]}"
+        elif stat:
+            inode, major, minor = stat.groups()
+            raw[key] = major, minor
+            result[key] = f"{inode} {device(major, minor)} {value[stat.end():]}"
+        elif key.startswith("fsid:") and (path_stat := STAT_LINE.match(survey.get("stat:" + key[5:], ""))) \
+                and value == fsid_of_device(int(path_stat.group(2)), int(path_stat.group(3))):
+            raw[key] = path_stat.group(2, 3)
+            result[key] = "device " + device(*raw[key])
+        else:
+            result[key] = value
+    return result, raw
+
+
 # Every container of a side gets the same inputs, whatever the step, repetition or mode (test_same_mounts): four verification
 # inputs per side, two measured inputs and two mixed-in ones per repetition, as many in the instruction count.
 SAME_INPUTS = """
@@ -3268,7 +3383,14 @@ class TestJudgeAgainstVariants(unittest.TestCase):
         every mode (verification, timed, instruction count), sees the same thing, mount by mount: mount lines, inode, device,
         links, mode, owner, size, access and modification times, directory order, statfs; the ages of its change and birth
         times within AGE_MAX_MS; each tmpfs's f_fsid the same or drawn anew; REST aside (outside the judge's mounts). The
-        8 MiB each container leaves in its outputs are seen by none of the others."""
+        8 MiB each container leaves in its outputs are seen by none of the others.
+        Mount ids and anonymous devices are compared renumbered (renumbered): the tree of mounts and which paths share a
+        device, exactly. Their raw numbers come from pools the kernel shares with the whole host and reuses once freed: on a
+        busy host they differ between containers made alike (a GitHub runner's, at random: the first container apart, or the
+        first three), which the judge cannot prevent, as with mnt and fsid. This test therefore no longer proves that the raw
+        numbers are the same in every container; it still fails on a split by mode: the raw number of a key the same in every
+        timed container, and in no verification or instruction-count container (a difference the judge would make; the host's
+        noise has not made one: the verification containers it set apart had their numbers in the instruction count's)."""
         base = toy_with_four_scenarios(os.path.join(self.workdir, "base-same-mounts"), self.toy)
         with open(toy_file(base, "plugin"), "a", encoding="utf-8") as f:
             f.write(SAME_INPUTS)
@@ -3281,10 +3403,13 @@ class TestJudgeAgainstVariants(unittest.TestCase):
         self.assertEqual(code, 0)
         unfolding = json.loads(output_text.getvalue())["judge"]["scenarios"]["steps"]
         self.assertEqual([(e["step"], e["variants"]) for e in unfolding], [("measurement", "AB"), ("measurement", "BA"), ("instructions", "AB")])
-        by_side = {}
+        by_side, raws = {}, []
         for entry, error in containers:
-            survey = mounts_reading(error)
-            if entry.splitlines()[1].split()[1] == "1":
+            survey, raw_numbers = renumbered(mounts_reading(error))
+            _, options, line_text = entry.splitlines()
+            raws.append(("instructions" if options.split()[1] == "1" else "verification" if line_text.split("\t")[0] == "verify"
+                         else "timed", raw_numbers))
+            if options.split()[1] == "1":
                 survey = {k: v for k, v in survey.items() if k not in REST_INSTRUCTIONS}
             now_instant = float(survey.pop("now"))
             for key in [k for k in survey if k.startswith("times:") and not k[6:].startswith(JUDGE_MOUNTS)]:
@@ -3305,6 +3430,14 @@ class TestJudgeAgainstVariants(unittest.TestCase):
                         self.assertIn(len(set(values_of)), (1, len(values_of)), values_of)
                     else:
                         self.assertEqual(len(set(values_of)), 1, values_of)
+        self.assertEqual(sorted(mode for mode, _ in raws), ["instructions"] * 2 + ["timed"] * 8 + ["verification"] * 2)
+        for key in sorted(set().union(*(r for _, r in raws))):
+            if key in REST or key.startswith(REST_PREFIXES):
+                continue
+            timed = {r[key] for mode, r in raws if mode == "timed" and key in r}
+            others = {r[key] for mode, r in raws if mode != "timed" and key in r}
+            with self.subTest(split_by_mode=key):
+                self.assertFalse(len(timed) == 1 and others and not timed & others, (timed, others))
 
     def run_modes(self, source_b, modes):
         """B built and run by the judge's own containers on one /inputs (the f side of a repetition), once per mode:
