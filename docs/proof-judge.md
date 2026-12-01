@@ -82,8 +82,11 @@ What the list allows:
 - `set_option` for named numbers alone, with a ceiling (`maxHeartbeats` at most a million, `maxRecDepth` at most ten
   thousand), at any level;
 - in proofs and terms, a named list of kinds (`by`, `fun`, `show`, `have`, `calc`, `exact`, `refine`, `intro`,
-  `apply`, `rw`, `simp`, `omega`, `linarith`, `nlinarith`, `norm_num`, `ring`, `field_simp`, `decide`, `rfl`,
-  `induction`, `cases`, `rcases`, `obtain`, `use`…), everything else refused.
+  `apply`, `rw`, `simp`, `omega`, `decide`, `rfl`, `induction`, `cases`, `rcases`, `obtain`, `·`, `case`, `next`,
+  `by_cases`, and the shorthand `simpa`, `rintro`, `left`, `right`, `rwa`, `congr`, `funext`, `match`, `nomatch`, `▸`,
+  and `grind`…), everything else refused. Each name of the list is one Lean really gives: the suite fails on a name no
+  accepted case produces (proofBee, the first real project, found constructs the list meant to allow refused for want
+  of that check: the focusing dot, `calc`, `next`, `by_cases`, doc comments, sections).
 
 What falls outside the list, by name, so that nobody mistakes the list for a suggestion:
 - every `#` command (`#eval`, `#exit`…);
@@ -99,7 +102,9 @@ What falls outside the list, by name, so that nobody mistakes the list for a sug
   refuse it (`decide +kernel` stays allowed: the kernel evaluates terms, not compiled code);
 - `export`, `deriving instance`, the modifiers `partial`, `unsafe`, `private`, `nonrec`, and the attributes
   `csimp`, `implemented_by`, `extern`, `export`;
-- tactics that search or reach outside (`exact?`, `apply?`, `hint`, `says`, `polyrith`, which asks a server);
+- tactics that search or reach outside (`exact?`, `apply?`, `hint`, `says`, `polyrith`, which asks a server), and
+  `grind?` and `grind =>`, its suggestion and its interactive mode;
+- a section marked `meta` or `public`, or with attributes: `noncomputable section` alone;
 - quotations, and string literals, which carry `include_str` (reading a file at compile time) and syntax built from
   strings.
 
@@ -213,8 +218,9 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   `import all`, `maxHeartbeats` past its ceiling, a weaker statement, an added hypothesis, an argument made implicit,
   local instances that change what `+` means, another universe, a name holding a line break. Honest files with
   structures, inductive types, `deriving`, `@[simp]`, recursive definitions and a `set_option` within its ceiling must
-  be accepted. The cases that say so are compiled again by plain Lean, with no whitelist, as a subverted first step
-  would leave them: the second step alone must still refuse them.
+  be accepted, and a corpus (`ok_corpus.lean`, `ok_widened.lean`, `ok_grind.lean`) holds between them every kind of
+  the list, which `suite.sh` checks with `bee_compile --kinds`. The cases that say so are compiled again by plain
+  Lean, with no whitelist, as a subverted first step would leave them: the second step alone must still refuse them.
 
 - **The runner** (`run.py`, tested by `test_run.py` in the same CI job) runs the two programs, each in a fresh
   container of the image, with the common judge's launcher: no network, a read-only system, no capability, user 65534,
