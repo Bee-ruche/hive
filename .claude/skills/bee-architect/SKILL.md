@@ -503,8 +503,10 @@ with 2 and `hive: --project: one of the projects hive/projects.json lists`. List
   again.
 - A long pin's log: a newer hive, by the pin line alone (section 9), the doctor run again after it.
 - Backlog lines held back for `gate` or `files`: mend them in `hive/backlog.jsonl`, pushed to `<published>` with the
-  architect's yes (one of this guide's pushes, rule 3). `needs` and `parent` wait for another task to be done or
-  closed. For `not_shown_failing`, wait for the judge's proof (`tip.json`), or, once a run of the judge by hand at the
+  architect's yes (one of this guide's pushes, rule 3). `needs` waits for another task to be done, and `parent` for
+  another to be done or closed. `needs_closed` (a line that needs a task closed without being done, named in `need`)
+  waits for ever: write it again to need the task cut from that one, or take it out, with the same yes. For
+  `not_shown_failing`, wait for the judge's proof (`tip.json`), or, once a run of the judge by hand at the
   tip showed the task failing, give the cutter the architect's word (`--failing`, `docs/cutter.md`, "The proof at the
   tip").
 - Stuck tasks, disagreements, errors, `cannot_run`, `assistant_refused`: read those tasks' lines in the ledger

@@ -80,7 +80,11 @@ The rules that keep the ledger's history true:
   follows `parent` to add up a lineage.
 - **A task that is dealt, or whose candidate waits for the judge, is never closed or changed.**
 - `needs` names tasks of the same file, without a cycle. Until the deal reads it, the cutter publishes a task only
-  once what it needs is done.
+  once what it needs is done. A closed task is never done, and never taken as done: a line of the backlog that needs
+  one, directly or through other lines of the backlog not published yet, waits for ever. The cut says so
+  (`needs_closed`, with the closed task it reaches, `need`), before any other wait on what it needs; the forecast
+  leaves such lines out of its stock and suggests writing them again (`needs_closed`). Write the line again to need
+  the task cut from the closed one (its child, whose `parent` names it), or take it out.
 - The project's page draws the map from these links, given the project's task file (`tools/hive/page.py --tasks`):
   the tree of cuts, each task under the one it was cut from, what each task waits for, and how each stands (open,
   dealt, done, closed); a branch whose tasks are all done or closed is one row, and on a large map the rows that lead to
@@ -263,7 +267,9 @@ within `cutter.changes` lines added or closed:
    project's own run asks the judge ("The proof at the tip", below), or, the manual way, the architect runs it and
    gives their word (`--failing <id>`). A line not shown to fail yet waits (`not_shown_failing`); one a run of the
    judge showed the tip passes already waits (`shown_passing`): the task is done, or empty, whatever word is given. A
-   line the gate would refuse waits (`gate`) for the architect to mend it, and the rest of the cut goes on.
+   line the gate would refuse waits (`gate`) for the architect to mend it, and the rest of the cut goes on. A line
+   that needs a task closed without being done waits for ever (`needs_closed`, "The map"), for the architect to
+   write it again.
 3. **It says what is left to do** against its aim (`left`, `aim`, `short`, and `pace`: "How many tasks"),
    whether the project **starves** (nothing left to do), and what it left undone and why, as codes: the AI cutter's
    work, or the architect's.
@@ -320,7 +326,9 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
 - **The queue** is the tasks left to do (open or dealt); it counts them by tier too, since a member is dealt
   only tasks of its own tier or below (`Hive-Tier`), and a task is of tier 1 unless it says otherwise; **the stock** adds the backlog's lines not published yet,
   those whose `needs` are all done (`cleared`: the gate, their files or the proof at the tip may still hold one back,
-  so the stock is the most a cut could publish) and the others (`waiting`). With the judge's answers about the tip the
+  so the stock is the most a cut could publish) and the others (`waiting`). A line that needs a task closed without
+  being done, directly or through other lines of the backlog ("The map"), is never published as it is: it is counted
+  apart (`needs_closed`), said beside the stock, and left out of when the stock runs out. With the judge's answers about the tip the
   state holds and the commit of the branch the hive writes, it tells, of the cleared lines, those a cut may publish
   now (`proven`: a goal on a figure, or a « correct » one the judge showed to fail twice at this very tip, for this
   line, under this judge) from those that wait for the proof at the tip, and those the tip passes already (`passing`:
@@ -343,6 +351,8 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
   - `write_tasks`: no backlog line is cleared, and the tasks run out within fourteen days. A project that is done
     says so by pausing it (`"paused": true`): its forecast then asks for nothing;
   - `no_cut_duty`: no account is dealt cut duties (`trusted.accounts`), so the backlog is published only by hand;
+  - `needs_closed`: backlog lines need a task closed without being done, directly or through other lines, with how
+    many: they wait for ever. Write each again to need the task cut from the closed one (its child), or take it out;
   - `raise_open_more`: the pace asks for more open tasks than `cutter.open` plus `cutter.open_more`;
   - `more_areas`: every separate area of files is held while tasks are left: more volunteers need work in more
     separate files;

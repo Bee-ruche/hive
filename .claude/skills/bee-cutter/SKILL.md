@@ -102,16 +102,18 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   `signalled` ones first**, before any task you write because the project is short: no rule will cut them, and the
   tally keeps listing them (`signalled`: closed by C1, no task cut from them yet) in later cycles until one of yours
   names them as its `parent`.
-- `waiting`: tasks it left for later, with the reason (`dealt`, `needs`, `parent`, `files`, `not_shown_failing`,
+- `waiting`: tasks it left for later, with the reason (`dealt`, `needs_closed`, `needs`, `parent`, `files`, `not_shown_failing`,
   `shown_passing`, `gate`, `enough_open`, `changes`): what holds a line back of its own first, `enough_open` and
   `changes` only when nothing else does. Nothing to do for them in this run, but `files`,
   `not_shown_failing` (a task « correct » no run of the judge has shown to fail at the tip yet: the project's quiet
   runs, with no candidate and no task held, ask, two planned tasks at most per run, and a failure counts once two runs
   saw it, six hours apart at least), `shown_passing` (a run of the judge showed the tip passes it already: done, or empty; it is asked
   again a day later, and the architect clears it at once by changing the line, or takes the line out of the backlog
-  when the task is done) and `gate` (a line of the backlog the gate would refuse: the architect mends it), which you
-  report. You do not mend, clear or remove a line of the backlog that waits (`shown_passing`, `gate`): that is the
-  architect's. You still add your own new lines to the backlog, as "Writing tasks" says.
+  when the task is done), `gate` (a line of the backlog the gate would refuse: the architect mends it) and
+  `needs_closed` (a line that needs a task closed without being done, directly or through other lines of the backlog,
+  named in `need`: it waits for ever, and the architect writes it again to need the task cut from that one), which
+  you report. You do not mend, clear or remove a line of the backlog that waits (`shown_passing`, `gate`,
+  `needs_closed`): that is the architect's. You still add your own new lines to the backlog, as "Writing tasks" says.
 - `left`, `aim`, `short`: the tasks left to do, the project's target (`cutter.open`, or with `cutter.open_more` what its pace
   asks: `pace` says the tasks held and the acceptances it read, docs/cutter.md "How many tasks"), what is missing. **`starving`:
   nothing is left to do: the first line of your report**, which says whether this cycle ends it.

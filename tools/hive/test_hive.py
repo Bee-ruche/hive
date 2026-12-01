@@ -15086,6 +15086,38 @@ class TestTheCut(unittest.TestCase):
         self.assertEqual((said["waiting"], said["added"]), ([{"id": "toy-0019", "because": "gate"}], [{"id": "toy-0020", "from": "backlog"}]),
                          "a line the gate would refuse waits for the architect, and the rest of the cut goes on")
 
+    def test_a_line_that_needs_a_closed_task_waits_for_ever_and_says_which(self):
+        """A closed task is never done (the cutter closes a task to cut it again): a line that needs one, directly or
+        through other lines of the backlog, waits « needs_closed », before « needs », with the task it reaches
+        (`need`). A closed task is never taken as done; one that is done is done."""
+        self.config["cutter"]["open"] = 6
+        task = lambda number, **more: {"id": f"toy-00{number}", "title": f"Task {number}", "files": ["lib.c"], "goal": PROVED_GAIN, **more}  # noqa: E731
+        backlog = [task(10, needs=["toy-0003"]), task(11, needs=["toy-0010"]), task(12, needs=["toy-0002", "toy-0011"]),
+                   task(13, needs=["toy-0002"]), task(14)]
+        proposal, said = self.cut(backlog=backlog)
+        self.assertEqual(said["waiting"], [{"id": "toy-0010", "because": "needs_closed", "need": "toy-0003"},
+                                           {"id": "toy-0011", "because": "needs_closed", "need": "toy-0003"},
+                                           {"id": "toy-0012", "because": "needs_closed", "need": "toy-0003"},
+                                           {"id": "toy-0013", "because": "needs"}],
+                         "toy-0003 is closed: what needs it, and what needs that, waits for ever; toy-0002 is open: it may yet be done")
+        self.assertEqual(said["added"], [{"id": "toy-0014", "from": "backlog"}])
+        proposal, said = self.cut(backlog=backlog, done=["toy-0002", "toy-0003"])
+        self.assertEqual(([entry["id"] for entry in said["added"]], said["waiting"]),
+                         (["toy-0010", "toy-0013", "toy-0014"], [{"id": "toy-0011", "because": "needs"}, {"id": "toy-0012", "because": "needs"}]),
+                         "closed once done: done; and what needs a line not published yet waits for it")
+        proposal, said = self.cut(stuck=["toy-0001"], backlog=[task(15, needs=["toy-0001"])])
+        self.assertIs(proposal["toy-0001"]["closed"], True)
+        self.assertEqual(said["waiting"], [{"id": "toy-0015", "because": "needs_closed", "need": "toy-0001"}], "a task the cut closes now")
+        self.assertEqual(self.cut(backlog=[task(16, title="one\ntwo", needs=["toy-0003"])])[1]["waiting"], [{"id": "toy-0016", "because": "gate"}],
+                         "what the gate refuses first, as before")
+
+    def test_closed_needs_follows_the_backlogs_lines_alone(self):
+        planned = {"a": {"needs": ["p"]}, "b": {"needs": ["c"]}, "d": {"needs": ["e"]}, "e": {"needs": ["d"]}, "f": {"needs": ["nothing", "b"]}}
+        self.assertEqual(hive.closed_needs(planned, {"c"}, set()), {"b": "c", "f": "c"},
+                         "a published task left to do (p) is followed no further: it may yet be done; an id that names nothing is no closed task")
+        self.assertEqual(hive.closed_needs(planned, {"c"}, {"c"}), {}, "a task closed once done is done")
+        self.assertEqual(hive.closed_needs(planned, set(), set()), {}, "and a cycle ends")
+
     def test_a_project_that_starves_says_so(self):
         proposal, said = self.cut(done=["toy-0001", "toy-0002", "toy-0004", "toy-0005"])
         self.assertEqual((said["left"], said["short"], said["starving"], proposal), (0, 3, True, self.published))
@@ -15469,13 +15501,45 @@ class TestTheForecast(unittest.TestCase):
         paused = self.foresee(config=self.config(paused=True), tallied={**tallied, "tier_doubt": ["toy-0001"]})
         self.assertEqual(paused["suggestions"], [], "a paused project asks for nothing")
 
-    def test_a_cut_is_suggested_only_below_the_aim_and_a_line_needing_a_closed_task_waits(self):
+    def test_a_cut_is_suggested_only_below_the_aim_and_a_line_needing_a_closed_task_is_no_stock(self):
         backlog = {"toy-0010": {}, "toy-0011": {"needs": ["toy-0003"]}}
         self.assertNotIn("cut_now", self.codes(self.foresee(tallied=self.tallied(left=4), backlog=backlog)), "four left: the aim of four")
         self.assertIn("cut_now", self.codes(self.foresee(tallied=self.tallied(left=3), backlog=backlog)))
         closed = self.tallied()
         closed["tasks"]["toy-0003"]["status"] = "closed"
-        self.assertEqual(self.foresee(tallied=closed, backlog=backlog)["stock"]["waiting"], 1, "a closed task is not done")
+        stock = self.foresee(tallied=closed, backlog=backlog)["stock"]
+        self.assertEqual((stock["cleared"], stock["waiting"], stock["needs_closed"]), (1, 0, 1), "a closed task is not done: its line waits for ever")
+
+    def test_backlog_lines_that_need_a_closed_task_are_left_out_of_the_stock_and_suggested_for_rewriting(self):
+        """A closed task is never done (the cutter closes a task to cut it again): a line that needs one, or needs a line
+        that does, is never published as it is. The stock counts such lines apart (`needs_closed`), leaves them out of
+        when it runs out, and the forecast suggests writing them again (needs_closed). A closed task that is done is
+        done."""
+        tallied = self.tallied()
+        tallied["tasks"]["toy-0003"]["status"] = "closed"
+        tallied["tasks"]["toy-0004"]["status"] = "done"
+        backlog = {"toy-0010": {"needs": ["toy-0003"]}, "toy-0011": {"needs": ["toy-0010"]}, "toy-0012": {"needs": ["toy-0002"]},
+                   "toy-0013": {"needs": ["toy-0004"]}, "toy-0014": {}}
+        said = self.foresee(tallied=tallied, backlog=backlog)
+        self.assertEqual({key: said["stock"][key] for key in ("cleared", "waiting", "needs_closed")}, {"cleared": 2, "waiting": 1, "needs_closed": 2})
+        self.assertEqual(said["stock"]["runs_out"]["days"], 3.0, "six left and three lines: nine tasks at three a day")
+        self.assertIn({"code": "needs_closed", "count": 2}, said["suggestions"])
+        lines = hive.forecast_lines("Bee-ruche/toy", said, "x")
+        self.assertIn("stock: the queue and the backlog's 2 line(s) cleared by what they need and 1 waiting on other tasks (2 more need a task "
+                      "closed without being done, and are left out): they run out in about 3.0 days (probably between 1.7 days and 6.8 days), "
+                      "around 2026-12-01", lines)
+        self.assertIn("SUGGEST needs_closed (2): backlog lines need a task closed without being done, and wait for ever: write each again to "
+                      "need the task cut from the closed one in its place, or take it out (hive/backlog.jsonl)", lines)
+        self.assertNotIn("needs_closed", self.codes(self.foresee(tallied=self.tallied(), backlog=backlog)), "toy-0003 open: it may yet be done")
+        tallied["tasks"]["toy-0003"]["status"] = "done"
+        self.assertEqual(self.foresee(tallied=tallied, backlog=backlog)["stock"]["needs_closed"], 0, "closed once done: done")
+        for row in tallied["tasks"].values():
+            row["status"] = "closed"
+        starving = self.foresee(tallied=self.tallied(left=0, dealable=0) | {"tasks": tallied["tasks"]}, backlog={"toy-0010": {"needs": ["toy-0003"]}})
+        self.assertIn("stock: the backlog holds nothing more that can be published: its 1 line(s) need a task closed without being done",
+                      hive.forecast_lines("Bee-ruche/toy", starving, "x"))
+        self.assertNotIn("no_cut_duty", self.codes(starving), "nothing a cut could publish")
+        self.assertIn("needs_closed", self.codes(starving))
 
     def test_health_says_no_forecast_for_a_ledger_it_cannot_read_and_the_summary_stands(self):
         config = self.config()
@@ -16571,7 +16635,8 @@ class TestTheCuttersGuide(unittest.TestCase):
         source = Path(hive.__file__).read_text(encoding="utf-8")
         body = source[source.index("def cut(config, published"):source.index("def cmd_cut(args)")]
         reasons = set(re.findall(r'"([a-z_]+)" if ', body))
-        self.assertEqual(reasons, {"dealt", "changes", "enough_open", "gate", "needs", "parent", "files", "shown_passing", "not_shown_failing"})
+        self.assertEqual(reasons, {"dealt", "changes", "enough_open", "gate", "needs_closed", "needs", "parent", "files", "shown_passing",
+                                   "not_shown_failing"})
         listed = guide[guide.index("- `waiting`"):guide.index("- `left`")]
         for reason in sorted(reasons):
             self.assertIn(f"`{reason}`", listed)

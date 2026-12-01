@@ -6823,6 +6823,8 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "write_tasks": ("hive/backlog.jsonl", "no backlog line is cleared by what it needs and the tasks run out: write the next ones, or pause "
                     "a project that is done"),
     "no_cut_duty": ("trusted.accounts", "no account is dealt cut duties: the backlog is published only when someone runs a cut"),
+    "needs_closed": ("hive/backlog.jsonl", "backlog lines need a task closed without being done, and wait for ever: write each again to need "
+                     "the task cut from the closed one in its place, or take it out"),
     "raise_open_more": ("cutter.open_more", "the pace asks for more open tasks than the cutter's ceiling allows"),
     "more_areas": ("hive/backlog.jsonl", "every separate area of files is held: plan work in more separate files to take more volunteers"),
     "invite_more": ("members.only", "every account the project invites is active: invite more to take more volunteers"),
@@ -6866,7 +6868,9 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
                   and below)
       stock       the same with the backlog's lines cleared by what they need (`cleared`: all their needs done; the gate, their
                   files or the proof at the tip may still hold one back) and those that wait on a task not done
-                  (`waiting`); none when the backlog is unknown
+                  (`waiting`); the lines that need a task closed without being done (`needs_closed`, closed_needs) are
+                  counted apart, and left out of when the stock runs out: they wait for ever; none when the backlog is
+                  unknown
                   `proven`: of the cleared lines, those a cut may publish now: a goal on a figure, which needs no
                   proof, or a « correct » one the judge showed to fail at this very tip, for this line, under this
                   judge (the cut itself also takes an older answer that still holds at this tip: proof_holds,
@@ -6881,7 +6885,7 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
       suggestions each code of SUGGESTIONS whose condition holds, with a count where one says more (assistant_refusals: tasks left that
                   members gave back as assistant_refused; retier: tasks of tier 1 left that TIER_DOUBT_MEMBERS established members failed on);
                   easy_tasks: tasks are left and none of tier 1 but probes; probes_only: every task left is a probe, with
-                  how many are left)"""
+                  how many are left; needs_closed: the backlog's lines that need a task closed without being done)"""
     days = PACE_HOURS / 24
     paced = open_aim(config, lines, deals, instant)
     k, held, aim = paced["accepted"], paced["held"], paced["aim"]
@@ -6906,6 +6910,9 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
     if backlog is not None:
         clear = {t: task for t, task in backlog.items() if all(other in done for other in task.get("needs") or ())}
         cleared, proven = len(clear), None
+        # The lines that need a task closed without being done, directly or through other lines of the backlog
+        # (closed_needs): never published as they are, so no stock.
+        stranded = len(closed_needs(backlog, {t for t, row in rows.items() if row["status"] == "closed"}, done))
         if proofs is not None and tip is not None and config["judge"]["kind"] in TIP_KINDS:
             newest = max(proofs.values(), key=lambda entry: entry["at"], default=None)
             judge = (newest["tools"] if newest else None, settings_digest(config))
@@ -6918,7 +6925,9 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
             proven = sum(1 for t, task in clear.items() if (task.get("goal") or {"kind": "correct"}).get("kind") == "metric"
                          or (here(t, task) or {}).get("answer") == "failing" and here(t, task)["runs"] >= TIP_AGREE)
             passing = sum(1 for t, task in clear.items() if (here(t, task) or {}).get("answer") == "passing")
-        stock = {"cleared": cleared, "proven": proven, "waiting": len(backlog) - cleared, "runs_out": runs_out(left + len(backlog)) if left + len(backlog) else None}
+        usable = len(backlog) - stranded
+        stock = {"cleared": cleared, "proven": proven, "waiting": usable - cleared, "needs_closed": stranded,
+                 "runs_out": runs_out(left + usable) if left + usable else None}
         if proven is not None:
             stock["passing"] = passing
     cutters = trusted_accounts(config, "cut")
@@ -6966,6 +6975,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
         suggest("write_tasks")
     if not cutters and (stock is None or stock["cleared"] + stock["waiting"]):
         suggest("no_cut_duty")
+    if stock is not None and stock["needs_closed"]:
+        suggest("needs_closed", stock["needs_closed"])
     if config["cutter"]["open_more"] and paced_want(config, held, k) > config["cutter"]["open"] + config["cutter"]["open_more"]:
         suggest("raise_open_more", paced_want(config, held, k))
     probes = probes_only(tallied)  # (every task left a probe: probes_only says it, and more separate files would not)
@@ -7028,13 +7039,15 @@ def forecast_lines(repository, said, as_of):
     if stock is None:
         lines.append("stock: the backlog could not be read")
     elif stock["runs_out"] is None and not (stock["cleared"] or stock["waiting"] or queue["left"]):
-        lines.append("stock: the backlog holds nothing more")
+        lines.append("stock: the backlog holds nothing more" + (f" that can be published: its {stock['needs_closed']} line(s) need a task closed "
+                                                                "without being done" if stock["needs_closed"] else ""))
     else:
         proven = "" if stock["proven"] is None else (
             f" ({stock['proven']} publishable now, {stock['cleared'] - stock['proven'] - stock['passing']} waiting for the proof at the tip"
             + (f", {stock['passing']} the tip passes already" if stock["passing"] else "") + ")")
+        closed = f" ({stock['needs_closed']} more need a task closed without being done, and are left out)" if stock["needs_closed"] else ""
         lines.append(span(stock["runs_out"], f"stock: the queue and the backlog's {stock['cleared']} line(s) cleared by what they need{proven} and "
-                                             f"{stock['waiting']} waiting on other tasks"))
+                                             f"{stock['waiting']} waiting on other tasks{closed}"))
     lines.append(f"cuts: a cut duty every {said['cuts']['hours']} hours" if said["cuts"] else
                  "cuts: no account is dealt cut duties; the backlog is published only when someone runs a cut")
     left_invited = None if room["invited"] is None else room["invited"] - room["active"]
@@ -7074,6 +7087,29 @@ def open_aim(config, lines, deals, instant):
     return {"aim": min(max(wanted, cutter["open"]), cutter["open"] + cutter["open_more"]), "held": held, "accepted": accepted}
 
 
+def closed_needs(planned, closed, done):
+    """The lines of the backlog not published yet (`planned`, {id: task}) that wait for ever, each with the task closed
+    and not done it reaches ({line: task}): one its `needs` names, or one the needs of a line it needs name, and so on,
+    through the backlog's lines not published alone. A closed task is never done (the cutter closes a task to cut it
+    again), and a line that needs it, or needs a line that does, is never published. `closed`: the ids of the tasks
+    closed and not done; `done`: those done, which are never followed further, and a closed task that is done is
+    done. A published task that is not closed is not followed either: it may yet be done (the deal does not read
+    `needs`). Walked without recursion; an id that names nothing is no closed task."""
+    found = {}
+    for line_id, task in planned.items():
+        seen, todo = set(), list(task.get("needs") or ())
+        while todo:
+            other = todo.pop(0)
+            if other in seen or other in done:
+                continue
+            seen.add(other)
+            if other in closed:
+                found[line_id] = other
+                break
+            todo.extend((planned.get(other) or {}).get("needs") or ())
+    return found
+
+
 def cut(config, published, backlog, counted, live, done, paths, failing=(), passing=(), aim=None):
     """The deterministic cutter (docs/cutter.md, "The loop"): the proposal its rules make of the project's task file,
     and what it did and left undone, in ids, codes and numbers. `published`: the project's tasks; `backlog`: the tasks
@@ -7089,7 +7125,10 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
       2. the backlog's tasks that are not published yet are published in its order while fewer than the aim (`aim`:
          open_aim's, or cutter.open) are left to do, each once what it needs is done, its parent closed or done, its
          files on the tip and none protected, and, for a goal « correct », once it is shown to fail; a line the gate would refuse
-         (new_task_refusals) waits, « gate », for the architect to mend it.
+         (new_task_refusals) waits, « gate », for the architect to mend it; a line that needs a task closed and not
+         done, directly or through other lines of the backlog (closed_needs), waits « needs_closed », with that task
+         (`need`): it is never published as it is, and the architect writes it again, to need what was cut from
+         that task instead.
     It says what is left to do against that aim, whether the project still starves, and the stuck tasks it could not
     cut again (for_the_cutter: the AI cutter's, or the architect's). What it proposes is held to the gate (cut_check),
     as any proposal is: a line of the backlog the gate refuses is the architect's to mend."""
@@ -7130,6 +7169,10 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
             following, used = following + 1, used + 1
             said["added"].append({"id": new_id, "from": "easier", "parent": task_id, "lowered": [list(change) for change in lowered]})
     left = sum(1 for task_id, task in proposal.items() if task_id not in done and task.get("closed") is not True)
+    # The lines that need a task closed and not done, directly or through other lines of the backlog, wait for ever:
+    # a task the cut closes now among them, as for a parent.
+    stranded = closed_needs({t: task for t, task in backlog.items() if t not in published},
+                            {t for t, task in proposal.items() if task.get("closed") is True and t not in done}, done)
     for task_id, task in backlog.items():
         if task_id in published:
             continue  # published already
@@ -7138,6 +7181,7 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
         # open, a line the gate refuses, or one that waits on a task not done, says so, not « enough_open » (a line
         # that would stand only waits for room).
         why = ("gate" if new_task_refusals(config, task_id, task, known_options) else
+               "needs_closed" if task_id in stranded else
                "needs" if any(other not in done for other in task.get("needs") or []) else
                "parent" if parent is not None and parent not in done and (proposal.get(parent) or {}).get("closed") is not True else
                "files" if any(protected(path.rstrip("/"), config["protected"]) or not on_the_tip(path, paths) for path in task["files"]) else
@@ -7146,7 +7190,7 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
                "enough_open" if left >= aim else
                "changes" if used >= cutter["changes"] else None)
         if why:
-            said["waiting"].append({"id": task_id, "because": why})
+            said["waiting"].append({"id": task_id, "because": why, **({"need": stranded[task_id]} if why == "needs_closed" else {})})
             continue
         proposal[task_id], used, left = dict(task), used + 1, left + 1
         said["added"].append({"id": task_id, "from": "backlog"})
