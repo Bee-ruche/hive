@@ -5602,6 +5602,8 @@ class TestHostileData(Base):
     def test_safe_text(self):
         self.assertEqual(hive.safe_text("a\n::error::x\x1b[31m ##[group] ‮"), "a?: :error: :x?[31m # #[group] ?")
         self.assertEqual(len(hive.safe_text("x" * 1000)), 200)
+        self.assertEqual(hive.safe_text("goal « correct » — a b… «x» é"), 'goal "correct" - a b... "x" ?',
+                         "the hive's own quotation marks keep their plain form; any other character outside printable ASCII is ?")
 
     def test_commit_ids_are_checked_before_git_sees_them(self):
         for bad in ("--help", "HEAD", "0" * 39, "0" * 40 + "\n", None):
@@ -19101,8 +19103,11 @@ class TestTheMeasure(Base):
                 self.assertEqual(code, 2)
                 self.assertIn(said, err)
         self.w.upstream_commit("bee/relay/project.json", (self.RELAY_TOY / "bee/relay/project.json").read_text())
-        code, _, err = self.measure([], "--workdir", str(Path(self.tmp.name) / "nowhere"))
-        self.assertEqual((code, "--workdir: no such folder" in err), (2, True), err)
+        blocked = Path(self.tmp.name) / "a-file"
+        blocked.write_text("not a folder")
+        trials = len(self.trials)
+        code, _, err = self.measure([], "--workdir", str(blocked))
+        self.assertEqual((code, "--workdir: no folder can be made there (FileExistsError)" in err, len(self.trials)), (2, True, trials), err)
         self.tip_change(lambda seed: (seed / "bee/relay/project.json").unlink(), "no manifest")
         code, _, err = self.measure([])
         self.assertEqual(code, 2)
@@ -19462,6 +19467,17 @@ class TestTheMeasure(Base):
                     code, lines, err = self.measure([{"code": 0, "report": {}}], "--times", "1")
                 self.assertEqual((code, err), (0, ""), lines)
                 self.assertEqual([word for word in words if any(line.startswith(word) for line in lines)], words, lines)
+
+    def test_a_workdir_named_and_missing_is_made_and_worked_in(self):
+        """--workdir names a folder that does not exist yet: measure makes it (and the folders above it), as the judges
+        make theirs, and works there; its own work folder inside it goes when it ends, the folder named stays."""
+        words, answers = self.measure_kind("relay")
+        place = Path(self.tmp.name) / "not" / "yet"
+        code, lines, err = self.measure(answers, "--times", "1", "--workdir", str(place), *words)
+        self.assertEqual((code, err), (0, ""), lines)
+        self.assertEqual((self.trials, place.is_dir(), sorted(place.iterdir())), ([str(place)], True, []),
+                         "the trial mount made where the work goes, and nothing left there")
+        self.assertIn(place, self.asked[0]["base"].parents, "the judge's trees under the folder named")
 
     def test_a_kind_whose_judge_mounts_nothing_is_not_asked_for_root(self):
         """The refusal is the kind's: a kind JUDGE_MOUNTS does not name is judged without root or sudo (no kind is such

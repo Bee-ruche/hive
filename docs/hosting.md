@@ -167,8 +167,8 @@ so and stops unless it is given `--plugin-runs-here`.
 written inside another value (an address with a user and a password, a proxy's) stays.
 
 **Its own folder.** The image builder writes to the terminal, as in the run's image step. The trees, the image's tree
-and the judge's own work go to a folder of measure's own (`--workdir`, which must exist, or the system's temporary
-folder), removed after.
+and the judge's own work go to a folder of measure's own (`--workdir`, made if it does not exist yet, or the system's
+temporary folder), removed after.
 
 It first says how many judgements it will make, and how long each may take:
 
@@ -244,7 +244,7 @@ It ends with 1 when a judgement fails to judge (code 2) or a phase passes its bo
 - no Docker;
 - a common project without `--plugin-runs-here`;
 - settings or a manifest that do not load;
-- a `--workdir` that does not exist;
+- a `--workdir` where no folder can be made (a file stands there, or no right to write);
 - a trial mount that fails: after the refusals above, before anything is made, `measure` mounts a small memory file
   system where the work folder will be and unmounts it, as the judges do (as root, or through `sudo -n`), each in 30
   s at most; root without the right to mount (a container without `CAP_SYS_ADMIN`) fails it too. The line names the

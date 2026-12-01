@@ -597,8 +597,9 @@ def parse_iso(text):
 
 
 def safe_text(value, limit=200):
-    """A string from a fork, made harmless for a log line: printable ASCII only, no workflow command, bounded."""
-    text = "".join(c if " " <= c <= "~" else "?" for c in str(value))[:limit]
+    """A string from a fork, made harmless for a log line: printable ASCII only, no workflow command, bounded. The hive's
+    own quotation marks, dash and ellipsis keep their plain form (ascii_words: « correct » is "correct", never ?correct?)."""
+    text = "".join(c if " " <= c <= "~" else "?" for c in ascii_words(str(value)))[:limit]
     while "::" in text:
         text = text.replace("::", ": :")
     return text.replace("##[", "# #[")
@@ -10430,10 +10431,13 @@ def cmd_measure(args):
             raise HiveError(f"{module.MANIFEST}: not JSON ({type(error).__name__})") from None
         except module.JudgeError as error:
             raise HiveError(f"{module.MANIFEST}: {safe_text(error, 200)}") from None
-    if args.workdir and not os.path.isdir(args.workdir):
-        raise HiveError("--workdir: no such folder")
     if kind == "common" and not args.plugin_runs_here:
         raise HiveError(PLUGIN_HERE)
+    if args.workdir:  # (made where it is not yet, as the judges make theirs: a folder named and missing is no reason to stop)
+        try:
+            os.makedirs(args.workdir, exist_ok=True)
+        except OSError as error:
+            raise HiveError(f"--workdir: no folder can be made there ({type(error).__name__})") from None
     saved, work = dict(os.environ), None
     try:
         for name in [name for name in os.environ if any(word in name.upper() for word in CREDENTIAL_WORDS)]:
