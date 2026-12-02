@@ -102,7 +102,9 @@ verified; after the repetitions, the verification inputs of each measured side a
 its side, and, within the instruction count's prefix, ⌈n/r⌉ of them per side (taken in turn in an order drawn from the judge's
 seed, warm-up included in r) under the counter: in containers of their own, launched exactly as a timed or counted one (the
 same command, mounts and launcher), for A and for B alike, and neither timed nor counted. A wrong output fails the judgement
-whatever the mode, and B's output of each of those inputs must be, byte for byte, its own output in verification. A measured
+whatever the mode, and B's outputs of each of those inputs must be, in each scenario, exactly the outputs it wrote for it in
+verification, path for path (none missing, none more) and byte for byte: anything else is B's refusal. A's are held to the
+paths A wrote in verification: otherwise the base's harness does not write the same outputs in every mode, a failure to judge. A measured
 side without verification inputs is an error. Verification inputs are corpus bytes as they are: none is part of
 what is timed or counted, which holds only the inputs the plugin perturbs at each repetition, known to no candidate in advance
 (a check of the objects for corpus bytes could not stand for that: an input is told by its digest or its size alone). A scenario may return a fixed metric computed on its

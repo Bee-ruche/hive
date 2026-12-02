@@ -1122,18 +1122,30 @@ class TestShuffle(unittest.TestCase):
         write(os.path.join(workdir, "m", "compression", "c", "e0011"), b"other")
         with self.assertRaisesRegex(reading.Refusal, "differs"):
             judge.same_outputs(index, verification, frozen_one("m"), {("f", "e0011"): "e0004"}, [("compression", "f")])
-        with self.assertRaises(reading.JudgeError):
+        with self.assertRaisesRegex(reading.Refusal, "missing: c/e0012"):  # (B omits every output of the input here alone)
             judge.same_outputs(index, verification, frozen_one("m"), {("f", "e0012"): "e0004"}, [("compression", "f")])
         measured = frozen_one("m")
         write(os.path.join(workdir, "m", "compression", "c", "e0011"), b"output")
         with self.assertRaisesRegex(reading.Refusal, "fingerprint"):
             judge.same_outputs(index, verification, measured, {("f", "e0011"): "e0004"}, [("compression", "f")])
-        # ruche-0117: counted per scenario, not per side: a scenario of the side without a comparable output is an error.
-        two = [("compression", "f"), ("compression_bis", "f")]
-        with self.assertRaisesRegex(reading.JudgeError, "compression_bis"):
-            judge.same_outputs(index, verification, frozen_one("m"), {("f", "e0011"): "e0004"}, two)
+        # ruche-0117: per scenario, not per side; exactly the paths of verification in each: a scenario without them, with a
+        # part of them, or with one more, is B's refusal, never a failure to judge
+        two, mixed = [("compression", "f"), ("compression_bis", "f")], {("f", "e0011"): "e0004"}
+        with self.assertRaisesRegex(reading.Refusal, "scenario compression_bis: B wrote other outputs.*missing: c/e0011"):
+            judge.same_outputs(index, verification, frozen_one("m"), mixed, two)
         write(os.path.join(workdir, "m", "compression_bis", "e", "e0011.6"), b"0 6\n")
-        self.assertEqual(judge.same_outputs(index, verification, frozen_one("m"), {("f", "e0011"): "e0004"}, two), 3)
+        with self.assertRaisesRegex(reading.Refusal, r"scenario compression_bis: .*\(missing: c/e0011\)"):  # a part of them
+            judge.same_outputs(index, verification, frozen_one("m"), mixed, two)
+        write(os.path.join(workdir, "m", "compression_bis", "c", "e0011"), b"output")
+        self.assertEqual(judge.same_outputs(index, verification, frozen_one("m"), mixed, two), 4)
+        write(os.path.join(workdir, "m", "compression_bis", "c", "e0011.extra"), b"x")
+        with self.assertRaisesRegex(reading.Refusal, r"more: c/e0011\.extra"):
+            judge.same_outputs(index, verification, frozen_one("m"), mixed, two)
+        # the base's harness held to the same paths: writing others is the judge's failure, never the candidate's refusal
+        with self.assertRaisesRegex(reading.JudgeError, r"A \(the base\) wrote other outputs"):
+            judge.same_paths(index, frozen_one("m"), mixed, two, reading.JudgeError, "A (the base)")
+        with self.assertRaisesRegex(reading.JudgeError, "judge badly set up"):  # (an input with no output in verification)
+            judge.same_outputs({}, verification, frozen_one("m"), mixed, two)
 
 
 class TestFixedConditions(unittest.TestCase):
@@ -1440,6 +1452,26 @@ class TestOrderAndFingerprints(unittest.TestCase):
                 self.run_the_judge(change(action, "A"))
             self.assertNotIsInstance(e.exception, judge.TipFault)  # (A's runs come once B is built: not said to be the tip's)
             self.assertIn("after their fingerprint" if name == "added" else "after its fingerprint", str(e.exception))
+
+    def test_outputs_omitted_in_the_runs_apart_alone_are_refused(self):
+        """B writes no output, or a part of its outputs, in the containers that run the verification inputs again apart, and
+        writes them everywhere else: refused (« wrote other outputs »), never a failure to judge. A that does the same is the
+        base's harness breaking the contract: a failure to judge."""
+        apart = 2 * 2 + 2 * 4 * 4  # (verification, 1 + 3 repetitions: then the four scenarios apart, A's, then B's)
+
+        def omit(variant, partial):
+            def after(emulated):
+                c, rank = emulated.containers[-1], len(emulated.containers) - 1
+                if c["variant"] == variant and apart <= rank < apart + 8:
+                    files = sorted(os.path.join(r, n) for r, _, names in os.walk(c["written"][0]) for n in names)
+                    for path in files[:1] if partial else files:
+                        os.remove(path)
+            return after
+        for variant, partial, raised in (("B", False, reading.Refusal), ("B", True, reading.Refusal), ("A", True, reading.JudgeError)):
+            with self.subTest(variant=variant, partial=partial), self.assertRaises(raised) as e:
+                self.run_the_judge(omit(variant, partial))
+            self.assertIn("wrote other outputs for a verification input than in verification", str(e.exception))
+            self.assertEqual(type(e.exception) is reading.Refusal, raised is reading.Refusal)
 
 
 # ------------------------------------------------------------------ a stand-in for the GitHub CLI (the declared history)
