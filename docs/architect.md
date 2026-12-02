@@ -145,7 +145,8 @@ proposal with you.
 
 Make it checkable before anything is cut: one measured figure, a reference to match, a total to lower, or tests the
 project fails today (the `reference` kind's route: the common judge compares a candidate with the project itself).
-Then the step, the least gain a task may ask (`cutter.floors`), from a measure, not a guess. Where nobody can price an
+Then the step, the least gain a task may ask (`cutter.floors`), from a measure, not a guess: with none, a project
+with a cutter takes a goal of any size, and `hive.py doctor` says it is WRONG. Where nobody can price an
 idea, the cutter cuts a **probe** (one named thing to try, at the floor, whose short answer is recorded at no cost to
 its member), once the hive's commit your project pins holds probes. Your charter may also ask for a **free task**, a
 probe whose idea is its worker's: a practice the cutter applies, not a mechanism of the hive. Never open a project

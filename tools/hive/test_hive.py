@@ -18981,7 +18981,7 @@ class TestTheDoctor(Base):
         self.published_file(hive.PROJECT_FILE, "{not json")
         code, lines = self.doctor()
         self.assertEqual((code, self.word(lines, "settings"), self.word(lines, "tasks")), (1, "WRONG", "CANNOT"), lines)
-        for check in ("branch", "judge", "sandbox", "charter", "members", "guardians"):
+        for check in ("branch", "judge", "sandbox", "charter", "floors", "members", "guardians"):
             self.assertEqual(self.said(lines, check), [("CANNOT", "the settings do not load")], check)
 
     def test_the_tasks_missing_wrong_or_starving(self):
@@ -19538,7 +19538,7 @@ class TestTheDoctor(Base):
         """No run reads the charter, and no rule asks a cutter block for one: its absence is a note, which fails nothing;
         a charter that is not a plain file is WRONG, and the checks after it run."""
         self.healthy()
-        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {"open": 5}})
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {"open": 5, "floors": {"gain": 0.01}}})
         code, lines = self.doctor()
         self.assertEqual((code, self.word(lines, "charter")), (0, "NOTE"), lines)
         (self.w.published / hive.CHARTER_FILE).write_text("The project's goal.\n")
@@ -19550,6 +19550,25 @@ class TestTheDoctor(Base):
         os.symlink("project.json", self.w.published / hive.CHARTER_FILE)
         code, lines = self.doctor()
         self.assertEqual((code, self.word(lines, "charter"), self.word(lines, "members")), (1, "WRONG", "OK"), lines)
+
+    def test_a_cutter_with_gain_figures_and_no_floor_at_all_is_wrong(self):
+        """cutter.floors is none by default, and then the floor rule holds nothing, without a word: a project that keeps
+        gain figures and has a cutter (a cutter block, or an account trusted with cut) and names no floor at all is
+        WRONG. One floor named is OK (a gain left without one is a DECIDE line); no gain figure, or no cutter, says
+        nothing."""
+        self.healthy()
+        trusted = {"accounts": [{"account": 7, "roles": ["cut"]}]}
+        for changes, word, code in (({"cutter": {"open": 5}}, "WRONG", 1), ({"trusted": trusted}, "WRONG", 1),
+                                    ({"cutter": {"open": 5, "floors": {"gain": 0.01}}}, "OK", 0), ({}, None, 0)):
+            with self.subTest(changes=sorted(changes)):
+                self.w.set_config({"protected": ["tests/**", "bee/**"], **changes})
+                found, lines = self.doctor()
+                self.assertEqual((found, self.word(lines, "floors") if word else self.said(lines, "floors")), (code, word or []), lines)
+                if word == "WRONG":
+                    self.assertIn("keeps gain figures (gain) and has a cutter", self.text(lines, "floors"))
+                    self.assertIn("cutter.floors names none", self.text(lines, "floors"))
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {"open": 5, "floors": {"gain": 0.01}}})
+        self.assertEqual(self.said(self.doctor()[1], "floors"), [("OK", "gain at least 0.01")])
 
     def test_the_members_and_the_guardians_as_the_file_names_them(self):
         self.healthy()

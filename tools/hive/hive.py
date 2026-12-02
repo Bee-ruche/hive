@@ -9697,7 +9697,7 @@ def doctor(args, repository, repo, listed):
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("tasks", doctor_tasks), ("caller", doctor_caller),
                         ("branch", doctor_branch), ("judge", doctor_judge), ("sandbox", doctor_sandbox), ("needs", doctor_needs),
-                        ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
+                        ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter), ("floors", doctor_floors),
                         ("members", doctor_members), ("guardians", doctor_guardians)):
         guarded(out, check, step, seen)
     for check, where in REPOSITORY_SETTINGS:
@@ -10012,6 +10012,28 @@ def doctor_needs_fetch(out, seen):
                                                                "the settings name")
             else:
                 out.say("WRONG" if failed[0] == "wrong" else "CANNOT", f"needs-fetch {entry['name']}", failed[1])
+
+
+def doctor_floors(out, seen):
+    """The floor rule of the project's cutter (cutter.floors: the least a task's goal may ask of a gain figure, which
+    the cutter's gate holds, and under which the deterministic cutter never cuts a stuck task again). Its default is
+    none, and with none the rule holds nothing, without a word: WRONG for a project that keeps gain figures (GAIN, among
+    judge.metrics) and has a cutter (a cutter block in its file, or an account it trusts with « cut ») with no floor at
+    all. A gain left without one, beside others that have one, is a decision of the architect's (DECIDE, below)."""
+    if seen.config is None:
+        out.say("CANNOT", "floors", "the settings do not load")
+        return
+    config = seen.config
+    gains = [metric for metric in config["judge"]["metrics"] if GAIN.match(metric)]
+    cutter = [why for why, held in (("a cutter block in its file", "cutter" in seen.raw),
+                                    ("an account trusted with cut", bool(trusted_accounts(config, "cut")))) if held]
+    floors = config["cutter"]["floors"]
+    if gains and cutter and not floors:
+        out.say("WRONG", "floors", f"the project keeps gain figures ({', '.join(gains)}) and has a cutter ({' and '.join(cutter)}), but "
+                                   "cutter.floors names none: the gate takes a goal of any size on them, and the deterministic cutter cuts no "
+                                   "stuck task on them again. Give each gain its floor (hive.py measure proposes one; docs/architect.md)")
+    elif floors:
+        out.say("OK", "floors", ", ".join(f"{name} at least {value}" for name, value in sorted(floors.items())))
 
 
 def doctor_charter(out, seen):

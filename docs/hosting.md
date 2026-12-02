@@ -112,9 +112,14 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   account asked, a status), CANNOT when the host cannot be reached (it may be the doctor's own network).
 - `charter`: `hive/charter.md` on the published branch, said where it is. No run reads it: where a project with a
   cutter block has none, a NOTE says that the AI cutter writes no task of its own without it.
-- `members`: `members.only` and `members.banned` as the rule that decides whose fork is read takes them. `only` is
-  null or a list of account numbers: a login there is passed over, and a list with no number reads no fork, so either
-  is WRONG; an empty list is a NOTE. `banned` holds account numbers and logins.
+- `floors`: the least a task's goal may ask of each gain figure (`cutter.floors`), which the cutter's gate holds and
+  under which the deterministic cutter never cuts a stuck task again. It names none by default, and then the rule
+  holds nothing: WRONG for a project that keeps gain figures (`gain`, `gain_<measure>` among `judge.metrics`) and has
+  a cutter (a `cutter` block, or an account trusted with `cut`) with no floor at all; OK with the floors it names. A
+  gain left without one, beside others that have one, is a DECIDE line. `hive.py measure` proposes the floors.
+- `members`: `members.only` and `members.banned` as the rule that decides whose fork is read takes them: whose
+  accounts, how old, how many banned; an empty `only` is a NOTE (no fork is read). A file that names an account any
+  other way (a login in `only`, digits written as text in `banned`) does not load: the `settings` line says why.
 - `guardians`: what the file names (the settings' loader holds their rules).
 - `actions-permissions`, `workflow-permissions`, `pull-requests` and `rulesets`: CANNOT. They are settings of the
   repository on GitHub, which the hive reads with no account ("The repository's settings", below).

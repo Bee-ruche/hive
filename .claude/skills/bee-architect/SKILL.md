@@ -201,7 +201,8 @@ checkable before anything is cut, in one of four shapes, from what the architect
 - **A total to lower**: bytes, a count, anything the judge adds up exactly: `relay` for a program and its data;
   otherwise a figure of `common`.
 
-Then the step, the least gain a task may ask (`cutter.floors`): measured, not guessed ("5. Measuring").
+Then the step, the least gain a task may ask (`cutter.floors`): measured, not guessed ("5. Measuring"). A project with gain
+figures and a cutter that names no floor at all takes a goal of any size: `hive.py doctor` says so as WRONG.
 
 **When nobody can price an idea.** A `work` task bets on a threshold; a threshold nothing measured is a guess, and a
 wrong guess spends a worker's try and teaches nothing. Write in the charter what is measured and what is not, and
