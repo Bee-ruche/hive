@@ -122,6 +122,20 @@ def written(folder):
     return total
 
 
+def over_its_bound(said, folder, olean_max):
+    """True where the first step could not write its module and its folder could have held one of the bound: Lean's own
+    words that the write of /compiled/Candidate.olean failed (it sizes the file first, and leaves nothing when that fails),
+    and the folder, after the step, empty, writable and with room for olean_max bytes. A folder that could not have held
+    one (the machine's doing) is never the candidate's."""
+    if not said.startswith(f"JUDGE-FAILED failed to write '/compiled/{MODULE}.olean'"):
+        return False
+    try:
+        room = os.statvfs(folder)
+        return not os.listdir(folder) and os.access(folder, os.W_OK) and room.f_bavail * room.f_frsize >= olean_max
+    except OSError:
+        return False
+
+
 def read_candidate(candidate):
     """The candidate's file, read through no link and only if regular, at most SOURCE_MAX + 1 bytes; None where it is a
     link, a folder or a special file (the candidate's own doing: a refusal). A file that is not there, or that the host
@@ -206,8 +220,8 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
             said = last_line(ran.stdout)
             if ran.returncode == 1 and said.startswith("REFUSED "):
                 return verdict("refused", "compile", said)
-            if ran.returncode != 0 and written(compiled) > olean_max:  # (its write stopped by the full memory file system)
-                return verdict("limit", "compile", f"its compiled module is over {olean_max} bytes")
+            if ran.returncode != 0 and (written(compiled) > olean_max or over_its_bound(said, compiled, olean_max)):
+                return verdict("limit", "compile", f"its compiled module is over {olean_max} bytes")  # (stopped by the full tmpfs)
             if ran.returncode != 0:
                 return verdict("failed", "compile", f"exit {ran.returncode}: {said}")
             names = sorted(os.listdir(compiled))

@@ -74,9 +74,9 @@ A scenario's `measurement` is chrono's line for it: `user_s` and `system_s` (pro
 `maxrss_kb` (maximum memory), `instructions` (under Valgrind, else `None`), `code` and `signal`.
 
 **The instruction count's own channel.** Valgrind does not write its summary on the harness's error output, which the
-judged code shares and could send away (dup2) after writing a fake summary on a copy: `chrono` gives Valgrind a channel of
-its own, one end of a Unix socket pair on the highest descriptor the child may hold, inside the range Valgrind keeps for
-itself (the judged code cannot write on it, close it, replace it, or open it again through `/proc/self/fd`), and inserts
+judged code shares and controls: `chrono` gives Valgrind a channel of
+its own, the writing end of a pipe of mode 0 on the highest descriptor the child may hold, inside the range Valgrind keeps
+for itself (the judged code cannot write on it, close it, replace it, or open it again through `/proc/self/fd`), and inserts
 `--log-fd=<that descriptor>` after Valgrind's name. The count is that channel's last line, written by Valgrind once the
 program has ended, accepted only in Valgrind's exact form (`==<pid>== I refs: <n>`) for the child's own process id. Only a
 copy of the descriptor (`dup`, `fcntl`) reaches the channel, and only before that line: those calls are among
@@ -103,10 +103,9 @@ its side, and, within the instruction count's prefix, ⌈n/r⌉ of them per side
 seed, warm-up included in r) under the counter: in containers of their own, launched exactly as a timed or counted one (the
 same command, mounts and launcher), for A and for B alike, and neither timed nor counted. A wrong output fails the judgement
 whatever the mode, and B's output of each of those inputs must be, byte for byte, its own output in verification. A measured
-side without verification inputs is an error. Until 2 December 2026 those inputs were mixed into the measured ones, spread over
-the repetitions: unperturbed corpus bytes, timed and counted with them, which a candidate could recognise and answer from a
-table at almost no cost. Refusing a candidate whose objects hold a corpus file's bytes would not close that (a table needs only
-a digest of each input, or its size, as `precomputed_table` shows); taking them out of what is measured does. A scenario may return a fixed metric computed on its
+side without verification inputs is an error. Verification inputs are corpus bytes as they are: none is part of
+what is timed or counted, which holds only the inputs the plugin perturbs at each repetition, known to no candidate in advance
+(a check of the objects for corpus bytes could not stand for that: an input is told by its digest or its size alone). A scenario may return a fixed metric computed on its
 timed outputs (the toy's ratio); it replaces the value `fixed()` reads on verification. `judge.json`:
 `judge.verification.inputs_apart` (the inputs run again apart, in all), `instructions_without_apart` (instruction-count
 scenarios that got none); `judge.scenarios.steps` records them as the steps `apart` and `instructions_apart`. Since ruche-0117, the byte-for-byte check wants a comparable output in each scenario of the side, and
@@ -226,9 +225,8 @@ the same inputs, in the same number, alternately, so that an honest candidate as
 base against itself (the hive's question about the tip) the same within one container in flight. When the clock (`--budget`,
 never the caller's SIGTERM) stops a judgement in which B's containers took at least twice A's and a minute more
 (`judge.TOO_SLOW`, `TOO_SLOW_FLOOR`), and at least half of the judgement's time (the time went to B, not to the image, the
-plugin's corpus or A), the judge refuses B, « too slow » (code 1). A candidate slow or spinning below its containers' own
-bounds was a failure to judge before 2 December 2026, which only cost it a mark against its deal; slower than that, but not
-twice the base's, it still is. The containers of the judge's own commands (builds, surveys, chrono's
+plugin's corpus or A), the judge refuses B, « too slow » (code 1). A candidate slower than the base, but by less than that, still
+costs a failure to judge. The containers of the judge's own commands (builds, surveys, chrono's
 compilation) run under `timeout -s KILL`, inside, 30 seconds after their bound (`container.GRACE`), and each execution
 under chrono's own clock: none outlives its bound if the judge is killed. The hive runs the judge in a session of its own,
 its containers under a label of its own (`BEE_JUDGE_LABEL`); past its time it sends SIGTERM, kills the session a minute

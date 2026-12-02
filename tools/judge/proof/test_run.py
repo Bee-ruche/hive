@@ -129,6 +129,13 @@ class TestTheRunner(unittest.TestCase):
         write the full tmpfs stopped is past its bound (a limit); many empty files, the judge's failure."""
         got = self.judge(self.fake(compile_script='head -c 3000000 /dev/zero > "$4" || exit 2', verify_script="echo ACCEPTED x; exit 0"), olean_max=1024)
         self.assertEqual((got["verdict"], got["step"], got["reason"]), ("limit", "compile", "its compiled module is over 1024 bytes"), got)
+        # Lean sizes its module first and leaves nothing where the write fails: its own words, and a folder that had room
+        # for a module of the bound, say the module was over it; the same words with the folder full are the judge's failure
+        lean = "echo \"JUDGE-FAILED failed to write '/compiled/Candidate.olean': failed to create file\"; exit 2"
+        got = self.judge(self.fake(compile_script=lean, verify_script="echo ACCEPTED x; exit 0"), olean_max=1024)
+        self.assertEqual((got["verdict"], got["step"], got["reason"]), ("limit", "compile", "its compiled module is over 1024 bytes"), got)
+        got = self.judge(self.fake(compile_script=': > /compiled/left; ' + lean, verify_script="echo ACCEPTED x; exit 0"), olean_max=1024)
+        self.assertFailed(got, "compile", "exit 2")
         got = self.judge(self.fake(compile_script='i=0; while [ $i -lt 40 ]; do : > /compiled/f$i || exit 2; i=$((i+1)); done',
                                    verify_script="echo ACCEPTED x; exit 0"), olean_max=1024)
         self.assertFailed(got, "compile", "exit 2")

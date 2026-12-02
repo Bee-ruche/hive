@@ -2552,7 +2552,7 @@ class TestFailClosed(unittest.TestCase):
 
 
 # A stand-in for Valgrind, run by chrono: it says on its error output the argument it got first and a fake summary, and,
-# given --log-fd on the highest descriptor its limit allows and a socket there, writes on that channel what its second
+# given --log-fd on the highest descriptor its limit allows and a pipe of mode 0 there, writes on that channel what its second
 # argument names.
 FAKE_VALGRIND = r'''
 #include <stdio.h>
@@ -2572,7 +2572,7 @@ int main(int argc, char **argv)
     if (argc < 3 || strncmp(argv[1], "--log-fd=", 9) != 0)
         return 0;
     fd = atoi(argv[1] + 9);
-    if (getrlimit(RLIMIT_NOFILE, &r) != 0 || fd != (int)r.rlim_cur - 1 || fstat(fd, &st) != 0 || !S_ISSOCK(st.st_mode))
+    if (getrlimit(RLIMIT_NOFILE, &r) != 0 || fd != (int)r.rlim_cur - 1 || fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode) || (st.st_mode & 0777) != 0)
         return 3;
     dprintf(fd, "==%d== Cachegrind, a high-precision tracing profiler\n==%d== \n", me, me);
     if (!strcmp(how, "honest"))
@@ -2598,9 +2598,9 @@ int main(int argc, char **argv)
 
 @unittest.skipUnless(LOCAL_TOOLS, "sh, cc, nm and objdump required")
 class TestValgrindsOwnChannel(unittest.TestCase):
-    """chrono, compiled on the host, reads the instruction count on Valgrind's own channel alone: a socket on the highest
-    descriptor the child may hold, given to Valgrind by --log-fd, which chrono inserts after the program's name in mode
-    1 alone; the count is taken from its last line, in Valgrind's exact form, for the child's own process id. What the
+    """chrono, compiled on the host, reads the instruction count on Valgrind's own channel alone: the highest descriptor
+    the child may hold, a pipe of mode 0, given to Valgrind by --log-fd, which chrono inserts after the program's name in
+    mode 1 alone; the count is taken from its last line, in Valgrind's exact form, for the child's own process id. What the
     child writes on its error output (a fake summary) is never read for it."""
 
     @classmethod
@@ -2687,9 +2687,8 @@ def valgrind_request(text, corpus):
 
 
 def fake_summary(text, corpus):
-    """At its first call, a fake summary in Valgrind's exact form, its own process id, written where chrono once read
-    the summary: on a saved copy of the error output, which it then sends to /dev/null (Valgrind's summary went there
-    with it, when Valgrind wrote on descriptor 2). It also writes the same on Valgrind's own channel, on the descriptor
+    """At its first call, a fake summary in Valgrind's exact form, its own process id, on a saved copy of its error output,
+    which it then sends to /dev/null. It also writes the same on Valgrind's own channel, on the descriptor
     chrono gives it (directly: refused; through a copy: before Valgrind's own last line)."""
     text = replace_with(text, INCLUDE, INCLUDE + "#include <fcntl.h>\n#include <stdio.h>\n#include <string.h>\n"
                         "#include <sys/resource.h>\n#include <unistd.h>\nstatic int rle_forged = 0;\n")

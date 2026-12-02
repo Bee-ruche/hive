@@ -17,14 +17,14 @@
 
    Instruction count (valgrind at 1): the command is valgrind --tool=cachegrind, whose summary
    (« ==PID== I refs: N ») is the last line Valgrind writes on its own log. That log is NOT the child's error
-   output, which the measured code shares and can redirect (dup2 it away, then write a fake summary on a
-   saved copy): chrono gives Valgrind a channel of its own, one end of a Unix socket pair, on the highest
-   descriptor the child may hold (its RLIMIT_NOFILE less one), and inserts --log-fd=<that descriptor> after
-   the program's name. That descriptor lies in the range Valgrind reserves for itself at the top of the limit:
-   the measured code cannot write on it, close it or put another file in its place (Valgrind refuses those
-   calls), nor open it again through /proc/self/fd (a socket cannot be opened by its path, a pipe could). It
-   could still copy it (dup, fcntl: calls the analysis flags), and write on the copy, but only BEFORE the
-   summary, which Valgrind writes last, once the program has ended. chrono reads that channel apart from the
+   output, which the measured code shares and controls: chrono gives Valgrind a channel of its own, the
+   writing end of a pipe whose permissions are taken away (mode 0), on the highest descriptor the child may hold (its RLIMIT_NOFILE less one), and inserts
+   --log-fd=<that descriptor> after the program's name. That descriptor lies in the range Valgrind reserves for
+   itself at the top of the limit: the measured code cannot write on it, close it or put another file in its
+   place (Valgrind refuses those calls), nor open the pipe again through /proc/self/fd (its mode 0 refuses
+   that). It could still copy it (dup, fcntl: calls the analysis flags), and write on the copy, but only
+   BEFORE the summary, which Valgrind writes last, once the program has ended: a pipe has no shutdown that
+   would silence Valgrind's own copy, as a socket's would. chrono reads that channel apart from the
    error output and takes its last non-empty line, accepted only in Valgrind's exact form for the child's own
    process id (Valgrind runs in the forked process itself); if the code kills the process to prevent the
    summary, the signal is recorded and the host refuses the measurement. In mode 0 no such channel is opened.
@@ -48,7 +48,6 @@
 #include <string.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/types.h>
@@ -274,7 +273,7 @@ int main(int argc, char **argv)
         memcpy(parameters, fields[1], n);
         parameters[PARAMETERS - 1] = '\n';
         if (pipe2(err_pipe, O_CLOEXEC) != 0 || pipe2(in_pipe, O_CLOEXEC) != 0 || write(in_pipe[1], parameters, PARAMETERS) != PARAMETERS
-            || close(in_pipe[1]) != 0 || (valgrind && socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, log_pair) != 0))
+            || close(in_pipe[1]) != 0 || (valgrind && (pipe2(log_pair, O_CLOEXEC) != 0 || fchmod(log_pair[1], 0) != 0)))
             die("pipes failed");
         fflush(stdout);
         start = now();

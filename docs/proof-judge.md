@@ -124,10 +124,8 @@ list refuses until they are read.
 project (such checks can be long and heavy), with no network, read-only
 outside a scratch folder. The second kernel check counts within the time. A candidate's check that runs out of time or
 memory, whose stack overflows, or whose compiled module is over its bound, is refused: the candidate's proof exceeds the
-judge's bounds. Until 2 December 2026 such a check was the judge's failure, which says nothing of the proof (P15), and
-the candidate was not refused for it; but then a candidate could turn its own judgement into a failure to judge at will
-(a proof made to run long, or to compile into a huge module), which costs it only a mark against its deal where a
-refusal ends the deal. The bounds are the project's, published in its manifest and measured on the run's machine
+judge's bounds. Taking such a check for the judge's failure (P15: it says nothing of whether a proof exists) would
+leave it to the candidate's own file whether it is judged at all. The bounds are the project's, published in its manifest and measured on the run's machine
 (`hive.py measure`), and the kind's canary shows, at each question about the tip, that this machine runs every step
 within them: a proof that does not fit them is the candidate's doing, as a unit past its time is in the reference kind.
 The workspace, the project's statements and the canary stay the judge's own: a limit there is a failure to judge. Any
