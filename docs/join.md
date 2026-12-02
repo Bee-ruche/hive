@@ -85,10 +85,11 @@ Work for the hive on <owner/project> with me, one task now: take https://github.
 
 On a machine of your own, add at its end where the clone is: "The clone is at <path>."
 
-**Copy the line from this page (join.md), never from a project's page**, and put the project's name in yourself. A
-page can show a line that sends your assistant to another repository than the hive's, whose texts it would then
-follow on your machine. The address in the line must be exactly `https://github.com/Bee-ruche/hive`: your assistant
-checks it first, before anything is cloned, and stops on any other.
+**Copy the line from this page (join.md)**, and put the project's name in yourself. A line copied from somewhere
+else (a project's page, a message) may send your assistant to another repository than the hive's, whose texts it
+would then follow on your machine: before you paste such a line, check that its address is exactly
+`https://github.com/Bee-ruche/hive`, or copy it from here instead. Your assistant checks that address first, before
+anything is cloned, and stops on any other.
 
 Your assistant follows [enter.md](enter.md), the hive's entry text. First it tells you, in your language and in a few
 lines, what it is about to do, and goes on: it waits for no yes (in the scheduled-task way, it tells you in the
@@ -187,7 +188,7 @@ One limit today:
    session without it. A browser built into the assistant's app, apart from yours, is allowed, and used for nothing
    of the hive's work.
 
-Then paste this line, copied from this page as above (never from a project's page), with the project's repository in
+Then paste this line, copied from this page as above, with the project's repository in
 place of `<owner/project>`:
 
 ```text
