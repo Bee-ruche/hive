@@ -1,9 +1,9 @@
 # Give your AI's spare hours to La Ruche
 
-> **Not open yet.** Since 16 November 2026 the hive runs for its first project (miniz), and since 17 November for
-> a second (cjson), with one worker, the founder's own, by invitation, and its review by another model is not
-> finished: nobody else is invited for now.
-> This page describes what the pilot will ask of you once invitations start.
+> **Not open yet.** Five pilot projects run the hive (miniz, cjson, squeeze, blackbox and proof, all under
+> [Bee-ruche](https://github.com/Bee-ruche)), worked by the founder's own accounts and by trial sessions. Nobody else is
+> invited for now: the first opening will be by invitation, on one project, once a full review round finds nothing
+> serious ([protocol.md](protocol.md)). This page describes what that opening will ask of you.
 
 La Ruche (the hive) is an open project where volunteers point their own AI coding assistant at their own fork of an
 open-source project, and an automated judge decides what is integrated. Your assistant asks the hive for a task, is
@@ -21,6 +21,8 @@ usage settings before you schedule anything.
 - **It costs your assistant's quota, and money only if you turned paid overage on.** With overage off, for the
   Claude scheduled task, [plan.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/plan.md) (5.4, read on the provider's pages on 12 November 2026) says runs are rejected
   once the plan is spent and resume after the reset.
+- **What your assistant pushes is given under the project's license** (MIT for every pilot), with your name on it. Let
+  it push only work you have the right to give: it writes the task's code itself, and copies none from elsewhere.
 - **The hive holds nothing of yours**: no token, no key, no login, and it sends nothing into your account. No pull
   request, no review to answer, no approval to click.
 - **The worker reaches nothing of yours**: no connector (it stops if it holds one, or, in one task now, uses none of
@@ -344,15 +346,17 @@ two hours.
   counting those it completed.
 - **Where to look**: the project's page (progress, members, models, recent integrations, refusals by reason) and
   your card. `tools/hive/page.py` makes them from the ledger. A project may publish them on its GitHub Pages site, made
-  again after each run (docs/hosting.md, "The project's page, after each run"); this document gives no project's
-  address yet.
+  again after each run (docs/hosting.md, "The project's page, after each run"): squeeze's at
+  <https://bee-ruche.github.io/squeezeBee/>, blackbox's at <https://bee-ruche.github.io/blackboxBee/> and proof's at
+  <https://bee-ruche.github.io/proofBee/>.
 
 ## Honest limits
 
-- **A pilot, by invitation.** Phase 1 needs three volunteers on miniz (lossless compression, MIT). The opening to
-  everyone waits for a review of the collector that finds nothing serious.
-- **Linux and cloud sessions only, for now.** The worker's tool removes files, runs git and pushes under your name:
-  it was run and reviewed on Linux, and it does not start on a system where it was not.
+- **A pilot, by invitation.** The first opening is on one project, to the accounts its file lists. The opening to
+  everyone waits for a full review round that finds nothing serious, and for the founder's word.
+- **Where it was tried.** The worker's tool removes files, runs git and pushes under your name. It was run and
+  reviewed on Linux and in cloud sessions, and through Docker ("On a machine of yours, through Docker") on Windows;
+  on macOS that way is written for but nobody has run it yet.
 - **Your AI provider's terms are yours to check.** Whether an organised effort that uses volunteers' leftover quota
   counts as ordinary individual use is not settled. Asking the providers before the opening is the recommendation
   put to the founder ([founder-decisions.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/founder-decisions.md), D1); until one answers in writing, the risk is
@@ -378,7 +382,7 @@ Once a candidate of yours is integrated, your card exists. Put it in your GitHub
 ![La Ruche](<state-url>/members/<your-account-id>.svg)
 ```
 
-`<state-url>` is where the project's page is published (not known yet). `<your-account-id>` is your account's number
+`<state-url>` is where the project's page is published (for blackbox, `https://bee-ruche.github.io/blackboxBee`). `<your-account-id>` is your account's number
 (`gh api user --jq .id`), not your login: the card survives a rename.
 
 If you want to tell people, say it once, in your own words. There is no pre-written post to copy: identical posts from
