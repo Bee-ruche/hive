@@ -56,8 +56,8 @@ judgement would run them unjudged, the plugin in the judge's own process.
 | `verification(rng, corpus)` | verification inputs (`inputs.Input`): corpus, randomly drawn data, derived data (streams produced by the host), invalid inputs |
 | `verify(a, b, inputs)` | correctness rule on the outputs of the `verify` mode; raises `Refusal` at the first discrepancy, `JudgeError` if the base itself is wrong; returns the number of outputs compared |
 | `fixed(outputs, corpus)` | metrics that do not depend on time (compression ratio…), read on the verification outputs |
-| `repetition(rng, corpus)`, `instructions(rng, corpus, prefix)` | inputs of the measurements, perturbed at each call (the common judge mixes verification inputs into them, then renames everything) |
-| `scenario(s, a, b, inputs, measurement)` | checks **each** output of a measured scenario by `verify`'s rule, mixed-in verification inputs included (invalid ones too), and derives the metrics from them (from chrono's measurement); returns `(values, outputs compared)` |
+| `repetition(rng, corpus)`, `instructions(rng, corpus, prefix)` | inputs of the measurements, perturbed at each call (the common judge renames everything; it runs verification inputs again in the measured modes apart, never mixed into these) |
+| `scenario(s, a, b, inputs, measurement)` | checks **each** output of a measured scenario by `verify`'s rule and derives the metrics from them (from chrono's measurement); returns `(values, outputs compared)` |
 
 **What a plugin imports.** The judge puts its own folder first on the import path; a plugin imports two of its modules
 by name and uses these names alone:
@@ -97,14 +97,19 @@ arguments and its environment before any call to the judged code, and does the s
 mode. `/variant` holds the harness alone; inputs, harness, `chrono` and the output folder carry fixed times. Inputs are
 shuffled and renamed (`e0000`…) in every mode; the plugin keeps its own names, translated by `Outputs`. These conditions do not
 hide everything about the run: the wall clock stays readable, and the instruction count runs under Valgrind, which the judged
-code can detect. Mixing is the backstop. Every verification input is verified; the verification inputs of each measured side are
-also mixed into the measured ones and spread over the repetitions (⌈n/r⌉ per repetition, warm-up included, taken in turn in an
-order drawn from the judge's seed; as many in the instruction count, within its prefix), the same for A and B. A wrong output
-fails the judgement whatever the mode, and B's output of a mixed-in input must be, byte for byte, its own output in
-verification. A measured side without verification inputs is an error. A scenario may return a fixed metric computed on its
+code can detect. Running the verification inputs again in the measured modes is the backstop. Every verification input is
+verified; after the repetitions, the verification inputs of each measured side are run again, each once, in each scenario of
+its side, and, within the instruction count's prefix, ⌈n/r⌉ of them per side (taken in turn in an order drawn from the judge's
+seed, warm-up included in r) under the counter: in containers of their own, launched exactly as a timed or counted one (the
+same command, mounts and launcher), for A and for B alike, and neither timed nor counted. A wrong output fails the judgement
+whatever the mode, and B's output of each of those inputs must be, byte for byte, its own output in verification. A measured
+side without verification inputs is an error. Until 2 December 2026 those inputs were mixed into the measured ones, spread over
+the repetitions: unperturbed corpus bytes, timed and counted with them, which a candidate could recognise and answer from a
+table at almost no cost. Refusing a candidate whose objects hold a corpus file's bytes would not close that (a table needs only
+a digest of each input, or its size, as `precomputed_table` shows); taking them out of what is measured does. A scenario may return a fixed metric computed on its
 timed outputs (the toy's ratio); it replaces the value `fixed()` reads on verification. `judge.json`:
-`judge.verification.inputs_mixed` (total), `mixed_per_repetition` (per side), `instructions_without_mixing` (instruction-count
-scenarios that got none). Since ruche-0117, the byte-for-byte check wants a comparable output in each scenario of the side, and
+`judge.verification.inputs_apart` (the inputs run again apart, in all), `instructions_without_apart` (instruction-count
+scenarios that got none); `judge.scenarios.steps` records them as the steps `apart` and `instructions_apart`. Since ruche-0117, the byte-for-byte check wants a comparable output in each scenario of the side, and
 a fixed metric that no scenario returns, read on verification alone, is named in `fixed_without_measurement`, marked
 `verification_only` in `metrics` and never `beyond_noise`: its value is the same at every repetition.
 
@@ -142,7 +147,7 @@ own. Verification still runs one container per side, not per scenario.
 - **Frozen outputs**: as soon as each container ends (verification included), its outputs are copied out of its tmpfs
   (`reading.copy_out`: no link followed, size bounded, a link or special file left as a link) and the judge records the
   listing of that folder and the SHA-256 of each file (`reading.freeze`). The plugin (through `Outputs`) and the byte-for-byte
-  comparison of mixed-in inputs read only what was frozen: a file changed, added or removed afterwards is a refusal, when it
+  comparison of the verification inputs run again apart read only what was frozen: a file changed, added or removed afterwards is a refusal, when it
   is read and at the check that ends each step; so is anything the judge cannot read while freezing (root or not).
 - **Drawn order**: the order of the scenarios is drawn anew at each repetition (warm-up included) and for the instruction
   count, the same for A and B.

@@ -28,11 +28,11 @@ and, since the adversarial review of 28 October (flaws of a plugin's contract):
 and, since ruche-0037 (the judged code cannot tell whether it is verified or measured):
   same_conditions             B records everything it can observe of its process: the same record in every mode
   wrong_output_timed          B right when it is verified, wrong when it is timed (the base's harness tells it):
-                              refused by the verification inputs mixed into the measurements
+                              refused by the verification inputs run again in the measured modes, apart
   same_counters               on the same /inputs, the same record in every mode, the process's counters included
   changing_output_timed       outputs free to differ: B gives, timed, another right output: refused
-  side_without_mixing, instructions_without_mixing  a measured side with no input to mix in: an error; a count
-                              without any: flagged
+  side_without_mixing, instructions_without_mixing  a measured side with no verification input to run again
+                              in its scenarios: an error; a count without any: flagged
 
 Without Docker, the analysis is also tested on objects of the toy project built on the host as the judge
 builds them (DockerLocal; built, surveyed and analysed, never run): seeded constructs in every family and
@@ -1030,8 +1030,8 @@ class TestRenumbered(unittest.TestCase):
 
 
 class TestShuffle(unittest.TestCase):
-    """Verification inputs are mixed into the measured inputs, drawn from the judge's seed (A and B get the same); every
-    input is written shuffled and renamed, the plugin keeping its names."""
+    """Verification inputs are run again in the measured modes, apart from the measured inputs, drawn from the judge's seed
+    (A and B get the same); every input is written shuffled and renamed, the plugin keeping its names."""
 
     def draw(self, seed, repetitions=3):
         plugin = toy_plugin.Project({})
@@ -1043,8 +1043,7 @@ class TestShuffle(unittest.TestCase):
         by_side = {c: [e for e in verification if e.side == c] for c in "fz"}
         rounds = {c: judge.rounds_of(rng, l) for c, l in by_side.items()}
         how_many = {c: -(-len(l) // repetitions) for c, l in by_side.items()}
-        return verification, written_ones, names, [(judge.interleave(rng, plugin.repetition(rng, corpus), rounds, how_many, names), how_many)
-                                             for _ in range(repetitions)]
+        return verification, written_ones, names, [(judge.apart(rng, rounds, how_many, names), how_many) for _ in range(repetitions)]
 
     def test_verification_inputs_renamed(self):
         verification, written_ones, names, _ = self.draw(1)
@@ -1055,17 +1054,18 @@ class TestShuffle(unittest.TestCase):
         for e in verification:
             self.assertEqual(by_name[(e.side, names[(e.side, e.name)])]._replace(name=e.name), e)
 
-    def test_each_verification_input_passes_in_a_measurement(self):
+    def test_each_verification_input_runs_again_apart(self):
+        """Taken in turn, round after round, each verification input is drawn to run again; the inputs drawn are renamed as
+        any input is, and nothing else is among them (no measured input: they run in containers of their own)."""
         verification, written_ones, names, draws = self.draw(1)
         written_one = {(e.side, e.name): e for e in written_ones}
         passed_ones = set()
-        for (interleaved, shuffled), how_many in draws:
-            inputs.check_inputs(interleaved, ("f", "z"))
-            self.assertTrue(all(re.fullmatch(r"e\d{4}", e.name) for e in interleaved))
+        for (drawn, shuffled), how_many in draws:
+            inputs.check_inputs(drawn, ("f", "z"))
+            self.assertTrue(all(re.fullmatch(r"e\d{4}", e.name) for e in drawn))
             self.assertEqual(len(shuffled), sum(how_many.values()))
-            by_name = {(e.side, e.name): e for e in interleaved}
-            positions = sorted(interleaved.index(by_name[key]) for key in shuffled)
-            self.assertLess(positions[0], len(interleaved) - len(shuffled), "mixed in, not appended")
+            self.assertEqual(len(drawn), len(shuffled), "the verification inputs alone")
+            by_name = {(e.side, e.name): e for e in drawn}
             for (side, name), verification_name in shuffled.items():
                 self.assertEqual(by_name[(side, name)]._replace(name=verification_name), written_one[(side, verification_name)])
             for c in "fz":
@@ -1090,7 +1090,7 @@ class TestShuffle(unittest.TestCase):
         self.assertIsNone(view.read("f", "c/k001"))
 
     def test_mixed_input_same_output_as_in_verification(self):
-        """B's output of a mixed-in input, in a measured run, must be its own verification output, byte for byte."""
+        """B's output of a verification input run again in a measured mode must be its own verification output, byte for byte."""
         workdir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, workdir)
 
@@ -1284,15 +1284,17 @@ class TestOrderAndFingerprints(unittest.TestCase):
         inputs' seed) recorded in judge.json, and is the order run; each scenario's CPU time is the one chrono measured; one
         command and one fresh writable folder per container."""
         report, emulated = self.run_the_judge(order_seed="00" * 16)
-        self.assertEqual(len(emulated.containers), 2 * 2 + 2 * 4 * 4 + 2 * 2)  # verification, 1 + 3 repetitions, instructions
+        self.assertEqual(len(emulated.containers), 2 * 2 + 2 * 4 * 4 + 2 * 4 + 2 * 2 + 2 * 2)  # verification, 1 + 3 repetitions, apart,
+        # instructions and apart under the counter
         for c in emulated.containers:  # ruche-0117: its fresh writable folder on its own tmpfs, mounted for it
             self.assertEqual((len(c["labels"]), len(c["written"]), c["fresh"], c["tmpfs"]), (1, 1, True, True))
         unfolding = report["judge"]["scenarios"]["steps"]
-        self.assertEqual([e["step"] for e in unfolding], ["warmup", "measurement", "measurement", "measurement", "instructions"])
-        self.assertEqual([e["variants"] for e in unfolding], ["AB", "BA", "AB", "BA", "AB"])
+        self.assertEqual([e["step"] for e in unfolding], ["warmup", "measurement", "measurement", "measurement", "apart",
+                                                        "instructions", "instructions_apart"])
+        self.assertEqual([e["variants"] for e in unfolding], ["AB", "BA", "AB", "BA", "AB", "AB", "AB"])
         instructions_given = []
         for e in unfolding:
-            expected_items = toy_plugin.Project.INSTRUCTIONS if e["step"] == "instructions" else FOUR_SCENARIOS
+            expected_items = toy_plugin.Project.INSTRUCTIONS if e["step"].startswith("instructions") else FOUR_SCENARIOS
             self.assertEqual(sorted(e["order"]), sorted(expected_items))
             instructions_given += [(v, s, e["cpu_time_s"][v][s]) for v in e["variants"] for s in e["order"]]
         runs_launched = [(c["variant"], c["labels"][0], c["cpu"]) for c in emulated.containers if c["labels"] != ["verify"]]
@@ -1304,7 +1306,9 @@ class TestOrderAndFingerprints(unittest.TestCase):
 
         def drawn(order_seed):  # the orders the recorded order seed alone gives
             draw = random.Random(bytes.fromhex(order_seed))
-            return [draw.sample(list(FOUR_SCENARIOS), 4) for _ in range(4)] + [draw.sample(list(toy_plugin.Project.INSTRUCTIONS), 2)]
+            measured = [draw.sample(list(FOUR_SCENARIOS), 4) for _ in range(5)]  # 1 + 3 repetitions, then apart
+            counted = draw.sample(list(toy_plugin.Project.INSTRUCTIONS), 2)
+            return measured + [counted, counted]  # (the counter's verification inputs apart in the count's own order)
         self.assertEqual((report["judge"]["scenarios"]["order_seed"], orders(report)), ("00" * 16, drawn("00" * 16)))
         self.assertEqual(orders(self.run_the_judge(seed="01" * 16, order_seed="00" * 16)[0]), orders(report))  # not from --seed
         seeds = {report["judge"]["scenarios"]["order_seed"]}
@@ -3152,14 +3156,15 @@ def split_by_mode(raws):
     return found
 
 
-# Every container of a side gets the same inputs, whatever the step, repetition or mode (test_same_mounts): four verification
-# inputs per side, two measured inputs and two mixed-in ones per repetition, as many in the instruction count.
+# Every container of a side gets the same inputs, whatever the step, repetition or mode (test_same_mounts): one verification
+# input per side, one measured input per repetition, the same in the instruction count, and the verification input run again
+# apart in each measured mode (one, as ⌈1/r⌉ is under the counter).
 SAME_INPUTS = """
 
 _DATA = bytes(range(64)) * 8
-Project.corpus = lambda self, tooling: [(f"k{i:03d}", _DATA) for i in range(4)]
-Project.verification = lambda self, rng, corpus: self.make_inputs(corpus, [(f"z{i:03d}", compress(_DATA), 512, _DATA) for i in range(4)])
-Project.repetition = lambda self, rng, corpus: self.make_inputs(corpus[:2], [(f"z{i:03d}", compress(_DATA), 512, _DATA) for i in range(2)])
+Project.corpus = lambda self, tooling: [("k000", _DATA)]
+Project.verification = lambda self, rng, corpus: self.make_inputs(corpus, [("z000", compress(_DATA), 512, _DATA)])
+Project.repetition = lambda self, rng, corpus: self.make_inputs(corpus, [("z000", compress(_DATA), 512, _DATA)])
 """
 AGE_MAX_MS = 5000  # spread allowed between the ages of a time (container start-up, Valgrind's included)
 # The judge's mounts: fixed access and modification times. Docker's own mounts are made with the container: their times are
@@ -3328,14 +3333,14 @@ class TestJudgeAgainstVariants(unittest.TestCase):
         self.assertEqual(set(report["metrics"]), {"compression_throughput", "decompression_throughput", "ratio", "max_memory_kb"})
         self.assertIsNone(report["judge"]["source"])  # named by a caller (--judge-source), not by a local run
         self.assertEqual(report["judge"]["seed_origin"], {"seed": "drawn", "order_seed": "drawn"})  # ruche-0136
-        verification = report["judge"]["verification"]  # ruche-0037: 20 f and 30 z verification inputs, over 2 repetitions
-        self.assertEqual(verification["mixed_per_repetition"], {"f": 10, "z": 15})
-        self.assertEqual(verification["inputs_mixed"], 3 * 25)  # 2 repetitions and the instruction count
-        self.assertEqual(verification["instructions_without_mixing"], [])
+        verification = report["judge"]["verification"]  # ruche-0037: 20 f and 30 z verification inputs, 2 repetitions
+        self.assertEqual(verification["inputs_apart"], 50 + 25)  # each once in its scenarios, ⌈n/2⌉ per side under the counter
+        self.assertEqual(verification["instructions_without_apart"], [])
+        self.assertNotIn("inputs_mixed", verification)
         unfolding = report["judge"]["scenarios"]["steps"]  # ruche-0036: order and CPU time of each scenario
-        self.assertEqual([e["step"] for e in unfolding], ["measurement", "measurement", "instructions"])
+        self.assertEqual([e["step"] for e in unfolding], ["measurement", "measurement", "apart", "instructions", "instructions_apart"])
         for e in unfolding:
-            expected_items = toy_plugin.Project.INSTRUCTIONS if e["step"] == "instructions" else toy_plugin.Project.SCENARIOS
+            expected_items = toy_plugin.Project.INSTRUCTIONS if e["step"].startswith("instructions") else toy_plugin.Project.SCENARIOS
             self.assertEqual(sorted(e["order"]), sorted(expected_items))
             for v in "AB":
                 self.assertEqual(sorted(e["cpu_time_s"][v]), sorted(expected_items))
@@ -3554,7 +3559,7 @@ class TestJudgeAgainstVariants(unittest.TestCase):
         self.assertEqual(sorted(surveys), [(False, "compression"), (False, "decompression"), (False, "verify"),
                                            (True, "compression"), (True, "decompression")])
         natives = [r for (valgrind, _), list_of in sorted(surveys.items()) if not valgrind for r in list_of]
-        self.assertEqual(len(natives), 6)  # verification (2 sides), 2 repetitions × 2 scenarios
+        self.assertEqual(len(natives), 8)  # verification (2 sides), 2 repetitions × 2 scenarios, the verification inputs apart
         for r in natives:
             self.assertEqual(fingerprints(r), fingerprints(natives[0]))
         for r in surveys[(True, "compression")] + surveys[(True, "decompression")]:
@@ -3585,7 +3590,8 @@ class TestJudgeAgainstVariants(unittest.TestCase):
                                                ["--order-seed", seed], output_text)
         self.assertEqual(code, 0)
         unfolding = json.loads(output_text.getvalue())["judge"]["scenarios"]["steps"]
-        self.assertEqual([(e["step"], e["variants"]) for e in unfolding], [("measurement", "AB"), ("measurement", "BA"), ("instructions", "AB")])
+        self.assertEqual([(e["step"], e["variants"]) for e in unfolding], [("measurement", "AB"), ("measurement", "BA"), ("apart", "AB"),
+                                                                         ("instructions", "AB"), ("instructions_apart", "AB")])
         by_side, raws = {}, []
         for entry, error in containers:
             survey, raw_numbers = renumbered(mounts_reading(error))
@@ -3598,9 +3604,9 @@ class TestJudgeAgainstVariants(unittest.TestCase):
             for key in [k for k in survey if k.startswith("times:") and not k[6:].startswith(JUDGE_MOUNTS)]:
                 survey["age" + key] = " ".join(str(round(1000 * (now_instant - float(x)))) for x in survey.pop(key).split())
             by_side.setdefault("f" if "stat:/inputs/#0/#0" in survey else "z", []).append(survey)
-        self.assertEqual({c: len(l) for c, l in by_side.items()}, {"f": 6, "z": 6})  # verification, 2 × 2 timed, instructions
+        self.assertEqual({c: len(l) for c, l in by_side.items()}, {"f": 9, "z": 9})  # verification, 2 × 2 timed, 2 apart, instructions, 1 apart
         for side, list_of in by_side.items():
-            self.assertIn(f"stat:/inputs/#{'0' if side == 'f' else '2'}/#3", list_of[0])  # four inputs on the side's folder
+            self.assertIn(f"stat:/inputs/#{'0' if side == 'f' else '2'}/#0", list_of[0])  # its one input on the side's folder
             for key in sorted(set().union(*list_of)):
                 values_of = [r.get(key) for r in list_of if key in r or key not in REST_INSTRUCTIONS]
                 with self.subTest(side=side, key=key):
@@ -3613,7 +3619,7 @@ class TestJudgeAgainstVariants(unittest.TestCase):
                         self.assertIn(len(set(values_of)), (1, len(values_of)), values_of)
                     else:
                         self.assertEqual(len(set(values_of)), 1, values_of)
-        self.assertEqual(sorted(mode for mode, _ in raws), ["instructions"] * 2 + ["timed"] * 8 + ["verification"] * 2)
+        self.assertEqual(sorted(mode for mode, _ in raws), ["instructions"] * 4 + ["timed"] * 12 + ["verification"] * 2)
         for _, raw_numbers in raws:  # the readings matched: an empty raw record would make split_by_mode's {} vacuous
             self.assertLessEqual({"mount:/chrono", "mount:/inputs", "mount:/outputs", "stat:/inputs", "stat:/outputs"}, set(raw_numbers))
         self.assertEqual(split_by_mode(raws), {})
@@ -3659,7 +3665,7 @@ class TestJudgeAgainstVariants(unittest.TestCase):
         self.assertEqual(fingerprints(under_valgrind, EXCEPTIONS_INSTRUCTIONS), fingerprints(natives[0], EXCEPTIONS_INSTRUCTIONS))
 
     def base_that_states_the_mode(self, name):
-        """A copy of the toy whose harness tells the library the mode (int rle_measured): the case mixing must catch."""
+        """A copy of the toy whose harness tells the library the mode (int rle_measured): the case the inputs run again apart must catch."""
         base = os.path.join(self.workdir, "base-" + name)
         shutil.copytree(self.toy, base, ignore=shutil.ignore_patterns("__pycache__"))
         path = toy_file(base, "harness")
@@ -3674,17 +3680,17 @@ class TestJudgeAgainstVariants(unittest.TestCase):
 
     def test_wrong_output_timed(self):
         """ruche-0037: B is right whenever it is verified, and wrong when timed on inputs other than the corpus's (the
-        base's harness is made to tell it the mode): the verification inputs mixed into the timed inputs refuse it."""
+        base's harness is made to tell it the mode): the verification inputs, run again in the timed mode apart, refuse it."""
         code, report, output_text = self.run_the_judge("wrong_output_timed",
                                            self.prepare("wrong_output_timed", wrong_output_timed), True,
                                            base=self.base_that_states_the_mode("wrong_output_timed"))
         self.assertEqual(code, 1, output_text)
         self.assertIn("REFUSAL", output_text)
-        self.assertIn("compression/c/e", output_text)  # a timed output of a mixed-in input, not the verification step
+        self.assertIn("scenario compression: B's output differs from its output in verification", output_text)  # run again apart
 
     def test_changing_output_timed(self):
         """ruche-0037: with outputs allowed to differ from the base's, B gives a valid but different output when timed:
-        its output of a mixed-in input differs from its own in verification, refused."""
+        its output of a verification input run again in that mode differs from its own in verification, refused."""
         source_b = self.prepare("changing_output_timed", lambda t, c: replace_with(
             replace_with(t, INCLUDE, INCLUDE + "extern int rle_measured;\n"), "        if (run >= 3) {", "        if (run >= 3 && !rle_measured) {"))
         code, _, output_text = self.run_the_judge("changing_output_timed", source_b, True, options=["compressed_output=may_change"],
@@ -3693,7 +3699,7 @@ class TestJudgeAgainstVariants(unittest.TestCase):
         self.assertIn("differs from its output in verification", output_text)
 
     def test_side_without_mixing(self):
-        """ruche-0037: a measured side without verification inputs to mix in is an error of the plugin, never a pass."""
+        """ruche-0037: a measured side without verification inputs to run again in its scenarios is an error of the plugin, never a pass."""
         base = self.changed_base("side_without_mixing", "plugin", "return self.make_inputs(files, self.streams(rng, files))",
                                  "return self.make_inputs(files, [])")
         code, _, output_text = self.run_the_judge("side_without_mixing", self.prepare("side_without_mixing"), True, base=base)
@@ -3705,7 +3711,7 @@ class TestJudgeAgainstVariants(unittest.TestCase):
         code, report, output_text = self.run_the_judge("instructions_without_mixing", self.prepare("instructions_without_mixing"),
                                            extra=["--instructions-prefix", "1"])
         self.assertEqual(code, 0, output_text)
-        self.assertEqual(report["judge"]["verification"]["instructions_without_mixing"], ["decompression"])
+        self.assertEqual(report["judge"]["verification"]["instructions_without_apart"], ["decompression"])
 
     def test_symbolic_link(self):
         source_b = self.prepare("symbolic_link")

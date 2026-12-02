@@ -176,7 +176,7 @@ class Project:
 
     def correct(self, a, b, e, root=""):
         """An input's rule of correctness, the same whatever the mode it passes in (verification or measurement: the
-        common judge mixes verification inputs into the measured ones). Returns the bytes handled."""
+        common judge runs verification inputs again in the measured modes). Returns the bytes handled."""
         if e.side == "f":
             self.compressed(a, b, f"{root}c/{e.name}", e.data)
             return len(e.data)

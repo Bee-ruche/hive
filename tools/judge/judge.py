@@ -431,12 +431,30 @@ def rename(rng, inputs):
     return [inputs[i]._replace(name=neutral[i]) for i in order], neutral
 
 
-def interleave(rng, measured, rounds, how_many, names):
-    """Measured inputs and `how_many[side]` verification inputs per side from `rounds[side]`, renamed together: neither name
-    nor order tells them apart. Returns (inputs, {(side, name): the same input's name in verification, `names`})."""
+def apart(rng, rounds, how_many, names):
+    """`how_many[side]` verification inputs per side from `rounds[side]`, shuffled and renamed (e0000…) as every input is,
+    to be run again in a measured mode, in containers of their own that are neither timed nor counted. Returns (inputs,
+    {(side, written name): the same input's name in verification, `names`})."""
     addition = [next(rounds[s]) for s, k in how_many.items() for _ in range(k)]
-    inputs, neutral = rename(rng, list(measured) + addition)
-    return inputs, {(e.side, neutral[len(measured) + j]): names[(e.side, e.name)] for j, e in enumerate(addition)}
+    inputs, neutral = rename(rng, addition)
+    return inputs, {(e.side, neutral[j]): names[(e.side, e.name)] for j, e in enumerate(addition)}
+
+
+def run_apart(run, workdir, label, inputs, mixed, sides, plans, order, index, verification, scenarios, **options):
+    """The verification inputs `apart` drew, run again in the measured modes `plans` names (one container per scenario,
+    launched exactly as a timed or counted one: the same command, mounts and launcher), for A and for B, so that both
+    variants take the same work and time; B's output of each must be, byte for byte, its own output in verification
+    (same_outputs), A's is not read. Neither timed nor counted: an output recognised and answered from a table here
+    gains nothing. Returns (outputs compared, the containers' measurements by variant, for the step's record)."""
+    folders = prepare(workdir, label, inputs, sides)
+    raw, outputs = {}, {}
+    for v in "AB":
+        raw[v], outputs[v] = launch_by_side(run, v, folders, outputs_of(workdir, f"outputs-{label}-{v}", sides), plans, order, **options)
+    compared = same_outputs(index, verification, outputs["B"], mixed, scenarios)
+    for v in "AB":
+        outputs[v].check_unchanged()
+    erase(outputs["A"], outputs["B"], folders)
+    return compared, raw
 
 
 def outputs_by_input(frozen):
@@ -451,7 +469,7 @@ def outputs_by_input(frozen):
 
 
 def same_outputs(index, verification, outputs, mixed, scenarios):
-    """B's output of each verification input mixed into a measured run is, byte for byte, its own output in verification
+    """B's output of each verification input run again in a measured mode (run_apart) is, byte for byte, its own output in verification
     (same path); each such input has at least one in each scenario of its side (ruche-0117). Returns the number compared."""
     total = 0
     for (side, name), verification_name in mixed.items():
@@ -683,28 +701,29 @@ def judged(args, parser, beginning):
         erase(roots["A"], folders)
         index = outputs_by_input(roots["B"].frozen)
         log(f"verification: {compared} outputs of B correct ({len(inputs)} inputs)")
-        # Verification inputs mixed into every measurement (ruche-0037), spread over the repetitions.
+        # Verification inputs run again in every measured mode (ruche-0037), in containers of their own, never timed nor
+        # counted: unperturbed corpus bytes, which a candidate could recognise and answer from a table, are no part of what
+        # is measured. Each of a measured side's passes once in each of its scenarios; within the prefix, as many as one
+        # repetition used to take (⌈n/r⌉ per side) pass once under the instruction counter.
         by_side = {s: [e for e in inputs if e.side == s] for s in set(plugin.SCENARIOS.values())}
         if not all(by_side.values()):
-            raise JudgeError("a measured side has no verification input to mix into the measurements: invalid plugin")
-        rounds = {s: rounds_of(rng, l) for s, l in by_side.items()}
+            raise JudgeError("a measured side has no verification input to run again in its scenarios: invalid plugin")
         how_many = {s: -(-len(l) // (args.warmup + args.repetitions)) for s, l in by_side.items()}
         light = {s: [e for e in l if max(len(e.data), e.size) <= args.instructions_prefix]
                  for s, l in by_side.items() if s in {plugin.SCENARIOS[c] for c in plugin.INSTRUCTIONS}}
-        without_mixing = sorted(c for c in plugin.INSTRUCTIONS if not light.get(plugin.SCENARIOS[c]))
-        interleaved = 0
+        without_apart = sorted(c for c in plugin.INSTRUCTIONS if not light.get(plugin.SCENARIOS[c]))
+        inputs_apart = 0
 
         # 2. Stopwatch measurements (the child's processor time, read by the kernel), A and B interleaved; the order of the
         #    scenarios is drawn at each repetition, the same for A and B, from a generator of its own whose seed (secrets,
         #    recorded in judge.scenarios.order_seed) does not depend on the inputs' seed.
         order_seed = bytes.fromhex(args.order_seed) if args.order_seed else secrets.token_bytes(16)
         measurements, draw, steps, timed = {"A": [], "B": []}, random.Random(order_seed), [], set()
+        plans = {side: [(s, [container.HARNESS, s, "/inputs", "/outputs"]) for s, ss in plugin.SCENARIOS.items() if ss == side]
+                 for side in sides}
         for i in range(args.warmup + args.repetitions):
-            inputs, mixed = interleave(rng, plugin.repetition(rng, corpus), rounds, how_many, names)
-            interleaved += len(mixed)
+            inputs, _ = rename(rng, plugin.repetition(rng, corpus))
             folders = prepare(workdir, f"repetition-{i}", inputs, sides)
-            plans = {side: [(s, [container.HARNESS, s, "/inputs", "/outputs"]) for s, ss in plugin.SCENARIOS.items() if ss == side]
-                     for side in sides}
             outputs, raw, order = {}, {}, draw.sample(list(plugin.SCENARIOS), len(plugin.SCENARIOS))
             variants = ("A", "B") if i % 2 == 0 else ("B", "A")
             for v in variants:
@@ -722,10 +741,18 @@ def judged(args, parser, beginning):
                 if i >= args.warmup:
                     measurements[v].append(values)
                 outputs[v].check_unchanged()
-            compared += same_outputs(index, roots["B"], outputs["B"], mixed, plugin.SCENARIOS.items())
             steps.append(step("warmup" if i < args.warmup else "measurement", variants, order, raw))
             erase(outputs["A"], outputs["B"], folders)
             log(f"repetition {i + 1}/{args.warmup + args.repetitions} ({'warmup' if i < args.warmup else 'measured'}) done")
+
+        # 2b. The verification inputs of each measured side, each once, in each of its scenarios, apart (run_apart).
+        inputs, mixed = apart(rng, {s: rounds_of(rng, l) for s, l in by_side.items()}, {s: len(l) for s, l in by_side.items()}, names)
+        inputs_apart += len(mixed)
+        order = draw.sample(list(plugin.SCENARIOS), len(plugin.SCENARIOS))
+        n, raw = run_apart(run, workdir, "apart", inputs, mixed, sides, plans, order, index, roots["B"], plugin.SCENARIOS.items())
+        compared += n
+        steps.append(step("apart", "AB", order, raw))
+        log(f"verification inputs run again in the scenarios: {n} outputs of B the same as in verification")
 
         report = {
             "repetitions": args.repetitions, "warmup": args.warmup, "order": "A, B then B, A, alternately; scenarios: judge.scenarios",
@@ -761,9 +788,7 @@ def judged(args, parser, beginning):
 
         # 3. Instruction count: Valgrind in the container, the whole process, its summary read by chrono.
         if not args.no_instructions and plugin.INSTRUCTIONS:
-            inputs, mixed = interleave(rng, plugin.instructions(rng, corpus, args.instructions_prefix), {s: rounds_of(rng, l) for s, l
-                                       in light.items()}, {s: min(how_many[s], len(l)) for s, l in light.items()}, names)
-            interleaved += len(mixed)
+            inputs, _ = rename(rng, plugin.instructions(rng, corpus, args.instructions_prefix))
             folders = prepare(workdir, "instructions", inputs, sides)
             plans = {side: [(s, VALGRIND + [container.HARNESS, s, "/inputs", "/outputs"])
                             for s in plugin.INSTRUCTIONS if plugin.SCENARIOS[s] == side] for side in sides}
@@ -778,9 +803,19 @@ def judged(args, parser, beginning):
                 require_coverage(view, [e for e in inputs if e.side == plugin.SCENARIOS[s]], f"instructions {s}")
             for v in "AB":
                 outputs[v].check_unchanged()
-            compared += same_outputs(index, roots["B"], outputs["B"], mixed, [(s, plugin.SCENARIOS[s]) for s in plugin.INSTRUCTIONS])
             steps.append(step("instructions", "AB", order, counts))
             erase(outputs["A"], outputs["B"], folders)
+            # The light verification inputs, run again under the counter in containers of their own (run_apart): not counted.
+            inputs, mixed = apart(rng, {s: rounds_of(rng, l) for s, l in light.items()},
+                                  {s: min(how_many[s], len(l)) for s, l in light.items()}, names)
+            counted_apart = [s for s in order if s not in without_apart]
+            if mixed:
+                inputs_apart += len(mixed)
+                plans_apart = {side: [(s, c) for s, c in plan if s in counted_apart] for side, plan in plans.items()}
+                n, raw = run_apart(run, workdir, "instructions-apart", inputs, mixed, sides, plans_apart, counted_apart, index,
+                                   roots["B"], [(s, plugin.SCENARIOS[s]) for s in counted_apart], valgrind=True, timeout_seconds=3600)
+                compared += n
+                steps.append(step("instructions_apart", "AB", counted_apart, raw))
             report["instructions"] = {}
             for s in plugin.INSTRUCTIONS:
                 a, b = counts["A"][s]["instructions"], counts["B"][s]["instructions"]
@@ -793,8 +828,8 @@ def judged(args, parser, beginning):
                 f"the plugin's inputs (a prefix of {args.instructions_prefix} bytes), perturbed; summary read by "
                 f"chrono on the last line of Valgrind's own channel (never the harness's error output); beyond the noise if the difference exceeds {100 * args.instructions_threshold:.2f}%")
 
-        verification = {"outputs_compared": compared, "inputs_mixed": interleaved, "mixed_per_repetition": how_many,
-                        "instructions_without_mixing": without_mixing, "fixed_without_measurement": without_measurement}
+        verification = {"outputs_compared": compared, "inputs_apart": inputs_apart, "instructions_without_apart": without_apart,
+                        "fixed_without_measurement": without_measurement}
         verification.update(getattr(plugin, "VERIFICATION", {}))
         report["judge"] = {
             "version": JUDGE_VERSION,
