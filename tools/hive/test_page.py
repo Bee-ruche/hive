@@ -3723,12 +3723,15 @@ class TestThePageWorkflow(unittest.TestCase):
 
     def test_the_example_caller_is_the_projects_own_with_one_job_more(self):
         """examples/page/.github/workflows/hive.yml: the example caller of the run (examples/project), word for word,
-        and one job more after it: the page, unless a person cancelled the run, on the same branch alone, given what the
-        page's two jobs ask for at most and nothing more, at the same commit of Bee-ruche/hive as the run (forty zeros:
-        none, and nothing runs until the project writes one), with the two texts it takes and no secret."""
+        and one job more after the run: the page, unless a person cancelled the run, on the same branch alone, given
+        what the page's two jobs ask for at most and nothing more, at the same commit of Bee-ruche/hive as the run
+        (forty zeros: none, and nothing runs until the project writes one), with the two texts it takes and no secret.
+        The job that asks for the next run is the plain caller's (test_hive.TestTheNextRunWorkflow)."""
         self.assertEqual({key: value for key, value in self.caller.items() if key != "jobs"}, {key: value for key, value in self.plain_caller.items() if key != "jobs"})
-        self.assertEqual(list(self.caller["jobs"]), ["hive", "page"])
+        self.assertEqual(list(self.caller["jobs"]), ["hive", "page", "next"])
+        self.assertEqual(list(self.plain_caller["jobs"]), ["hive", "next"])
         self.assertEqual(self.caller["jobs"]["hive"], self.plain_caller["jobs"]["hive"])
+        self.assertEqual(self.caller["jobs"]["next"], self.plain_caller["jobs"]["next"])
         widest = {}
         for asked in (job["permissions"] for job in self.jobs.values()):
             widest.update(asked)
@@ -3738,7 +3741,7 @@ class TestThePageWorkflow(unittest.TestCase):
                                                        "with": {"title": "", "site_url": ""}})
         self.assertEqual(widest, {"contents": "read", "pages": "write", "id-token": "write"})
         self.assertLessEqual(set(self.caller["jobs"]["page"]["with"]), set(self.stream["on"]["workflow_call"]["inputs"]))
-        self.assertEqual({job["uses"].split("@")[1] for job in self.caller["jobs"].values()}, {"0" * 40}, "the same commit for both")
+        self.assertEqual({job["uses"].split("@")[1] for job in self.caller["jobs"].values()}, {"0" * 40}, "the same commit for all three")
         for word in ("secrets", "environment", "pull_request"):
             self.assertNotIn(word, re.sub(r"(?m)#.*$", "", self.caller_text))
         self.assertNotEqual(self.caller["concurrency"]["group"], self.CONCURRENCY["group"], "the run would hold the group its deploy waits for")

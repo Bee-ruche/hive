@@ -1,0 +1,75 @@
+# The project's next run, asked for by the run itself (docs/hosting.md, "The next run, asked for by the run"). GitHub
+# starts few of the runs a schedule asks for: a project that wants its runs to come about every N minutes calls this
+# reusable workflow from its own, as a job after the hive's run, at the same commit, gives that job actions: write, and
+# sets next_minutes (examples/project/.github/workflows/hive.yml). One job, one step, no checkout: it reads no file,
+# of the project, of a candidate or of the hive, and runs nothing but GitHub's API, with the project's own token. It
+# waits until next_minutes have passed since this run began, then asks for a run of the caller's workflow, on the
+# branch this run ran on (a workflow_dispatch, which starts a run even when a run's own token makes it), unless a
+# run of that workflow already waits or runs. A failure is said and fails nothing: a run never turns red because of
+# this job. next_minutes 0 (the default) asks for nothing. tools/hive/test_hive.py (TestTheNextRunWorkflow) holds this
+# file word for word: whoever changes a line here changes that test in the same commit, in sight of a reviewer.
+name: Hive next run
+on:
+  workflow_call:
+    inputs:
+      next_minutes:
+        type: number
+        default: 0
+permissions: {}
+
+jobs:
+  next:
+    if: ${{ inputs.next_minutes != 0 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - name: Ask for the project's next run, next_minutes after this run began, unless a run already waits or runs (GitHub's API alone; nothing fails the run)
+        env:
+          MINUTES: ${{ inputs.next_minutes }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e  # every failure below is said in the log, and none fails the run
+          say() { echo "next run: $*"; }
+          warn() { echo "::warning::next run: $*"; }
+          api() {  # one question to GitHub's API, asked once more after 30 seconds if it fails
+            local answer
+            answer="$(timeout 60 gh api "$@")" && { printf '%s\n' "$answer"; return 0; }
+            sleep 30
+            answer="$(timeout 60 gh api "$@")" && { printf '%s\n' "$answer"; return 0; }
+            return 1
+          }
+          [[ "$MINUTES" =~ ^[1-9][0-9]{1,2}$ ]] && (( MINUTES >= 10 && MINUTES <= 180 )) || { warn "next_minutes is $MINUTES, not a whole number from 10 to 180: no run is asked"; exit 0; }
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { warn "this run's id ($RUN_ID) is not a number: no run is asked"; exit 0; }
+          file="${WORKFLOW_REF#"$REPOSITORY/.github/workflows/"}"
+          ref="${file#*@}"
+          file="${file%%@*}"
+          [[ "$WORKFLOW_REF" == "$REPOSITORY/.github/workflows/$file@$ref" && "$file" =~ ^[A-Za-z0-9._-]+\.ya?ml$ && "$ref" =~ ^refs/heads/[A-Za-z0-9._/-]+$ ]] || { warn "the caller's workflow ($WORKFLOW_REF) is not a workflow of $REPOSITORY on a branch: no run is asked"; exit 0; }
+          branch="${ref#refs/heads/}"
+          started="$(api "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" --jq '[.jobs[].started_at | select(. != null)] | min // empty')"
+          since="$(date -u -d "$started" +%s 2>/dev/null)"
+          if [[ -n "$started" && "$since" =~ ^[0-9]+$ ]]; then
+            pause=$(( since + MINUTES * 60 - $(date -u +%s) ))
+          else
+            warn "when this run began could not be read: it waits $MINUTES minutes from now"
+            pause=$(( MINUTES * 60 ))
+          fi
+          (( pause <= MINUTES * 60 )) || pause=$(( MINUTES * 60 ))
+          if (( pause > 0 )); then
+            say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts at most every $MINUTES minutes"
+            sleep "$pause"
+          fi
+          listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | "\(.id) \(.status)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; exit 0; }
+          others="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" 'NF == 2 && $1 != own && $2 != "completed"')"
+          [[ -z "$others" ]] || { say "a run of $file already waits or runs (${others//$'\n'/, }): no run is asked"; exit 0; }
+          if api --method POST "repos/$REPOSITORY/actions/workflows/$file/dispatches" -f "ref=$branch" > /dev/null; then
+            say "asked for the next run of $file on $branch"
+          else
+            warn "GitHub refused or did not answer the request for a run of $file on $branch: no run is asked (the schedule, or a run by hand, starts the next)"
+          fi
+          exit 0

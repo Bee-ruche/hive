@@ -288,10 +288,12 @@ All of it in the project's own repository. Copies of the first test project's ar
 2. **Its tasks, `hive/tasks.jsonl`**, beside the settings: one task per line ([protocol.md](protocol.md), "A
    project's files").
 3. **The caller, `.github/workflows/hive.yml`**, on the default branch, copied from
-   [`examples/project/.github/workflows/hive.yml`](../examples/project/.github/workflows/hive.yml) with two changes:
-   the forty zeros replaced by the full id of the commit of `Bee-ruche/hive`'s main that the project runs, and the
-   branch its `if` names set to the project's default branch. It asks GitHub to run the hive three times an hour (below,
-   "GitHub starts it when it can"), and runs it by hand too, one run at a time, and gives the run's jobs the project's own token with no more than they ask for.
+   [`examples/project/.github/workflows/hive.yml`](../examples/project/.github/workflows/hive.yml) with two changes,
+   each made in both of its jobs: the forty zeros replaced by the full id of the commit of `Bee-ruche/hive`'s main that
+   the project runs, and the branch its `if` names set to the project's default branch. It asks GitHub to run the hive
+   three times an hour (below, "GitHub starts it when it can"), and runs it by hand too, one run at a time, and gives
+   the run's jobs the project's own token with no more than they ask for; its second job asks for the next run after
+   each run ("The next run, asked for by the run", below).
    A project that also wants its public page made again after each run copies
    [`examples/page/.github/workflows/hive.yml`](../examples/page/.github/workflows/hive.yml) instead, with the same
    changes made in both of its jobs ("The project's page, after each run", below).
@@ -438,11 +440,13 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
 - **Settings, Actions, General, "Actions permissions"**: actions and reusable workflows allowed. Where the list is
   limited to some, it must hold the reusable workflow `Bee-ruche/hive/.github/workflows/run.yml` and the three
   actions it uses, at the commits it names: `actions/checkout`, `actions/upload-artifact` and
-  `actions/download-artifact`; with the page, also `Bee-ruche/hive/.github/workflows/page.yml` and
+  `actions/download-artifact`; with the next run's job, also `Bee-ruche/hive/.github/workflows/next.yml` (which uses
+  no action); with the page, also `Bee-ruche/hive/.github/workflows/page.yml` and
   `actions/deploy-pages`, at the commit it names.
 - **Settings, Actions, General, "Workflow permissions"**: the run's two jobs that write ask for `contents: write` (and
-  `actions: read`) themselves, and the caller grants that to them; the setting is the default given to a workflow
-  that asks for nothing, so "Read repository contents and packages permissions" can stay. Where an organization or
+  `actions: read`) themselves, and so does the job that asks for the next run (`actions: write`), and the caller
+  grants that to them; the setting is the default given to a workflow that asks for nothing, so "Read repository
+  contents and packages permissions" can stay. Where an organization or
   an enterprise forbids its repositories' workflows to write with that token, the run cannot work there. (Not tried:
   see the end. If the first run's recording job is refused the push of `hive-state`, choose "Read and write
   permissions" here, and say so in an issue of `Bee-ruche/hive`.)
@@ -516,6 +520,10 @@ is one is a line of the project's settings, which changes as any line of them do
 their duties ([protocol.md](protocol.md), "Trusted accounts and their duties"): a trusted account pushes to its own
 fork alone, and `record` writes its duties to `hive-state` with the token it already has.
 
+The job that asks for the next run ("The next run, asked for by the run") is not one of the run's four, and changes
+nothing in this table: it runs after them, in a workflow of its own, and its token may start runs (`actions: write`)
+and nothing of the repository's contents.
+
 No job of the run publishes a trusted account's cut. The project's publisher, `hive.py publish-cut`, does, run by
 hand or on the architect's schedule with the project's own account. It needs:
 - Linux;
@@ -575,7 +583,8 @@ task « correct » on the architect's word, as before.
 ## Stopping the hive
 
 - **At once**: disable the workflow in the repository's Actions tab ("Hive", "Disable workflow"), and cancel a run in
-  flight (its `apply` then does not run). Neither needs a commit.
+  flight (its `apply` then does not run, nor the job that asks for the next run). Neither needs a commit. Cancelling
+  alone stops the runs only until the schedule, or a run by hand, starts one again: disabling is what stops them.
 - **Its work, not its runs**: `"paused": true` in `hive/project.json`, on the published branch. No fork is read,
   nothing is dealt, judged, integrated or written to the state, from the run that plans after it; a run in flight
   when it lands writes nothing more (the published branch moved).
@@ -598,7 +607,71 @@ which close a deal at no cost to its member, and three failures of a candidate's
 works, which refuse it and may now come within an hour ("What holds over time" in `docs/protocol.md`). When GitHub
 drops them all, a worker still waits hours for its first task, and a candidate that long for its judgement;
 the deals lose nothing by it, since a deal expires only at a run that finds no candidate for it. A lead who wants a
-run sooner starts it by hand ("Run workflow" on the workflow's page, or `gh workflow run hive.yml`).
+run sooner starts it by hand ("Run workflow" on the workflow's page, or `gh workflow run hive.yml`). In fact GitHub
+started even fewer: of the last hundred runs of `Bee-ruche/minizBee` in early December 2026, one came from the
+schedule, and the rest were started by hand or by a script. So each run now asks for the next one itself ("The next
+run, asked for by the run", below), and the schedule stays as a restart.
+
+## The next run, asked for by the run
+
+GitHub's schedule cannot be relied on (above), and a cadence that depends on a person's machine stops when the machine
+does. So the example caller has a job more, `next`, which calls a third reusable workflow of this repository,
+[`.github/workflows/next.yml`](../.github/workflows/next.yml), after the run: once the run's four jobs are over, whatever
+they did (a run that found nothing new or wrote nothing too), unless a person cancelled the run, it asks GitHub for the
+project's next run. The chain needs no secret and no machine of anyone's: an event made with a run's own token starts
+no workflow, but for `workflow_dispatch` (and `repository_dispatch`, which the hive does not use), and that is the one
+the job makes.
+
+What the lead does, once: copy the job `next` of the example caller with the run's commit in its `uses` line and the
+published branch in its `if` line, as for the run's job (the page's caller holds the same job). Its parts:
+
+- `needs: hive`, and `if: ${{ !cancelled() && ... }}` with the run's own branch test: after the run, whatever its
+  outcome, never when a person cancelled it, on the published branch alone.
+- `permissions: actions: write`, given to that job alone. The run's job keeps what it had (`contents: write`,
+  `actions: read`): no job of the run gains anything.
+- `next_minutes`, a whole number from 10 to 180 (20 in the example): the minutes between the starts of two runs. 0,
+  the input's default, asks for nothing, and so does a value outside those bounds (with a warning in the run's log).
+
+**Why a workflow of its own, and not an input of `run.yml`.** GitHub checks, when a run starts and before any job's
+`if` is read, that no job of a called workflow asks for more than its caller gives it. A job of `run.yml` that asked
+for `actions: write` would therefore turn every caller that does not give it into a startup failure: no job would run,
+whatever the input said. A workflow of its own leaves `run.yml` and its callers as they were: a project that does not
+add the job runs as before. It is the page's reason too ("The project's page, after each run", below).
+
+What the job does, in one step:
+
+1. It reads which workflow and branch called it from `github.workflow_ref` (in a called workflow, the caller's: for
+   instance `owner/name/.github/workflows/hive.yml@refs/heads/master`), and stops unless that is a file of the
+   project's own `.github/workflows` at a branch; and it reads this run's id.
+2. It asks GitHub when this run's first job began (the run's jobs, `started_at`), and waits until `next_minutes` have
+   passed since then: runs start about every `next_minutes`, never sooner, and a run longer than that asks at once.
+   When the start cannot be read, it waits `next_minutes` from now; it never waits longer.
+3. It lists the latest runs of the caller's workflow, and asks for nothing if a run other than its own is not over
+   (queued, waiting behind the concurrency group, in progress): someone, the schedule or a script asked first.
+4. It asks for a run of the caller's workflow on the branch this run ran on (`POST
+   repos/<owner>/<name>/actions/workflows/<file>/dispatches`).
+
+Each of those three questions to GitHub is asked once more, 30 seconds later, if it fails; a failure that remains is
+said in a warning of the run's log, and the job then asks for nothing (the schedule, or a run by hand, starts the
+chain again). The step ends with 0 whatever happened, and the job has `continue-on-error`, so that a timeout cannot
+turn the run red either: this job never fails a run.
+
+What it can and cannot do:
+
+- **It checks nothing out**, reads no file of the project, of a candidate or of the hive, and runs nothing but `gh`
+  on GitHub's API (and bash, `date`, `awk` and `sleep` on what GitHub answered). It has no checkout, no action, no
+  artifact. The values it reads reach its step through its env, as everywhere in the hive's workflows.
+- **Its token** may start, cancel and re-run the project's workflows, and read and remove their runs, logs and
+  artifacts, while the job runs (`actions: write`); nothing of the repository's contents, branches or settings. The
+  step hands it to `gh` alone.
+- **It holds the concurrency group while it waits**: the run is not over until the job ends, so a run started by hand
+  or by the schedule meanwhile waits behind it, and then the job sees that run waiting and asks for none. The wait
+  is at most `next_minutes`, which is why they stop at 180 (the job's own time is 200 minutes, under GitHub's six
+  hours). The minutes spent waiting are a public repository's free minutes of a hosted runner.
+- **It stops** when the workflow is disabled ("Stopping the hive", above: GitHub then refuses the request, or starts
+  nothing), when the job is removed or its `next_minutes` set to 0 by a commit, and for one run when a person cancels
+  the run in flight (the schedule, or a run by hand, then starts it again). A paused project's runs still ask for the
+  next, and do no work.
 
 ## The project's page, after each run
 
@@ -688,6 +761,9 @@ they obey, the example caller, and the steps that make the page, run with bash.
   `false`, plain decimal digits), and no character is outside printable ASCII.
 - The page (`tools/hive/page.py`) is not part of the run: a project that wants it calls its own workflow after the
   run ("The project's page, after each run").
+- The job that asks for the next run (`.github/workflows/next.yml`) is not part of the run either, and is held by a
+  test of its own (`TestTheNextRunWorkflow` in `tools/hive/test_hive.py`): its job word for word, the rules it obeys,
+  the example callers' job, and its step run with bash and stand-ins for `gh` and `sleep`.
 - A lighter run that plans and records more often would deal tasks sooner; it is not designed.
 
 ## What could not be tried here
@@ -724,3 +800,18 @@ on GitHub yet.
     packs the same tar.
 
   Its first trial is a test project's first run after its lead makes the three changes above.
+
+- **The next run, asked for by the run, on GitHub** (written 2 December 2026; its step ran in the tests only, with
+  bash and stand-ins for `gh` and `sleep`):
+  - that a `workflow_dispatch` made with the run's own token starts a run, as GitHub's documentation says, also from a
+    called workflow's job, and with `actions: write` alone (no `contents: read`);
+  - that GitHub refuses at the start a caller that gives a called job less than it asks for (the reason the job is a
+    workflow of its own), and that a caller that gives it `actions: write` starts;
+  - `github.workflow_ref` in a called workflow, which GitHub documents as the caller's;
+  - that the run's jobs' `started_at` is when the run began its work, also for a run that waited behind the
+    concurrency group, and that such a run lists as `pending`;
+  - that `continue-on-error` on a called workflow's job keeps the run green when the job times out;
+  - that a request GitHub took and whose answer was lost, asked again, may start two runs, of which the concurrency
+    group keeps one waiting and cancels the other.
+
+  Its first trial is a test project's first run after its lead adds the job.

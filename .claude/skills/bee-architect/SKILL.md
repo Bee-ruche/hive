@@ -250,9 +250,10 @@ On `<published>`:
    (`--units`, `--unit-file`), or the functions of the files named, longest first, as candidates for a figure
    (`--files`). Each is a draft you complete with the architect; the hive does not load one without its id.
 4. **`hive/backlog.jsonl`**, if the architect plans beyond the first tasks: lines of the tasks file, with `needs`.
-5. **`.github/workflows/hive.yml`**, copied from `examples/project/.github/workflows/hive.yml`, its `if` set to
-   `<published>`, and **its forty zeros kept for now**: nothing runs until a commit is written there ("7. The first
-   run"). Beside it, a `.github/CODEOWNERS` line that names the maintainers for that file: the pin is the project's
+5. **`.github/workflows/hive.yml`**, copied from `examples/project/.github/workflows/hive.yml`, both its `if` lines
+   set to `<published>`, and **its forty zeros kept for now**, in both its `uses` lines: nothing runs until a commit is
+   written there ("7. The first run"). Its second job asks for the next run after each run, every 20 minutes
+   (`docs/hosting.md`, "The next run, asked for by the run"). Beside it, a `.github/CODEOWNERS` line that names the maintainers for that file: the pin is the project's
    trust boundary (`docs/hosting.md`, "Which version of the hive a project runs").
 
 Write on a branch in a fresh temporary clone, or a worktree of `<CLONE>`, rather than by switching the branches of
@@ -373,7 +374,7 @@ otherwise, even where your tools could: a rule that guards the project is set by
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml` replaced by the
    commit you took (on the hive's main), on `<published>`, with the architect's yes and through the review their
    rules ask. From then on GitHub starts the run as it can (`docs/hosting.md`, "GitHub starts it when it
-   can"), and a paused project's runs do no work. Fetch and run the doctor again: only now does it check the caller's
+   can"), each run asks for the next, and a paused project's runs do no work. Fetch and run the doctor again: only now does it check the caller's
    guard and the commit (`hive-commit`). That line must read OK. CANNOT there (the commit is not on the hive's main
    as your clone knows it, or your clone lacks it) still ends with 0, and is a stop: take the hive afresh, run the
    doctor again, and if it still is not OK, tell the architect, and the project stays paused.
