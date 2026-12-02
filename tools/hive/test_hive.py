@@ -19579,20 +19579,76 @@ class TestTheDoctor(Base):
         self.assertFalse([line for line in self.decided(lines) if line.startswith("members.most_active: ")], "a setting the file gives is decided")
 
     def test_the_members_as_barred_reads_them(self):
-        """« only »: null or account numbers (a login is passed over, and a list with no number reads no fork); an empty
-        list reads none (a note); « banned »: numbers and logins."""
+        """« only »: null or account numbers; an empty list reads none (a note); « banned »: numbers and logins. A file
+        that names an account any other way does not load, and the doctor says so on the settings' line, with the
+        loader's own reason, as a run would stop on it."""
         self.healthy()
-        for members, word, said in (({"only": ["alice"]}, "WRONG", "1 entry(ies) that are no account number (a login is not one): barred() "
-                                                               "passes them over; with no number left, it reads no fork at all"),
-                                    ({"only": [7, "alice"]}, "WRONG", "barred() passes them over"),
-                                    ({"only": 12345}, "WRONG", "neither null nor a list"),
-                                    ({"banned": [1.5]}, "WRONG", "members.banned is not a list of account numbers and logins"),
+        for members, word, said in (({"only": ["alice"]}, "WRONG", 'members.only: "alice": not an account\'s number'),
+                                    ({"only": [7, "alice"]}, "WRONG", 'members.only: "alice": not an account\'s number'),
+                                    ({"only": ["12345"]}, "WRONG", 'members.only: "12345": not an account\'s number'),
+                                    ({"only": 12345}, "WRONG", "members.only: null (open to every account the rules take), or a list"),
+                                    ({"banned": [1.5]}, "WRONG", "members.banned: 1.5: neither an account's number"),
+                                    ({"banned": ["12345"]}, "WRONG", 'members.banned: "12345": a number written as text bans nobody: write the number as a number'),
                                     ({"only": []}, "NOTE", "no account's fork is read")):
             with self.subTest(members):
                 self.w.set_config({"protected": ["tests/**", "bee/**"], "members": members})
                 code, lines = self.doctor()
-                self.assertEqual((code, self.word(lines, "members")), (1 if word == "WRONG" else 0, word), lines)
-                self.assertIn(said, self.text(lines, "members"))
+                check = "settings" if word == "WRONG" else "members"
+                self.assertEqual((code, self.word(lines, check)), (1 if word == "WRONG" else 0, word), lines)
+                self.assertIn(said, self.text(lines, check))
+                if word == "WRONG":
+                    self.assertEqual(self.word(lines, "members"), "CANNOT", lines)
+
+    def test_the_accounts_a_file_names_are_numbers_and_logins_of_their_kind_or_it_does_not_load(self):
+        """members.banned and members.only, held when the file loads (members_named_refusal), so that no entry is
+        passed over without a word by barred(), banning or inviting nobody: « banned » takes account numbers (whole,
+        1 or more, never true or false) and GitHub logins, never digits written as text; « only » takes account numbers
+        alone, as barred() reads it; both are lists, MEMBERS_NAMED_MOST entries at most together. A guardian or a
+        trusted account is never one the file bans, by number (the file does not load) or by login (known with its
+        fork alone: the ban wins, and its fork is read for nothing)."""
+        base = {**CONFIG, "repo": "Bee-ruche/toy"}
+
+        def loads(**members):
+            try:
+                hive.config_of({**base, "members": members}, "hive/project.json")
+                return None
+            except hive.HiveError as error:
+                return str(error)
+
+        for members in ({"banned": [12345, "alice", "a-b"]}, {"only": [7, 8]}, {"only": None}, {"banned": []},
+                        {"banned": list(range(1, hive.MEMBERS_NAMED_MOST + 1))}):
+            self.assertIsNone(loads(**members), members)
+        for members, said in (({"banned": ["12345"]}, "write the number as a number"), ({"banned": [12345.0]}, "neither an account's number"),
+                              ({"banned": [True]}, "neither an account's number"), ({"banned": [0]}, "neither"), ({"banned": [-3]}, "neither"),
+                              ({"banned": "alice"}, "members.banned: a list"), ({"banned": [None]}, "neither"), ({"banned": ["-alice"]}, "nor a GitHub login"),
+                              ({"banned": [["alice"]]}, "neither"), ({"banned": ["a" * 40]}, "nor a GitHub login"),
+                              ({"only": ["alice"]}, "not an account's number"), ({"only": [True]}, "not an account's number"),
+                              ({"only": [7.0]}, "not an account's number"), ({"only": "7"}, "members.only: null"),
+                              ({"only": [1], "banned": list(range(2, hive.MEMBERS_NAMED_MOST + 1))}, "accounts at most, together")):
+            with self.subTest(members):
+                self.assertIn(said, loads(**members) or "")
+        with self.assertRaisesRegex(hive.HiveError, "guardians.accounts: account 201 is banned"):
+            hive.config_of({**base, "members": {"banned": [201]}, "judge": GUARDED, "guardians": GUARDIANS}, "hive/project.json")
+        # By login, the account is known with its fork alone: the ban wins, and the fork is read for nothing, neither
+        # for its rulings nor for its duties (its duties' fork counts as read: it holds nothing for the hive).
+        bob = self.w.fork("bob", 201)
+        bob.write("lib.c", LIB + "/* bob */\n").commit().marker("toy-0001", deal=False).push()
+        listed, real = [], hive.listed_heads
+
+        def spy(repo, url, *args, **kwargs):
+            listed.append(url)
+            return real(repo, url, *args, **kwargs)
+
+        for extra in ({"judge": GUARDED, "guardians": GUARDIANS}, {"trusted": {"accounts": [{"account": 201, "roles": ["cut"]}]}}):
+            with self.subTest(extra=sorted(extra)):
+                config = hive.config_of({**base, "members": {"banned": ["BOB"]}, **extra}, "hive/project.json")
+                duty_reads, listed[:] = {}, []
+                with mock.patch.object(hive, "listed_heads", side_effect=spy):
+                    entries, _, reads = hive.discover(self.w.harvest, config, self.w.api, set(), hive.now(), allow_local=True, duty_reads=duty_reads)
+                self.assertNotIn(str(bob.bare), listed, "bob's fork is not even listed")
+                self.assertNotIn(201, reads)
+                self.assertEqual(duty_reads, {201: True} if "trusted" in extra else {})
+                self.assertEqual([e for e in entries if e["member_id"] == 201], [])
 
     def test_the_decisions_left_open_are_shown_and_none_is_taken(self):
         """Each setting the file does not give whose default the settings list recommends values for, with its default,

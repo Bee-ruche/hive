@@ -170,10 +170,14 @@ draw) and the others are ignored.
 Only the forks owned by **a person's GitHub account, older than the project's minimum (90 days by default) and
 not banned**. The forks of other accounts (organizations, bots, young or banned accounts) are not read at all:
 nothing is fetched from them and nothing is answered, so they cost the hive nothing. A ban names the account's
-numeric id: it survives a change of login.
+numeric id: it survives a change of login. A login is taken too, as GitHub writes one; digits written as text are
+neither a number nor a login, and a file that bans them, or names an account in any other way, does not load (an
+entry passed over would ban nobody).
 
 A project can be **open by invitation**: its file lists the numeric ids of the accounts whose forks are read
-(`members.only`), and no other fork is. This is how a project starts, among people who are known.
+(`members.only`), and no other fork is: numbers alone, for a fork's owner is held by its number, and a file whose list
+holds anything else does not load. The two lists name 1000 accounts at most together. This is how a project starts,
+among people who are known.
 
 **A fork is read whole or not at all**: one with more new branch tips than the hive reads at once (30), or whose
 new branches hold more bytes than one fetch may write (four times what the project takes from one candidate: 128 MiB
@@ -202,7 +206,10 @@ When the time allowed to read the forks runs out, those left wait for the next r
 this section says of its account as a member's: the project's file names a guardian by the account's number, as it
 names a member it invites, and a project open by invitation, an age the account does not have or a ban on it as a
 member change nothing to that. What such a fork holds as a member's (an ask, a candidate) is then nothing, as
-before, and is not remembered either.
+before, and is not remembered either. A ban by login is the exception: an account the file names a guardian, or
+trusts with a role, and bans by the login GitHub gives with its fork, is one the file says two things of (as a
+guardian it bans by number, which does not load), and the ban wins: its fork is read for nothing, and holds nothing
+for the hive.
 
 ## How tasks are dealt
 
@@ -696,7 +703,8 @@ like any other.
 A project may also trust accounts with a **role**, by their GitHub account numbers (`trusted.accounts`): each
 account once, with its roles. `cut`, the project's cutting, is the one role there is. A file that names another
 role, an account twice, more than 32 accounts, or an account it bans by number, does not load; an account it bans by
-a login and trusts by its number is read for its duties, as a guardian is for its rulings. A project that trusts
+a login and trusts by its number is read for nothing, as a guardian it bans by a login is read for no ruling ("Whose
+forks are read"). A project that trusts
 nobody (the default) deals no duty: its plans and its ledger hold none, its feed carries `duties` and `duty_wait`
 empty, and the settings list and `hive.py doctor` still name `trusted.accounts` among its settings. A cut duty's
 work is a **proposal**, which the run holds to the cutter's gate and records (below). **Nothing in the run publishes

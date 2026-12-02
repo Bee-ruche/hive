@@ -514,6 +514,7 @@ REGISTRY_MARKS = ("in_service",)
 # read when the judging step makes them (the_common_judge, the_reference_judge).
 JUDGE_KEYS = ("kind", "metrics", "require", "confirm", "history", "repetitions", "timeout_seconds", "options")
 ACCOUNT_AGE_MOST = 3650  # the oldest a project may ask an account to be (members.min_account_age_days): ten years
+MEMBERS_NAMED_MOST = 1000  # the most accounts a project's file names in members.only and members.banned together (members_named_refusal)
 REPETITIONS_MOST = 1_000  # how many times the common judge may take each measure (judge.repetitions)
 JUDGEMENT_SECONDS_MOST = 3_600  # the longest one judgement may take (judge.timeout_seconds): the judging job keeps an hour for one
 REASONS = {  # every refusal a member can read back (docs/protocol.md)
@@ -873,6 +874,9 @@ def config_of(raw, path, repository=None):
     age = config["members"]["min_account_age_days"]
     if type(age) is not int or not 0 <= age <= ACCOUNT_AGE_MOST:
         raise HiveError(f"{path}: members.min_account_age_days: a whole number of days, from 0 to {ACCOUNT_AGE_MOST}")
+    refusal = members_named_refusal(config["members"])
+    if refusal:
+        raise HiveError(f"{path}: {refusal}")
     if type(config.get("paused", False)) is not bool:
         raise HiveError(f"{path}: paused: true or false")
     if type(raw.get("in_service", False)) is not bool:  # a mark the registry's own test reads (REGISTRY_MARKS)
@@ -954,6 +958,38 @@ def config_of(raw, path, repository=None):
                         "least a task's goal may ask of it")
     cutter["floors"] = dict(cutter["floors"])  # (its own: never the defaults' object)
     return config
+
+
+def account_number(value):
+    """True for an account's number as a project's file writes one: a whole number, 1 or more (not true or false)."""
+    return type(value) is int and 0 < value < 1 << 63
+
+
+def members_named_refusal(members):
+    """Why the accounts a project's file names in members.only and members.banned are not what barred() reads, or None.
+    « only »: null (no invitation), or a list of account numbers, and nothing else: barred() reads a fork's owner by
+    its number alone, so a login there would invite nobody. « banned »: a list of account numbers and logins (a login
+    as GitHub writes one); a login of digits alone is refused, for it reads as a number written as text, which bans
+    nobody by number: the number is written as a number. Together, MEMBERS_NAMED_MOST entries at most. An entry of
+    any other kind would be passed over without a word, and so ban, or invite, nobody: the file does not load."""
+    only, banned = members["only"], members["banned"]
+    if only is not None and not isinstance(only, list):
+        return "members.only: null (open to every account the rules take), or a list of account numbers"
+    if not isinstance(banned, list):
+        return "members.banned: a list of account numbers and logins"
+    if len(only or ()) + len(banned) > MEMBERS_NAMED_MOST:
+        return f"members.only and members.banned: {MEMBERS_NAMED_MOST} accounts at most, together"
+    for entry in only or ():
+        if not account_number(entry):
+            return (f"members.only: {safe_text(json.dumps(entry), 60)}: not an account's number (a whole number, 1 or more; an invitation "
+                    "names an account by its number, never by its login)")
+    for entry in banned:
+        if isinstance(entry, str) and re.fullmatch(r"[0-9]+", entry):
+            return f"members.banned: {safe_text(json.dumps(entry), 60)}: a number written as text bans nobody: write the number as a number"
+        if not (account_number(entry) or (isinstance(entry, str) and LOGIN.match(entry))):
+            return (f"members.banned: {safe_text(json.dumps(entry), 60)}: neither an account's number (a whole number, 1 or more) nor a "
+                    "GitHub login")
+    return None
 
 
 def one_account_alone(config):
@@ -2761,14 +2797,22 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             listing.append(fork)
     if listed is not None:
         listed.update(fork["id"] for fork in listing)
+    duty_reads = {} if duty_reads is None else duty_reads
+    # An account the project's file names a guardian or trusts with a role, and also bans by its login (as GitHub gives
+    # it with the fork): the file says two things of it, as when it bans that account's number, which does not load.
+    # The ban wins: its fork is read for nothing, and for the hive it holds nothing (a login is known with the fork alone).
+    banned_logins = {entry.lower() for entry in config["members"]["banned"] if isinstance(entry, str)}
+    both = [fork for fork in listing if fork["login"].lower() in banned_logins and (fork["id"] in guardians or fork["id"] in roles)]
+    if both:
+        log(f"discovery: {len(both)} account(s) the project's file names guardian or trusted and bans by login: read for nothing")
+        duty_reads.update({fork["id"]: True for fork in both if fork["id"] in roles})
     order = secrets.token_bytes(16)  # (drawn here, at each run, and kept nowhere: nobody knows the order before the run reads)
-    forks = sorted((fork for fork in listing if not barred(fork, config) or fork["id"] in guardians or fork["id"] in roles),
+    forks = sorted((fork for fork in listing if fork not in both and (not barred(fork, config) or fork["id"] in guardians or fork["id"] in roles)),
                    key=lambda fork: hashlib.sha256(order + str(fork["repo_id"]).encode()).hexdigest())
     ignored = {str(fork["repo_id"]): list(known.get(str(fork["repo_id"]), ())) for fork in forks}  # forks that are gone drop out
     # An account that is not here has no fork the hive reads for a member (a fork the project bars is one of them,
     # even when it is read for its owner's rulings or duties).
     reads = {fork["id"]: False for fork in forks if not barred(fork, config)}
-    duty_reads = {} if duty_reads is None else duty_reads
     duty_reads.update({fork["id"]: False for fork in forks if fork["id"] in roles})  # (a trusted account's fork: read, or not, as below)
 
     def read_as(fork, member, holds, whole):
@@ -8044,7 +8088,7 @@ LEDGER_FILE = "ledger.jsonl"  # the ledger, at the root of a project's branch hi
 UNREAD_BECAUSE = ("unreachable", "no_state", "unfetched", "heavy", "settings", "ledger", "tasks")  # why a project was not read
 NO_WORD = "(none)"  # a task's size or kind the tally could not read (no word of a tasks file is spelt so: plain_word)
 HEALTH_FILES_MOST = 2000  # the most entries all the tasks of one project may name in their files, for health to count them (rivals_of)
-HEALTH_ACCOUNTS_MOST = 1000  # the most accounts a project's file may name in members.only and members.banned together, for health (barred)
+HEALTH_ACCOUNTS_MOST = MEMBERS_NAMED_MOST  # the most accounts a project's file may name in members.only and members.banned together, for health (barred)
 ID_CHARS = 64  # the longest project name or task id health prints
 # The only variables of the machine's that the gits of « health » see (anonymous): where programs are, the language,
 # the time zone, the temporary folder, the hive's fixed instant, a bundle of certificate authorities, and a proxy whose
@@ -9990,25 +10034,14 @@ def doctor_charter(out, seen):
 
 def doctor_members(out, seen):
     """members.only and members.banned as barred() reads them, the rule that decides whose fork is read: « only », null
-    or a list of account numbers (an entry that is not one is passed over, and a list with none reads no fork); «
-    banned », account numbers and logins."""
+    or a list of account numbers; « banned », account numbers and logins. A file that names an account otherwise (a
+    login in « only », a number written as text, anything else) does not load (members_named_refusal): the settings'
+    line says why, as a run would, and this one cannot be said."""
     if seen.config is None:
         out.say("CANNOT", "members", "the settings do not load")
         return
     members = seen.config["members"]
     only, banned = members["only"], members["banned"]
-    problems = []
-    if only is not None and not isinstance(only, list):
-        problems.append("members.only is neither null nor a list of account numbers: barred() cannot read it, and no run would go on")
-    elif only is not None and any(type(m) is not int for m in only):
-        problems.append(f"members.only holds {sum(type(m) is not int for m in only)} entry(ies) that are no account number (a login is not "
-                        "one): barred() passes them over" + ("; with no number left, it reads no fork at all" if not any(type(m) is int for m in only) else ""))
-    if not isinstance(banned, list) or any(type(b) is not int and not isinstance(b, str) for b in banned):
-        problems.append("members.banned is not a list of account numbers and logins: barred() passes over what is neither, or cannot read it")
-    for problem in problems:
-        out.say("WRONG", "members", problem)
-    if problems:
-        return
     if only == []:
         out.say("NOTE", "members", "members.only is an empty list: no account's fork is read, and no task is dealt")
         return
