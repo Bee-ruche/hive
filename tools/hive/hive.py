@@ -8601,6 +8601,13 @@ WORKFLOWS_FOLDER = ".github/workflows"  # where GitHub reads a repository's work
 CALLER_USES = re.compile(r"""\s*uses:\s*["']?(?i:bee-ruche/hive)/\.github/workflows/run\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
 # The guard hosting.md and the example caller give the job: « if: github.ref == 'refs/heads/<published>' », quoted or not.
 CALLER_IF = re.compile(r"""\s*if:\s*(?:["']\s*)?github\.ref\s*==\s*'([^']*)'(?:\s*["'])?\s*(?:#.*)?""")
+# The job that asks for the next run after each run (docs/hosting.md, "The next run, asked for by the run"): its call of
+# Bee-ruche/hive's next.yml, and the guard the example caller gives it, « if: ${{ !cancelled() && github.ref ==
+# 'refs/heads/<published>' }} », quoted or not.
+CALLER_NEXT = re.compile(r"""\s*uses:\s*["']?(?i:bee-ruche/hive)/\.github/workflows/next\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
+NEXT_IF = re.compile(r"""\s*if:\s*(?:["']\s*)?\$\{\{\s*!\s*cancelled\(\)\s*&&\s*github\.ref\s*==\s*'([^']*)'\s*\}\}(?:\s*["'])?\s*(?:#.*)?""")
+NEXT_WORKFLOW = ".github/workflows/next.yml"  # in the hive's own tree, at the commit the caller names
+NEXT_RUN = "docs/hosting.md, \"The next run, asked for by the run\""
 NO_COMMIT = "0" * 40  # what the example caller names until a project writes the commit it runs (examples/project)
 WORKFLOW_BYTES = 256 << 10  # a workflow file larger than this is not read
 WORKFLOWS_MOST = 100  # the most workflow files the doctor reads
@@ -8823,42 +8830,79 @@ def caller_of(repo, commit):
     the first line less deep). The concurrency is the workflow's own (« concurrency: » at the file's first depth) and
     the job's (at the depth of its « uses: »), as concurrency_at reads each: WRONG if one is, else OK if one is, else
     CANNOT if one is; WRONG when there is none, for runs would then overlap."""
-    listed = git_raw(repo, "--literal-pathspecs", "ls-tree", "-z", need_sha(commit), "--", WORKFLOWS_FOLDER + "/")
-    entries = [entry for entry in listed.stdout.split(b"\0") if entry] if listed.returncode == 0 else []
-    paths = [entry.partition(b"\t")[2].decode("utf-8", errors="replace") for entry in entries]
-    paths = [path for path in paths if path.endswith((".yml", ".yaml"))]
-    found, unread = [], max(0, len(paths) - WORKFLOWS_MOST)
-    for path in paths[:WORKFLOWS_MOST]:
-        try:
-            data = blob_at(repo, commit, path, most=WORKFLOW_BYTES)
-        except HiveError:
-            unread += 1
-            continue
-        lines = (data or b"").decode("utf-8", errors="replace").split("\n")
+    files, unread = workflow_files(repo, commit)
+    found = []
+    for path, lines in files:
         own = [concurrency_at(lines, index) for index, line in enumerate(lines) if line.startswith("concurrency:")]
         for index, line in enumerate(lines):
             used = CALLER_USES.fullmatch(line)
             if not used:
                 continue
-            depth, written, held = len(line) - len(line.lstrip(" ")), None, list(own)
-            for step in (-1, 1):  # the job's other keys, before and after: up to the first line less deep than its own
-                for other in range(index + step, index + step * (JOB_LINES_MOST + 1), step):
-                    if not 0 <= other < len(lines):
-                        break
-                    text = lines[other]
-                    if text.strip() and not text.lstrip().startswith("#"):
-                        if len(text) - len(text.lstrip(" ")) < depth:
-                            break
-                        if len(text) - len(text.lstrip(" ")) == depth and text.lstrip().startswith("if:") and written is None:
-                            written = text.strip()
-                        if len(text) - len(text.lstrip(" ")) == depth and text.lstrip().startswith("concurrency:"):
-                            held.append(concurrency_at(lines, other))
+            written, held = job_keys(lines, index)
+            held = own + held
             guard = CALLER_IF.fullmatch(written).group(1) if written and CALLER_IF.fullmatch(written) else None
             concurrency = next((said for word in ("WRONG", "OK", "CANNOT") for said in held if said[0] == word), None) or \
                 ("WRONG", "no concurrency, and two runs of the hive may then overlap: the example caller gives the workflow a "
                           "concurrency with group: hive and cancel-in-progress: false")
             found.append((path, used.group(1), guard, written if written and guard is None else None, concurrency))
     return found, unread
+
+
+def next_jobs_of(repo, commit):
+    """[(workflow path, the ref it calls the hive's next.yml at, the ref the « if: » of the same job names or None,
+    whether that « if: » runs the job after a run that failed (!cancelled()), that « if: » as written when it is one
+    this command does not read, or None)]: the jobs that ask for the project's next run after each run
+    (docs/hosting.md, "The next run, asked for by the run"), read as caller_of reads the run's."""
+    files, _ = workflow_files(repo, commit)
+    found = []
+    for path, lines in files:
+        for index, line in enumerate(lines):
+            used = CALLER_NEXT.fullmatch(line)
+            if not used:
+                continue
+            written, _ = job_keys(lines, index)
+            after_all, plain = NEXT_IF.fullmatch(written or ""), CALLER_IF.fullmatch(written or "")
+            guard = (after_all or plain).group(1) if after_all or plain else None
+            found.append((path, used.group(1), guard, bool(after_all), written if written and guard is None else None))
+    return found
+
+
+def workflow_files(repo, commit):
+    """([(path, its lines)] of each workflow file of a commit, read as text and never run, how many were not read: a
+    link, a folder, a file too large, or one beyond WORKFLOWS_MOST)."""
+    listed = git_raw(repo, "--literal-pathspecs", "ls-tree", "-z", need_sha(commit), "--", WORKFLOWS_FOLDER + "/")
+    entries = [entry for entry in listed.stdout.split(b"\0") if entry] if listed.returncode == 0 else []
+    paths = [entry.partition(b"\t")[2].decode("utf-8", errors="replace") for entry in entries]
+    paths = [path for path in paths if path.endswith((".yml", ".yaml"))]
+    files, unread = [], max(0, len(paths) - WORKFLOWS_MOST)
+    for path in paths[:WORKFLOWS_MOST]:
+        try:
+            data = blob_at(repo, commit, path, most=WORKFLOW_BYTES)
+        except HiveError:
+            unread += 1
+            continue
+        files.append((path, (data or b"").decode("utf-8", errors="replace").split("\n")))
+    return files, unread
+
+
+def job_keys(lines, index):
+    """(the « if: » of the job whose « uses: » is lines[index], as written, or None; [(word, what)] for each
+    « concurrency: » of that job, as concurrency_at reads it): its keys at the same depth, before or after it (within
+    JOB_LINES_MOST lines, up to the first line less deep), the first « if: » found before it, else after it."""
+    depth, written, held = len(lines[index]) - len(lines[index].lstrip(" ")), None, []
+    for step in (-1, 1):  # the job's other keys, before and after: up to the first line less deep than its own
+        for other in range(index + step, index + step * (JOB_LINES_MOST + 1), step):
+            if not 0 <= other < len(lines):
+                break
+            text = lines[other]
+            if text.strip() and not text.lstrip().startswith("#"):
+                if len(text) - len(text.lstrip(" ")) < depth:
+                    break
+                if len(text) - len(text.lstrip(" ")) == depth and text.lstrip().startswith("if:") and written is None:
+                    written = text.strip()
+                if len(text) - len(text.lstrip(" ")) == depth and text.lstrip().startswith("concurrency:"):
+                    held.append(concurrency_at(lines, other))
+    return written, held
 
 
 # A folder another account owns: git reads no repository there (its « dubious ownership » check, safe.directory), and
@@ -9659,6 +9703,60 @@ def doctor_caller(out, seen):
         out.say(alone, "concurrency", f"{how}: {path}")
     if len(calls) > CALLERS_SHOWN:
         out.say("NOTE", "caller", f"{len(calls) - CALLERS_SHOWN} more workflow job(s) call the hive's run, not shown here")
+    doctor_next(out, seen, calls)
+
+
+def doctor_next(out, seen, calls):
+    """The job that asks for the next run after each run (NEXT_RUN), on a line of its own (next-run), as the example
+    caller gives it (next_jobs_of): in the workflow whose job calls the run, at the very commit that job names (a
+    commit without next.yml makes GitHub refuse the whole workflow), guarded on the branch the run's job names and run
+    after a run that failed (« if: ${{ !cancelled() && github.ref == ... }} »). A caller without one is no fault: the
+    runs then come when GitHub's schedule or a person starts them, which a NOTE says. Its next_minutes is not read."""
+    nexts = next_jobs_of(seen.repo, seen.commit)
+    if not nexts:
+        if calls:
+            out.say("NOTE", "next-run", "no job of the caller asks for the next run after each run: the runs then come only when GitHub's "
+                                        f"schedule, or a person, starts one ({NEXT_RUN})")
+        return
+    runs = {}
+    for path, ref, guard, _, _ in calls:
+        runs.setdefault(path, (ref, guard))
+    asked = f"if: ${{{{ !cancelled() && github.ref == 'refs/heads/{seen.published}' }}}}"
+    for path, ref, guard, after_all, written in nexts[:CALLERS_SHOWN]:
+        run_ref, run_guard = runs.get(path, (None, None))
+        branch = run_guard or f"refs/heads/{seen.published}"
+        if run_ref is None:
+            out.say("WRONG", "next-run", f"its job asks for the next run, but no job of the same workflow calls the hive's run ({NEXT_RUN}): {path}")
+        elif ref != run_ref:
+            out.say("WRONG", "next-run", f"next.yml is called at {ref}, and the run at {run_ref}: both uses lines name the same commit, one of the "
+                                         f"hive's main that holds next.yml ({NEXT_RUN}): {path}")
+        elif written is not None:
+            out.say("CANNOT", "next-run", f"its job's guard is not one this command reads ({NEXT_RUN}, asks {asked}): {path}: {written}")
+        elif guard is None:
+            out.say("WRONG", "next-run", f"its job has no guard: the example caller gives it {asked}, so that it asks after the run, on the "
+                                         f"published branch alone ({NEXT_RUN}): {path}")
+        elif guard != branch:
+            out.say("WRONG", "next-run", f"its job's guard names {guard}, and the run's job {branch}: it is skipped at every run, without a word, "
+                                         f"and the chain never starts ({NEXT_RUN}): {path}")
+        elif not after_all:
+            out.say("WRONG", "next-run", f"its job's guard lacks !cancelled(): it is skipped after a run that failed, and the chain stops there "
+                                         f"({NEXT_RUN}, asks {asked}): {path}")
+        elif ref == NO_COMMIT or not is_sha(ref):
+            out.say("CANNOT", "next-run", f"next.yml is called at {ref}, the run's own pin, which names no commit yet (the caller's line says "
+                                          f"so): {path}")
+        elif lacks_next(seen.registry, ref):
+            out.say("WRONG", "next-run", f"the commit {ref} holds no {NEXT_WORKFLOW}: GitHub refuses the whole workflow, and no run starts at "
+                                         f"all; move both uses lines to a commit of the hive's main that holds it ({NEXT_RUN}): {path}")
+        else:
+            out.say("OK", "next-run", f"{path} asks for the next run after each run, at {ref}, guarded on {guard}")
+
+
+def lacks_next(registry, commit):
+    """True if the hive's clone here holds the commit and it holds no next.yml; False when it holds it, or when this
+    tree cannot tell (no clone, or a clone without that commit: hive-commit says so)."""
+    if git(registry, "cat-file", "-e", f"{commit}^{{commit}}", check=False).returncode != 0:
+        return False
+    return git_raw(registry, "cat-file", "-e", f"{commit}:{NEXT_WORKFLOW}").returncode != 0
 
 
 def doctor_branch(out, seen):

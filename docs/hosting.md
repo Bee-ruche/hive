@@ -59,6 +59,13 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   `cancel-in-progress` goes, another key) is CANNOT, with what it says. Another job's concurrency is not the run's.
 
   The caller's triggers and permissions are not checked.
+- `next-run`, for each job of those workflows that calls `Bee-ruche/hive`'s `next.yml` (below, "The next run, asked
+  for by the run"): it names the same commit as the run's job in the same workflow, one that holds `next.yml` (a
+  commit without it makes GitHub refuse the whole workflow), and its `if:` reads `${{ !cancelled() && github.ref ==
+  'refs/heads/<the branch the run's job names>' }}`. Another commit, a commit without `next.yml`, another branch, a
+  guard without `!cancelled()`, none, or such a job in a workflow with no job that calls the run is WRONG; a guard
+  written otherwise is CANNOT. A caller without such a job is no fault: a NOTE says the runs then come only when
+  GitHub's schedule or a person starts one. Its `next_minutes` is not read.
 - `hive-commit`: the commit the caller names is on the hive's main, as the clone the command runs from knows it. The
   line also names that clone's own commit: the run uses the pinned one, whatever the doctor runs at. It is CANNOT when
   that tree is no clone, does not hold the commit, or does not show it on its main, which may be older than the
@@ -465,7 +472,8 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
   the maintainers read before they publish it); nothing else of the repository. The steps that hold a token that
   writes run no contributor's code, and keep it in the two places git needs it (below).
   The token of the job that asks for the next run writes no branch: if it leaked while that job waits, it could start,
-  cancel or re-run the project's workflows and remove their runs, logs and artifacts, and nothing of the repository's
+  cancel or re-run the project's workflows, remove their runs, logs and artifacts, disable or enable a workflow (the
+  hive's own stop switch: "Stopping the hive", below) and remove the Actions caches, and nothing of the repository's
   contents ("The next run, asked for by the run").
 - **Artifacts**: the run keeps each for three days.
 
@@ -610,10 +618,11 @@ which close a deal at no cost to its member, and three failures of a candidate's
 works, which refuse it and may now come within an hour ("What holds over time" in `docs/protocol.md`). When GitHub
 drops them all, a worker still waits hours for its first task, and a candidate that long for its judgement;
 the deals lose nothing by it, since a deal expires only at a run that finds no candidate for it. A lead who wants a
-run sooner starts it by hand ("Run workflow" on the workflow's page, or `gh workflow run hive.yml`). In fact GitHub
-started even fewer: of the last hundred runs of `Bee-ruche/minizBee` in early December 2026, one came from the
-schedule, and the rest were started by hand or by a script. So each run now asks for the next one itself ("The next
-run, asked for by the run", below), and the schedule stays as a restart.
+run sooner starts it by hand ("Run workflow" on the workflow's page, or `gh workflow run hive.yml`). Later, GitHub
+started even fewer: the builder counted, on 2 December 2026 from GitHub's API, the last hundred runs of
+`Bee-ruche/minizBee`, of which one came from the schedule and the rest were started by hand or by a script. So each
+run now asks for the next one itself ("The next run, asked for by the run", below), and the schedule stays as a
+restart.
 
 ## The next run, asked for by the run
 
@@ -654,12 +663,17 @@ What the job does, in one step:
 
 1. It reads which workflow and branch called it from `github.workflow_ref` (in a called workflow, the caller's: for
    instance `owner/name/.github/workflows/hive.yml@refs/heads/master`), and stops unless that is a file of the
-   project's own `.github/workflows` at a branch; and it reads this run's id.
+   project's own `.github/workflows` (letters, digits, `.`, `_` and `-`, ending in `.yml` or `.yaml`) at a branch
+   whose name holds ASCII letters, digits, `.`, `_`, `/` and `-` alone; and it reads this run's id. A branch named
+   otherwise gets no next run, and a warning says so.
 2. It asks GitHub when this run's first job began (the run's jobs, `started_at`), and waits until `next_minutes` have
    passed since then: runs start about every `next_minutes`, never sooner, and a run longer than that asks at once.
    When the start cannot be read, it waits `next_minutes` from now; it never waits longer.
-3. It lists the latest runs of the caller's workflow, and asks for nothing if a run other than its own is not over
-   (queued, waiting behind the concurrency group, in progress): someone, the schedule or a script asked first.
+3. It lists the latest runs of the caller's workflow, and asks for nothing if a run other than its own, on the same
+   branch and made in the last six hours, is not over (queued, waiting behind the concurrency group, in progress):
+   someone, the schedule or a script asked first. An older run that is still not over is a ghost (GitHub lost it, or
+   it waits for a runner that never comes): it is not counted, so that it cannot stop the chain for ever, and a
+   warning names it, with how to cancel it by hand (below, "Is the chain alive?").
 4. It asks for a run of the caller's workflow on the branch this run ran on (`POST
    repos/<owner>/<name>/actions/workflows/<file>/dispatches`).
 
@@ -673,9 +687,11 @@ What it can and cannot do:
 - **It checks nothing out**, reads no file of the project, of a candidate or of the hive, and runs nothing but `gh`
   on GitHub's API (and bash, `date`, `awk` and `sleep` on what GitHub answered). It has no checkout, no action, no
   artifact. The values it reads reach its step through its env, as everywhere in the hive's workflows.
-- **Its token** may start, cancel and re-run the project's workflows, and read and remove their runs, logs and
-  artifacts, while the job runs (`actions: write`); nothing of the repository's contents, branches or settings. The
-  step hands it to `gh` alone.
+- **Its token** may, while the job runs (`actions: write`): start, cancel and re-run the project's workflows; read
+  and remove their runs, logs and artifacts; disable and enable a workflow, which is the hive's stop switch
+  ("Stopping the hive", above), so that a leaked token could stop the project's runs, or start them again after a
+  lead stopped them, until the job ends; and remove the repository's Actions caches. Nothing of the repository's
+  contents, branches or settings. The step hands it to `gh` alone, which uses it for the three questions above.
 - **It holds the concurrency group while it waits**: the run is not over until the job ends, so a run started by hand
   or by the schedule meanwhile waits behind it, and then the job sees that run waiting and asks for none. The wait
   is at most `next_minutes`, which is why those stop at 180 (the job's own time is 200 minutes, under GitHub's six
@@ -688,6 +704,22 @@ What it can and cannot do:
   nothing), when the job is removed or its `next_minutes` set to 0 by a commit, and for one run when a person cancels
   the run in flight (the schedule, or a run by hand, then starts it again). A paused project's runs still ask for the
   next, and do no work.
+
+**Is the chain alive?** In the Actions tab, on the workflow's page ("Hive"), a run should start about every
+`next_minutes` (`gh run list --workflow hive.yml --limit 10` says the same, with each run's event:
+`workflow_dispatch` for the chain's). When they stop coming:
+
+1. Open the latest run, its job `next / next`, and its step: its last line that starts with `next run:` says what
+   it did. « asked for the next run of ... » means the chain went on, and the next run is GitHub's to start; « a run
+   of ... already waits or runs (<id> <status>) » means another run took its place; a warning says why none was
+   asked (GitHub did not answer, a value it does not take, a ghost run). No `next` job in the run means its `if`
+   skipped it (the branch, in both `if` lines) or a person cancelled the run; `hive.py doctor` says the first
+   (`next-run`).
+2. To start the chain again: `gh workflow run hive.yml` (or "Run workflow"), once; that run asks for the next. A
+   workflow GitHub disabled is enabled first ("Stopping the hive", above).
+3. A ghost run (queued or pending for hours, which no runner takes): `gh run list --workflow hive.yml --status
+   queued` (and `--status pending`) lists them, and `gh run cancel <id>` cancels one. The job counts no run older
+   than six hours, and names those it leaves aside in a warning.
 
 ## The project's page, after each run
 
@@ -831,6 +863,8 @@ on GitHub yet.
   - that `continue-on-error` on a called workflow's job keeps the run green when the job times out;
   - that a request GitHub took and whose answer was lost, asked again, may start two runs, of which the concurrency
     group keeps one waiting and cancels the other;
-  - that cancelling a run while its `next` job waits lets a run started by hand begin at once.
+  - that cancelling a run while its `next` job waits lets a run started by hand begin at once;
+  - what a ghost run looks like in the list of runs (its status, its `created_at`), and whether one holds the
+    concurrency group, so that the run the job asks for waits behind it until a person cancels it.
 
   Its first trial is a test project's first run after its lead adds the job.

@@ -5,8 +5,9 @@
 # of the project, of a candidate or of the hive, and runs nothing but GitHub's API, with the project's own token. It
 # waits until next_minutes have passed since this run began, then asks for a run of the caller's workflow, on the
 # branch this run ran on (a workflow_dispatch, which starts a run even when a run's own token makes it), unless a
-# run of that workflow already waits or runs. A failure is said and fails nothing: a run never turns red because of
-# this job. next_minutes 0 (the default) asks for nothing. tools/hive/test_hive.py (TestTheNextRunWorkflow) holds this
+# run of that workflow on that branch, made in the last six hours, already waits or runs (an older one that is not over
+# is a ghost: said, not counted). A failure is said and fails nothing: a run never turns red because of this job.
+# next_minutes 0 (the default) asks for nothing. tools/hive/test_hive.py (TestTheNextRunWorkflow) holds this
 # file word for word: whoever changes a line here changes that test in the same commit, in sight of a reviewer.
 name: Hive next run
 on:
@@ -35,6 +36,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set +e  # every failure below is said in the log, and none fails the run
+          export LC_ALL=C  # the patterns below are ASCII, whatever the runner's language
           say() { echo "next run: $*"; }
           warn() { echo "::warning::next run: $*"; }
           api() {  # one question to GitHub's API, asked once more after 30 seconds if it fails
@@ -64,8 +66,11 @@ jobs:
             say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts at most every $MINUTES minutes"
             sleep "$pause"
           fi
-          listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | "\(.id) \(.status)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; exit 0; }
-          others="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" 'NF == 2 && $1 != own && $2 != "completed"')"
+          listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status) \(.head_branch) \(.created_at)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; exit 0; }
+          recent="$(date -u -d "6 hours ago" +%Y-%m-%dT%H:%M:%SZ)"  # a run older than that, not over, is a ghost: not counted
+          ghosts="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 < recent { print $1 " " $2 " since " $4 }')"
+          [[ -z "$ghosts" ]] || warn "a run of $file on $branch is not over after more than 6 hours, and is not counted (${ghosts//$'\n'/, }): if it is stuck, cancel it by hand (gh run cancel <id>)"
+          others="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 >= recent { print $1 " " $2 }')"
           [[ -z "$others" ]] || { say "a run of $file already waits or runs (${others//$'\n'/, }): no run is asked"; exit 0; }
           if api --method POST "repos/$REPOSITORY/actions/workflows/$file/dispatches" -f "ref=$branch" > /dev/null; then
             say "asked for the next run of $file on $branch"

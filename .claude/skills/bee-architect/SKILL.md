@@ -253,8 +253,9 @@ On `<published>`:
 5. **`.github/workflows/hive.yml`**, copied from `examples/project/.github/workflows/hive.yml`, both its `if` lines
    set to `<published>`, and **its forty zeros kept for now**, in both its `uses` lines: nothing runs until a commit is
    written there ("7. The first run"). Its second job asks for the next run after each run, every 20 minutes
-   (`docs/hosting.md`, "The next run, asked for by the run"). Beside it, a `.github/CODEOWNERS` line that names the maintainers for that file: the pin is the project's
-   trust boundary (`docs/hosting.md`, "Which version of the hive a project runs").
+   (`docs/hosting.md`, "The next run, asked for by the run"). Beside it, a `.github/CODEOWNERS` line that names the
+   maintainers for that file: the pin is the project's trust boundary (`docs/hosting.md`, "Which version of the hive
+   a project runs").
 
 Write on a branch in a fresh temporary clone, or a worktree of `<CLONE>`, rather than by switching the branches of
 the architect's own clone. On `<branch>`, made from `<published>`, and on `<published>` as well:
@@ -371,13 +372,14 @@ otherwise, even where your tools could: a rule that guards the project is set by
 
 1. **The settings** hold the `trial` preset since the first commit: `members.only` the architect's own account
    number alone, `backoff_hours` 0, `members.deals_per_day` 50. Check them again before anything runs.
-2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml` replaced by the
-   commit you took (on the hive's main), on `<published>`, with the architect's yes and through the review their
-   rules ask. From then on GitHub starts the run as it can (`docs/hosting.md`, "GitHub starts it when it
-   can"), each run asks for the next, and a paused project's runs do no work. Fetch and run the doctor again: only now does it check the caller's
-   guard and the commit (`hive-commit`). That line must read OK. CANNOT there (the commit is not on the hive's main
-   as your clone knows it, or your clone lacks it) still ends with 0, and is a stop: take the hive afresh, run the
-   doctor again, and if it still is not OK, tell the architect, and the project stays paused.
+2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in both its `uses`
+   lines, replaced by the commit you took (on the hive's main), on `<published>`, with the architect's yes and through
+   the review their rules ask. From then on GitHub starts the run as it can (`docs/hosting.md`, "GitHub starts it
+   when it can"), each run asks for the next, and a paused project's runs do no work. Fetch and run the doctor again:
+   only now does it check the caller's guard and the commit (`hive-commit`), and the job that asks for the next run
+   (`next-run`). Those lines must read OK. CANNOT on `hive-commit` (the commit is not on the hive's main as your
+   clone knows it, or your clone lacks it) still ends with 0, and is a stop: take the hive afresh, run the doctor
+   again, and if it still is not OK, tell the architect, and the project stays paused.
 3. **The pause lifted**: `"paused": true` taken out of `hive/project.json`, on `<published>`, with the architect's
    yes, once the doctor ends with 0 and `hive-commit` reads OK.
 4. **The fork**: the architect forks the project under their own personal account, its default branch only
