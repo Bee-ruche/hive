@@ -464,6 +464,9 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
   branch `hive-state` (the project's ledger and feed) and the hive's own branch (where accepted work lands, which
   the maintainers read before they publish it); nothing else of the repository. The steps that hold a token that
   writes run no contributor's code, and keep it in the two places git needs it (below).
+  The token of the job that asks for the next run writes no branch: if it leaked while that job waits, it could start,
+  cancel or re-run the project's workflows and remove their runs, logs and artifacts, and nothing of the repository's
+  contents ("The next run, asked for by the run").
 - **Artifacts**: the run keeps each for three days.
 
 ## What each job may do
@@ -623,7 +626,16 @@ no workflow, but for `workflow_dispatch` (and `repository_dispatch`, which the h
 the job makes.
 
 What the lead does, once: copy the job `next` of the example caller with the run's commit in its `uses` line and the
-published branch in its `if` line, as for the run's job (the page's caller holds the same job). Its parts:
+published branch in its `if` line, as for the run's job (the page's caller holds the same job). Two things to watch:
+
+- **The commit, in both `uses` lines, must be one of main that holds `next.yml`.** GitHub reads every workflow a
+  caller names when the run starts: a `next` job pinned to an older commit, which has no `next.yml`, makes the whole
+  workflow invalid, and then the run itself does not start either. So the job is added in the same commit that moves
+  the run's pin to such a commit, and the two lines always name the same one.
+- **The branch, in both `if` lines.** A `next` job whose `if` names another branch than the run's is skipped at every
+  run, without a word, and the chain never starts.
+
+Its parts:
 
 - `needs: hive`, and `if: ${{ !cancelled() && ... }}` with the run's own branch test: after the run, whatever its
   outcome, never when a person cancelled it, on the published branch alone.
@@ -666,8 +678,12 @@ What it can and cannot do:
   step hands it to `gh` alone.
 - **It holds the concurrency group while it waits**: the run is not over until the job ends, so a run started by hand
   or by the schedule meanwhile waits behind it, and then the job sees that run waiting and asks for none. The wait
-  is at most `next_minutes`, which is why they stop at 180 (the job's own time is 200 minutes, under GitHub's six
-  hours). The minutes spent waiting are a public repository's free minutes of a hosted runner.
+  is at most `next_minutes`, which is why those stop at 180 (the job's own time is 200 minutes, under GitHub's six
+  hours). The minutes spent waiting are a public repository's free minutes of a hosted runner, but the job holds
+  that runner meanwhile (about 17 minutes of every 20 for a run that finds nothing new), and it counts against the
+  account's number of jobs that may run at once. A lead who wants a run at once, while the job waits, starts one by
+  hand and then cancels the waiting run: its four jobs are over, and cancelling ends the wait and frees the group
+  for the run started by hand (not tried).
 - **It stops** when the workflow is disabled ("Stopping the hive", above: GitHub then refuses the request, or starts
   nothing), when the job is removed or its `next_minutes` set to 0 by a commit, and for one run when a person cancels
   the run in flight (the schedule, or a run by hand, then starts it again). A paused project's runs still ask for the
@@ -807,11 +823,14 @@ on GitHub yet.
     called workflow's job, and with `actions: write` alone (no `contents: read`);
   - that GitHub refuses at the start a caller that gives a called job less than it asks for (the reason the job is a
     workflow of its own), and that a caller that gives it `actions: write` starts;
+  - that a caller whose `next` job names a commit without `next.yml` does not start at all (the reason both pins move
+    together);
   - `github.workflow_ref` in a called workflow, which GitHub documents as the caller's;
   - that the run's jobs' `started_at` is when the run began its work, also for a run that waited behind the
     concurrency group, and that such a run lists as `pending`;
   - that `continue-on-error` on a called workflow's job keeps the run green when the job times out;
   - that a request GitHub took and whose answer was lost, asked again, may start two runs, of which the concurrency
-    group keeps one waiting and cancels the other.
+    group keeps one waiting and cancels the other;
+  - that cancelling a run while its `next` job waits lets a run started by hand begin at once.
 
   Its first trial is a test project's first run after its lead adds the job.

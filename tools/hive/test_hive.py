@@ -9448,7 +9448,7 @@ exit 0
         section = hosting.split("\n## The next run, asked for by the run\n", 1)[1].split("\n## ", 1)[0]
         for words in ("[`.github/workflows/next.yml`](../.github/workflows/next.yml)", "`actions: write`", "`next_minutes`", "from 10 to 180",
                       "`workflow_dispatch`", "startup failure", "checks nothing out", "holds the concurrency group", "never sooner",
-                      "`continue-on-error`", "`needs: hive`"):
+                      "`continue-on-error`", "`needs: hive`", "must be one of main that holds `next.yml`", "without a word"):
             self.assertIn(words, section)
         allowed = re.search(r"(?s)\n- \*\*Settings, Actions, General, \"Actions permissions\"\*\*.*?\n- ", hosting).group(0)
         self.assertIn("`Bee-ruche/hive/.github/workflows/next.yml`", allowed)
