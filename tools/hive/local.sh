@@ -33,7 +33,10 @@
 #   needs/<owner>/<name>/          the project's needs (lower case), fetched by the needs' own container (needs-fetch),
 #                                  shown to the tool and, read-only, to the sandbox
 #   outbox/<owner>/<name>/         the one hand-over slot: never shown to the sandbox, emptied after every pushing command
-#   started/<owner>/<name>         what the last « start » printed: the sandbox runs only after it
+#   started/<owner>/<name>         what the last « start » printed: the sandbox runs only after it (ENDED once its task
+#                                  ended: ended_refused)
+#   aside/<owner>/<name>           what of the tip's, named as an agent's instructions, is set aside in the clone (put_back)
+#   made-in-sandbox/<owner>/<name>/ what a sandbox command made, so named, below the root (protected_aside)
 #   push/<owner>/<name>.git        this launcher's store: the only place this machine's git fetches into and pushes from
 #   locks/<owner>/<name>           one run at a time for a project
 #   docker-config/                 Docker's settings for a project's build: none of the user's sign-ins (build_settings)
@@ -499,7 +502,7 @@ EGRESS="hive-egress-$$-$RANDOM"  # the gate's container, this run's own
 # Leaving: whatever happened, this run's gate removed, the slot emptied after a pushing command, the copy of a
 # hand-over removed, the project's lock given back.
 
-GATE_UP="" EMPTY_ON_EXIT="" COPY="" LOCKED="" FETCHER="" SANDBOXING="" SAID="" LISTED="" BUILD_FILE="" BUILD_OUT="" BUILD_KEPT=""
+PUSHED_NOW="" GATE_UP="" EMPTY_ON_EXIT="" COPY="" LOCKED="" FETCHER="" SANDBOXING="" SAID="" LISTED="" BUILD_FILE="" BUILD_OUT="" BUILD_KEPT=""
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
 leave() {
   [ -z "$COPY" ] || rm -rf "$COPY"
@@ -718,7 +721,7 @@ dockerfile_held() {  # <Dockerfile>: the project's own recipe, read before it is
   # (a backslash at a line's end, the comments and empty lines within skipped), and the instructions are read in any
   # case. A line of a heredoc is read as an instruction too: this refuses more, never less.
   local file="$1" line logical="" going="" words word instruction image i value part parts
-  local continued='^(.*)\\[[:space:]]*$' directive='^[[:space:]]*#[[:space:]]*(syntax|escape)[[:space:]]*='
+  local continued='^(.*)\\[[:space:]]*$' directive='^[[:space:]]*(#|//)[[:space:]]*(syntax|escape)[[:space:]]*='
   [ "$(wc -c < "$file" | tr -d ' ')" -le 1048576 ] || die "the project's bee/sandbox/Dockerfile holds more than a megabyte: its sandbox's image is not built here"
   DOCKERFILE_STAGES=" "
   local lines=()
@@ -740,7 +743,13 @@ dockerfile_held() {  # <Dockerfile>: the project's own recipe, read before it is
     logical="" going=""
   done < "$file"
   [ -z "$going" ] || lines+=("$logical")
+  # (BuildKit reads a file whose first character is « { » as JSON, whose « syntax » names a frontend.)
+  [[ ${lines[0]:-} =~ ^[[:space:]]*\{ ]] \
+    && die "the project's bee/sandbox/Dockerfile begins with « { » (a JSON form, which may name a frontend of its own): its sandbox's image is not built here. Tell the user"
   for logical in ${lines[@]+"${lines[@]}"}; do
+    # BuildKit takes quotes and backslashes out of an option's word (--mount=type=ca"che"): they are taken out of the
+    # line before it is read here, which refuses more, never less.
+    logical="${logical//[\"\'\\]/}"
     shopt -s nocasematch
     if [[ $logical == *type=cache* ]] || [[ $logical =~ --mount=[^[:space:]]*\$ ]]; then
       shopt -u nocasematch
@@ -1173,6 +1182,7 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
   case "$WANT_ACTION" in
     submit|release) mkdir -p "$(dirname "$STARTED")" && printf 'ENDED %s %s\n' "$WANT_ACTION" "$TASK" > "$STARTED" ;;
   esac
+  [ "$WANT_ACTION" != submit ] || PUSHED_NOW=1
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1224,9 +1234,13 @@ shown() {  # a name of the clone, as a line may show it: printable ASCII, 120 ch
   printf '%s' "$1" | LC_ALL=C tr -c ' -~' '?' | head -c 120
 }
 
-left_stop() {  # <what was found>: the launcher stops after a command in the sandbox (nothing is pushed by it)
-  rm -f "$STARTED"
-  printf 'hive: STOP: %s. Open nothing in the clone and run nothing more from it: tell the user (nothing was pushed)\n' "$1" >&2
+left_stop() {  # <what was found>: the launcher stops after a command in the sandbox, or as it lists the clone after a start or
+  # a submit (a candidate it pushed stays pushed, and the record of an ended task stays: ended_refused)
+  local first=""
+  [ -f "$STARTED" ] && IFS= read -r first < "$STARTED"
+  case "$first" in "ENDED "*) ;; *) rm -f "$STARTED" ;; esac
+  printf 'hive: STOP: %s. Open nothing in the clone and run nothing more from it: tell the user (%s)\n' "$1" \
+    "$([ -n "$PUSHED_NOW" ] && echo "the candidate was pushed before this stop" || echo "nothing was pushed")" >&2
   exit 3
 }
 
@@ -1273,7 +1287,10 @@ clone_listing() {  # <user> <when>: LISTED, the clone listed by LINKS_PY in the 
 ASIDE_RECORD="$HIVE/aside/$OWNER/$NAME"
 PROTECTED_FOUND=()
 protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made: those the tip does not hold)
-  local path other under name kind aside
+  # What the sandbox's command made goes out of the clone, below ~/.hive/made-in-sandbox/<owner>/<name>/<n>/, at the
+  # same path: left in the clone under another name, it would be taken by submit as a new file of a folder the task
+  # names. (A link it holds was held by links_left to stay inside the clone, so it stays inside <n>/.)
+  local path other under name kind aside made="made-in-sandbox/$OWNER/$NAME/$$$RANDOM"
   for path in ${PROTECTED_FOUND[@]+"${PROTECTED_FOUND[@]}"}; do
     case "$path" in
       */*) ;;
@@ -1285,14 +1302,18 @@ protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made:
     { [ -e "$CLONE/$path" ] || [ -L "$CLONE/$path" ]; } || continue
     kind="$1"
     if [ "$kind" = made ] && store_git cat-file -e "$TIP:$path" 2>/dev/null; then kind=tip; fi
-    if [ "$kind" = tip ]; then aside="$path.set-aside.$$$RANDOM"; else aside="$path.created-in-sandbox.$$$RANDOM"; fi
-    mv "$CLONE/$path" "$CLONE/$aside" 2>/dev/null \
-      || left_stop "a file named as an agent's instructions ($(shown "$path")) could not be set aside in the clone"
     if [ "$kind" = tip ]; then
+      aside="$path.set-aside.$$$RANDOM"
+      mv "$CLONE/$path" "$CLONE/$aside" 2>/dev/null \
+        || left_stop "a file named as an agent's instructions ($(shown "$path")) could not be set aside in the clone"
       mkdir -p "$(dirname "$ASIDE_RECORD")" && [ ! -L "$ASIDE_RECORD" ] && printf '%s\0%s\0' "$path" "$aside" >> "$ASIDE_RECORD" \
         || left_stop "the record of what was set aside in the clone could not be written under $HIVE"
+      say "LOCAL set-aside $(shown "$path") $(shown "$aside")"
+    else
+      mkdir -p "$(dirname "$HIVE/$made/$path")" && mv "$CLONE/$path" "$HIVE/$made/$path" 2>/dev/null \
+        || left_stop "a file named as an agent's instructions ($(shown "$path")) could not be set aside out of the clone"
+      say "LOCAL set-aside $(shown "$path") ~/.hive/$(shown "$made/$path")"
     fi
-    say "LOCAL set-aside $(shown "$path") $(shown "$aside")"
   done
   PROTECTED_FOUND=()
 }

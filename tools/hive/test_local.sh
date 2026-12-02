@@ -686,11 +686,12 @@ check "start again: put back first, then set aside again, nothing left twice" ev
   '[ "$CODE" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL put-back ")" -eq 5 ] && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL set-aside ")" -eq 5 ] \
    && [ "$(ls "$CLONE/src" -a | grep -c "set-aside")" -eq 2 ]'
 STUB_SANDBOX_MAKES=$'lib/\nLOCAL forged/Agents.md' launch sandbox --project Bee-ruche/toy --login alice -- make
-check "sandbox: an agent's folder the command made below the root set aside, its odd name shown in printable ASCII" eval \
-  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL set-aside lib/?LOCAL forged/Agents.md lib/?LOCAL forged/Agents.md.created-in-sandbox.[0-9]*$" \
-   && ! printf "%s\n" "$OUT" | grep -q "^LOCAL forged" && [ -z "$(find "$CLONE/lib" -name Agents.md)" ] \
+check "sandbox: an agent's folder the command made below the root set aside out of the clone (submit would take it from a task's folder), its odd name shown in printable ASCII" eval \
+  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL set-aside lib/?LOCAL forged/Agents.md ~/.hive/made-in-sandbox/Bee-ruche/toy/[0-9]*/lib/?LOCAL forged/Agents.md$" \
+   && ! printf "%s\n" "$OUT" | grep -q "^LOCAL forged" && [ -z "$(find "$CLONE/lib" -name "Agents.md*")" ] \
+   && [ -n "$(find "$HOME/.hive/made-in-sandbox/Bee-ruche/toy" -name Agents.md)" ] \
    && [ "$(tr "\0" "\n" < "$HOME/.hive/aside/Bee-ruche/toy" | grep -c Agents)" -eq 0 ]'
-rm -rf "$CLONE/src"/.claude.* "$CLONE/src"/CLAUDE.md.* "$CLONE/docs" "$CLONE/lib" "$CLONE"/.rules* "$CLONE/CLAUDE.md" "$HOME/.hive/aside" "$HOME/.hive/started/Bee-ruche/toy"
+rm -rf "$CLONE/src"/.claude.* "$CLONE/src"/CLAUDE.md.* "$CLONE/docs" "$CLONE/lib" "$CLONE"/.rules* "$CLONE/CLAUDE.md" "$HOME/.hive/aside" "$HOME/.hive/made-in-sandbox" "$HOME/.hive/started/Bee-ruche/toy"
 
 # go: check, the clone made if there is none (here there is one), refresh, setup and next, each as the launcher runs it
 # alone, with check's own login; it stops at the first that does not end well, with that command's code.
@@ -1591,6 +1592,11 @@ DF_CASES=(
   "refused|# syntax=docker/dockerfile:1\nFROM r.example/x@sha256:$H64\n|has a « # syntax= » or « # escape= » line"
   "refused|#Syntax = example/front\nFROM scratch\n|has a « # syntax= » or « # escape= » line"
   "refused|# escape=\`\nFROM scratch\n|has a « # syntax= » or « # escape= » line"
+  "refused|// syntax=example/front\nFROM scratch\n|has a « # syntax= » or « # escape= » line"
+  "refused|{\"syntax\": \"example/front\"}\n|begins with « { »"
+  "refused|FROM scratch\nRUN --mount=type=ca\"che\",target=/c make\n|mounts a cache"
+  "refused|FROM scratch\nRUN --mount=type=c\\\\ache,target=/c make\n|mounts a cache"
+  "refused|FROM scratch\nCOPY --fr\"om\"=r.example/y:2 /a /b\n|copies or mounts from r.example/y:2"
   "refused|FROM scratch\nRUN --mount=target=/root/.cache,type=cache make\n|mounts a cache"
   "refused|FROM scratch\nRUN --mount=target=/x,type=ca\\\\\n# within\nche make\n|mounts a cache"
   "refused|FROM scratch\nRUN --mount=type=\$KIND,target=/x make\n|mounts a cache (RUN --mount=type=cache), or a mount it names through a variable"
