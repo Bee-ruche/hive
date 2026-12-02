@@ -221,8 +221,8 @@ to read the forks runs out (`limits.discovery_seconds`, and what the plan's own 
 with one risk"), those left wait for the next run, at no cost to their members. So do the forks of accounts GitHub
 was not asked about yet when the run has asked about 100 accounts (each is asked once, and remembered): an account
 that holds a deal was asked about when it was dealt. An account's age is the account's own, as GitHub gives it; a
-fork's own date decides nothing (an account is older than the forks it made, but a fork can be handed to another
-account, and keeps its date).
+fork's own date decides nothing: a young fork says nothing of its owner's age, and the hive takes an old one for no
+proof of it either.
 
 **A guardian's fork is read for its rulings** ("Guardians"), in the same way and within the same bounds, whatever
 this section says of its account as a member's: the project's file names a guardian by the account's number, as it
@@ -1171,9 +1171,9 @@ sandbox. A worker must run at least every two hours to do the tasks it asks for:
 hours and a worker starts on one only if an hour of it is left.
 
 Each fork is read with one listing and one fetch, both limited in time. When the time allowed to read all the
-forks runs out, what is left waits for the next run; the forks are read in an order drawn at each run from the
-system's secret source and the fork's own number, which nobody can compute before the run and adding forks to the
-list does not shift.
+forks runs out, what is left waits for the next run; the forks are read in tiers (a live deal first), and within a
+tier in an order drawn at each run from the system's secret source and the fork's own number, which nobody can compute
+before the run and adding forks to the list does not shift ("Whose forks are read").
 
 ## What a worker's machine needs
 

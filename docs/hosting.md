@@ -912,6 +912,9 @@ on GitHub yet.
   bash and stand-ins for `gh` and `sleep`):
   - that a `workflow_dispatch` made with the run's own token starts a run, as GitHub's documentation says, also from a
     called workflow's job, and with `actions: write` alone (no `contents: read`);
+  - that the job's first step (added 2 December 2026), GitHub's compare API on the public `Bee-ruche/hive` with that
+    same token, holding `actions: write` alone, is answered: if GitHub refuses it, the step stops the job, the run is
+    not failed (`continue-on-error`), and no next run is asked, so the chain stops with a line in the job's log;
   - that GitHub refuses at the start a caller that gives a called job less than it asks for (the reason the job is a
     workflow of its own), and that a caller that gives it `actions: write` starts;
   - that a caller whose `next` job names a commit without `next.yml` does not start at all (the reason both pins move

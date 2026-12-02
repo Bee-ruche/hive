@@ -2535,8 +2535,8 @@ def eligible(fork, api, config, instant, accounts, lookups=None):
     lookups: {"left": how many accounts this run may still ask GitHub about} (ACCOUNT_LOOKUPS_MOST), or None for no
     bound. An account the run may no longer ask about, and has not asked about before, gives None: not known in this
     run, its fork waits for the next one, at no cost to anybody (it holds no deal: a deal was dealt to an account
-    asked about). The age is the account's own, as GitHub gives it: a fork's own date says nothing either way (an
-    account is older than the forks it made, but a fork can be handed to another account, which keeps its date)."""
+    asked about). The age is the account's own, as GitHub gives it: a fork's own date decides nothing (a young fork
+    says nothing of its owner's age, and an old one is taken for no proof of it either)."""
     if barred(fork, config):
         return False
     key = str(fork["id"])
@@ -2982,7 +2982,9 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             # ask GitHub about (eligible: None) is not known yet: its fork waits, and `reads` says it was not read.
             member, guardian, holds = eligible(fork, api, config, instant, accounts, lookups), fork["id"] in guardians, roles.get(fork["id"], set())
             if member is None:
-                log("discovery: the accounts this run may ask GitHub about are asked; the forks of the others wait")
+                if not lookups.get("said"):  # (said once)
+                    log("discovery: the accounts this run may ask GitHub about are asked; the forks of the others wait")
+                    lookups["said"] = True
                 member = False
             elif not member and fork["id"] in reads:
                 reads[fork["id"]] = True  # an account whose forks the hive does not read: it holds nothing for the hive
