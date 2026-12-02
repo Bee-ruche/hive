@@ -82,7 +82,7 @@ EMPTY_TREE="4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # Read-only in the sandbox: what is run or obeyed on the host (the sandbox's own folder, the CI's, coding tools' and
 # agents' settings and instructions, an editor's tasks, direnv's file) and the hive's files.
 GUARDED="bee .claude .mcp.json .cursor .cursorrules .github AGENTS.md CLAUDE.md CLAUDE.local.md GEMINI.md .gemini .codex .windsurf \
-.windsurfrules .clinerules .roo .continue .aider.conf.yml .aiderignore .vscode .idea .devcontainer .envrc hive .gitignore .gitattributes"
+.windsurfrules .clinerules .roo .continue .aider.conf.yml .aiderignore .vscode .idea .devcontainer .envrc hive .gitignore .gitattributes .gitmodules"
 GIT_VIEW="HEAD refs packed-refs objects shallow index"  # what the sandbox sees of .git, read-only
 
 # The tool's patterns (hive.py LOGIN, REPO_NAME, FORK_NAME, TASK_ID, REVISION).
@@ -1157,7 +1157,13 @@ run_tool() {  # the tool in its container at /work, on the clone; extra mounts i
 # runs again only after a new « start », which removes what the tip does not hold.
 # The clone is listed by the tool's image, with no network and the clone read-only, not by this machine: on Windows,
 # a link a Linux container wrote on the user's disk is an entry Git Bash can neither list as a link nor read.
+# The same listing names, at any depth, every entry named as an agent reads its instructions or settings (hive.py
+# PROTECTED_NAMES and PROTECTED_DIRS, compared as hive.py protected() compares them: without case, trailing dots and
+# spaces dropped), which the launcher sets aside (protected_aside).
 LINKS_PY='import os, sys
+sys.path.insert(0, "/hive/protocol/tools/hive")
+from hive import PROTECTED_NAMES, PROTECTED_DIRS
+named = {name.encode() for name in PROTECTED_NAMES | PROTECTED_DIRS}
 out, waiting = sys.stdout.buffer, [b""]
 while waiting:
     prefix = waiting.pop()
@@ -1166,6 +1172,8 @@ while waiting:
             path = prefix + item.name
             if path == b".git":
                 continue
+            if item.name.lower().rstrip(b". ") in named:
+                out.write(b"p\0" + path + b"\0\0")
             if item.is_symlink():
                 out.write(b"l\0" + path + b"\0" + os.readlink(item.path) + b"\0")
             elif item.is_dir(follow_symlinks=False):
@@ -1204,26 +1212,93 @@ link_inside() {  # <path> <target>: true if the link leads inside the clone, out
   return 0
 }
 
+clone_listing() {  # <user> <when>: LISTED, the clone listed by LINKS_PY in the tool's image (no network, read-only), or a stop
+  local code
+  LISTED=$(mktemp "$HIVE/.links.XXXXXX") || die "no room under $HIVE"
+  CLONE_SOURCE=$(below_hive "$CLONE" "the clone's folder") || exit 2
+  GIT_MEMORY_KB="" within 600 /dev/null "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=links --user "$1" -w /tmp \
+    --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work,readonly" "${PROTOCOL_MOUNT[@]}" "$IMAGE" python3 -I -c "$LINKS_PY" 2>/dev/null \
+    | head -c "$((LISTED_BYTES + 1))" > "$LISTED"
+  code=${PIPESTATUS[0]}
+  [ "$code" -eq 0 ] || left_stop "the clone could not be listed $2, to see that it holds no link of its own nor a file named as an agent's instructions"
+  [ "$(wc -c < "$LISTED" | tr -d ' ')" -le "$LISTED_BYTES" ] || left_stop "the clone holds more links, pipes, sockets or files named as an agent's instructions than this launcher reads"
+}
+
+# What an agent reads as its instructions or settings (CLAUDE.md, AGENTS.md, .claude/, .cursor/, SKILL.md…), found in
+# the clone at any depth, is set aside: the assistant reads the task's files by their path, and a coding tool loads such
+# a file from the folder of a file it reads. At the root, the names of GUARDED that the tip holds stay where they are,
+# read-only in the sandbox (and setup says which a tool may have run); one the sandbox's command made is set aside as
+# it ends (« created-in-sandbox »). Below the root, and at the root under another case, every one is set aside: after
+# « start » and after « submit » those of the tip (« set-aside », kept in ASIDE_RECORD and put back before the next
+# « start » or « submit », which take the work tree as the tip holds it), after each command in the sandbox those it
+# made. Each is said by a line, LOCAL set-aside <path> <where it lies now>.
+ASIDE_RECORD="$HIVE/aside/$OWNER/$NAME"
+PROTECTED_FOUND=()
+protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made: those the tip does not hold)
+  local path other under name kind aside
+  for path in ${PROTECTED_FOUND[@]+"${PROTECTED_FOUND[@]}"}; do
+    case "$path" in
+      */*) ;;
+      *) for name in $GUARDED; do [ "$name" = "$path" ] && continue 2; done ;;
+    esac
+    under=""
+    for other in "${PROTECTED_FOUND[@]}"; do case "$path" in "$other"/*) under=1 ;; esac; done
+    [ -z "$under" ] || continue
+    { [ -e "$CLONE/$path" ] || [ -L "$CLONE/$path" ]; } || continue
+    kind="$1"
+    if [ "$kind" = made ] && store_git cat-file -e "$TIP:$path" 2>/dev/null; then kind=tip; fi
+    if [ "$kind" = tip ]; then aside="$path.set-aside.$$$RANDOM"; else aside="$path.created-in-sandbox.$$$RANDOM"; fi
+    mv "$CLONE/$path" "$CLONE/$aside" 2>/dev/null \
+      || left_stop "a file named as an agent's instructions ($(shown "$path")) could not be set aside in the clone"
+    if [ "$kind" = tip ]; then
+      mkdir -p "$(dirname "$ASIDE_RECORD")" && [ ! -L "$ASIDE_RECORD" ] && printf '%s\0%s\0' "$path" "$aside" >> "$ASIDE_RECORD" \
+        || left_stop "the record of what was set aside in the clone could not be written under $HIVE"
+    fi
+    say "LOCAL set-aside $(shown "$path") $(shown "$aside")"
+  done
+  PROTECTED_FOUND=()
+}
+protected_listed() {  # PROTECTED_FOUND from LISTED (its links and other entries are links_left's)
+  local kind path target
+  PROTECTED_FOUND=()
+  while IFS= read -r -d '' kind && IFS= read -r -d '' path && IFS= read -r -d '' target; do
+    [ "$kind" != p ] || PROTECTED_FOUND+=("$path")
+  done < "$LISTED"
+}
+put_back() {  # what protected_aside set aside of the tip's, put back where it was (before start and submit), and said
+  local path aside
+  [ -f "$ASIDE_RECORD" ] && [ ! -L "$ASIDE_RECORD" ] || return 0
+  while IFS= read -r -d '' path && IFS= read -r -d '' aside; do
+    if { [ -e "$CLONE/$aside" ] || [ -L "$CLONE/$aside" ]; } && ! { [ -e "$CLONE/$path" ] || [ -L "$CLONE/$path" ]; }; then
+      mv "$CLONE/$aside" "$CLONE/$path" 2>/dev/null && say "LOCAL put-back $(shown "$path")"
+    fi
+  done < "$ASIDE_RECORD"
+  rm -f "$ASIDE_RECORD"
+}
+aside_now() {  # <when>: the clone listed, and what it holds named as an agent's instructions set aside as the tip's
+  local list_user="$OWNER_IDS"
+  [ "${list_user%%:*}" = 0 ] && list_user=65534:65534
+  clone_listing "$list_user" "$1"
+  protected_listed
+  rm -f "$LISTED"; LISTED=""
+  protected_aside tip
+}
+
 links_left() {  # after the sandbox's command: every link of the clone the tip's own, leading inside, or a stop
   local code kind path target id known i tip_paths=() tip_ids=() entry
-  LISTED=$(mktemp "$HIVE/.links.XXXXXX") || die "no room under $HIVE"
+  clone_listing "$user" "after the sandbox's command"
   store_git ls-tree -r -z "$TIP" > "$LISTED.tip" 2>/dev/null || left_stop "the project's commit the last start was on could not be listed to check the clone's links"
   while IFS= read -r -d '' entry; do
     case "$entry" in "120000 blob "*) tip_ids+=("${entry:12:40}"); tip_paths+=("${entry#*$'\t'}") ;; esac
   done < "$LISTED.tip"
-  CLONE_SOURCE=$(below_hive "$CLONE" "the clone's folder") || exit 2
-  GIT_MEMORY_KB="" within 600 /dev/null "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=links --user "$user" -w /tmp \
-    --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work,readonly" "$IMAGE" python3 -I -c "$LINKS_PY" 2>/dev/null \
-    | head -c "$((LISTED_BYTES + 1))" > "$LISTED"
-  code=${PIPESTATUS[0]}
-  [ "$code" -eq 0 ] || left_stop "the clone could not be listed after the sandbox's command, to see that it holds no link of its own"
-  [ "$(wc -c < "$LISTED" | tr -d ' ')" -le "$LISTED_BYTES" ] || left_stop "the clone holds more links, pipes or sockets than this launcher reads"
   # Every link listed: a link of the tip's own as the tip holds it, or a link the command made (a build makes them:
   # libx.so -> libx.so.1, node_modules/.bin, a virtual environment) that leads inside the clone, below no other link.
   # A link of the tip's changed, one that leads out, one below a link: a stop. (The listing follows no link, so each
   # path is the place itself: the depth link_inside counts from is real folders.)
   local paths=() targets=() other under tipped j
+  PROTECTED_FOUND=()
   while IFS= read -r -d '' kind && IFS= read -r -d '' path && IFS= read -r -d '' target; do
+    if [ "$kind" = p ]; then PROTECTED_FOUND+=("$path"); continue; fi
     [ "$kind" = l ] || left_stop "the sandbox's command left in the clone what is neither a file, a folder nor a link ($(shown "$path"))"
     paths+=("$path") targets+=("$target")
   done < "$LISTED"
@@ -1243,6 +1318,7 @@ links_left() {  # after the sandbox's command: every link of the clone the tip's
   done
   rm -f "$LISTED" "$LISTED.tip"
   LISTED=""
+  protected_aside made
 }
 
 # Each place a container is shown is resolved and held to the place it names (placed) in the lines right before the
@@ -1364,6 +1440,8 @@ case "$COMMAND" in
       if [ "$fetch_code" -ne 0 ] && ! printf '%s\n' "$shown" | grep -q '^NEEDS-\(FETCHED\|MISSING\|UNACCEPTED\) '; then say "LOCAL needs fetch-failed $fetch_code"; fi
       rm -f "$said_file"; SAID=""
     fi
+    # start and submit take the work tree as the tip holds it: what was set aside of the tip's is put back first.
+    case "$SUB" in start|submit) put_back ;; esac
     # Right before the tool runs: each place resolved, each mount built.
     CLONE_SOURCE=$(below_hive "$CLONE" "the clone's folder") || exit 2
     if [ -n "$READS_STATE" ]; then
@@ -1390,8 +1468,12 @@ case "$COMMAND" in
         # (With the project's CHECK line the tool printed with it, if any: local.sh sandbox --check runs that one.)
         checking=$(grep -m1 '^CHECK (inside the sandbox only): bee/sandbox/sans-docker\.sh .' "$out")
         mkdir -p "$(dirname "$STARTED")" && printf '%s\n' "$line" ${checking:+"$checking"} > "$STARTED"
+        rm -f "$out"
+        aside_now "after start"
+        exit "$code"
       fi
       rm -f "$out"
+      [ "$SUB" != submit ] || [ ! -f "$STARTED" ] || aside_now "after submit"
       exit "$code"
     fi
     if [ "$handed" -ne 1 ] || [ "$code" -ne 0 ] || [ -z "$PUSHING" ]; then
@@ -1403,6 +1485,7 @@ case "$COMMAND" in
     rm -f "$out"
     push_hand_over
     [ -n "$held" ] && printf '%s\n' "$held"
+    [ "$SUB" != submit ] || [ ! -f "$STARTED" ] || aside_now "after submit"
     exit 0
     ;;
   sandbox)

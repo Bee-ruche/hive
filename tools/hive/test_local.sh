@@ -218,6 +218,11 @@ case "$role" in
   tool)
     outbox=$(source_of /hive/outbox)
     if [ -n "${STUB_HANDOVER:-}" ]; then cp -P "$STUB_HANDOVER"/* "$outbox"/ 2>/dev/null; fi
+    # (What the tool finds in the clone, at the paths the case names: STUB_TOOL_SEES, separated by spaces.)
+    if [ -n "${STUB_TOOL_SEES:-}" ]; then
+      work=$(source_of /work); : > "$S/tool-saw"
+      for seen in $STUB_TOOL_SEES; do [ ! -e "$work/$seen" ] || echo "$seen" >> "$S/tool-saw"; done
+    fi
     [ -z "${STUB_TOOL_OUT:-}" ] || cat "$STUB_TOOL_OUT"
     exit "${STUB_TOOL_CODE:-0}" ;;
   check)
@@ -255,7 +260,10 @@ case "$role" in
     [ -z "${STUB_LINKS_FAIL:-}" ] || exit 1
     [ "$1 $2 $3" = "python3 -I -c" ] && [ $# -eq 4 ] || { echo "stub docker: the listing is not the launcher's script" >&2; exit 125; }
     work=$(source_of /work)
-    exec python3 -I -c "${4//b\"\/work\/\"/b\"$work/\"}" ;;
+    protocol=$(source_of /hive/protocol/tools/hive)  # (the hive's names of agents' files, read from hive.py there)
+    [ -n "$protocol" ] || { echo "stub docker: the listing has no protocol's tools" >&2; exit 125; }
+    script="${4//b\"\/work\/\"/b\"$work/\"}"
+    exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" ;;
   *) exit 0 ;;
 esac
 STUB
@@ -647,6 +655,36 @@ check "start: the CHECK line the tool printed kept with STARTED, for sandbox --c
   '[ "$CODE" -eq 0 ] && [ "$(cat "$HOME/.hive/started/Bee-ruche/toy")" = "STARTED hive/work/toy-0001 at $BASE
 CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh make check" ]'
 rm -f "$HOME/.hive/started/Bee-ruche/toy"
+
+# What an agent reads as its instructions, at any depth of the clone: set aside after start (the tip's, put back before
+# the next submit or start, and set aside again after the submit), after each command in the sandbox (those it made);
+# at the root, a guarded name the tip holds stays, read-only in the sandbox. Each said by a LOCAL set-aside line, its
+# path shown in printable ASCII alone.
+mkdir -p "$CLONE/src/.claude" "$CLONE/docs/deep" && echo x > "$CLONE/src/CLAUDE.md" && echo x > "$CLONE/src/.claude/settings.json" \
+  && echo x > "$CLONE/docs/deep/Skill.md" && echo x > "$CLONE/.rules" && echo x > "$CLONE/CLAUDE.md" && echo x > "$CLONE/docs/AGENTS.md. "
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $BASE")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start: the agents' files below the root (any case, a trailing dot or space) and an unguarded one at the root set aside, the root's guarded one left" eval \
+  '[ "$CODE" -eq 0 ] && [ -f "$CLONE/CLAUDE.md" ] && [ ! -e "$CLONE/src/CLAUDE.md" ] && [ ! -e "$CLONE/src/.claude" ] && [ ! -e "$CLONE/docs/deep/Skill.md" ] \
+   && [ ! -e "$CLONE/.rules" ] && [ ! -e "$CLONE/docs/AGENTS.md. " ] && ls "$CLONE/src" -a | grep -q "^\.claude\.set-aside\.[0-9]*$" \
+   && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL set-aside ")" -eq 5 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL set-aside src/CLAUDE.md src/CLAUDE.md.set-aside.[0-9]*$" \
+   && ! printf "%s\n" "$OUT" | grep -q "^LOCAL set-aside src/.claude/" && ! printf "%s\n" "$OUT" | grep -q "^LOCAL set-aside CLAUDE.md " \
+   && grep -q "hive.role=links" "$STUB_DIR/calls" && [ -s "$HOME/.hive/aside/Bee-ruche/toy" ]'
+STUB_TOOL_SEES="src/CLAUDE.md src/.claude/settings.json docs/deep/Skill.md .rules" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
+  launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
+check "submit: the tip's files put back before the tool runs (it takes the work tree as the tip holds it), then set aside again" eval \
+  '[ "$CODE" -eq 1 ] && [ "$(sort "$STUB_DIR/tool-saw" | tr "\n" " ")" = ".rules docs/deep/Skill.md src/.claude/settings.json src/CLAUDE.md " ] \
+   && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL put-back ")" -eq 5 ] && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL set-aside ")" -eq 5 ] \
+   && [ ! -e "$CLONE/src/CLAUDE.md" ] && [ "$(ls "$CLONE/src" -a | grep -c "set-aside")" -eq 2 ]'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $BASE")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start again: put back first, then set aside again, nothing left twice" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL put-back ")" -eq 5 ] && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL set-aside ")" -eq 5 ] \
+   && [ "$(ls "$CLONE/src" -a | grep -c "set-aside")" -eq 2 ]'
+STUB_SANDBOX_MAKES=$'lib/\nLOCAL forged/Agents.md' launch sandbox --project Bee-ruche/toy --login alice -- make
+check "sandbox: an agent's folder the command made below the root set aside, its odd name shown in printable ASCII" eval \
+  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL set-aside lib/?LOCAL forged/Agents.md lib/?LOCAL forged/Agents.md.created-in-sandbox.[0-9]*$" \
+   && ! printf "%s\n" "$OUT" | grep -q "^LOCAL forged" && [ -z "$(find "$CLONE/lib" -name Agents.md)" ] \
+   && [ "$(tr "\0" "\n" < "$HOME/.hive/aside/Bee-ruche/toy" | grep -c Agents)" -eq 0 ]'
+rm -rf "$CLONE/src" "$CLONE/docs" "$CLONE/lib" "$CLONE"/.rules* "$CLONE/CLAUDE.md" "$HOME/.hive/aside" "$HOME/.hive/started/Bee-ruche/toy"
 
 # go: check, the clone made if there is none (here there is one), refresh, setup and next, each as the launcher runs it
 # alone, with check's own login; it stops at the first that does not end well, with that command's code.

@@ -1071,6 +1071,11 @@ def needs_of(needs, path):
             if not (isinstance(entry["name"], str) and NEED_NAME.match(entry["name"])) or entry["name"] in names:
                 raise HiveError(f"{at}: name: a plain file name (letters, digits, dots, dashes, underscores; no folder), each file and "
                                 "document once")
+            # (A worker reads a document where it lies, and a coding tool loads a file named as an agent's instructions
+            # from the folder of a file it reads: no file of the needs takes such a name.)
+            if entry["name"].lower().rstrip(". ") in PROTECTED_NAMES | PROTECTED_DIRS:
+                raise HiveError(f"{at}: name: {entry['name']} is named as an agent's instructions or settings (CLAUDE.md, AGENTS.md, "
+                                "SKILL.md and the like), which no file of the needs may be")
             if not (isinstance(entry["why"], str) and ONE_LINE.match(entry["why"]) and len(entry["why"]) <= NEED_WHY):
                 raise HiveError(f"{at}: why: one line of printable characters, {NEED_WHY} at most")
             if not (isinstance(entry["licence"], str) and NEED_LICENCE.match(entry["licence"])):

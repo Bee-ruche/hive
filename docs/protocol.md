@@ -1155,7 +1155,8 @@ kind's fields and bounds):
   two, and a final `++` (`g++`, `libstdc++6`, `libc++-dev`), never `-` at either end; before installing, the guide
   checks the exact name among `apt-cache pkgnames`, so that no name reads as a pattern of apt's; `version` (optional), a dotted prefix of the version the program gives (`1.75`
   takes 1.75.0 and 1.75.2, never 1.7.5).
-- `file` and `document`: `name` (one folder for both: each name once), `why`, `url`, `sha256`, `bytes` (512 MiB at
+- `file` and `document`: `name` (one folder for both: each name once; never one named as an agent's instructions or
+  settings, `PROTECTED_NAMES` and `PROTECTED_DIRS` in any case: `CLAUDE.md`, `AGENTS.md`, `SKILL.md`…), `why`, `url`, `sha256`, `bytes` (512 MiB at
   most for a file, 32 MiB for a document, 2 GiB for all of them together) and `licence`. `why` is one line of 80
   characters at most; `licence` a name as SPDX gives one (`MIT`, `CC-BY-4.0`, `GPL-2.0+`: letters, digits, `.`,
   `+`, `-`, brackets and spaces, 64 at most).

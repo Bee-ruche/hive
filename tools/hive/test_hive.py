@@ -22245,6 +22245,8 @@ class TestTheNeedsBlock(unittest.TestCase):
                 ([{**NEED_FILE, "name": "sub/corpus.bin"}], r"name: a plain file name"),
                 ([{**NEED_FILE, "name": ".hidden"}], r"name: a plain file name"),
                 ([{**NEED_FILE, "name": ".."}], r"name"),
+                *[([{**NEED_DOCUMENT, "name": name}], r"name: .* is named as an agent's instructions or settings")
+                  for name in ("CLAUDE.md", "agents.md", "Skill.md", "copilot-instructions.md", "conventions.md.", "GEMINI.MD")],
                 ([NEED_FILE, {**NEED_DOCUMENT, "name": NEED_FILE["name"]}], r"needs\[1\]: name: .*each file and document once"),
                 ([{**NEED_FILE, "why": "two\nlines"}], r"why: one line"),
                 ([{**NEED_FILE, "licence": "x" * 65}], r"licence: its name as SPDX gives it"),
