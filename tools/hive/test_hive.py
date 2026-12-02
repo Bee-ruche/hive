@@ -5009,11 +5009,11 @@ class TestDealing(Base):
                 base = Path(folder) / "base"
                 base.mkdir()
 
-                def ran(command, **options):
+                def ran(command, timeout):
                     (base.parent / "relay.json").write_text(json.dumps(report))
                     return subprocess.CompletedProcess(command, exit_status, "", "")
 
-                with mock.patch.object(hive.subprocess, "run", side_effect=ran):
+                with mock.patch.object(hive, "judge_process", side_effect=ran):
                     self.assertEqual(judge(base, base, {"id": "toy-0001", "files": ["src/"]}, "T" * 40, "C" * 40), expected)
 
     def test_the_reference_kinds_call_carries_the_judges_word_that_the_tip_is_at_fault(self):
@@ -5036,11 +5036,11 @@ class TestDealing(Base):
                     base = Path(folder) / "base"
                     base.mkdir()
 
-                    def ran(command, **options):
+                    def ran(command, timeout):
                         (base.parent / "reference.json").write_text(json.dumps(report))
                         return subprocess.CompletedProcess(command, exit_status, "", "")
 
-                    with mock.patch.object(hive.subprocess, "run", side_effect=ran):
+                    with mock.patch.object(hive, "judge_process", side_effect=ran):
                         self.assertEqual(judge(base, base, task, "T" * 40, commit, **named), expected)
 
     def test_the_proof_kinds_call_asks_its_judge_as_the_other_kinds_and_keeps_no_figure(self):
@@ -5105,12 +5105,12 @@ class TestDealing(Base):
                 base = Path(folder) / "base"
                 base.mkdir()
 
-                def ran(command, **options):
+                def ran(command, timeout):
                     (base.parent / "relay.json").write_text(json.dumps(report))
                     return subprocess.CompletedProcess(command, exit_status, "", f"judge: {hive.relay_judge.__name__}\njudge: 3 step(s) of the tip's\n")
 
                 logged = io.StringIO()
-                with mock.patch.object(hive.subprocess, "run", side_effect=ran), contextlib.redirect_stderr(logged):
+                with mock.patch.object(hive, "judge_process", side_effect=ran), contextlib.redirect_stderr(logged):
                     self.assertEqual(judge(base, base, {"id": "toy-0001", "files": ["src/"]}, "c" * 40, "c" * 40, question=True), expected)
                 self.assertEqual(logged.getvalue(), said)
 
@@ -10408,17 +10408,18 @@ class TestTheReferenceKind(unittest.TestCase):
         self.commands, self.answers = [], []
 
     def asked(self, judge, commit, *answer, **words):
-        """One question to the judge, the judging program replaced by one that answers (exit status, report)."""
-        def program(command, **named):
-            self.commands.append((command, named))
+        """One question to the judge, the judging program replaced by one that answers (exit status, report); judge_process,
+        which runs it, stood in for: a TimeoutExpired given as the status is a judge past its time (None)."""
+        def program(command, timeout):
+            self.commands.append((command, {"timeout": timeout}))
             status, report = answer
-            if isinstance(status, Exception):
-                raise status
+            if isinstance(status, subprocess.TimeoutExpired):
+                return None
             if report is not None:
                 Path(command[command.index("--json") + 1]).write_text(report if isinstance(report, str) else json.dumps(report))
             return subprocess.CompletedProcess(command, status, "", "")
 
-        with mock.patch.object(hive.subprocess, "run", side_effect=program):
+        with mock.patch.object(hive, "judge_process", side_effect=program):
             return judge(self.root / "base", self.root / "candidate", self.task, "T" * 40, commit, **words)
 
     def test_the_words_the_base_gives_the_judge_and_what_it_takes_for_an_answer(self):
@@ -10430,7 +10431,7 @@ class TestTheReferenceKind(unittest.TestCase):
         self.assertEqual(command, [sys.executable, "/registry/tools/judge/reference.py", "--tip", str(self.root / "base"), "--unit", "upper",
                                    "--budget", "780", "--json", out, "--task-file", "port/upper.c", "--workdir", "/judging",
                                    "--candidate", str(self.root / "candidate")])
-        self.assertEqual((named["timeout"], named["stdin"]), (900, subprocess.DEVNULL), "the whole judgement inside the project's time")
+        self.assertEqual(named["timeout"], 900, "the whole judgement inside the project's time, run by judge_process (told to stop at its time)")
         # the tip itself: no candidate, and the judge is told so
         self.assertEqual(self.asked(judge, "T" * 40, 0, {"code": 0, "seed": self.SEED, "seed_origin": "drawn", "cases_compared": 0}),
                          {"code": 0, "report": {"cases_compared": 0}})

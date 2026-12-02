@@ -31,6 +31,7 @@ import random
 import re
 import secrets
 import shutil
+import signal
 import stat
 import struct
 import sys
@@ -588,6 +589,15 @@ def write_report(path, report):
         raise
 
 
+def stopped(number, frame):
+    """SIGTERM's handler (the hive's judge_process, at the judgement's time, or a cancelled run): the judgement unwinds as
+    an exit (SystemExit, which no « except Exception » holds), so that each bounded folder's memory file system is unmounted
+    and removed (bounded_folder), the container that runs removed (container.Docker.launch) and the work folder removed
+    (main) on the way out; a second SIGTERM no longer cuts that short. The judge then ends with code 2."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise SystemExit(2)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Bee's judge of the second kind: answers as a reference does.")
     parser.add_argument("--tip", required=True, help="the project's tip, written out (the base's tree)")
@@ -613,6 +623,7 @@ def main(argv=None):
         os.makedirs(args.workdir, exist_ok=True)
     work = tempfile.mkdtemp(prefix="reference-", dir=args.workdir)
     os.chmod(work, 0o755)
+    signal.signal(signal.SIGTERM, stopped)  # (told to stop: what it mounted unmounted, its containers and folder removed)
     try:
         figures = judge(args, work)
     finally:

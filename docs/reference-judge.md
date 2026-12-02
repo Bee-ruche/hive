@@ -56,6 +56,10 @@ For a task whose unit is U, the tip's tree and the candidate's tree written out 
 
 0. **Budget.** The manifest's bounds, every container of a candidate's judgement at its time, must fit the time
    the project's file gives a judgement (`judge.timeout_seconds`). The question about the tip is asked the same.
+   The hive runs the judge as it runs every kind's (`judge_process`): in a session of its own, its containers under a
+   label of its own (`BEE_JUDGE_LABEL`); a minute before that time it sends SIGTERM, on which the judge unwinds (each
+   bounded folder's memory file system unmounted, the container that runs removed, code 2), then it kills what is left
+   and removes any container under the label. The relay kind is run the same way.
 1. **Read and check.** The manifest; the task's files, which must be exactly U's files; the tip, which must hold
    the folder of each of U's files, nothing but a file (or nothing) at their paths, and no repository of its own
    (a project of this kind names no `judge.history`); then the candidate's tree, which must equal the tip's

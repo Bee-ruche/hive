@@ -5654,8 +5654,8 @@ JUDGE_STOP_SECONDS = 60  # what a judge told to stop at its time is given to rem
 
 
 def judge_process(command, timeout):
-    """The common judge's program run to its end (a CompletedProcess, text), or None past `timeout`; in a session of its
-    own, every container it starts under a label of its own (BEE_JUDGE_LABEL: container.Docker.launch). At `timeout` less
+    """A judge's program (every kind's: common, reference, relay, proof) run to its end (a CompletedProcess, text), or None
+    past `timeout`; in a session of its own, every container it starts under a label of its own (BEE_JUDGE_LABEL: container.Docker.launch). At `timeout` less
     JUDGE_STOP_SECONDS it is told to stop (SIGTERM: it removes its containers and its folders, and stops with code 2); at
     `timeout`, what is left of its session is killed whole. Then any container under its label is removed: a judge the
     hive had to kill leaves nothing running."""
@@ -5791,9 +5791,8 @@ def reference_judge(registry_root, workdir=None, timeout=3600):
             out.unlink()  # never an earlier judgement's report
         except OSError:
             pass
-        try:
-            ran = subprocess.run(command, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
-        except subprocess.TimeoutExpired:
+        ran = judge_process(command, timeout)  # (told to stop at its time, its containers removed after)
+        if ran is None:
             return {"code": 2}
         try:
             report = json.loads(out.read_text(encoding="utf-8"))
@@ -5858,9 +5857,8 @@ def relay_judge(registry_root, workdir=None, timeout=3600):
             out.unlink()  # never an earlier judgement's report
         except OSError:
             pass
-        try:
-            ran = subprocess.run(command, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
-        except subprocess.TimeoutExpired:
+        ran = judge_process(command, timeout)  # (told to stop at its time, its containers removed after)
+        if ran is None:
             return {"code": 2}
         try:
             report = json.loads(out.read_text(encoding="utf-8"))

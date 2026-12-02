@@ -564,6 +564,38 @@ class TestWhatFailsOnTheTipsSide(Base):
                 self.assertTrue(report["reason"].startswith(said) and err.getvalue().startswith(said), report["reason"])
 
 
+class TestToldToStop(Base):
+    """The judge told to stop (SIGTERM: the hive's judge_process at the judgement's time) unwinds: each bounded folder's
+    memory file system unmounted and removed on the way out, a second SIGTERM ignored, code 2; main installs that handler
+    before anything is mounted or run."""
+
+    def test_a_sigterm_unmounts_and_removes_each_bounded_folder(self):
+        asked, folder = [], self.root / "out"
+        with mock.patch.object(reference.container, "mount_point", side_effect=lambda *command, timeout=None: asked.append(command)), \
+                mock.patch.object(reference.signal, "signal") as installed:
+            with self.assertRaises(SystemExit) as ended:
+                with reference.bounded_folder(str(folder), 16):
+                    reference.stopped(reference.signal.SIGTERM, None)
+        self.assertEqual(ended.exception.code, 2)
+        self.assertEqual([command[0] for command in asked], ["mount", "umount"])
+        self.assertEqual(asked[1][-1], str(folder))
+        self.assertFalse(folder.exists())
+        installed.assert_called_once_with(reference.signal.SIGTERM, reference.signal.SIG_IGN)
+
+    def test_main_installs_it_before_judging(self):
+        before = reference.signal.getsignal(reference.signal.SIGTERM)
+        self.addCleanup(reference.signal.signal, reference.signal.SIGTERM, before)
+        seen = []
+
+        def judged(args, work):
+            seen.append(reference.signal.getsignal(reference.signal.SIGTERM))
+            return {}
+        with mock.patch.object(reference, "judge", side_effect=judged), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(reference.main(["--tip", str(self.root), "--candidate", str(self.root), "--unit", "u",
+                                             "--workdir", str(self.root / "work")]), 0)
+        self.assertEqual(seen, [reference.stopped])
+
+
 @unittest.skipUnless(CONTAINERS, "the whole judge: BEE_JUDGE_INTEGRATION=1 and Docker")
 class TestTheJudgeInContainers(Base):
     """The whole judge, in containers, on the toy project: honest units, then hostile ones."""
