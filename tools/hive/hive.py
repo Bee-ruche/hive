@@ -10859,7 +10859,7 @@ def check_of(config, task):
     if check or (config.get("judge") or {}).get("kind", "common") != "proof":
         return check
     files = task.get("files") or []
-    found = re.fullmatch(r"Proofs/([a-z][a-z0-9_]{0,63}).lean", files[0]) if len(files) == 1 and isinstance(files[0], str) else None
+    found = re.fullmatch(r"Proofs/([a-z][a-z0-9_]{0,63})\.lean", files[0]) if len(files) == 1 and isinstance(files[0], str) else None
     return f"{PROOF_CHECK} {found.group(1)}" if found else ""
 # What a coding tool runs, or offers the agent as its own skill, agent or command (a fork's .claude/skills/bee-worker
 # is offered under the guide's own name): setup says so (NOTE), and the worker follows only the protocol's copy.

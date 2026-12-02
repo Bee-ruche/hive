@@ -544,11 +544,11 @@ class TestTheJudge(unittest.TestCase):
         return ran.returncode, ran.stdout + ran.stderr
 
     def test_the_workers_check_runs_the_judges_three_steps(self):
-        """What the worker's check accepts, the judge's three steps accept; what they refuse, it refuses; statements that
+        """What the worker's check passes, the judge's three steps accept as run there; what they refuse, it refuses; statements that
         do not compile are not the file's fault; a statement the manifest does not list is a wrong use."""
         for name, changes, statement, code, words in (
-                ("an honest proof", {"Proofs/add_comm.lean": ADD_COMM}, "add_comm", 0, "is accepted by the judge's three steps"),
-                ("another", {"Proofs/sum_upto.lean": SUM_UPTO}, "sum_upto", 0, "is accepted by the judge's three steps"),
+                ("an honest proof", {"Proofs/add_comm.lean": ADD_COMM}, "add_comm", 0, "passes the judge's three steps as run here"),
+                ("another", {"Proofs/sum_upto.lean": SUM_UPTO}, "sum_upto", 0, "passes the judge's three steps as run here"),
                 ("the stub", {}, "add_comm", 1, "REFUSED by the judge's first step"),
                 ("the open statement cited as its own proof", {"Proofs/add_comm.lean": ITSELF}, "add_comm", 1, "REFUSED by the judge's"),
                 ("a weaker statement", {"Proofs/add_comm.lean": WEAKER}, "add_comm", 1, "REFUSED by the judge's second step"),

@@ -76,7 +76,7 @@ cp "$HOME/.gitconfig" "$T/gitconfig"
 
 PROTOCOL="$HOME/.hive/protocol"
 mkdir -p "$PROTOCOL/tools/hive"
-cp "$ROOT/tools/hive/hive.py" "$ROOT/tools/hive/Dockerfile" "$ROOT/tools/hive/egress.py" "$ROOT/tools/hive/proof_check.sh" "$PROTOCOL/tools/hive/"
+cp "$ROOT/tools/hive/hive.py" "$ROOT/tools/hive/Dockerfile" "$ROOT/tools/hive/egress.py" "$PROTOCOL/tools/hive/"
 git -C "$PROTOCOL" init -q && git -C "$PROTOCOL" add -A && git -C "$PROTOCOL" commit -q -m protocol
 
 LAUNCHER="$T/local.sh"
@@ -227,6 +227,7 @@ case "$role" in
     exit "${STUB_FETCH_CODE:-0}" ;;
   sandbox)
     work=$(source_of /work)
+    check=$(source_of /hive/proof-check.sh); [ -z "$check" ] || cp "$check" "$S/proof-check.seen"  # (the hive's check, as shown)
     [ -z "${STUB_SANDBOX_MAKES:-}" ] || mkdir -p "$work/$STUB_SANDBOX_MAKES"
     # (A link the command makes, « <path>=><target> », over what was there; a pipe; a command that runs on, its
     # process id said.)
@@ -1015,27 +1016,35 @@ done
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 
 # The hive's proof checker: a project whose commit holds the proof judge's manifest and no bee/sandbox/Dockerfile gets
-# the proof judge's image, built from tools/judge/proof of the hive at the commit its caller names, and the protocol's
-# check of a proof file, read-only at /hive/proof-check.sh.
-printf 'the user'"'"'s own
-' > "$T/outside-secret.txt"
+# the proof judge's image, built from tools/judge/proof of the hive at the commit its caller names, a commit of the
+# hive's main; every proof project gets the hive's check of a proof file from that same commit, read-only at
+# /hive/proof-check.sh.
+printf 'the user'"'"'s own\n' > "$T/outside-secret.txt"
 git init -q --bare "$T/github/Bee-ruche/hive"
 git -C "$T/github/Bee-ruche/hive" config uploadpack.allowAnySHA1InWant true
 HIVEMAKER="$T/hivemaker"
 git init -q "$HIVEMAKER"
-mkdir -p "$HIVEMAKER/tools/judge/proof/checker"
+mkdir -p "$HIVEMAKER/tools/judge/proof/checker" "$HIVEMAKER/tools/hive"
 echo "FROM the-proof-judge" > "$HIVEMAKER/tools/judge/proof/Dockerfile"
 for f in allowed-kinds.txt checker/Compile.lean checker/Verify.lean checker/lakefile.lean; do echo "$f" > "$HIVEMAKER/tools/judge/proof/$f"; done
 echo "not the checker's" > "$HIVEMAKER/tools/judge/proof/run.py"
-git -C "$HIVEMAKER" add -A && git -C "$HIVEMAKER" commit -q -m "the proof judge"
+git -C "$HIVEMAKER" add -A && git -C "$HIVEMAKER" commit -q -m "the proof judge, before the worker's check"
+OLD=$(git -C "$HIVEMAKER" rev-parse HEAD)
+echo "echo the pinned check" > "$HIVEMAKER/tools/hive/proof_check.sh"
+git -C "$HIVEMAKER" add -A && git -C "$HIVEMAKER" commit -q -m "the worker's check"
 PIN=$(git -C "$HIVEMAKER" rev-parse HEAD)
 git -C "$HIVEMAKER" rm -q tools/judge/proof/checker/Verify.lean && git -C "$HIVEMAKER" commit -q -m "no second step"
 NO_VERIFY=$(git -C "$HIVEMAKER" rev-parse HEAD)
-git -C "$HIVEMAKER" checkout -q --detach "$PIN"
+echo "checker/Verify.lean" > "$HIVEMAKER/tools/judge/proof/checker/Verify.lean" && git -C "$HIVEMAKER" add -A
 blob=$(printf '%s' "$T/outside-secret.txt" | git -C "$HIVEMAKER" hash-object -w --stdin)
 git -C "$HIVEMAKER" update-index --cacheinfo "120000,$blob,tools/judge/proof/allowed-kinds.txt" && git -C "$HIVEMAKER" commit -q -m "a link"
 LINKED=$(git -C "$HIVEMAKER" rev-parse HEAD)
-git -C "$HIVEMAKER" push -q "$T/github/Bee-ruche/hive" "$PIN:refs/heads/main" "$NO_VERIFY:refs/heads/no-verify" "$LINKED:refs/heads/linked"
+git -C "$HIVEMAKER" push -q "$T/github/Bee-ruche/hive" "$LINKED:refs/heads/main"
+# A commit the hive's repository serves by its id that is not on its main (as GitHub serves a fork's).
+git -C "$HIVEMAKER" checkout -q --detach "$PIN"
+echo "FROM a-fork" > "$HIVEMAKER/tools/judge/proof/Dockerfile" && git -C "$HIVEMAKER" commit -q -am "another's checker"
+ELSEWHERE=$(git -C "$HIVEMAKER" rev-parse HEAD)
+git -C "$HIVEMAKER" push -q "$T/github/Bee-ruche/hive" "$ELSEWHERE:refs/pull/1/head"
 proof_tip() {  # <the commit its caller names> [with-sandbox]: a commit of the project's with the proof judge's manifest, STARTED on it
   git -C "$MAKER" checkout -q --detach "$ONE"
   mkdir -p "$MAKER/bee/proof" "$MAKER/.github/workflows"
@@ -1049,22 +1058,25 @@ proof_tip() {  # <the commit its caller names> [with-sandbox]: a commit of the p
     > "$HOME/.hive/started/Bee-ruche/toy"
   git -C "$MAKER" checkout -q --detach "$BASE"
 }
+CHECK_MOUNT="type=bind,source=$HOME/.hive/push/.context.[A-Za-z0-9]*/tools/hive/proof_check.sh,target=/hive/proof-check.sh,readonly"
 proof_tip "$PIN"
-rm -f "$STUB_DIR/built.Dockerfile"
+rm -f "$STUB_DIR/built.Dockerfile" "$STUB_DIR/proof-check.seen"
 launch sandbox --project Bee-ruche/toy --login alice --check
-check "sandbox, a proof project: the proof judge's image built from the hive at the commit its run uses, the hive's check shown read-only" eval \
+check "sandbox, a proof project: the proof judge's image built from the hive at the commit its run uses, its check from that commit, read-only" eval \
   '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/built.Dockerfile")" = "FROM the-proof-judge" ] && printf "%s\n" "$OUT" | grep -qx "LOCAL proof-checker $PIN" \
    && grep -q "^build --progress=plain --load -t hive-proof-checker:$PIN " "$STUB_DIR/calls" \
-   && grep -qx "type=bind,source=$PROTOCOL/tools/hive/proof_check.sh,target=/hive/proof-check.sh,readonly" "$STUB_DIR/mounts.sandbox" \
+   && grep -qx "$CHECK_MOUNT" "$STUB_DIR/mounts.sandbox" && [ "$(cat "$STUB_DIR/proof-check.seen")" = "echo the pinned check" ] \
    && grep -q "^run .* --network none --label hive.role=sandbox .* hive-proof-checker:$PIN sh -c sh /hive/proof-check.sh add_comm\$" "$STUB_DIR/calls" \
    && grep -qx "type=bind,source=$CLONE/bee,target=/work/bee,readonly" "$STUB_DIR/mounts.sandbox"'
 check "sandbox, a proof project: its context the checker's five files alone, the rest of the hive's commit left out" eval \
   '! grep -rqs "not the checker" "$HOME/.hive/push"'
-for case in "no commit named" "forty zeros" "one of the project's own commits, which the hive does not hold" "no second step there" "a link there"; do
+for case in "no commit named" "forty zeros" "one of the project's own commits, which the hive does not hold" "a commit not on the hive's main" \
+    "no second step there" "a link there"; do
   case "$case" in
     "no commit named") proof_tip main; said="the project's commit names no one commit of the hive its run uses" ;;
     "forty zeros") proof_tip 0000000000000000000000000000000000000000; said="the project's commit names no one commit of the hive its run uses" ;;
-    "one of the project's own commits, which the hive does not hold") proof_tip "$BASE"; said="the hive's commit the project's run uses ($BASE) could not be fetched" ;;
+    "one of the project's own commits, which the hive does not hold") proof_tip "$BASE"; said="the hive's commit the project's run uses ($BASE), or the hive's main, could not be fetched" ;;
+    "a commit not on the hive's main") proof_tip "$ELSEWHERE"; said="the hive's commit the project's run uses ($ELSEWHERE) is not on the hive's main" ;;
     "no second step there") proof_tip "$NO_VERIFY"; said="the hive's commit $NO_VERIFY holds no plain file tools/judge/proof/checker/Verify.lean" ;;
     "a link there") proof_tip "$LINKED"; said="the hive's commit $LINKED holds no plain file tools/judge/proof/allowed-kinds.txt" ;;
   esac
@@ -1072,17 +1084,16 @@ for case in "no commit named" "forty zeros" "one of the project's own commits, w
   check "refused: sandbox, a proof project, $case, before any build or container" eval \
     'refused 2 "$said" && ! ran sandbox && ! grep -q "^build " "$STUB_DIR/calls" && ! grep -rqs "the user" "$HOME/.hive/push"'
 done
-proof_tip "$PIN"
-mv "$PROTOCOL/tools/hive/proof_check.sh" "$T/proof_check.sh.aside"
+proof_tip "$OLD" with-sandbox
 launch sandbox --project Bee-ruche/toy --login alice --check
-check "refused: sandbox, a proof project, a protocol with no proof_check.sh" eval \
-  'refused 2 "the protocol holds no tools/hive/proof_check.sh" && ! ran sandbox'
-mv "$T/proof_check.sh.aside" "$PROTOCOL/tools/hive/proof_check.sh"
+check "sandbox, a proof project whose run uses a commit of the hive older than its check: no check shown, the line says so" eval \
+  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL proof-check-missing $OLD" && ! grep -q proof-check "$STUB_DIR/mounts.sandbox"'
 proof_tip "$PIN" with-sandbox
+rm -f "$STUB_DIR/proof-check.seen"
 launch sandbox --project Bee-ruche/toy --login alice --check
 check "sandbox, a proof project with an image of its own: its own bee/sandbox/Dockerfile, no proof checker built, the hive's check shown all the same" eval \
   '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/built.Dockerfile")" = "FROM the-projects-own" ] && ! printf "%s\n" "$OUT" | grep -q "LOCAL proof-checker" \
-   && grep -qx "type=bind,source=$PROTOCOL/tools/hive/proof_check.sh,target=/hive/proof-check.sh,readonly" "$STUB_DIR/mounts.sandbox" \
+   && grep -qx "$CHECK_MOUNT" "$STUB_DIR/mounts.sandbox" && [ "$(cat "$STUB_DIR/proof-check.seen")" = "echo the pinned check" ] \
    && ! grep -q "^build .*hive-proof-checker" "$STUB_DIR/calls"'
 # A project with no proof judge's manifest: no check of the hive's shown.
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"

@@ -42,8 +42,9 @@
 # project into this launcher's store, never from the clone. It is built with the network, as its own Dockerfile says
 # (every pilot's installs packages): that file is one of the project's protected ones. A project whose commit holds no
 # bee/sandbox/Dockerfile but the proof judge's manifest (bee/proof/project.json) gets the hive's proof checker instead:
-# the proof judge's image, built from tools/judge/proof of the hive at the commit the project's run uses (proof_checker),
-# with the hive's check of one proof file shown read-only (tools/hive/proof_check.sh).
+# the proof judge's image, built from tools/judge/proof of the hive at the commit the project's run uses, a commit of the
+# hive's main (hive_pin, proof_checker). Every proof project gets the hive's check of one proof file, read-only, taken
+# from that same commit (tools/hive/proof_check.sh: proof_check_mount).
 #
 # Written for bash 3.2 (macOS's own) and Git Bash: no associative array, no ${x,,}, no mapfile.
 # Nothing of the caller's shell traces, exports or stands in for a program here: no xtrace or verbose (bash -x,
@@ -480,6 +481,7 @@ NEEDS="$HIVE/needs/$(lower "$OWNER")/$(lower "$NAME")"
 SLOT="$HIVE/outbox/$OWNER/$NAME"
 STARTED="$HIVE/started/$OWNER/$NAME"
 STORE="$HIVE/push/$OWNER/$NAME.git"
+HIVE_STORE="$HIVE/push/.hive.git" HIVE_PIN=""  # the hive's own objects (hive_git), and the commit a proof project's run uses (hive_pin)
 LOCK="$HIVE/locks/$OWNER/$NAME"
 FORK_URL="$GITHUB/$LOGIN/$FORK"
 PROJECT_URL="$GITHUB/$OWNER/$NAME"
@@ -650,57 +652,86 @@ build_settings() {  # BUILD_ENV for a project's build: Docker's settings of this
   [ -z "$endpoint" ] || BUILD_ENV+=(DOCKER_HOST="$endpoint")
 }
 PROOF_FILES="Dockerfile allowed-kinds.txt checker/Compile.lean checker/Verify.lean checker/lakefile.lean"  # the proof judge's image's files (proof.py IMAGE_FILES)
-proof_check_mount() {  # PROOF_MOUNT: the hive's check of a proof file (tools/hive/proof_check.sh, the protocol's), read-only at
-  # /hive/proof-check.sh, for a project whose judge is of the proof kind, whichever image runs it (the CHECK line of
-  # such a project that names no check of its own: hive.py check_of). In an image that holds no proof checker, the
-  # check says so (its exit code 3).
-  local check
-  check=$(placed "$PROTOCOL_TOOLS/proof_check.sh" "$PROTOCOL_TOOLS/proof_check.sh" "the protocol's proof_check.sh") || exit 2
-  [ -f "$check" ] || die "the protocol holds no tools/hive/proof_check.sh: take the protocol afresh"
-  PROOF_MOUNT=(--mount "type=bind,source=$(host_path "$check"),target=/hive/proof-check.sh,readonly")
+hive_git() {  # git on the store of the hive's own objects (HIVE_STORE), as store_git reads a project's: nothing but the
+  # hive's address fills it. git fetches no object its store already holds, and a project's store holds the project's
+  # commits: a project naming one of its own commits would have it taken for the hive's there.
+  local STORE="$HIVE_STORE"
+  store_git "$@"
 }
-proof_checker() {  # SANDBOX_IMAGE for a project whose judge is of the proof kind and that has no image of its own
-  # The hive's proof checker: the proof judge's own image (Lean at its pinned release, the judge's two programs and its
-  # list of kinds), built from tools/judge/proof at the commit of the hive the project's run uses, the one its caller
-  # names (.github/workflows/hive.yml at the commit « start » printed: « uses: Bee-ruche/hive/…/run.yml@<commit> »),
-  # never from the protocol's clone, whose commit may be another: what the check accepts there, the judge's own steps
-  # accept. That commit is fetched from the hive's own address into a store of its own; its files are taken as plain
-  # files only (a link would be written as what it leads to here, into a context a build with network reads). The
-  # commit is the project's choice, as for its run: the image is trusted as a project's own bee/sandbox/Dockerfile is,
-  # built the same way (with network, none of the user's sign-ins), and its container runs as the project's sandbox
-  # does, with no network.
-  local caller pins pin path mode
+hive_git_within() {  # <input file> <git's words…>: the same, bounded (within)
+  local STORE="$HIVE_STORE"
+  store_git_within "$@"
+}
+hive_pin() {  # HIVE_PIN: the commit of the hive a proof project's run uses, fetched from the hive's address, on its main
+  # The one its caller names (.github/workflows/hive.yml at the commit « start » printed: « uses:
+  # Bee-ruche/hive/…/run.yml@<commit> », one commit, not forty zeros), never the protocol's clone's, whose commit may be
+  # another. It must be a commit of the hive's main: GitHub serves by its id a commit of any fork of the hive, and the
+  # proof checker built from another's files could say « accepted » of anything.
+  local caller pins
   caller=$(store_git_within /dev/null show "$TIP:.github/workflows/hive.yml" 2>/dev/null | head -c 65536 | tr -d '\r')
   pins=$(printf '%s\n' "$caller" \
     | sed -n -E 's|^[[:space:]]*uses:[[:space:]]*["'\'']?[Bb][Ee][Ee]-[Rr][Uu][Cc][Hh][Ee]/[Hh][Ii][Vv][Ee]/\.github/workflows/run\.yml@([0-9a-f]{40})["'\'']?[[:space:]]*(#.*)?$|\1|p' \
     | sort -u)
   { [[ $pins =~ $SHA_RE ]] && [ "$pins" != 0000000000000000000000000000000000000000 ]; } \
-    || die "the project's commit names no one commit of the hive its run uses (.github/workflows/hive.yml, uses: Bee-ruche/hive/.github/workflows/run.yml@<commit>): the hive's proof checker is not built here"
-  pin="$pins"
-  # The hive's objects in a store of their own, which nothing but the hive's address fills: git fetches no object its
-  # store already holds, and the project's store holds the project's commits, so a project naming one of its own
-  # commits would have it taken for the hive's. (Read through store_git, which reads STORE: here, this one.)
-  local STORE="$HIVE/push/.hive.git"
+    || die "the project's commit names no one commit of the hive its run uses (.github/workflows/hive.yml, uses: Bee-ruche/hive/.github/workflows/run.yml@<commit>): the hive's proof check is not taken here"
+  HIVE_PIN="$pins"
+  local STORE="$HIVE_STORE"
   ensure_store
-  store_git_within /dev/null fetch --quiet --no-tags "$GITHUB/Bee-ruche/hive" "$pin" >/dev/null 2>&1 && store_git cat-file -e "$pin^{commit}" 2>/dev/null \
-    || die "the hive's commit the project's run uses ($pin) could not be fetched from $GITHUB/Bee-ruche/hive: run the command again"
+  hive_git_within /dev/null fetch --quiet --no-tags "$GITHUB/Bee-ruche/hive" "+refs/heads/main:refs/hive/main" "$HIVE_PIN" >/dev/null 2>&1 \
+    && hive_git cat-file -e "$HIVE_PIN^{commit}" 2>/dev/null \
+    || die "the hive's commit the project's run uses ($HIVE_PIN), or the hive's main, could not be fetched from $GITHUB/Bee-ruche/hive: run the command again"
+  hive_git merge-base --is-ancestor "$HIVE_PIN" refs/hive/main 2>/dev/null \
+    || die "the hive's commit the project's run uses ($HIVE_PIN) is not on the hive's main: the hive's proof check is taken from the hive's main alone"
+}
+hive_file() {  # <path>: 0 if the hive's commit HIVE_PIN holds a plain file there, 1 if it holds nothing there; a stop if
+  # anything else (a link would be written as what it leads to here; a folder or a submodule is no file)
+  local mode
+  mode=$(hive_git_within /dev/null ls-tree "$HIVE_PIN" -- "$1" 2>/dev/null | cut -c1-12)
+  case "$mode" in
+    "100644 blob "|"100755 blob ") return 0 ;;
+    "") return 1 ;;
+    *) die "the hive's commit $HIVE_PIN holds no plain file $1: the hive's proof check is not taken from it here" ;;
+  esac
+}
+proof_check_mount() {  # PROOF_MOUNT: the hive's check of a proof file, tools/hive/proof_check.sh of the hive at HIVE_PIN,
+  # read-only at /hive/proof-check.sh, for a project whose judge is of the proof kind, whichever image runs it (the
+  # CHECK line of such a project that names no check of its own: hive.py check_of). Taken from the same commit as the
+  # checker's programs, so that the two never drift apart. In an image that holds no proof checker, the check says so
+  # (its exit code 3). A commit older than the check holds none: nothing is shown, and the line says so.
+  if ! hive_file tools/hive/proof_check.sh; then
+    say "LOCAL proof-check-missing $HIVE_PIN"
+    return 0
+  fi
+  hive_git_within /dev/null archive --format=tar "$HIVE_PIN" tools/hive/proof_check.sh 2>/dev/null | tar -x -C "$CONTEXT_DIR" 2>/dev/null
+  [ -f "$CONTEXT_DIR/tools/hive/proof_check.sh" ] && [ ! -L "$CONTEXT_DIR/tools/hive/proof_check.sh" ] \
+    || die "the hive's proof check could not be taken from the commit $HIVE_PIN: run the command again"
+  local check
+  check=$(placed "$CONTEXT_DIR/tools/hive/proof_check.sh" "$CONTEXT_DIR/tools/hive/proof_check.sh" "the hive's proof check") || exit 2
+  PROOF_MOUNT=(--mount "type=bind,source=$(host_path "$check"),target=/hive/proof-check.sh,readonly")
+}
+proof_checker() {  # SANDBOX_IMAGE for a project whose judge is of the proof kind and that has no image of its own
+  # The hive's proof checker: the proof judge's own image (Lean at its pinned release, the judge's two programs and its
+  # list of kinds), built from tools/judge/proof of the hive at HIVE_PIN (hive_pin): what the check accepts there, the
+  # judge's own steps accept. Its files are taken as plain files only, and built as a project's own
+  # bee/sandbox/Dockerfile is (with network, none of the user's sign-ins); its container runs as the project's sandbox
+  # does, with no network.
+  local path
   for path in $PROOF_FILES; do
-    mode=$(store_git_within /dev/null ls-tree "$pin" -- "tools/judge/proof/$path" 2>/dev/null | cut -c1-12)
-    [ "$mode" = "100644 blob " ] || [ "$mode" = "100755 blob " ] \
-      || die "the hive's commit $pin holds no plain file tools/judge/proof/$path: the hive's proof checker is not built from it here"
+    hive_file "tools/judge/proof/$path" \
+      || die "the hive's commit $HIVE_PIN holds no plain file tools/judge/proof/$path: the hive's proof checker is not built from it here"
   done
   # shellcheck disable=SC2086  # (the five paths, one word each)
-  store_git_within /dev/null archive --format=tar "$pin" $(for path in $PROOF_FILES; do printf 'tools/judge/proof/%s ' "$path"; done) 2>/dev/null \
+  hive_git_within /dev/null archive --format=tar "$HIVE_PIN" $(for path in $PROOF_FILES; do printf 'tools/judge/proof/%s ' "$path"; done) 2>/dev/null \
     | tar -x -C "$CONTEXT_DIR" 2>/dev/null
   for path in $PROOF_FILES; do
     [ -f "$CONTEXT_DIR/tools/judge/proof/$path" ] && [ ! -L "$CONTEXT_DIR/tools/judge/proof/$path" ] \
-      || die "the hive's proof checker's files could not be taken from the commit $pin: run the command again"
+      || die "the hive's proof checker's files could not be taken from the commit $HIVE_PIN: run the command again"
   done
-  SANDBOX_IMAGE="hive-proof-checker:$pin"
+  SANDBOX_IMAGE="hive-proof-checker:$HIVE_PIN"
   build_settings
-  build_or_say "build-proof-checker.log" "the hive's proof checker (tools/judge/proof of the hive at $pin)" /dev/null \
+  build_or_say "build-proof-checker.log" "the hive's proof checker (tools/judge/proof of the hive at $HIVE_PIN)" /dev/null \
     --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/tools/judge/proof")"
-  say "LOCAL proof-checker $pin"
+  say "LOCAL proof-checker $HIVE_PIN"
 }
 if ! "$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1; then
   # Built from the protocol's commit, never from its work tree, nor pulled from a registry (its bytes copied aside
@@ -1301,7 +1332,7 @@ case "$COMMAND" in
     CONTEXT_DIR=$(mktemp -d "$HIVE/push/.context.XXXXXX") || die "no room under $HIVE"
     COPY="$CONTEXT_DIR"
     PROOF_MOUNT=()
-    if store_git cat-file -e "$TIP:bee/proof/project.json" 2>/dev/null; then proof_check_mount; fi
+    if store_git cat-file -e "$TIP:bee/proof/project.json" 2>/dev/null; then hive_pin; proof_check_mount; fi
     if ! store_git cat-file -e "$TIP:bee/sandbox/Dockerfile" 2>/dev/null && store_git cat-file -e "$TIP:bee/proof/project.json" 2>/dev/null; then
       proof_checker  # (a project whose judge is of the proof kind, with no image of its own: the hive's proof checker)
     else

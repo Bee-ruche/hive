@@ -9577,7 +9577,7 @@ class TestAWorkerReadsTheProjectWhereTheHiveDoes(Volunteer):
         self.assertEqual(hive.check_of(proof, {"files": ["Proofs/add_comm.lean"]}), "sh /hive/proof-check.sh add_comm")
         for config, files in (({"judge": {"kind": "reference"}}, ["Proofs/add_comm.lean"]), ({}, ["Proofs/add_comm.lean"]),
                               (proof, ["Proofs/add_comm.lean", "Proofs/double.lean"]), (proof, ["Proofs/Add.lean"]), (proof, ["Proofs/x;y.lean"]),
-                              (proof, ["Proofs/a/b.lean"]), (proof, ["lib.c"]), (proof, []), (proof, [3])):
+                              (proof, ["Proofs/a/b.lean"]), (proof, ["Proofs/aXlean"]), (proof, ["Proofs/a.lean.lean"]), (proof, ["lib.c"]), (proof, []), (proof, [3])):
             with self.subTest(config=config, files=files):
                 self.assertEqual(hive.check_of(config, {"files": files}), "")
         self.assertEqual(hive.check_of({**proof, "check": "make x"}, {"files": ["Proofs/a.lean"]}), "make x")
@@ -24428,6 +24428,12 @@ class TestTheProofCheck(unittest.TestCase):
         self.assertEqual(run.CHECKED.pattern, rb"^Checked [0-9]+ declarations with no typechecker errors")
         self.assertIn("grep -q '^{\"thm\":'", text, "the export ends with the solution, as the runner asks")
         self.assertIn("grep -q '^{\"thm\":'", run.KERNEL)
+        named = 'grep -q "^{\\"in\\":$n,\\"str\\":{\\"pre\\":[0-9][0-9]*,\\"str\\":\\"solution\\"}}$"'
+        self.assertIn(named, run.KERNEL, "the runner's check that the export's last theorem is named solution")
+        self.assertIn(named, text, "the check's, the same")
+        name_of = r"""sed -n 's/.*"name":\([0-9][0-9]*\).*/\1/p'"""
+        self.assertIn(name_of, run.KERNEL)
+        self.assertIn(name_of, text)
 
 
 
