@@ -1114,9 +1114,10 @@ class TestShuffle(unittest.TestCase):
     def test_mixed_input_same_output_as_in_verification(self):
         """A verification input run again in a measured mode: each scenario writes, for it, a part of what verification
         writes, the same for A and B (minizBee's decompression writes its d/ and e/ of verification's d/, e/, ds/, es/).
-        A's part says what is expected; B must write exactly that part, each output byte for byte its own in verification.
-        B missing a path of A's, adding one, or writing another output is refused; A writing nothing, or an output it did
-        not write in verification, is the base's harness breaking the contract: a failure to judge."""
+        A's part says what is expected, each output A's own in verification; B must leave in each scenario what A leaves
+        there, by name and kind (a file, a folder, a link, any name), and for the input exactly A's part, each output byte
+        for byte its own in verification. B missing a path of A's, adding one, or writing another output is refused; A
+        writing nothing, an output it did not write in verification, or one cut short, is a failure to judge."""
         workdir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, workdir)
 
@@ -1131,50 +1132,72 @@ class TestShuffle(unittest.TestCase):
             write(os.path.join(workdir, variant, "c", "e0004"), b"output")
             write(os.path.join(workdir, variant, "e", "e0004.6"), b"0 6\n")
             write(os.path.join(workdir, variant, "s", "e0004"), b"stream")
-        verification, index = frozen_one("vb"), judge.outputs_by_input(frozen_one("va").frozen)
-        self.assertEqual(sorted(index[("f", "e0004")]), ["c/e0004", "e/e0004.6", "s/e0004"])
+        verification_a, verification = frozen_one("va"), frozen_one("vb")
+        self.assertEqual(sorted(judge.outputs_by_input(verification_a.frozen)[("f", "e0004")]), ["c/e0004", "e/e0004.6", "s/e0004"])
         two, mixed = [("compression", "f"), ("compression_bis", "f")], {("f", "e0011"): "e0004"}
-        # A: compression writes c/ alone, compression_bis c/ and e/ (each a part of verification's)
+        # A: compression writes c/ alone, compression_bis c/ and e/ (each a part of verification's), and a log of its own
         write(os.path.join(workdir, "a", "compression", "c", "e0011"), b"output")
         write(os.path.join(workdir, "a", "compression_bis", "c", "e0011"), b"output")
         write(os.path.join(workdir, "a", "compression_bis", "e", "e0011.6"), b"0 6\n")
-        expected = judge.expected_paths(index, frozen_one("a"), mixed, two)
+        write(os.path.join(workdir, "a", "compression_bis", "harness.log"), b"A's words")
+        expected = judge.expected_paths(verification_a, frozen_one("a"), mixed, two)
         self.assertEqual(expected, {("f", "e0011", "compression"): {"c/e0011": "c/e0004"},
                                     ("f", "e0011", "compression_bis"): {"c/e0011": "c/e0004", "e/e0011.6": "e/e0004.6"}})
-        # B the same: compared, each output against B's own in verification
+        # B the same (its own log, under the same name): compared, each output against B's own in verification
         for path in ("compression/c/e0011", "compression_bis/c/e0011"):
             write(os.path.join(workdir, "b", path), b"output")
         write(os.path.join(workdir, "b", "compression_bis", "e", "e0011.6"), b"0 6\n")
-        self.assertEqual(judge.same_outputs(expected, verification, frozen_one("b")), 3)
-        # B missing one of A's paths, then adding one A does not write there (even one verification has), then another output
+        write(os.path.join(workdir, "b", "compression_bis", "harness.log"), b"B's words")
+
+        def compared():
+            return judge.same_outputs(expected, verification, frozen_one("b"), frozen_one("a"), two)
+        self.assertEqual(compared(), 3)
+        # B missing one of A's paths, then adding one A does not leave there (even one verification has), then another output
         os.remove(os.path.join(workdir, "b", "compression_bis", "e", "e0011.6"))
-        with self.assertRaisesRegex(reading.Refusal, r"scenario compression_bis: B wrote other outputs .*\(missing: e/e0011\.6\)"):
-            judge.same_outputs(expected, verification, frozen_one("b"))
+        with self.assertRaisesRegex(reading.Refusal, r"scenario compression_bis: B left other outputs .*\(missing: e/e0011\.6\)"):
+            compared()
         write(os.path.join(workdir, "b", "compression_bis", "e", "e0011.6"), b"0 6\n")
         write(os.path.join(workdir, "b", "compression", "s", "e0011"), b"stream")
-        with self.assertRaisesRegex(reading.Refusal, r"scenario compression: .*\(more: s/e0011\)"):
-            judge.same_outputs(expected, verification, frozen_one("b"))
-        os.remove(os.path.join(workdir, "b", "compression", "s", "e0011"))
+        with self.assertRaisesRegex(reading.Refusal, r"scenario compression: .*\(more: s"):
+            compared()
+        shutil.rmtree(os.path.join(workdir, "b", "compression", "s"))
+        # every name and kind counts, not only an input's outputs: a link, a folder, other names, an output of no input run
+        for name, made in (("link", lambda p: os.symlink("/etc/hostname", p)), ("folder", os.mkdir),
+                           ("c/zzz", lambda p: write(p, b"z")), ("c/e0011\n", lambda p: write(p, b"z")),
+                           ("c/e١٢٣٤", lambda p: write(p, b"z")), ("c/e9999", lambda p: write(p, b"z"))):
+            with self.subTest(name=name):
+                path = os.path.join(workdir, "b", "compression", name)
+                made(path)
+                with self.assertRaisesRegex(reading.Refusal, "scenario compression: B left other outputs .*more: "):
+                    compared()
+                os.rmdir(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
+        os.remove(os.path.join(workdir, "b", "compression_bis", "harness.log"))
+        os.mkdir(os.path.join(workdir, "b", "compression_bis", "harness.log"))
+        with self.assertRaisesRegex(reading.Refusal, r"another kind: harness\.log"):
+            compared()
+        os.rmdir(os.path.join(workdir, "b", "compression_bis", "harness.log"))
+        write(os.path.join(workdir, "b", "compression_bis", "harness.log"), b"B's words")
         write(os.path.join(workdir, "b", "compression", "c", "e0011"), b"other")
         with self.assertRaisesRegex(reading.Refusal, "scenario compression: B's output differs"):
-            judge.same_outputs(expected, verification, frozen_one("b"))
+            compared()
         measured = frozen_one("b")
         write(os.path.join(workdir, "b", "compression", "c", "e0011"), b"output")
         with self.assertRaisesRegex(reading.Refusal, "fingerprint"):
-            judge.same_outputs(expected, verification, measured)
-        # B writing nothing for the input in that run alone: refused, never a failure to judge
-        with self.assertRaisesRegex(reading.Refusal, "missing: c/e0011"):
-            judge.same_outputs(expected, verification, frozen_one("vb"))
-        # A writing nothing in a scenario, or an output it did not write in verification: the judge's failure
+            judge.same_outputs(expected, verification, measured, frozen_one("a"), two)
+        # B writing nothing in that run alone: refused, never a failure to judge
+        with self.assertRaisesRegex(reading.Refusal, "missing: "):
+            judge.same_outputs(expected, verification, frozen_one("vb"), frozen_one("a"), two)
+        # A writing nothing in a scenario, an output it did not write in verification, or one cut short: the judge's failure
         os.remove(os.path.join(workdir, "a", "compression", "c", "e0011"))
         with self.assertRaisesRegex(reading.JudgeError, r"scenario compression: A \(the base\) wrote, for a verification input, no output"):
-            judge.expected_paths(index, frozen_one("a"), mixed, two)
+            judge.expected_paths(verification_a, frozen_one("a"), mixed, two)
+        write(os.path.join(workdir, "a", "compression", "c", "e0011"), b"outp")
+        with self.assertRaisesRegex(reading.JudgeError, r"output c/e0011 of a verification input differs from its own in verification"):
+            judge.expected_paths(verification_a, frozen_one("a"), mixed, two)
         write(os.path.join(workdir, "a", "compression", "c", "e0011"), b"output")
         write(os.path.join(workdir, "a", "compression", "x", "e0011"), b"x")
         with self.assertRaisesRegex(reading.JudgeError, r"an output it did not write in verification \(x/e0011\)"):
-            judge.expected_paths(index, frozen_one("a"), mixed, two)
-
-
+            judge.expected_paths(verification_a, frozen_one("a"), mixed, two)
 
 
 class TestFixedConditions(unittest.TestCase):
@@ -1278,6 +1301,9 @@ class EmulatedDocker:
                                       "system_s": system, "wall_s": 0.01, "maxrss_kb": 1000, "instructions": 1000}))
         if self.after:
             self.after(self)
+        if getattr(self, "exit_code", 0):  # (set by `after`: the command's own exit status, in chrono's line, for this container)
+            lines = [line_text.replace('"code": 0', f'"code": {self.exit_code}', 1) for line_text in lines]
+            self.exit_code = 0
         return subprocess.CompletedProcess(command, 0, ("\n".join(lines) + "\n").encode(), b"")
 
 
@@ -1487,40 +1513,50 @@ class TestOrderAndFingerprints(unittest.TestCase):
             self.assertNotIsInstance(e.exception, judge.TipFault)  # (A's runs come once B is built: not said to be the tip's)
             self.assertIn("after their fingerprint" if name == "added" else "after its fingerprint", str(e.exception))
 
-
     def test_the_runs_apart_hold_B_to_the_part_A_writes_in_each_mode(self):
         """In the containers that run the verification inputs again apart, each scenario writes a part of what verification
         writes, the same for A and B (here, as minizBee's harness does, the decompression scenarios leave out the status
-        files e/ there): judged correct. B leaving out one of A's outputs there, or all of them, or adding one, is refused,
-        never a failure to judge; A writing no output at all there is the base's harness breaking the contract: a failure
-        to judge."""
+        files e/ there): judged correct. B leaving out one of A's outputs there, or all of them, adding one (an output, a
+        link, a folder, another name), or writing another part than A's, is refused, never a failure to judge. A writing no
+        output at all there, an output cut short, or a run that ends otherwise than with 0, is a failure to judge."""
         apart = 2 * 2 + 2 * 4 * 4  # (verification, 1 + 3 repetitions: then the four scenarios apart, A's, then B's)
 
         def files_of(folder):
             return sorted(os.path.join(r, n) for r, _, names in os.walk(folder) for n in names)
 
-        def hooked(changes):  # {variant: what it does to a run apart's outputs, after the per-mode part}
+        def hooked(changes, parts="AB"):  # {variant: what it does to a run apart's outputs}; whose runs apart leave out e/
             def after(emulated):
                 c, rank = emulated.containers[-1], len(emulated.containers) - 1
                 if apart <= rank < apart + 8:
-                    for path in files_of(c["written"][0]):
-                        if f"{os.sep}e{os.sep}" in path:  # (each mode its part: no status file in a run apart)
-                            os.remove(path)
+                    if c["variant"] in parts:
+                        for path in files_of(c["written"][0]):
+                            if f"{os.sep}e{os.sep}" in path:  # (each mode its part: no status file in a run apart)
+                                os.remove(path)
                     if c["variant"] in changes:
-                        changes[c["variant"]](files_of(c["written"][0]))
+                        changes[c["variant"]](emulated, c["written"][0], files_of(c["written"][0]))
             return after
+
+        def exits(emulated, folder, files):
+            emulated.exit_code = 1
         report = self.run_the_judge(hooked({}))[0]
         self.assertGreater(report["judge"]["verification"]["outputs_compared"], 0)
-        for variant, change, raised, words in (
-                ("B", lambda files: os.remove(files[0]), reading.Refusal, "missing: "),
-                ("B", lambda files: [os.remove(path) for path in files], reading.Refusal, "missing: "),
-                ("B", lambda files: shutil.copyfile(files[0], files[0] + ".more"), reading.Refusal, "more: "),
-                ("A", lambda files: [os.remove(path) for path in files], reading.JudgeError, "A (the base) wrote, for a verification input, no output")):
-            with self.subTest(variant=variant, words=words), self.assertRaises(raised) as e:
-                self.run_the_judge(hooked({variant: change}))
+        for variant, change, parts, raised, words in (
+                ("B", lambda e, d, files: os.remove(files[0]), "AB", reading.Refusal, "missing: "),
+                ("B", lambda e, d, files: [os.remove(path) for path in files], "AB", reading.Refusal, "missing: "),
+                ("B", lambda e, d, files: shutil.copyfile(files[0], files[0] + ".more"), "AB", reading.Refusal, "more: "),
+                ("B", lambda e, d, files: os.symlink("/etc/hostname", os.path.join(d, "link")), "AB", reading.Refusal, "more: link"),
+                ("B", lambda e, d, files: os.mkdir(os.path.join(d, "folder")), "AB", reading.Refusal, "more: folder"),
+                ("B", lambda e, d, files: add_to(os.path.join(d, "zzz"), b"z"), "AB", reading.Refusal, "more: zzz"),
+                (None, None, "A", reading.Refusal, "more: "),  # (B writes e/ where A leaves it out: another part)
+                (None, None, "B", reading.Refusal, "missing: "),  # (B leaves out e/ where A writes it)
+                ("A", lambda e, d, files: [os.remove(path) for path in files], "AB", reading.JudgeError,
+                 "A (the base) wrote, for a verification input, no output"),
+                ("A", lambda e, d, files: os.truncate(files[0], 1), "AB", reading.JudgeError, "differs from its own in verification"),
+                ("A", exits, "AB", reading.JudgeError, "A/")):
+            with self.subTest(variant=variant, parts=parts, words=words), self.assertRaises(raised) as e:
+                self.run_the_judge(hooked({variant: change} if variant else {}, parts))
             self.assertIn(words, str(e.exception))
             self.assertEqual(type(e.exception) is reading.Refusal, raised is reading.Refusal)
-
 
 
 # ------------------------------------------------------------------ a stand-in for the GitHub CLI (the declared history)

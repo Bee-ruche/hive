@@ -117,10 +117,15 @@ verified; after the repetitions, the verification inputs of each measured side a
 its side, and, within the instruction count's prefix, ⌈n/r⌉ of them per side (taken in turn in an order drawn from the judge's
 seed, warm-up included in r) under the counter: in containers of their own, launched exactly as a timed or counted one (the
 same command, mounts and launcher), for A and for B alike, and neither timed nor counted. A wrong output fails the judgement
-whatever the mode. In each scenario, A's outputs of each of those inputs say what that mode writes for it: at least one, each
-a path A wrote for it in verification (otherwise the base's harness breaks this contract, a failure to judge). B's must be
-exactly those paths (none missing, none more), each byte for byte B's own output in verification at that path: anything
-else is B's refusal (`judge.expected_paths`, `same_outputs`). A measured
+whatever the mode. In each scenario, A's outputs of each of those inputs say what that mode writes for it: at least one, each a path A wrote
+for it in verification and, byte for byte, A's own output there, A's run ending with 0 as its verification did (otherwise
+the base's harness breaks this contract, or its run was cut short: a failure to judge). B must leave, in each scenario,
+everything A leaves there, by path and kind (files, folders, links and special files, every name, a log of the harness's
+included, whatever its contents), and nothing more; and for each input exactly A's paths, each byte for byte B's own output
+in verification at that path: anything else is B's refusal (`judge.expected_paths`, `same_outputs`). What this cannot
+see: a whole output A left out of a mode (a run of A's that lost a file and still ended with 0) cannot be told from a mode
+that does not write it, and lowers what B is held to there; no rule that every input writes the same part stands in for
+it, since a mode writes different parts for different inputs (minizBee's raw inputs and streams). A measured
 side without verification inputs is an error. Verification inputs are corpus bytes as they are: none is part of
 what is timed or counted, which holds only the inputs the plugin perturbs at each repetition, known to no candidate in advance
 (a check of the objects for corpus bytes could not stand for that: an input is told by its digest or its size alone). A scenario may return a fixed metric computed on its

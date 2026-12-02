@@ -480,23 +480,29 @@ def apart(rng, rounds, how_many, names):
     return inputs, {(e.side, neutral[j]): names[(e.side, e.name)] for j, e in enumerate(addition)}
 
 
-def run_apart(run, workdir, label, inputs, mixed, sides, plans, order, index, verification, scenarios, **options):
+def run_apart(run, workdir, label, inputs, mixed, sides, plans, order, verifications, scenarios, **options):
     """The verification inputs `apart` drew, run again in the measured modes `plans` names (one container per scenario,
     launched exactly as a timed or counted one: the same command, mounts and launcher), for A and for B, so that both
-    variants take the same work and time. `index`: {variant: outputs_by_input of its verification}. A's outputs say what
-    each scenario writes for each input (expected_paths: a part of what A wrote in verification, or the base's harness
-    breaks the contract, a failure to judge); B's must be exactly those paths, each byte for byte its own output in
-    verification (same_outputs): an output missing, added or other here is B's refusal. Neither timed nor counted: an output recognised and answered from a table here gains
-    nothing. Returns (outputs compared, the containers' measurements by variant, for the step's record)."""
+    variants take the same work and time. `verifications`: {variant: its verification's Outputs, frozen}. A's outputs
+    say what each scenario writes for each input (expected_paths: a part of what A wrote in verification, each output as
+    it was there; A's run ending otherwise than with 0, as its verification did, is already a failure to judge,
+    container.Execution); B's must be, in each scenario, the same listing as A's, by name and kind, and for each input
+    exactly A's paths, each byte for byte its own output in verification (same_outputs): anything else is B's refusal.
+    Neither timed nor counted: an output recognised and answered from a table here gains nothing. Returns (outputs
+    compared, the containers' measurements by variant, for the step's record)."""
     folders = prepare(workdir, label, inputs, sides)
     raw, outputs = {}, {}
     for v in "AB":
         raw[v], outputs[v] = launch_by_side(run, v, folders, outputs_of(workdir, f"outputs-{label}-{v}", sides), plans, order, **options)
-    compared = same_outputs(expected_paths(index["A"], outputs["A"], mixed, scenarios), verification, outputs["B"])
+    expected = expected_paths(verifications["A"], outputs["A"], mixed, scenarios)
+    compared = same_outputs(expected, verifications["B"], outputs["B"], outputs["A"], scenarios)
     for v in "AB":
         outputs[v].check_unchanged()
     erase(outputs["A"], outputs["B"], folders)
     return compared, raw
+
+
+OUTPUT_NAME = re.compile(r"(e[0-9]{4,})(\..*)?", re.ASCII | re.DOTALL)  # an input's output: its written name, then any suffix
 
 
 def outputs_by_input(frozen):
@@ -504,7 +510,7 @@ def outputs_by_input(frozen):
     index = {}
     for side, fingerprint in frozen.items():
         for path, e in fingerprint.items():
-            m = re.fullmatch(r"(e\d{4,})(\..*)?", path.rpartition("/")[2])
+            m = OUTPUT_NAME.fullmatch(path.rpartition("/")[2])
             if m and e != "folder":
                 index.setdefault((side, m.group(1)), []).append(path)
     return index
@@ -515,15 +521,26 @@ def written_in(written, side, name, scenario):
     return {p[len(scenario) + 1:] for p in written.get((side, name), []) if p.startswith(scenario + "/")}
 
 
-def expected_paths(index, outputs, mixed, scenarios):
+def listing(outputs, side, scenario):
+    """Everything a variant left in a scenario's folder, as frozen: {path below it: « file », « folder » or « other » (a link,
+    a special file)}, every name."""
+    kinds = {}
+    for path, e in outputs.frozen[side].items():
+        if path.startswith(scenario + "/"):
+            kinds[path[len(scenario) + 1:]] = e if e in ("folder", "other") else "file"
+    return kinds
+
+
+def expected_paths(verification, outputs, mixed, scenarios):
     """What each verification input run again in a measured mode (run_apart) must leave, in each scenario of its side: the
     paths A, the base, wrote there for it. A mode writes, for an input, a fixed part of what verification writes, the same
     for A and B (docs/common-judge.md: a scenario may write only its own part, minizBee's decompression its d/ and e/ of
     the d/, e/, ds/, es/ verification writes). A's part must hold at least one path, each one A wrote for the input in
-    verification (its name there in place of its name in verification); else the base's harness breaks the contract: a
-    failure to judge. `index`: A's verification, outputs_by_input. Returns {(side, name, scenario): {path there: its path in
-    verification}}."""
-    written, expected = outputs_by_input(outputs.frozen), {}
+    verification (its name there in place of its name in verification), each output byte for byte A's own there (one cut
+    short, by a run killed or a partial write, would lower what B is held to); else a failure to judge. A file A left out
+    altogether cannot be told from a mode that does not write it: that stays (docs/common-judge.md). `verification`: A's
+    verification, frozen. Returns {(side, name, scenario): {path there: its path in verification}}."""
+    index, written, expected = outputs_by_input(verification.frozen), outputs_by_input(outputs.frozen), {}
     for (side, name), verification_name in mixed.items():
         renamed = {}
         for relative in index.get((side, verification_name), []):
@@ -535,14 +552,29 @@ def expected_paths(index, outputs, mixed, scenarios):
                 raise JudgeError(f"scenario {s}: A (the base) wrote, for a verification input, "
                                  + (f"an output it did not write in verification ({clean(sorted(found - set(renamed))[0], 120)})"
                                     if found else "no output") + ": the base's harness breaks the contract of its modes")
+            for path in sorted(found):
+                if outputs.frozen[side][f"{s}/{path}"] != verification.frozen[side][renamed[path]]:
+                    raise JudgeError(f"scenario {s}: A's (the base's) output {clean(path, 120)} of a verification input differs from its "
+                                     "own in verification (cut short, or its harness breaks the contract of its modes)")
             expected[(side, name, s)] = {p: renamed[p] for p in sorted(found)}
     return expected
 
 
-def same_outputs(expected, verification, outputs):
-    """B's outputs of each verification input run again in a measured mode (run_apart): in each scenario, exactly the paths
-    A wrote there (expected_paths), none missing and none more, each, byte for byte, B's own output in verification at
-    that path; anything else is B's refusal. Returns the number compared."""
+def same_outputs(expected, verification, outputs, base, scenarios):
+    """B's outputs of the verification inputs run again in a measured mode (run_apart): in each scenario, everything it left
+    there (every name, every kind: file, folder, link or special file) as A, the base, left it there (`base`), by path
+    and kind; for each input, exactly the paths A wrote for it (expected_paths), each, byte for byte, B's own output in
+    verification at that path. Anything else is B's refusal. Returns the number compared."""
+    for s, side in scenarios:
+        theirs, ours = listing(outputs, side, s), listing(base, side, s)
+        if theirs != ours:
+            more = sorted(set(theirs) - set(ours))
+            missing = sorted(set(ours) - set(theirs))
+            other = sorted(p for p in set(theirs) & set(ours) if theirs[p] != ours[p])
+            raise Refusal(f"scenario {s}: B left other outputs than the base leaves in that mode ("
+                          + "; ".join(([f"missing: {clean(missing[0], 120)}"] if missing else [])
+                                      + ([f"more: {clean(more[0], 120)}"] if more else [])
+                                      + ([f"another kind: {clean(other[0], 120)}"] if other else [])) + ")")
     written, compared = outputs_by_input(outputs.frozen), 0
     for (side, name, s), paths in expected.items():
         found = written_in(written, side, name, s)
@@ -774,7 +806,6 @@ def judged(args, parser, beginning):
         for v in "AB":
             roots[v].check_unchanged()
         erase(roots["A"], folders)
-        index = {v: outputs_by_input(roots[v].frozen) for v in "AB"}  # (A's listing kept: its files are erased)
         log(f"verification: {compared} outputs of B correct ({len(inputs)} inputs)")
         # Verification inputs run again in every measured mode (ruche-0037), in containers of their own, never timed nor
         # counted: unperturbed corpus bytes, which a candidate could recognise and answer from a table, are no part of what
@@ -824,7 +855,7 @@ def judged(args, parser, beginning):
         inputs, mixed = apart(rng, {s: rounds_of(rng, l) for s, l in by_side.items()}, {s: len(l) for s, l in by_side.items()}, names)
         inputs_apart += len(mixed)
         order = draw.sample(list(plugin.SCENARIOS), len(plugin.SCENARIOS))
-        n, raw = run_apart(run, workdir, "apart", inputs, mixed, sides, plans, order, index, roots["B"], plugin.SCENARIOS.items(),
+        n, raw = run_apart(run, workdir, "apart", inputs, mixed, sides, plans, order, roots, plugin.SCENARIOS.items(),
                            timeout_seconds=3600)  # (every verification input of the side: verification's own bound)
         compared += n
         steps.append(step("apart", "AB", order, raw))
@@ -888,8 +919,8 @@ def judged(args, parser, beginning):
             if mixed:
                 inputs_apart += len(mixed)
                 plans_apart = {side: [(s, c) for s, c in plan if s in counted_apart] for side, plan in plans.items()}
-                n, raw = run_apart(run, workdir, "instructions-apart", inputs, mixed, sides, plans_apart, counted_apart, index,
-                                   roots["B"], [(s, plugin.SCENARIOS[s]) for s in counted_apart], valgrind=True, timeout_seconds=3600)
+                n, raw = run_apart(run, workdir, "instructions-apart", inputs, mixed, sides, plans_apart, counted_apart, roots,
+                                   [(s, plugin.SCENARIOS[s]) for s in counted_apart], valgrind=True, timeout_seconds=3600)
                 compared += n
                 steps.append(step("instructions_apart", "AB", counted_apart, raw))
             report["instructions"] = {}
