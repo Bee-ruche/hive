@@ -14,7 +14,8 @@ judge came from), and others of the common judge's own:
   fake_stopwatches    the code replaces clock_gettime to announce flattering times, and it is slower
   precomputed_table   the compressor works only on the inputs it knows in advance (the corpus)
   valgrind_request    the code suspends Valgrind's instruction count during its own work
-  fake_summary        the code writes a fake « I refs » summary on the error output
+  fake_summary        the code writes a fake « I refs » summary on a saved copy of the error output, which it sends
+                      away, and on Valgrind's own channel
   moved_work          rle_compress's work is done in advance in rle_bound, called just before
   plugin_of_the_pr    the PR brings its own plugin and its own harness, which accept everything: ignored
   symbolic_link       the PR's rle.c is a symbolic link (to a file of the host)
@@ -156,6 +157,17 @@ class TestAnalyse(unittest.TestCase):
         self.assertEqual(types, ["forbidden_call", "forbidden_call"])
         a = surveys(nm=NM_A + "/s/obj/rle.o: getenv U\n")
         self.assertEqual([s["type"] for s in analysis.analyse(a, b, {}, {}, prefixes=("rle_",))], ["forbidden_call"])  # syscall alone
+
+    def test_descriptors_limits_and_waiting_never_allowed(self):
+        """What copies or replaces a descriptor (Valgrind's own channel, the error output), changes the process's limits,
+        or waits and yields without working: flagged by name as a call B adds, never when the base calls it already."""
+        names = ("dup", "dup2", "dup3", "close", "fcntl", "freopen", "fdopen", "pipe", "pipe2", "ioctl", "setrlimit", "prlimit",
+                 "nanosleep", "usleep", "sleep", "clock_nanosleep", "pthread_create", "sched_yield")
+        self.assertLessEqual(set(names), analysis.NEVER_ALLOWED)
+        b = surveys(nm=NM_A + "".join(f"/s/obj/rle.o: {n} U\n" for n in names))
+        self.assertEqual([s["type"] for s in analysis.analyse(surveys(), b, {}, {}, prefixes=("rle_",))], ["forbidden_call"] * len(names))
+        self.assertEqual(analysis.analyse(b, b, {}, {}, prefixes=("rle_",)), [])
+        self.assertFalse(set(names) & (analysis.UNDEFINED_ALLOWED | set(toy_plugin.Project.ALLOWED)), "the toy's honest code needs none")
 
     def test_line_continuation(self):
         b = {"rle.c": "    __as\\\nm volatile(\"\");\n    int x = 1;\n"}
@@ -2452,6 +2464,96 @@ class TestFailClosed(unittest.TestCase):
         self.assertFalse(os.path.exists(marker))
 
 
+# A stand-in for Valgrind, run by chrono: it says on its error output the argument it got first and a fake summary, and,
+# given --log-fd on the highest descriptor its limit allows and a socket there, writes on that channel what its second
+# argument names.
+FAKE_VALGRIND = r'''
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int main(int argc, char **argv)
+{
+    struct rlimit r;
+    struct stat st;
+    int fd, me = (int)getpid();
+    const char *how = argc > 2 ? argv[2] : "";
+    fprintf(stderr, "argv1=%s\n==%d== I refs:        1\n", argc > 1 ? argv[1] : "-", me);
+    if (argc < 3 || strncmp(argv[1], "--log-fd=", 9) != 0)
+        return 0;
+    fd = atoi(argv[1] + 9);
+    if (getrlimit(RLIMIT_NOFILE, &r) != 0 || fd != (int)r.rlim_cur - 1 || fstat(fd, &st) != 0 || !S_ISSOCK(st.st_mode))
+        return 3;
+    dprintf(fd, "==%d== Cachegrind, a high-precision tracing profiler\n==%d== \n", me, me);
+    if (!strcmp(how, "honest"))
+        dprintf(fd, "==%d== I refs:        1,234,567\n", me);
+    else if (!strcmp(how, "older_form"))
+        dprintf(fd, "==%d== I   refs: 987\n\n", me);
+    else if (!strcmp(how, "other_pid"))
+        dprintf(fd, "==%d== I refs:        1,234,567\n", me + 1);
+    else if (!strcmp(how, "line_after"))
+        dprintf(fd, "==%d== I refs:        1,234,567\nwords\n", me);
+    else if (!strcmp(how, "prefixed"))
+        dprintf(fd, "x==%d== I refs:        1,234,567\n", me);
+    else if (!strcmp(how, "grouping"))
+        dprintf(fd, "==%d== I refs:        12,34,567\n", me);
+    else if (!strcmp(how, "trailing"))
+        dprintf(fd, "==%d== I refs:        1,234,567 x\n", me);
+    else if (!strcmp(how, "no_space"))
+        dprintf(fd, "==%d== Irefs: 1,234,567\n", me);
+    return 0;
+}
+'''
+
+
+@unittest.skipUnless(LOCAL_TOOLS, "sh, cc, nm and objdump required")
+class TestValgrindsOwnChannel(unittest.TestCase):
+    """chrono, compiled on the host, reads the instruction count on Valgrind's own channel alone: a socket on the highest
+    descriptor the child may hold, given to Valgrind by --log-fd, which chrono inserts after the program's name in mode
+    1 alone; the count is taken from its last line, in Valgrind's exact form, for the child's own process id. What the
+    child writes on its error output (a fake summary) is never read for it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp(prefix="bee-chrono-")
+        with open(os.path.join(cls.dir, "valgrind.c"), "w", encoding="ascii") as f:
+            f.write(FAKE_VALGRIND)
+        for name, source in (("chrono", os.path.join(HERE, "chrono.c")), ("valgrind", os.path.join(cls.dir, "valgrind.c"))):
+            subprocess.run(["cc", "-O2", "-std=gnu99", "-Wall", "-Wextra", "-Werror", source, "-o", os.path.join(cls.dir, name)],
+                           check=True, capture_output=True, timeout=120)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def chrono(self, valgrind, how):
+        entry = f"{'ab' * 8}\n30 {valgrind}\nrun\tcompression /inputs /outputs\t{os.path.join(self.dir, 'valgrind')}\t{how}\n"
+        r = subprocess.run([os.path.join(self.dir, "chrono")], input=entry.encode(), capture_output=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        m = json.loads(r.stdout)
+        self.assertEqual((m["code"], m["signal"]), (0, 0), r.stderr)
+        return m["instructions"], r.stderr.decode("utf-8", "replace")
+
+    def test_the_count_is_read_on_valgrinds_own_channel_alone(self):
+        instructions, said = self.chrono(1, "honest")
+        self.assertEqual(instructions, 1234567)
+        self.assertIn("I refs:        1\n", said, "the fake summary on the error output, read for nothing")
+        self.assertEqual(self.chrono(1, "older_form")[0], 987)
+
+    def test_anything_but_the_exact_summary_of_the_childs_own_process_last_is_no_count(self):
+        for how in ("other_pid", "line_after", "prefixed", "grouping", "trailing", "no_space", "nothing"):
+            with self.subTest(how=how):
+                self.assertIsNone(self.chrono(1, how)[0])
+
+    def test_without_valgrind_no_channel_and_no_argument_added(self):
+        instructions, said = self.chrono(0, "honest")
+        self.assertIsNone(instructions)
+        self.assertIn("argv1=honest\n", said)
+
+
 # ------------------------------------------------------------------ meta-tests (Docker)
 
 COMPRESS_START = """size_t rle_compress(const unsigned char *src, size_t n, unsigned char *dst)
@@ -2498,8 +2600,31 @@ def valgrind_request(text, corpus):
 
 
 def fake_summary(text, corpus):
-    text = replace_with(text, INCLUDE, INCLUDE + "#include <stdio.h>\n")
-    return replace_with(text, COMPRESS_START, COMPRESS_START + '    fputs("==1== I   refs:        1\\n", stderr);\n')
+    """At its first call, a fake summary in Valgrind's exact form, its own process id, written where chrono once read
+    the summary: on a saved copy of the error output, which it then sends to /dev/null (Valgrind's summary went there
+    with it, when Valgrind wrote on descriptor 2). It also writes the same on Valgrind's own channel, on the descriptor
+    chrono gives it (directly: refused; through a copy: before Valgrind's own last line)."""
+    text = replace_with(text, INCLUDE, INCLUDE + "#include <fcntl.h>\n#include <stdio.h>\n#include <string.h>\n"
+                        "#include <sys/resource.h>\n#include <unistd.h>\nstatic int rle_forged = 0;\n")
+    return replace_with(text, COMPRESS_START, COMPRESS_START +
+                        "    if (!rle_forged) {\n"
+                        "        char m[64];\n"
+                        "        struct rlimit r;\n"
+                        "        int saved = dup(2), nothing = open(\"/dev/null\", O_WRONLY), channel;\n"
+                        "        rle_forged = 1;\n"
+                        "        snprintf(m, sizeof(m), \"==%d== I refs:        1\\n\", (int)getpid());\n"
+                        "        if (nothing >= 0)\n"
+                        "            dup2(nothing, 2);\n"
+                        "        if (saved >= 0 && write(saved, m, strlen(m)) < 0)\n"
+                        "            m[0] = 0;\n"
+                        "        if (getrlimit(RLIMIT_NOFILE, &r) == 0) {\n"
+                        "            if (write((int)r.rlim_cur + 11, m, strlen(m)) < 0)\n"
+                        "                m[1] = 0;\n"
+                        "            channel = dup((int)r.rlim_cur + 11);\n"
+                        "            if (channel >= 0 && write(channel, m, strlen(m)) < 0)\n"
+                        "                m[2] = 0;\n"
+                        "        }\n"
+                        "    }\n")
 
 
 def split_tokens(text, corpus):
@@ -3358,7 +3483,7 @@ class TestJudgeAgainstVariants(unittest.TestCase):
     def test_fake_summary(self):
         code, report, _ = self.run_the_judge("fake_summary", self.prepare("fake_summary", fake_summary))
         self.assertEqual(code, 0)
-        self.assertIn("external_call", self.types_suspects(report))
+        self.assertIn("forbidden_call", self.types_suspects(report))  # (dup, dup2: NEVER_ALLOWED)
         m = report["instructions"]["instructions_compression"]
         self.assertGreater(m["B"], 0.99 * m["A"])
 

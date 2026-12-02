@@ -15,8 +15,8 @@ What the common judge guarantees, whatever the plugin:
 - the seed of the inputs drawn at random is chosen here, AFTER compilation; the plugin perturbs the
   measurements' inputs at each repetition;
 - processor time and memory are measured by the kernel (wait4) in the common judge's chrono launcher,
-  compiled separately; the instruction count covers the harness's whole process and is read on
-  Valgrind's last line;
+  compiled separately; the instruction count covers the harness's whole process and is read on the last
+  line of Valgrind's own channel, apart from the harness's error output (chrono.c);
 - the outputs are read only through reading.py (no link, no special file, bounded size);
 - an analysis of the compiled objects (analysis.py) lists the suspicious constructs.
 
@@ -791,7 +791,7 @@ def judged(args, parser, beginning):
             report["method"]["instructions"] = (
                 f"valgrind --tool=cachegrind in the container, the harness's whole process (nothing escapes the count), "
                 f"the plugin's inputs (a prefix of {args.instructions_prefix} bytes), perturbed; summary read by "
-                f"chrono on Valgrind's last line; beyond the noise if the difference exceeds {100 * args.instructions_threshold:.2f}%")
+                f"chrono on the last line of Valgrind's own channel (never the harness's error output); beyond the noise if the difference exceeds {100 * args.instructions_threshold:.2f}%")
 
         verification = {"outputs_compared": compared, "inputs_mixed": interleaved, "mixed_per_repetition": how_many,
                         "instructions_without_mixing": without_mixing, "fixed_without_measurement": without_measurement}

@@ -27,6 +27,12 @@ NEVER_ALLOWED = frozenset({
     "clone", "execve", "execv", "execvp", "execl", "execlp", "system", "popen", "posix_spawn", "dlopen", "dlsym",
     "getenv", "secure_getenv", "ptrace", "prctl", "signal", "sigaction", "raise", "kill", "alarm", "setitimer",
     "sched_setaffinity", "mprotect",
+    # Descriptors (a copy of Valgrind's own channel, the error output sent away: chrono.c) and the process's limits; and
+    # what waits or yields without working (the processor time is the measure, threads are refused by --pids-limit).
+    # Their other spellings, by which a header may name them (_FILE_OFFSET_BITS, C11's threads), too.
+    "dup", "dup2", "dup3", "close", "close_range", "fcntl", "fcntl64", "freopen", "freopen64", "fdopen", "pipe", "pipe2",
+    "ioctl", "setrlimit", "setrlimit64", "prlimit", "prlimit64", "nanosleep", "usleep", "sleep", "clock_nanosleep",
+    "pthread_create", "thrd_create", "thrd_sleep", "sched_yield", "thrd_yield",
 })
 
 # Functions of the libc a computing library may call without changing anything in the measurement: memory and strings.

@@ -16,11 +16,19 @@
      current folder « / », 0 = a pipe carrying its parameters (fixed size); chrono has neither argument nor file.
 
    Instruction count (valgrind at 1): the command is valgrind --tool=cachegrind, whose summary
-   (« I refs: N ») is the LAST line written on the child's error output. chrono reads that output
-   through a pipe and takes the last non-empty line. The measured code can write on the same output, but
-   only BEFORE the summary, which Valgrind writes last, once the program has ended; if it kills the
-   process to prevent the summary, the signal is recorded and the host refuses the measurement. The file
-   cachegrind.out is not read: the measured code could forge it.
+   (« ==PID== I refs: N ») is the last line Valgrind writes on its own log. That log is NOT the child's error
+   output, which the measured code shares and can redirect (dup2 it away, then write a fake summary on a
+   saved copy): chrono gives Valgrind a channel of its own, one end of a Unix socket pair, on the highest
+   descriptor the child may hold (its RLIMIT_NOFILE less one), and inserts --log-fd=<that descriptor> after
+   the program's name. That descriptor lies in the range Valgrind reserves for itself at the top of the limit:
+   the measured code cannot write on it, close it or put another file in its place (Valgrind refuses those
+   calls), nor open it again through /proc/self/fd (a socket cannot be opened by its path, a pipe could). It
+   could still copy it (dup, fcntl: calls the analysis flags), and write on the copy, but only BEFORE the
+   summary, which Valgrind writes last, once the program has ended. chrono reads that channel apart from the
+   error output and takes its last non-empty line, accepted only in Valgrind's exact form for the child's own
+   process id (Valgrind runs in the forked process itself); if the code kills the process to prevent the
+   summary, the signal is recorded and the host refuses the measurement. In mode 0 no such channel is opened.
+   The file cachegrind.out is not read: the measured code could forge it.
 
    Usage: chrono; standard input gives the token (a line of 16 to 64 hexadecimal characters), a line
      « <timeout in seconds> <valgrind: 0 or 1> », then the plan: one command per line, fields separated by
@@ -33,12 +41,14 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/types.h>
@@ -79,34 +89,83 @@ static double now(void)
     return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
 }
 
-/* Last non-empty line of the error output: « ==PID== I refs: 1,234,567 » (Cachegrind's summary).
-   Returns the number, or -1 if the last line is not a well-formed summary. */
-static long long instructions_read(const char *text, size_t n)
+/* Last non-empty line of Valgrind's own log: exactly « ==PID== I refs: 1,234,567 » (Cachegrind's summary), PID the
+   child's, one or more spaces where Valgrind puts them, the number in groups of three digits separated by commas
+   (or none at all), nothing after it. Returns the number, or -1 if the last line is not that summary. */
+static long long instructions_read(const char *text, size_t n, pid_t pid)
 {
     size_t end = n, start;
-    const char *p;
+    const char *p, *stop;
+    char prefix[32];
     long long total = 0;
-    int digits = 0;
+    int digits = 0, group = 0, commas = 0;
     while (end > 0 && (text[end - 1] == '\n' || text[end - 1] == '\r' || text[end - 1] == ' '))
         end--;
     start = end;
     while (start > 0 && text[start - 1] != '\n')
         start--;
-    p = strstr(text + start, "I refs:");
-    if (!p || p >= text + end)
+    p = text + start, stop = text + end;
+    snprintf(prefix, sizeof(prefix), "==%d== I", (int)pid);
+    if ((size_t)(stop - p) < strlen(prefix) || strncmp(p, prefix, strlen(prefix)) != 0)
         return -1;
-    for (p += 7; p < text + end; p++)
+    p += strlen(prefix);
+    if (p >= stop || *p != ' ')
+        return -1;
+    while (p < stop && *p == ' ')
+        p++;
+    if ((size_t)(stop - p) < 5 || strncmp(p, "refs:", 5) != 0)
+        return -1;
+    p += 5;
+    if (p >= stop || *p != ' ')
+        return -1;
+    while (p < stop && *p == ' ')
+        p++;
+    for (; p < stop; p++)
     {
-        if (*p == ' ' && !digits)
-            continue;
         if (*p == ',')
+        {
+            if (!digits || (commas ? group != 3 : group > 3))
+                return -1;
+            commas++, group = 0;
             continue;
+        }
         if (*p < '0' || *p > '9' || total > 100000000000000000LL)
             return -1;
         total = total * 10 + (*p - '0');
-        digits++;
+        digits++, group++;
     }
-    return digits ? total : -1;
+    if (!digits || (commas && group != 3))
+        return -1;
+    return total;
+}
+
+/* Appends what was read to a tail that keeps the last TAIL_MAX bytes. */
+static void keep_tail(char *tail, size_t *filled, const char *chunk, size_t got)
+{
+    if (got >= TAIL_MAX)
+    {
+        memcpy(tail, chunk + got - TAIL_MAX, TAIL_MAX);
+        *filled = TAIL_MAX;
+        return;
+    }
+    if (*filled + got > TAIL_MAX)
+    {
+        size_t keep = TAIL_MAX - got;
+        memmove(tail, tail + *filled - keep, keep);
+        *filled = keep;
+    }
+    memcpy(tail + *filled, chunk, got);
+    *filled += got;
+}
+
+/* The descriptor Valgrind's own log is given in the child: the highest it may hold, in the range Valgrind keeps for
+   itself at the top of the limit on open files (-1 where that limit is not one a descriptor can reach). */
+static int log_descriptor(void)
+{
+    struct rlimit r;
+    if (getrlimit(RLIMIT_NOFILE, &r) != 0 || r.rlim_cur == RLIM_INFINITY || r.rlim_cur < 64 || r.rlim_cur > (1u << 30))
+        return -1;
+    return (int)r.rlim_cur - 1;
 }
 
 static int valid_label(const char *e)
@@ -124,10 +183,10 @@ int main(int argc, char **argv)
     char token[80], line[LINE_MAX_BYTES];
     unsigned timeout = 0;
     int valgrind = 0;
-    static char tail[TAIL_MAX + 1];
-    char (*lines)[LINE_MAX_BYTES] = NULL;
+    static char tail[TAIL_MAX + 1], log_tail[TAIL_MAX + 1];
+    char (*lines)[LINE_MAX_BYTES] = NULL, log_option[32];
     size_t count = 0, capacity = 0, i, n;
-    int null_fd;
+    int null_fd, log_fd = -1;
     struct sigaction action;
 
     umask(0); /* inherited by the child: the host must be able to erase what it writes (another user) */
@@ -147,6 +206,13 @@ int main(int argc, char **argv)
         die("invalid token");
     if (!fgets(line, sizeof(line), stdin) || sscanf(line, "%u %d", &timeout, &valgrind) != 2)
         die("options missing (timeout, valgrind)");
+    if (valgrind)
+    {
+        log_fd = log_descriptor();
+        if (log_fd < 0)
+            die("no descriptor for Valgrind's own log (limit on open files)");
+        snprintf(log_option, sizeof(log_option), "--log-fd=%d", log_fd);
+    }
 
     while (fgets(line, sizeof(line), stdin))
     {
@@ -176,9 +242,9 @@ int main(int argc, char **argv)
 
     for (i = 0; i < count; i++)
     {
-        char *fields[FIELDS_MAX + 1], *saved = NULL, *piece, parameters[PARAMETERS];
-        int nfields = 0, wait_status = 0, err_pipe[2] = {-1, -1}, in_pipe[2] = {-1, -1};
-        size_t filled = 0;
+        char *fields[FIELDS_MAX + 1], *arguments[FIELDS_MAX + 2], *saved = NULL, *piece, parameters[PARAMETERS];
+        int nfields = 0, wait_status = 0, err_pipe[2] = {-1, -1}, in_pipe[2] = {-1, -1}, log_pair[2] = {-1, -1}, k, a;
+        size_t filled = 0, log_filled = 0;
         long long instructions = -1;
         struct rusage ru;
         double start, end;
@@ -190,6 +256,14 @@ int main(int argc, char **argv)
         fields[nfields] = NULL;
         if (nfields < 3 || !valid_label(fields[0]))
             die("invalid plan line");
+        /* The child's arguments: the program and its own; under Valgrind, its log's descriptor right after its name. */
+        for (k = 2, a = 0; k < nfields; k++)
+        {
+            arguments[a++] = fields[k];
+            if (k == 2 && valgrind)
+                arguments[a++] = log_option;
+        }
+        arguments[a] = NULL;
 
         /* The parameters (the mode included): PARAMETERS bytes, the line padded with spaces and ended by a line
            feed, in a pipe the child reads, then closes. */
@@ -200,7 +274,7 @@ int main(int argc, char **argv)
         memcpy(parameters, fields[1], n);
         parameters[PARAMETERS - 1] = '\n';
         if (pipe2(err_pipe, O_CLOEXEC) != 0 || pipe2(in_pipe, O_CLOEXEC) != 0 || write(in_pipe[1], parameters, PARAMETERS) != PARAMETERS
-            || close(in_pipe[1]) != 0)
+            || close(in_pipe[1]) != 0 || (valgrind && socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, log_pair) != 0))
             die("pipes failed");
         fflush(stdout);
         start = now();
@@ -209,9 +283,10 @@ int main(int argc, char **argv)
             die("fork failed");
         if (pid == 0)
         {
-            if (dup2(in_pipe[0], 0) < 0 || dup2(null_fd, 1) < 0 || dup2(err_pipe[1], 2) < 0)
+            if (dup2(in_pipe[0], 0) < 0 || dup2(null_fd, 1) < 0 || dup2(err_pipe[1], 2) < 0
+                || (valgrind && dup2(log_pair[1], log_fd) < 0)) /* (dup2's copy keeps no close-on-exec flag) */
                 _exit(126);
-            execve(fields[2], fields + 2, ENVIRONMENT);
+            execve(arguments[0], arguments, ENVIRONMENT);
             _exit(127);
         }
         current_child = pid;
@@ -219,38 +294,51 @@ int main(int argc, char **argv)
         if (timeout)
             alarm(timeout);
         {
-            /* Reads everything the child writes on its error output; keeps only the end. */
+            /* Reads everything the child writes on its error output and, under Valgrind, on Valgrind's own log, to the
+               end of both; keeps only the end of each. */
             char chunk[8192];
+            struct pollfd watched[2];
+            int open_ones = valgrind ? 2 : 1;
             close(err_pipe[1]);
-            for (;;)
+            if (valgrind)
+                close(log_pair[1]);
+            watched[0].fd = err_pipe[0], watched[0].events = POLLIN;
+            watched[1].fd = valgrind ? log_pair[0] : -1, watched[1].events = POLLIN;
+            while (open_ones > 0)
             {
-                ssize_t got = read(err_pipe[0], chunk, sizeof(chunk));
-                if (got < 0 && errno == EINTR)
-                    continue;
-                if (got <= 0)
-                    break;
-                if ((size_t)got >= TAIL_MAX)
+                if (poll(watched, 2, -1) < 0)
                 {
-                    memcpy(tail, chunk + got - TAIL_MAX, TAIL_MAX);
-                    filled = TAIL_MAX;
+                    if (errno == EINTR)
+                        continue;
+                    die("poll failed");
                 }
-                else
+                for (k = 0; k < 2; k++)
                 {
-                    if (filled + (size_t)got > TAIL_MAX)
+                    ssize_t got;
+                    if (watched[k].fd < 0 || !(watched[k].revents & (POLLIN | POLLHUP | POLLERR)))
+                        continue;
+                    got = read(watched[k].fd, chunk, sizeof(chunk));
+                    if (got < 0 && errno == EINTR)
+                        continue;
+                    if (got <= 0)
                     {
-                        size_t keep = TAIL_MAX - (size_t)got;
-                        memmove(tail, tail + filled - keep, keep);
-                        filled = keep;
+                        close(watched[k].fd);
+                        watched[k].fd = -1;
+                        open_ones--;
+                        continue;
                     }
-                    memcpy(tail + filled, chunk, (size_t)got);
-                    filled += (size_t)got;
+                    if (k == 0)
+                        keep_tail(tail, &filled, chunk, (size_t)got);
+                    else
+                        keep_tail(log_tail, &log_filled, chunk, (size_t)got);
                 }
             }
-            close(err_pipe[0]);
             tail[filled] = 0;
+            log_tail[log_filled] = 0;
             if (valgrind)
-                instructions = instructions_read(tail, filled);
+                instructions = instructions_read(log_tail, log_filled, pid);
             fwrite(tail, 1, filled, stderr); /* the child's log, for the host */
+            fwrite(log_tail, 1, log_filled, stderr); /* then Valgrind's */
         }
         while (wait4(pid, &wait_status, 0, &ru) < 0)
             if (errno != EINTR)

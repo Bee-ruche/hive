@@ -73,6 +73,18 @@ by name and uses these names alone:
 A scenario's `measurement` is chrono's line for it: `user_s` and `system_s` (processor time, read by `wait4`), `wall_s`,
 `maxrss_kb` (maximum memory), `instructions` (under Valgrind, else `None`), `code` and `signal`.
 
+**The instruction count's own channel.** Valgrind does not write its summary on the harness's error output, which the
+judged code shares and could send away (dup2) after writing a fake summary on a copy: `chrono` gives Valgrind a channel of
+its own, one end of a Unix socket pair on the highest descriptor the child may hold, inside the range Valgrind keeps for
+itself (the judged code cannot write on it, close it, replace it, or open it again through `/proc/self/fd`), and inserts
+`--log-fd=<that descriptor>` after Valgrind's name. The count is that channel's last line, written by Valgrind once the
+program has ended, accepted only in Valgrind's exact form (`==<pid>== I refs: <n>`) for the child's own process id. Only a
+copy of the descriptor (`dup`, `fcntl`) reaches the channel, and only before that line: those calls are among
+`analysis.NEVER_ALLOWED`, with the others that change descriptors or limits, or wait without working (`close`, `dup2`,
+`freopen`, `pipe`, `ioctl`, `setrlimit`, `nanosleep`, `sleep`, `pthread_create`, `sched_yield`…). A project whose base already
+calls one keeps it (only what B adds is flagged); a plugin that lists one in `ALLOWED`, or a prefix that covers one, is
+invalid.
+
 **The harness.** It is called with no argument; its descriptor 0 carries 256 bytes: the line `<mode> /inputs /outputs`
 (mode `verify` or a scenario's name), padded with spaces and ended by a newline; `/inputs/list` gives one line
 `<side> <name> <integer>` per input, whose bytes are in `/inputs/<side>/<name>`. In a scenario, it treats any
