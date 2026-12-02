@@ -267,7 +267,8 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
    `bee/sandbox/Dockerfile`, is built on the volunteer's machine with network access by the local bee's launcher,
    which refuses one with a `# syntax=` or `# escape=` line, a `RUN --mount=type=cache`, or an image (`FROM`,
    `COPY --from`, a mount's `from=`) that is not `scratch`, an earlier stage, or a registry's pinned by its digest
-   (`name@sha256:<64 hex>`).
+   (`name@sha256:<64 hex>`). Only the images are pinned: an `ADD` of an address or a git repository, and what a `RUN`
+   step fetches, still come from the network, unpinned (the launcher does not refuse them).
 
 And a branch of its own:
 

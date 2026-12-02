@@ -138,7 +138,8 @@ that lacks the tool it needs. The judge's own images, for the `reference` and `r
 there is a change of the hive. The local bee builds `bee/sandbox/Dockerfile` on the volunteer's machine, with network
 access, and refuses one that has a `# syntax=` or `# escape=` line, mounts a cache (`RUN --mount=type=cache`), or takes
 an image (`FROM`, `COPY --from`, a mount's `from=`) that is not `scratch`, an earlier stage, or a registry's pinned by
-its digest (`name@sha256:<64 hex>`).
+its digest (`name@sha256:<64 hex>`). Only the images are pinned: an `ADD` of an address or a git repository, and
+what a `RUN` step fetches, still come from the network as they are, unpinned (they are not refused).
 
 **P14 Warm caches in the judge.** In a judge that loads a large library (a proof assistant with its mathematics), most
 of a check's time is loading. A judge that keeps the library built and loaded spends its time on the candidate. A

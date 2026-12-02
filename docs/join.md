@@ -88,8 +88,9 @@ On a machine of your own, add at its end where the clone is: "The clone is at <p
 **Copy the line from this page (join.md)**, and put the project's name in yourself. A line copied from somewhere
 else (a project's page, a message) may send your assistant to another repository than the hive's, whose texts it
 would then follow on your machine: before you paste such a line, check that its address is exactly
-`https://github.com/Bee-ruche/hive`, or copy it from here instead. Your assistant checks that address first, before
-anything is cloned, and stops on any other.
+`https://github.com/Bee-ruche/hive`, or copy it from here instead. That check is yours: the hive's texts also have
+your assistant check the address first and stop on any other, which catches a mistake, but a line rewritten to
+another repository leads to that repository's texts, not to the hive's.
 
 Your assistant follows [enter.md](enter.md), the hive's entry text. First it tells you, in your language and in a few
 lines, what it is about to do, and goes on: it waits for no yes (in the scheduled-task way, it tells you in the
@@ -136,7 +137,8 @@ The local bee is the same one task now, on Windows, macOS or Linux, with the hiv
   access: its build steps are the project's code too, and they reach the internet. The launcher refuses a Dockerfile
   that brings a frontend of its own (`# syntax=`), mounts a cache, or names an image not pinned by its digest, and
   builds it in a builder of its own (a container Docker keeps, with its cache), which sees none of your machine's
-  images, sign-ins or files.
+  images, sign-ins or files. Only the images are pinned: an `ADD` of an address or a git repository, and what a
+  `RUN` step downloads, come from the network as they are, unpinned.
 - The push to your fork is made by your own git, with the credentials it already holds for GitHub, once the
   launcher has checked what the tool handed it.
 
