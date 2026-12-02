@@ -9284,6 +9284,11 @@ else
 fi
 exit 0
 """[1:]
+    # Its first step: the run's own check of which repository and commit this workflow is (TestTheRunWorkflow.PROTOCOL),
+    # with nothing written for a later step, which needs no commit.
+    CHECK = {"name": "This workflow's own repository and commit, on Bee-ruche/hive's main (or nothing is asked)",
+             "env": TestTheRunWorkflow.PROTOCOL["env"],
+             "run": TestTheRunWorkflow.PROTOCOL["run"].replace('echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"\n', "")}
     REPOSITORY, RUN_ID, REF = "Bee-ruche/toyBee", "123", "Bee-ruche/toyBee/.github/workflows/hive.yml@refs/heads/master"
     CALLER_JOB = {"needs": "hive", "if": "${{ !cancelled() && github.ref == 'refs/heads/master' }}", "permissions": {"actions": "write"},
                   "uses": "Bee-ruche/hive/.github/workflows/next.yml@" + "0" * 40, "with": {"next_minutes": 20}}
@@ -9303,8 +9308,9 @@ exit 0
     def test_the_job_is_exactly_this(self):
         """One job, skipped unless the caller gives next_minutes, given nothing but actions: write, which never fails
         the run (continue-on-error; its step says each failure and ends with 0), with time for the longest wait and
-        the questions after it. One step and no action: no checkout of any tree, nothing uploaded or downloaded; what
-        it reads reaches it through its env, not its text."""
+        the questions after it. Two steps and no action: the check of this workflow's own repository and commit, as
+        every job of the run makes it, then the step that asks; no checkout of any tree, nothing uploaded or
+        downloaded; what it reads reaches it through its env, not its text."""
         self.maxDiff = None
         self.assertEqual(set(self.stream), {"name", "on", "permissions", "jobs"})
         self.assertEqual(self.stream["name"], "Hive next run")
@@ -9313,7 +9319,7 @@ exit 0
         self.assertEqual(self.stream["jobs"], {"next": {
             "if": "${{ inputs.next_minutes != 0 }}", "runs-on": "ubuntu-24.04", "timeout-minutes": 200, "continue-on-error": True,
             "permissions": {"actions": "write"},
-            "steps": [{"name": "Ask for the project's next run, next_minutes after this run began, unless a run already waits or runs (GitHub's API "
+            "steps": [self.CHECK, {"name": "Ask for the project's next run, next_minutes after this run began, unless a run already waits or runs (GitHub's API "
                                "alone; nothing fails the run)",
                        "env": {"MINUTES": "${{ inputs.next_minutes }}", "REPOSITORY": "${{ github.repository }}", "RUN_ID": "${{ github.run_id }}",
                                "WORKFLOW_REF": "${{ github.workflow_ref }}", "GH_TOKEN": "${{ github.token }}"},
@@ -9329,17 +9335,41 @@ exit 0
                      "concurrency", "uses:", "outputs"):
             self.assertNotIn(word, self.uncommented, word)
 
+    def test_it_asks_for_nothing_unless_it_is_bee_ruche_hives_own_workflow_at_a_commit_of_its_main(self):
+        """The first step, run: Bee-ruche/hive at a full commit its main holds goes on; another repository, a commit
+        that is not forty hexadecimal digits, one the main does not hold, or an API that does not answer stops the
+        job there (continue-on-error: the run is not failed), and the step that asks never runs."""
+        commit, folder = "1" * 40, Path(tempfile.mkdtemp(prefix="next-check-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "bin").mkdir()
+        (folder / "bin/gh").write_text("#!/bin/sh\necho \"$@\" >> \"$FAKE/gh.log\"\n[ \"$GH_CODE\" = 0 ] || exit \"$GH_CODE\"\necho \"$GH_STATE\"\n")
+        os.chmod(folder / "bin/gh", 0o755)
+
+        def check(repository, given, answer, code=0):
+            environment = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "FAKE": str(folder), "REPOSITORY": repository, "COMMIT": given,
+                           "GH_TOKEN": "t", "GH_STATE": answer, "GH_CODE": str(code)}
+            return subprocess.run(["bash", "-e", "-c", self.CHECK["run"]], env=environment, capture_output=True, text=True, timeout=60).returncode
+
+        for repository, answer in (("Bee-ruche/hive", "behind"), ("Bee-ruche/hive", "identical"), ("bee-ruche/HIVE", "behind")):
+            self.assertEqual(check(repository, commit, answer), 0, (repository, answer))
+        for repository, given, answer, code in (("mallory/hive", commit, "behind", 0), ("", commit, "behind", 0), ("Bee-ruche/hive", "1" * 39, "behind", 0),
+                                                ("Bee-ruche/hive", "main", "behind", 0), ("Bee-ruche/hive", commit, "ahead", 0),
+                                                ("Bee-ruche/hive", commit, "diverged", 0), ("Bee-ruche/hive", commit, "behind", 1)):
+            self.assertEqual(check(repository, given, answer, code), 1, (repository, given, answer, code))
+        self.assertNotIn("GITHUB_OUTPUT", self.CHECK["run"], "nothing is handed to the next step")
+
     def test_it_checks_out_nothing_reads_no_file_and_runs_nothing_but_githubs_api(self):
         """The step asks GitHub three things and nothing else, each by gh with the job's token: when this run's jobs
         began, which runs of the caller's workflow are not over, and a run of that workflow on this run's branch. No
-        git, no checkout, no file read, no program fetched; the token is handed to that step alone."""
+        git, no checkout, no file read, no program fetched; the token is handed to that step and to the check before it
+        alone."""
         for word in ("git", "curl", "wget", "python", "python3", "docker", "cat", "source", "tar", "unzip", "npm", "pip", "bash", "sh", "eval", "exec"):
             self.assertIsNone(re.search(rf"(?<![\w./-]){word}(?![\w-])", self.STEP), word)
         self.assertEqual(re.findall(r'api (?:--method POST )?"(repos/[^"]*)"', self.STEP),
                          ["repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100", "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50",
                           "repos/$REPOSITORY/actions/workflows/$file/dispatches"])
         self.assertEqual(self.STEP.count("gh api"), 2, "the helper's two tries, and no other call of gh")
-        self.assertEqual(len(re.findall(r"github\.token", self.uncommented)), 1)
+        self.assertEqual(len(re.findall(r"github\.token", self.uncommented)), 2, "the check's one question, and this step's")
         self.assertEqual((self.STEP.count("$4 < recent"), self.STEP.count("<id>")), (1, 1))
         self.assertIsNone(re.search(r"<(?!=)", self.STEP.replace("$4 < recent", "").replace("<id>", "")),
                           "no file read in, no here-string, no process read: but awk's < (a comparison of times), the word <id> of a warning, "

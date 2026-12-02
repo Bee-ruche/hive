@@ -663,7 +663,10 @@ for `actions: write` would therefore turn every caller that does not give it int
 whatever the input said. A workflow of its own leaves `run.yml` and its callers as they were: a project that does not
 add the job runs as before. It is the page's reason too ("The project's page, after each run", below).
 
-What the job does, in one step:
+What the job does, in two steps. The first, as every job of the run and of the page does, stops the job unless this
+workflow is `Bee-ruche/hive`'s at a full commit of its main branch (`job.workflow_repository`, `job.workflow_sha`,
+and GitHub's compare API): a copy of `next.yml` elsewhere, or a commit main does not hold, asks for nothing. The
+second:
 
 1. It reads which workflow and branch called it from `github.workflow_ref` (in a called workflow, the caller's: for
    instance `owner/name/.github/workflows/hive.yml@refs/heads/master`), and stops unless that is a file of the
@@ -684,19 +687,20 @@ What the job does, in one step:
 
 Each of those three questions to GitHub is asked once more, 30 seconds later, if it fails; a failure that remains is
 said in a warning of the run's log, and the job then asks for nothing (the schedule, or a run by hand, starts the
-chain again). The step ends with 0 whatever happened, and the job has `continue-on-error`, so that a timeout cannot
-turn the run red either: this job never fails a run.
+chain again). The step ends with 0 whatever happened, and the job has `continue-on-error`, so that a timeout, or the
+first step stopping the job, cannot turn the run red either: this job never fails a run.
 
 What it can and cannot do:
 
 - **It checks nothing out**, reads no file of the project, of a candidate or of the hive, and runs nothing but `gh`
   on GitHub's API (and bash, `date`, `awk` and `sleep` on what GitHub answered). It has no checkout, no action, no
-  artifact. The values it reads reach its step through its env, as everywhere in the hive's workflows.
+  artifact. The values it reads reach its steps through their env, as everywhere in the hive's workflows.
 - **Its token** may, while the job runs (`actions: write`): start, cancel and re-run the project's workflows; read
   and remove their runs, logs and artifacts; disable and enable a workflow, which is the hive's stop switch
   ("Stopping the hive", above), so that a leaked token could stop the project's runs, or start them again after a
   lead stopped them, until the job ends; and remove the repository's Actions caches. Nothing of the repository's
-  contents, branches or settings. The step hands it to `gh` alone, which uses it for the three questions above.
+  contents, branches or settings. The two steps hand it to `gh` alone, which uses it for the first step's check and the three
+  questions above.
 - **It holds the concurrency group while it waits**: the run is not over until the job ends, so a run started by hand
   or by the schedule meanwhile waits behind it, and then the job sees that run waiting and asks for none. The wait
   is at most `next_minutes`, which is why those stop at 180 (the job's own time is 200 minutes, under GitHub's six

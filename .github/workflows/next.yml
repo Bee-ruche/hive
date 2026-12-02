@@ -1,9 +1,10 @@
 # The project's next run, asked for by the run itself (docs/hosting.md, "The next run, asked for by the run"). GitHub
 # starts few of the runs a schedule asks for: a project that wants its runs to come about every N minutes calls this
 # reusable workflow from its own, as a job after the hive's run, at the same commit, gives that job actions: write, and
-# sets next_minutes (examples/project/.github/workflows/hive.yml). One job, one step, no checkout: it reads no file,
-# of the project, of a candidate or of the hive, and runs nothing but GitHub's API, with the project's own token. It
-# waits until next_minutes have passed since this run began, then asks for a run of the caller's workflow, on the
+# sets next_minutes (examples/project/.github/workflows/hive.yml). One job, two steps, no checkout: it reads no file,
+# of the project, of a candidate or of the hive, and runs nothing but GitHub's API, with the project's own token. Its
+# first step stops the job unless this workflow is Bee-ruche/hive's, at a full commit of its main branch, as the run's
+# and the page's jobs do. It waits until next_minutes have passed since this run began, then asks for a run of the caller's workflow, on the
 # branch this run ran on (a workflow_dispatch, which starts a run even when a run's own token makes it), unless a
 # run of that workflow on that branch, made in the last six hours, already waits or runs (an older one that is not over
 # is a ghost: said, not counted). A failure is said and fails nothing: a run never turns red because of this job.
@@ -27,6 +28,15 @@ jobs:
     permissions:
       actions: write
     steps:
+      - name: This workflow's own repository and commit, on Bee-ruche/hive's main (or nothing is asked)
+        env:
+          REPOSITORY: ${{ job.workflow_repository }}
+          COMMIT: ${{ job.workflow_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "${REPOSITORY,,}" == bee-ruche/hive && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow is not Bee-ruche/hive's at a full commit: nothing runs" >&2; exit 1; }
+          state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" || state="API error or timeout"
+          [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on Bee-ruche/hive's main ($state): nothing runs" >&2; exit 1; }
       - name: Ask for the project's next run, next_minutes after this run began, unless a run already waits or runs (GitHub's API alone; nothing fails the run)
         env:
           MINUTES: ${{ inputs.next_minutes }}
