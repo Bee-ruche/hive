@@ -328,6 +328,17 @@ class TestSafeReading(unittest.TestCase):
     def test_clean(self):
         self.assertEqual(reading.clean(b"::error::x\x1b[31m"), ": :error: :x?[31m")
 
+    def test_plain(self):
+        """What a judged program wrote, as a reason quotes it: one line, no mention, no link, clean's otherwise; the reasons
+        that quote a candidate's output or its build's use it (a container's end, a build, the reference and relay kinds)."""
+        said = reading.plain(b"line one\n@octocat see https://x.example/\x1b[31m\r\nHTTP://y ::warning::\n\n", 500)
+        self.assertEqual(said, "line one @ octocat see hxxps://x.example/?[31m? HxxP://y : :warning: :")
+        self.assertEqual(reading.plain("x" * 50 + "\nend", 10), "x" * 6 + " end", "the end kept, as clean keeps it")
+        import reference
+        import relay
+        for module in (container, judge, reference, relay):
+            self.assertIn("plain(", open(module.__file__, encoding="utf-8").read(), module.__name__)
+
 
 class TestStatistics(unittest.TestCase):
     """The same definitions as minizBee's bee/bench/ab.py (reference values computed with ab.py)."""
@@ -2100,6 +2111,36 @@ class TestTheBasesFailuresAndTheTime(unittest.TestCase):
             with self.subTest(spent=spent, budget=stopped.budget), mock.patch.object(judge, "judged", judged(spent, stopped)):
                 with self.assertRaises(raised):
                     judge.main(["--tooling", tip, "--source-a", tip, "--source-b", tip, "--budget", "3"])
+
+    def test_a_tmpfs_not_given_back_replaces_no_refusal_and_goes_at_the_next_launch(self):
+        """An execution's tmpfs that cannot be unmounted while a refusal is in flight: the refusal stays (the failure said in
+        the log), the folder stays mounted (never detached), and the next launch gives it back before anything else, rather
+        than failing on a folder that is already there. (The tmpfs is played: no root here.)"""
+        failing = [True]
+
+        def mount_point(*command, timeout=None):
+            if command[0] == "umount":
+                if failing[0]:
+                    failing[0] = False
+                    raise reading.JudgeError("umount of an execution's tmpfs failed (root or sudo -n required): target is busy")
+                for name in os.listdir(command[-1]):
+                    shutil.rmtree(os.path.join(command[-1], name))
+        for folder in ("chrono", "B", "inputs"):
+            os.makedirs(os.path.join(self.dir, folder), exist_ok=True)
+        plan, root = [("verify", [container.HARNESS, "verify", "/inputs", "/outputs"])], os.path.join(self.dir, "execution")
+
+        def launched(outcome):
+            return container.Execution(self.Stand(outcome), os.path.join(self.dir, "chrono"), {"B": os.path.join(self.dir, "B")},
+                                       self.dir).launch("B", os.path.join(self.dir, "inputs"), os.path.join(self.dir, "out"), plan)
+        with mock.patch.object(container, "mount_point", side_effect=mount_point), \
+                mock.patch.object(container.os.path, "ismount", return_value=True), contextlib.redirect_stderr(io.StringIO()) as said:
+            with self.assertRaisesRegex(reading.Refusal, "^timeout of 2100 s exceeded"):
+                launched(reading.Refusal("timeout of 2100 s exceeded in the container (/chrono/chrono)"))
+            self.assertTrue(os.path.isdir(root))
+            self.assertIn("could not be given back", said.getvalue())
+            with self.assertRaisesRegex(reading.Refusal, "0 measurement"):  # (the next launch ran: its stand-in measured nothing)
+                launched(0)
+        self.assertFalse(os.path.exists(root))
 
     def test_every_container_carries_the_label_its_caller_gives(self):
         def run_line():

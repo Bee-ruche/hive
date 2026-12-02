@@ -5744,6 +5744,9 @@ def common_judge(registry_root, options=(), repetitions=10, workdir=None, timeou
     return run
 
 
+COMMON_CALL = common_judge  # (the hive's own call of the common kind, as this file defines it: judge_identity)
+
+
 def the_common_judge(registry_root, settings, workdir):
     return common_judge(registry_root, options=(settings.get("options") or {}).items(), repetitions=settings.get("repetitions", 10),
                         workdir=workdir, timeout=settings.get("timeout_seconds", 3600))
@@ -5877,6 +5880,9 @@ def relay_judge(registry_root, workdir=None, timeout=3600):
         return said
 
     return run
+
+
+RELAY_CALL = relay_judge  # (the hive's own call of the relay kind, as this file defines it: judge_identity)
 
 
 def the_relay_judge(registry_root, settings, workdir):
@@ -7477,14 +7483,18 @@ def settings_digest(config):
 
 def judge_identity(registry_root, config):
     """(tools, settings): what judges, as two SHA-256 digests an answer about the tip records. tools: the protocol's
-    judge programs (the files of TIP_JUDGE_FOLDER, their tests aside) and the hive's own call of the kind that answers
-    (reference_judge, or proof_judge for the proof kind, as this file defines them), as this run holds them; for the proof
-    kind, also every file of its own folder (TIP_PROOF_FOLDER, at any depth, its tests aside, and what Python or Lake
-    leave there aside, __pycache__ and .lake: the runner, the two programs, the list of kinds, the image, the canary); settings: the project's judge settings (settings_digest). An answer is
-    carried to another run only under the same two: a judge changed since may answer otherwise. The reference kind's
-    digest is the one it had before the proof kind came."""
-    proof = config["judge"]["kind"] == "proof"
-    digest = hashlib.sha256(inspect.getsource(PROOF_CALL if proof else REFERENCE_CALL).encode())
+    judge programs (the files of TIP_JUDGE_FOLDER, their tests aside), the hive's own call of the project's kind
+    (reference_judge, proof_judge, relay_judge or common_judge, as this file defines them) and judge_process, which runs
+    every kind's program, as this run holds them; for the proof kind, also every file of its own folder
+    (TIP_PROOF_FOLDER, at any depth, its tests aside, and what Python or Lake leave there aside, __pycache__ and .lake:
+    the runner, the two programs, the list of kinds, the image, the canary); settings: the project's judge settings
+    (settings_digest). An answer is carried to another run only under the same two: a judge changed since may answer
+    otherwise."""
+    kind = config["judge"]["kind"]
+    proof = kind == "proof"
+    call = {"proof": PROOF_CALL, "relay": RELAY_CALL, "common": COMMON_CALL}.get(kind, REFERENCE_CALL)
+    digest = hashlib.sha256(inspect.getsource(call).encode())
+    digest.update(b"\0" + inspect.getsource(judge_process).encode())
     folder = Path(registry_root) / TIP_JUDGE_FOLDER
     for path in sorted(folder.iterdir(), key=lambda p: p.name) if folder.is_dir() else ():
         if path.is_file() and not path.is_symlink() and not path.name.startswith("test_"):

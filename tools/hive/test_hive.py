@@ -16611,6 +16611,16 @@ class TestTheTipAsACandidate(Base):
         with mock.patch.object(hive, "PROOF_CALL", hive.common_judge):
             called = hive.judge_identity(self.v.registry, proof)[0]
         self.assertNotEqual(called, hive.judge_identity(self.v.registry, proof)[0], "the hive's call of the proof kind changed")
+        # the relay and common kinds: each its own call; and judge_process, which runs every kind's program, in each digest
+        digests = {}
+        for kind, name in (("relay", "RELAY_CALL"), ("common", "COMMON_CALL"), ("reference", "REFERENCE_CALL"), ("proof", "PROOF_CALL")):
+            other = {**config, "judge": {**config["judge"], "kind": kind}}
+            digests[kind] = hive.judge_identity(self.v.registry, other)[0]
+            with mock.patch.object(hive, name, hive.proof_judge if name != "PROOF_CALL" else hive.relay_judge):
+                self.assertNotEqual(hive.judge_identity(self.v.registry, other)[0], digests[kind], f"the hive's call of the {kind} kind changed")
+            with mock.patch.object(hive, "judge_process", hive.remove_judge_containers):
+                self.assertNotEqual(hive.judge_identity(self.v.registry, other)[0], digests[kind], "judge_process changed")
+        self.assertEqual(len(set(digests.values())), 4, "each kind's call its own")
         line = planned_leaf(2, ["src/a.c"])
         self.plan_backlog(line)
         self.run_leaves(), self.run_leaves(at=SIX_HOURS_ON)

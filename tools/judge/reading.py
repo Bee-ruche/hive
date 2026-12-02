@@ -39,6 +39,14 @@ def clean(data, maximum=1500):
     return text.replace("::", ": :")  # no GitHub workflow command
 
 
+def plain(data, maximum=1500):
+    """Text a judged program wrote (its error output, a compiler's quoting its sources), as a verdict's reason quotes it:
+    clean's, on one line (each run of blanks and line breaks one space: it writes no line of its own), each « @ » followed by
+    a space (it mentions nobody where the reason is posted) and « http » written « hxxp » (it makes no link)."""
+    text = " ".join(clean(data, maximum).split()).replace("@", "@ ")
+    return re.sub("(?i)(h)tt(p)", r"\1xx\2", text)
+
+
 def read_output(root, relative, maximum=OUTPUT_FILE_MAX):
     """Reads root/relative without ever following a symbolic link (the container wrote in root).
 

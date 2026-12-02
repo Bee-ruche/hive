@@ -63,7 +63,7 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import container  # noqa: E402
-from reading import JudgeError, MachineFailure, Refusal, clean, log, read_output  # noqa: E402
+from reading import JudgeError, MachineFailure, Refusal, clean, log, plain, read_output  # noqa: E402
 # The reading of trees as bytes, the bounded folders and what a build's outcome means are the second kind's own
 # functions, used as they are: one copy to keep right.
 from reference import (GRACE, IMAGES, OVERHEAD, PATH, bounded_folder, keep_file, launch, left, megabytes,  # noqa: E402
@@ -518,7 +518,7 @@ def outcome(m, cpu_most, wall, blame, what, said=b"", build=False):
     had NOT used its processor time: behind the gate a phase has no call that waits and no signal that stops it, so
     the machine did not give it a processor; a build may also wait on its own processes. Neither is held against
     anyone: a failure to judge, after which the hive asks about the tip itself."""
-    cpu, said = m["user_s"] + m["system_s"], " ".join(clean(said, 400).split())  # (what the program said: one line of it)
+    cpu, said = m["user_s"] + m["system_s"], plain(said, 400)  # (what the program said: one line of it)
     # A signal, the processor time, the memory: what the bytes do not decide alone (undecided: the tip's are run once
     # more). An exit status that is not 0: what they decide.
     if m["signal"] == signal.SIGKILL and m["wall_s"] >= wall - 1:

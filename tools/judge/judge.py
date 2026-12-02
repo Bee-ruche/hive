@@ -65,7 +65,7 @@ import analysis  # noqa: E402
 import container  # noqa: E402
 import inputs as inputs_module  # noqa: E402
 import stats  # noqa: E402
-from reading import JudgeError, MachineFailure, Outputs, Refusal, clean, freeze, log, require  # noqa: E402
+from reading import JudgeError, MachineFailure, Outputs, Refusal, clean, freeze, log, plain, require  # noqa: E402
 
 COMMON_VERSION = 5   # the tag judge-v5
 JUDGE_VERSION = 3      # verdict.json's numbering: 2 = minizBee's judge (miniz-0031), 3 = the common judge (its tag in « common »)
@@ -334,7 +334,7 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
     r = container.own_command(docker, command, [(sources, "/sources", True), (tooling, "/tooling", True), (output, "/output", False)],
                               64, 900, failure, f"the compilation of {label}", label)
     if r.returncode != 0:
-        raise failure(f"the compilation of {label} failed: " + clean(r.stderr))
+        raise failure(f"the compilation of {label} failed: " + plain(r.stderr))
     obj_folder = os.path.join(output, "obj")
     if os.path.islink(obj_folder) or not os.path.isdir(obj_folder):
         raise failure(f"{label}: no obj/ folder after the build")
@@ -362,7 +362,7 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
     r = container.own_command(docker, ["sh", "-c", script, "surveys"] + objects,
                               [(output, "/build", True), (surveys_folder, "/surveys", False)], 64, 900, failure, f"{label}: analysis surveys", label)
     if r.returncode != 0:
-        raise failure(f"{label}: analysis surveys failed: " + clean(r.stderr))
+        raise failure(f"{label}: analysis surveys failed: " + plain(r.stderr))
     try:  # (what the build left, read: a link, a special file, a file missing or too large is `failure`'s)
         surveys = {key: require(surveys_folder, name, 256 << 20).decode("utf-8", "replace") for key, name in SURVEYS}
         for o in objects:  # each object is in each survey (objdump: « <object>:     file format … »)

@@ -41,7 +41,7 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import container  # noqa: E402
-from reading import JudgeError, MachineFailure, Refusal, clean, log, read_output  # noqa: E402
+from reading import JudgeError, MachineFailure, Refusal, clean, log, plain, read_output  # noqa: E402
 
 MANIFEST = "bee/reference/project.json"
 BUILD_REFERENCE, BUILD_UNIT = "bee/reference/build-reference", "bee/reference/build-unit"
@@ -321,7 +321,7 @@ def launch(docker, command, mounts, pids, seconds, blame, what, entry=None):
     except Refusal:  # container.Docker.launch's word for a container that ran and was stopped at its time
         raise blame(f"{what}: stopped at its time bound ({seconds} s)") from None
     if ran.returncode != 0:
-        raise blame(f"{what}: exit status {ran.returncode}. " + clean(ran.stderr, 600))
+        raise blame(f"{what}: exit status {ran.returncode}. " + plain(ran.stderr, 600))
     return ran
 
 

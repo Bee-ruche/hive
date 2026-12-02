@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from reading import JudgeError, MachineFailure, Refusal, clean, copy_out, log
+from reading import JudgeError, MachineFailure, Refusal, clean, copy_out, log, plain
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ISOLATION = ["--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -270,6 +270,21 @@ def compile_stopwatch(docker, workdir):
     return stopwatch
 
 
+def give_back(root, quiet=False, mounted=True):
+    """An execution's tmpfs unmounted at once (never detached: one still in use is an error, ruche-0117) and its folder
+    removed. With an exception already in flight (`quiet`), a failure here is said in the log and replaces nothing (a
+    refusal stays a refusal, the judge's stop its stop); the folder then stays, and the next launch gives it back first
+    (`mounted` False: unmounted only if it still is), or stops with the error."""
+    try:
+        if mounted or os.path.ismount(root):
+            mount_point("umount", root)
+        os.rmdir(root)
+    except (JudgeError, OSError, subprocess.SubprocessError) as error:
+        if not quiet:
+            raise
+        log(f"an execution's tmpfs could not be given back ({clean(str(error), 300)}): given back at the next launch, or an error then")
+
+
 class Execution:
     """Runs a plan of commands in a container, under the common judge's chrono launcher."""
 
@@ -293,6 +308,8 @@ class Execution:
         token = secrets.token_hex(16)
         entry = "\n".join([token, f"{int(timeout_seconds)} {int(bool(valgrind))}"] + lines) + "\n"
         root = os.path.join(self.workdir, "execution")  # the same path each time: one execution at a time
+        if os.path.lexists(root):  # left by a launch whose tmpfs could not be given back while an exception was in flight
+            give_back(root, mounted=False)
         os.mkdir(root)
         mount_point("mount", "-t", "tmpfs", "-o", f"{TMPFS},uid={os.getuid()},gid={os.getgid()}", "tmpfs", root)
         try:
@@ -317,11 +334,12 @@ class Execution:
                 if blame is Refusal:
                     raise
                 raise blame(f"{variant}: {error}") from None
-        finally:
-            mount_point("umount", root)
-            os.rmdir(root)
+        except BaseException:
+            give_back(root, quiet=True)  # (what is in flight, a refusal or the judge's stop, stays what it is)
+            raise
+        give_back(root)
         if r.returncode != 0:
-            raise blame(f"the launcher failed for {variant} (code {r.returncode}): " + clean(r.stderr))
+            raise blame(f"the launcher failed for {variant} (code {r.returncode}): " + plain(r.stderr))
         measurements = {}
         lines = [l for l in r.stdout.decode("utf-8", "replace").splitlines() if l.strip()]
         if len(lines) != len(plan):
@@ -334,7 +352,7 @@ class Execution:
             if not isinstance(m, dict) or m.get("token") != token or m.get("label") != label:
                 raise blame(f"{variant}: measurement line not authentic ({label})")
             if m.get("code") != 0 or m.get("signal") != 0:
-                raise blame(f"{variant}/{label}: code {m.get('code')}, signal {m.get('signal')}. " + clean(r.stderr, 800))
+                raise blame(f"{variant}/{label}: code {m.get('code')}, signal {m.get('signal')}. " + plain(r.stderr, 800))
             if valgrind and not isinstance(m.get("instructions"), int):
                 raise blame(f"{variant}/{label}: Valgrind's summary missing or unreadable")
             measurements[label] = m
