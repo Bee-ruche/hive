@@ -62,10 +62,14 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `next-run`, for each job of those workflows that calls `Bee-ruche/hive`'s `next.yml` (below, "The next run, asked
   for by the run"): it names the same commit as the run's job in the same workflow, one that holds `next.yml` (a
   commit without it makes GitHub refuse the whole workflow), and its `if:` reads `${{ !cancelled() && github.ref ==
-  'refs/heads/<the branch the run's job names>' }}`. Another commit, a commit without `next.yml`, another branch, a
-  guard without `!cancelled()`, none, or such a job in a workflow with no job that calls the run is WRONG; a guard
+  'refs/heads/<the branch the run's job names>' }}`; its `needs:` names the run's job, its `permissions:` give
+  `actions: write`, and its `with:` gives `next_minutes` a whole number from 10 to 180. Another commit, a commit
+  without `next.yml`, another branch, a guard without `!cancelled()`, none, needs without the run's job, no
+  `actions: write` (each run would only warn), `next_minutes` missing or 0 (the job would be skipped without a word)
+  or out of bounds, or such a job in a workflow with no job that calls the run is WRONG; a guard or a `next_minutes`
   written otherwise is CANNOT. A caller without such a job is no fault: a NOTE says the runs then come only when
-  GitHub's schedule or a person starts one. Its `next_minutes` is not read.
+  GitHub's schedule or a person starts one. Where no job calls the run at all, `caller` says MISSING and this line
+  says nothing.
 - `hive-commit`: the commit the caller names is on the hive's main, as the clone the command runs from knows it. The
   line also names that clone's own commit: the run uses the pinned one, whatever the doctor runs at. It is CANNOT when
   that tree is no clone, does not hold the commit, or does not show it on its main, which may be older than the
@@ -673,7 +677,8 @@ What the job does, in one step:
    branch and made in the last six hours, is not over (queued, waiting behind the concurrency group, in progress):
    someone, the schedule or a script asked first. An older run that is still not over is a ghost (GitHub lost it, or
    it waits for a runner that never comes): it is not counted, so that it cannot stop the chain for ever, and a
-   warning names it, with how to cancel it by hand (below, "Is the chain alive?").
+   warning names it, with how to cancel it by hand (below, "Is the chain alive?"). Should `date` not tell the time six
+   hours ago, a warning says so, and every run not over counts, a ghost too.
 4. It asks for a run of the caller's workflow on the branch this run ran on (`POST
    repos/<owner>/<name>/actions/workflows/<file>/dispatches`).
 

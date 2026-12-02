@@ -9252,6 +9252,7 @@ if (( pause > 0 )); then
 fi
 listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status) \(.head_branch) \(.created_at)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; exit 0; }
 recent="$(date -u -d "6 hours ago" +%Y-%m-%dT%H:%M:%SZ)"  # a run older than that, not over, is a ghost: not counted
+[[ -n "$recent" ]] || warn "the time six hours ago could not be told: every run of $file on $branch that is not over counts, a ghost too"
 ghosts="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 < recent { print $1 " " $2 " since " $4 }')"
 [[ -z "$ghosts" ]] || warn "a run of $file on $branch is not over after more than 6 hours, and is not counted (${ghosts//$'\n'/, }): if it is stuck, cancel it by hand (gh run cancel <id>)"
 others="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 >= recent { print $1 " " $2 }')"
@@ -9319,7 +9320,10 @@ exit 0
                           "repos/$REPOSITORY/actions/workflows/$file/dispatches"])
         self.assertEqual(self.STEP.count("gh api"), 2, "the helper's two tries, and no other call of gh")
         self.assertEqual(len(re.findall(r"github\.token", self.uncommented)), 1)
-        self.assertIsNone(re.search(r"<\s*[\"'$/~.]", self.STEP), "no file read in: awk's < and the shell's <= compare, <id> is a word")
+        self.assertEqual((self.STEP.count("$4 < recent"), self.STEP.count("<id>")), (1, 1))
+        self.assertIsNone(re.search(r"<(?!=)", self.STEP.replace("$4 < recent", "").replace("<id>", "")),
+                          "no file read in, no here-string, no process read: but awk's < (a comparison of times), the word <id> of a warning, "
+                          "and the shell's <= (comparisons of numbers), no <")
         for word in ("checkout", "./", "~/", "/tmp", "GITHUB_WORKSPACE", "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH"):
             self.assertNotIn(word, self.STEP, word)
 
@@ -9410,22 +9414,29 @@ else:
 
     OWN = [(123, "in_progress", "master", 300), (99, "completed", "master", 1500)]
 
-    def step(self, minutes="20", started_ago=300, runs=None, fails=None, ref=None, run_id=None, jq=False):
+    def step(self, minutes="20", started_ago=300, runs=None, fails=None, ref=None, run_id=None, jq=False, hours_ago=True, language="C.UTF-8"):
         """The step, run with bash -e as the runner runs it, gh and sleep replaced by stand-ins: gh answers this run's
         jobs (the first began `started_ago` seconds ago) and the workflow's runs (`runs`: by default this one, in
         progress, and an older one, over) in GitHub's JSON, and fails the first fails[kind] times it is asked a kind of
-        question (jobs, runs, dispatch). (exit code, what it printed, the questions gh was asked, the seconds slept)."""
+        question (jobs, runs, dispatch); date cannot tell the time six hours ago unless hours_ago; the step's language
+        is `language` (LANG and LC_ALL). (exit code, what it printed, the questions gh was asked, the seconds slept)."""
         folder = Path(tempfile.mkdtemp(prefix="next-step-"))
         self.addCleanup(shutil.rmtree, folder, True)
         (folder / "bin").mkdir()
         (folder / "bin/gh").write_text(self.GH)
         (folder / "bin/sleep").write_text("#!/bin/sh\necho \"$1\" >> \"$FAKE/sleep.log\"\n")
-        for name in ("gh", "sleep"):
+        names = ["gh", "sleep"]
+        if not hours_ago:
+            (folder / "bin/date").write_text(f"#!/bin/sh\ncase \"$*\" in *'hours ago'*) echo 'date: invalid date' >&2; exit 1 ;; esac\n"
+                                             f"exec {shutil.which('date')} \"$@\"\n")
+            names.append("date")
+        for name in names:
             os.chmod(folder / "bin" / name, 0o755)
         environment = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "FAKE": str(folder), "MINUTES": minutes, "REPOSITORY": self.REPOSITORY,
                        "RUN_ID": self.RUN_ID if run_id is None else run_id, "WORKFLOW_REF": self.REF if ref is None else ref, "GH_TOKEN": "t",
                        "JOBS_JSON": self.jobs_json(started_ago), "RUNS_JSON": self.runs_json(self.OWN if runs is None else runs),
-                       "USE_JQ": "1" if jq else "0", "LANG": "C.UTF-8", **{f"FAIL_{kind}": str(count) for kind, count in (fails or {}).items()}}
+                       "USE_JQ": "1" if jq else "0", "LANG": language, "LC_ALL": language,
+                       **{f"FAIL_{kind}": str(count) for kind, count in (fails or {}).items()}}
         ran = subprocess.run(["bash", "-e", "-c", self.STEP], env=environment, capture_output=True, text=True, timeout=60)
         asked = (folder / "gh.log").read_text().splitlines() if (folder / "gh.log").exists() else []
         slept = (folder / "sleep.log").read_text().split() if (folder / "sleep.log").exists() else []
@@ -9488,6 +9499,40 @@ else:
                 code, said, asked, _ = self.step(runs=[(124, "in_progress", branch, 60)] + self.OWN)
                 self.assertEqual((code, asked[-1]), (0, self.DISPATCH), said)
                 self.assertNotIn("::warning::", said)
+
+    def test_without_the_time_six_hours_ago_every_run_not_over_counts(self):
+        """A date that cannot tell the time six hours ago: one warning says so, and every run on the branch that is not
+        over counts, a ghost too (the cautious side: no run is asked while one might be waiting)."""
+        warned = "::warning::next run: the time six hours ago could not be told: every run of hive.yml on master that is not over counts, a ghost too"
+        code, said, asked, _ = self.step(runs=[(124, "queued", "master", 7 * 3600)] + self.OWN, hours_ago=False)
+        self.assertEqual((code, asked, said.count(warned)), (0, [self.JOBS, self.RUNS], 1), said)
+        self.assertIn("a run of hive.yml already waits or runs (124 queued): no run is asked", said)
+        self.assertNotIn("is not counted", said)
+        code, said, asked, _ = self.step(hours_ago=False)
+        self.assertEqual((code, asked[-1], said.count(warned)), (0, self.DISPATCH, 1), said)
+
+    HOSTILE = sorted(name for name in (subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split() if shutil.which("locale") else [])
+                     if re.search(r"(?i)\.utf-?8\Z", name) and not name.lower().startswith(("c.", "posix")))
+
+    def branches_in(self, language):
+        for branch, taken in (("feature/x", True), ("café", False), ("naïve/x", False), ("été", False)):
+            with self.subTest(language=language, branch=branch):
+                code, said, asked, _ = self.step(ref=f"Bee-ruche/toyBee/.github/workflows/hive.yml@refs/heads/{branch}",
+                                                 runs=[(123, "in_progress", branch, 300)], language=language)
+                self.assertEqual((code, bool(asked)), (0, taken), said)
+
+    def test_branch_names_are_held_to_ascii_in_a_utf8_language(self):
+        """The step's patterns are ASCII whatever the runner's language (it sets LC_ALL=C): under C.UTF-8, a branch
+        name with a letter outside ASCII gets no run, one of ASCII letters does."""
+        self.assertIn("export LC_ALL=C ", self.STEP)
+        self.branches_in("C.UTF-8")
+
+    @unittest.skipUnless(HOSTILE, "no UTF-8 language here but C's, in which [A-Za-z] could take an accented letter (the hive's test image has "
+                                  "C, C.utf8 and POSIX alone)")
+    def test_branch_names_are_held_to_ascii_in_every_language_installed(self):
+        """The same in each language installed whose ranges may follow its own order of letters (en_US.UTF-8, fr_FR.UTF-8...)."""
+        for language in self.HOSTILE:
+            self.branches_in(language)
 
     def test_each_question_is_asked_once_more_and_a_failure_fails_nothing(self):
         """A question GitHub does not answer is asked once more, 30 seconds later. If it fails again: without the
@@ -18966,17 +19011,20 @@ class TestTheDoctor(Base):
 
     NEXT_GUARD = "    if: ${{ !cancelled() && github.ref == 'refs/heads/stable' }}\n"
 
-    def next_job(self, ref=None, guard=NEXT_GUARD):
-        return (f"  next:\n    needs: hive\n{guard}    permissions:\n      actions: write\n"
-                f"    uses: Bee-ruche/hive/.github/workflows/next.yml@{ref or self.hive_commit}\n    with:\n      next_minutes: 20\n")
+    def next_job(self, ref=None, guard=NEXT_GUARD, needs="    needs: hive\n", permissions="    permissions:\n      actions: write\n",
+                 given="    with:\n      next_minutes: 20\n"):
+        return f"  next:\n{needs}{guard}{permissions}    uses: Bee-ruche/hive/.github/workflows/next.yml@{ref or self.hive_commit}\n{given}"
 
     def test_the_job_that_asks_for_the_next_run_is_checked_beside_the_run(self):
         """next-run (docs/hosting.md, "The next run, asked for by the run"): a caller without the job is no fault, and
         a NOTE says the runs then come when GitHub or a person starts them. With it: OK when it names the run's own
         commit, which holds next.yml, and is guarded on the run's branch with !cancelled(), as the example caller
-        gives it; WRONG for another commit than the run's, a commit without next.yml (GitHub refuses the whole
-        workflow), another branch (skipped without a word), a guard without !cancelled() (skipped after a run that
-        failed), no guard, or a workflow with no job that calls the run; CANNOT for a guard it does not read."""
+        gives it, after the run's job, with actions: write and next_minutes from 10 to 180; WRONG for another commit
+        than the run's, a commit without next.yml (GitHub refuses the whole workflow), another branch (skipped without
+        a word), a guard without !cancelled() (skipped after a run that failed), no guard, needs that do not name the
+        run's job, no actions: write (each run only warns), next_minutes missing or 0 (skipped without a word) or out of
+        bounds, or a workflow with no job that calls the run; CANNOT for a guard or a next_minutes it does not read.
+        A caller with no job that calls the run is the caller's MISSING alone."""
         self.healthy()
         code, lines = self.doctor()
         self.assertEqual((code, self.said(lines, "next-run")), (0, [("NOTE", "no job of the caller asks for the next run after each run: the runs "
@@ -18986,7 +19034,8 @@ class TestTheDoctor(Base):
         self.published_file(self.CALLER, example.replace("0" * 40, self.hive_commit).replace("refs/heads/master", "refs/heads/stable"))
         code, lines = self.doctor()
         self.assertEqual((code, self.said(lines, "next-run")),
-                         (0, [("OK", f"{self.CALLER} asks for the next run after each run, at {self.hive_commit}, guarded on refs/heads/stable")]), lines)
+                         (0, [("OK", f"{self.CALLER} asks for the next run after each run, every 20 minutes, at {self.hive_commit}, guarded on "
+                                     "refs/heads/stable")]), lines)
         self.assertEqual(self.word(lines, "caller"), "OK")
         for job, word, words in ((self.next_job(ref=self.off_main), "WRONG", f"next.yml is called at {self.off_main}, and the run at {self.hive_commit}"),
                                  (self.next_job(guard=self.NEXT_GUARD.replace("stable", "main")), "WRONG",
@@ -18994,7 +19043,20 @@ class TestTheDoctor(Base):
                                  (self.next_job(guard="    if: github.ref == 'refs/heads/stable'\n"), "WRONG", "lacks !cancelled()"),
                                  (self.next_job(guard=""), "WRONG", "its job has no guard"),
                                  (self.next_job(guard="    if: always()\n"), "CANNOT", "not one this command reads"),
-                                 (self.next_job(guard="    if: \"${{ !cancelled() && github.ref == 'refs/heads/stable' }}\" # quoted\n"), "OK", "asks for")):
+                                 (self.next_job(guard="    if: \"${{ !cancelled() && github.ref == 'refs/heads/stable' }}\" # quoted\n"), "OK", "asks for"),
+                                 (self.next_job(needs=""), "WRONG", "its job's needs name no job, not the job that calls the run (hive)"),
+                                 (self.next_job(needs="    needs: page\n"), "WRONG", "its job's needs name page, not the job that calls the run"),
+                                 (self.next_job(needs="    needs:\n      - hive # the run\n"), "OK", "asks for"),
+                                 (self.next_job(needs="    needs: [\"hive\"]\n"), "OK", "asks for"),
+                                 (self.next_job(permissions=""), "WRONG", "is not given actions: write"),
+                                 (self.next_job(permissions="    permissions:\n      actions: read\n"), "WRONG", "is not given actions: write"),
+                                 (self.next_job(permissions="    permissions: write-all\n"), "OK", "asks for"),
+                                 (self.next_job(given=""), "WRONG", "gives next_minutes no value (with:): the job is then skipped at every run"),
+                                 (self.next_job(given="    with:\n      next_minutes: 0\n"), "WRONG", "gives next_minutes 0 (with:)"),
+                                 (self.next_job(given="    with:\n      next_minutes: 5\n"), "WRONG", "gives next_minutes 5, not a whole number from 10 to 180"),
+                                 (self.next_job(given="    with:\n      next_minutes: 360\n"), "WRONG", "not a whole number from 10 to 180"),
+                                 (self.next_job(given="    with:\n      next_minutes: ${{ vars.NEXT }}\n"), "CANNOT", "an expression this command does not read"),
+                                 (self.next_job(given="    with:\n      next_minutes: 30 # half an hour\n"), "OK", "every 30 minutes")):
             with self.subTest(job=job):
                 self.published_file(self.CALLER, self.caller() + job)
                 code, lines = self.doctor()
@@ -19010,6 +19072,11 @@ class TestTheDoctor(Base):
         code, lines = self.doctor()
         self.assertEqual((code, self.word(lines, "next-run")), (1, "WRONG"), lines)
         self.assertIn("no job of the same workflow calls the hive's run", self.text(lines, "next-run"))
+        self.published_file(".github/workflows/other.yml", None)
+        self.published_file(self.CALLER, "name: Hive\non:\n  workflow_dispatch:\njobs:\n" + self.next_job())
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "caller"), self.said(lines, "next-run")), (1, "MISSING", []),
+                         "no job calls the run: the caller's line says so, and nothing more is said of the next run's job")
 
     def test_the_hives_commit_is_looked_for_in_the_hives_own_clone_and_the_doctors_own_is_said(self):
         """OK when the hive's clone here holds the commit on its main; CANNOT when it is no clone, or does not show the

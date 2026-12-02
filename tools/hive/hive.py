@@ -8849,13 +8849,17 @@ def caller_of(repo, commit):
 
 
 def next_jobs_of(repo, commit):
-    """[(workflow path, the ref it calls the hive's next.yml at, the ref the « if: » of the same job names or None,
-    whether that « if: » runs the job after a run that failed (!cancelled()), that « if: » as written when it is one
-    this command does not read, or None)]: the jobs that ask for the project's next run after each run
-    (docs/hosting.md, "The next run, asked for by the run"), read as caller_of reads the run's."""
+    """The jobs that ask for the project's next run after each run (docs/hosting.md, "The next run, asked for by the
+    run"), read as caller_of reads the run's, each a dict: path (its workflow), ref (the commit it calls the hive's
+    next.yml at), guard (the ref its « if: » names, or None), after_all (whether that « if: » runs it after a run that
+    failed: !cancelled()), written (that « if: » as written when it is one this command does not read, or None),
+    needs (the jobs its « needs: » names), may_start (whether its « permissions: » give actions: write), minutes
+    (what its « with: » gives next_minutes, as written, or None), runs (the names of the jobs of the same workflow
+    that call the hive's run)."""
     files, _ = workflow_files(repo, commit)
     found = []
     for path, lines in files:
+        runs = [job_of(lines, index)[0] for index, line in enumerate(lines) if CALLER_USES.fullmatch(line)]
         for index, line in enumerate(lines):
             used = CALLER_NEXT.fullmatch(line)
             if not used:
@@ -8863,8 +8867,70 @@ def next_jobs_of(repo, commit):
             written, _ = job_keys(lines, index)
             after_all, plain = NEXT_IF.fullmatch(written or ""), CALLER_IF.fullmatch(written or "")
             guard = (after_all or plain).group(1) if after_all or plain else None
-            found.append((path, used.group(1), guard, bool(after_all), written if written and guard is None else None))
+            _, keys = job_of(lines, index)
+            needs = keys.get("needs", (None, ""))
+            needs = [name.strip(" \"'") for name in needs[1].strip("[]").split(",") if name.strip(" \"'")] if needs[1] else \
+                [item[2:].strip(" \"'") for item in children(lines, needs[0]) if item.startswith("- ")] if needs[0] is not None else []
+            granted = keys.get("permissions", (None, ""))
+            may_start = granted[1] == "write-all" or (granted[0] is not None and not granted[1] and
+                                                      any(re.fullmatch(r"actions:\s*[\"']?write[\"']?", item) for item in children(lines, granted[0])))
+            given = keys.get("with", (None, ""))
+            minutes = next((item.partition(":")[2].strip() for item in (children(lines, given[0]) if given[0] is not None else [])
+                            if item.partition(":")[0].strip() == "next_minutes"), None)
+            found.append({"path": path, "ref": used.group(1), "guard": guard, "after_all": bool(after_all),
+                          "written": written if written and guard is None else None, "needs": needs, "may_start": may_start,
+                          "minutes": minutes, "runs": runs})
     return found
+
+
+def job_of(lines, index):
+    """(the name of the job whose key is lines[index], or None; {key: (the index of its line, what follows « key: »)}
+    for each key of that job, the first of each name): the keys at the depth of lines[index], before or after it
+    (within JOB_LINES_MOST lines), up to the first line less deep, which before it is the job's name."""
+    depth, name, keys = len(lines[index]) - len(lines[index].lstrip(" ")), None, {}
+    for step in (-1, 1):
+        for other in range(index, index + step * (JOB_LINES_MOST + 1), step):
+            if not 0 <= other < len(lines):
+                break
+            text = without_comment(lines[other])
+            if not text.strip():
+                continue
+            if len(text) - len(text.lstrip(" ")) < depth:
+                if step == -1 and text.strip().endswith(":"):
+                    name = text.strip()[:-1].strip(" \"'")
+                break
+            if len(text) - len(text.lstrip(" ")) == depth:
+                key, colon, rest = text.strip().partition(":")
+                if colon:
+                    keys.setdefault(key.strip(), (other, rest.strip()))
+    return name, keys
+
+
+def children(lines, index):
+    """The lines one level below lines[index] (up to the first line no deeper than it), stripped, comments and blank
+    lines left out."""
+    depth, found = len(lines[index]) - len(lines[index].lstrip(" ")), []
+    for text in lines[index + 1:index + 1 + JOB_LINES_MOST]:
+        text = without_comment(text)
+        if not text.strip():
+            continue
+        if len(text) - len(text.lstrip(" ")) <= depth:
+            break
+        found.append(text.strip())
+    return found
+
+
+def without_comment(line):
+    """A line of a workflow without its comment: from a « # » at its start or after a space, outside quotes."""
+    quoted = None
+    for place, c in enumerate(line):
+        if quoted:
+            quoted = None if c == quoted else quoted
+        elif c in "\"'":
+            quoted = c
+        elif c == "#" and (place == 0 or line[place - 1] in " \t"):
+            return line[:place].rstrip()
+    return line.rstrip()
 
 
 def workflow_files(repo, commit):
@@ -9710,19 +9776,24 @@ def doctor_next(out, seen, calls):
     """The job that asks for the next run after each run (NEXT_RUN), on a line of its own (next-run), as the example
     caller gives it (next_jobs_of): in the workflow whose job calls the run, at the very commit that job names (a
     commit without next.yml makes GitHub refuse the whole workflow), guarded on the branch the run's job names and run
-    after a run that failed (« if: ${{ !cancelled() && github.ref == ... }} »). A caller without one is no fault: the
-    runs then come when GitHub's schedule or a person starts them, which a NOTE says. Its next_minutes is not read."""
+    after a run that failed (« if: ${{ !cancelled() && github.ref == ... }} »), after the run's job (needs), given
+    actions: write, and next_minutes a whole number from 10 to 180 (a job without it, or with 0, is skipped without a
+    word; one outside those bounds asks for nothing). A caller without such a job is no fault: the runs then come when
+    GitHub's schedule or a person starts them, which a NOTE says. With no job that calls the run, the caller's own
+    line says so, and nothing more is said here."""
+    if not calls:
+        return
     nexts = next_jobs_of(seen.repo, seen.commit)
     if not nexts:
-        if calls:
-            out.say("NOTE", "next-run", "no job of the caller asks for the next run after each run: the runs then come only when GitHub's "
-                                        f"schedule, or a person, starts one ({NEXT_RUN})")
+        out.say("NOTE", "next-run", "no job of the caller asks for the next run after each run: the runs then come only when GitHub's "
+                                    f"schedule, or a person, starts one ({NEXT_RUN})")
         return
     runs = {}
     for path, ref, guard, _, _ in calls:
         runs.setdefault(path, (ref, guard))
     asked = f"if: ${{{{ !cancelled() && github.ref == 'refs/heads/{seen.published}' }}}}"
-    for path, ref, guard, after_all, written in nexts[:CALLERS_SHOWN]:
+    for job in nexts[:CALLERS_SHOWN]:
+        path, ref, guard, minutes = job["path"], job["ref"], job["guard"], job["minutes"]
         run_ref, run_guard = runs.get(path, (None, None))
         branch = run_guard or f"refs/heads/{seen.published}"
         if run_ref is None:
@@ -9730,17 +9801,32 @@ def doctor_next(out, seen, calls):
         elif ref != run_ref:
             out.say("WRONG", "next-run", f"next.yml is called at {ref}, and the run at {run_ref}: both uses lines name the same commit, one of the "
                                          f"hive's main that holds next.yml ({NEXT_RUN}): {path}")
-        elif written is not None:
-            out.say("CANNOT", "next-run", f"its job's guard is not one this command reads ({NEXT_RUN}, asks {asked}): {path}: {written}")
+        elif job["written"] is not None:
+            out.say("CANNOT", "next-run", f"its job's guard is not one this command reads ({NEXT_RUN}, asks {asked}): {path}: {job['written']}")
         elif guard is None:
             out.say("WRONG", "next-run", f"its job has no guard: the example caller gives it {asked}, so that it asks after the run, on the "
                                          f"published branch alone ({NEXT_RUN}): {path}")
         elif guard != branch:
             out.say("WRONG", "next-run", f"its job's guard names {guard}, and the run's job {branch}: it is skipped at every run, without a word, "
                                          f"and the chain never starts ({NEXT_RUN}): {path}")
-        elif not after_all:
+        elif not job["after_all"]:
             out.say("WRONG", "next-run", f"its job's guard lacks !cancelled(): it is skipped after a run that failed, and the chain stops there "
                                          f"({NEXT_RUN}, asks {asked}): {path}")
+        elif not set(job["needs"]) & set(job["runs"]):
+            out.say("WRONG", "next-run", f"its job's needs name {', '.join(job['needs']) or 'no job'}, not the job that calls the run "
+                                         f"({', '.join(name for name in job['runs'] if name) or 'unnamed'}): it would ask while the run is still going, or "
+                                         f"before it ({NEXT_RUN}, needs: hive): {path}")
+        elif not job["may_start"]:
+            out.say("WRONG", "next-run", f"its job is not given actions: write (permissions), and GitHub refuses its request: each run only warns, "
+                                         f"and the chain never starts ({NEXT_RUN}): {path}")
+        elif minutes is None or minutes == "0":
+            out.say("WRONG", "next-run", f"its job gives next_minutes {'no value' if minutes is None else '0'} (with:): the job is then skipped at "
+                                         f"every run, without a word; give it a whole number from 10 to 180, 20 in the example ({NEXT_RUN}): {path}")
+        elif "${{" in minutes:
+            out.say("CANNOT", "next-run", f"its job's next_minutes is an expression this command does not read ({NEXT_RUN}): {path}: {minutes}")
+        elif not (re.fullmatch(r"[1-9][0-9]{1,2}", minutes) and 10 <= int(minutes) <= 180):
+            out.say("WRONG", "next-run", f"its job gives next_minutes {minutes}, not a whole number from 10 to 180: each run only warns, and the "
+                                         f"chain never starts ({NEXT_RUN}): {path}")
         elif ref == NO_COMMIT or not is_sha(ref):
             out.say("CANNOT", "next-run", f"next.yml is called at {ref}, the run's own pin, which names no commit yet (the caller's line says "
                                           f"so): {path}")
@@ -9748,7 +9834,7 @@ def doctor_next(out, seen, calls):
             out.say("WRONG", "next-run", f"the commit {ref} holds no {NEXT_WORKFLOW}: GitHub refuses the whole workflow, and no run starts at "
                                          f"all; move both uses lines to a commit of the hive's main that holds it ({NEXT_RUN}): {path}")
         else:
-            out.say("OK", "next-run", f"{path} asks for the next run after each run, at {ref}, guarded on {guard}")
+            out.say("OK", "next-run", f"{path} asks for the next run after each run, every {minutes} minutes, at {ref}, guarded on {guard}")
 
 
 def lacks_next(registry, commit):

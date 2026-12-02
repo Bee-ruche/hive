@@ -68,6 +68,7 @@ jobs:
           fi
           listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status) \(.head_branch) \(.created_at)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; exit 0; }
           recent="$(date -u -d "6 hours ago" +%Y-%m-%dT%H:%M:%SZ)"  # a run older than that, not over, is a ghost: not counted
+          [[ -n "$recent" ]] || warn "the time six hours ago could not be told: every run of $file on $branch that is not over counts, a ghost too"
           ghosts="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 < recent { print $1 " " $2 " since " $4 }')"
           [[ -z "$ghosts" ]] || warn "a run of $file on $branch is not over after more than 6 hours, and is not counted (${ghosts//$'\n'/, }): if it is stuck, cancel it by hand (gh run cancel <id>)"
           others="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 >= recent { print $1 " " $2 }')"
