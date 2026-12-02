@@ -206,8 +206,8 @@ class TestTheRunner(unittest.TestCase):
         slow = self.fake(compile_script="sleep 120")
         got = self.judge(slow, seconds=5)
         self.assertEqual({**got, "seconds": sorted(got["seconds"])},
-                         {"verdict": "limit", "step": "compile", "reason": "stopped at its time bound (5 s)", "seconds": ["compile"]})
-        self.assertGreaterEqual(got["seconds"]["compile"], 5, "the seconds the step took, its bound reached")
+                         {"verdict": "limit", "step": "compile", "reason": "stopped at its time bound (5 s), twice", "seconds": ["compile"]})
+        self.assertGreaterEqual(got["seconds"]["compile"], 10, "the seconds the step took, its two runs, each at its bound")
         heavy = self.fake(compile_script=': > "$4"', verify_script="tail /dev/zero")
         got = self.judge(heavy, memory="128m")
         self.assertEqual((got["verdict"], got["step"]), ("limit", "verify"), got)

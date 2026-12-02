@@ -24,7 +24,9 @@ depends on), and exits with the verdict's code:
 - 1 `refused` (the candidate's file, by one of the first two steps' reasons);
 - 2 `failed`, the judge's own failure, which says nothing of the proof (any other ending of a step, the second kernel's
   disagreement, and Docker's own failures);
-- 3 `limit`, the file's proof past one of the judge's bounds: a step stopped at its time or memory bound, or whose stack
+- 3 `limit`, the file's proof past one of the judge's bounds: a step stopped at its time bound twice (it is run once
+  more, one step per judgement at most: a busy machine can stop an honest step near its bound once) or at its memory
+  bound, or whose stack
   overflowed (Lean's or the second kernel's own words for it, on its error output), or a compiled module over its bound
   (written whole, or stopped by the full memory file system it is written in).
 
@@ -92,25 +94,56 @@ def last_line(data):
     return lines[-1] if lines else ""
 
 
-def step(docker, command, mounts, seconds, took=None, name=None):
-    """One step in its container: (ran, None), or (None, a verdict « limit ») where it was stopped at a bound. Docker's own
-    failure (MachineFailure) goes to the caller. The seconds the step took, on this machine's clock and with its
-    container's start and end, go to took[name] (hive.py measure reads them: no verdict depends on them)."""
+TIME_BOUND = "stopped at its time bound"
+
+
+def step(docker, command, mounts, seconds, took=None, name=None, again=None, spare=None):
+    """One step in its container: (ran, None), or (None, a verdict « limit ») where it was stopped at a bound. A step
+    stopped at its time bound is run once more (`again()` first, which gives back what it wrote), and is a limit only if
+    it is stopped there again: a busy machine can stop an honest step near its bound once, which a candidate is not
+    refused for. One step of a judgement at most is run once more (`spare`: {"runs": n}, shared by its steps), so that
+    the judgement keeps within the budget the kind counts (proof.budget). Memory, stack and size limits are a property of the file, not of the machine's load: no second run.
+    Docker's own failure (MachineFailure) goes to the caller. The seconds the step took, its runs added, on this
+    machine's clock and with its containers' start and end, go to took[name] (hive.py measure reads them: no verdict
+    depends on them)."""
+    ran, limit = once(docker, command, mounts, seconds, took, name)
+    if limit and limit.startswith(TIME_BOUND) and spare is not None and spare["runs"] > 0:
+        spare["runs"] -= 1
+        if again is not None:
+            again()
+        ran, limit = once(docker, command, mounts, seconds, took, name)
+        if limit and limit.startswith(TIME_BOUND):
+            limit += ", twice"
+    return ran, limit
+
+
+def once(docker, command, mounts, seconds, took, name):
+    """One run of a step (step)."""
     start = time.monotonic()
     try:
         ran = docker.launch(["timeout", "-s", "KILL", str(seconds + GRACE)] + command, mounts, pids=PIDS, timeout_seconds=seconds)
     except MachineFailure:
         raise
     except Refusal:  # Docker.launch's word for a container that ran and was stopped at its time
-        return None, f"stopped at its time bound ({seconds} s)"
+        return None, f"{TIME_BOUND} ({seconds} s)"
     finally:
         if took is not None:
-            took[name] = round(time.monotonic() - start, 1)
+            took[name] = round(took.get(name, 0) + time.monotonic() - start, 1)
     if ran.oom_killed:
         return None, "stopped at its memory bound"
     if ran.returncode not in (0, 1) and STACK.search(ran.stderr or b""):
         return None, f"its stack overflowed (exit {ran.returncode})"
     return ran, None
+
+
+def emptied(folder):
+    """The first step's folder emptied before it runs once more (what its first run left, no link followed)."""
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        else:
+            os.unlink(path)
 
 
 def written(folder):
@@ -210,11 +243,12 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
         if tmpfs:
             mount_point("mount", "-t", "tmpfs", "-o", f"size={olean_max + (1 << 20)},nr_inodes=16,mode=0777,nosuid,nodev,noexec",
                         "tmpfs", compiled, timeout=60)
-        lean_path = ["env", "LEAN_PATH=/workspace/lib"]
+        lean_path, spare = ["env", "LEAN_PATH=/workspace/lib"], {"runs": 1}  # (one step of the three run once more at most)
         try:
             ran, limit = step(docker, lean_path + ["/workspace/bin/bee_compile", "/workspace/allowed-kinds.txt",
                                                     f"/source/{MODULE}.lean", MODULE, f"/compiled/{MODULE}.olean"] + modules,
-                              [(workspace, "/workspace", True), (source, "/source", True), (compiled, "/compiled", False)], seconds, took, "compile")
+                              [(workspace, "/workspace", True), (source, "/source", True), (compiled, "/compiled", False)], seconds, took, "compile",
+                              again=lambda: emptied(compiled), spare=spare)
             if limit:
                 return verdict("limit", "compile", limit)
             said = last_line(ran.stdout)
@@ -237,7 +271,7 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
             os.chmod(os.path.join(crossed, names[0]), 0o444)
             os.chmod(crossed, 0o555)
             ran, limit = step(docker, lean_path + ["/workspace/bin/bee_verify", f"/crossed/{MODULE}.olean", statement] + modules,
-                              [(workspace, "/workspace", True), (crossed, "/crossed", True)], seconds, took, "verify")
+                              [(workspace, "/workspace", True), (crossed, "/crossed", True)], seconds, took, "verify", spare=spare)
             if limit:
                 return verdict("limit", "verify", limit)
             said = last_line(ran.stdout)
@@ -252,7 +286,7 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
             os.chmod(os.path.join(settings, "nanoda.json"), 0o444)
             os.chmod(settings, 0o555)
             ran, limit = step(docker, ["sh", "-c", KERNEL, "kernel", f"{statement}.solution"],
-                              [(workspace, "/workspace", True), (crossed, "/crossed", True), (settings, "/settings", True)], seconds, took, "kernel")
+                              [(workspace, "/workspace", True), (crossed, "/crossed", True), (settings, "/settings", True)], seconds, took, "kernel", spare=spare)
             if limit:
                 return verdict("limit", "kernel", limit)
             if ran.returncode == 0 and CHECKED.search(ran.stdout):

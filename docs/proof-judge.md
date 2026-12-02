@@ -124,7 +124,9 @@ list refuses until they are read.
 project (such checks can be long and heavy), with no network, read-only
 outside a scratch folder. The second kernel check counts within the time. A candidate's check that runs out of time or
 memory, whose stack overflows, or whose compiled module is over its bound, is refused: the candidate's proof exceeds the
-judge's bounds. Taking such a check for the judge's failure (P15: it says nothing of whether a proof exists) would
+judge's bounds. A step stopped at its time bound is first run once more (one step of a judgement at most, which the
+kind's budget counts): the load of a busy machine can stop an honest proof near its bound once, and only a second stop
+refuses it; memory, a stack overflow and the module's size are the file's own, refused at once. Taking such a check for the judge's failure (P15: it says nothing of whether a proof exists) would
 leave it to the candidate's own file whether it is judged at all. The bounds are the project's, published in its manifest and measured on the run's machine
 (`hive.py measure`), and the kind's canary shows, at each question about the tip, that this machine runs every step
 within them: a proof that does not fit them is the candidate's doing, as a unit past its time is in the reference kind.
@@ -254,7 +256,9 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     ending, and Docker's own failures, are the judge's failure; a step stopped at its time or memory bound, or whose
     stack overflowed (Lean's or Rust's own words for it), or a compiled module over its bound (written whole, or stopped by
     the full tmpfs it is written in), is a « limit », kept apart from both by the runner, which cannot tell a candidate
-    from the canary: the kind refuses a candidate for it, and takes the canary's for the machine's (section 4).
+    from the canary: the kind refuses a candidate for it, and takes the canary's for the machine's (section 4). A step
+    stopped at its time bound is run once more first, one step per judgement at most, and is a limit only if stopped there
+    again (« twice » in the reason).
   - **The third step, a second kernel**, in a container of its own: Lean's exporter (`lean4export`, in the release)
     writes the solution and all it rests on, and `nanoda`, a type checker written apart from Lean's kernel (in Rust,
     also in the release), checks again that they type-check. It is no audit of the statement: it compares no type with

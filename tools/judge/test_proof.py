@@ -368,11 +368,59 @@ class TestTheOutcomes(unittest.TestCase):
             ran.oom_killed = True
             return ran
 
-        for launch, words in ((timed_out, "stopped at its time bound"), (out_of_memory, "stopped at its memory bound")):
+        for launch, words, runs in ((timed_out, "stopped at its time bound (300 s), twice", 2), (out_of_memory, "stopped at its memory bound", 1)):
             with self.subTest(words=words):
-                code, report = self.answer(launch=launch)
+                launched = []
+
+                def counted(*args, **named):
+                    launched.append(args)
+                    return launch(*args, **named)
+                code, report = self.answer(launch=counted)
                 self.assertEqual((code, report["code"], report["runner"]["verdict"], "fault" in report), (1, 1, "limit", False), report)
                 self.assertIn(words, report["reason"])
+                self.assertEqual(len(launched), runs, "a time bound reached is tried once more; a memory bound is not")
+
+    def test_a_step_stopped_once_at_its_time_bound_runs_once_more_and_one_step_alone(self):
+        """A busy machine can stop an honest step near its time bound once: the step is run once more, and its second run
+        decides (here a refusal, its own words, then an acceptance's first step). One step of a judgement at most is run
+        once more, so that the judgement keeps within the kind's budget: a second step stopped at its time is refused."""
+        def answers(*outcomes):
+            left = list(outcomes)
+
+            def launch(*args, **named):
+                outcome = left.pop(0)
+                if isinstance(outcome, BaseException):
+                    raise outcome
+                ran = subprocess.CompletedProcess(args, outcome[0], outcome[1], b"")
+                ran.oom_killed = False
+                return ran
+            return launch, left
+        late = Refusal("timeout of 300 s exceeded in the container (timeout)")
+        launch, left = answers(late, (1, b"REFUSED a tactic the list does not hold\n"))
+        code, report = self.answer(launch=launch)
+        self.assertEqual((code, report["runner"]["verdict"], report["runner"]["step"], left), (1, "refused", "compile", []), report)
+        self.assertIn("REFUSED a tactic", report["reason"])
+        # the first step run once more and done (it writes nothing here: the judge's failure, « left 0 entries »), never a limit
+        launch, left = answers(late, (0, b"COMPILED Candidate\n"))
+        code, report = self.answer(launch=launch)
+        self.assertEqual((code, report["runner"]["verdict"], left), (2, "failed", []), report)
+        self.assertIn("left 0 entries", report["reason"])
+        # the first step stopped once and then done, its module written; the second step stopped at its time: refused at once
+        def compiled(*args, **named):
+            folder = next(host for host, target, _ in args[1] if target == "/compiled")
+            Path(folder, "Candidate.olean").write_bytes(b"olean")
+            ran = subprocess.CompletedProcess(args, 0, b"COMPILED Candidate\n", b"")
+            ran.oom_killed = False
+            return ran
+        launch, left = answers(late, None, late)
+        with mock.patch.object(proof.container.Docker, "launch", side_effect=lambda *a, **k: compiled(*a, **k) if len(left) == 2 and left.pop(0) is None
+                               else launch(*a, **k)):
+            code, report = self.answer()
+        self.assertEqual((code, report["runner"]["verdict"], report["runner"]["step"], left), (1, "limit", "verify", []), report)
+        self.assertIn("stopped at its time bound (300 s)", report["reason"])
+        self.assertNotIn("twice", report["reason"])
+        self.assertEqual(proof.budget({"seconds": 100}), proof.COPY_SECONDS + proof.OVERHEAD + 5 * (100 + proof.OVERHEAD),
+                         "the budget counts the one step run once more")
 
     def test_a_timeout_of_the_kinds_own_containers_is_a_failure_to_judge_on_the_side_it_is(self):
         """The workspace's copy past its time is the machine's failure; the project's statements past theirs, the tip's

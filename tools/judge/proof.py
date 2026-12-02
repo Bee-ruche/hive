@@ -141,9 +141,10 @@ def proof_file(name):
 
 def budget(manifest):
     """The worst case of a candidate's whole judgement, in seconds: every container at its time bound (the workspace's
-    copy, the statements, then the runner's three steps). The question about the tip itself needs as much (the canary
-    goes through the same three) and is asked the same."""
-    return COPY_SECONDS + OVERHEAD + 4 * (manifest["seconds"] + OVERHEAD)
+    copy, the statements, then the runner's three steps, one of which is run once more where it is stopped at its time
+    bound, proof/run.py). The question about the tip itself needs as much (the canary goes through the same three) and is
+    asked the same."""
+    return COPY_SECONDS + OVERHEAD + 5 * (manifest["seconds"] + OVERHEAD)
 
 
 def statement_of(task_files, manifest):
