@@ -53,3 +53,15 @@ Read [docs/protocol.md](docs/protocol.md) first; [docs/join.md](docs/join.md) sa
 volunteer, and [docs/hosting.md](docs/hosting.md) what hosting the hive asks of a project.
 [docs/architect.md](docs/architect.md) is the path for a project's lead, from « I have a project » to « my hive
 runs ».
+
+## Rules, privacy, no warranty
+
+- [docs/listing.md](docs/listing.md): how a project is listed on the hive's home page (by checks a machine runs; the
+  hive chooses none), the rules a listed project keeps, and how to report one.
+- [PRIVACY.md](PRIVACY.md): what a project records about the people who work for it, where, and what they can ask.
+- [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): how to contribute, and how to report a weakness.
+- **No warranty.** The hive's protocol, tools and judges are given as they are, without any warranty, express or
+  implied, of fitness for a purpose or of freedom from faults. Those who build them are not liable for any harm that
+  comes of using them: to a volunteer's machine or account, to a project, or to anyone else. A project is its
+  architect's, and its files, tasks and code are theirs to answer for. The license of this repository is still to be
+  chosen; until it is, nothing here is licensed for reuse beyond reading it and taking part in a project.

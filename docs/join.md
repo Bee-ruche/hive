@@ -355,6 +355,10 @@ two hours.
 
 ## Honest limits
 
+- **Given as it is.** The hive and its tools come with no warranty, and those who build them are not liable for
+  harm that comes of using them ([README](../README.md), "Rules, privacy, no warranty"). A project is its architect's:
+  the hive lists projects by checks a machine runs, chooses none, and removes one only on a report that it breaks the
+  rules of [listing.md](listing.md). What a project records about you, and what you can ask: [PRIVACY.md](../PRIVACY.md).
 - **A pilot, by invitation.** The first opening is on one project, to the accounts its file lists. The opening to
   everyone waits for a whole round of review that finds nothing high or critical, and for the
   founder's word.
