@@ -483,17 +483,16 @@ def apart(rng, rounds, how_many, names):
 def run_apart(run, workdir, label, inputs, mixed, sides, plans, order, index, verification, scenarios, **options):
     """The verification inputs `apart` drew, run again in the measured modes `plans` names (one container per scenario,
     launched exactly as a timed or counted one: the same command, mounts and launcher), for A and for B, so that both
-    variants take the same work and time. `index`: {variant: outputs_by_input of its verification}. A's outputs are only
-    held to the paths A wrote in verification (same_paths: otherwise the base's harness breaks the contract, a failure to
-    judge), first; B's must be its outputs in verification, path for path, byte for byte (same_outputs): an output missing
-    or added here is B's refusal. Neither timed nor counted: an output recognised and answered from a table here gains
+    variants take the same work and time. `index`: {variant: outputs_by_input of its verification}. A's outputs say what
+    each scenario writes for each input (expected_paths: a part of what A wrote in verification, or the base's harness
+    breaks the contract, a failure to judge); B's must be exactly those paths, each byte for byte its own output in
+    verification (same_outputs): an output missing, added or other here is B's refusal. Neither timed nor counted: an output recognised and answered from a table here gains
     nothing. Returns (outputs compared, the containers' measurements by variant, for the step's record)."""
     folders = prepare(workdir, label, inputs, sides)
     raw, outputs = {}, {}
     for v in "AB":
         raw[v], outputs[v] = launch_by_side(run, v, folders, outputs_of(workdir, f"outputs-{label}-{v}", sides), plans, order, **options)
-    same_paths(index["A"], outputs["A"], mixed, scenarios, JudgeError, "A (the base)")
-    compared = same_outputs(index["B"], verification, outputs["B"], mixed, scenarios)
+    compared = same_outputs(expected_paths(index["A"], outputs["A"], mixed, scenarios), verification, outputs["B"])
     for v in "AB":
         outputs[v].check_unchanged()
     erase(outputs["A"], outputs["B"], folders)
@@ -511,41 +510,52 @@ def outputs_by_input(frozen):
     return index
 
 
-def same_paths(index, outputs, mixed, scenarios, blame, who):
-    """Each verification input run again in a measured mode (run_apart) has, in each scenario of its side, exactly the
-    outputs the variant wrote for it in verification: the same paths relative to the scenario's folder, its name there in
-    place of its name in verification, no more and no fewer (the harness writes the same outputs in every mode,
-    docs/common-judge.md). Anything else is `blame`'s: B's refusal; for A, the base's harness, a failure to judge.
-    Returns [(side, path in verification, path in the measured mode)]."""
-    written, pairs = outputs_by_input(outputs.frozen), []
+def written_in(written, side, name, scenario):
+    """The paths, relative to a scenario's folder, a variant wrote there for one input (`written`: outputs_by_input)."""
+    return {p[len(scenario) + 1:] for p in written.get((side, name), []) if p.startswith(scenario + "/")}
+
+
+def expected_paths(index, outputs, mixed, scenarios):
+    """What each verification input run again in a measured mode (run_apart) must leave, in each scenario of its side: the
+    paths A, the base, wrote there for it. A mode writes, for an input, a fixed part of what verification writes, the same
+    for A and B (docs/common-judge.md: a scenario may write only its own part, minizBee's decompression its d/ and e/ of
+    the d/, e/, ds/, es/ verification writes). A's part must hold at least one path, each one A wrote for the input in
+    verification (its name there in place of its name in verification); else the base's harness breaks the contract: a
+    failure to judge. `index`: A's verification, outputs_by_input. Returns {(side, name, scenario): {path there: its path in
+    verification}}."""
+    written, expected = outputs_by_input(outputs.frozen), {}
     for (side, name), verification_name in mixed.items():
-        expected = {}
+        renamed = {}
         for relative in index.get((side, verification_name), []):
             head, bar, last = relative.rpartition("/")
-            expected[f"{head}{bar}{name}{last[len(verification_name):]}"] = relative
-        if not expected:
-            raise JudgeError(f"{side}/{verification_name}: no output of {who} in verification for an input it was verified on: "
-                             "judge badly set up")
+            renamed[f"{head}{bar}{name}{last[len(verification_name):]}"] = relative
         for s in (s for s, c in scenarios if c == side):
-            found = {p[len(s) + 1:] for p in written.get((side, name), []) if p.startswith(s + "/")}
-            if found != set(expected):
-                missing, more = sorted(set(expected) - found), sorted(found - set(expected))
-                raise blame(f"scenario {s}: {who} wrote other outputs for a verification input than in verification ("
-                            + "; ".join(([f"missing: {clean(missing[0], 120)}"] if missing else [])
-                                        + ([f"more: {clean(more[0], 120)}"] if more else [])) + ")")
-            pairs += [(side, expected[p], f"{s}/{p}") for p in sorted(found)]
-    return pairs
+            found = written_in(written, side, name, s)
+            if not found or not found <= set(renamed):
+                raise JudgeError(f"scenario {s}: A (the base) wrote, for a verification input, "
+                                 + (f"an output it did not write in verification ({clean(sorted(found - set(renamed))[0], 120)})"
+                                    if found else "no output") + ": the base's harness breaks the contract of its modes")
+            expected[(side, name, s)] = {p: renamed[p] for p in sorted(found)}
+    return expected
 
 
-def same_outputs(index, verification, outputs, mixed, scenarios):
-    """B's outputs of each verification input run again in a measured mode (run_apart): exactly the paths it wrote for it in
-    verification (same_paths), each, byte for byte, its own output there; anything else is B's refusal. Returns the number
-    compared."""
-    pairs = same_paths(index, outputs, mixed, scenarios, Refusal, "B")
-    for side, relative, measured in pairs:
-        if outputs.written(side, measured) != verification.written(side, relative):
-            raise Refusal(f"scenario {measured.split('/', 1)[0]}: B's output differs from its output in verification for the same input")
-    return len(pairs)
+def same_outputs(expected, verification, outputs):
+    """B's outputs of each verification input run again in a measured mode (run_apart): in each scenario, exactly the paths
+    A wrote there (expected_paths), none missing and none more, each, byte for byte, B's own output in verification at
+    that path; anything else is B's refusal. Returns the number compared."""
+    written, compared = outputs_by_input(outputs.frozen), 0
+    for (side, name, s), paths in expected.items():
+        found = written_in(written, side, name, s)
+        if found != set(paths):
+            missing, more = sorted(set(paths) - found), sorted(found - set(paths))
+            raise Refusal(f"scenario {s}: B wrote other outputs for a verification input than the base writes in that mode ("
+                          + "; ".join(([f"missing: {clean(missing[0], 120)}"] if missing else [])
+                                      + ([f"more: {clean(more[0], 120)}"] if more else [])) + ")")
+        for path, relative in paths.items():
+            if outputs.written(side, f"{s}/{path}") != verification.written(side, relative):
+                raise Refusal(f"scenario {s}: B's output differs from its output in verification for the same input")
+            compared += 1
+    return compared
 
 
 def variant(build_folder, folder):

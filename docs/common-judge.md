@@ -101,13 +101,15 @@ call (the instruction itself) stays a suspicious construct of the kind `instruct
 **The harness.** It is called with no argument; its descriptor 0 carries 256 bytes: the line `<mode> /inputs /outputs`
 (mode `verify` or a scenario's name), padded with spaces and ended by a newline; `/inputs/list` gives one line
 `<side> <name> <integer>` per input, whose bytes are in `/inputs/<side>/<name>`. In a scenario, it treats any
-input of its side as in verification.
+input of its side as in verification, and writes for it a fixed part of what verification writes for it (all of it, or its
+own part: minizBee's verification writes c/, s/, m/ for a raw input and d/, e/, ds/, es/ for a stream, its decompression d/
+and e/ alone), the same part in A and B, whatever the input.
 
 **What the harness guarantees the judged code (ruche-0037).** The same arguments, environment, descriptors, working directory
 and mounts in every mode (verification, timer, instruction count), one container per scenario; the mode reaches the harness on
 its descriptor 0, in a record of fixed length. The harness reads that record to its end, copies it, then erases it, its
-arguments and its environment before any call to the judged code, and does the same work and writes the same outputs in every
-mode. `/variant` holds the harness alone; inputs, harness, `chrono` and the output folder carry fixed times. Inputs are
+arguments and its environment before any call to the judged code, and writes in each mode its fixed part of what
+verification writes. `/variant` holds the harness alone; inputs, harness, `chrono` and the output folder carry fixed times. Inputs are
 shuffled and renamed (`e0000`…) in every mode; the plugin keeps its own names, translated by `Outputs`. These conditions do not
 hide everything about the run: the wall clock stays readable, and the instruction count runs under Valgrind, which the judged
 code can detect. Running the verification inputs again in the measured modes is the backstop. Every verification input is
@@ -115,9 +117,10 @@ verified; after the repetitions, the verification inputs of each measured side a
 its side, and, within the instruction count's prefix, ⌈n/r⌉ of them per side (taken in turn in an order drawn from the judge's
 seed, warm-up included in r) under the counter: in containers of their own, launched exactly as a timed or counted one (the
 same command, mounts and launcher), for A and for B alike, and neither timed nor counted. A wrong output fails the judgement
-whatever the mode, and B's outputs of each of those inputs must be, in each scenario, exactly the outputs it wrote for it in
-verification, path for path (none missing, none more) and byte for byte: anything else is B's refusal. A's are held to the
-paths A wrote in verification: otherwise the base's harness does not write the same outputs in every mode, a failure to judge. A measured
+whatever the mode. In each scenario, A's outputs of each of those inputs say what that mode writes for it: at least one, each
+a path A wrote for it in verification (otherwise the base's harness breaks this contract, a failure to judge). B's must be
+exactly those paths (none missing, none more), each byte for byte B's own output in verification at that path: anything
+else is B's refusal (`judge.expected_paths`, `same_outputs`). A measured
 side without verification inputs is an error. Verification inputs are corpus bytes as they are: none is part of
 what is timed or counted, which holds only the inputs the plugin perturbs at each repetition, known to no candidate in advance
 (a check of the objects for corpus bytes could not stand for that: an input is told by its digest or its size alone). A scenario may return a fixed metric computed on its
