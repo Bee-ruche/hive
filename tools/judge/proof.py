@@ -56,7 +56,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import container  # noqa: E402
 import reference  # noqa: E402  (the second kind's reading of trees and its bounded folders, as the relay kind uses them)
-from reading import JudgeError, MachineFailure, Refusal, clean, log, read_output  # noqa: E402
+from reading import JudgeError, MachineFailure, Refusal, clean, log, plain, read_output  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROOF = os.path.join(HERE, "proof")
@@ -517,6 +517,7 @@ def main(argv=None):
 
 def stop(code, message, json_path, fault=None):
     """The judge stops (1 refused, 2 failure to judge): the reason on the error output, and in the report."""
+    message = plain(message, 4000)  # (one line, no mention, no link: whatever the reason quotes)
     print(message, file=sys.stderr)
     try:
         write_report(json_path, {"kind": "proof", "code": code, "reason": message, **({"fault": fault} if fault else {}), **STATE})

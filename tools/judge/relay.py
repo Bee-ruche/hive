@@ -807,6 +807,7 @@ def main(argv=None):
 
 def stop(code, message, json_path, fault=None):
     """The judge stops (1 refused, 2 failure to judge): the reason on the error output, and in the report."""
+    message = plain(message, 4000)  # (one line, no mention, no link: whatever the reason quotes)
     print(message, file=sys.stderr)
     try:
         write_report(json_path, {"kind": "relay", "code": code, "reason": message, **({"fault": fault} if fault else {}), **STATE})

@@ -178,7 +178,9 @@ Safety rules, checked by the common judge (adversarial review of 28 October):
 - the plugin sees the outputs only through `reading.Outputs`, which records what it has read: at each
   step, each input must have had at least one output of B read, otherwise the judge stops (code 2);
 - the plugin runs nothing that the container produced and never puts bytes from the
-  container into a message without `reading.clean`; any unexpected exception is an error (code 2);
+  container into a message without `reading.clean`; any unexpected exception is an error (code 2); every reason a judge
+  writes out (its error output, its report) goes through `reading.plain` once more: one line, and no mention or link
+  (`@`, `http`, `www.`, `mailto:`, `ftp:`, `#12`, `org/repo#12`, `GH-12`, a Markdown link) wherever the reason is shown;
 - a harness never sizes a buffer from the judged code alone (a known bound of the format, at the least);
 - the instruction analysis covers only x86-64: on another architecture, the judge flags it as a
   suspicious construct (a guardian reviews);
@@ -241,7 +243,10 @@ base against itself (the hive's question about the tip) the same within one cont
 never the caller's SIGTERM) stops a judgement in which B's containers took at least twice A's and a minute more
 (`judge.TOO_SLOW`, `TOO_SLOW_FLOOR`), and at least half of the judgement's time (the time went to B, not to the image, the
 plugin's corpus or A), the judge refuses B, « too slow » (code 1). A candidate slower than the base, but by less than that, still
-costs a failure to judge. The containers of the judge's own commands (builds, surveys, chrono's
+costs a failure to judge. B's build is B's own time too: an honest candidate whose build is much heavier than the base's
+(more code to compile) adds to its share, and in a judgement the clock stops, that alone can pass the threshold; the margin
+of twice the base's and a minute is meant for ordinary growth, and the time a project gives a judgement must leave room for
+its builds. The containers of the judge's own commands (builds, surveys, chrono's
 compilation) run under `timeout -s KILL`, inside, 30 seconds after their bound (`container.GRACE`), and each execution
 under chrono's own clock: none outlives its bound if the judge is killed. The hive runs the judge in a session of its own,
 its containers under a label of its own (`BEE_JUDGE_LABEL`); past its time it sends SIGTERM, kills the session a minute

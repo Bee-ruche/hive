@@ -334,6 +334,17 @@ class TestSafeReading(unittest.TestCase):
         said = reading.plain(b"line one\n@octocat see https://x.example/\x1b[31m\r\nHTTP://y ::warning::\n\n", 500)
         self.assertEqual(said, "line one @ octocat see hxxps://x.example/?[31m? HxxP://y : :warning: :")
         self.assertEqual(reading.plain("x" * 50 + "\nend", 10), "x" * 6 + " end", "the end kept, as clean keeps it")
+        said = reading.plain("see www.x.org, ftp://h, MAILTO:a, #12, org/repo#7, GH-3, [a](b), #define, a#b", 500)
+        self.assertEqual(said, "see www[.]x.org, fxp://h, MAILTO[:]a, # 12, org/repo# 7, GH -3, [a] (b), #define, a#b")
+        self.assertLessEqual(len(reading.plain("@" * 100, 50)), 50, "within its maximum once spaced out")
+        # every reason a judge writes out goes through it, whatever it quotes (a file name, an extract, said)
+        with mock.patch.dict(judge.FAILURE, json=None, judge={}), contextlib.redirect_stderr(io.StringIO()) as said:
+            judge.stop_it(1, "judge: REFUSAL: rle.c\n@octocat https://x #9")
+        self.assertEqual(said.getvalue(), "judge: REFUSAL: rle.c @ octocat hxxps://x # 9\n")
+        for module in ("reference", "relay", "proof"):
+            with contextlib.redirect_stderr(io.StringIO()) as said:
+                __import__(module).stop(1, "judge: REFUSED: a\n@b http://c", None)
+            self.assertEqual(said.getvalue(), "judge: REFUSED: a @ b hxxp://c\n", module)
         import reference
         import relay
         for module in (container, judge, reference, relay):

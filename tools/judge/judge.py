@@ -958,6 +958,7 @@ def write_report(path, report):
 def stop_it(code, message, fault=False, tip=False):
     """The judge stops (1 refusal, 2 error): the message on standard error and, with --json, in judge.json (ruche-0136);
     `fault`: a failure of the machine (judge.machine_failure); `tip`: the tip's fault (TipFault, judge.fault « tip »)."""
+    message = plain(message, 4000)  # (one line, no mention, no link: whatever the reason quotes)
     print(message, file=sys.stderr)
     try:
         write_report(FAILURE.get("json"), {"judge": dict(FAILURE.get("judge", {}), code=code, outcome=ISSUES[code], machine_failure=fault,

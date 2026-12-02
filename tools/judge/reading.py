@@ -40,11 +40,17 @@ def clean(data, maximum=1500):
 
 
 def plain(data, maximum=1500):
-    """Text a judged program wrote (its error output, a compiler's quoting its sources), as a verdict's reason quotes it:
-    clean's, on one line (each run of blanks and line breaks one space: it writes no line of its own), each « @ » followed by
-    a space (it mentions nobody where the reason is posted) and « http » written « hxxp » (it makes no link)."""
-    text = " ".join(clean(data, maximum).split()).replace("@", "@ ")
-    return re.sub("(?i)(h)tt(p)", r"\1xx\2", text)
+    """Text a judged program wrote (its error output, a compiler's quoting its sources, a file name), as a verdict's reason
+    quotes it, and every reason as a judge writes it out (stop): clean's, on one line (each run of blanks and line breaks
+    one space: it writes no line of its own), and nothing a page that shows the reason (GitHub's, for one) turns into a
+    mention or a link: each « @ » followed by a space, « http » written « hxxp », « ftp: » « fxp: », « www. » « www[.] »,
+    « mailto: » « mailto[:] », « # » before a digit followed by a space (an issue: #12, org/repo#12), « GH- » before a
+    digit « GH - », and a Markdown link's « ]( » « ] (». At most `maximum` characters, its end kept, as clean keeps it."""
+    text = " ".join(clean(data, maximum).split()).replace("@", "@ ").replace("](", "] (")
+    for pattern, replacement in ((r"(h)tt(p)", r"\1xx\2"), (r"(f)t(p:)", r"\1x\2"), (r"(www)\.", r"\1[.]"), (r"(mailto):", r"\1[:]"),
+                                 (r"#(?=\d)", "# "), (r"\b(GH)-(?=\d)", r"\1 -")):
+        text = re.sub("(?i)" + pattern, replacement, text)
+    return text[-maximum:] if maximum else text
 
 
 def read_output(root, relative, maximum=OUTPUT_FILE_MAX):
