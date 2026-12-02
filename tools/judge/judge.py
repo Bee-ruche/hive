@@ -72,6 +72,7 @@ ISSUES = {0: "correct", 1: "refusal", 2: "environment_error"}  # judge.json's ju
 FAILURE = {}  # what judge.json says when the judge stops (code 1 or 2): its path and the judge's identity, set by main
 # A base holds its plugin at PLUGIN_PATH; its names are those below (docs/common-judge.md), its metrics' directions DIRECTIONS.
 PLUGIN_PATH = os.path.join("bee", "judge", "project.py")
+HIVE_FOLDER = "bee"  # what the project holds for the hive: the judge's plugin and whatever it reads, never a candidate's to change
 DIRECTIONS = ("higher", "lower")  # a metric's direction: which value is the better
 REQUIRED_ATTRIBUTES = ("NAME", "SOURCES", "REQUIRED_SOURCES", "TOOLING", "BASE_HEADERS", "BUILD",
                        "PREFIXES", "SIDES", "SCENARIOS", "INSTRUCTIONS", "METRICS")
@@ -227,7 +228,7 @@ def copy_sources(repo, destination, patterns, required, blame=Refusal):
 def judges_files_untouched(tooling, source_b, plugin):
     """Refusal unless the candidate's tree (B) holds, at every file this judge takes from the base and runs, either
     nothing or exactly what the base holds there: its plugin (PLUGIN_PATH, which runs in this very process), its BUILD
-    script and its TOOLING folders, as `tooling` (the base the judge loads them from) holds them. The judge runs the
+    script, its TOOLING folders and the whole of the hive's folder (bee/), as `tooling` (the base the judge loads them from) holds them. The judge runs the
     base's and never judges B's, while the project integrates B's whole tree: an edit of them would reach the next
     judgement unjudged, the plugin outside any container. A project protects them (bee/**), and the reference and relay
     kinds hold the same of their own files; this holds it whatever the project's list says. B holding nothing there
@@ -257,7 +258,9 @@ def judges_files_untouched(tooling, source_b, plugin):
                 found[name] = ("other", None)
         return found
 
-    for relative in [PLUGIN_PATH, plugin.BUILD, *plugin.TOOLING]:
+    # The whole of the hive's folder (bee/) too: the plugin may import a module beside it, run a corpus generator or
+    # read a corpus there, on the host, none of which it names to the judge (the review of 2 December 2026).
+    for relative in [HIVE_FOLDER, PLUGIN_PATH, plugin.BUILD, *plugin.TOOLING]:
         theirs = listing(source_b, relative)
         if theirs and theirs != listing(tooling, relative):
             raise Refusal(f"the candidate changes a file the judge itself takes from the base ({clean(relative, 120)})")

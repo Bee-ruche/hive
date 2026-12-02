@@ -668,7 +668,8 @@ class TestTheJudgesOwnFiles(unittest.TestCase):
 
     def tree(self, root):
         for relative, text in (("bee/judge/project.py", "class Project: pass\n"), ("bee/judge/build.sh", "cc\n"),
-                               ("bee/judge/harness/main.c", "int main;\n"), ("include/a.h", "#define A\n"), ("src/a.c", "int a;\n")):
+                               ("bee/judge/harness/main.c", "int main;\n"), ("include/a.h", "#define A\n"), ("src/a.c", "int a;\n"),
+                               ("bee/corpus/k000", "the corpus\n")):
             os.makedirs(os.path.dirname(os.path.join(root, relative)), exist_ok=True)
             with open(os.path.join(root, relative), "w") as f:
                 f.write(text)
@@ -693,7 +694,9 @@ class TestTheJudgesOwnFiles(unittest.TestCase):
         os.makedirs(os.path.join(a, "bee", "judge", "__pycache__"))
         judge.judges_files_untouched(a, b, self.Plugin)  # (the base's own caches, once its plugin was loaded: no difference)
         for relative, change in (("bee/judge/project.py", "import os  # anything at all\n"), ("bee/judge/build.sh", "cc -O0\n"),
-                                 ("bee/judge/harness/main.c", "int main = 1;\n"), ("bee/judge/harness/extra.c", "int x;\n")):
+                                 ("bee/judge/harness/main.c", "int main = 1;\n"), ("bee/judge/harness/extra.c", "int x;\n"),
+                                 ("bee/judge/helper.py", "import os\n"), ("bee/corpus/k000", "fewer bytes\n"),
+                                 ("bee/gen.py", "print()\n")):
             with self.subTest(relative):
                 c = tempfile.mkdtemp()
                 self.addCleanup(shutil.rmtree, c)
