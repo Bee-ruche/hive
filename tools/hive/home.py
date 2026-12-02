@@ -8,10 +8,15 @@ writes one file, <folder>/index.html: a card for each project that passes every 
 person chooses what is listed; a person may only remove a listed project afterwards, on a report under
 docs/listing.md (hive/delisted.json).
 
-When GitHub's API could not be asked (no answer, or its limit for readers with no account), it writes nothing and
-exits 1: a page short of projects for that reason would be wrong, and the site stays as it was.
+One project never stops the page: whatever goes wrong while a project is checked fails that project's checks, and
+the build goes on, within BUILD_SECONDS in all (a project not reached by then is « not checked in time »). When
+GitHub's API does not answer some questions (an outage, its limit), the page is made from the projects that were
+answered, and says how many could not be checked this time; only when GitHub's API answered nothing at all does it
+write nothing and exit 1, and the site stays as it was. The token in GITHUB_TOKEN, when there is one (the workflow's
+own, which reads), goes with the questions to GitHub's API alone (listing.fetch): never to a project's page, nor to git.
 
-Trust: projects are strangers. Of a project, the page shows numbers the hive counted from its public state, its
+Trust: projects are strangers. Of a project, the page shows the figures its own public state says (its architect
+writes that state; the hive does not count them again from anything else), its
 kind of judge (a word of the hive's own, hive.JUDGES), its name as hive/projects.json writes it (which the hive's
 own pattern holds) and the one-line description GitHub's API gives, bounded and stripped of control characters;
 nothing else of its files. Every text goes through html.escape, links are made from the listed name alone, and the
@@ -27,6 +32,7 @@ import hashlib
 import html
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -56,14 +62,19 @@ COST = ("What it costs a volunteer: their AI assistant's quota, and nothing else
         "worker can spend real money.)")
 HOW_LISTED = ("A project appears here when it passes every check of the listing, made by a program from public data at "
               "each build: a public repository under an open-source license, an owner account 90 days old, settings the "
-              "hive loads, a run in the last 24 hours, the warning beside its entry line, a public page, and nothing a "
-              "volunteer must hold. Nobody chooses. A person may only remove a listed project afterwards, on a report "
-              "that it breaks the published rules.")
+              "hive loads, a feed that says a run wrote it in the last 24 hours, the warning beside its entry line, a page "
+              "that answers, and nothing a volunteer must hold. Nobody chooses. A person may only remove a listed project "
+              "afterwards, on a report that it breaks the published rules.")
+JOINING = ("Being listed does not mean anyone may join a project: each project's own settings decide which accounts it "
+           "takes, and a project may take only the accounts it invites.")
+FIGURES = ("The figures on a card are what the project's own public state says (its feed and its ledger): its architect "
+           "writes that state, and the hive shows it as it is, without counting it again from anything else.")
+UNCHECKED = ("{count} of the projects could not be checked this time (GitHub's API did not answer, or the build ran out of "
+             "time): they are left out until a build checks them.")
+BUILD_SECONDS = 12 * 60  # the whole build's deadline, under the workflow job's 20 minutes
 # The entry lines of docs/join.md ("One task now", and "On a machine of yours, through Docker"), and the warning of
 # docs/architect.md ("A warning beside the line"), with the project's name: test_home.py holds them to those texts.
-ENTRY_LINES = (("In a session of your assistant",
-                "Work for the hive on {repository} with me, one task now: take https://github.com/Bee-ruche/hive afresh into "
-                "~/.hive/protocol and follow its docs/enter.md."),
+ENTRY_LINES = (("In a session of your assistant", listing.ENTRY_LINE),
                ("On a machine of yours, with Docker",
                 "Work for the hive on {repository} with me, one task now, on this machine with Docker: take "
                 "https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md."))
@@ -131,9 +142,9 @@ def card_html(card, index):
     return (f'<article class="card">\n<h3><a href="https://github.com/{e(repository)}">{e(repository)}</a></h3>\n'
             f'<p>{e(description)}</p>\n'
             f'<dl><dt>Judge</dt><dd>{judge}</dd>'
-            f'<dt>Tasks</dt><dd>{numbers["open"]} open, {numbers["done"]} done</dd>'
-            f'<dt>Members</dt><dd>{numbers["members"]} (accounts with accepted work)</dd>'
-            f'<dt>Last acceptance</dt><dd>{e(last)}</dd></dl>\n'
+            f'<dt>Tasks, as its state says</dt><dd>{numbers["open"]} open, {numbers["done"]} done</dd>'
+            f'<dt>Members, as its ledger says</dt><dd>{numbers["members"]} (accounts with accepted work)</dd>'
+            f'<dt>Last acceptance, as its ledger says</dt><dd>{e(last)}</dd></dl>\n'
             f'<p><a href="{e(listing.pages_address(repository))}">The project\'s page</a> · '
             f'<a href="https://github.com/{e(repository)}">Its repository</a></p>\n'
             + "\n".join(entries) + "\n"
@@ -141,9 +152,9 @@ def card_html(card, index):
             f'<a href="{e(WARNING_LINK)}">{e(WARNING_LINK)}</a>.</p>\n</article>')
 
 
-def render(cards, checked, instant, not_open=NOT_OPEN_YET):
+def render(cards, checked, instant, not_open=NOT_OPEN_YET, unchecked=0):
     """index.html, as text: the cards of the projects listed, in the order hive/projects.json names them; `checked`,
-    how many projects were checked."""
+    how many projects asked to be listed; `unchecked`, how many of them could not be checked this time."""
     parts = ["<!DOCTYPE html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
              f'<meta http-equiv="Content-Security-Policy" content="{e(CSP)}">',
@@ -154,7 +165,9 @@ def render(cards, checked, instant, not_open=NOT_OPEN_YET):
         parts.append(f'<p class="banner">{e(BANNER)}</p>')
     parts += ["<section>", *(f"<p>{e(sentence)}</p>" for sentence in WHAT), f"<p>{e(COST)}</p>", "</section>",
               "<section>", "<h2>Projects</h2>", f"<p>{e(HOW_LISTED)}</p>",
-              f"<p>{len(cards)} of the {checked} projects that asked to be listed pass the checks today.</p>"]
+              f"<p>{len(cards)} of the {checked} projects that asked to be listed pass the checks today.</p>",
+              *([f"<p>{e(UNCHECKED.format(count=unchecked))}</p>"] if unchecked else []),
+              f"<p>{e(JOINING)}</p>", f"<p>{e(FIGURES)}</p>"]
     if cards:
         parts += [card_html(card, index) for index, card in enumerate(cards)]
     else:
@@ -181,23 +194,26 @@ def write(folder, text):
     os.replace(temporary, target)
 
 
-def build(registry, out, instant=None, fetcher=None, reader=None, not_open=NOT_OPEN_YET, say=print):
+def build(registry, out, instant=None, fetcher=None, reader=None, not_open=NOT_OPEN_YET, say=print, token=None,
+          deadline=BUILD_SECONDS, clock=time.monotonic):
     """Checks every listed project, says each check, and writes the page; returns the exit code (0: written; 1:
-    GitHub's API could not be asked, nothing written)."""
+    GitHub's API answered nothing at all, nothing written)."""
     projects = hive.read_projects(registry)
-    checker = listing.Listing(registry, instant, fetcher, reader)
-    cards = []
+    checker = listing.Listing(registry, instant, fetcher, reader, token, deadline, clock)
+    cards, unchecked = [], 0
     for repository in projects:
         result = checker.check(repository)
         for line in listing.lines_of(result):
             say(line)
         if result["listed"]:
             cards.append(result["card"])
-    if checker.unanswered:
-        say(f"home: GitHub's API did not answer {checker.unanswered} question(s): no page is written")
+        elif result["unanswered"] or result["late"]:
+            unchecked += 1
+    if checker.unanswered and not checker.answered:
+        say(f"home: GitHub's API answered none of {checker.unanswered} question(s): no page is written")
         return 1
-    write(out, render(cards, len(projects), checker.instant, not_open))
-    say(f"home: {len(cards)} of {len(projects)} project(s) listed")
+    write(out, render(cards, len(projects), checker.instant, not_open, unchecked))
+    say(f"home: {len(cards)} of {len(projects)} project(s) listed" + (f", {unchecked} not checked this time" if unchecked else ""))
     return 0
 
 
@@ -206,8 +222,12 @@ def main(argv=None):
     parser.add_argument("--out", required=True, help="the folder index.html is written into")
     parser.add_argument("--registry", default=str(Path(__file__).resolve().parents[2]), help="the hive's repository (default: this one)")
     args = parser.parse_args(argv)
+    token = os.environ.get("GITHUB_TOKEN") or None
+    if token is not None and not listing.TOKEN.match(token):
+        print("home: GITHUB_TOKEN is not a token's shape: nothing is asked", file=sys.stderr)
+        return 2
     try:
-        return build(args.registry, args.out)
+        return build(args.registry, args.out, token=token)
     except hive.HiveError as error:
         print(f"home: {listing.said(error, 300)}", file=sys.stderr)
         return 2

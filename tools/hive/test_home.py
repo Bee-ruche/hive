@@ -18,6 +18,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
@@ -33,8 +34,9 @@ ROOT = Path(__file__).resolve().parents[2]
 NOW = dt.datetime(2026, 12, 2, 12, 0, 0, tzinfo=dt.timezone.utc)
 REPO = "Bee-ruche/toy"
 API = listing.API
+ENTRY = listing.ENTRY_LINE.format(repository=REPO)
 WARNED = ("# toy\n\n> **Before you paste this line:** it asks your AI assistant to work one task of `Bee-ruche/toy`...\n\n"
-          "```text\nWork for the hive on Bee-ruche/toy with me, one task now: take https://github.com/Bee-ruche/hive afresh\n```\n")
+          f"```text\n{ENTRY}\n```\n")
 
 
 def at(day, clock):
@@ -87,8 +89,9 @@ class Project:
         feed = None if self.feed is None else json.dumps(self.feed).encode()
         return (config, tasks, hive.Ledger(state), "a" * 40, "b" * 40, None, None, None), feed
 
-    def fetch(self, url, accept="application/vnd.github+json"):
+    def fetch(self, url, accept="application/vnd.github+json", token=None):
         self.asked = getattr(self, "asked", []) + [(url, accept)]
+        self.tokens = getattr(self, "tokens", []) + [(url, token)]
         status, body = self.answers.get(url, (404, b""))
         if isinstance(body, (dict, list)):
             body = json.dumps(body)
@@ -141,21 +144,26 @@ class TestTheChecks(Case):
         file_need = {"kind": "file", "name": "data.bin", "why": "the data the tests read", "url": "https://files.toy.org/data.bin",
                      "sha256": "a" * 64, "bytes": 100, "licence": "CC-BY-4.0"}
         document_need = {**file_need, "kind": "document", "name": "spec.pdf"}
+        unread = ["settings", "alive", "needs"]  # (the state is not read once a cheap check failed)
         cases = [
-            ("private", {repo: (200, {**good, "private": True})}, None, ["repository"]),
-            ("archived", {repo: (200, {**good, "archived": True})}, None, ["repository"]),
-            ("private, said otherwise than false", {repo: (200, {**good, "private": None})}, None, ["repository"]),
-            ("renamed: GitHub names another", {repo: (200, {**good, "full_name": "Bee-ruche/other"})}, None, ["repository"]),
-            ("unlicensed", {repo: (200, {**good, "license": None})}, None, ["license"]),
-            ("a license GitHub cannot name", {repo: (200, {**good, "license": {"spdx_id": "NOASSERTION"}})}, None, ["license"]),
-            ("a license not approved", {repo: (200, {**good, "license": {"spdx_id": "WTFPL"}})}, None, ["license"]),
-            ("an owner 89 days old", {user: (200, {"created_at": "2026-09-04T00:00:00Z"})}, None, ["owner"]),
-            ("an owner whose age cannot be read", {user: (200, {"created_at": "yesterday"})}, None, ["owner"]),
-            ("a README without the warning", {readme: (200, "Work for the hive on Bee-ruche/toy with me")}, None, ["warning"]),
+            ("private", {repo: (200, {**good, "private": True})}, None, ["repository", *unread]),
+            ("archived", {repo: (200, {**good, "archived": True})}, None, ["repository", *unread]),
+            ("private, said otherwise than false", {repo: (200, {**good, "private": None})}, None, ["repository", *unread]),
+            ("renamed: GitHub names another", {repo: (200, {**good, "full_name": "Bee-ruche/other"})}, None, ["repository", *unread]),
+            ("unlicensed", {repo: (200, {**good, "license": None})}, None, ["license", *unread]),
+            ("a license GitHub cannot name", {repo: (200, {**good, "license": {"spdx_id": "NOASSERTION"}})}, None, ["license", *unread]),
+            ("a license not approved", {repo: (200, {**good, "license": {"spdx_id": "WTFPL"}})}, None, ["license", *unread]),
+            ("an owner 89 days old", {user: (200, {"created_at": "2026-09-04T00:00:00Z"})}, None, ["owner", *unread]),
+            ("an owner whose age cannot be read", {user: (200, {"created_at": "yesterday"})}, None, ["owner", *unread]),
+            ("a README without the warning", {readme: (200, ENTRY + "\n")}, None, ["warning"]),
             ("a README without the line", {readme: (200, "Before you paste this line: careful")}, None, ["warning"]),
             ("the line for another project", {readme: (200, WARNED.replace("Bee-ruche/toy with", "Bee-ruche/toy2 with"))}, None, ["warning"]),
-            ("the warning far from the line", {readme: (200, "Before you paste this line" + "x" * 5000 + "Work for the hive on Bee-ruche/toy ")},
-             None, ["warning"]),
+            ("the line with more after it", {readme: (200, WARNED.replace("docs/enter.md.", "docs/enter.md. And then more."))}, None, ["warning"]),
+            ("the line quoted, not a line of its own", {readme: (200, WARNED.replace("```text\n", "```text\n> "))}, None, ["warning"]),
+            ("the line in an HTML comment", {readme: (200, f"Before you paste this line\n<!--\n{ENTRY}\n-->\n")}, None, ["warning"]),
+            ("the warning in an HTML comment", {readme: (200, f"<!-- Before you paste this line -->\n{ENTRY}\n")}, None, ["warning"]),
+            ("a comment left open hides the rest", {readme: (200, f"<!-- \nBefore you paste this line\n{ENTRY}\n")}, None, ["warning"]),
+            ("the warning far from the line", {readme: (200, "Before you paste this line" + "x" * 5000 + f"\n{ENTRY}\n")}, None, ["warning"]),
             ("no README", {readme: (404, b"")}, None, ["warning"]),
             ("no page", {page: (404, b"")}, None, ["page"]),
             ("a page that redirects", {page: (301, b"")}, None, ["page"]),
@@ -164,14 +172,15 @@ class TestTheChecks(Case):
             ("no feed", {}, lambda p: setattr(p, "feed", None), ["alive"]),
             ("a feed without its instant", {}, lambda p: setattr(p, "feed", {"generated_at": 12}), ["alive"]),
             ("a feed dated ahead", {}, lambda p: setattr(p, "feed", {"generated_at": "2026-12-02T13:00:00Z"}), ["alive"]),
+            ("a feed older than the ledger's newest line", {}, lambda p: setattr(p, "feed", {"generated_at": "2026-12-01T03:30:00Z"}), ["alive"]),
             ("a need of the kind file", {}, lambda p: p.raw.update(needs=[file_need]), ["needs"]),
             ("a need of the kind document", {}, lambda p: p.raw.update(needs=[document_need]), ["needs"]),
             ("a judge of no kind the hive holds", {}, lambda p: setattr(p, "kind", "astrology"), ["settings", "needs"]),
             ("settings that do not load", {}, lambda p: setattr(p, "unread", "settings"), ["settings", "alive", "needs"]),
             ("a state that cannot be reached", {}, lambda p: setattr(p, "unread", "unreachable"), ["settings", "alive", "needs"]),
             ("a ledger health cannot read", {}, lambda p: p.lines.append({"type": "deal", "task": "toy-0001"}), ["settings", "needs"]),
-            ("absent or private", {repo: (404, b"")}, None, ["repository", "license"]),
-            ("moved", {repo: (301, b"")}, None, ["repository", "license"]),
+            ("absent or private", {repo: (404, b"")}, None, ["repository", "license", *unread]),
+            ("moved", {repo: (301, b"")}, None, ["repository", "license", *unread]),
         ]
         for why, answers, change, failing in cases:
             with self.subTest(why):
@@ -198,16 +207,65 @@ class TestTheChecks(Case):
         self.assertEqual(self.failed(self.check()), [])
 
     def test_the_warning_beside_the_line_in_one_walk_and_the_nearest_pair(self):
-        repeated = ("Before you paste this line" + "y" * 100 + "\n") * 20000 + "z" * 3000 + "Work for the hive on Bee-ruche/toy x\n"
+        repeated = ("Before you paste this line" + "y" * 100 + "\n") * 20000 + "z" * 3000 + f"\n{ENTRY}\n"
         started = dt.datetime.now()
-        self.assertEqual(listing.Listing.warning(REPO, repeated), (True, "the warning and the entry line, 3127 characters apart (4000 at most)"))
+        self.assertEqual(listing.Listing.warning(REPO, repeated), (True, "the warning and the entry line, 3128 characters apart (4000 at most)"))
         self.assertLess((dt.datetime.now() - started).total_seconds(), 5, "a README that repeats both takes no square of their counts")
-        lines = "Work for the hive on Bee-ruche/toy a\n" * 20000
-        self.assertEqual(listing.Listing.warning(REPO, lines + "Before you paste this line" + lines)[1],
-                         "the warning and the entry line, 26 characters apart (4000 at most)")
-        for text, apart in (("Work for the hive on Bee-ruche/toy" + "x" * 10 + "Before you paste this line" + "x" * 3 + "Work for the hive on Bee-ruche/toy", 29),
-                            ("Before you paste this line" + "Work for the hive on Bee-ruche/toy " * 3, 26)):
-            self.assertEqual(listing.Listing.warning(REPO, text)[1], f"the warning and the entry line, {apart} characters apart (4000 at most)")
+        lines = f"{ENTRY}\n" * 20000
+        self.assertEqual(listing.Listing.warning(REPO, lines + "Before you paste this line\n" + lines)[1],
+                         "the warning and the entry line, 27 characters apart (4000 at most)")
+        self.assertTrue(listing.Listing.warning(REPO, f"Before you paste this line\r\n```\r\n  {ENTRY}  \r\n```\r\n")[0],
+                        "a line of its own, whatever spaces and line ends surround it")
+
+    def test_the_state_is_not_read_once_a_cheap_check_failed(self):
+        self.p.answers[f"{API}/users/Bee-ruche"] = (200, {"created_at": "2026-11-30T00:00:00Z"})
+        with mock.patch.object(self.p, "read", side_effect=AssertionError("read")) as read:
+            result = self.check()
+        read.assert_not_called()
+        self.assertEqual(dict((n, f) for n, _, f in result["checks"])["settings"], "not read: the repository, its license or its owner failed")
+
+    def test_whatever_goes_wrong_fails_that_project_alone(self):
+        for where, change, why in (
+                ("reader", lambda p: setattr(p, "read", mock.Mock(side_effect=RuntimeError("boom"))), "its public state could not be read (RuntimeError)"),
+                ("a ledger line that is no object", lambda p: p.lines.append([1]), None),
+                ("fetch", lambda p: setattr(p, "fetch", mock.Mock(side_effect=RuntimeError("boom"))),
+                 "the checks stopped on an error (RuntimeError)")):
+            with self.subTest(where):
+                project = Project(Path(self.tmp.name) / "states")
+                change(project)
+                result = self.check(project)
+                self.assertFalse(result["listed"])
+                self.assertIsNone(result["card"])
+                if why:
+                    self.assertIn(why, [found for _, _, found in result["checks"]])
+        with mock.patch.object(hive, "health", side_effect=ZeroDivisionError):
+            result = self.check()
+        self.assertEqual(dict((n, f) for n, _, f in result["checks"])["settings"], "its public state could not be counted (ZeroDivisionError)")
+
+    def test_public_state_puts_the_environment_back_whatever_happens(self):
+        before = dict(os.environ)
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "t0ken"}), \
+                mock.patch.object(hive, "read_public_state", side_effect=RuntimeError("boom")):
+            self.assertRaises(RuntimeError, listing.public_state, REPO)
+            self.assertEqual(os.environ.get("GITHUB_TOKEN"), "t0ken")
+        with mock.patch.object(hive, "anonymous", side_effect=OSError("half way")):
+            self.assertRaises(OSError, listing.public_state, REPO)
+        self.assertEqual(dict(os.environ), before)
+
+        def sees(repository, folder):
+            seen.append(dict(os.environ))
+            raise hive.Unread("unreachable")
+        seen = []
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "t0ken"}), mock.patch.object(hive, "read_public_state", side_effect=sees):
+            self.assertRaises(hive.Unread, listing.public_state, REPO)
+        self.assertNotIn("GITHUB_TOKEN", seen[0], "git never sees the token")
+
+    def test_a_deadline_leaves_the_projects_not_reached_unchecked(self):
+        ticks = iter([0, 5, 20, 30])
+        checker = listing.Listing(self.registry, NOW, self.p.fetch, self.p.read, deadline=10, clock=lambda: next(ticks))
+        self.assertTrue(checker.check(REPO)["listed"])
+        late = checker.check(REPO)
+        self.assertEqual((late["listed"], late["late"], {found for _, _, found in late["checks"]}), (False, True, {listing.LATE}))
 
     def test_an_owner_ninety_days_old_passes(self):
         self.p.answers[f"{API}/users/Bee-ruche"] = (200, {"created_at": "2026-09-03T12:00:00Z"})
@@ -266,6 +324,29 @@ class TestTheChecks(Case):
         self.assertEqual(opened.call_args.kwargs, {"timeout": listing.HTTP_SECONDS})
         self.assertEqual({k.lower() for k in request.headers}, {"accept", "user-agent"}, "no account, nothing of the user's")
 
+    def test_a_token_goes_to_githubs_api_alone(self):
+        for url in ("https://bee-ruche.github.io/toy/", "https://raw.githubusercontent.com/Bee-ruche/toy/main/README.md",
+                    "https://github.com/Bee-ruche/toy.git", "https://api.github.com.evil.org/x"):
+            with self.subTest(url=url):
+                self.assertRaises(ValueError, listing.fetch, url, token="t0ken")
+        self.assertRaises(ValueError, listing.fetch, "https://api.github.com/x", token="two words")
+        with mock.patch.object(listing._OPENER, "open", side_effect=TimeoutError("slow")) as opened:
+            listing.fetch("https://api.github.com/x", token="t0ken")
+        self.assertEqual(opened.call_args.args[0].get_header("Authorization"), "Bearer t0ken")
+        checker = listing.Listing(self.registry, NOW, self.p.fetch, self.p.read, token="t0ken")
+        checker.check(REPO)
+        self.assertEqual({url: token for url, token in self.p.tokens},
+                         {**{url: "t0ken" for url in self.p.answers if url.startswith(API + "/")}, listing.pages_address(REPO): None})
+
+    def test_a_request_has_a_deadline_in_all(self):
+        def slow(request, timeout):
+            time.sleep(3)
+
+        started = time.monotonic()
+        with mock.patch.object(listing, "HTTP_SECONDS", 0.2), mock.patch.object(listing._OPENER, "open", side_effect=slow):
+            self.assertEqual(listing.fetch("https://api.github.com/x"), (None, b""))
+        self.assertLess(time.monotonic() - started, 2)
+
     def test_the_command_line(self):
         out = io.StringIO()
         with mock.patch.object(listing, "fetch", side_effect=self.p.fetch), mock.patch.object(listing, "public_state", side_effect=self.p.read), \
@@ -317,9 +398,13 @@ class TestThePage(Case):
         self.assertEqual(said[-1], "home: 1 of 1 project(s) listed")
         self.assertIn('<a href="https://github.com/Bee-ruche/toy">Bee-ruche/toy</a>', text)
         self.assertIn("<p>A toy project</p>", text)
-        self.assertIn('<dt>Tasks</dt><dd>2 open, 2 done</dd>', text)
-        self.assertIn('<dt>Members</dt><dd>2 (accounts with accepted work)</dd>', text)
-        self.assertIn('<dt>Last acceptance</dt><dd>2026-12-01</dd>', text)
+        self.assertIn('<dt>Tasks, as its state says</dt><dd>2 open, 2 done</dd>', text)
+        self.assertIn('<dt>Members, as its ledger says</dt><dd>2 (accounts with accepted work)</dd>', text)
+        self.assertIn('<dt>Last acceptance, as its ledger says</dt><dd>2026-12-01</dd>', text)
+        self.assertIn(f"<p>{html.escape(home.JOINING)}</p>", text)
+        self.assertIn(f"<p>{html.escape(home.FIGURES)}</p>", text)
+        self.assertNotIn("could not be checked", text)
+        self.assertNotRegex(text.lower(), r"the hive count|hive counted|anyone can join")
         self.assertIn('<a href="https://github.com/Bee-ruche/hive/blob/main/docs/common-judge.md">common</a>', text)
         self.assertIn('<a href="https://bee-ruche.github.io/toy/">The project\x27s page</a>', text)
         for _, line in home.ENTRY_LINES:
@@ -406,11 +491,65 @@ class TestThePage(Case):
         self.assertIn("default-src 'none'", html.unescape(text))
         self.assertNotRegex(text, r"(?i)@import|url\(|<link|<iframe|<img|fonts\.g")
 
-    def test_no_page_when_github_does_not_answer(self):
-        self.p.answers[f"{API}/repos/{REPO}"] = (403, b"")
+    def two(self):
+        """Two listed projects, toy and port, each with its own answers: (fetch, read, port)."""
+        other = "Bee-ruche/port"
+        self.projects([REPO, other])
+        port = Project(Path(self.tmp.name) / "states", other)
+
+        def fetch(url, accept="application/vnd.github+json", **more):
+            return (port if "/port" in url else self.p).fetch(url, accept, **more)
+
+        def read(repository):
+            return (port if repository == other else self.p).read(repository)
+        return fetch, read, port
+
+    def test_no_page_when_github_answers_nothing_at_all(self):
+        for url in list(self.p.answers):
+            if url.startswith(API + "/"):
+                self.p.answers[url] = (403, b"")
         code, text, said = self.build()
         self.assertEqual((code, text), (1, None))
-        self.assertEqual(said[-1], "home: GitHub's API did not answer 1 question(s): no page is written")
+        self.assertEqual(said[-1], "home: GitHub's API answered none of 3 question(s): no page is written")
+
+    def test_an_outage_leaves_out_the_projects_not_answered_and_the_page_says_so(self):
+        fetch, read, port = self.two()
+        port.answers[f"{API}/repos/Bee-ruche/port"] = (502, b"")
+        out, said = Path(self.tmp.name) / "site", []
+        self.assertEqual(home.build(self.registry, out, NOW, fetch, read, True, said.append), 0)
+        text = (out / "index.html").read_text(encoding="utf-8")
+        self.assertIn("Bee-ruche/toy</a>", text)
+        self.assertNotIn("Bee-ruche/port", text)
+        self.assertIn(f"<p>{html.escape(home.UNCHECKED.format(count=1))}</p>", text)
+        self.assertEqual(said[-1], "home: 1 of 2 project(s) listed, 1 not checked this time")
+
+    def test_one_project_that_breaks_the_checks_stops_nothing_and_the_deadline_holds(self):
+        fetch, read, port = self.two()
+        self.projects(["Bee-ruche/toy", "Bee-ruche/port"])
+        self.p.read = mock.Mock(side_effect=RuntimeError("boom"))
+        out, said = Path(self.tmp.name) / "site", []
+        self.assertEqual(home.build(self.registry, out, NOW, fetch, read, True, said.append), 0)
+        self.assertIn("FAIL Bee-ruche/toy settings: its public state could not be read (RuntimeError)", said)
+        self.assertIn("LISTED Bee-ruche/port", said)
+        self.assertIn("Bee-ruche/port</a>", (out / "index.html").read_text(encoding="utf-8"))
+        ticks, said = iter([0, 1, 800]), []
+        self.assertEqual(home.build(self.registry, out, NOW, fetch, read, True, said.append, clock=lambda: next(ticks)), 0)
+        self.assertIn(f"FAIL Bee-ruche/port repository: {listing.LATE}", said)
+        self.assertIn(f"<p>{html.escape(home.UNCHECKED.format(count=1))}</p>", (out / "index.html").read_text(encoding="utf-8"))
+        self.assertEqual(home.BUILD_SECONDS, 720, "under the workflow job's 20 minutes")
+
+    def test_the_workflows_token_reaches_githubs_api_alone(self):
+        out = Path(self.tmp.name) / "out"
+        with mock.patch.object(listing, "fetch", side_effect=self.p.fetch), mock.patch.object(listing, "public_state", side_effect=self.p.read), \
+                contextlib.redirect_stdout(io.StringIO()), mock.patch.object(hive, "now", return_value=NOW), \
+                mock.patch.dict(os.environ, {"GITHUB_TOKEN": "ghs_t0ken"}):
+            self.assertEqual(home.main(["--out", str(out), "--registry", str(self.registry)]), 0)
+        self.assertEqual({url: token for url, token in self.p.tokens},
+                         {**{url: "ghs_t0ken" for url in self.p.answers if url.startswith(API + "/")}, listing.pages_address(REPO): None})
+        self.assertNotIn("ghs_t0ken", (out / "index.html").read_text(encoding="utf-8"))
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "bad value\n"}), contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(home.main(["--out", str(out), "--registry", str(self.registry)]), 2)
+        self.assertNotIn("bad value", said.getvalue())
 
     def test_the_command_line_writes_one_file(self):
         out = Path(self.tmp.name) / "out"
@@ -433,33 +572,40 @@ class TestThePage(Case):
         flat = " ".join(line[2:] for line in quoted.splitlines()).replace("**", "").replace("`", "")
         self.assertEqual(flat, f"{home.WARNING_HEAD} {home.WARNING.format(repository='<owner/project>')} {home.WARNING_LINK}.")
         self.assertIn(listing.WARNING_SENTENCE, home.WARNING_HEAD)
-        self.assertTrue(home.ENTRY_LINES[0][1].startswith(listing.LINE_START + "{repository} "))
+        self.assertIs(home.ENTRY_LINES[0][1], listing.ENTRY_LINE, "the line the listing looks for is the line the page shows")
 
 
 class TestTheHomeWorkflow(unittest.TestCase):
-    """.github/workflows/home.yml: builds the page with no token on a schedule and by hand, in the hive's own
-    repository alone; only its deploy job may deploy to GitHub Pages, with the official actions pinned by commit."""
+    """.github/workflows/home.yml: builds the page once a day and by hand, in the hive's own repository alone, with
+    the job's reading token for GitHub's API alone; only its deploy job may deploy to GitHub Pages, on the schedule
+    only while the repository's variable HOME_PAGES says so, with the official actions pinned by commit."""
 
     def test_least_privilege_and_pinned_actions(self):
         text = (ROOT / ".github/workflows/home.yml").read_text(encoding="utf-8")
         body = re.sub(r"(?m)^\s*#.*$\n?", "", text)
         self.assertIn("\npermissions: {}\n", body)
-        self.assertIn("  schedule:\n", body)
-        self.assertIn("  workflow_dispatch:\n", body)
+        on = re.search(r"(?ms)^on:\n(.*?)^\S", body).group(1)
+        self.assertEqual(re.findall(r"(?m)^  (\S+):", on), ["schedule", "workflow_dispatch"], "exactly a schedule and a start by hand")
+        self.assertRegex(on, r'\A  schedule:\n    - cron: "[0-9]{1,2} [0-9]{1,2} \* \* \*"\n  workflow_dispatch:\n\n?\Z', "once a day")
         build, deploy = body.split("\n  deploy:\n")
         self.assertIn("    permissions:\n      contents: read\n    steps:", build)
         self.assertIn("    permissions:\n      pages: write\n      id-token: write\n", deploy)
         self.assertNotIn("pages:", build.split("jobs:")[1])
         self.assertNotIn("id-token", build)
-        self.assertEqual(body.count("github.repository == 'Bee-ruche/hive'"), 2)
+        self.assertIn("    if: github.repository == 'Bee-ruche/hive'\n", build)
+        self.assertIn("    if: github.repository == 'Bee-ruche/hive' && (github.event_name == 'workflow_dispatch' || vars.HOME_PAGES == 'true')\n",
+                      deploy)
         for use in re.findall(r"uses: (\S+)", body):
             self.assertRegex(use, r"\Aactions/(checkout|upload-pages-artifact|deploy-pages)@[0-9a-f]{40}\Z")
-        self.assertIn("actions/upload-pages-artifact@", build)
-        self.assertIn("actions/deploy-pages@", deploy)
+        self.assertIn("actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0\n", build)
+        self.assertIn("actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1\n", deploy)
         self.assertNotIn("secrets", body)
-        self.assertNotIn("token", body.lower().replace("id-token", ""))
+        self.assertEqual(re.findall(r"(?i).*token.*", body.replace("id-token: write", "")),
+                         ["      - name: The page, from hive/projects.json and the listing's checks (the job's token for GitHub's API alone), held to "
+                          "plain files", "          GITHUB_TOKEN: ${{ github.token }}"],
+                         "the job's reading token, given to home.py alone, which sends it to GitHub's API alone")
         self.assertIn("persist-credentials: false", build)
-        self.assertIn("python3 tools/hive/home.py --out site", build)
+        self.assertIn("        env:\n          GITHUB_TOKEN: ${{ github.token }}\n        run: |\n          python3 tools/hive/home.py --out site\n", build)
 
 
 class TestTheStateReadFromGit(test_hive.Base):
@@ -487,8 +633,8 @@ class TestTheStateReadFromGit(test_hive.Base):
         (registry / listing.DELISTED_FILE).write_text('{"projects": []}')
         checker = listing.Listing(registry, hive.parse_iso(test_hive.NOW), project.fetch, lambda _: (read, feed))
         result = checker.check("Bee-ruche/toy")
-        self.assertEqual(result["checks"][listing.CHECKS.index("alive")][1:], (True, "a run wrote its feed at 2026-11-12T12:00:00Z, 0.0 hours ago "
-                                                                                   "(24 at most)"))
+        self.assertEqual(result["checks"][listing.CHECKS.index("alive")][1:], (True, "its feed says a run wrote it at 2026-11-12T12:00:00Z, "
+                                                                                   "0.0 hours ago (24 at most)"))
         self.assertEqual(self.failed_names(result), [])
 
     @staticmethod
