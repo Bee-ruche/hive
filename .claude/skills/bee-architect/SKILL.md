@@ -406,8 +406,9 @@ yet"). Inviting people beyond the architect waits for the founder's word, and so
 account (the `open` preset). Say so to the architect. Once the word is given:
 
 - **The settings**: the `invitation` preset, `members.only` listing the invited accounts' numbers, `members.most_active`
-  bounding the active members (10 in the preset, guardians or not); guardians where the judge gives a figure they may
-  waive (`docs/guardians.md`), with `members.per_guardian`.
+  bounding the active members (10 in the preset, guardians or not; the smaller bound binds, so with guardians set it
+  above what they cover, or null); guardians where the judge gives a figure they may waive (`docs/guardians.md`), with
+  `members.per_guardian`. The bound counts members active at once, not every account served over time.
 - **The cutter**: once tasks exist and the charter is written, the architect schedules it once a day, with its own
   guide, `.claude/skills/bee-cutter/`, under their account. Its prompt names the project, and says whether the
   commit the caller pins holds probes: the cutter publishes none until it is told so.

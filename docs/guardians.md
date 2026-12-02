@@ -6,7 +6,8 @@ thing only, which is to admit a commit the hive's judge refused for a figure the
 The commit is then judged again in full, and every such decision is a public line of the project's ledger, with
 the guardian's account on it (docs/protocol.md, "Guardians"). Such a project may also say how many active members
 one of its guardians covers: the hive counts the members (those that hold a task, or had a candidate accepted
-lately) and deals no task to a new one beyond what the project's guardians cover, so that a project's trusted base
+lately) and deals no task to a new one beyond what the project's guardians cover (or the smaller bound the project
+sets, below), so that a project's trusted base
 grows with its members (docs/protocol.md, "How tasks are dealt"). A project may also bound its members without
 guardians, by the most active members it takes (`members.most_active`); with both, the smaller bound holds.
 
