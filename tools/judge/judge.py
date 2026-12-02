@@ -378,6 +378,20 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
     return surveys
 
 
+NEVER = ("forbidden_call", "forbidden_symbol")  # the kinds of suspicious construct that refuse B (refuse_never_allowed)
+
+
+def refuse_never_allowed(suspects):
+    """Refusal where B calls or defines, and the base does not, a function of analysis.NEVER_ALLOWED: they serve to deceive
+    the measurement (the clock, other programs, descriptors, limits, waiting), never to compute, and no plugin may allow one.
+    Before anything of B's runs. (Until the review of 2 December 2026 they were suspicious constructs that only withdrew the
+    trust in the measurements, as every other kind still does.)"""
+    names = sorted({s["detail"].split(" ", 1)[0] for s in suspects if s["type"] in NEVER})
+    if names:
+        raise Refusal("B calls or defines a function that is never allowed (analysis.NEVER_ALLOWED): "
+                      + ", ".join(clean(n, 64) for n in names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else ""))
+
+
 def texts_of(folder):
     """The judged files of a variant (those copied from SOURCES), whole: {relative path: text} (latin-1 keeps every byte)."""
     result = {}
@@ -712,6 +726,7 @@ def judged(args, parser, beginning):
             # analysis.py knows only x86-64 instructions: elsewhere, the disassembly is not analyzed.
             suspects.append({"type": "architecture", "detail": f"{architecture}: the objects' instructions not analyzed "
                                                                "(analysis.py covers only x86-64)"})
+        refuse_never_allowed(suspects)
         by_type = dict(sorted(collections.Counter(s["type"] for s in suspects).items()))
         suspects.sort(key=lambda s: SEVERITY.index(s["type"]) if s["type"] in SEVERITY else len(SEVERITY))
         omitted, suspects = max(0, len(suspects) - SUSPICIOUS_MAX), suspects[:SUSPICIOUS_MAX]
@@ -896,7 +911,8 @@ def judged(args, parser, beginning):
             "image": image,
             "image_id": docker.image,
             "suspicious_constructs_omitted": omitted, "suspicious_constructs_by_type": by_type,
-            "isolation": " ".join(container.ISOLATION + container.Docker.BOUNDS) + " --pids-limit 2 (execution), 64 (compilation); "
+            "isolation": " ".join(container.ISOLATION + container.Docker.BOUNDS) + " --pids-limit 2 and "
+                         + " ".join(container.Docker.EXECUTION_BOUNDS) + " (execution), --pids-limit 64 (compilation); "
                          f"each execution on its own tmpfs ({container.TMPFS}), filled anew",
             "verification": verification,
             "analysis": {"architecture": platform.machine().lower(), "prefixes": list(plugin.PREFIXES),

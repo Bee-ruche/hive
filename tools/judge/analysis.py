@@ -12,7 +12,8 @@ and lists what B adds. The plugin gives the project's namespace (PREFIXES) and t
 functions it may call besides the common list (ALLOWED).
 
 A suspicious construct is not a fault: it only withdraws the trust in the measurements, and
-the registry then requires a guardian's review (R3). This module reads only text and bytes; it executes nothing.
+the registry then requires a guardian's review (R3); a function of NEVER_ALLOWED that B adds is one (judge.py
+refuses B). This module reads only text and bytes; it executes nothing.
 """
 
 import re
@@ -33,6 +34,9 @@ NEVER_ALLOWED = frozenset({
     "dup", "dup2", "dup3", "close", "close_range", "fcntl", "fcntl64", "freopen", "freopen64", "fdopen", "pipe", "pipe2",
     "ioctl", "setrlimit", "setrlimit64", "prlimit", "prlimit64", "nanosleep", "usleep", "sleep", "clock_nanosleep",
     "pthread_create", "thrd_create", "thrd_sleep", "sched_yield", "thrd_yield",
+    # Every way to run another program in the measured one's place, and to change a file's permissions (a descriptor's,
+    # through /proc/self/fd).
+    "execle", "execvpe", "execveat", "fexecve", "posix_spawnp", "clone3", "chmod", "fchmod", "fchmodat", "lchmod",
 })
 
 # Functions of the libc a computing library may call without changing anything in the measurement: memory and strings.

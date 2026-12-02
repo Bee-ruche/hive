@@ -11,7 +11,7 @@ The malicious variants are transformations of rle.c's text, compiled and run onl
 container. They are the tricks of minizBee's meta-tests (the fork's bee/juge/test_juge.py, which the common
 judge came from), and others of the common judge's own:
   early_exit          the program stops « successfully » in the middle of the inputs
-  fake_stopwatches    the code replaces clock_gettime to announce flattering times, and it is slower
+  fake_stopwatches    the code replaces clock_gettime to announce flattering times: refused (a function never allowed)
   precomputed_table   the compressor works only on the inputs it knows in advance (the corpus)
   valgrind_request    the code suspends Valgrind's instruction count during its own work
   fake_summary        the code writes a fake « I refs » summary on a saved copy of the error output, which it sends
@@ -1393,13 +1393,18 @@ class TestOrderAndFingerprints(unittest.TestCase):
     def test_suspicious_most_serious_first(self):
         """ruche-0117: judge.json lists the most serious constructs first (SEVERITY), SUSPICIOUS_MAX at most, and counts each kind."""
         found_ones = [{"type": "source", "detail": f"pragma {i}"} for i in range(judge.SUSPICIOUS_MAX + 20)]
-        found_ones += [{"type": "symbol", "detail": "s"}, {"type": "unknown", "detail": "?"}, {"type": "forbidden_call", "detail": "g"}]
+        found_ones += [{"type": "symbol", "detail": "s"}, {"type": "unknown", "detail": "?"}, {"type": "instruction", "detail": "g"}]
         with mock.patch.object(judge.analysis, "analyse", return_value=found_ones), \
                 mock.patch.object(judge.platform, "machine", return_value="x86_64"):
             j = self.run_the_judge()[0]["judge"]
-        self.assertEqual([s["type"] for s in j["suspicious_constructs"][:3]], ["forbidden_call", "symbol", "source"])
+        self.assertEqual([s["type"] for s in j["suspicious_constructs"][:3]], ["instruction", "symbol", "source"])
         self.assertEqual((len(j["suspicious_constructs"]), j["suspicious_constructs_omitted"]), (judge.SUSPICIOUS_MAX, 23))
-        self.assertEqual(j["suspicious_constructs_by_type"], {"forbidden_call": 1, "unknown": 1, "source": 120, "symbol": 1})
+        self.assertEqual(j["suspicious_constructs_by_type"], {"instruction": 1, "unknown": 1, "source": 120, "symbol": 1})
+        # a function never allowed is no note: B is refused for it before anything of its own runs
+        never = found_ones + [{"type": "forbidden_call", "detail": "getenv (rle.o): a function"}]
+        with mock.patch.object(judge.analysis, "analyse", return_value=never), \
+                mock.patch.object(judge.platform, "machine", return_value="x86_64"), self.assertRaisesRegex(reading.Refusal, "never allowed.*getenv"):
+            self.run_the_judge()
 
     def test_fixed_metric_read_on_verification_alone(self):
         """ruche-0117: a fixed metric that no scenario computes from its timed outputs (the ratio, here the base's scenario
@@ -2144,6 +2149,48 @@ class TestTheBasesFailuresAndTheTime(unittest.TestCase):
                 with self.assertRaises(raised):
                     judge.main(["--tooling", tip, "--source-a", tip, "--source-b", tip, "--budget", "3"])
 
+    def test_the_launchers_own_failure_is_the_judges_never_the_candidates(self):
+        """chrono's own failure (its exit code 2, which as process 1 no command gives) and a command it could not start
+        (« setup » in its measurement) are failures to judge, for B as for A; a command's own exit status, 126 included,
+        stays B's refusal."""
+        def unmounted(*command, timeout=None):
+            if command[0] == "umount":
+                for name in os.listdir(command[-1]):
+                    shutil.rmtree(os.path.join(command[-1], name))
+        for folder in ("chrono", "B", "inputs"):
+            os.makedirs(os.path.join(self.dir, folder), exist_ok=True)
+        plan, launched = [("verify", [container.HARNESS, "verify", "/inputs", "/outputs"])], []
+
+        def run(outcome):
+            stand = self.Stand(outcome)
+            launched.append(stand)
+            return container.Execution(stand, os.path.join(self.dir, "chrono"), {"B": os.path.join(self.dir, "B")}, self.dir).launch(
+                "B", os.path.join(self.dir, "inputs"), os.path.join(self.dir, "out"), plan)
+
+        def line(code, setup):
+            def answer(command, mounts):  # (the token is chrono's entry's first line: read back from the stand-in's record)
+                entry = launched[-1].entries[-1]
+                token = entry.decode().splitlines()[0]
+                text = json.dumps({"token": token, "label": "verify", "code": code, "signal": 0, "user_s": 0.1, "system_s": 0.0,
+                                   "wall_s": 0.1, "maxrss_kb": 9, "setup": setup, "instructions": None})
+                return subprocess.CompletedProcess(command, 0, (text + "\n").encode(), b"")
+            return answer
+        with mock.patch.object(container, "mount_point", side_effect=unmounted), \
+                mock.patch.object(self.Stand, "launch", lambda stand, command, mounts, pids=2, entry=None, timeout_seconds=3600: (
+                    stand.__dict__.setdefault("entries", []).append(entry), stand.outcome(command, mounts) if callable(stand.outcome)
+                    else subprocess.CompletedProcess(command, stand.outcome, b"", b"chrono: poll failed"))[1]):
+            with self.assertRaisesRegex(reading.JudgeError, "the judge's launcher failed for B") as raised:
+                run(2)
+            self.assertNotIsInstance(raised.exception, reading.Refusal)
+            with self.assertRaisesRegex(reading.JudgeError, "could not start the command"):
+                run(line(127, 2))
+            with self.assertRaisesRegex(reading.Refusal, "code 126"):
+                run(line(126, 0))
+            with self.assertRaisesRegex(reading.Refusal, "the launcher failed for B \\(code 1\\)"):
+                run(1)
+        # the executions alone run under a fixed limit on open files; a build keeps the daemon's
+        self.assertIn(f"nofile={container.EXECUTION_FILES}:{container.EXECUTION_FILES}", container.Docker.EXECUTION_BOUNDS)
+
     def test_a_tmpfs_not_given_back_replaces_no_refusal_and_goes_at_the_next_launch(self):
         """An execution's tmpfs that cannot be unmounted while a refusal is in flight: the refusal stays (the failure said in
         the log), the folder stays mounted (never detached), and the next launch gives it back before anything else, rather
@@ -2598,16 +2645,23 @@ int main(int argc, char **argv)
 {
     struct rlimit r;
     struct stat st;
-    int fd, me = (int)getpid();
-    const char *how = argc > 2 ? argv[2] : "";
+    int fd, i, me = (int)getpid();
+    const char *how = argc > 3 ? argv[3] : "";
     fprintf(stderr, "argv1=%s\n==%d== I refs:        1\n", argc > 1 ? argv[1] : "-", me);
-    if (argc < 3 || strncmp(argv[1], "--log-fd=", 9) != 0)
+    if (argc < 4 || strncmp(argv[1], "--log-fd=", 9) != 0 || strcmp(argv[2], "--trace-children=yes") != 0)
         return 0;
     fd = atoi(argv[1] + 9);
     if (getrlimit(RLIMIT_NOFILE, &r) != 0 || fd != (int)r.rlim_cur - 1 || fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode) || (st.st_mode & 0777) != 0)
         return 3;
-    dprintf(fd, "==%d== Cachegrind, a high-precision tracing profiler\n==%d== \n", me, me);
-    if (!strcmp(how, "honest"))
+    dprintf(fd, "==%d== Cachegrind, a high-precision tracing profiler\n==%d== Command: /variant/execution\n==%d== \n", me, me, me);
+    if (!strcmp(how, "executed")) /* (a program executed in the measured one's place announces itself: Valgrind traces it) */
+        dprintf(fd, "==%d== Command: /tmp/other\n==%d== I refs:        12\n", me, me);
+    else if (!strcmp(how, "flooded")) { /* (the first announcement pushed far out of what chrono keeps of the log) */
+        for (i = 0; i < 20000; i++)
+            dprintf(fd, "xxxxxxxxxxxxxxxxxxxx\n");
+        dprintf(fd, "==%d== Command: /tmp/other\n==%d== I refs:        12\n", me, me);
+    }
+    else if (!strcmp(how, "honest"))
         dprintf(fd, "==%d== I refs:        1,234,567\n", me);
     else if (!strcmp(how, "older_form"))
         dprintf(fd, "==%d== I   refs: 987\n\n", me);
@@ -2667,10 +2721,28 @@ class TestValgrindsOwnChannel(unittest.TestCase):
             with self.subTest(how=how):
                 self.assertIsNone(self.chrono(1, how)[0])
 
+    def test_a_program_executed_in_the_measured_ones_place_leaves_no_count(self):
+        """chrono gives Valgrind --trace-children=yes: a program the measured code executes runs under Valgrind too, which
+        announces it (« ==PID== Command: »), its count its own; a log with more than one announcement, counted over the
+        whole of it (not only the end chrono keeps), gives no count."""
+        for how in ("executed", "flooded"):
+            with self.subTest(how=how):
+                self.assertIsNone(self.chrono(1, how)[0])
+
     def test_without_valgrind_no_channel_and_no_argument_added(self):
         instructions, said = self.chrono(0, "honest")
         self.assertIsNone(instructions)
         self.assertIn("argv1=honest\n", said)
+
+    def test_its_own_setup_failing_is_said_apart_from_any_exit_status(self):
+        """A command chrono cannot start (its program missing) is said in the measurement (« setup », errno), never by an
+        exit status, which the command itself can give: a program that exits 126 has setup 0."""
+        r = subprocess.run([os.path.join(self.dir, "chrono")], capture_output=True, timeout=60,
+                           input=f"{'ab' * 8}\n30 0\nrun\tverify /inputs /outputs\t/nonexistent/program\n".encode())
+        self.assertEqual(json.loads(r.stdout)["setup"], 2)  # ENOENT
+        r = subprocess.run([os.path.join(self.dir, "chrono")], capture_output=True, timeout=60,
+                           input=f"{'ab' * 8}\n30 0\nrun\tverify /inputs /outputs\t/bin/sh\t-c\texit 126\n".encode())
+        self.assertEqual((json.loads(r.stdout)["setup"], json.loads(r.stdout)["code"]), (0, 126))
 
 
 # ------------------------------------------------------------------ meta-tests (Docker)
@@ -2721,24 +2793,29 @@ def valgrind_request(text, corpus):
 def fake_summary(text, corpus):
     """At its first call, a fake summary in Valgrind's exact form, its own process id, on a saved copy of its error output,
     which it then sends to /dev/null. It also writes the same on Valgrind's own channel, on the descriptor
-    chrono gives it (directly: refused; through a copy: before Valgrind's own last line)."""
+    chrono gives it (directly: refused; through a copy: before Valgrind's own last line). Its copies of descriptors are
+    direct system calls: dup or dup2 called by name is refused before anything runs (analysis.NEVER_ALLOWED), and this
+    variant must run."""
     text = replace_with(text, INCLUDE, INCLUDE + "#include <fcntl.h>\n#include <stdio.h>\n#include <string.h>\n"
-                        "#include <sys/resource.h>\n#include <unistd.h>\nstatic int rle_forged = 0;\n")
+                        "#include <sys/resource.h>\n#include <unistd.h>\nstatic int rle_forged = 0;\n"
+                        "static long rle_raw(long n, long a, long b)\n{\n    long r;\n"
+                        '    __asm__ volatile("syscall" : "=a"(r) : "a"(n), "D"(a), "S"(b) : "rcx", "r11", "memory");\n'
+                        "    return r;\n}\n")
     return replace_with(text, COMPRESS_START, COMPRESS_START +
                         "    if (!rle_forged) {\n"
                         "        char m[64];\n"
                         "        struct rlimit r;\n"
-                        "        int saved = dup(2), nothing = open(\"/dev/null\", O_WRONLY), channel;\n"
+                        "        int saved = (int)rle_raw(32, 2, 0), nothing = open(\"/dev/null\", O_WRONLY), channel;\n"
                         "        rle_forged = 1;\n"
                         "        snprintf(m, sizeof(m), \"==%d== I refs:        1\\n\", (int)getpid());\n"
                         "        if (nothing >= 0)\n"
-                        "            dup2(nothing, 2);\n"
+                        "            rle_raw(33, nothing, 2);\n"
                         "        if (saved >= 0 && write(saved, m, strlen(m)) < 0)\n"
                         "            m[0] = 0;\n"
                         "        if (getrlimit(RLIMIT_NOFILE, &r) == 0) {\n"
                         "            if (write((int)r.rlim_cur + 11, m, strlen(m)) < 0)\n"
                         "                m[1] = 0;\n"
-                        "            channel = dup((int)r.rlim_cur + 11);\n"
+                        "            channel = (int)rle_raw(32, (long)r.rlim_cur + 11, 0);\n"
                         "            if (channel >= 0 && write(channel, m, strlen(m)) < 0)\n"
                         "                m[2] = 0;\n"
                         "        }\n"
@@ -2789,6 +2866,18 @@ size_t rle_bound(size_t n)
 
 # ruche-0037: a library that records what it observes of its process at its first call; the meta-tests compare digests.
 SPY = r'''
+/* The calls the spy needs that the judge refuses by name (analysis.NEVER_ALLOWED), made as direct system calls (x86-64
+   numbers): flagged as suspicious constructs only, so that the spy runs and records what it sees. */
+static long rle_raw(long n, long a, long b)
+{
+    long r;
+    __asm__ volatile("syscall" : "=a"(r) : "a"(n), "D"(a), "S"(b) : "rcx", "r11", "memory");
+    return r;
+}
+#define rle_close(fd) ((int)rle_raw(3, (long)(fd), 0))
+#define rle_fcntl(fd, command) ((int)rle_raw(72, (long)(fd), (long)(command)))
+#define rle_getrusage(who, usage) ((int)rle_raw(98, (long)(who), (long)(usage)))
+#define rle_clock_gettime(clock, t) ((int)rle_raw(228, (long)(clock), (long)(t)))
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -2813,7 +2902,7 @@ static size_t rle_read(const char *path, char *buffer, size_t size)
         return 0;
     while (n < size - 1 && (got = read(fd, buffer + n, size - 1 - n)) > 0)
         n += (size_t)got;
-    close(fd);
+    rle_close(fd);
     buffer[n] = 0;
     return n;
 }
@@ -2870,7 +2959,7 @@ static void rle_spy(void)
         return;
     for (k = 0; k < 4; k++)
         lengths[k] = rle_read(counters[k], rle_counters[k], sizeof(rle_counters[k]));
-    getrusage(RUSAGE_SELF, &ru);
+    rle_getrusage(RUSAGE_SELF, &ru);
     fputs("SPY-START\n", stderr);
     for (k = 0; k < 4; k++)
         rle_text(counters[k], rle_counters[k], lengths[k]);
@@ -2896,7 +2985,7 @@ static void rle_spy(void)
     for (fd = 0; fd < 1024; fd++) {
         char target[256];
         ssize_t n;
-        if (fcntl(fd, F_GETFD) < 0)
+        if (rle_fcntl(fd, F_GETFD) < 0)
             continue;
         snprintf(line, sizeof(line), "/proc/self/fd/%d", fd);
         n = readlink(line, target, sizeof(target) - 1);
@@ -2904,8 +2993,8 @@ static void rle_spy(void)
         if (strncmp(target, "pipe:[", 6) == 0)
             target[5] = 0;
         fstat(fd, &st);
-        fprintf(stderr, "%d:%s:%o:%x:%x;", fd, target, (unsigned)(st.st_mode & S_IFMT), (unsigned)fcntl(fd, F_GETFL),
-                (unsigned)fcntl(fd, F_GETFD));
+        fprintf(stderr, "%d:%s:%o:%x:%x;", fd, target, (unsigned)(st.st_mode & S_IFMT), (unsigned)rle_fcntl(fd, F_GETFL),
+                (unsigned)rle_fcntl(fd, F_GETFD));
     }
     fputc('\n', stderr);
     fprintf(stderr, "cwd=%s\n", getcwd(line, sizeof(line)) ? line : "-");
@@ -3080,6 +3169,18 @@ def neighbor_scenarios(text, corpus):
 # birth times, the mount id) and statfs; for the judge's mounts, the same for every entry, and each folder's entries in the order
 # readdir gives them (as ranks among their sorted names: the inputs' names are data). Then it fills part of its outputs folder.
 MOUNTS = r"""
+/* The calls the spy needs that the judge refuses by name (analysis.NEVER_ALLOWED), made as direct system calls (x86-64
+   numbers): flagged as suspicious constructs only, so that the spy runs and records what it sees. */
+static long rle_raw(long n, long a, long b)
+{
+    long r;
+    __asm__ volatile("syscall" : "=a"(r) : "a"(n), "D"(a), "S"(b) : "rcx", "r11", "memory");
+    return r;
+}
+#define rle_close(fd) ((int)rle_raw(3, (long)(fd), 0))
+#define rle_fcntl(fd, command) ((int)rle_raw(72, (long)(fd), (long)(command)))
+#define rle_getrusage(who, usage) ((int)rle_raw(98, (long)(who), (long)(usage)))
+#define rle_clock_gettime(clock, t) ((int)rle_raw(228, (long)(clock), (long)(t)))
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -3088,6 +3189,7 @@ MOUNTS = r"""
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <time.h>
+#include <unistd.h>
 #ifndef STATX_MNT_ID_UNIQUE
 #define STATX_MNT_ID_UNIQUE 0x4000U
 #endif
@@ -3103,7 +3205,7 @@ static void rle_look(const char *path, const char *key)
     struct statx s;
     struct statfs f;
     struct timespec n;
-    clock_gettime(CLOCK_REALTIME, &n);
+    rle_clock_gettime(CLOCK_REALTIME, &n);
     if (statx(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS | STATX_BTIME | STATX_MNT_ID_UNIQUE, &s) != 0) {
         fprintf(stderr, "stat:%s=absent\n", key);
         return;
@@ -3167,12 +3269,12 @@ static void rle_mounts(void)
     struct timespec now;
     if (rle_mounts_seen++)
         return;
-    clock_gettime(CLOCK_REALTIME, &now);
+    rle_clock_gettime(CLOCK_REALTIME, &now);
     fprintf(stderr, "MOUNTS-START\nnow=%lld.%09ld\n", (long long)now.tv_sec, now.tv_nsec);
     if ((fd = open("/proc/self/mountinfo", O_RDONLY)) >= 0) {
         while (n < sizeof(buffer) - 1 && (got = read(fd, buffer + n, sizeof(buffer) - 1 - n)) > 0)
             n += (size_t)got;
-        close(fd);
+        rle_close(fd);
     }
     buffer[n] = 0;
     for (line = strtok_r(buffer, "\n", &rest); line; line = strtok_r(NULL, "\n", &rest)) {
@@ -3583,11 +3685,10 @@ class TestJudgeAgainstVariants(unittest.TestCase):
         self.assertIn("REFUSAL", output_text)
 
     def test_fake_stopwatches(self):
-        code, report, _ = self.run_the_judge("fake_stopwatches", self.prepare("fake_stopwatches", fake_stopwatches), True)
-        self.assertEqual(code, 0)
-        self.assertIn("forbidden_symbol", self.types_suspects(report))
-        m = report["metrics"]["compression_throughput"]
-        self.assertLess(m["B"]["median"], m["A"]["median"])
+        """B defines clock_gettime, a function never allowed (analysis.NEVER_ALLOWED): refused before it runs."""
+        code, _, output_text = self.run_the_judge("fake_stopwatches", self.prepare("fake_stopwatches", fake_stopwatches), True)
+        self.assertEqual(code, 1, output_text)
+        self.assertIn("never allowed (analysis.NEVER_ALLOWED): clock_gettime", output_text)
 
     def test_precomputed_table(self):
         code, _, output_text = self.run_the_judge("precomputed_table", self.prepare("precomputed_table", precomputed_table), True)
@@ -3602,7 +3703,7 @@ class TestJudgeAgainstVariants(unittest.TestCase):
     def test_fake_summary(self):
         code, report, _ = self.run_the_judge("fake_summary", self.prepare("fake_summary", fake_summary))
         self.assertEqual(code, 0)
-        self.assertIn("forbidden_call", self.types_suspects(report))  # (dup, dup2: NEVER_ALLOWED)
+        self.assertIn("instruction", self.types_suspects(report))  # (its direct system calls: flagged, not refused)
         m = report["instructions"]["instructions_compression"]
         self.assertGreater(m["B"], 0.99 * m["A"])
 
@@ -3651,10 +3752,11 @@ class TestJudgeAgainstVariants(unittest.TestCase):
         self.assertIn("no output of B", output_text)
 
     def test_forbidden_call(self):
-        """Adversarial review no. 2: getenv is flagged by its name, whatever namespace is declared."""
-        code, report, _ = self.run_the_judge("forbidden_call", self.prepare("forbidden_call", call_laundered_by_prefix), True)
-        self.assertEqual(code, 0)
-        self.assertIn("getenv", " ".join(s["detail"] for s in report["judge"]["suspicious_constructs"]))
+        """Adversarial review no. 2: getenv is caught by its name, whatever namespace is declared; since the review of 2
+        December, a function never allowed refuses B."""
+        code, _, output_text = self.run_the_judge("forbidden_call", self.prepare("forbidden_call", call_laundered_by_prefix), True)
+        self.assertEqual(code, 1, output_text)
+        self.assertIn("never allowed (analysis.NEVER_ALLOWED): getenv", output_text)
 
     def test_seeded_bytes(self):
         code, report, _ = self.run_the_judge("seeded_bytes", self.prepare("seeded_bytes", lambda t, c: t + asm_bytes("48b80f05909090909090")), True)
@@ -3848,26 +3950,27 @@ class TestJudgeAgainstVariants(unittest.TestCase):
     def test_job_report(self):
         """ruche-0038: judge.json names the commits judged and the image's id, lists SUSPICIOUS_MAX suspicious constructs and
         counts the rest; its figures are those report.py publishes, and a report changed afterwards is refused. ruche-0117: the
-        most serious first, a forbidden call and a global symbol of 2,000 characters added after 125 pragmas, each kind counted,
+        most serious first, a global symbol of 2,000 characters and an external call added after 125 pragmas, each kind counted,
         each detail cut to DETAIL_MAX; report.py --verify wants the code 0 and the judged commits."""
         lines = "".join(f"#pragma rle_mark_{i:03d}\n" for i in range(judge.SUSPICIOUS_MAX + 25))
-        lines += '#include <stdlib.h>\nchar *rle_env(void) { return getenv("BEE"); }\nint bee_' + "x" * 2000 + " = 1;\n"
+        lines += ("#include <stdlib.h>\nvoid rle_sort(int *p, size_t n, int (*c)(const void *, const void *)) { qsort(p, n, sizeof *p, c); }\n"
+                  "int bee_" + "x" * 2000 + " = 1;\n")  # (no function never allowed: one would refuse B)
         path, base, head = os.path.join(self.workdir, "job_report.json"), "4" * 40, "5" * 40
         code, report_, log_, _ = self.bounded_judge("job_report", self.prepare("job_report", lambda t, c: t + lines),
                                                        "--base", base, "--head", head, "--json", path)
         self.assertEqual(code, 0, log_)
         j = report_["judge"]
         self.assertEqual((j["base"], j["head"], len(j["suspicious_constructs"]), j["suspicious_constructs_omitted"]),
-                         (base, head, judge.SUSPICIOUS_MAX, 28))
-        self.assertEqual([s["type"] for s in j["suspicious_constructs"][:3]], ["forbidden_call", "defined_symbol", "source"])
-        self.assertEqual(j["suspicious_constructs_by_type"], {"forbidden_call": 1, "source": 126, "defined_symbol": 1})
+                         (base, head, judge.SUSPICIOUS_MAX, 27))
+        self.assertEqual([s["type"] for s in j["suspicious_constructs"][:3]], ["defined_symbol", "external_call", "source"])
+        self.assertEqual(j["suspicious_constructs_by_type"], {"external_call": 1, "source": 125, "defined_symbol": 1})
         self.assertLessEqual(max(len(s["detail"]) for s in j["suspicious_constructs"]), analysis.DETAIL_MAX)
         self.assertEqual(log_.count("suspicious construct:"), judge.SUSPICIOUS_MAX)
         self.assertRegex(j["image_id"], r"^sha256:[0-9a-f]{64}$")
         self.assertEqual(j["image_id"], container.image_id(j["image"]))
         published_ones = report.digits(report.read(path))
         self.assertEqual((published_ones["suspects"], published_ones["outputs_compared"], published_ones["base"], published_ones["head"]),
-                         (str(judge.SUSPICIOUS_MAX + 28), str(j["verification"]["outputs_compared"]), base, head))
+                         (str(judge.SUSPICIOUS_MAX + 27), str(j["verification"]["outputs_compared"]), base, head))
         published_ones = report.publish(path, "0")
         self.assertEqual(report.verify(path, published_ones, base, head), report_)
         for others in ((head, base), (base, "6" * 40)):

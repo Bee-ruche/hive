@@ -17,25 +17,35 @@
 
    Instruction count (valgrind at 1): the command is valgrind --tool=cachegrind, whose summary
    (« ==PID== I refs: N ») is the last line Valgrind writes on its own log. That log is NOT the child's error
-   output, which the measured code shares and controls: chrono gives Valgrind a channel of its own, the
-   writing end of a pipe whose permissions are taken away (mode 0), on the highest descriptor the child may hold (its RLIMIT_NOFILE less one), and inserts
-   --log-fd=<that descriptor> after the program's name. That descriptor lies in the range Valgrind reserves for
-   itself at the top of the limit: the measured code cannot write on it, close it or put another file in its
-   place (Valgrind refuses those calls), nor open the pipe again through /proc/self/fd (its mode 0 refuses
-   that). It could still copy it (dup, fcntl: calls the analysis flags), and write on the copy, but only
-   BEFORE the summary, which Valgrind writes last, once the program has ended: a pipe has no shutdown that
-   would silence Valgrind's own copy, as a socket's would. chrono reads that channel apart from the
-   error output and takes its last non-empty line, accepted only in Valgrind's exact form for the child's own
-   process id (Valgrind runs in the forked process itself); if the code kills the process to prevent the
-   summary, the signal is recorded and the host refuses the measurement. In mode 0 no such channel is opened.
+   output, which the measured code shares and controls: chrono gives Valgrind a channel of its own, the writing
+   end of a pipe of mode 0, on the highest descriptor the child may hold (its RLIMIT_NOFILE less one, never
+   above /proc/sys/fs/nr_open), and inserts --log-fd=<that descriptor> and --trace-children=yes after the
+   program's name. That descriptor lies in the range Valgrind reserves for itself at the top of the limit: the
+   measured code cannot write on it, close it or put another file in its place (Valgrind refuses those calls).
+   It can still reach the pipe, by a copy of the descriptor (dup, fcntl) or by opening it again through
+   /proc/self/fd once it has given it back its permissions (chmod): calls the judge refuses by name
+   (analysis.NEVER_ALLOWED), and what it writes there comes BEFORE the summary, which Valgrind writes last, once
+   the program has ended (a pipe has no shutdown that would silence Valgrind's own copy, as a socket's would).
+   What protects the count is that order, and this: a program the measured code executes in its own place (it
+   would inherit the descriptor, and could write last) runs under Valgrind too (--trace-children=yes), which
+   announces it on the log (« ==PID== Command: »); chrono counts those announcements over the whole log, not
+   only the end it keeps, and takes a count only from a log that holds exactly one. It reads that channel apart
+   from the error output and takes its last non-empty line, accepted only in Valgrind's exact form for the
+   child's own process id (Valgrind runs in the forked process itself); if the code kills the process to prevent
+   the summary, the signal is recorded and the host refuses the measurement. In mode 0 no such channel is opened.
    The file cachegrind.out is not read: the measured code could forge it.
+
+   chrono's own setup of a command (its descriptors, the execve) that fails is said in the measurement
+   (« setup »: the errno), on a pipe the execve closes, never by an exit status, which the command itself can
+   give; chrono's own failure is its exit code 2, which as process 1 no command can give: the host takes both
+   for the judge's failure, never a refusal.
 
    Usage: chrono; standard input gives the token (a line of 16 to 64 hexadecimal characters), a line
      « <timeout in seconds> <valgrind: 0 or 1> », then the plan: one command per line, fields separated by
      tabs: label (letters, digits, « _ » and « - »), parameters, program, arguments.
    Output: one JSON line per command, in the plan's order:
      {"token": "...", "label": "...", "code": 0, "signal": 0, "user_s": 0.0, "system_s": 0.0,
-      "wall_s": 0.0, "maxrss_kb": 0, "instructions": null}
+      "wall_s": 0.0, "maxrss_kb": 0, "setup": 0, "instructions": null}
    Exit code: 0 if the plan was read and all the commands launched (whatever their code), 2 otherwise. */
 
 #define _GNU_SOURCE
@@ -167,6 +177,58 @@ static int log_descriptor(void)
     return (int)r.rlim_cur - 1;
 }
 
+/* The limit on open files, never above what the kernel lets a descriptor reach (/proc/sys/fs/nr_open): a daemon that gives
+   containers more (LimitNOFILE=infinity) would leave the highest descriptor out of reach. Lowered here, for chrono and
+   every child alike, whatever the mode (the container is normally given a fixed limit: container.py). */
+static void fit_open_files(void)
+{
+    struct rlimit r;
+    unsigned long most = 0;
+    FILE *f = fopen("/proc/sys/fs/nr_open", "r");
+    if (f)
+    {
+        if (fscanf(f, "%lu", &most) != 1)
+            most = 0;
+        fclose(f);
+    }
+    if (most > 0 && getrlimit(RLIMIT_NOFILE, &r) == 0 && (r.rlim_cur == RLIM_INFINITY || r.rlim_cur > most))
+    {
+        r.rlim_cur = most;
+        if (r.rlim_max != RLIM_INFINITY && r.rlim_max < r.rlim_cur)
+            r.rlim_cur = r.rlim_max;
+        if (setrlimit(RLIMIT_NOFILE, &r) != 0)
+            die("setrlimit(RLIMIT_NOFILE) failed");
+    }
+}
+
+/* Counts, across the reads of a stream, the lines that begin with a prefix (Valgrind's « ==PID== Command: »). */
+struct starts
+{
+    char prefix[48];
+    size_t length, matched;
+    int live;
+    long count;
+};
+
+static void count_starts(struct starts *s, const char *p, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n; i++)
+    {
+        if (p[i] == '\n')
+        {
+            s->matched = 0, s->live = 1;
+            continue;
+        }
+        if (!s->live)
+            continue;
+        if (p[i] != s->prefix[s->matched])
+            s->live = 0;
+        else if (++s->matched == s->length)
+            s->count++, s->live = 0;
+    }
+}
+
 static int valid_label(const char *e)
 {
     if (!*e || strlen(e) > 64)
@@ -183,7 +245,7 @@ int main(int argc, char **argv)
     unsigned timeout = 0;
     int valgrind = 0;
     static char tail[TAIL_MAX + 1], log_tail[TAIL_MAX + 1];
-    char (*lines)[LINE_MAX_BYTES] = NULL, log_option[32];
+    char (*lines)[LINE_MAX_BYTES] = NULL, log_option[32], trace_option[] = "--trace-children=yes";
     size_t count = 0, capacity = 0, i, n;
     int null_fd, log_fd = -1;
     struct sigaction action;
@@ -205,6 +267,7 @@ int main(int argc, char **argv)
         die("invalid token");
     if (!fgets(line, sizeof(line), stdin) || sscanf(line, "%u %d", &timeout, &valgrind) != 2)
         die("options missing (timeout, valgrind)");
+    fit_open_files();
     if (valgrind)
     {
         log_fd = log_descriptor();
@@ -241,8 +304,10 @@ int main(int argc, char **argv)
 
     for (i = 0; i < count; i++)
     {
-        char *fields[FIELDS_MAX + 1], *arguments[FIELDS_MAX + 2], *saved = NULL, *piece, parameters[PARAMETERS];
-        int nfields = 0, wait_status = 0, err_pipe[2] = {-1, -1}, in_pipe[2] = {-1, -1}, log_pair[2] = {-1, -1}, k, a;
+        char *fields[FIELDS_MAX + 1], *arguments[FIELDS_MAX + 3], *saved = NULL, *piece, parameters[PARAMETERS];
+        int nfields = 0, wait_status = 0, err_pipe[2] = {-1, -1}, in_pipe[2] = {-1, -1}, log_pair[2] = {-1, -1}, setup_pipe[2] = {-1, -1},
+            setup = 0, k, a;
+        struct starts commands;
         size_t filled = 0, log_filled = 0;
         long long instructions = -1;
         struct rusage ru;
@@ -255,12 +320,13 @@ int main(int argc, char **argv)
         fields[nfields] = NULL;
         if (nfields < 3 || !valid_label(fields[0]))
             die("invalid plan line");
-        /* The child's arguments: the program and its own; under Valgrind, its log's descriptor right after its name. */
+        /* The child's arguments: the program and its own; under Valgrind, right after its name, its log's descriptor and the
+           tracing of any program the measured code would execute in its place (each then announces itself on that log). */
         for (k = 2, a = 0; k < nfields; k++)
         {
             arguments[a++] = fields[k];
             if (k == 2 && valgrind)
-                arguments[a++] = log_option;
+                arguments[a++] = log_option, arguments[a++] = trace_option;
         }
         arguments[a] = NULL;
 
@@ -273,7 +339,7 @@ int main(int argc, char **argv)
         memcpy(parameters, fields[1], n);
         parameters[PARAMETERS - 1] = '\n';
         if (pipe2(err_pipe, O_CLOEXEC) != 0 || pipe2(in_pipe, O_CLOEXEC) != 0 || write(in_pipe[1], parameters, PARAMETERS) != PARAMETERS
-            || close(in_pipe[1]) != 0 || (valgrind && (pipe2(log_pair, O_CLOEXEC) != 0 || fchmod(log_pair[1], 0) != 0)))
+            || close(in_pipe[1]) != 0 || pipe2(setup_pipe, O_CLOEXEC) != 0 || (valgrind && (pipe2(log_pair, O_CLOEXEC) != 0 || fchmod(log_pair[1], 0) != 0)))
             die("pipes failed");
         fflush(stdout);
         start = now();
@@ -282,14 +348,39 @@ int main(int argc, char **argv)
             die("fork failed");
         if (pid == 0)
         {
+            /* Its own setup, before the command runs: a failure is said on setup_pipe (closed by a successful execve), never
+               by an exit status, which the command itself could give. */
+            int failure;
             if (dup2(in_pipe[0], 0) < 0 || dup2(null_fd, 1) < 0 || dup2(err_pipe[1], 2) < 0
                 || (valgrind && dup2(log_pair[1], log_fd) < 0)) /* (dup2's copy keeps no close-on-exec flag) */
+            {
+                failure = errno ? errno : 1;
+                if (write(setup_pipe[1], &failure, sizeof(failure)) < 0)
+                    _exit(126);
                 _exit(126);
+            }
             execve(arguments[0], arguments, ENVIRONMENT);
+            failure = errno ? errno : 1;
+            if (write(setup_pipe[1], &failure, sizeof(failure)) < 0)
+                _exit(127);
             _exit(127);
         }
         current_child = pid;
         close(in_pipe[0]);
+        close(setup_pipe[1]);
+        for (;;)
+        {
+            ssize_t got = read(setup_pipe[0], &setup, sizeof(setup));
+            if (got < 0 && errno == EINTR)
+                continue;
+            if (got != (ssize_t)sizeof(setup))
+                setup = 0; /* (end of file: the command is running) */
+            break;
+        }
+        close(setup_pipe[0]);
+        memset(&commands, 0, sizeof(commands));
+        snprintf(commands.prefix, sizeof(commands.prefix), "==%d== Command: ", (int)pid);
+        commands.length = strlen(commands.prefix), commands.live = 1;
         if (timeout)
             alarm(timeout);
         {
@@ -329,12 +420,15 @@ int main(int argc, char **argv)
                     if (k == 0)
                         keep_tail(tail, &filled, chunk, (size_t)got);
                     else
+                    {
                         keep_tail(log_tail, &log_filled, chunk, (size_t)got);
+                        count_starts(&commands, chunk, (size_t)got);
+                    }
                 }
             }
             tail[filled] = 0;
             log_tail[log_filled] = 0;
-            if (valgrind)
+            if (valgrind && commands.count == 1) /* (one program alone, counted: none executed in its place) */
                 instructions = instructions_read(log_tail, log_filled, pid);
             fwrite(tail, 1, filled, stderr); /* the child's log, for the host */
             fwrite(log_tail, 1, log_filled, stderr); /* then Valgrind's */
@@ -347,10 +441,10 @@ int main(int argc, char **argv)
         end = now();
 
         printf("{\"token\": \"%s\", \"label\": \"%s\", \"code\": %d, \"signal\": %d, \"user_s\": %.6f, "
-               "\"system_s\": %.6f, \"wall_s\": %.6f, \"maxrss_kb\": %ld, \"instructions\": ",
+               "\"system_s\": %.6f, \"wall_s\": %.6f, \"maxrss_kb\": %ld, \"setup\": %d, \"instructions\": ",
                token, fields[0], WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : -1,
                WIFSIGNALED(wait_status) ? WTERMSIG(wait_status) : 0, seconds(ru.ru_utime), seconds(ru.ru_stime),
-               end - start, ru.ru_maxrss);
+               end - start, ru.ru_maxrss, setup);
         if (instructions >= 0)
             printf("%lld}\n", instructions);
         else

@@ -24,6 +24,8 @@ ISOLATION = ["--network", "none", "--read-only", "--cap-drop", "ALL", "--securit
              "--user", "65534:65534", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", "-e", "HOME=/tmp", "-e", "LC_ALL=C", "--hostname", "judge"]
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{0,63}")
 HARNESS = "/variant/execution"  # what follows it in a plan command reaches it on its descriptor 0, not in argv
+CHRONO = "/chrono/chrono"  # the executions' launcher, as a container's command (Execution.launch)
+EXECUTION_FILES = 4096  # the executions' limit on open files (Docker.EXECUTION_BOUNDS)
 TIME = 946684800  # access and modification times of everything mounted for an execution, set before each container
 # Each execution's own tmpfs (ruche-0117), mounted just before its container and gone once its outputs are copied out: all the
 # container sees of the judge (chrono, the harness, its inputs, /etc files Docker would write on the host's disk, its outputs) is
@@ -94,6 +96,9 @@ def copy_tree(source, target):
 class Docker:
     # No file above reading.OUTPUT_FILE_MAX, no log on the host's disk; the host keeps OUTPUT_MAX of stdout (start), stderr (end).
     BOUNDS = ["--ulimit", f"fsize={256 << 20}", "--log-driver", "none"]
+    # The executions' limit on open files, fixed whatever the daemon gives (a daemon at LimitNOFILE=infinity gives more than a
+    # descriptor can reach): chrono puts Valgrind's own log on the highest descriptor below it. The builds keep the daemon's.
+    EXECUTION_BOUNDS = ["--ulimit", f"nofile={EXECUTION_FILES}:{EXECUTION_FILES}"]
     OUTPUT_MAX = 1 << 20
 
     def __init__(self, image, memory="4g"):
@@ -103,6 +108,8 @@ class Docker:
         name = "bee-judge-" + secrets.token_hex(6)
         cmd = ["docker", "run", "--name", name, "--pids-limit", str(pids),
                "--memory", self.memory, "--memory-swap", self.memory] + self.BOUNDS + ISOLATION
+        if command[:1] == [CHRONO]:
+            cmd += self.EXECUTION_BOUNDS
         label = os.environ.get("BEE_JUDGE_LABEL")
         if label is not None:
             if not LABEL.fullmatch(label):
@@ -326,7 +333,7 @@ class Execution:
             mounts += [(os.path.join(root, "etc", n), "/etc/" + n, True) for n in ETC]
             try:
                 with charged(variant):
-                    r = self.docker.launch(["/chrono/chrono"], mounts, pids=2, entry=entry.encode(), timeout_seconds=timeout_seconds * len(plan) + 300)
+                    r = self.docker.launch([CHRONO], mounts, pids=2, entry=entry.encode(), timeout_seconds=timeout_seconds * len(plan) + 300)
                 copy_out(os.path.join(root, "outputs"), outputs)
             except MachineFailure:
                 raise
@@ -338,6 +345,8 @@ class Execution:
             give_back(root, quiet=True)  # (what is in flight, a refusal or the judge's stop, stays what it is)
             raise
         give_back(root)
+        if r.returncode == 2:  # (chrono's own failure: its code, as process 1, is no command's; the judge's, never a refusal)
+            raise JudgeError(f"the judge's launcher failed for {variant}: " + plain(r.stderr))
         if r.returncode != 0:
             raise blame(f"the launcher failed for {variant} (code {r.returncode}): " + plain(r.stderr))
         measurements = {}
@@ -351,6 +360,8 @@ class Execution:
                 raise blame(f"{variant}: unreadable measurement line ({label})")
             if not isinstance(m, dict) or m.get("token") != token or m.get("label") != label:
                 raise blame(f"{variant}: measurement line not authentic ({label})")
+            if m.get("setup"):  # (chrono could not start the command: said apart from any exit status, which the command gives)
+                raise JudgeError(f"{variant}/{label}: the judge's launcher could not start the command (errno {clean(str(m.get('setup')), 20)})")
             if m.get("code") != 0 or m.get("signal") != 0:
                 raise blame(f"{variant}/{label}: code {m.get('code')}, signal {m.get('signal')}. " + plain(r.stderr, 800))
             if valgrind and not isinstance(m.get("instructions"), int):

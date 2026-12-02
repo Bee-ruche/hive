@@ -74,16 +74,29 @@ A scenario's `measurement` is chrono's line for it: `user_s` and `system_s` (pro
 `maxrss_kb` (maximum memory), `instructions` (under Valgrind, else `None`), `code` and `signal`.
 
 **The instruction count's own channel.** Valgrind does not write its summary on the harness's error output, which the
-judged code shares and controls: `chrono` gives Valgrind a channel of
-its own, the writing end of a pipe of mode 0 on the highest descriptor the child may hold, inside the range Valgrind keeps
-for itself (the judged code cannot write on it, close it, replace it, or open it again through `/proc/self/fd`), and inserts
-`--log-fd=<that descriptor>` after Valgrind's name. The count is that channel's last line, written by Valgrind once the
-program has ended, accepted only in Valgrind's exact form (`==<pid>== I refs: <n>`) for the child's own process id. Only a
-copy of the descriptor (`dup`, `fcntl`) reaches the channel, and only before that line: those calls are among
-`analysis.NEVER_ALLOWED`, with the others that change descriptors or limits, or wait without working (`close`, `dup2`,
-`freopen`, `pipe`, `ioctl`, `setrlimit`, `nanosleep`, `sleep`, `pthread_create`, `sched_yield`…). A project whose base already
-calls one keeps it (only what B adds is flagged); a plugin that lists one in `ALLOWED`, or a prefix that covers one, is
-invalid.
+judged code shares and controls: `chrono` gives Valgrind a channel of its own, the writing end of a pipe of mode 0 on the
+highest descriptor the child may hold, inside the range Valgrind keeps for itself (the judged code cannot write on it,
+close it or replace it there), and inserts `--log-fd=<that descriptor>` and `--trace-children=yes` after Valgrind's name.
+Executions run under a fixed limit on open files (`--ulimit nofile=4096:4096`, `container.EXECUTION_FILES`; chrono also
+keeps it within `/proc/sys/fs/nr_open`), so that descriptor is always one the kernel lets a process hold. The count is that
+channel's last line, written by Valgrind once the program has ended, accepted only in Valgrind's exact form
+(`==<pid>== I refs: <n>`) for the child's own process id, and only from a log on which Valgrind announced one program
+alone (`==<pid>== Command:`, counted over the whole log): a program the judged code executes in its own place runs under
+Valgrind too, which announces it, and leaves no count. The judged code can still reach the pipe, by a copy of the
+descriptor (`dup`, `fcntl`) or by opening it again through `/proc/self/fd` once it has given the pipe back its permissions
+(`chmod`); what it writes there comes before Valgrind's last line, and those calls are refused by name (below). What
+protects the count is that order and the single announcement, not the pipe's mode. chrono's own setup of a command that
+fails (`setup` in its measurement, an errno) and chrono's own failure (its exit code 2, which as process 1 no command
+gives) are failures to judge, never a refusal.
+
+**Functions never allowed.** `analysis.NEVER_ALLOWED` names the functions that serve to deceive the measurement, not to
+compute: the clock, other processes and programs (every `exec*`, `posix_spawn*`, `system`, `popen`, `fork`, `clone`…),
+the environment, signals, system calls, descriptors and limits (`dup`, `dup2`, `close`, `fcntl`, `freopen`, `pipe`,
+`ioctl`, `setrlimit`, `chmod`…), and waiting without working (`nanosleep`, `sleep`, `pthread_create`, `sched_yield`…). One
+that B calls or defines and the base does not is B's refusal, before anything of B's runs (`judge.refuse_never_allowed`;
+until 2 December 2026 it was a suspicious construct that only withdrew the trust in the measurements). A project whose base
+already calls one keeps it; a plugin that lists one in `ALLOWED`, or a prefix that covers one, is invalid. A direct system
+call (the instruction itself) stays a suspicious construct of the kind `instruction` or `bytes`.
 
 **The harness.** It is called with no argument; its descriptor 0 carries 256 bytes: the line `<mode> /inputs /outputs`
 (mode `verify` or a scenario's name), padded with spaces and ended by a newline; `/inputs/list` gives one line
@@ -185,7 +198,7 @@ Safety rules, checked by the common judge (adversarial review of 28 October):
 the most serious first (`judge.SEVERITY`), each kind counted (`suspicious_constructs_by_type`), each detail cut to 300
 characters as `analysis.analyse` builds the list (ruche-0117). The kinds, fixed words, the most serious first:
 `incomplete_analysis` (bytes the analysis could not read), `architecture` (instructions not analyzed on this machine),
-`forbidden_call` and `forbidden_symbol` (a function never allowed, called or defined), `instruction` (a suspicious mnemonic in
+`forbidden_call` and `forbidden_symbol` (a function never allowed, called or defined: B's refusal, above), `instruction` (a suspicious mnemonic in
 the disassembly), `bytes` (bytes that spell such an instruction, or writable and executable memory), `section` (a section run
 before the program, or unusual), `symbol` (an indirect function or unique symbol), `defined_symbol` (a global symbol outside
 the project's namespace), `external_call` (an external function outside the allowed list), `source` (a word of the judged
