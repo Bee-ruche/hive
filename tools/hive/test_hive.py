@@ -1746,7 +1746,9 @@ class TestMembers(Base):
             self.assertEqual(self.w.run(), [])
 
     def test_forks_the_hive_does_not_read_are_not_even_listed_and_github_is_asked_once_about_an_account(self):
-        """A banned or uninvited account's fork costs nothing at all; a young account's costs one question, once."""
+        """A banned or uninvited account's fork costs nothing at all; a young account's costs one listing and one question,
+        once: the hive lists a fork before it asks GitHub about an account it does not know yet, and asks only for a fork
+        that holds a new tip."""
         self.w.set_config({"members": {"banned": [777]}})
         self.w.fork("banned", 777).submit("toy-0001")
         young = self.w.fork("young", 778, created="2026-10-01T00:00:00Z")
@@ -1768,7 +1770,7 @@ class TestMembers(Base):
             first = (sorted(set(listed)), sorted(set(asked)))
             listed.clear(), asked.clear()
             self.assertEqual(self.w.run(), [])
-        self.assertEqual(first, (["alice.git"], ["alice", "young"]), "the banned one: neither asked about nor listed")
+        self.assertEqual(first, (["alice.git", "young.git"], ["alice", "young"]), "the banned one: neither asked about nor listed")
         self.assertEqual((sorted(set(listed)), asked), (["alice.git"], []), "afterwards GitHub is asked nothing, and young is not listed")
         self.assertEqual(hive.read_accounts(self.w.state), {"101": "2020-01-01T00:00:00Z", "778": "2026-10-01T00:00:00Z"})
         with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-12-30T12:00:00Z"}):
@@ -3499,9 +3501,9 @@ class TestSecondReview(Base):
         self.assertEqual(hive.fetch_bounded(self.w.harvest, str(self.alice.bare), ["+refs/heads/thick:refs/hive/in/9/1"], 8 << 20, True), "got")
         sh("git", "update-ref", "-d", "refs/hive/in/9/1", cwd=self.w.harvest)
         sh("git", "update-ref", "-d", "refs/heads/thick", cwd=self.alice.bare)
-        # Its time used up, a fetch is stopped and counts as failed: the fork is then not read (GitHub may be the cause).
+        # Its time used up, a fetch is stopped (« slow »): the fork is then not read (GitHub may be the cause).
         with mock.patch.object(hive, "FETCH_SECONDS", 0):
-            self.assertEqual(hive.fetch_bounded(self.w.harvest, str(self.alice.bare), ["+refs/heads/more:refs/hive/in/9/0"], 8 << 20, True), "failed")
+            self.assertEqual(hive.fetch_bounded(self.w.harvest, str(self.alice.bare), ["+refs/heads/more:refs/hive/in/9/0"], 8 << 20, True), "slow")
             entries, _, reads = hive.discover(self.w.harvest, config, self.w.api, set(), hive.now(), allow_local=True)
         self.assertEqual((reads[101], store()[1]), (False, []))
 
@@ -3545,7 +3547,7 @@ exec {real} "$@"
             except OSError:
                 return False
         with mock.patch.dict(os.environ, {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}), mock.patch.object(hive, "FETCH_SECONDS", 1):
-            self.assertEqual(hive.fetch_bounded(self.w.harvest, str(self.alice.bare), ["+refs/heads/main:refs/hive/in/9/0"], 8 << 20, True), "failed")
+            self.assertEqual(hive.fetch_bounded(self.w.harvest, str(self.alice.bare), ["+refs/heads/main:refs/hive/in/9/0"], 8 << 20, True), "slow")
         child = int((fake / "child").read_text())
         for _ in range(100):
             if not alive(child):
@@ -3959,59 +3961,83 @@ exec {real} "$@"
 
 
 class TestWhatTheRunsRememberOfTheForks(Base):
-    """What the runs remember of the forks between them (the state's forks.json): a fork found costly on its branches
-    as they stood is not fetched again until they change, or until its time to be tried again comes; a fetch that
-    failed twice on branches that did not move counts as read; the forks are read in tiers, two forks of an account at most; the
-    accounts asked about in a run are bounded; and the project's own history is walked once."""
+    """What the runs remember of the forks between them (the state's forks.json): a fork found heavy, or with too many
+    new branches, is not fetched again until its branches change or its time comes; a fork found costly too often is
+    read last, whatever it pushes; a fetch that failed is the fork's doing only in a run where another fetch ended
+    well, and one that ran out of time is never held against anybody; the forks are read in tiers, each within its
+    share of the time, two forks of an account at most; the accounts asked about in a run are bounded, and asked only
+    for a fork with a new tip; the state's memory is bounded and survives a list cut short; the project's own history
+    is walked once; and the plan keeps to one deadline."""
 
-    def discovered(self, state, config=None, **options):
+    def discovered(self, state, config=None, skip=(), **options):
         config = config or self.w.load()[0]
-        entries, _, reads = hive.discover(self.w.harvest, config, self.w.api, set(), hive.now(), allow_local=True, forks_state=state, **options)
+        entries, _, reads = hive.discover(self.w.harvest, config, self.w.api, set(skip), hive.now(), allow_local=True, forks_state=state, **options)
         return [entry["sha"] for entry in entries], reads
 
-    def test_a_heavy_fork_is_not_fetched_again_until_its_branches_change_or_its_time_comes(self):
+    def failing(self, *forks, verdict="failed", seconds=None):
+        """A fetch_bounded that answers `verdict` for these forks (and keeps the time it was given), the real one for the others."""
+        real, urls = hive.fetch_bounded, {str(fork.bare) for fork in forks}
+
+        def fetch(repo, url, *args):
+            if url in urls:
+                if seconds is not None:
+                    seconds.append(args[5])
+                return verdict
+            return real(repo, url, *args)
+        return mock.patch.object(hive, "fetch_bounded", side_effect=fetch)
+
+    def test_a_heavy_fork_is_not_fetched_again_until_its_branches_change_and_one_found_costly_too_often_is_read_last(self):
         self.w.set_config({"limits": {"history_bytes": 100_000}})
         for number in range(40):  # (four megabytes that do not compress: more than one fetch may bring)
             self.alice.write(f"src/bulk{number}.bin", os.urandom(100_000))
         self.alice.commit().marker("toy-0002").push()
-        state, fetches, real = {"costly": {}, "asking": []}, [], hive.fetch_bounded
+        state, fetches, real = hive.empty_forks(), [], hive.fetch_bounded
 
         def counted(*args):
             fetches.append(args[1])
             return real(*args)
 
+        at = lambda stamp: mock.patch.dict(os.environ, {"HIVE_NOW": stamp})  # noqa: E731
         with mock.patch.object(hive, "fetch_bounded", side_effect=counted):
             self.assertEqual(self.discovered(state), ([], {101: True}))
             entry = state["costly"]["1101"]
-            self.assertEqual((entry["why"], entry["times"], entry["next"], len(fetches)), ("heavy", 1, "2026-11-12T14:00:00Z", 1))
+            self.assertEqual((entry["why"], entry["times"], entry["next"], entry["strikes"], len(fetches)), ("heavy", 1, "2026-11-12T14:00:00Z", [NOW], 1))
             self.assertEqual(self.discovered(state), ([], {101: True}), "not fetched again, and still read: it holds nothing")
             self.assertEqual((len(fetches), state["costly"]["1101"]), (1, entry))
-            with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T14:00:00Z"}):  # its time to be tried again: fetched, found so again
+            with at("2026-11-12T14:00:00Z"):  # its time to be tried again: fetched, found so again
                 self.assertEqual(self.discovered(state), ([], {101: True}))
-            self.assertEqual((len(fetches), state["costly"]["1101"]["times"], state["costly"]["1101"]["next"]), (2, 2, "2026-11-12T18:00:00Z"))
-            # A project that raises its limit reads it again at once, under the new one.
-            self.w.set_config({"limits": {"history_bytes": 8 << 20}})
-            sha, reads = self.discovered(state)
-            self.assertEqual((len(sha), reads, len(fetches), state["costly"]), (1, {101: True}, 3, {}), "read whole, and forgotten")
-            # Whatever the fork pushes changes its branches: read at the next run.
-            self.w.set_config({"limits": {"history_bytes": 100_000}})
-            self.alice.fresh("more").write("src/more.bin", os.urandom(2 << 20)).commit().marker("toy-0002").push("more")
-            self.discovered(state)
-            self.assertEqual(state["costly"]["1101"]["why"], "heavy")
-            fetched = len(fetches)
-            self.alice.fresh("small").write("src/s.c", "int s;\n").commit().push("small")
-            self.discovered(state)
-            self.assertEqual(len(fetches), fetched + 1, "its branches changed: fetched again")
+                self.assertEqual((len(fetches), state["costly"]["1101"]["times"], state["costly"]["1101"]["next"]), (2, 2, "2026-11-12T18:00:00Z"))
+                # A project that raises its limit reads it again at once, under the new one; what was found lately stays.
+                self.w.set_config({"limits": {"history_bytes": 8 << 20}})
+                sha, reads = self.discovered(state)
+                self.assertEqual((len(sha), reads, len(fetches), state["costly"]["1101"]["why"], len(state["costly"]["1101"]["strikes"])),
+                                 (1, {101: True}, 3, "ok", 2), "read whole, and its two strikes kept")
+                # A third time within the day, on other branches: the fork is read last, and not at all for DEMOTE_HOURS,
+                # whatever it pushes.
+                self.w.set_config({"limits": {"history_bytes": 100_000}})
+                self.alice.fresh("more").write("src/more.bin", os.urandom(2 << 20)).commit().marker("toy-0002").push("more")
+                self.discovered(state)
+                self.assertEqual((len(fetches), state["costly"]["1101"]["why"], len(state["costly"]["1101"]["strikes"])), (4, "heavy", 3))
+                self.assertEqual(hive.fork_tier({"id": 101, "repo_id": 1101}, {101: 0}, set(), {}, set(), state["costly"]["1101"], hive.now()), 4)
+                self.alice.fresh("small").write("src/s.c", "int s;\n").commit().push("small")
+                self.assertEqual(self.discovered(state), ([], {101: True}), "skipped: its last finding was its own doing, it holds nothing")
+                self.assertEqual(len(fetches), 4)
+            with at("2026-11-12T20:00:01Z"):
+                self.discovered(state)
+                self.assertEqual(len(fetches), 5, "its wait over, it is fetched again, last of all")
         backoff = [hive.costly_entry({"heads": "a" * 64, "times": times - 1, "why": "heavy", "next": NOW} if times > 1 else None, "a" * 64, "heavy",
                                      hive.parse_iso(NOW))["next"] for times in range(1, 8)]
         self.assertEqual(backoff, ["2026-11-12T14:00:00Z", "2026-11-12T16:00:00Z", "2026-11-12T20:00:00Z", "2026-11-13T04:00:00Z",
                                    "2026-11-13T12:00:00Z", "2026-11-13T12:00:00Z", "2026-11-13T12:00:00Z"], "2, 4, 8, 16 hours, then a day at most")
+        old = {"heads": "a" * 64, "why": "heavy", "times": 1, "next": NOW, "strikes": ["2026-11-11T11:00:00Z", "2026-11-12T11:00:00Z"]}
+        self.assertEqual(hive.costly_entry(old, "b" * 64, "many", hive.parse_iso(NOW))["strikes"], ["2026-11-12T11:00:00Z", NOW],
+                         "strikes are counted over a day, whatever the branches")
 
     def test_a_fork_with_more_new_branches_than_the_hive_reads_is_remembered_too(self):
         self.w.set_config({"limits": {"heads_per_fork": 2}})
         for number in range(3):
             self.alice.fresh(f"b{number}").write("src/b.c", f"int b{number};\n").commit().push()
-        state = {"costly": {}, "asking": []}
+        state = hive.empty_forks()
         self.assertEqual(self.discovered(state), ([], {101: True}))
         entry = state["costly"]["1101"]
         self.assertEqual((entry["why"], entry["times"]), ("many", 1))
@@ -4020,59 +4046,77 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         self.alice.fresh("b3").write("src/b.c", "int b3;\n").commit().push()  # (one more branch: read at once, still too many)
         self.discovered(state)
         self.assertNotEqual(state["costly"]["1101"]["heads"], entry["heads"])
+        self.assertEqual(len(state["costly"]["1101"]["strikes"]), 2)
 
-    def test_a_fetch_that_fails_twice_on_branches_that_stood_still_counts_as_read(self):
-        """Once, in a run where no other fetch ended well, the hive cannot tell the fork from GitHub or the network: not
-        read, at no cost. Twice on the very same branches, at two runs, the fork is the cause: read, holding nothing,
-        and a deal whose time is up then ends as any deal left without a candidate (a wait, its day counted). The state
-        says so in a way that never keeps a fork from being read for long: once read twice so, it is tried again later
-        (costly_entry), and as soon as its branches change."""
-        real = hive.fetch_bounded
-
-        def failing(repo, url, *args):
-            return "failed" if url == str(self.alice.bare) else real(repo, url, *args)
-
+    def test_a_failed_fetch_is_the_forks_doing_only_where_another_fetch_ended_well(self):
+        """In a run where no other fetch ended well, the hive cannot tell the fork from GitHub or the network: not read, at
+        no cost, at every such run, however many found it so (a GitHub incident lasts as long as it lasts). In a run
+        where another fork's fetch ended well, the fork is the cause: read, holding nothing. Found costly too often, it
+        is read last and waits; still never read against its member. An ask it holds keeps its mark."""
         self.alice.fresh("noise").write("noise.txt", "0\n").commit("noise").push("noise")
-        state = {"costly": {}, "asking": []}
-        with mock.patch.object(hive, "fetch_bounded", side_effect=failing):
-            self.assertEqual(self.discovered(state), ([], {101: False}), "once: not read")
-            self.assertEqual((state["costly"]["1101"]["why"], state["costly"]["1101"]["times"]), ("doubt", 1))
-            self.assertEqual(self.discovered(state), ([], {101: True}), "twice, on the same branches: read, holding nothing")
-            self.assertEqual((state["costly"]["1101"]["why"], state["costly"]["1101"]["times"]), ("failed", 2))
+        state = {**hive.empty_forks(), "asking": {"1101": NOW}}
+        with self.failing(self.alice):
+            for times in (1, 2, 3):
+                self.assertEqual(self.discovered(state), ([], {101: False}), f"failed {times} time(s): not read")
+                self.assertEqual((state["costly"]["1101"]["why"], state["costly"]["1101"]["times"]), ("doubt", times))
+                self.assertEqual(state["asking"], {"1101": NOW}, "its ask keeps its mark")
             with mock.patch.object(hive, "fetch_heads", side_effect=AssertionError("fetched")):
-                self.assertEqual(self.discovered(state), ([], {101: True}), "not fetched again until its time comes")
+                self.assertEqual(self.discovered(state), ([], {101: False}), "found costly too often: it waits, and is still not read")
+        bob = self.w.fork("bob", 102)
+        bob.write("src/b.c", "int b;\n").commit().marker("toy-0002", deal=False).push()
+        state = hive.empty_forks()
+        with self.failing(self.alice):
+            self.assertEqual(self.discovered(state)[1], {101: True, 102: True}, "bob's fetch ended well: alice's failure is her fork's doing")
+        self.assertEqual(state["costly"]["1101"]["why"], "failed")
         candidate = self.alice.fresh("work").write("lib.c", LIB + "/* x */\n").commit().marker("toy-0001", deal=False).push()
-        self.assertEqual(self.discovered(state), ([candidate], {101: True}), "its branches changed: fetched, and read")
-        self.assertEqual(state["costly"], {})
+        self.assertIn(candidate, self.discovered(state)[0], "fetched, and read")
+        self.assertEqual(state["costly"]["1101"]["why"], "ok", "read whole: what was found lately stays, and nothing else")
 
-    def test_a_deal_whose_fork_fails_twice_on_the_same_branches_ends_at_its_members_cost(self):
-        real = hive.fetch_bounded
-
-        def failing(repo, url, *args):
-            return "failed" if url == str(self.alice.bare) else real(repo, url, *args)
-
+    def test_a_deal_whose_fork_cannot_be_fetched_while_no_other_fetch_ends_well_costs_its_member_nothing(self):
         self.w.deal(self.alice, "toy-0001")  # dealt at 11:00, for three hours, and one of grace
         self.alice.fresh("noise").write("noise.txt", "0\n").commit("noise").push("noise")
         expired = lambda: [e for e in self.w.load()[2].events if e["type"] == "expired"]  # noqa: E731
-        with mock.patch.object(hive, "fetch_bounded", side_effect=failing):
-            with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T15:30:00Z"}):
-                self.w.plan()
-                self.w.record()
-            self.assertEqual(expired(), [], "the fork was not read: nothing is decided")
-            self.assertEqual(json.loads((self.w.state / hive.FORKS_FILE).read_text())["costly"]["1101"]["why"], "doubt")
-            with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T16:30:00Z"}):
+        with self.failing(self.alice):
+            for stamp in ("2026-11-12T15:30:00Z", "2026-11-12T16:30:00Z", "2026-11-12T17:30:00Z"):
+                with mock.patch.dict(os.environ, {"HIVE_NOW": stamp}):
+                    self.w.plan()
+                    self.w.record()
+                self.assertEqual(expired(), [], "the fork was not read: nothing is decided")
+            with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-13T15:30:30Z"}):
                 self.w.plan()
                 self.w.record()
         (line,) = expired()
-        self.assertEqual((line["task"], line["member_id"], line["fault"]), ("toy-0001", 101, False), "an ordinary ending, at its member's cost")
-        with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T16:30:00Z"}):
-            self.assertIsNotNone(self.w.load()[2].standing(101, hive.now(), self.w.load()[0])[1], "and its member waits")
+        self.assertEqual((line["task"], line["member_id"], line["fault"]), ("toy-0001", 101, True), "a day on: freed, at no cost")
 
-    def test_the_forks_are_read_in_tiers_and_two_forks_of_an_account_at_most(self):
-        """Whatever the drawn order: first the forks of accounts that hold a live deal or duty, then those with accepted
-        work, guardians and trusted accounts, then those whose ask stood at the last run, then the others. Of an
-        account's forks, two are read: first the one a live deal was dealt in, then the one under the project's name, then
-        the newest; the others wait, and say nothing of the account."""
+    def test_a_fetch_that_runs_out_of_time_is_its_own_verdict_and_is_given_more_time(self):
+        """A fetch that does not end within its time may be a large push, or a slow GitHub: never held against anybody
+        (not read, at no cost), and fetched again at the next run with twice the time, FETCH_SECONDS at most, whatever
+        the fork pushed meanwhile; a fork that holds a live deal has FETCH_SECONDS at once. It counts toward being read
+        last only once it ran out of the whole of FETCH_SECONDS."""
+        self.alice.submit("toy-0001")
+        state, seconds = hive.empty_forks(), []
+        with self.failing(self.alice, verdict="slow", seconds=seconds):
+            for times in (1, 2, 3):
+                self.assertEqual(self.discovered(state), ([], {101: False}))
+                self.assertEqual((state["costly"]["1101"]["why"], state["costly"]["1101"]["times"]), ("slow", times))
+                if times == 1:
+                    self.alice.fresh("more").write("src/m.c", "int m;\n").commit().push("more")  # (a push changes nothing of that)
+            self.assertTrue(hive.FETCH_LEAST <= seconds[0] <= 30 < seconds[1] <= 60 < seconds[2] <= 90, seconds)
+            self.assertEqual(len(state["costly"]["1101"]["strikes"]), 1, "the third had the whole of FETCH_SECONDS")
+            seconds.clear()
+            self.discovered(hive.empty_forks(), first={101: 0})
+            self.assertTrue(60 < seconds[0] <= hive.FETCH_SECONDS, seconds)
+        self.assertEqual([hive.fetch_seconds(None, 3), hive.fetch_seconds({"why": "slow", "times": 1}, 3), hive.fetch_seconds({"why": "slow", "times": 5}, 3),
+                          hive.fetch_seconds({"why": "heavy", "times": 5}, 3), hive.fetch_seconds(None, 0)], [30, 60, 90, 30, 90])
+        with mock.patch.object(hive, "FETCH_SECONDS", 0):  # (git's own fetch, stopped by its time: « slow », never « failed »)
+            self.assertEqual(hive.fetch_bounded(self.w.harvest, str(self.alice.bare), ["+refs/heads/main:refs/hive/in/9/0"], 8 << 20, True), "slow")
+
+    def test_the_forks_are_read_in_tiers_each_within_its_share_and_two_forks_of_an_account_at_most(self):
+        """Whatever the drawn order: first the forks of accounts that hold a live deal or duty, then the active ones,
+        guardians and trusted accounts, then those whose ask stood at the last run (within ASKING_DAYS), then the
+        others, then those found costly too often. Each of the first three tiers has its share of the time at most, so
+        that the others always have some. Of an account's forks, two are read: first the one a live deal was dealt in,
+        then the one under the project's name, then the newest; the others wait, and say nothing of the account."""
         forks = {login: self.w.fork(login, number) for login, number in (("bob", 102), ("carol", 103), ("dave", 104))}
         for fork in (self.alice, *forks.values()):
             fork.ready()
@@ -4085,8 +4129,20 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         with mock.patch.object(hive, "listed_heads", side_effect=spy):
             for _ in range(4):
                 order.clear()
-                self.discovered({"costly": {}, "asking": ["1104"]}, first={103: 0, 102: 1})
+                self.discovered({**hive.empty_forks(), "asking": {"1104": NOW}}, first={103: 0, 102: 1})
                 self.assertEqual(order[:3], ["carol", "bob", "dave"])
+            order.clear()
+            self.discovered({**hive.empty_forks(), "asking": {"1104": "2026-11-10T11:59:59Z"}}, first={103: 0, 102: 1})
+            self.assertEqual((order[:2], sorted(order[2:4])), (["carol", "bob"], ["alice", "dave"]), "an ask older than ASKING_DAYS: as any other")
+            # Tiers 0 to 2 with no share of the time: the forks of every other account are read all the same.
+            order.clear()
+            with mock.patch.object(hive, "TIER_SHARES", (0.0, 0.0, 0.0)):
+                self.discovered({**hive.empty_forks(), "asking": {"1104": NOW}}, first={103: 0, 102: 1})
+            self.assertEqual(order, ["alice"])
+            order.clear()
+            with mock.patch.object(hive, "TIERS_ABOVE_MOST", 0.0):
+                self.discovered({**hive.empty_forks(), "asking": {"1104": NOW}}, first={103: 0, 102: 1})
+            self.assertEqual(order, ["alice"])
         self.assertEqual([hive.fork_tier({"id": i, "repo_id": i + 1000}, {1: 0, 2: 1}, {3}, {4: {"cut"}}, {"1005", "1001"}) for i in range(1, 7)],
                          [0, 1, 1, 1, 2, 3])
         # Three forks of one account: two are read, the one under the project's name and the newest of the others (a
@@ -4101,30 +4157,54 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             return str(self.alice.bare) if full_name.startswith("alice/toy-") else real_url(api, full_name, local)
 
         with mock.patch.object(self.w.api, "forks", side_effect=lambda repo: [*others, *listed(repo)]), mock.patch.object(hive, "fork_url", side_effect=url):
-            _, reads = self.discovered({"costly": {}, "asking": []})
+            _, reads = self.discovered(hive.empty_forks())
             self.assertEqual((sorted(name for name in names if name.startswith("alice/")), reads[101]), (["alice/toy", "alice/toy-again"], True))
             names.clear()
-            self.discovered({"costly": {}, "asking": []}, dealt_in={998})
+            self.discovered(hive.empty_forks(), dealt_in={998})
             self.assertEqual(sorted(name for name in names if name.startswith("alice/")), ["alice/toy", "alice/toy-third"])
         self.assertEqual(hive.FORKS_PER_ACCOUNT, 2)
 
-    def test_an_ask_left_standing_is_remembered_and_the_forks_gitHub_no_longer_lists_are_forgotten(self):
-        self.w.set_config({"members": {"deals_per_day": 1}})
-        self.w.deal(self.alice, "toy-0002")  # (one deal today already: her ask stands)
+    def test_the_active_accounts_are_read_early_and_an_old_acceptance_is_no_longer_enough(self):
+        bob = self.w.fork("bob", 102)
+        bob.ready()
+        accepted = {"type": "verdict", "result": "accepted", "member_id": 102, "member": "bob", "task": "toy-0003", "sha": "a" * 40, "commit": "b" * 40}
+        firsts, real = [], hive.discover
+
+        def discover(*args, **kwargs):
+            firsts.append(dict(kwargs["first"]))
+            return real(*args, **kwargs)
+
+        for at, tier in (("2026-11-11T12:00:00Z", 1), ("2026-10-01T12:00:00Z", None)):  # (within members.active_days, 30, or long before)
+            ledger = hive.Ledger(self.w.state)
+            ledger.append([{**accepted, "at": at}])
+            with mock.patch.object(hive, "discover", side_effect=discover):
+                self.w.plan()
+            self.assertEqual(firsts[-1].get(102), tier, at)
+            (self.w.state / "ledger.jsonl").unlink()
+
+    def test_an_account_is_asked_about_only_for_a_fork_with_a_new_tip_and_an_unreadable_answer_waits_a_day(self):
+        bob = self.w.fork("bob", 102)  # (its fork holds the project's own tip alone: nothing new)
         self.alice.ready()
-        made = self.w.plan()
-        self.assertEqual(made["forks"], {"costly": {}, "asking": ["1101"]})
-        self.w.record()
-        self.assertEqual(hive.read_forks(self.w.state), {"costly": {}, "asking": ["1101"]})
-        with mock.patch.object(self.w.api, "forks", return_value=[]):
-            made = self.w.plan()
-        self.assertEqual(made["forks"], {"costly": {}, "asking": []}, "a fork GitHub no longer lists: forgotten, and the file is cleared")
-        (self.w.state / hive.FORKS_FILE).write_text('{"costly": {"1101": {"heads": "x"}}, "asking": []}')
-        self.assertEqual(hive.read_forks(self.w.state), {"costly": {}, "asking": []}, "a file not as the hive writes it is nothing")
-        for wrong in ({"costly": {}}, {"costly": {}, "asking": [1101]}, {"costly": {"x": {}}, "asking": []}, []):
-            self.assertFalse(hive.forks_ok(wrong), wrong)
-        with self.assertRaisesRegex(hive.HiveError, "unreadable"):
-            hive.read_plan({**made, "forks": {"costly": {}, "asking": ["x"]}}, self.w.load()[0])
+        asked, accounts = [], {}
+
+        def user(login):
+            asked.append(login)
+            return None if login == "alice" else {"id": 102, "created_at": "2020-01-01T00:00:00Z", "type": "User"}
+
+        config, state = self.w.load()[0], hive.empty_forks()
+        with mock.patch.object(self.w.api, "user", side_effect=user):
+            entries, _, reads = hive.discover(self.w.harvest, config, self.w.api, hive.upstream_tips(self.w.harvest), hive.now(), allow_local=True,
+                                              accounts=accounts, forks_state=state)
+            self.assertEqual((asked, entries, reads, state["unread"]), (["alice"], [], {101: True, 102: True}, {"101": "2026-11-12"}),
+                             "bob is never asked about; alice's answer could not be read: her fork holds nothing for the hive today")
+            hive.discover(self.w.harvest, config, self.w.api, hive.upstream_tips(self.w.harvest), hive.now(), allow_local=True, accounts=accounts,
+                          forks_state=state)
+            self.assertEqual(asked, ["alice"], "not asked again that day")
+            with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-13T00:00:01Z"}):
+                hive.discover(self.w.harvest, config, self.w.api, hive.upstream_tips(self.w.harvest), hive.now(), allow_local=True, accounts=accounts,
+                              forks_state=state)
+            self.assertEqual((asked, state["unread"]), (["alice", "alice"], {"101": "2026-11-13"}), "asked again the next day")
+        del bob
 
     def test_the_accounts_asked_about_in_a_run_are_bounded(self):
         for login, number in (("bob", 102), ("carol", 103)):
@@ -4143,9 +4223,40 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             entries, _, reads = hive.discover(self.w.harvest, config, self.w.api, set(), hive.now(), allow_local=True, accounts=accounts)
         self.assertEqual((len(asked), len(entries), sorted(reads.values())), (3, 3, [True, True, True]), "asked at the next run")
 
+    def test_the_state_of_the_forks_is_bounded_and_kept_through_a_list_cut_short(self):
+        self.w.set_config({"members": {"deals_per_day": 1}})
+        self.w.deal(self.alice, "toy-0002")  # (her deal is live: her ask stands)
+        self.alice.ready()
+        made = self.w.plan()
+        self.assertEqual(made["forks"], {"costly": {}, "asking": {"1101": NOW}, "unread": {}})
+        self.w.record()
+        self.assertEqual(hive.read_forks(self.w.state), made["forks"])
+        with mock.patch.dict(os.environ, {"HIVE_NOW": LATER}):
+            self.assertEqual(self.w.plan()["forks"]["asking"], {"1101": NOW}, "an ask keeps the instant it was first found standing")
+        with mock.patch.object(self.w.api, "forks", return_value=[]):
+            self.assertEqual(self.w.plan()["forks"]["asking"], {"1101": NOW}, "a list that does not hold the fork wipes nothing")
+        # Old entries go; and the most recent are kept within the bounds.
+        entry = lambda at: {"heads": "a" * 64, "why": "heavy", "times": 1, "next": at, "strikes": [at]}  # noqa: E731
+        state = {"costly": {"1": entry("2026-11-01T00:00:00Z"), "2": entry("2026-11-11T00:00:00Z"), "3": entry("2026-11-12T00:00:00Z"),
+                            "4": entry("2026-11-12T06:00:00Z")},
+                 "asking": {"1": "2026-11-10T00:00:00Z", "2": "2026-11-12T00:00:00Z"}, "unread": {"5": "2026-11-11", "6": "2026-11-12"}}
+        with mock.patch.object(hive, "COSTLY_KEPT_MOST", 2), mock.patch.object(hive, "ASKING_KEPT_MOST", 1):
+            pruned = hive.forks_pruned(state, hive.parse_iso(NOW))
+        self.assertEqual((sorted(pruned["costly"]), pruned["asking"], pruned["unread"]), (["3", "4"], {"2": "2026-11-12T00:00:00Z"}, {"6": "2026-11-12"}))
+        self.assertEqual(sorted(hive.forks_pruned(state, hive.parse_iso(NOW))["costly"]), ["2", "3", "4"], "more than a week old: let go")
+        (self.w.state / hive.FORKS_FILE).write_text('{"costly": {"1101": {"heads": "x"}}, "asking": {}, "unread": {}}')
+        self.assertEqual(hive.read_forks(self.w.state), hive.empty_forks(), "a file not as the hive writes it is nothing")
+        for wrong in ({"costly": {}, "asking": {}}, {"costly": {}, "asking": ["1101"], "unread": {}}, {"costly": {"x": {}}, "asking": {}, "unread": {}},
+                      {"costly": {}, "asking": {"1101": "now"}, "unread": {}}, {"costly": {}, "asking": {}, "unread": {"1": "yesterday"}}, []):
+            self.assertFalse(hive.forks_ok(wrong), wrong)
+        with mock.patch.object(hive, "ASKING_KEPT_MOST", 0):
+            self.assertFalse(hive.forks_ok({"costly": {}, "asking": {"1": NOW}, "unread": {}}), "beyond its bound")
+        with self.assertRaisesRegex(hive.HiveError, "unreadable"):
+            hive.read_plan({**made, "forks": {"costly": {}, "asking": ["x"], "unread": {}}}, self.w.load()[0])
+
     def test_the_projects_own_history_is_walked_once_whatever_the_tips(self):
         """A fork's branches at commits of the project's own history are nobody's candidates: told by one walk of that
-        history for the run, never by a question per tip."""
+        history for the run, within the time the reading of forks has left, never by a question per tip."""
         self.w.upstream_commit("src/later.c", "int later;\n")
         self.w.upstream_commit("src/latest.c", "int latest;\n")
         sh("git", "fetch", "--quiet", "origin", cwd=self.w.harvest)
@@ -4157,7 +4268,7 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         calls, real = [], hive.git
 
         def spy(repo, *args, **kwargs):
-            calls.append(args[:2])
+            calls.append((args[:2], kwargs.get("timeout")))
             return real(repo, *args, **kwargs)
 
         with mock.patch.object(hive, "git", side_effect=spy):
@@ -4165,20 +4276,34 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                                              allow_local=True)[:2]
         old = sorted(set(history[1:]) - hive.upstream_tips(self.w.harvest))  # (the clone's own main stands at the first: a tip, not read)
         self.assertEqual((entries, sorted(ignored["1101"]), len(old)), ([], old, 1))
-        self.assertEqual((calls.count(("rev-list", "--remotes=origin")), sum(1 for call in calls if call[:2] == ("for-each-ref", "--count=1"))), (1, 0))
+        walks = [timeout for call, timeout in calls if call == ("rev-list", "--remotes=origin")]
+        self.assertEqual((len(walks), sum(1 for call, _ in calls if call == ("for-each-ref", "--count=1"))), (1, 0))
+        self.assertTrue(1 <= walks[0] <= hive.UPSTREAM_SECONDS, walks)
         self.assertLessEqual(set(history), hive.upstream_history(self.w.harvest))
+        timeouts = []
+        with mock.patch.object(hive, "git", side_effect=lambda repo, *args, **kwargs: timeouts.append(kwargs["timeout"]) or real(repo, *args, **kwargs)):
+            hive.upstream_history(self.w.harvest, 5)
+            hive.upstream_history(self.w.harvest, 0.2)
+        self.assertEqual(timeouts, [5, 1], "within the time the discovery has left, one second at least")
         with mock.patch.object(hive, "git", side_effect=hive.HiveError("git rev-list: timeout after 120 s")):  # (each commit is then asked alone)
             self.assertIsNone(hive.upstream_history(self.w.harvest))
 
+    def test_a_fork_whose_new_tips_cannot_be_read_in_time_is_not_read(self):
+        self.alice.submit("toy-0001")
+        with mock.patch.object(hive, "FORK_READ_SECONDS", 0):
+            self.assertEqual(self.discovered(hive.empty_forks()), ([], {101: False}), "not read at this run, at no cost")
+        self.assertEqual(len(self.discovered(hive.empty_forks())[0]), 1)
+
     def test_the_plan_keeps_to_one_deadline_and_writes_what_it_has(self):
         """The plan job is stopped whole at its workflow's timeout, with nothing written: the plan keeps to PLAN_SECONDS,
-        well under it, and each stage takes its time from what is left. With no time left to read the forks, none is
-        read and nothing is decided against anybody; with none left to weigh the candidates, none is carried and each
-        waits for the next run, the plan written all the same."""
+        and its candidates' file to BUNDLE_LEAST past it at most, well under it; each stage takes its time from what is
+        left. With no time left to read the forks, none is read and nothing is decided against anybody. Where the
+        forks' reading ended late, the first candidate is still weighed while it fits before the deadline; with no room
+        even for it, none is carried and each waits for the next run, the plan written all the same."""
         run = (TestTheRunWorkflow.ROOT / ".github/workflows/run.yml").read_text(encoding="utf-8")
         minutes = read_workflow(run)["jobs"]["plan"]["timeout-minutes"]
-        self.assertGreaterEqual(minutes * 60 - hive.PLAN_SECONDS, 5 * 60, "the checkouts, the project's clone and the uploads keep five minutes")
-        self.assertGreater(hive.PLAN_SECONDS - hive.FORK_MOST - hive.WEIGH_ONE - hive.WRITE_SECONDS, 10 * 60, "ten minutes and more to read forks")
+        self.assertGreaterEqual(minutes * 60 - hive.PLAN_SECONDS - hive.BUNDLE_LEAST, 3 * 60, "the checkouts, the clone and the uploads keep three minutes")
+        self.assertGreaterEqual(hive.PLAN_SECONDS - hive.FORK_MOST - hive.WEIGH_ONE - hive.WRITE_SECONDS, 8 * 60, "eight minutes and more to read forks")
         candidate = self.alice.submit("toy-0001")
         self.w.deal(self.w.fork("bob", 102), "toy-0004")
         config, tasks, ledger = self.w.load()
@@ -4187,22 +4312,49 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             made = hive.plan(self.w.harvest, hive.tip_of(self.w.harvest, config), config, tasks, ledger, self.w.api, self.w.state, allow_local=True,
                              settings=self.w.publish(), deadline=hive.time.monotonic())
         self.assertEqual((made["queue"], made["expiries"]), ([], []), "nothing read: bob's deal, whose time is up, is not decided")
-        clock, real_monotonic, real_discover = [None], hive.time.monotonic, hive.discover
+        real_monotonic, real_discover = hive.time.monotonic, hive.discover
+        for jump, carried in ((hive.WRITE_SECONDS + hive.WEIGH_ONE, [candidate]), (hive.WEIGH_ONE, [])):
+            clock, deadline = [None], real_monotonic() + hive.PLAN_SECONDS
 
-        def monotonic():
-            return real_monotonic() if clock[0] is None else clock[0]
+            def monotonic():
+                return real_monotonic() if clock[0] is None else clock[0]
 
-        def discover(*args, **kwargs):  # (the forks read, the clock moves past the time to weigh anything)
-            found = real_discover(*args, **kwargs)
-            clock[0] = deadline - hive.WRITE_SECONDS - hive.WEIGH_ONE
-            return found
+            def discover(*args, **kwargs):  # (the forks read, the clock moves to `jump` before the deadline)
+                found = real_discover(*args, **kwargs)
+                clock[0] = deadline - jump
+                return found
 
-        deadline = real_monotonic() + hive.PLAN_SECONDS
-        with mock.patch.object(hive.time, "monotonic", side_effect=monotonic), mock.patch.object(hive, "discover", side_effect=discover):
-            made = hive.plan(self.w.harvest, hive.tip_of(self.w.harvest, config), config, tasks, self.w.load()[2], self.w.api, self.w.state,
-                             allow_local=True, settings=self.w.publish(), deadline=deadline)
-        self.assertEqual(made["queue"], [], "found, but not weighed: it waits")
+            with mock.patch.object(hive.time, "monotonic", side_effect=monotonic), mock.patch.object(hive, "discover", side_effect=discover):
+                made = hive.plan(self.w.harvest, hive.tip_of(self.w.harvest, config), config, tasks, self.w.load()[2], self.w.api, self.w.state,
+                                 allow_local=True, settings=self.w.publish(), deadline=deadline)
+            self.assertEqual([c["sha"] for c in made["queue"]], carried, jump)
         self.assertEqual([c["sha"] for c in self.w.plan()["queue"]], [candidate], "and the next plan carries it")
+
+    def test_a_candidates_file_that_cannot_be_written_in_time_leaves_its_later_candidates_for_the_next_run(self):
+        first = self.alice.submit("toy-0001")
+        later = self.w.fork("bob", 102).submit("toy-0002", path="src/b.c", content="int b;\n")
+        made = json.loads(json.dumps(self.w.plan()))
+        self.assertEqual(len(hive.carried(made)), 2)
+        real = hive.git
+
+        def slow_bundles(repo, *args, **kwargs):
+            if args[:2] == ("bundle", "create") and len(args) > 5:  # (more than one candidate's ref: git runs out of time)
+                raise hive.HiveError("git bundle: timeout after 1 s")
+            return real(repo, *args, **kwargs)
+
+        path = self.w.root / "within.bundle"
+        with mock.patch.object(hive, "git", side_effect=slow_bundles):
+            dropped = hive.write_bundle_within(self.w.harvest, made, path, 60)
+        order = [c["sha"] for c in self.w.made["queue"]]
+        self.assertEqual((dropped, [c["sha"] for c in made["queue"]]), ([order[1]], [order[0]]), "the later one waits; the older is carried")
+        self.assertEqual((made["bundle_sha256"], path.exists()), (hive.file_sha256(path), True))
+        self.assertEqual(sorted(order), sorted([first, later]))
+        with mock.patch.object(hive, "git", side_effect=hive.HiveError("git bundle failed (128): no")), self.assertRaises(hive.HiveError):
+            hive.write_bundle_within(self.w.harvest, dict(self.w.made), path, 60)
+        with mock.patch.object(hive, "git", side_effect=hive.HiveError("git bundle: timeout after 1 s")):
+            made = json.loads(json.dumps(self.w.made))
+            self.assertEqual(sorted(hive.write_bundle_within(self.w.harvest, made, path, 60)), sorted(order))
+        self.assertEqual((hive.carried(made), path.exists()), ([], False), "none carried: no file, and the plan written all the same")
 
     def test_a_forks_listing_and_fetch_share_one_bound(self):
         self.alice.submit("toy-0001")
@@ -4213,9 +4365,9 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             return real(*args)
 
         with mock.patch.object(hive, "fetch_bounded", side_effect=timed):
-            self.discovered({"costly": {}, "asking": []})
+            self.discovered(hive.empty_forks())
         self.assertTrue(hive.FETCH_LEAST <= seconds[0] <= hive.FORK_SECONDS, seconds)
-        self.assertEqual((hive.FORK_SECONDS, hive.FETCH_LEAST), (30, 10))
+        self.assertEqual((hive.FORK_SECONDS, hive.FETCH_LEAST, hive.FETCH_SECONDS), (30, 10, 90))
 
 
 class TestDealing(Base):

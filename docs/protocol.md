@@ -182,47 +182,58 @@ among people who are known.
 **A fork is read whole or not at all**: one with more new branch tips than the hive reads at once (30), or whose
 new branches hold more bytes than one fetch may write (four times what the project takes from one candidate: 128 MiB
 unless the project says otherwise), is not read until it holds less, and for the hive it then holds nothing. A fetch
-is bounded in time as well: a fork's listing and its fetch share 30 seconds in a run (the fetch has 10 at least); one
-that does not end well leaves nothing on the hive's machine. Two forks of an account are read in a run: first the one a
-live deal of the account was dealt in, then the one under the project's own name (where the worker's commands push
-unless told `--fork`), then the newest; the others wait.
+is bounded in time as well: a fork's listing and its fetch share 30 seconds at first (the fetch has 10 at least), 90
+for a fork whose account holds a live deal; one that does not end well leaves nothing on the hive's machine; and its
+new tips are read within 60 seconds once fetched, or the fork is not read at that run, at no cost. Two forks of an
+account are read in a run: first the one a live deal of the account was dealt in, then the one under the project's
+own name (where the worker's commands push unless told `--fork`), then the newest; the others wait.
 
 **What a fork's owner can bring about is never « could not be read »**. A fork counts as read once the hive has
 listed its branches and its fetch ended well (a branch that moved since the listing is read at the next run), or was
 stopped by the bound above, or failed while the fork's branches changed under it, or failed on branches that stood
 still in a run where another fork's fetch ended well: the forks of one project live together on GitHub's side, and
-the hive's machine and network served that other fork, so what failed is the one fork. It counts as read too when
-its fetch failed on branches that stood still, the same branches on which a fetch of it failed at an earlier run:
-twice, on branches that did not move, the fork is the cause, whatever the other forks did. Such a fork holds nothing
-for the hive at that run. It counts as not read, at no cost to its member, only when the hive could not list it, or
-when its fetch failed for the first time on branches that stood still in a run where no other fetch ended well (all
-failed, or none was needed): then GitHub, the network or the hive's machine may be the cause. (What remains: a
-failure of GitHub's that lets the hive list a fork but not fetch it, on the same branches, at two runs in a row,
-would be counted against that fork's member.)
+the hive's machine and network served that other fork, so what failed is the one fork. Such a fork holds nothing for
+the hive at that run. It counts as not read, at no cost to its member, when the hive could not list it, or when its
+fetch failed on branches that stood still in a run where no other fetch ended well (all failed, or none was needed),
+however many runs found it so before: then GitHub, the network or the hive's machine may be the cause. **A fetch that
+does not end within its time** is a verdict of its own: a large push, or a slow GitHub, which the hive cannot tell
+apart. It is never held against the fork's member (not read, at no cost), and the fork is fetched again at the next
+run with twice the time, 90 seconds at most, whatever it pushed meanwhile.
 
-**The runs remember the forks found costly.** A fork found heavy, or with more new branches than the hive reads, or
-whose fetch failed on the same branches at two runs, is remembered with a digest of its branches as one listing gave
-them (and of the limits it was found so under), in the state's `forks.json`. While its branches are the same, it is
-listed but not fetched again, and holds nothing for the hive, until its time to be tried again comes: 2, 4, 8, 16
-hours after it was found so, a day at most. Whatever its owner pushes changes its branches, and the fork is read at
-the next run; a project that changes one of those limits reads it again at once.
+**The runs remember the forks found costly**, in the state's `forks.json`. A fork found heavy, or with more new
+branches than the hive reads, is remembered with a digest of its branches as one listing gave them (and of the limits
+it was found so under): while its branches are the same, it is listed but not fetched again, and holds nothing for
+the hive, until its time to be tried again comes: 2, 4, 8, 16 hours after it was found so, a day at most. Whatever its
+owner pushes changes its branches, and the fork is read at the next run; a project that changes one of those limits
+reads it again at once. And whatever its branches, every time a fork is found costly (heavy, too many new branches, a
+fetch that failed, one that ran out of the whole of its 90 seconds) is counted: three times within a day, and the fork
+is read last, after every other, and not at all for six hours after the last of them, whatever it pushes. A fork so
+waiting holds nothing for the hive when what was last found of it was its owner's doing (heavy, too many branches),
+and is not read, at no cost, when it was a fetch that failed or ran out of time. The state keeps 5000 such forks at
+most, the most recent, and lets go of one nothing was found of for a week.
 
 **GitHub's list of forks is read as it comes, not as exact.** A fork it names twice is read once. A member whose
 fork it does not name holds no candidate only once GitHub says that the fork its deal was dealt in is gone (GitHub
 holds no such repository, or it is another account's, or no longer a fork of the project); if GitHub says the fork
-stands, or does not answer, the list left it out, and the fork was not read.
+stands, or does not answer, the list left it out, and the fork was not read. What the state remembers of a fork the
+list left out is kept: a list may be cut short.
 
 **The forks are read in tiers, and in an order drawn at each run within a tier**: first the forks of accounts that
-hold a live deal or duty, then those of accounts with work the project accepted and of its guardians and trusted
-accounts, then those whose ask the last run that read them left standing (`forks.json` again), then every other.
-Within a tier the order is drawn from the system's secret source, as the draws of the deals are, and from each fork's
-number: nobody can compute it before the run, and adding forks to the list moves no other fork. When the time allowed
-to read the forks runs out (`limits.discovery_seconds`, and what the plan's own deadline leaves: "Four jobs, each
-with one risk"), those left wait for the next run, at no cost to their members. So do the forks of accounts GitHub
-was not asked about yet when the run has asked about 100 accounts (each is asked once, and remembered): an account
-that holds a deal was asked about when it was dealt. An account's age is the account's own, as GitHub gives it; a
-fork's own date decides nothing: a young fork says nothing of its owner's age, and the hive takes an old one for no
-proof of it either.
+hold a live deal or duty, then those of active accounts (an acceptance within `members.active_days`) and of the
+project's guardians and trusted accounts, then those whose ask the last run that read them left standing (for two
+days from the ask, and no longer however long it stands; `forks.json` again, 2000 asks at most), then every other,
+then the forks found costly too often. Each of the first three tiers takes at most its share of the time (50 %, 25 %
+and 15 %), and the three together at most 80 % of it: the forks of every other
+account always have some. Within a tier the order is drawn from the system's secret source, as the draws of the deals
+are, and from each fork's number: nobody can compute it before the run, and adding forks to the list moves no other
+fork. When the time allowed to read the forks runs out (`limits.discovery_seconds`, and what the plan's own deadline
+leaves: "Four jobs, each with one risk"), those left wait for the next run, at no cost to their members. An account
+the hive has not asked GitHub about yet is asked once its fork holds a new tip, and not before; a run asks about 100
+accounts at most (each is asked once, and remembered), and the forks of the others wait: an account that holds a deal
+was asked about when it was dealt. An answer about an account the hive cannot read is remembered for the day: the
+account is not asked about again before the next one, and its fork holds nothing for the hive meanwhile. An account's
+age is the account's own, as GitHub gives it; a fork's own date decides nothing: a young fork says nothing of its
+owner's age, and the hive takes an old one for no proof of it either.
 
 **A guardian's fork is read for its rulings** ("Guardians"), in the same way and within the same bounds, whatever
 this section says of its account as a member's: the project's file names a guardian by the account's number, as it
@@ -411,7 +422,7 @@ the hive runs those git commands with an empty attribute source.
 
 | Job | Holds | Runs contributors' code | Talks to forks | What it does |
 | --- | --- | --- | --- | --- |
-| `plan` | the project's token, to read | no | **yes, once** | keeps to one deadline, 23 minutes from its start under the job's 30 (each stage takes its time from what is left, and one that finds none left stops: what it did not reach waits for the next run, and the plan is written all the same); reads the project's settings at its published branch's tip, and names that commit; reads the forks; decides the deals whose time is up, the candidates and the new deals, and the duties that are over and the new duty; writes **the plan** and a bundle of the candidates' git objects (1 GiB and two million objects at most: the candidates beyond either wait for the next run, oldest deal first; one whose own commits are too many or too heavy is refused without being carried); publishes the plan's SHA-256 |
+| `plan` | the project's token, to read | no | **yes, once** | keeps to one deadline, 22 minutes from its start under the job's 30, and its candidates' file has 5 minutes at least past it (each stage takes its time from what is left, and one that finds none left stops: what it did not reach waits for the next run, and the plan is written all the same; a candidates' file git cannot write in time leaves its later candidates for the next run); reads the project's settings at its published branch's tip, and names that commit; reads the forks; decides the deals whose time is up, the candidates and the new deals, and the duties that are over and the new duty; writes **the plan** and a bundle of the candidates' git objects (1 GiB and two million objects at most: the candidates beyond either wait for the next run, oldest deal first; one whose own commits are too many or too heavy is refused without being carried); publishes the plan's SHA-256 |
 | `record` | the project's token, to write its branch `hive-state` | no | no | checks that the plan is the one `plan` published, and that the published branch is still at the plan's commit; writes the plan's deals, its duties and the feed, **within minutes of the run's start** |
 | `judge` | the project's token, to read, given to no step that runs a candidate | **yes**, in the judge's container | no | judges the plan's candidates; writes **a table from the id of each judged commit to the judge's answer**; in a quiet run (no candidate, no task held), for a judge that can tell, judges the plan's tip itself as a candidate for at most two planned tasks « correct », for the cutter ([cutter.md](cutter.md), "The proof at the tip") |
 | `apply` | the project's token, to write its branch for the hive and `hive-state` | no | no | checks the plan, and that the published branch is still at the plan's commit; derives every commit by itself; looks each one up in the judge's table; pushes; records; in a quiet run only, writes to the state the judge's answers about the tip for the questions it finds were due, and for no other task |
@@ -1126,8 +1137,9 @@ The hive's files there:
   never costs another its entries.
 - `accounts.json`: when each account that owns a fork was created, asked of GitHub once.
 - `forks.json`, once a run had something of it to remember: the forks found costly on their branches as they stood
-  (a digest of the branches, why, how many runs in a row, and when the fork is tried again), and the forks whose ask
-  was left standing ("Whose forks are read"). Written by `record` from the plan; a file that is not as the hive
+  (a digest of the branches, why, how many runs in a row, when the fork is tried again, and when it was found costly
+  within the day), the forks whose ask was left standing, and the accounts GitHub's answer about could not be read
+  that day ("Whose forks are read"). Written by `record` from the plan; a file that is not as the hive
   writes it is read as empty.
 - `tip.json`, in a project whose judge answers about the tip (the reference and proof kinds): for each planned task « correct »
   of the backlog, the judge's latest answer when the tip itself was judged as a candidate for it (`failing`,
@@ -1323,7 +1335,8 @@ cannot measure on the judge's data.
   one fork, what all the fetches of a run leave, what a plan carries to the other steps). Presets name no guardian:
   what guardians may waive depends on a project's judge, and `members.per_guardian` has recommendations of its own
   for a project that names them; `members.most_active` bounds the members without guardians, and has presets.
-- `hive/tasks.jsonl`, beside it, read at the same commit: one task per line: `id`, `title`, `files` (exact paths, or a
+- `hive/tasks.jsonl`, beside it, read at the same commit: one task per line: `id` (the project's name, a dash and four
+  digits: 9999 tasks at most in a project, as many as one plan may list candidates for), `title`, `files` (exact paths, or a
   folder ending with `/`), and optionally `size`, `tier`, `goal`, `options`, `context`, `closed`, and the links
   that make the project's map: `parent` (the task it was cut from), `needs` (the tasks to be done before it) and
   `kind` (`work`, `probe` or `hunt`), which name other tasks of the file and go round in no cycle, or the file is

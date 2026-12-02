@@ -540,7 +540,11 @@ What carries it:
 A project's guardians ([protocol.md](protocol.md), "Guardians") change nothing in this table, and bring no key: who
 is one is a line of the project's settings, which changes as any line of them does. So do its trusted accounts and
 their duties ([protocol.md](protocol.md), "Trusted accounts and their duties"): a trusted account pushes to its own
-fork alone, and `record` writes its duties to `hive-state` with the token it already has.
+fork alone, and `record` writes its duties to `hive-state` with the token it already has. One line of the settings
+silences either: an account the file names a guardian, or trusts with a role, and also bans by login (`members.banned`,
+the login GitHub gives with its fork) is read for nothing, its rulings and its duties included, though the file loads
+(banning its number beside naming it does not load at all). A lead who means to silence one says so by that ban, and
+takes the account out of `guardians` or `trusted` in the same commit.
 
 The job that asks for the next run ("The next run, asked for by the run") is not one of the run's four, and changes
 nothing in this table: it runs after them, in a workflow of its own, and its token may start runs (`actions: write`)
