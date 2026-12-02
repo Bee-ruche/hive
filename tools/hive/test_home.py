@@ -192,6 +192,23 @@ class TestTheChecks(Case):
         self.assertEqual(self.failed(result), [])
         self.assertIn("2 need(s), none a file or a document", dict((n, f) for n, _, f in result["checks"])["needs"])
 
+    def test_a_feed_larger_than_an_api_answer_is_read_under_the_states_own_bound(self):
+        self.p.feed = {"generated_at": "2026-12-02T11:00:00Z", "tasks": ["x" * 1000] * 2000}
+        self.assertGreater(len(json.dumps(self.p.feed)), listing.HTTP_BYTES)
+        self.assertEqual(self.failed(self.check()), [])
+
+    def test_the_warning_beside_the_line_in_one_walk_and_the_nearest_pair(self):
+        repeated = ("Before you paste this line" + "y" * 100 + "\n") * 20000 + "z" * 3000 + "Work for the hive on Bee-ruche/toy x\n"
+        started = dt.datetime.now()
+        self.assertEqual(listing.Listing.warning(REPO, repeated), (True, "the warning and the entry line, 3127 characters apart (4000 at most)"))
+        self.assertLess((dt.datetime.now() - started).total_seconds(), 5, "a README that repeats both takes no square of their counts")
+        lines = "Work for the hive on Bee-ruche/toy a\n" * 20000
+        self.assertEqual(listing.Listing.warning(REPO, lines + "Before you paste this line" + lines)[1],
+                         "the warning and the entry line, 26 characters apart (4000 at most)")
+        for text, apart in (("Work for the hive on Bee-ruche/toy" + "x" * 10 + "Before you paste this line" + "x" * 3 + "Work for the hive on Bee-ruche/toy", 29),
+                            ("Before you paste this line" + "Work for the hive on Bee-ruche/toy " * 3, 26)):
+            self.assertEqual(listing.Listing.warning(REPO, text)[1], f"the warning and the entry line, {apart} characters apart (4000 at most)")
+
     def test_an_owner_ninety_days_old_passes(self):
         self.p.answers[f"{API}/users/Bee-ruche"] = (200, {"created_at": "2026-09-03T12:00:00Z"})
         self.assertEqual(self.failed(self.check()), [])

@@ -150,8 +150,8 @@ def pages_address(repository):
     return f"https://{host}/" if name.lower() == host else f"https://{host}/{name}/"
 
 
-def json_of(body):
-    if len(body) > HTTP_BYTES:
+def json_of(body, most=HTTP_BYTES):
+    if len(body) > most:
         return None
     try:
         return json.loads(body.decode("utf-8"))
@@ -285,7 +285,7 @@ class Listing:
             card.update(kind=kind, open=summary["tasks"]["open"] + summary["tasks"]["dealt"], done=summary["tasks"]["done"],
                         members=len({e.get("member_id") for e in accepted if type(e.get("member_id")) is int}),
                         last=hive.iso(max(instants)) if instants else None)
-        data = json_of(feed) if isinstance(feed, bytes) else None
+        data = json_of(feed, hive.STATE_BYTES) if isinstance(feed, bytes) else None  # (the state's own bound: public_state)
         written = instant_of(data.get("generated_at")) if isinstance(data, dict) else None
         if written is None:
             results["alive"] = (False, "no feed with the instant of a run on its branch hive-state")
@@ -305,7 +305,12 @@ class Listing:
             return False, f"no « {WARNING_SENTENCE} »"
         if not line:
             return False, f"no entry line « {LINE_START}{repository} »"
-        apart = min(abs(a - b) for a in sentence for b in line)
+        apart, j = None, 0  # (both lists in order: one walk, however many times a README repeats either)
+        for a in sentence:
+            while j + 1 < len(line) and line[j + 1] <= a:
+                j += 1
+            for b in line[j:j + 2]:
+                apart = abs(a - b) if apart is None else min(apart, abs(a - b))
         return apart <= BESIDE_CHARS, f"the warning and the entry line, {apart} characters apart ({BESIDE_CHARS} at most)"
 
 
