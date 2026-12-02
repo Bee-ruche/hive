@@ -337,9 +337,9 @@ two hours.
   accepted (or, for a probe, answered). Tasks that change
   the same file are given to one member at a time, so a project has only so many tasks in hand at once: on miniz,
   three (its eleven first tasks change three files). With more workers than that, a worker waits its turn.
-- **A project takes new members only as far as its guardians cover.** A project may say how many active members
-  one of its guardians covers; while it has that many, a new member is dealt no task, at no cost: its worker is
-  told to come back later, and is served once there is room. A member is active while it holds a task, and for a
+- **A project takes only so many new members.** A project may say how many active members it takes at most, or
+  how many one of its guardians covers; while it has that many, a new member is dealt no task, at no cost: its
+  worker is told to come back later, and is served once there is room. A member is active while it holds a task, and for a
   while (thirty days, unless the project says otherwise) after each of its candidates the project accepted: such
   a member goes on.
 - **A task that is not completed costs a wait.** A candidate the judge examined and refused costs your account two

@@ -13440,7 +13440,7 @@ class TestTheBaseCoversItsMembers(Base):
                     step()
             self.assertEqual(((self.w.state / "ledger.jsonl").read_text(), self.w.tip()), (written, tip))
 
-        beyond = "more new members than the project's guardians cover"
+        beyond = "more new members than the project takes"
         refused(beyond, deals=[dealt, more])  # one new member more than the base covers
         refused(beyond, conditional=[{**more, "after": ["1" * 40], "asks": ["2" * 40]}])  # the same, as a deal kept for after the judging
         held, = [deal for deal in self.w.load()[2].deals().values() if deal["member_id"] == 101]
@@ -13482,6 +13482,56 @@ class TestTheBaseCoversItsMembers(Base):
         self.w.set_config({"judge": GUARDED, "members": {"active_days": 7}})
         self.assertEqual((hive.load_config(path)["members"]["active_days"], hive.cover_of(hive.load_config(path))), (7, None),
                          "a window alone, in a project without guardians, bounds nothing")
+
+    def test_the_most_active_members_a_project_takes_is_a_whole_number_and_needs_no_guardian(self):
+        path = self.w.config_file
+        for config, cover in (({"judge": GUARDED, "members": {"most_active": 3}}, 3), ({"judge": GUARDED, "members": {"most_active": None}}, None),
+                              ({"members": {"most_active": 1}}, 1), ({**self.config, "members": {"most_active": 5}}, 5)):
+            self.w.set_config(config)
+            with self.subTest(config=config):
+                self.assertEqual((hive.load_config(path)["members"]["most_active"], hive.cover_of(hive.load_config(path))),
+                                 (config["members"]["most_active"], cover))
+        self.w.set_config({"judge": GUARDED})
+        self.assertEqual((hive.load_config(path)["members"]["most_active"], hive.cover_of(hive.load_config(path))), (None, None), "none unless the file says so")
+        for wrong in (0, -2, 2.0, "2", True, False, [2], {}):
+            self.w.set_config({"judge": GUARDED, "members": {"most_active": wrong}})
+            with self.subTest(wrong=wrong):
+                for load in (lambda: hive.load_config(path), lambda: self.w.settings_of_a_worker()):
+                    with self.assertRaisesRegex(hive.HiveError, r"members\.most_active: the most active members the project takes: a whole number, 1 at least"):
+                        load()
+
+    def test_a_project_without_guardians_deals_to_no_new_member_beyond_the_most_active_it_takes(self):
+        world = self.apart(World(tempfile.mkdtemp(dir=self.tmp.name), {"judge": GUARDED, "members": {"most_active": 2}}))
+        forks = self.forks("alice", "bob", "carol", "dave", world=world)
+        asks = {fork.login: fork.ready() for fork in forks}
+        made = world.plan()
+        taken = [deal["member"] for deal in made["deals"]]
+        self.assertEqual((len(taken), made["conditional"]), (2, []), "four ask, and the project takes two active members at most")
+        self.finish(world)
+        for login in sorted(set(asks) - set(taken)):
+            self.assertEqual((self.named(login, world), self.unused(asks[login], world)), ([], True), "passed over at no cost, its ask still read")
+        self.assertEqual(world.feed_file()["members"], {"active": 2, "active_days": 30, "cover": 2, "takes_new": False,
+                                                        "active_marks": sorted(hive.member_mark(login) for login in taken)})
+        self.assertEqual(world.plan()["deals"], [], "the project has the members it takes: no new one in the next plan either")
+        world.set_config({"judge": GUARDED, "members": {"most_active": 3}})
+        self.assertEqual(len(world.plan()["deals"]), 1, "the bound raised by one: one more new member")
+
+    def test_with_both_bounds_the_smaller_binds(self):
+        path = self.w.config_file
+        for members, cover in (({"per_guardian": 3, "most_active": 2}, 2), ({"per_guardian": 1, "most_active": 3}, 1),
+                               ({"per_guardian": 2, "most_active": 2}, 2), ({"per_guardian": 2}, 2), ({"most_active": 4}, 4)):
+            self.w.set_config({**self.config, "members": members})
+            with self.subTest(members=members):
+                self.assertEqual(hive.cover_of(hive.load_config(path)), cover)
+        self.w.set_config({**self.config, "guardians": {**GUARDIANS, "accounts": [201, 202]}, "members": {"per_guardian": 2, "most_active": 3}})
+        self.assertEqual((hive.member_bounds(hive.load_config(path)), hive.cover_of(hive.load_config(path))),
+                         ({"members.per_guardian": 4, "members.most_active": 3}, 3), "what two guardians cover, and the most the project takes")
+        for members, dealt in (({"per_guardian": 3, "most_active": 1}, 1), ({"per_guardian": 1, "most_active": 3}, 1)):
+            with self.subTest(members=members):
+                world = self.apart(World(tempfile.mkdtemp(dir=self.tmp.name), {**self.config, "members": members}))
+                for fork in self.forks("alice", "bob", "carol", world=world):
+                    fork.ready()
+                self.assertEqual(len(world.plan()["deals"]), dealt, "three ask: the smaller bound deals to one")
 
     def test_a_project_that_sets_no_such_bound_runs_as_before(self):
         """A project whose file says nothing of what a guardian covers has no bound: its plans are, key for key, the
@@ -13830,7 +13880,7 @@ class TestTheSettingsList(unittest.TestCase):
                     free += 1
                     with self.subTest(key, far=far):
                         self.assertTrue(self.loads(self.laid(base, key, far)))
-        self.assertEqual(free, 2, "members.deals_per_day and members.per_guardian have no most")
+        self.assertEqual(free, 3, "members.deals_per_day, members.per_guardian and members.most_active have no most")
         self.assertFalse(self.loads(self.laid(base, "members.deals_per_day", -10 ** 12)))
 
     def test_what_a_project_takes_from_a_candidate_and_what_a_run_spends_are_bounded_whole_numbers(self):
@@ -13997,6 +14047,15 @@ class TestTheSettingsList(unittest.TestCase):
                                      "members.per_guardian", covered)
                     self.assertEqual(hive.cover_of(self.load(file)), covered * len(guardians))
             self.assertFalse(self.loads(self.laid(self.MINIMAL, "members.per_guardian", covered)), "and do not load where it names none")
+
+    def test_the_presets_for_the_most_active_members_a_project_takes_load_without_a_guardian(self):
+        entry = self.settings["members.most_active"]
+        self.assertEqual((entry["presets"], entry["default"], entry["least"], entry["section"]), ({"trial": None, "invitation": 10, "open": 20}, None, 1, "trust"))
+        for way, most in entry["presets"].items():
+            with self.subTest(way):
+                self.assertEqual(hive.cover_of(self.load(self.laid(self.MINIMAL, "members.most_active", most))), most, "no guardian needed")
+                guarded = self.load(self.laid(self.laid({**self.MINIMAL, **self.GUARDED}, "members.per_guardian", 15), "members.most_active", most))
+                self.assertEqual(hive.cover_of(guarded), 15 if most is None else min(15, most), "with a bound per guardian too, the smaller")
 
 
 class TestTheAgreementCore(unittest.TestCase):
@@ -15464,6 +15523,15 @@ class TestTheForecast(unittest.TestCase):
         guarded = self.config(**TestTheSettingsList.GUARDED, members={"per_guardian": 2})
         room = self.foresee(config=guarded, tallied=self.tallied(active=2))["room"]
         self.assertEqual((room["more"], room["limited_by"], room["cover"]), (0, ["cover"], 2))
+        most = self.foresee(config=self.config(members={"most_active": 2}), tallied=self.tallied(active=2))
+        self.assertEqual((most["room"]["more"], most["room"]["limited_by"], most["room"]["cover"]), (0, ["cover"], 2), "no guardian: the most it takes")
+        self.assertIn("volunteers: 2 active; room for 0 more now: the project takes 2 active member(s) at most, and has them",
+                      hive.forecast_lines("Bee-ruche/toy", most, "x"))
+        roomy = self.foresee(config=self.config(members={"most_active": 3}), tallied=self.tallied(active=1, dealable=5))
+        self.assertIn("volunteers: 1 active; room for 2 more now: the project takes 3 active member(s) at most",
+                      hive.forecast_lines("Bee-ruche/toy", roomy, "x"), "room left: the bound binds, and is not reached")
+        self.assertIn("SUGGEST raise_most_active (2): the active members near the most the project takes: raise members.most_active (members.most_active)",
+                      hive.forecast_lines("Bee-ruche/toy", most, "x"))
 
     def test_each_suggestion_holds_on_its_own_condition(self):
         backlog = {"toy-0010": {}, "toy-0011": {"needs": ["toy-0009"]}}
@@ -15490,6 +15558,15 @@ class TestTheForecast(unittest.TestCase):
         self.assertIn({"code": "more_guardians", "count": 5}, self.foresee(config=guarded(5), tallied=self.tallied(active=4))["suggestions"],
                       "four active of five covered: four fifths")
         self.assertNotIn("more_guardians", self.codes(self.foresee(config=guarded(5), tallied=self.tallied(active=3))))
+        # The bound that binds is the one named: the most active members the project takes, what its guardians cover, or both
+        # where they are equal (raising one alone would change nothing).
+        most = lambda count, **members: self.config(**TestTheSettingsList.GUARDED, members={"most_active": count, **members})  # noqa: E731
+        bounded = lambda config: [code for code in self.codes(self.foresee(config=config, tallied=self.tallied(active=4))) if code in ("more_guardians", "raise_most_active")]  # noqa: E731
+        self.assertIn({"code": "raise_most_active", "count": 5}, self.foresee(config=self.config(members={"most_active": 5}), tallied=self.tallied(active=4))["suggestions"],
+                      "no guardian: the most the project takes binds")
+        self.assertNotIn("raise_most_active", self.codes(self.foresee(config=self.config(members={"most_active": 5}), tallied=self.tallied(active=3))))
+        self.assertEqual([bounded(most(5)), bounded(most(5, per_guardian=9)), bounded(most(9, per_guardian=5)), bounded(most(5, per_guardian=5))],
+                         [["raise_most_active"], ["raise_most_active"], ["more_guardians"], ["more_guardians", "raise_most_active"]])
         self.assertIn({"code": "stuck_tasks", "count": 2},
                       self.foresee(tallied=self.tallied(stuck=("toy-0002",), signalled=("toy-0003", "toy-0002")))["suggestions"], "each task once")
         self.assertIn({"code": "judge_doubt", "count": 2}, self.foresee(tallied=self.tallied(disagreements={"toy-0002": 1}, errors={"judge": 1}))["suggestions"])
@@ -18906,6 +18983,22 @@ class TestTheDoctor(Base):
         self.assertEqual(self.said(lines, "members"), [("OK", "by invitation: 2 account(s); accounts 90 days old at least; 0 banned")])
         self.assertEqual(self.said(lines, "guardians"), [("OK", "1 account(s), who may waive outputs_compared up to 30")])
         self.assertTrue([line for line in self.decided(lines) if line.startswith("members.per_guardian: ")], "a value per guardian is recommended")
+        # The bound on the active members, where the file sets one, and the setting that binds: the one to raise.
+        for members, said in (({"most_active": 10}, "; 10 active member(s) at most, by members.most_active"),
+                              ({"most_active": 10, "per_guardian": 4}, "; 4 active member(s) at most, by members.per_guardian"),
+                              ({"most_active": 4, "per_guardian": 4}, "; 4 active member(s) at most, by members.per_guardian and members.most_active")):
+            with self.subTest(members):
+                self.w.set_config({"protected": ["tests/**", "bee/**"], "members": {"only": [7, 8], **members},
+                                   "judge": {**JUDGE, "require": [{"name": "outputs_compared", "max": 20}]},
+                                   "guardians": {"accounts": [7], "waive": {"outputs_compared": 30}}})
+                code, lines = self.doctor()
+                self.assertEqual((code, self.said(lines, "members")), (0, [("OK", "by invitation: 2 account(s); accounts 90 days old at least; 0 banned" + said)]), lines)
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "members": {"most_active": 3}})
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "members")),
+                         (0, [("OK", "open to every account the rules take; accounts 90 days old at least; 0 banned; 3 active member(s) at most, by members.most_active")]),
+                         "no guardian: the most the project takes")
+        self.assertFalse([line for line in self.decided(lines) if line.startswith("members.most_active: ")], "a setting the file gives is decided")
 
     def test_the_members_as_barred_reads_them(self):
         """« only »: null or account numbers (a login is passed over, and a list with no number reads no fork); an empty
@@ -18939,6 +19032,8 @@ class TestTheDoctor(Base):
                       "recommended: trial 3, invitation 3, open 3.", decided)
         self.assertIn("members.only: Null: any account that meets the other rules may work. Default null; recommended: trial (the lead's own "
                       "account), invitation (the accounts the lead invites), open null.", decided)
+        self.assertIn("members.most_active: The most active members the project takes, whether or not it names guardians. Default null (least 1); "
+                      "recommended: trial null, invitation 10, open 20.", decided, "a bound on the members that needs no guardian")
         self.assertIn("(least 1 (0 while the file names one account alone), most 168); recommended: trial 0, invitation 2, open 2.",
                       next(line for line in decided if line.startswith("backoff_hours: ")))
         floor = next(line for line in decided if line.startswith("cutter.floors.gain: "))

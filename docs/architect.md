@@ -193,8 +193,9 @@ judge that refuses your own honest work is mended before anyone else is asked in
 
 ## 8. Inviting
 
-On the founder's word: the `invitation` preset, the invited accounts' numbers in `members.only`, guardians where your
-judge gives a figure they may waive ([guardians.md](guardians.md)), your cutter scheduled once a day
+On the founder's word: the `invitation` preset, the invited accounts' numbers in `members.only`, the most active members
+your project takes (`members.most_active`: the preset says 10), guardians where your judge gives a figure they may
+waive ([guardians.md](guardians.md)), your cutter scheduled once a day
 ([cutter.md](cutter.md), "Where the cutter runs"; its prompt says whether your pinned commit holds probes), and
 [join.md](join.md), which you send to the people you invite.
 

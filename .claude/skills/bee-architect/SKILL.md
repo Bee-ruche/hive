@@ -405,8 +405,9 @@ The hive is in its pilot: its review, which every invitation waits for, is not f
 yet"). Inviting people beyond the architect waits for the founder's word, and so does opening a project to any
 account (the `open` preset). Say so to the architect. Once the word is given:
 
-- **The settings**: the `invitation` preset, `members.only` listing the invited accounts' numbers; guardians where
-  the judge gives a figure they may waive (`docs/guardians.md`), with `members.per_guardian`.
+- **The settings**: the `invitation` preset, `members.only` listing the invited accounts' numbers, `members.most_active`
+  bounding the active members (10 in the preset, guardians or not); guardians where the judge gives a figure they may
+  waive (`docs/guardians.md`), with `members.per_guardian`.
 - **The cutter**: once tasks exist and the charter is written, the architect schedules it once a day, with its own
   guide, `.claude/skills/bee-cutter/`, under their account. Its prompt names the project, and says whether the
   commit the caller pins holds probes: the cutter publishes none until it is told so.

@@ -413,9 +413,10 @@ DEFAULTS = {
     # deals_per_day: the deals an account may be given in a day, not counting those whose candidate was accepted
     # preferences: whether the hive follows, when its rules lose nothing by it, the part of the project an ask prefers
     # per_guardian: how many active members one guardian of the project covers; none: the project sets no such bound
+    # most_active: the most active members the project takes, guardians or not; none: the project sets no such bound
     # active_days: for how many days after a candidate of its own was accepted a member stays active (active_members)
     "members": {"min_account_age_days": 90, "deals_per_day": 5, "banned": [], "only": None, "preferences": True,
-                "per_guardian": None, "active_days": 30},
+                "per_guardian": None, "most_active": None, "active_days": 30},
     "models": [],  # the model identifiers the project keeps statistics for; any other is recorded as undeclared
     "judge": {},
     # guardians: the accounts the project trusts to admit a refused commit, and the figures they may waive (guardians_of);
@@ -914,7 +915,8 @@ def config_of(raw, path, repository=None):
     # The members a project's trusted base covers (cover_of). A member stays active for a whole number of days after an
     # accepted candidate, one at least; a bound per guardian is a whole number of members, one at least, in a project that
     # names a guardian: with none to count, the bound would be nought and the project would admit nobody, which is
-    # a mistake of the file to mend, never a rule to run.
+    # a mistake of the file to mend, never a rule to run. The most active members the project takes is a whole number of
+    # members too, one at least, and needs no guardian.
     if type(config["members"]["active_days"]) is not int or not 1 <= config["members"]["active_days"] <= ACTIVE_DAYS_MAX:
         raise HiveError(f"{path}: members.active_days: a whole number of days, from 1 to {ACTIVE_DAYS_MAX}")
     per_guardian = config["members"]["per_guardian"]
@@ -924,6 +926,10 @@ def config_of(raw, path, repository=None):
     if per_guardian is not None and config["guardians"] is None:
         raise HiveError(f"{path}: members.per_guardian: the project names no guardian (guardians.accounts): a bound for each guardian, "
                         "with no guardian, would admit no member at all")
+    most_active = config["members"]["most_active"]
+    if most_active is not None and (type(most_active) is not int or most_active < 1):
+        raise HiveError(f"{path}: members.most_active: the most active members the project takes: a whole number, 1 at least (or "
+                        "none: no such bound)")
     # What the project's cutter keeps to (docs/cutter.md): the cutter's gate reads it (cut_check), and a run reads « open »
     # alone, for the pace of the cut duty (duty_due); held here all the same, so that the project's file says nothing the
     # hive would read otherwise.
@@ -1134,14 +1140,26 @@ def trusted_accounts(config, role=None):
     return {account for account, roles in trusted_roles(config).items() if role is None or role in roles}
 
 
+def member_bounds(config):
+    """The bounds the project's file sets on its active members, by the setting that sets each: members.per_guardian,
+    what one guardian covers times the number of accounts it names as guardians; members.most_active, the most it
+    takes, guardians or not. Empty for a project that sets neither."""
+    bounds, per_guardian, most_active = {}, config["members"].get("per_guardian"), config["members"].get("most_active")
+    if per_guardian is not None:
+        bounds["members.per_guardian"] = per_guardian * len(guardian_accounts(config))
+    if most_active is not None:
+        bounds["members.most_active"] = most_active
+    return bounds
+
+
 def cover_of(config):
-    """How many active members the project's trusted base covers: what its file says one guardian covers
-    (members.per_guardian) times the number of accounts it names as guardians; None for a project that sets no such
-    bound. A project's base of trusted accounts keeps pace with its members: the project's lead says how many members
-    one guardian covers, the hive counts the members itself (active_members), and it deals to no NEW member
-    beyond what the base covers (plan); the members it has go on, whatever their number."""
-    per_guardian = config["members"].get("per_guardian")
-    return None if per_guardian is None else per_guardian * len(guardian_accounts(config))
+    """How many active members the project's trusted base covers: the smaller of the bounds its file sets
+    (member_bounds: what one guardian covers times its guardians, the most active members it takes); None for a
+    project that sets neither. A project's base keeps pace with its members: the project's lead sets the bound, the
+    hive counts the members itself (active_members), and it deals to no NEW member beyond it (plan); the members it
+    has go on, whatever their number."""
+    bounds = member_bounds(config)
+    return min(bounds.values()) if bounds else None
 
 
 def active_members(ledger, instant, config):
@@ -3189,7 +3207,7 @@ def check_cover(plan_, config, tasks, read, counted):
     active = active_members(counted, instant, config)
     new = {deal["member_id"] for deal in (*plan_["deals"], *plan_["conditional"])} - active
     if new and len(active) + len(new) > cover:
-        raise HiveError("the plan deals to more new members than the project's guardians cover: nothing is written")
+        raise HiveError("the plan deals to more new members than the project takes: nothing is written")
 
 
 def check_duties(plan_, config, tasks, read, counted):
@@ -3316,10 +3334,10 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
        conditionally: its new deal is recorded, and its ask used, only if that candidate is accepted in this run, or is
        a probe's answer (probe_answer), and the deal still keeps the rules it was dealt by once the run has answered
        (apply).
-       Where the project's file says how many active members one guardian covers, a NEW member (an asker that is
+       Where the project's file bounds its active members (per guardian, or at most), a NEW member (an asker that is
        not active: it holds no live deal, and no candidate of its own was accepted within the project's window:
        active_members) is dealt a task only while the active members, those this plan has just admitted included,
-       are fewer than the project's guardians cover (cover_of); beyond that it is passed over, at no cost, and its
+       are fewer than the bound (cover_of); beyond that it is passed over, at no cost, and its
        ask waits for a plan that finds room. Members the project has go on as they would, and the order of the
        askers is the one above.
     5. Duties, in a project that trusts accounts with a role (trusted_of). A live cut duty ends on its proposal (a
@@ -3580,8 +3598,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     # NEW member: it is dealt a task only while the active members, and the new ones this plan has dealt to before
     # it, are fewer than the base covers. Otherwise it is passed over: no deal, nothing against it, its ask left
     # where it is, for the plan that finds room (a deal ends without an acceptance, a member's last acceptance
-    # leaves the window, the project turns an account away or names one more guardian). The askers come in the
-    # order above, which reads none of this: the bound holds an asker back, and moves nobody ahead.
+    # leaves the window, the project turns an account away, names one more guardian or raises its bound). The askers
+    # come in the order above, which reads none of this: the bound holds an asker back, and moves nobody ahead.
     cover, active, admitted = cover_of(config), active_members(ledger, instant, config), set()
     established = ledger.accepted_members()  # (before this plan: what a probe's answer needs to count, Ledger.done)
     for klass, _, member_id, tier, conditional in askers:
@@ -4962,7 +4980,7 @@ def record(plan_, config, tasks, ledger, state_folder):
     counted = as_the_plan_counted(ledger, plan_)
     for deal in (*plan_["deals"], *plan_["conditional"]):
         deal_prefer(deal, tasks, config, counted)  # a preference that is not the project's, or not true, stops the step before it writes anything
-    check_cover(plan_, config, tasks, as_the_plan_counted(ledger, plan_, expiries=False), counted)  # nor is a new member admitted beyond what the guardians cover
+    check_cover(plan_, config, tasks, as_the_plan_counted(ledger, plan_, expiries=False), counted)  # nor is a new member admitted beyond what the project takes
     # And so does a ruling the project's file and the ledger do not bear out. This step writes no answer to a ruling:
     # the write step does, once it has seen that the project's tip is still the plan's.
     check_rulings(plan_, config, tasks, counted)
@@ -5022,7 +5040,7 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
     counted = as_the_plan_counted(ledger, plan_)
     for deal in (*plan_["deals"], *plan_["conditional"]):
         deal_prefer(deal, tasks, config, counted)  # a preference that is not the project's, or not true, stops the step before it pushes or writes anything
-    check_cover(plan_, config, tasks, as_the_plan_counted(ledger, plan_, expiries=False), counted)  # and so does a new member beyond what the guardians cover
+    check_cover(plan_, config, tasks, as_the_plan_counted(ledger, plan_, expiries=False), counted)  # and so does a new member beyond what the project takes
     void_rulings = check_rulings(plan_, config, tasks, counted)  # and a ruling the project's file and the ledger do not bear out
     # What this step writes in the ledger is dated now, when it is written: a wait counts from the moment its member
     # can see the answer, however long the judging took. The commits it derives are dated at the plan's instant, as
@@ -5153,7 +5171,7 @@ def build_feed(config, tasks, ledger, tip, plan_=None):
     """What a worker reads: the project's tasks and their state, and for each member that holds a deal (under a hash
     of its login, which the worker computes for its own) its task and until when. It holds counts and the tasks' own
     (trusted) texts: nothing a contributor wrote. « members » says where the project's trusted base stands
-    (cover_of): how many members are active, for how many days an acceptance keeps one so, how many its guardians cover
+    (cover_of): how many members are active, for how many days an acceptance keeps one so, how many its bound takes
     (none where the project sets no bound), whether a new member is dealt a task now, and the active members under
     the same hash of their logins: whole numbers, a yes or a no, and hashes. A probe's answers (probe_answer) are
     counted apart from its refusals, and raise no hint: a probe lists how many answers it asks and how many it has.
@@ -5225,7 +5243,7 @@ def build_feed(config, tasks, ledger, tip, plan_=None):
         if wait:
             duty_waits[member_mark(login)] = wait
     # The members the project's trusted base covers: how many are active now (active_members), for how many days an
-    # accepted candidate keeps its member active, how many the project's guardians cover (none: the project sets no
+    # accepted candidate keeps its member active, how many the project's bound takes (none: the project sets no
     # such bound), whether a new member is dealt a task now, and the active members themselves, each under the
     # hash of its login, by which a worker finds whether it is one.
     cover, active = cover_of(config), active_members(ledger, instant, config)
@@ -6903,7 +6921,7 @@ def paced_want(config, held, accepted):
 
 # The project's forecast (forecast, docs/cutter.md "The forecast"): below FORECAST_LEAST acceptances in PACE_HOURS it
 # says too few to predict; a project whose tasks run out sooner than URGENT_DAYS, or before its next cut, is « urgent »,
-# sooner than SOON_DAYS « soon »; its guardians are near their cover at COVER_SHARE of it; the judge is in doubt from
+# sooner than SOON_DAYS « soon »; its active members are near its bound at COVER_SHARE of it; the judge is in doubt from
 # JUDGE_DOUBT disagreements or judge errors.
 FORECAST_LEAST, URGENT_DAYS, SOON_DAYS, COVER_SHARE, JUDGE_DOUBT = 3, 3, 14, (4, 5), 2
 FORECAST_LEVELS = ("paused", "starving", "urgent", "soon", "ok", "unknown")
@@ -6922,6 +6940,7 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "more_areas": ("hive/backlog.jsonl", "every separate area of files is held: plan work in more separate files to take more volunteers"),
     "invite_more": ("members.only", "every account the project invites is active: invite more to take more volunteers"),
     "more_guardians": ("guardians.accounts", "the active members near what the guardians cover: name another guardian, or raise members.per_guardian"),
+    "raise_most_active": ("members.most_active", "the active members near the most the project takes: raise members.most_active"),
     "stuck_tasks": ("hive/backlog.jsonl", "stuck tasks have no rule left to cut them again: the AI cutter's, or the architect's"),
     "judge_doubt": ("the judge", "established members' own checks passed where the judge refused, or the judge failed: look at the judge"),
     "assistant_refusals": ("the tasks' own text", "volunteers' assistants would not do some tasks left (released assistant_refused): see "
@@ -7082,7 +7101,12 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
     if members.get("only") is not None and active >= len(members["only"]):
         suggest("invite_more", len(members["only"]))
     if cover is not None and active * COVER_SHARE[1] >= cover * COVER_SHARE[0]:
-        suggest("more_guardians", cover)
+        # Each bound that binds, by the setting that sets it (member_bounds): raising the other alone would change nothing.
+        binding = [key for key, bound in member_bounds(config).items() if bound == cover]
+        if "members.per_guardian" in binding:
+            suggest("more_guardians", cover)
+        if "members.most_active" in binding:
+            suggest("raise_most_active", cover)
     stuck = len(set(tallied["stuck"]) | set(tallied.get("signalled", ())))
     if stuck:
         suggest("stuck_tasks", stuck)
@@ -7151,7 +7175,8 @@ def forecast_lines(repository, said, as_of):
                  "cuts: no account is dealt cut duties; the backlog is published only when someone runs a cut")
     left_invited = None if room["invited"] is None else room["invited"] - room["active"]
     bounds = {"dealable": f"{room['dealable']} open task(s) can be dealt to a new member now, in {room['areas']} separate area(s) of files",
-              "cover": f"the guardians cover {room['cover']} active member(s), and they are reached",
+              "cover": f"the project takes {room['cover']} active member(s) at most"
+                       + (", and has them" if room["cover"] is not None and room["active"] >= room["cover"] else ""),
               "invited": f"every account the project invites ({room['invited']}) is already active" if left_invited is not None and left_invited <= 0
               else f"{left_invited} invited account(s) not active yet"}
     lines.append(f"volunteers: {room['active']} active; room for {room['more']} more now: "
@@ -9778,8 +9803,13 @@ def doctor_members(out, seen):
     if only == []:
         out.say("NOTE", "members", "members.only is an empty list: no account's fork is read, and no task is dealt")
         return
+    # The bound on the active members, where the file sets one, and the setting that binds (member_bounds): the one to
+    # raise for more members.
+    cover, bounds = cover_of(seen.config), member_bounds(seen.config)
     out.say("OK", "members", ("open to every account the rules take" if only is None else f"by invitation: {len(only)} account(s)")
-            + f"; accounts {members['min_account_age_days']} days old at least; {len(banned)} banned")
+            + f"; accounts {members['min_account_age_days']} days old at least; {len(banned)} banned"
+            + ("" if cover is None else f"; {cover} active member(s) at most, by "
+               + " and ".join(key for key, bound in bounds.items() if bound == cover)))
 
 
 def doctor_guardians(out, seen):

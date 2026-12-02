@@ -7,7 +7,8 @@ The commit is then judged again in full, and every such decision is a public lin
 the guardian's account on it (docs/protocol.md, "Guardians"). Such a project may also say how many active members
 one of its guardians covers: the hive counts the members (those that hold a task, or had a candidate accepted
 lately) and deals no task to a new one beyond what the project's guardians cover, so that a project's trusted base
-grows with its members (docs/protocol.md, "How tasks are dealt").
+grows with its members (docs/protocol.md, "How tasks are dealt"). A project may also bound its members without
+guardians, by the most active members it takes (`members.most_active`); with both, the smaller bound holds.
 
 `Bee-ruche/registre` uses the same word for another role, of its earlier design: a reviewer of contributions that
 reach that repository by pull request, whose review is one condition among others, never a decision

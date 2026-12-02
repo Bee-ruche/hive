@@ -362,9 +362,9 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
   acceptances), `urgent` (the queue runs out before the next cut, or within three days where nobody is dealt cuts, or
   the stock within three days, at the fastest), `soon` (the stock within fourteen days at the fastest), or `ok`.
 - **Room for more volunteers**: the least of the open tasks a member new to the project could be dealt now (no
-  probe, which only members with an acceptance are dealt: the tally's `dealable`), what the guardians cover
-  less the active members (`members.per_guardian`), and the accounts `members.only` invites less the active ones; it
-  names what bounds it. Active members count every account holding a deal, established or not.
+  probe, which only members with an acceptance are dealt: the tally's `dealable`), what the project takes less the
+  active members (`members.most_active`, or what the guardians cover by `members.per_guardian`: the smaller), and the
+  accounts `members.only` invites less the active ones; it names what bounds it. Active members count every account holding a deal, established or not.
 - **Suggestions**, from a closed list, each with the setting or file it means:
   - `cut_now`: backlog lines a cut may publish wait while fewer tasks are left than the cutter aims at;
   - `prove_backlog`: cleared lines wait for the proof at the tip while fewer tasks are left than the aim: the next
@@ -379,6 +379,8 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
     separate files;
   - `invite_more`: every account `members.only` names is active;
   - `more_guardians`: the active members reach four fifths of what the guardians cover;
+  - `raise_most_active`: the active members reach four fifths of `members.most_active`. Where both bounds are set, only
+    the one that binds is named, or both where they are equal: raising the other alone changes nothing;
   - `stuck_tasks`: stuck tasks, or tasks C1 closed, have no rule left to cut them again;
   - `judge_doubt`: two or more refusals where the established member's own check passed, or judge errors.
   - `assistant_refusals`: assistants of members with an acceptance would not do some tasks left (`assistant_refused`): the architect
