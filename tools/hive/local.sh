@@ -40,7 +40,9 @@
 #
 # The project's sandbox image is built from the project's commit « start » printed, its bee/sandbox taken from the
 # project into this launcher's store, never from the clone. It is built with the network, as its own Dockerfile says
-# (every pilot's installs packages): that file is one of the project's protected ones. A project whose commit holds no
+# (every pilot's installs packages), on this machine, before any sandbox: that file is one of the project's protected
+# ones. It is read first (no frontend of its own, no cache mount, every image pinned by its digest: dockerfile_held)
+# and built in a builder of the launcher's own, which sees none of the daemon's images (project_builder). A project whose commit holds no
 # bee/sandbox/Dockerfile but the proof judge's manifest (bee/proof/project.json) gets the hive's proof checker instead:
 # the proof judge's image, built from tools/judge/proof of the hive at the commit the project's run uses, a commit of the
 # hive's main (hive_pin, proof_checker). Every proof project gets the hive's check of one proof file, read-only, taken
@@ -631,13 +633,8 @@ build_settings() {  # BUILD_ENV for a project's build: Docker's settings of this
   # without it « docker build » would not find BuildKit. And with no settings of the user's, docker would talk to its
   # default daemon, not the one the current context names (Docker Desktop's own, often): it is named (DOCKER_HOST), as
   # read and held to this machine's own above. Its base images are then pulled as anyone pulls them, signed in to no
-  # registry.
-  # Not done: a cache that a Dockerfile mounts (RUN --mount=type=cache) lies in the daemon's BuildKit cache, which
-  # builds that name the same cache share, the user's own and other projects' included. Docker gives no flag that
-  # keeps them apart (--no-cache does not touch them, and would rebuild the image at every sandbox command); the
-  # older builder, which has no such mounts, does not build many of today's Dockerfiles; and a reading of the
-  # Dockerfile's text is defeated by its line continuations and by a frontend of its own (# syntax=). So they are left
-  # as Docker makes them: what a build reads there is a build's leftovers, never a sign-in.
+  # registry. (A project's own bee/sandbox/Dockerfile is then read first, dockerfile_held, and built in a builder of
+  # the launcher's own, project_builder: not in the daemon's, whose images and cache are the user's.)
   local folder plugins written
   mkdir -p "$HIVE/docker-config" || die "no room under $HIVE"
   folder=$(below_hive "$HIVE/docker-config" "this launcher's folder of Docker's settings") || exit 2
@@ -650,6 +647,103 @@ build_settings() {  # BUILD_ENV for a project's build: Docker's settings of this
     || { rm -f "$written"; die "this launcher's settings of Docker could not be written under $HIVE"; }
   BUILD_ENV=(DOCKER_CONFIG="$(host_path "$folder")")
   [ -z "$endpoint" ] || BUILD_ENV+=(DOCKER_HOST="$endpoint")
+}
+PROJECT_BUILDER="hive-project-builder"
+project_builder() {  # after build_settings: the builder a project's own image is built in, made once if there is none
+  # A BuildKit of its own, in a container of Docker's (docker buildx create --driver docker-container), recorded in this
+  # launcher's folder of Docker's settings: it resolves no image of the daemon's (a FROM or a COPY --from names a
+  # registry's, pulled there, never one the user built or pulled), and keeps a cache of its own, apart from the
+  # daemon's. --load then hands the image to the daemon, where the sandbox runs it. Its container and its cache stay
+  # on this machine between runs (docker buildx rm hive-project-builder removes them). A builder of that name with
+  # another driver (the daemon's own) is refused: nothing is built through it.
+  local said
+  if ! said=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx inspect "$PROJECT_BUILDER" 2>/dev/null); then
+    GIT_MEMORY_KB="" within "$BUILD_SECONDS" /dev/null env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx create --name "$PROJECT_BUILDER" \
+      --driver docker-container >/dev/null 2>&1 \
+      && said=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx inspect "$PROJECT_BUILDER" 2>/dev/null) \
+      || die "Docker could not make the builder of the projects' images ($PROJECT_BUILDER, with docker buildx create --driver docker-container): tell the user, then run the command again"
+  fi
+  printf '%s\n' "$said" | tr -d '\r' | grep -q '^Driver:[[:space:]]*docker-container[[:space:]]*$' \
+    || die "the builder $PROJECT_BUILDER in this launcher's settings of Docker is not one of a container of its own (docker-container): nothing is built through it. Tell the user (docker buildx rm $PROJECT_BUILDER, with DOCKER_CONFIG set to ~/.hive/docker-config, removes it)"
+}
+# A FROM, a COPY --from or a mount's from= the launcher builds: a registry's image named by its digest, never a tag
+# alone (whose bytes the registry may change), a variable or an image of this machine's.
+PINNED_RE='^[A-Za-z0-9][A-Za-z0-9._/:-]*@sha256:[0-9a-f]{64}$'
+DOCKERFILE_STAGES=" "
+from_held() {  # <image>: scratch, a stage named earlier in the Dockerfile, or a registry's image pinned by its digest
+  local low
+  low=$(lower "$1")
+  [ "$low" = scratch ] && return 0
+  case "$DOCKERFILE_STAGES" in *" $low "*) return 0 ;; esac
+  [[ $1 =~ $PINNED_RE ]]
+}
+dockerfile_held() {  # <Dockerfile>: the project's own recipe, read before it is built with network; one line and no build if
+  # it names a frontend of its own (« # syntax= »: the frontend reads the rest, whatever this reading says), changes the
+  # escape character (« # escape= »: this reading joins lines on a backslash), mounts a cache (RUN --mount=type=cache:
+  # the builder's cache is shared by every project's build), or takes an image that is not scratch, an earlier stage,
+  # or a registry's pinned by its digest (FROM, COPY --from, a mount's from=). Lines are joined as BuildKit joins them
+  # (a backslash at a line's end, the comments and empty lines within skipped), and the instructions are read in any
+  # case. A line of a heredoc is read as an instruction too: this refuses more, never less.
+  local file="$1" line logical="" going="" words word instruction image i value part parts
+  local continued='^(.*)\\[[:space:]]*$' directive='^[[:space:]]*#[[:space:]]*(syntax|escape)[[:space:]]*='
+  [ "$(wc -c < "$file" | tr -d ' ')" -le 1048576 ] || die "the project's bee/sandbox/Dockerfile holds more than a megabyte: its sandbox's image is not built here"
+  DOCKERFILE_STAGES=" "
+  local lines=()
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    shopt -s nocasematch
+    if [[ $line =~ $directive ]]; then
+      shopt -u nocasematch
+      die "the project's bee/sandbox/Dockerfile has a « # syntax= » or « # escape= » line (a frontend of its own, or another escape character): its sandbox's image is not built here. Tell the user"
+    fi
+    shopt -u nocasematch
+    if [ -n "$going" ] && [[ $line =~ ^[[:space:]]*(#.*)?$ ]]; then continue; fi
+    if [ -z "$going" ] && [[ $line =~ ^[[:space:]]*# ]]; then continue; fi
+    if [[ $line =~ $continued ]]; then
+      logical="$logical${BASH_REMATCH[1]}" going=1
+      continue
+    fi
+    lines+=("$logical$line")
+    logical="" going=""
+  done < "$file"
+  [ -z "$going" ] || lines+=("$logical")
+  for logical in ${lines[@]+"${lines[@]}"}; do
+    shopt -s nocasematch
+    if [[ $logical == *type=cache* ]] || [[ $logical =~ --mount=[^[:space:]]*\$ ]]; then
+      shopt -u nocasematch
+      die "the project's bee/sandbox/Dockerfile mounts a cache (RUN --mount=type=cache), or a mount it names through a variable: its sandbox's image is not built here. Tell the user"
+    fi
+    shopt -u nocasematch
+    set -f
+    read -r -a words <<< "$logical"
+    set +f
+    [ ${#words[@]} -gt 0 ] || continue
+    instruction=$(lower "${words[0]}")
+    case "$instruction" in
+      from)
+        i=1
+        while [ "$i" -lt ${#words[@]} ] && [ "${words[$i]#--}" != "${words[$i]}" ]; do i=$((i + 1)); done
+        image="${words[$i]:-}"
+        from_held "$image" \
+          || die "the project's bee/sandbox/Dockerfile builds FROM $(shown "$image"), which is neither scratch, nor an earlier stage, nor a registry's image pinned by its digest (name@sha256:<64 hex>): its sandbox's image is not built here. Tell the user"
+        if [ "$(lower "${words[$((i + 1))]:-}")" = as ] && [ -n "${words[$((i + 2))]:-}" ]; then
+          DOCKERFILE_STAGES="$DOCKERFILE_STAGES$(lower "${words[$((i + 2))]}") "
+        fi ;;
+      *)
+        for word in "${words[@]}"; do
+          value=""
+          case "$(lower "$word")" in
+            --from=*) value="${word#*=}" ;;
+            --mount=*)
+              set -f; IFS=, read -r -a parts <<< "${word#*=}"; set +f
+              for part in ${parts[@]+"${parts[@]}"}; do case "$(lower "$part")" in from=*) value="${part#*=}" ;; esac; done ;;
+          esac
+          [ -n "$value" ] || continue
+          [[ $value =~ ^[0-9]+$ ]] || from_held "$value" \
+            || die "the project's bee/sandbox/Dockerfile copies or mounts from $(shown "$value"), which is neither an earlier stage nor a registry's image pinned by its digest (name@sha256:<64 hex>): its sandbox's image is not built here. Tell the user"
+        done ;;
+    esac
+  done
 }
 PROOF_FILES="Dockerfile allowed-kinds.txt checker/Compile.lean checker/Verify.lean checker/lakefile.lean"  # the proof judge's image's files (proof.py IMAGE_FILES)
 hive_git() {  # git on the store of the hive's own objects (HIVE_STORE), as store_git reads a project's: nothing but the
@@ -1347,11 +1441,13 @@ case "$COMMAND" in
       # Its tag: a digest of the project's name, in lower case as GitHub reads it (owner and name joined by a « - » would
       # give a-b/c and a/b-c one tag, and may be longer than a tag may be).
       SANDBOX_IMAGE="hive-sandbox:$(printf '%s' "$(lower "$OWNER/$NAME")" | sha256 | cut -c1-16)"
+      [ ! -L "$CONTEXT_DIR/bee/sandbox/Dockerfile" ] || die "the project's bee/sandbox/Dockerfile is a link: its sandbox's image is not built here"
+      dockerfile_held "$CONTEXT_DIR/bee/sandbox/Dockerfile"
       build_settings
-      # (--load: the image goes into Docker's own store whatever builder buildx takes with these settings. On Docker
-      # Desktop, the first build in a fresh folder of settings left its image in the build's cache alone.)
+      project_builder
+      # (--load: the image goes from the launcher's own builder into Docker's own store, where the sandbox runs it.)
       build_or_say "build-sandbox-$(lower "$OWNER")__$(lower "$NAME").log" "the project's sandbox's image (bee/sandbox/Dockerfile)" /dev/null \
-        --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
+        --builder "$PROJECT_BUILDER" --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
     fi
     watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
     user="$OWNER_IDS"

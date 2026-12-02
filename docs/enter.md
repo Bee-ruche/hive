@@ -54,7 +54,8 @@ yes. Tell them, in the language they wrote to you in, in a few plain lines, what
 that project, on their quota; in the local way, with Docker on this machine and the GitHub account their git pushes
 as; the pushes go to branches named `hive/…` of their fork and nowhere else, and their login and the commit become
 public in the project's ledger; no pull request, issue or message is written to anyone, and nothing of their
-machine but the clone is shown to the project's code; outside the local way, the project's own sandbox launcher
+machine but the clone is shown to the project's code (in the local way, the project's own Dockerfile is first built
+on their machine, with network access); outside the local way, the project's own sandbox launcher
 runs on their machine, with their git credentials within its reach (below); the session must stay open while you
 wait, up to 90 minutes each time, and ending with nothing is likely; they can say stop at any time. Name the connectors you hold, if any,
 and say that you call none of them; a tool that acts in their own browser, connected or not, is one of them; a tool
@@ -123,14 +124,19 @@ such an offer.
     `~/.hive`, which the launcher refuses.
   - Docker starts the hive's containers there: the hive's tool, its network gate, and the project's sandbox.
   - The first time, it builds two images, which takes several minutes, about a gigabyte of disk, and the network.
-  - It writes files under `~/.hive` only (Docker also keeps the images it builds and one network, `hive-inner`,
-    until they remove them): the hive's protocol, the project's state, the clone of their fork (kept for the
+  - The project's image is built on their machine from the project's own `bee/sandbox/Dockerfile`, with network
+    access, before the sandbox: its build steps are the project's code too, and they reach the internet. The
+    launcher refuses a Dockerfile with a frontend of its own (`# syntax=`), a cache mount, or an image not pinned by
+    its digest, and builds it in a builder of its own, which sees none of their machine's images, sign-ins or files.
+  - It writes files under `~/.hive` only (Docker also keeps the images it builds, one network, `hive-inner`, and
+    the projects' builder, a container with its cache, until they remove them): the hive's protocol, the project's state, the clone of their fork (kept for the
     hive: the tool sets aside and removes what an earlier run left in it), and the launcher's store, which the push
     is made from.
   - The push is made by their own git, with the credentials it already holds for GitHub, to their fork's `hive/…`
     branches and nowhere else. The first time, their git may ask them to sign in, which is theirs to do.
-  - The containers hold none of their credentials. The project's code runs only in the sandbox, with no network and
-    nothing of their machine but the clone.
+  - The containers hold none of their credentials. Once its image is built, the project's code runs only in the
+    sandbox, with no network and nothing of their machine but the clone, the project's needs (read-only) and, for a
+    proof project, the hive's check of a proof file (read-only).
   - The launcher has been tested against a stand-in for Docker, not yet run end to end on a real machine: they are
     among the first to run it.
   - Docker Desktop's licence terms are theirs to check, as their provider's are.

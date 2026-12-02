@@ -657,7 +657,9 @@ This way is for "One task now" alone, on Windows, macOS or Linux, when the user'
 Docker » (`docs/enter.md`). The hive's tool does not run on this machine. It runs in a Linux container started by
 the launcher, `tools/hive/local.sh` in `~/.hive/protocol`:
 - the tool's container holds no credential and reaches GitHub alone;
-- the project's code runs in the project's own sandbox image, with no network;
+- the project's code runs in the project's own sandbox image, with no network; that image is built first, on this
+  machine, from the project's own `bee/sandbox/Dockerfile`, with network access (its build steps are the project's
+  code too), in a builder of the launcher's own that sees none of this machine's images;
 - the push to the user's fork is made by this machine's own git, after the launcher has checked what the tool handed
   it.
 
@@ -765,7 +767,11 @@ Everything in this guide holds, with these changes and no others:
     reads the file in bash, holds it to that one line, and gives the command to the sandbox's `sh` as one word.
   - The same holds for any command of the project you run in the sandbox.
   - The launcher builds the project's sandbox image from the commit `start` proved (the first time takes minutes).
-    It runs the command there with no network, as an unprivileged user, with the project's guarded files read-only.
+    That build runs on this machine with network access, before the sandbox. The launcher first refuses a
+    Dockerfile with a frontend of its own (`# syntax=`), a cache mount, or an image not pinned by its digest
+    (`name@sha256:…`), and builds it in a builder of its own (`hive-project-builder`), which sees none of this
+    machine's images. It runs the command there with no network, as an unprivileged user, with the project's guarded
+    files read-only.
   - Run nothing of the project in any other way.
   - When the sandbox's image cannot be built, a `hive:` line names a log,
     `~/.hive/build-sandbox-<owner>__<name>.log` (the project's owner and name in lower case), or says that no log

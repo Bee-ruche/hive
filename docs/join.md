@@ -31,7 +31,9 @@ usage settings before you schedule anything.
   those you chose to keep), no secret, and one repository
   of yours, your fork, the only place it writes. It reads two public ones: the hive's protocol (`Bee-ruche/hive`, the
   tool and its guide) and the project itself (its settings, its tasks and its state, fetched, never written). It
-  runs project code only inside the project's sandbox (no network, none of its environment), in a cloud session as on your own machine, and
+  runs project code only inside the project's sandbox (no network, none of its environment), in a cloud session as on your own machine
+  (through Docker, one step comes before the sandbox: the project's own Dockerfile is built on your machine, with
+  network access: "On a machine of yours, through Docker"), and
   after that it leaves every commit and every push to the hive's own tool, which first checks that nothing was
   planted in the clone's git settings. Before each task that tool also shows, file by file, that what the clone
   holds is what the project holds and nothing else: the worker reads no file as the project's, and runs no sandbox
@@ -122,7 +124,13 @@ The limits of this way, today:
 The local bee is the same one task now, on Windows, macOS or Linux, with the hive's tool in a Linux container:
 - The hive's tool runs in a container that holds none of your credentials and reaches GitHub alone, through a gate.
 - The project's code runs in the project's own sandbox image, with no network and nothing of your machine but the
-  clone of your fork.
+  clone of your fork, the project's needs (read-only) and, for a proof project, the hive's check of a proof file
+  (read-only).
+- Before the sandbox, the project's own Dockerfile (`bee/sandbox/Dockerfile`) is built on your machine, with network
+  access: its build steps are the project's code too, and they reach the internet. The launcher refuses a Dockerfile
+  that brings a frontend of its own (`# syntax=`), mounts a cache, or names an image not pinned by its digest, and
+  builds it in a builder of its own (a container Docker keeps, with its cache), which sees none of your machine's
+  images, sign-ins or files.
 - The push to your fork is made by your own git, with the credentials it already holds for GitHub, once the
   launcher has checked what the tool handed it.
 
@@ -187,7 +195,8 @@ git pushes as: it reads the credential your git already holds for github.com and
 machine and never in a container. Your assistant tells you which account that is. Then it checks the machine with
 the launcher (`local.sh check`) and makes the clone of your fork
 (`local.sh clone`, at `~/.hive/work/<your-login>/<fork>`). From then on, every command of the hive runs through
-the launcher. The first run builds two images (several minutes, about a gigabyte of disk). The first push may open
+the launcher. The first run builds two images (several minutes, about a gigabyte of disk), the project's with
+network access. The first push may open
 your git's sign-in window for GitHub: signing in is yours to do.
 
 Never open your assistant in `~/.hive`, run git in `~/.hive/work`, or copy a clone made elsewhere there: the launcher

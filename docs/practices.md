@@ -135,7 +135,10 @@ The measure must count what the project wants. A rule that turns `headroom` into
 **P13 The tools in the sandbox.** What a task kind needs (a compiler, a SAT solver) is in the project's sandbox image
 (`bee/sandbox/Dockerfile`) or in its `needs`. A worker never installs it. Otherwise a task can be dealt to a machine
 that lacks the tool it needs. The judge's own images, for the `reference` and `relay` kinds, are the hive's; a tool
-there is a change of the hive.
+there is a change of the hive. The local bee builds `bee/sandbox/Dockerfile` on the volunteer's machine, with network
+access, and refuses one that has a `# syntax=` or `# escape=` line, mounts a cache (`RUN --mount=type=cache`), or takes
+an image (`FROM`, `COPY --from`, a mount's `from=`) that is not `scratch`, an earlier stage, or a registry's pinned by
+its digest (`name@sha256:<64 hex>`).
 
 **P14 Warm caches in the judge.** In a judge that loads a large library (a proof assistant with its mathematics), most
 of a check's time is loading. A judge that keeps the library built and loaded spends its time on the candidate. A

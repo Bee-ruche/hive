@@ -42,9 +42,10 @@ at every step after it, since it stays in your context.
   - the launcher reads which account their git pushes as (it asks their git for the credential it holds for
     github.com, and api.github.com which account that is, on this machine, never in a container, and shows or writes
     it nowhere); the first push may open their git's sign-in window, which is theirs to do;
-  - Docker runs the hive's tool and the project's sandbox: the project's code runs only there, with no network and
-    nothing of this machine but the clone; the first time builds two images (several minutes, about a gigabyte);
-  - files are written under `~/.hive` only (Docker also keeps its images and a network, `hive-inner`);
+  - Docker runs the hive's tool and the project's sandbox, with no network and nothing of this machine but the clone,
+    the needs and a proof project's check (read-only); before it, the project's own Dockerfile is built on this
+    machine with network access, in a builder of the launcher's own; the first time builds two images (minutes, a gigabyte);
+  - files are written under `~/.hive` only (Docker also keeps its images, a network, `hive-inner`, and a builder);
   - what it can cost: a task dealt and not accepted counts among the account's tasks of the day (five by default); a
     candidate the judge refuses, or a task given back, costs a wait before the next task (two hours by default); a
     task left to run out, or a candidate refused before the judge (a file outside the task), costs a wait that

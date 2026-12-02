@@ -94,7 +94,8 @@ git init -q "$MAKER"
 printf 'int x;\n' > "$MAKER/x.c"
 git -C "$MAKER" add -A && git -C "$MAKER" commit -q -m one
 printf 'int y;\n' > "$MAKER/y.c"
-mkdir -p "$MAKER/bee/sandbox" && echo "FROM the-tip" > "$MAKER/bee/sandbox/Dockerfile"
+PINNED="registry.example/the-tip@sha256:$(printf 'a%.0s' $(seq 64))"  # (a registry's image named by its digest, as the launcher builds no other)
+mkdir -p "$MAKER/bee/sandbox" && echo "FROM $PINNED" > "$MAKER/bee/sandbox/Dockerfile"
 git -C "$MAKER" add -A && git -C "$MAKER" commit -q -m two
 git -C "$MAKER" push -q "$T/github/Bee-ruche/toy" HEAD:refs/heads/main
 BASE=$(git -C "$MAKER" rev-parse HEAD)
@@ -160,6 +161,17 @@ case "${1:-}" in
     [ "${*: -1}" = - ] || cat "${*: -1}/Dockerfile" > "$S/built.Dockerfile"
     [ "${STUB_SWAP_ON:-}" != build ] || swap
     touch "$S/built"; exit 0 ;;
+  buildx)
+    # The launcher's own builder, recorded in the settings it is given (DOCKER_CONFIG), as buildx records it there.
+    echo "DOCKER_CONFIG=${DOCKER_CONFIG:-}" > "$S/buildx-env"
+    case "${2:-}" in
+      inspect) [ -f "${DOCKER_CONFIG:-/nonexistent}/buildx-$3" ] || exit 1
+               printf 'Name:          %s\nDriver:        %s\n' "$3" "$(cat "$DOCKER_CONFIG/buildx-$3")"; exit 0 ;;
+      create) [ -z "${STUB_BUILDX_CREATE_FAILS:-}" ] || exit 1
+              [ "$3 $5 $6" = "--name --driver docker-container" ] || exit 1
+              echo docker-container > "$DOCKER_CONFIG/buildx-$4"; exit 0 ;;
+    esac
+    exit 1 ;;
   context) echo "${STUB_CONTEXT_HOST:-unix:///var/run/docker.sock}"; exit 0 ;;
   network)
     case "$2" in
@@ -1050,7 +1062,7 @@ proof_tip() {  # <the commit its caller names> [with-sandbox]: a commit of the p
   mkdir -p "$MAKER/bee/proof" "$MAKER/.github/workflows"
   echo '{"lean": "4.36.0", "statements": ["add_comm"], "seconds": 300, "memory_mb": 4096}' > "$MAKER/bee/proof/project.json"
   printf 'jobs:\n  hive:\n    uses: Bee-ruche/hive/.github/workflows/run.yml@%s # the hive\x27s run\n' "$1" > "$MAKER/.github/workflows/hive.yml"
-  [ -z "${2:-}" ] || { mkdir -p "$MAKER/bee/sandbox" && echo "FROM the-projects-own" > "$MAKER/bee/sandbox/Dockerfile"; }
+  [ -z "${2:-}" ] || { mkdir -p "$MAKER/bee/sandbox" && echo "FROM $PINNED AS the-projects-own" > "$MAKER/bee/sandbox/Dockerfile"; }
   git -C "$MAKER" add -A && git -C "$MAKER" commit -q -m "a proof project"
   PROOF_TIP=$(git -C "$MAKER" rev-parse HEAD)
   git -C "$MAKER" push -q -f "$T/github/Bee-ruche/toy" "HEAD:refs/heads/proof-$1${2:+-$2}"
@@ -1092,7 +1104,7 @@ proof_tip "$PIN" with-sandbox
 rm -f "$STUB_DIR/proof-check.seen"
 launch sandbox --project Bee-ruche/toy --login alice --check
 check "sandbox, a proof project with an image of its own: its own bee/sandbox/Dockerfile, no proof checker built, the hive's check shown all the same" eval \
-  '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/built.Dockerfile")" = "FROM the-projects-own" ] && ! printf "%s\n" "$OUT" | grep -q "LOCAL proof-checker" \
+  '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/built.Dockerfile")" = "FROM $PINNED AS the-projects-own" ] && ! printf "%s\n" "$OUT" | grep -q "LOCAL proof-checker" \
    && grep -qx "$CHECK_MOUNT" "$STUB_DIR/mounts.sandbox" && [ "$(cat "$STUB_DIR/proof-check.seen")" = "echo the pinned check" ] \
    && ! grep -q "^build .*hive-proof-checker" "$STUB_DIR/calls"'
 # A project with no proof judge's manifest: no check of the hive's shown.
@@ -1386,7 +1398,7 @@ reset_world
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 launch "${SANDBOX[@]}"
 check "sandbox: its image built from the project's commit start printed, not from the clone" eval \
-  '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/built.Dockerfile")" = "FROM the-tip" ] && [ "$(cat "$CLONE/bee/sandbox/Dockerfile")" = "FROM the-assistant" ]'
+  '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/built.Dockerfile")" = "FROM $PINNED" ] && [ "$(cat "$CLONE/bee/sandbox/Dockerfile")" = "FROM the-assistant" ]'
 STUB_BUILD_FAILS=1 launch "${SANDBOX[@]}"
 check "refused: the sandbox's image cannot be built, its last 30 lines kept under ~/.hive" eval \
   'refused 2 "Docker could not build the project'"'"'s sandbox'"'"'s image (bee/sandbox/Dockerfile): the build'"'"'s last lines are in $HOME/.hive/build-sandbox-bee-ruche__toy.log" \
@@ -1452,7 +1464,7 @@ launch "${SANDBOX[@]}"
 TAG=$(printf '%s' "bee-ruche/toy" | sha256sum | cut -c1-16)
 check "sandbox: a container of its own name, its image tagged by a digest of the project's name" eval \
   '[ "$CODE" -eq 0 ] && grep -q "^run .* --label hive.role=sandbox --user [0-9:]* --name hive-sandbox-[0-9]*-[0-9]* .* hive-sandbox:$TAG make check\$" "$STUB_DIR/calls" \
-   && grep -q "^build --progress=plain --load -t hive-sandbox:$TAG " "$STUB_DIR/calls" && ! grep -q "^rm -f hive-sandbox-" "$STUB_DIR/calls"'
+   && grep -q "^build --progress=plain --builder hive-project-builder --load -t hive-sandbox:$TAG " "$STUB_DIR/calls" && ! grep -q "^rm -f hive-sandbox-" "$STUB_DIR/calls"'
 check "the project's build: Docker's settings of the launcher's own (the user's plugins alone), the context's daemon named" eval \
   '[ "$(cat "$STUB_DIR/build-env")" = "DOCKER_CONFIG=$HOME/.hive/docker-config
 DOCKER_HOST=unix:///var/run/docker.sock
@@ -1466,6 +1478,72 @@ mv "$HOME/.hive/docker-config" "$T/docker-config-real" && ln -s "$T/docker-confi
 launch "${SANDBOX[@]}"
 check "refused: the launcher's folder of Docker's settings as a link" eval 'refused 2 "this launcher'"'"'s folder of Docker'"'"'s settings" && ! ran sandbox'
 rm "$HOME/.hive/docker-config" && mv "$T/docker-config-real" "$HOME/.hive/docker-config"
+# The project's image is built in a builder of the launcher's own (a container of Docker's, which resolves none of the
+# daemon's images and keeps its own cache), recorded in the launcher's settings, made once.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+rm -f "$HOME/.hive/docker-config/buildx-hive-project-builder"
+launch "${SANDBOX[@]}"
+check "the project's build: in the launcher's own builder (docker-container), made in its own settings of Docker" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "buildx create --name hive-project-builder --driver docker-container" "$STUB_DIR/calls" \
+   && [ "$(cat "$STUB_DIR/buildx-env")" = "DOCKER_CONFIG=$HOME/.hive/docker-config" ] \
+   && grep -q "^build --progress=plain --builder hive-project-builder --load -t hive-sandbox:" "$STUB_DIR/calls"'
+launch "${SANDBOX[@]}"
+check "the project's build: the builder made once, then taken as it is" eval \
+  '[ "$CODE" -eq 0 ] && ! grep -q "^buildx create" "$STUB_DIR/calls" && grep -qx "buildx inspect hive-project-builder" "$STUB_DIR/calls"'
+echo docker > "$HOME/.hive/docker-config/buildx-hive-project-builder"
+launch "${SANDBOX[@]}"
+check "refused: a builder of that name that is the daemon's own (another driver), before any build" eval \
+  'refused 2 "the builder hive-project-builder in this launcher'"'"'s settings of Docker is not one of a container of its own" && ! grep -q "^build " "$STUB_DIR/calls" && ! ran sandbox'
+rm -f "$HOME/.hive/docker-config/buildx-hive-project-builder"
+STUB_BUILDX_CREATE_FAILS=1 launch "${SANDBOX[@]}"
+check "refused: the builder cannot be made, before any build" eval \
+  'refused 2 "Docker could not make the builder of the projects'"'"' images" && ! grep -q "^build " "$STUB_DIR/calls" && ! ran sandbox'
+# The project's Dockerfile, read before it is built: no frontend of its own, no other escape character, no cache
+# mount (one split over lines included), every image a registry's pinned by its digest, scratch or an earlier stage.
+# The refused ones lie among Dockerfiles that are built, in an order drawn at random.
+H64=$(printf 'b%.0s' $(seq 64))
+dockerfile_at() {  # <the Dockerfile's text, printf's format>: a commit of the project's with it, STARTED on it
+  git -C "$MAKER" checkout -q --detach "$BASE"
+  printf "$1" > "$MAKER/bee/sandbox/Dockerfile"
+  git -C "$MAKER" commit -q -am "a Dockerfile"
+  local at
+  at=$(git -C "$MAKER" rev-parse HEAD)
+  git -C "$MAKER" push -q -f "$T/github/Bee-ruche/toy" "HEAD:refs/heads/dockerfile"
+  echo "STARTED hive/work/toy-0001 at $at" > "$HOME/.hive/started/Bee-ruche/toy"
+  git -C "$MAKER" checkout -q --detach "$BASE"
+}
+DF_CASES=(
+  "built|FROM --platform=linux/amd64 r.example/x:1@sha256:$H64 AS Build\nRUN make\nFROM scratch\nCOPY --from=build /a /b\nCOPY --from=0 /a /c\n"
+  "built|from r.example/x@sha256:$H64 \\\\\n  # a comment within\n  as base\nfrom base\nRUN --mount=type=bind,from=base,target=/a ls\n"
+  "refused|# syntax=docker/dockerfile:1\nFROM r.example/x@sha256:$H64\n|has a « # syntax= » or « # escape= » line"
+  "refused|#Syntax = example/front\nFROM scratch\n|has a « # syntax= » or « # escape= » line"
+  "refused|# escape=\`\nFROM scratch\n|has a « # syntax= » or « # escape= » line"
+  "refused|FROM scratch\nRUN --mount=target=/root/.cache,type=cache make\n|mounts a cache"
+  "refused|FROM scratch\nRUN --mount=target=/x,type=ca\\\\\n# within\nche make\n|mounts a cache"
+  "refused|FROM scratch\nRUN --mount=type=\$KIND,target=/x make\n|mounts a cache (RUN --mount=type=cache), or a mount it names through a variable"
+  "refused|FROM r.example/x:1\n|builds FROM r.example/x:1, which is neither scratch"
+  "refused|ARG BASE=r.example/x@sha256:$H64\nFROM \$BASE\n|builds FROM \$BASE, which is neither scratch"
+  "refused|FROM hive-tool:local\n|builds FROM hive-tool:local, which is neither scratch"
+  "refused|FROM r.example/x@sha256:$H64 AS a\nFROM b\n|builds FROM b, which is neither scratch"
+  "refused|FROM scratch\nCOPY --from=r.example/y:2 /a /b\n|copies or mounts from r.example/y:2"
+  "refused|FROM scratch\nRUN --mount=type=bind,from=alpine,target=/a ls\n|copies or mounts from alpine"
+)
+for i in $(for i in "${!DF_CASES[@]}"; do echo "$RANDOM $i"; done | sort -n | cut -d' ' -f2); do
+  entry="${DF_CASES[$i]}"
+  kind="${entry%%|*}" rest="${entry#*|}"
+  text="${rest%%|*}" said="${rest#*|}"
+  dockerfile_at "$text"
+  rm -f "$STUB_DIR/built.Dockerfile"
+  launch "${SANDBOX[@]}"
+  if [ "$kind" = built ]; then
+    check "the project's Dockerfile read and built: $(printf '%s' "$text" | head -c 60 | tr '\n' ' ')" eval \
+      '[ "$CODE" -eq 0 ] && [ -f "$STUB_DIR/built.Dockerfile" ] && ran sandbox'
+  else
+    check "refused: the project's Dockerfile, before any build: $(printf '%s' "$text" | head -c 60 | tr '\n' ' ')" eval \
+      'refused 2 "the project'"'"'s bee/sandbox/Dockerfile $said" && ! grep -q "^build \|^buildx " "$STUB_DIR/calls" && ! ran sandbox'
+  fi
+done
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 started=$(date +%s)
 STUB_BUILD_SLEEP=30 launch "${SANDBOX[@]}"
 took=$(( $(date +%s) - started ))

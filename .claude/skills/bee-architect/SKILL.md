@@ -263,7 +263,11 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
 6. **The judge's files** for the kind chosen, as its doc says, and **the workers' sandbox**,
    `bee/sandbox/sans-docker.sh`: the launcher through which a volunteer's worker runs the project's commands, with
    no network and none of the worker's environment. The pilots' are the models (`bee/sandbox/` of
-   `Bee-ruche/minizBee`, for one); test it in a container, as rule 2 says.
+   `Bee-ruche/minizBee`, for one); test it in a container, as rule 2 says. Its image's recipe,
+   `bee/sandbox/Dockerfile`, is built on the volunteer's machine with network access by the local bee's launcher,
+   which refuses one with a `# syntax=` or `# escape=` line, a `RUN --mount=type=cache`, or an image (`FROM`,
+   `COPY --from`, a mount's `from=`) that is not `scratch`, an earlier stage, or a registry's pinned by its digest
+   (`name@sha256:<64 hex>`).
 
 And a branch of its own:
 
