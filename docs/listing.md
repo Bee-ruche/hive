@@ -17,12 +17,13 @@ project keeps the rules below. The project is shown on the home page while it pa
   the BSD licenses, ISC, MPL-2.0, the GPL family, the Unlicense);
 - its owner's account is at least 90 days old;
 - its settings load, and its judge is of a kind the hive knows;
-- its runs are alive (a run within the last day);
+- its runs are alive (its feed was written by a run within the last day);
 - its README holds the entry line and, beside it, the warning of [architect.md](architect.md) ("A warning beside the
   line");
 - its public page answers;
-- it asks no volunteer to possess a particular file or program: an architect may ask that of their bees, but such a
-  project is not shown on the hive's page;
+- it asks volunteers for no file or document (no need of the kind `file` or `document`; programs and resources the
+  sandbox installs are fine): an architect may ask that of their bees, but such a project is not shown on the hive's
+  page;
 - it was not removed under this page (`hive/delisted.json`).
 
 A project that stops passing a check leaves the page at its next build, and comes back once it passes again.
