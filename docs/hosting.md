@@ -314,7 +314,7 @@ All of it in the project's own repository. Copies of the first test project's ar
    [`examples/page/.github/workflows/hive.yml`](../examples/page/.github/workflows/hive.yml) instead, with the same
    changes made in both of its jobs ("The project's page, after each run", below).
 4. **The branch `hive-state`**, made once by the lead: a branch of its own history (none of the project's), which
-   holds the hive's state (`ledger.jsonl`, `feed.json`, `ignored.json`, `accounts.json`, `stats.json`, and `tip.json`
+   holds the hive's state (`ledger.jsonl`, `feed.json`, `ignored.json`, `accounts.json`, `forks.json`, `stats.json`, and `tip.json`
    where the project's judge answers about the tip: [cutter.md](cutter.md), "The proof at the tip") at its root.
    The run writes it and reads it; it needs it to exist (its jobs check it out): for instance `git switch --orphan
    hive-state`, a README that says what it is, a commit, and `git push origin hive-state`.

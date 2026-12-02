@@ -452,7 +452,7 @@ random among the open tasks a member may take. A draw weighted by the cutter is 
 - The state it reads is the folder given to `--state`, a clone of the project's branch `hive-state`. `hive tally`,
   `hive cut` and `hive cut-check` refuse a folder that is not one, which would read as a state where nothing was
   ever dealt. A folder is a state if it holds at least one of the state's files (`ledger.jsonl`, `feed.json`,
-  `ignored.json`, `accounts.json`, `stats.json`, `tip.json`), or if git's own `HEAD` in it names the branch
+  `ignored.json`, `accounts.json`, `forks.json`, `stats.json`, `tip.json`), or if git's own `HEAD` in it names the branch
   `hive-state`. So a project's first day is a state: the branch as its lead made it, with a README and nothing
   else, or a state written by runs that dealt nothing yet and hold no ledger. A state whose feed names another
   project is refused. The test is only that (a file of the state at the folder's root, or the branch `hive-state`
