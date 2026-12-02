@@ -157,7 +157,7 @@ such an offer.
   with its host, its size and **its licence, word for word as the data gives it**; and the digest (`NEEDS-DIGEST`),
   with the packages it covers (the `THEN` line lists them). Their own sentence, by that digest ("I accept the
   project's needs <digest>."), in a later message written after you showed them this, never in the message that
-  holds the line, accepts those licences, that those hosts see this machine's address when the tool fetches the files, and that the packages it
+  holds the line, accepts those licences, that fetching each file and document connects from this machine's IP address to the host it names, and that the packages it
   covers are installed from the system's archive when a `NEEDS-MISSING` line names them; nothing is fetched or
   installed before it. If the project names none, say so. If `hive needs` cannot read the project (a cloud session
   bound to its own repositories), say so: the first `next` checks the needs all the same, and if it names a file or

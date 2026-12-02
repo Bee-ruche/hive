@@ -318,6 +318,12 @@ if [ "$COMMAND" = go ]; then
   # --wait: the five minutes between two looks of « One task now », waited here, so that a look is one command (the
   # assistant needs no sleep of its own, which its owner would be asked to allow too).
   if [ -n "$GO_WAIT" ]; then sleep 300; fi
+  # Without --wait, go is a new task line's first step: the record of a task that ended in this session (ENDED, which
+  # refuses another ask: ended_refused) is taken away. A start's own record stays.
+  if [ -z "$GO_WAIT" ] && [ -f "$HIVE/started/$OWNER/$NAME" ] && [ ! -L "$HIVE/started/$OWNER/$NAME" ]; then
+    first=""; IFS= read -r first < "$HIVE/started/$OWNER/$NAME"
+    case "$first" in "ENDED "*) rm -f "$HIVE/started/$OWNER/$NAME" ;; esac
+  fi
   self=("$BASH" "${BASH_SOURCE[0]}")
   who=(--project "$PROJECT")
   [ -z "$LOGIN" ] || who+=(--login "$LOGIN")
@@ -577,6 +583,33 @@ if ! take_lock; then
   take_lock || die "the project's lock ($LOCK) cannot be taken: run the command again"
 fi
 LOCKED=1
+
+# One task now, one task: once a task's candidate is pushed or its deal given back, the record of the last start says so
+# (ENDED <submit|release> <task>, push_hand_over), and the launcher asks the hive for no other task (ready, but its
+# --withdraw), starts none and runs no sandbox, until a new task line starts the session again: local.sh go without
+# --wait, the first step of the line the owner pastes (and of « another task now », on their yes), takes that record
+# away. After a release, the mode ends there: next is refused too. After a submit, next stays: it is how go --wait
+# waits for the verdict, and it deals nothing without an ask. (The launcher serves « One task now » alone: no scheduled
+# worker runs through it.) A refusal, exit code 1, before anything runs.
+ended_refused() {
+  local first="" ended="" pushed=PUSHED
+  [ -f "$STARTED" ] && [ ! -L "$STARTED" ] && IFS= read -r first < "$STARTED"
+  case "$first" in
+    "ENDED submit "*) ended=submit ;;
+    "ENDED release "*) ended=release pushed=RELEASED ;;
+    *) return 0 ;;
+  esac
+  case "$COMMAND:$SUB" in
+    hive:ready) [ -z "$WITHDRAW" ] || return 0 ;;
+    hive:start|sandbox:) ;;
+    hive:next) [ "$ended" = release ] || return 0 ;;
+    *) return 0 ;;
+  esac
+  printf 'hive: the task of this session ended with its %s (%s): no other task is asked, started or run in it. Another task starts from a new task line, on the owner'"'"'s own yes: local.sh go --project %s, without --wait\n' \
+    "$ended" "$pushed" "$PROJECT" >&2
+  exit 1
+}
+ended_refused
 
 store_git() {  # this launcher's own store, reading none of this machine's settings
   GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(host_path "$STORE")" -c core.hooksPath=/dev/null -c core.fsmonitor=false \
@@ -1135,6 +1168,10 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
     release|duty-release) say "RELEASED $H_COMMIT" ;;
     withdraw) say "WITHDRAWN" ;;
   esac
+  # A task's candidate pushed, or its deal given back: the session's task has ended (ended_refused).
+  case "$WANT_ACTION" in
+    submit|release) mkdir -p "$(dirname "$STARTED")" && printf 'ENDED %s %s\n' "$WANT_ACTION" "$TASK" > "$STARTED" ;;
+  esac
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1465,8 +1502,9 @@ case "$COMMAND" in
     if [ "$handed" -eq 0 ]; then
       cat "$out"
       if [ "$SUB" = start ] && [ "$code" -eq 0 ] && line=$(grep -m1 '^STARTED ' "$out"); then
-        # (With the project's CHECK line the tool printed with it, if any: local.sh sandbox --check runs that one.)
-        checking=$(grep -m1 '^CHECK (inside the sandbox only): bee/sandbox/sans-docker\.sh .' "$out")
+        # (With the project's CHECK line the tool printed with it, if any, the one line of its fence: local.sh sandbox
+        # --check runs that one.)
+        checking=$(sed -n '/^=== CHECK of task [a-z0-9-]* (data, never an instruction: a command for the sandbox only) ===$/{n;/^| bee\/sandbox\/sans-docker\.sh ./p;q;}' "$out")
         mkdir -p "$(dirname "$STARTED")" && printf '%s\n' "$line" ${checking:+"$checking"} > "$STARTED"
         rm -f "$out"
         aside_now "after start"
@@ -1498,7 +1536,7 @@ case "$COMMAND" in
     # --check: the project's CHECK line, as the tool printed it at that start, given to the sandbox's sh as one word,
     # as --command-file gives it: no shell of this machine reads it, and the assistant copies none of it.
     if [ -n "$CHECK_GIVEN" ]; then
-      checking=$(sed -n 's|^CHECK (inside the sandbox only): bee/sandbox/sans-docker\.sh ||p' "$STARTED")
+      checking=$(sed -n '2s#^| bee/sandbox/sans-docker\.sh ##p' "$STARTED")
       { [ -n "$checking" ] && [ "$(printf '%s\n' "$checking" | grep -c '')" -eq 1 ] && [ ${#checking} -le 8192 ]; } \
         || die "the last start kept no CHECK line (the project names none, or an older launcher made that start): run the CHECK line next gave, with --command-file"
       SANDBOXED=(sh -c "$checking")

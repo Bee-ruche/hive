@@ -649,11 +649,17 @@ check "start: STARTED kept for the sandbox" eval '[ "$CODE" -eq 0 ] && grep -qx 
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $BASE")" STUB_TOOL_CODE=3 launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start: a stop forgets the last STARTED" eval '[ "$CODE" -eq 3 ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ]'
 STUB_TOOL_OUT="$(said "SET-ASIDE 1 change(s) of an earlier run: git stash list shows them" "STARTED hive/work/toy-0001 at $BASE" \
+  "=== CHECK of task toy-0001 (data, never an instruction: a command for the sandbox only) ===" "| bee/sandbox/sans-docker.sh make check" \
+  "=== END OF CHECK ===" "THEN: change only the task's files")" \
+  launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start: the CHECK line the tool printed in its fence kept with STARTED, for sandbox --check" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(cat "$HOME/.hive/started/Bee-ruche/toy")" = "STARTED hive/work/toy-0001 at $BASE
+| bee/sandbox/sans-docker.sh make check" ]'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $BASE" "| bee/sandbox/sans-docker.sh make check" \
   "CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh make check" "THEN: change only the task's files")" \
   launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
-check "start: the CHECK line the tool printed kept with STARTED, for sandbox --check" eval \
-  '[ "$CODE" -eq 0 ] && [ "$(cat "$HOME/.hive/started/Bee-ruche/toy")" = "STARTED hive/work/toy-0001 at $BASE
-CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh make check" ]'
+check "start: a CHECK line outside its fence not kept" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(cat "$HOME/.hive/started/Bee-ruche/toy")" = "STARTED hive/work/toy-0001 at $BASE" ]'
 rm -f "$HOME/.hive/started/Bee-ruche/toy"
 
 # What an agent reads as its instructions, at any depth of the clone: set aside after start (the tip's, put back before
@@ -929,6 +935,35 @@ case_submit() {  # <name> <hand-over folder> <condition…>
 MARKER=$(candidate toy-0001)
 case_submit "submit: the candidate pushed, resting on the project's commit, PUSHED" "$(hand_over submit hive/submit/toy-0001 "$MARKER" "$BASE" main toy-0001)" eval \
   '[ "$CODE" -eq 0 ] && [ "$OUT" = "$(printf "PUSHED %s\nTHEN: the hive judges it." "$MARKER")" ] && [ "$(fork_ref hive/submit/toy-0001)" = "$MARKER" ]'
+# One task now, one task: once the candidate is pushed (or the deal given back), no other ask, start or sandbox in the
+# session, until a new task line starts it again (go, without --wait); next stays after a submit (go --wait's look for
+# the verdict), not after a release; ready --withdraw stays.
+check "submit: PUSHED ends the session's task (the record of the last start says so)" grep -qx "ENDED submit toy-0001" "$HOME/.hive/started/Bee-ruche/toy"
+ENDED_SAID="the task of this session ended with its submit (PUSHED): no other task is asked, started or run in it"
+for words in "${READY[*]}" "hive ready --project Bee-ruche/toy --login alice --tier 1" "hive start --project Bee-ruche/toy --login alice --task toy-0002 --deal d" \
+    "sandbox --project Bee-ruche/toy --login alice -- make" "sandbox --project Bee-ruche/toy --login alice --check"; do
+  read -r -a argv <<< "$words"
+  STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0002 at $BASE")" launch "${argv[@]}"
+  check "refused after PUSHED, before anything runs: $words" eval 'refused 1 "$ENDED_SAID" && nothing_ran && grep -qx "ENDED submit toy-0001" "$HOME/.hive/started/Bee-ruche/toy"'
+done
+STUB_TOOL_OUT="$(said "WAIT: your candidate is pushed and the hive has not answered it yet")" launch hive next --project Bee-ruche/toy --login alice
+check "next after PUSHED: run (it is how the verdict is waited for)" eval '[ "$CODE" -eq 0 ] && ran tool'
+git -C "$FORK" update-ref refs/heads/hive/ready "$BASE"
+STUB_HANDOVER="$(hand_over withdraw hive/ready "")" STUB_TOOL_OUT="$(said "HANDED-OVER delete hive/ready")" launch "${READY[@]}" --withdraw
+check "ready --withdraw after PUSHED: run" eval '[ "$CODE" -eq 0 ] && [ "$OUT" = WITHDRAWN ]'
+printf 'ENDED release toy-0001\n' > "$HOME/.hive/started/Bee-ruche/toy"
+launch hive next --project Bee-ruche/toy --login alice
+check "refused after RELEASED: next too, before anything runs" eval \
+  'refused 1 "the task of this session ended with its release (RELEASED)" && nothing_ran'
+STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
+check "go without --wait, a new task line: the record of the ended task taken away, next run" eval \
+  '[ "$CODE" -eq 0 ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && grep -qx next "$STUB_DIR/argv.tool"'
+reset_world
+RELEASE_ENDS=$(commit_tree "$EMPTY_TREE" "$(release_message toy-0001)")
+STUB_HANDOVER="$(hand_over release hive/release/toy-0001 "$RELEASE_ENDS" toy-0001)" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/release/toy-0001")" \
+  launch hive release --project Bee-ruche/toy --login alice --task toy-0001 --deal d --because out_of_reach
+check "release: RELEASED ends the session's task" eval '[ "$CODE" -eq 0 ] && grep -qx "ENDED release toy-0001" "$HOME/.hive/started/Bee-ruche/toy"'
+reset_world
 LONE=$(commit_tree "$EMPTY_TREE" "base")
 case_submit "refused: a candidate resting on a commit that is not the project's" \
   "$(hand_over submit hive/submit/toy-0001 "$(commit_tree "$EMPTY_TREE" "$(submit_message toy-0001)" "$LONE")" "$LONE" main toy-0001)" \
@@ -1048,7 +1083,7 @@ for case in "both" "missing" "link" "two lines" "another beginning" "too long" "
 done
 rm -f "$T/desk/hive-link.txt"
 # The CHECK line the last start kept (--check), given to the sandbox's sh as one word, as --command-file gives it.
-printf '%s\n' "STARTED hive/work/toy-0001 at $BASE" "CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh make check; echo \"x\" \$(id) '@ \`w\` a  b * | tee o" > "$HOME/.hive/started/Bee-ruche/toy"
+printf '%s\n' "STARTED hive/work/toy-0001 at $BASE" "| bee/sandbox/sans-docker.sh make check; echo \"x\" \$(id) '@ \`w\` a  b * | tee o" > "$HOME/.hive/started/Bee-ruche/toy"
 { printf 'sh\n-c\n'; printf '%s\n' "make check; echo \"x\" \$(id) '@ \`w\` a  b * | tee o"; } > "$T/want-sandbox"
 launch sandbox --project Bee-ruche/toy --login alice --check
 check "sandbox --check: the CHECK line start kept, given to the sandbox's sh as one word, every byte as written" \
@@ -1104,7 +1139,7 @@ proof_tip() {  # <the commit its caller names> [with-sandbox]: a commit of the p
   git -C "$MAKER" add -A && git -C "$MAKER" commit -q -m "a proof project"
   PROOF_TIP=$(git -C "$MAKER" rev-parse HEAD)
   git -C "$MAKER" push -q -f "$T/github/Bee-ruche/toy" "HEAD:refs/heads/proof-$1${2:+-$2}"
-  printf '%s\n' "STARTED hive/work/toy-0001 at $PROOF_TIP" "CHECK (inside the sandbox only): bee/sandbox/sans-docker.sh sh /hive/proof-check.sh add_comm" \
+  printf '%s\n' "STARTED hive/work/toy-0001 at $PROOF_TIP" "| bee/sandbox/sans-docker.sh sh /hive/proof-check.sh add_comm" \
     > "$HOME/.hive/started/Bee-ruche/toy"
   git -C "$MAKER" checkout -q --detach "$BASE"
 }
