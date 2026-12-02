@@ -96,6 +96,13 @@ theorem on_hole : hole = hole := sorry
 theorem leaning (n : Nat) (h : n = 5) : n + 1 = 6 := sorry
 
 theorem witness_no_theorem (n : Nat) (h : n = 1) : n + 1 = 2 := sorry
+
+class Holds (p : Prop) : Prop where
+  holds : p
+
+theorem by_instance (n : Nat) [Holds (n = 2)] : n + n = 4 := sorry
+
+theorem by_instance_witnessed (n : Nat) [Holds (n = 3)] : n + 1 = 4 := sorry
 """
 GATE_WITNESSES = """import Statements
 
@@ -109,6 +116,8 @@ theorem leaning : ∃ (n : Nat), n = 5 := sorry
 
 def witness_no_theorem : Nat := 1
 
+theorem by_instance_witnessed : ∃ (n : Nat), Statements.Holds (n = 3) := ⟨3, ⟨rfl⟩⟩
+
 end Witnesses
 """
 GATE_CASES = (("le_step", "OK", "shown satisfiable by its witness"),
@@ -119,7 +128,9 @@ GATE_CASES = (("le_step", "OK", "shown satisfiable by its witness"),
               ("proved", "WRONG", "its body is not left open"),
               ("on_hole", "WRONG", "its type rests on [sorryAx]"),
               ("leaning", "WRONG", "its witness rests on [sorryAx]"),
-              ("witness_no_theorem", "WRONG", "its witness is not a theorem"))
+              ("witness_no_theorem", "WRONG", "its witness is not a theorem"),
+              ("by_instance", "NOTE", "not shown satisfiable: no witness"),
+              ("by_instance_witnessed", "OK", "shown satisfiable by its witness"))
 
 
 def write_tree(root, changes=None, source=TOY):

@@ -140,7 +140,13 @@ nor always that it says anything. A new statement is a task only once:
   premises contradict each other lets anything be « proved », and the kernel accepts that. A witness made of
   degenerate values still passes: that is for the architect's reading.
   (Built, "What is built": the statements' gate, which derives the witness's type from the statement's binders, as
-  said there, rather than from a constant `Hyps`.)
+  said there, rather than from a constant `Hyps`. What it does not catch:
+  - a statement whose hypotheses contradict each other and that has no witness: a NOTE, and the gate's code is 0;
+    a witness is not required;
+  - a premise written in the conclusion, as an arrow (`P → Q`) or a bounded quantifier (`∀ x ∈ s, …`): it is the
+    conclusion's, and no witness is asked of it. A statement written `∀ n, False → n = 0` passes with no witness;
+  - a statement trivially true, or one that says less than its source: that stays the architect's reading.
+  An instance binder whose type is a proposition (`[Fact p]`, named or not) is a hypothesis like a named one.)
 - **the architect has read it against its source**, which the task quotes (P10 has the cutter quote it; the
   architect's reading is a requirement of this kind). The reading looks for what no witness catches: junk values
   (`x / 0 = 0`), subtraction truncated at zero on the naturals, conventions on empty sums, coercions, and a
@@ -268,7 +274,8 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     rest on `sorryAx`: a task for it would be done already);
   - with hypotheses, its witness's type is derived from the statement alone: its binders up to its last hypothesis,
     each data binder (and each hypothesis a later binder names) made `∃`, each other hypothesis `∧`, in their order.
-    A hypothesis is a binder whose type is a proposition and whose name is the author's own, as `(h : P)` writes one;
+    A hypothesis is a binder whose type is a proposition and whose name is the author's own, as `(h : P)` writes one,
+    or an instance binder whose type is a proposition, named or not;
     a premise written in the conclusion (`P → Q`, `∀ x ∈ s, …`) gets a name of Lean's making and stays the
     conclusion's. The witness must be a theorem of that type (up to definitional equality: a proof of the one is a
     proof of the other), with the statement's universe parameters, resting on the standard axioms alone: WRONG

@@ -19540,12 +19540,37 @@ class TestTheMeasure(Base):
 
     def test_a_proof_project_with_stubs_alone_times_the_canary_and_says_so(self):
         self.proof_project()
-        with mock.patch.object(hive, "judges_seconds", return_value={"workspace": 2.0, "statements": 3.0, "compile": 1.0, "verify": 1.0, "kernel": 1.0}):
+        with mock.patch.object(hive, "judges_seconds", return_value={"workspace": 400.0, "statements": 3.0, "compile": 1.0, "verify": 1.0, "kernel": 1.0}):
             code, lines, err = self.measure([{"code": 0, "report": {}}], "--times", "1")
         self.assertEqual((code, err, len(self.asked)), (0, "", 1), lines)
         self.assertTrue(self.line(lines, "OK steps: ").startswith("OK steps: the longest step took 3 s (statements) over 1 judgement(s), 0 of them"))
         self.assertTrue(self.line(lines, "NOTE proofs: ").startswith("NOTE proofs: no proof of the project's went through the three steps"))
         self.assertFalse(any(line.startswith("judge.proof.seconds: ") for line in self.decided(lines)), "no proposal from the canary alone")
+
+    def test_the_gate_past_its_time_is_told_to_stop_before_it_is_killed(self):
+        """statements_gate at its time: SIGTERM first, so that proof.py removes its container and unmounts its memory file
+        system as it unwinds; SIGKILL only if it has not ended GATE_GRACE seconds later. Either way a failure (2)."""
+        registry = Path(self.tmp.name) / "fake-registry"
+        (registry / "tools/judge").mkdir(parents=True)
+        work = Path(self.tmp.name) / "gate-work"
+        work.mkdir()
+        for ignores, said in ((False, "stopped"), (True, None)):
+            with self.subTest(ignores=ignores):
+                (registry / "tools/judge/proof.py").write_text(
+                    "import pathlib, signal, sys, time\n"
+                    "work = pathlib.Path(sys.argv[sys.argv.index('--workdir') + 1])\n"
+                    "def stop(number, frame):\n"
+                    "    (work / 'stopped').write_text('x')\n"
+                    "    sys.exit(2)\n"
+                    f"signal.signal(signal.SIGTERM, {'signal.SIG_IGN' if ignores else 'stop'})\n"
+                    "(work / 'started').write_text('x')\n"
+                    "time.sleep(60)\n")
+                for name in ("stopped", "started"):
+                    (work / name).unlink(missing_ok=True)
+                with mock.patch.object(hive, "GATE_GRACE", 1):
+                    code, report = hive.statements_gate(registry, Path(self.tmp.name), work, timeout=3)
+                self.assertEqual((code, report["reason"]), (2, "the gate did not end within 3 s, and was told to stop"))
+                self.assertEqual(((work / "started").exists(), (work / "stopped").exists()), (True, said is not None))
 
     def test_proofs_are_a_folder_for_a_proof_project(self):
         words, answers = self.measure_kind("relay")

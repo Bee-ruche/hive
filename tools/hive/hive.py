@@ -10054,6 +10054,7 @@ def judges_reason(folder):
 
 
 PROOF_STEPS = ("workspace", "statements", "compile", "verify", "kernel")  # the proof judge's steps, as its report times them
+PROOF_BOUNDED = ("statements", "compile", "verify", "kernel")  # those of them the manifest's seconds bound
 
 
 def judges_seconds(folder):
@@ -10067,6 +10068,7 @@ def judges_seconds(folder):
 
 MEASURE_PROOFS = 20  # the most proofs of the project's own a proof project's measure judges as candidates, besides the canary
 GATE_SECONDS = 1800 + 3 * 600  # the statements' gate at most: its image made, and its container at three times the kind's longest step
+GATE_GRACE = 60  # seconds the gate is given to unwind once told to stop, before it is killed
 
 
 def statements_gate(registry, tree, workdir, timeout=GATE_SECONDS):
@@ -10077,13 +10079,22 @@ def statements_gate(registry, tree, workdir, timeout=GATE_SECONDS):
     out = Path(workdir) / "gate.json"
     command = [sys.executable, str(Path(registry) / "tools/judge/proof.py"), "--tip", str(tree), "--statements-gate",
                "--workdir", str(workdir), "--json", str(out)]
-    try:
-        ran = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return 2, {"reason": f"the gate did not end within {timeout} s"}
+    # At its time the gate is told to stop (SIGTERM: proof.py unwinds, removing its container and unmounting its memory
+    # file system on the way, as a judgement does), and killed only if it has not ended GATE_GRACE seconds later.
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as ran:
+        try:
+            _, said = ran.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            ran.terminate()
+            try:
+                ran.communicate(timeout=GATE_GRACE)
+            except subprocess.TimeoutExpired:
+                ran.kill()
+                ran.communicate()
+            return 2, {"reason": f"the gate did not end within {timeout} s, and was told to stop"}
     status, report = read_untrusted(out, STATE_BYTES)
     if status != "ok" or not isinstance(report, dict) or report.get("code") != ran.returncode or ran.returncode not in (0, 1, 2):
-        return 2, {"reason": safe_text(ran.stderr.decode("utf-8", "replace").strip()[-400:] or "the gate wrote no report", 400)}
+        return 2, {"reason": safe_text(said.decode("utf-8", "replace").strip()[-400:] or "the gate wrote no report", 400)}
     return ran.returncode, report
 
 
@@ -10501,7 +10512,9 @@ def measure_bounds(out, kind, module, manifest, settings, runs, factor, steps=No
     elif kind == "reference":
         out.say("CANNOT", "phases", "the reference judge bounds each container's time and measures none: no time or memory of a phase is known")
     elif kind == "proof":
-        canary, proofs = steps or ([], [])
+        # (the steps the manifest's seconds bound: the statements compiled and the runner's three; the workspace's copy has
+        # a bound of the kind's own, COPY_SECONDS)
+        canary, proofs = ([{name: value for name, value in said.items() if name in PROOF_BOUNDED} for said in group] for group in steps or ([], []))
         timed = [said for said in canary + proofs if said]
         if not timed or manifest is None:
             out.say("CANNOT", "steps", "the proof judge's reports said the time of no step")

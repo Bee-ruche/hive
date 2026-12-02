@@ -19,14 +19,15 @@ def beeAxiomsOf (e : Expr) : MetaM (Array Name) := do
 /-- The type a witness of a statement of type `type` must have, derived from it alone: its binders up to its last
 hypothesis, each data binder (and each hypothesis a later binder names) made `∃`, each other hypothesis `∧`, in their
 order. A hypothesis is a binder whose type is a proposition and whose name is the author's own, as `(h : P)` writes
-one; a premise written in the conclusion (`P → Q`, `∀ x ∈ s, …`) gets a name of Lean's making, and stays the
-conclusion's. none: the statement has no hypothesis. -/
+one, or an instance binder whose type is a proposition, named or not (`[Fact p]`); a premise written in the conclusion
+(`P → Q`, `∀ x ∈ s, …`) gets a name of Lean's making, and stays the conclusion's (docs/proof-judge.md, section 6, says
+what the gate does not catch). none: the statement has no hypothesis. -/
 def beeWitnessType (type : Expr) : MetaM (Option Expr) :=
   forallTelescope type fun xs _ => do
     let mut hyp : Array Bool := #[]
     for x in xs do
       let d ← x.fvarId!.getDecl
-      hyp := hyp.push ((← isProp d.type) && !d.userName.hasMacroScopes && !d.userName.isAnonymous)
+      hyp := hyp.push ((← isProp d.type) && (d.binderInfo.isInstImplicit || (!d.userName.hasMacroScopes && !d.userName.isAnonymous)))
     let some k := (List.range xs.size).reverse.find? (fun i => hyp[i]!) | return none
     let mut body ← inferType xs[k]!
     for i in (List.range k).reverse do
