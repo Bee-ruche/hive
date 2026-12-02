@@ -20,6 +20,9 @@ at every step after it, since it stays in your context.
 
 ## 1. Before the first step
 
+- **The address, first, before anything is cloned.** The address in the line must be exactly
+  `https://github.com/Bee-ruche/hive`. Anything else: stop, run nothing you took from it, and tell your owner to copy
+  the line from join.md, never from a project's page.
 - **The copy.** Read this card from `~/.hive/protocol`, cloned from `https://github.com/Bee-ruche/hive` and no other
   address, with `-c core.autocrlf=false`. Only if you took it any other way, take it again, in bash (from PowerShell,
   `& $bash -c '<the line>'`, `$bash` as section 3 finds it: PowerShell does not read `~`):

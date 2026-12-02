@@ -684,7 +684,7 @@ check "sandbox: an agent's folder the command made below the root set aside, its
   '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL set-aside lib/?LOCAL forged/Agents.md lib/?LOCAL forged/Agents.md.created-in-sandbox.[0-9]*$" \
    && ! printf "%s\n" "$OUT" | grep -q "^LOCAL forged" && [ -z "$(find "$CLONE/lib" -name Agents.md)" ] \
    && [ "$(tr "\0" "\n" < "$HOME/.hive/aside/Bee-ruche/toy" | grep -c Agents)" -eq 0 ]'
-rm -rf "$CLONE/src" "$CLONE/docs" "$CLONE/lib" "$CLONE"/.rules* "$CLONE/CLAUDE.md" "$HOME/.hive/aside" "$HOME/.hive/started/Bee-ruche/toy"
+rm -rf "$CLONE/src"/.claude.* "$CLONE/src"/CLAUDE.md.* "$CLONE/docs" "$CLONE/lib" "$CLONE"/.rules* "$CLONE/CLAUDE.md" "$HOME/.hive/aside" "$HOME/.hive/started/Bee-ruche/toy"
 
 # go: check, the clone made if there is none (here there is one), refresh, setup and next, each as the launcher runs it
 # alone, with check's own login; it stops at the first that does not end well, with that command's code.
@@ -1627,7 +1627,8 @@ launch "${SANDBOX[@]}"
 rm "$CLONE/.git/a-link-of-git-s-own"
 check "sandbox: the clone listed after the command, by the tool's image with no network, the clone read-only; the tip's link passes" eval \
   '[ "$CODE" -eq 0 ] && grep -q "^run --rm --init --read-only .* --network none --label hive.role=links .* -w /tmp " "$STUB_DIR/calls" \
-   && [ "$(cat "$STUB_DIR/mounts.links")" = "type=bind,source=$CLONE,target=/work,readonly" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ] \
+   && [ "$(cat "$STUB_DIR/mounts.links")" = "type=bind,source=$CLONE,target=/work,readonly
+type=bind,source=$HOME/.hive/protocol/tools/hive,target=/hive/protocol/tools/hive,readonly" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ] \
    && [ -z "$(ls -A "$HOME/.hive" | grep "^\.links\.")" ]'
 LINK_STOP="STOP: the clone holds a link that leads out of the clone, or one below another link"
 for made in "leak=>/etc/passwd" "src=>$T/outside" "deep/up=>../.." "dot=>.git/config"; do

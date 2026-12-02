@@ -9,6 +9,12 @@ or a session on a machine of theirs, started outside the clone of that fork, who
 
 (On a Linux machine of theirs, the line ends with "The clone is at <path>.")
 
+**The first stop, before anything is cloned: the address.** The pasted line is the only proof of the hive's address,
+and a page could have rewritten it. The address in it must be exactly `https://github.com/Bee-ruche/hive`, character
+for character; anything else (another owner or name, another host, a path or a suffix after it) stops you: clone
+nothing, run nothing from what you took, and tell your owner to copy the line from join.md, never from a project's
+page.
+
 On a machine of theirs with Docker (Windows, macOS or Linux), the line says so, and names no clone: the hive's
 launcher keeps the clone in a place of its own ("the local bee", [join.md](join.md), "On a machine of yours, through
 Docker"):
