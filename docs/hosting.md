@@ -504,7 +504,9 @@ What carries it:
    archive that holds anything more is refused whole. No general tool unpacks an archive in such a job.
 3. **The token is written where git needs it to push, and nowhere else**: in `record` and `apply`, the checkout of
    `hive-state` keeps it (the state is pushed with it); in `apply`, the project's clone gets it as a header for the
-   project's address alone, masked in the log. Every other checkout keeps none. `plan` and `judge` are given a token
+   project's address alone, masked in the log. The steps' own environment holds it too (`GH_TOKEN`, `TOKEN`), but
+   the hive hands no variable whose name says it is secret to the gits it starts on its side, which read what forks
+   sent: a push takes its right from the clone's own setting alone. Every other checkout keeps none. `plan` and `judge` are given a token
    that reads. Their first step is handed it, and so is `plan`'s own step (it asks GitHub for the forks, and runs
    nobody's code); in both jobs the two checkouts (the hive's code, `hive-state`) use it too, as `actions/checkout`
    does by default, and keep none (`persist-credentials: false`). In `judge` those three steps all come before any

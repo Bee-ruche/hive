@@ -2098,6 +2098,32 @@ class TestApply(Base):
         sh("git", "config", "user.name", "someone else", cwd=self.w.writer)
         self.assertEqual(built(), plain, "a setting of the clone itself")
 
+    def test_no_secret_of_the_environment_reaches_a_git_that_reads_what_a_fork_sent(self):
+        """The gits of the hive's side read objects a fork sent (a fetch, a listing, the reading of a candidate): none
+        of them is handed a variable whose name says it is secret (the job's token under any of its names), and none
+        needs one: a push takes its right from the clone's own setting. Git's identity variables stay, as do the
+        others; a push that runs with the machine's own settings (isolated=False) is handed the environment whole."""
+        secret = {"TOKEN": "t1", "GH_TOKEN": "t2", "GITHUB_TOKEN": "t3", "HIVE_SECRET": "t4", "NPM_AUTH": "t5", "A_PASSWORD": "t6",
+                  "SOME_KEY": "t7", "CREDENTIALS_FILE": "t8"}
+        kept = {"GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.invalid", "LANG": "C.UTF-8", "SOMETHING": "x"}
+        with mock.patch.dict(os.environ, {**secret, **kept}):
+            environment = hive.isolated_environment()
+            self.assertEqual(set(secret) & set(environment), set())
+            self.assertEqual({name: environment.get(name) for name in kept}, kept)
+            fake, real = Path(tempfile.mkdtemp(dir=self.tmp.name)), shutil.which("git")
+            (fake / "git").write_text(f"#!/bin/sh\nenv >> \"{fake}/env\"\nexec {real} \"$@\"\n")
+            os.chmod(fake / "git", 0o755)
+            with mock.patch.dict(os.environ, {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}):
+                hive.fetch_bounded(self.w.harvest, str(self.alice.bare), ["+refs/heads/main:refs/hive/in/9/0"], 8 << 20, True)
+                hive.listed_heads(self.w.harvest, str(self.alice.bare), True)
+                hive.git(self.w.harvest, "rev-parse", "HEAD")
+                seen = (fake / "env").read_text()
+                self.assertEqual([value for value in secret.values() if f"={value}\n" in seen], [], "no git of the hive's side saw one")
+                (fake / "env").unlink()
+                hive.git(self.w.harvest, "rev-parse", "HEAD", isolated=False)
+                self.assertIn("GH_TOKEN=t2\n", (fake / "env").read_text(), "the machine's own settings: the environment whole")
+        sh("git", "update-ref", "-d", "refs/hive/in/9/0", cwd=self.w.harvest)
+
     def test_answers_about_commits_the_write_step_does_not_derive_are_said_loudly(self):
         """If the two steps did not build the same commits, every answer would be about a commit the write step does not
         know: nothing would be integrated, at this run and at every other. That is said, once the run is recorded."""

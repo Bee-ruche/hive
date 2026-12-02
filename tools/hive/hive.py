@@ -616,9 +616,17 @@ def log(message):
 def isolated_environment():
     """The environment of a git command of the hive's side: the machine's own settings are not read, and none comes
     from the environment either. Nor does git read one object in place of another (refs/replace): an object is the
-    one its id names, whatever the repository that holds it says to read instead."""
+    one its id names, whatever the repository that holds it says to read instead.
+
+    Nor does any variable whose name says it is secret (SECRET_NAME: the job's TOKEN, GH_TOKEN, GITHUB_TOKEN...) reach
+    such a git, which reads objects a fork sent: none of them needs one. A push of the hive's side takes its right to
+    push from the clone's own setting (http.<address>.extraheader, which the workflow writes there), never from the
+    environment; and a push that runs with the machine's own settings (isolated=False: the publisher's, under the
+    project's own account) takes the environment whole, as before. Git's own identity variables (GIT_AUTHOR_*) are
+    no secret, though « auth » is in their name."""
     environment = {name: value for name, value in os.environ.items()
-                   if name not in GIT_SETTINGS_OF_THE_ENVIRONMENT and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))}
+                   if name not in GIT_SETTINGS_OF_THE_ENVIRONMENT and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+                   and not (SECRET_NAME.search(name) and not name.startswith("GIT_AUTHOR_"))}
     environment.update(GIT_ISOLATED)
     environment["GIT_NO_REPLACE_OBJECTS"] = "1"
     return environment
