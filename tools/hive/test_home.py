@@ -217,6 +217,25 @@ class TestTheChecks(Case):
         self.assertTrue(listing.Listing.warning(REPO, f"Before you paste this line\r\n```\r\n  {ENTRY}  \r\n```\r\n")[0],
                         "a line of its own, whatever spaces and line ends surround it")
 
+    def test_only_line_feeds_and_carriage_returns_end_a_line(self):
+        warned = "Before you paste this line\n"
+        self.assertTrue(listing.Listing.warning(REPO, f"{warned}\t {ENTRY} \t\r\n")[0])
+        self.assertTrue(listing.Listing.warning(REPO, f"{warned}x\r{ENTRY}\ry")[0], "a carriage return alone ends a line")
+        for glue in (" ", " ", "\x0c", "\x0b", "\x1c", "\x85", " "):
+            with self.subTest(glue=repr(glue)):
+                self.assertFalse(listing.Listing.warning(REPO, f"{warned}shown before{glue}{ENTRY}\n")[0], "glued to the line before")
+                self.assertFalse(listing.Listing.warning(REPO, f"{warned}{glue}{ENTRY}{glue}\n")[0], "only spaces and tabs around it")
+
+    def test_what_no_reader_is_shown_is_left_out_closed_or_left_open(self):
+        warned = "Before you paste this line\n"
+        for hidden in (f"<!--\n{ENTRY}\n-->", f"<![CDATA[\n{ENTRY}\n]]>", f"<?php\n{ENTRY}\n?>", f"<!DOCTYPE x\n{ENTRY}\n>",
+                       f"<!--\n{ENTRY}\n", f"<![CDATA[\n{ENTRY}\n", f"<?\n{ENTRY}\n", f"<!x\n{ENTRY}\n"):
+            with self.subTest(hidden=hidden[:10]):
+                self.assertFalse(listing.Listing.warning(REPO, f"{warned}{hidden}\n")[0])
+                self.assertFalse(listing.Listing.warning(REPO, f"{hidden.replace(ENTRY, warned)}\n{ENTRY}\n")[0], "nor the warning")
+        self.assertTrue(listing.Listing.warning(REPO, f"<!DOCTYPE html>\n<!-- a note -->\n<?x y?>\n{warned}<![CDATA[x]]>\n{ENTRY}\n")[0],
+                        "what is closed hides only itself")
+
     def test_the_state_is_not_read_once_a_cheap_check_failed(self):
         self.p.answers[f"{API}/users/Bee-ruche"] = (200, {"created_at": "2026-11-30T00:00:00Z"})
         with mock.patch.object(self.p, "read", side_effect=AssertionError("read")) as read:
@@ -522,6 +541,30 @@ class TestThePage(Case):
         self.assertNotIn("Bee-ruche/port", text)
         self.assertIn(f"<p>{html.escape(home.UNCHECKED.format(count=1))}</p>", text)
         self.assertEqual(said[-1], "home: 1 of 2 project(s) listed, 1 not checked this time")
+
+    def test_a_project_whose_checks_stop_on_an_error_counts_as_not_checked(self):
+        fetch, read, port = self.two()
+
+        def breaks(url, accept="application/vnd.github+json", **more):
+            if "Bee-ruche/toy" in url:
+                raise RuntimeError("boom")
+            return fetch(url, accept, **more)
+
+        out, said = Path(self.tmp.name) / "site", []
+        self.assertEqual(home.build(self.registry, out, NOW, breaks, read, True, said.append), 0)
+        self.assertIn("FAIL Bee-ruche/toy repository: the checks stopped on an error (RuntimeError)", said)
+        text = (out / "index.html").read_text(encoding="utf-8")
+        self.assertIn("Bee-ruche/port</a>", text)
+        self.assertIn(f"<p>{html.escape(home.UNCHECKED.format(count=1))}</p>", text)
+        self.assertEqual(said[-1], "home: 1 of 2 project(s) listed, 1 not checked this time")
+
+    def test_no_page_when_every_project_stops_before_its_first_question(self):
+        self.two()
+        out, said = Path(self.tmp.name) / "site", []
+        broken = mock.Mock(side_effect=RuntimeError("boom"))
+        self.assertEqual(home.build(self.registry, out, NOW, broken, self.p.read, True, said.append), 1)
+        self.assertFalse(out.exists())
+        self.assertEqual(said[-1], "home: GitHub's API answered none of 0 question(s): no page is written")
 
     def test_one_project_that_breaks_the_checks_stops_nothing_and_the_deadline_holds(self):
         fetch, read, port = self.two()

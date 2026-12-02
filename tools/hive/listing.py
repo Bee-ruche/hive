@@ -27,10 +27,12 @@ say: the project's architect writes that state, and the checks believe it as far
   alive       its feed says a run wrote it less than ALIVE_HOURS hours ago (feed.json's « generated_at », on its
               branch hive-state), and no line of its ledger is dated after it. The record job of every run writes the
               feed, whether anything was dealt or not; the ledger gains a line only when something happens.
-  warning     its README (GitHub's API), once its HTML comments are taken out, holds the entry line (ENTRY_LINE, with
-              the project's name) as a whole line of its own, and the sentence « Before you paste this line » within
-              BESIDE_CHARS characters of it (docs/architect.md, "A warning beside the line"). How the README renders
-              is not checked.
+  warning     its README (GitHub's API), once what no reader is shown is taken out (HTML comments, CDATA sections,
+              processing instructions, declarations: HIDDEN, each to the end of the file when left open), holds the
+              entry line (ENTRY_LINE, with the project's name) as a whole line of its own (between line ends LF, CR LF
+              or CR alone, with spaces and tabs alone around it), and the sentence « Before you paste this line »
+              within BESIDE_CHARS characters of it (docs/architect.md, "A warning beside the line"). How the README
+              renders is not checked.
   page        its public page answers: https://<owner, lower-cased>.github.io/<name>/ gives HTTP 200 itself (a
               redirection is not followed). What the page holds is not checked.
   needs       its settings' « needs » ask a volunteer to hold no particular file: no need of the kind « file » or
@@ -77,7 +79,10 @@ WARNING_SENTENCE = "Before you paste this line"
 # The entry line of docs/join.md ("One task now"), with the project's name: test_home.py holds it to that text.
 ENTRY_LINE = ("Work for the hive on {repository} with me, one task now: take https://github.com/Bee-ruche/hive afresh into "
               "~/.hive/protocol and follow its docs/enter.md.")
-COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)  # an HTML comment, shown to no reader (one left open hides the rest)
+# What a reader of the README is never shown: an HTML comment, a CDATA section, a processing instruction and a
+# declaration; one left open hides the rest of the file.
+HIDDEN = re.compile(r"<!--.*?(?:-->|\Z)|<!\[CDATA\[.*?(?:\]\]>|\Z)|<\?.*?(?:\?>|\Z)|<![^>]*(?:>|\Z)", re.S)
+LINE_END = re.compile(r"(\r\n|\r|\n)")  # the only line ends: no other character (U+2028, a form feed) parts two lines
 BESIDE_CHARS = 4000  # the warning in docs/architect.md is some 1,400 characters long
 NEEDS_ALLOWED = ("program", "resources")  # the kinds of need a listed project may name: never a file or a document
 DELISTED_FILE = "hive/delisted.json"
@@ -232,18 +237,19 @@ class Listing:
 
     def check(self, repository):
         """{"repository", "checks": [(name, passed, what was found)] in the order of CHECKS, "listed", "card",
-        "unanswered" (the questions of this project GitHub's API did not answer), "late"}: the card holds what home.py
+        "unanswered" (the questions of this project GitHub's API did not answer), "late", "crashed" (its checks stopped
+        on an error)}: the card holds what home.py
         shows of a listed project (what its state says, its kind of judge, the API's description, its addresses),
         None for a project not listed. Nothing that goes wrong while a project is checked goes further than its own
         checks."""
         if self.deadline is not None and self.clock() > self.deadline:
-            return {**failed_all(repository, LATE), "unanswered": 0, "late": True}
+            return {**failed_all(repository, LATE), "unanswered": 0, "late": True, "crashed": False}
         before = self.unanswered
         try:
-            result = self.checked(repository)
+            result, crashed = self.checked(repository), False
         except Exception as error:  # noqa: BLE001 (one project never stops the others)
-            result = failed_all(repository, f"the checks stopped on an error ({type(error).__name__})")
-        return {**result, "unanswered": self.unanswered - before, "late": False}
+            result, crashed = failed_all(repository, f"the checks stopped on an error ({type(error).__name__})"), True
+        return {**result, "unanswered": self.unanswered - before, "late": False, "crashed": crashed}
 
     def checked(self, repository):
         results, card = {}, {"repository": repository, "page": pages_address(repository), "url": f"https://github.com/{repository}"}
@@ -370,19 +376,20 @@ class Listing:
 
     @staticmethod
     def warning(repository, text):
-        """Whether a README, its HTML comments taken out, holds the entry line as a whole line and the warning's
-        sentence beside it: (passed, what was found)."""
-        text, entry = COMMENT.sub("", text), ENTRY_LINE.format(repository=repository)
+        """Whether a README, what no reader is shown taken out (HIDDEN), holds the entry line as a whole line (between
+        two of LINE_END, with spaces and tabs alone around it) and the warning's sentence beside it: (passed, what was
+        found)."""
+        text, entry = HIDDEN.sub("", text), ENTRY_LINE.format(repository=repository)
         sentence = [m.start() for m in re.finditer(re.escape(WARNING_SENTENCE), text)]
         line, position = [], 0
-        for each in text.splitlines(keepends=True):
-            if each.strip() == entry:
+        for each in LINE_END.split(text):  # (the line ends themselves come back as pieces of their own)
+            if each.strip(" \t") == entry:
                 line.append(position)
             position += len(each)
         if not sentence:
-            return False, f"no « {WARNING_SENTENCE} » (HTML comments left out)"
+            return False, f"no « {WARNING_SENTENCE} » (HTML comments and the like left out)"
         if not line:
-            return False, f"the entry line for {repository} is not a whole line of it (HTML comments left out)"
+            return False, f"the entry line for {repository} is not a whole line of it (HTML comments and the like left out)"
         apart, j = None, 0  # (both lists in order: one walk, however many times a README repeats either)
         for a in sentence:
             while j + 1 < len(line) and line[j + 1] <= a:

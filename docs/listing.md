@@ -21,7 +21,8 @@ project keeps the rules below. The project is shown on the home page while it pa
 - its runs are alive, as its feed says: the feed says a run wrote it within the last day, and no line of its ledger
   is dated after it;
 - its README holds the entry line, as a whole line of its own, and beside it the warning of
-  [architect.md](architect.md) ("A warning beside the line"), HTML comments left out;
+  [architect.md](architect.md) ("A warning beside the line"), with what no reader is shown (HTML comments, CDATA,
+  processing instructions, declarations) left out;
 - its public page answers;
 - it asks volunteers for no file or document (no need of the kind `file` or `document`; programs and resources the
   sandbox installs are fine): an architect may ask that of their bees, but such a project is not shown on the hive's
@@ -29,8 +30,9 @@ project keeps the rules below. The project is shown on the home page while it pa
 - it was not removed under this page (`hive/delisted.json`).
 
 A project that stops passing a check leaves the page at its next build, and comes back once it passes again. A
-project that cannot be checked at a build (GitHub does not answer, the build runs out of time) is left out of that
-build's page, which says so.
+project that cannot be checked at a build (GitHub does not answer, the build runs out of time, its checks stop on an
+error) is left out of that build's page, which says so. A removal, like a check a project stops passing, takes effect
+at the next build that GitHub answers: a build GitHub answers nothing writes no page, and the page stays as it was.
 
 ## What the checks do not do
 

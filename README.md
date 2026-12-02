@@ -65,8 +65,9 @@ and its ledger, which its architect writes; the hive does not count them again f
 - its settings load with the hive's own loader, and its judge is of a kind the hive holds;
 - its feed (`feed.json` on its branch `hive-state`) says a run wrote it less than 24 hours ago, and no line of its
   ledger is dated after it;
-- its README, its HTML comments left out, holds its entry line as a whole line and the hive's warning beside it
-  ([docs/architect.md](docs/architect.md), "A warning beside the line"); how it renders is not checked;
+- its README, what no reader is shown (HTML comments and the like) left out, holds its entry line as a whole line
+  and the hive's warning beside it ([docs/architect.md](docs/architect.md), "A warning beside the line"); how it
+  renders is not checked;
 - its public page answers HTTP 200, at `https://<owner>.github.io/<name>/` (its content is not checked);
 - its settings' `needs` ask a volunteer to hold no particular file: no need of the kind `file` or `document`;
 - it is not named in `hive/delisted.json`.

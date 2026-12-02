@@ -11,7 +11,8 @@ docs/listing.md (hive/delisted.json).
 One project never stops the page: whatever goes wrong while a project is checked fails that project's checks, and
 the build goes on, within BUILD_SECONDS in all (a project not reached by then is « not checked in time »). When
 GitHub's API does not answer some questions (an outage, its limit), the page is made from the projects that were
-answered, and says how many could not be checked this time; only when GitHub's API answered nothing at all does it
+answered, and says how many could not be checked this time (a project whose checks stopped on an error counts among
+them); only when GitHub's API answered nothing at all (or every project stopped before its first question) does it
 write nothing and exit 1, and the site stays as it was. The token in GITHUB_TOKEN, when there is one (the workflow's
 own, which reads), goes with the questions to GitHub's API alone (listing.fetch): never to a project's page, nor to git.
 
@@ -69,8 +70,8 @@ JOINING = ("Being listed does not mean anyone may join a project: each project's
            "takes, and a project may take only the accounts it invites.")
 FIGURES = ("The figures on a card are what the project's own public state says (its feed and its ledger): its architect "
            "writes that state, and the hive shows it as it is, without counting it again from anything else.")
-UNCHECKED = ("{count} of the projects could not be checked this time (GitHub's API did not answer, or the build ran out of "
-             "time): they are left out until a build checks them.")
+UNCHECKED = ("{count} of the projects could not be checked this time (GitHub's API did not answer, the build ran out of "
+             "time, or their checks stopped on an error): they are left out until a build checks them.")
 BUILD_SECONDS = 12 * 60  # the whole build's deadline, under the workflow job's 20 minutes
 # The entry lines of docs/join.md ("One task now", and "On a machine of yours, through Docker"), and the warning of
 # docs/architect.md ("A warning beside the line"), with the project's name: test_home.py holds them to those texts.
@@ -207,9 +208,9 @@ def build(registry, out, instant=None, fetcher=None, reader=None, not_open=NOT_O
             say(line)
         if result["listed"]:
             cards.append(result["card"])
-        elif result["unanswered"] or result["late"]:
+        elif result["unanswered"] or result["late"] or result["crashed"]:
             unchecked += 1
-    if checker.unanswered and not checker.answered:
+    if projects and not checker.answered:  # (every question unanswered, or every project stopped before its first)
         say(f"home: GitHub's API answered none of {checker.unanswered} question(s): no page is written")
         return 1
     write(out, render(cards, len(projects), checker.instant, not_open, unchecked))
