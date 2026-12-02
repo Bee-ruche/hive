@@ -509,9 +509,16 @@ leave() {
   # The tip's files named as an agent's instructions, put back for a command that then ended before they were set aside
   # again (a start that failed, a push that did not land, a stop): set aside now, in a shell of its own, so that a stop
   # there leaves the rest of this to run. (The lock is still held, and the gate is not needed.)
+  # (Its own stops go unsaid: if it fails where the tip's files were put back, one line says so: the clone then holds
+  # them, and the assistant reads none of it. After a command in the sandbox alone, the line that stopped it says that.)
   if [ -n "$PUT_BACK_PENDING" ]; then
+    local pending="$PUT_BACK_PENDING"
     PUT_BACK_PENDING=""
-    ( trap 'rm -f ${LISTED:+"$LISTED"} ${SAME:+"$SAME"} ${ASIDE_LINES:+"$ASIDE_LINES"}' EXIT; aside_now "as the launcher leaves" )
+    remove_placeholders
+    if ! ( trap 'rm -f ${LISTED:+"$LISTED"} ${SAME:+"$SAME"} ${ASIDE_LINES:+"$ASIDE_LINES"}' EXIT; aside_now "as the launcher leaves" ) 2>/dev/null \
+        && [ "$pending" = back ]; then
+      printf 'hive: STOP: the files named as an agent'"'"'s instructions that were put back in the clone could not be set aside again: the clone (%s) holds them now. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
+    fi
   fi
   rm -f ${SAME:+"$SAME"} ${ASIDE_LINES:+"$ASIDE_LINES"}
   [ -z "$COPY" ] || rm -rf "$COPY"
@@ -1312,9 +1319,10 @@ clone_listing() {  # <user> <when>: LISTED, the clone listed by LINKS_PY in the 
 # the clone at any depth, the root included, is set aside whenever the assistant may read the clone: the assistant reads
 # the task's files by their path, and a coding tool loads such a file from the folder of a file it reads.
 # - The tip's own are renamed in place (« <path>.set-aside.<n> », kept in ASIDE_RECORD) after start, after submit and
-#   after each command in the sandbox, and put back (put_back) before setup, start, submit and each command in the
-#   sandbox, which take the work tree as the tip holds it: the sandbox sees the project as its tip holds it, the root's
-#   guarded names read-only. Put back, they are set aside again as the launcher leaves, whatever happened (leave).
+#   after each command in the sandbox. They are put back (put_back) for setup, start and submit alone, which take the
+#   work tree as the tip holds it, for as long as that command runs; put back, they are set aside again as the launcher
+#   leaves, whatever happened (leave). A command in the sandbox sees them read-only at their paths, from their asides,
+#   and they stay aside in the clone (sandbox_view).
 # - What a command in the sandbox made, or changed of the tip's, goes out of the clone, below
 #   ~/.hive/made-in-sandbox/<owner>/<name>/<n>/, at the same path: left in the clone under another name, submit would
 #   take it as a new file of a folder the task names. (A link it holds was held by links_left to stay inside the clone,
@@ -1325,7 +1333,8 @@ clone_listing() {  # <user> <when>: LISTED, the clone listed by LINKS_PY in the 
 ASIDE_RECORD="$HIVE/aside/$OWNER/$NAME"
 ASIDE_SAID="$HIVE/set-aside/$OWNER/$NAME"
 PROTECTED_FOUND=()
-PUT_BACK_PENDING=""  # the tip's files put back, and not set aside again yet: leave sets them aside
+PUT_BACK_PENDING=""  # what leave sets aside: « back » (the tip's files put back, or shown through placeholders), « ran »
+                     # (a command ran in the sandbox), until protected_aside has set everything aside
 same_as_tip() {  # <path>: 0 if the clone holds there what the tip holds (a file's bytes, a link's target, a folder's whole)
   local path="$1" want entry mode id sub count=0 found base files=() ids=() got
   want=$(store_git cat-file -t "$TIP:$path" 2>/dev/null) || return 1
@@ -1360,9 +1369,9 @@ said_aside() {  # <count> <file of lines>: the one line, its fenced paths, the f
   say "=== END OF DATA ==="
 }
 protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made: as the tip's only if it is the tip's bytes)
+  # (PUT_BACK_PENDING is cleared once everything is set aside, and only then: a stop on the way leaves it to leave.)
   local path kind aside kept="" count=0 lines made="made-in-sandbox/$OWNER/$NAME/$$$RANDOM"
-  PUT_BACK_PENDING=""
-  [ ${#PROTECTED_FOUND[@]} -gt 0 ] || return 0
+  [ ${#PROTECTED_FOUND[@]} -gt 0 ] || { PUT_BACK_PENDING=""; return 0; }
   lines=$(mktemp "$HIVE/.aside.XXXXXX") && SAME=$(mktemp "$HIVE/.same.XXXXXX") || die "no room under $HIVE"
   ASIDE_LINES="$lines"
   # Sorted with a « / » after each (the C locale: « a/ » before « a/b/ », and nothing between them that is not below
@@ -1376,10 +1385,12 @@ protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made:
     if [ "$kind" = made ] && same_as_tip "$path"; then kind=tip; fi
     if [ "$kind" = tip ]; then
       aside="$path.set-aside.$$$RANDOM"
-      mv "$CLONE/$path" "$CLONE/$aside" 2>/dev/null \
-        || left_stop "a file named as an agent's instructions ($(shown "$path")) could not be set aside in the clone"
+      # (Recorded before it is moved: a stop between the two leaves an entry whose file put_back does not find, never
+      # a file moved with no record.)
       mkdir -p "$(dirname "$ASIDE_RECORD")" && [ ! -L "$ASIDE_RECORD" ] && printf '%s\0%s\0' "$path" "$aside" >> "$ASIDE_RECORD" \
         || left_stop "the record of what was set aside in the clone could not be written under $HIVE"
+      mv "$CLONE/$path" "$CLONE/$aside" 2>/dev/null \
+        || left_stop "a file named as an agent's instructions ($(shown "$path")) could not be set aside in the clone"
       printf '%s -> %s\n' "$(shown "$path")" "$(shown "$aside")" >> "$lines"
     else
       mkdir -p "$(dirname "$HIVE/$made/$path")" && mv "$CLONE/$path" "$HIVE/$made/$path" 2>/dev/null \
@@ -1392,6 +1403,7 @@ protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made:
   PROTECTED_FOUND=()
   said_aside "$count" "$lines"
   ASIDE_LINES=""
+  PUT_BACK_PENDING=""
 }
 protected_listed() {  # PROTECTED_FOUND from LISTED (its links and other entries are links_left's)
   local kind path target
@@ -1404,7 +1416,7 @@ put_back() {  # what protected_aside set aside of the tip's, put back where it w
   # (written since) goes out of the clone first, as what a sandbox command made does
   local path aside count=0 made="made-in-sandbox/$OWNER/$NAME/$$$RANDOM"
   [ -f "$ASIDE_RECORD" ] && [ ! -L "$ASIDE_RECORD" ] || return 0
-  PUT_BACK_PENDING=1
+  PUT_BACK_PENDING=back
   while IFS= read -r -d '' path && IFS= read -r -d '' aside; do
     { [ -e "$CLONE/$aside" ] || [ -L "$CLONE/$aside" ]; } || continue
     if [ -e "$CLONE/$path" ] || [ -L "$CLONE/$path" ]; then
@@ -1417,14 +1429,59 @@ put_back() {  # what protected_aside set aside of the tip's, put back where it w
   rm -f "$ASIDE_RECORD"
   [ "$count" -eq 0 ] || say "LOCAL put-back $count"
 }
-aside_now() {  # <when>: the clone listed, and what it holds named as an agent's instructions set aside as the tip's
+aside_now() {  # <when>: the clone listed, and what it holds named as an agent's instructions set aside: as the tip's after
+  # setup, start and submit (nothing ran in the clone since they were put back), and, where a command in the sandbox
+  # may have run (the start's commit known, TIP), as the tip's only if it holds the tip's bytes
   local list_user="$OWNER_IDS"
-  PUT_BACK_PENDING=""
   [ "${list_user%%:*}" = 0 ] && list_user=65534:65534
   clone_listing "$list_user" "$1"
   protected_listed
   rm -f "$LISTED"; LISTED=""
-  protected_aside tip
+  if [ -n "${TIP:-}" ]; then protected_aside made; else protected_aside tip; fi
+}
+# For a command in the sandbox, the tip's files set aside stay aside: each is shown to the command, read-only, at its own
+# path (and at its aside, read-only too), from the file set aside, through an empty placeholder made at its path for
+# the run (a mount onto a path that does not exist would have Docker make one) and removed after it. Shown so: at most
+# SHOWN_MOST of them, each a plain file or folder whose path and aside are of letters, digits and . _ / + - alone (a
+# mount's words are parted at commas); any other is put back for the command (LOCAL put-back), and set aside again after
+# it. What stands where one of them belongs, written since, goes out of the clone first.
+SHOWN_MOST=64
+SHOWN_PATHS=() SHOWN_ASIDES=() PLACEHOLDERS=()
+remove_placeholders() {  # the empty placeholders of a run, removed (one that holds anything is left to the listing)
+  local path
+  for path in ${PLACEHOLDERS[@]+"${PLACEHOLDERS[@]}"}; do
+    if [ -f "$CLONE/$path" ] && [ ! -L "$CLONE/$path" ] && [ ! -s "$CLONE/$path" ]; then rm -f "$CLONE/$path"
+    elif [ -d "$CLONE/$path" ] && [ ! -L "$CLONE/$path" ]; then rmdir "$CLONE/$path" 2>/dev/null; fi
+  done
+  PLACEHOLDERS=()
+}
+sandbox_view() {  # SHOWN_PATHS and SHOWN_ASIDES, their placeholders made; the others put back; the record of those kept
+  local path aside kept back=0 made="made-in-sandbox/$OWNER/$NAME/$$$RANDOM" plain='^[A-Za-z0-9._/+-]+$'
+  [ -f "$ASIDE_RECORD" ] && [ ! -L "$ASIDE_RECORD" ] || return 0
+  PUT_BACK_PENDING=back  # (placeholders made, or files put back: set aside again as the launcher leaves, whatever happens)
+  kept=$(mktemp "$HIVE/.kept.XXXXXX") || die "no room under $HIVE"
+  while IFS= read -r -d '' path && IFS= read -r -d '' aside; do
+    { [ -e "$CLONE/$aside" ] || [ -L "$CLONE/$aside" ]; } || continue
+    if [ -e "$CLONE/$path" ] || [ -L "$CLONE/$path" ]; then
+      mkdir -p "$(dirname "$HIVE/$made/$path")" && mv "$CLONE/$path" "$HIVE/$made/$path" 2>/dev/null \
+        || left_stop "a file in the place of one set aside of the tip's ($(shown "$path")) could not be moved out of the clone"
+      say "LOCAL moved-out $(shown "$path") ~/.hive/$(shown "$made/$path")"
+    fi
+    if [ ${#SHOWN_PATHS[@]} -lt "$SHOWN_MOST" ] && [[ $path =~ $plain ]] && [[ $aside =~ $plain ]] && [ ! -L "$CLONE/$aside" ] \
+        && { { [ -f "$CLONE/$aside" ] && : > "$CLONE/$path"; } || { [ -d "$CLONE/$aside" ] && mkdir "$CLONE/$path"; }; } 2>/dev/null; then
+      PLACEHOLDERS+=("$path") SHOWN_PATHS+=("$path") SHOWN_ASIDES+=("$aside")
+      printf '%s\0%s\0' "$path" "$aside" >> "$kept"
+    else
+      mv "$CLONE/$aside" "$CLONE/$path" 2>/dev/null && back=$((back + 1))
+    fi
+  done < "$ASIDE_RECORD"
+  mv -f "$kept" "$ASIDE_RECORD" || { rm -f "$kept"; left_stop "the record of what was set aside in the clone could not be written under $HIVE"; }
+  [ "$back" -eq 0 ] || say "LOCAL put-back $back"
+}
+shown_here() {  # <name>: 0 if the root's name is one sandbox_view shows from its aside
+  local path
+  for path in ${SHOWN_PATHS[@]+"${SHOWN_PATHS[@]}"}; do [ "$path" = "$1" ] && return 0; done
+  return 1
 }
 
 links_left() {  # after the sandbox's command: every link of the clone the tip's own, leading inside, or a stop
@@ -1678,9 +1735,8 @@ case "$COMMAND" in
         --builder "$PROJECT_BUILDER" --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
     fi
     watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
-    # The project as its tip holds it: what was set aside of the tip's is put back for the command (the root's guarded
-    # names read-only, below), and set aside again after it (links_left), or as the launcher leaves.
-    put_back
+    # The tip's files set aside stay aside: each is shown to the command read-only at its path, from its aside, through
+    # a placeholder removed after the run (sandbox_view); the few that cannot be are put back for the command.
     user="$OWNER_IDS"
     [ "${user%%:*}" = 0 ] && user=65534:65534  # (Docker Desktop shows the machine's files as root's: the sandbox is never root)
     # Right before the run: every place shown to the sandbox is the very place it names below the clone, resolved: a
@@ -1688,9 +1744,11 @@ case "$COMMAND" in
     CLONE_SOURCE=$(below_hive "$CLONE" "the clone's folder") || exit 2
     in_clone() { placed "$CLONE_SOURCE/$1" "$CLONE_SOURCE/$1" "the clone's $1"; }
     in_clone .git >/dev/null || exit 2
+    sandbox_view
     MOUNTS=(--mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work")
     absent=""
     for name in $GUARDED; do
+      shown_here "$name" && continue  # (shown from its aside, below)
       if [ -e "$CLONE/$name" ] || [ -L "$CLONE/$name" ]; then
         source=$(in_clone "$name") || exit 2
         MOUNTS+=(--mount "type=bind,source=$(host_path "$source"),target=/work/$name,readonly")
@@ -1699,6 +1757,11 @@ case "$COMMAND" in
       fi
     done
     MOUNTS+=(--mount "type=tmpfs,target=/work/.git")
+    for i in ${SHOWN_PATHS[@]+"${!SHOWN_PATHS[@]}"}; do
+      source=$(in_clone "${SHOWN_ASIDES[$i]}") || exit 2
+      MOUNTS+=(--mount "type=bind,source=$(host_path "$source"),target=/work/${SHOWN_PATHS[$i]},readonly"
+        --mount "type=bind,source=$(host_path "$source"),target=/work/${SHOWN_ASIDES[$i]},readonly")
+    done
     for name in $GIT_VIEW; do
       if [ -e "$CLONE/.git/$name" ] || [ -L "$CLONE/.git/$name" ]; then
         source=$(in_clone ".git/$name") || exit 2
@@ -1714,11 +1777,13 @@ case "$COMMAND" in
     # stopped (the assistant's tool may end it), the client is ended, and the container with it, by its name, here or
     # as the launcher leaves. (A stop that runs no trap, kill -9, leaves the container to run on.)
     SANDBOXING="hive-sandbox-$$-$RANDOM"
+    PUT_BACK_PENDING="${PUT_BACK_PENDING:-ran}"  # (whatever it leaves, the clone is listed again as the launcher leaves, if links_left does not)
     GIT_MEMORY_KB="" within "$SANDBOX_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=sandbox --user "$user" \
       --name "$SANDBOXING" -e HOME=/tmp/home -e LANG=C.UTF-8 --tmpfs /tmp:rw,exec,mode=1777 -w /work "${MOUNTS[@]}" ${PROOF_MOUNT[@]+"${PROOF_MOUNT[@]}"} "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
     code=$?
     [ "$code" -eq 0 ] || "$DOCKER" rm -f "$SANDBOXING" >/dev/null 2>&1
     SANDBOXING=""
+    remove_placeholders
     # A guarded name the command made, where there was none, is set aside, as the project's sans-docker.sh does.
     for name in $absent; do
       if [ -e "$CLONE/$name" ] || [ -L "$CLONE/$name" ]; then

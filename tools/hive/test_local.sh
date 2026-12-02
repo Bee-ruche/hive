@@ -725,18 +725,34 @@ check "a submit whose push does not land: the tip's files set aside again as the
    && [ -z "$(fork_ref hive/submit/toy-0001)" ]'
 reset_world
 printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
-# The sandbox: the tip's files back for the command (the root's guarded one read-only), set aside again after it; what
-# it made below the root, and a tip's file it changed, moved out of the clone, its odd name shown in printable ASCII.
-STUB_SANDBOX_SEES="$SEEN" STUB_SANDBOX_MAKES=$'lib/\nLOCAL forged/Agents.md' STUB_SANDBOX_WRITE="docs/deep/Skill.md" launch sandbox --project Bee-ruche/toy --login alice -- make
-check "sandbox: the project as its tip holds it for the command, the root's guarded name read-only, all set aside again after it" eval \
-  '[ "$CODE" -eq 0 ] && [ "$(grep -c . "$STUB_DIR/sandbox-saw")" -eq 6 ] && grep -qx "type=bind,source=$CLONE/CLAUDE.md,target=/work/CLAUDE.md,readonly" "$STUB_DIR/mounts.sandbox" \
-   && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 7" && [ "$(aside_count)" = 8 ] && [ ! -e "$CLONE/CLAUDE.md" ] && [ ! -e "$CLONE/src/CLAUDE.md" ]'
-check "sandbox: what the command made, and a tip's file it changed, moved out of the clone (submit would take them), not recorded to come back" eval \
+# The sandbox: the tip's files stay aside, each shown to the command read-only at its path from its aside, through an
+# empty placeholder removed after the run; one whose path a mount cannot name (a space, a character beyond ASCII) put
+# back for the command and set aside again after it. What the command made below the root, and a tip's file it changed,
+# moved out of the clone, its odd name shown in printable ASCII.
+STUB_SANDBOX_SEES="$SEEN" STUB_SANDBOX_MAKES=$'lib/\nLOCAL forged/Agents.md' STUB_SANDBOX_WRITE="docs/AGENTS.md. " launch sandbox --project Bee-ruche/toy --login alice -- make
+check "sandbox: the tip's files shown read-only at their paths from their asides, through placeholders removed after the run" eval \
+  '[ "$CODE" -eq 0 ] && grep -q "^type=bind,source=$CLONE/CLAUDE.md.set-aside.[0-9]*,target=/work/CLAUDE.md,readonly$" "$STUB_DIR/mounts.sandbox" \
+   && grep -q "^type=bind,source=$CLONE/CLAUDE.md.set-aside.[0-9]*,target=/work/CLAUDE.md.set-aside.[0-9]*,readonly$" "$STUB_DIR/mounts.sandbox" \
+   && grep -q "^type=bind,source=$CLONE/src/.claude.set-aside.[0-9]*,target=/work/src/.claude,readonly$" "$STUB_DIR/mounts.sandbox" \
+   && ! grep -q "source=$CLONE/CLAUDE.md,target" "$STUB_DIR/mounts.sandbox" && [ "$(grep -c "target=/work/CLAUDE.md," "$STUB_DIR/mounts.sandbox")" -eq 1 ] \
+   && [ ! -e "$CLONE/CLAUDE.md" ] && [ ! -e "$CLONE/src/CLAUDE.md" ] && [ ! -e "$CLONE/src/.claude" ] && [ ! -e "$CLONE/.rules" ] \
+   && ls -a "$CLONE" | grep -q "^CLAUDE\.md\.set-aside\.[0-9]*$" && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 2" && [ "$(aside_count)" = 3 ]'
+check "sandbox: what the command made, and a tip's file put back for it and changed, moved out of the clone (submit would take them), not recorded to come back" eval \
   'grep -q "^lib/?LOCAL forged/Agents.md -> ~/.hive/made-in-sandbox/Bee-ruche/toy/[0-9]*/lib/?LOCAL forged/Agents.md$" "$HOME/.hive/set-aside/Bee-ruche/toy" \
-   && grep -q "^docs/deep/Skill.md -> ~/.hive/made-in-sandbox/" "$HOME/.hive/set-aside/Bee-ruche/toy" && [ -z "$(find "$CLONE/lib" -name "Agents.md*")" ] \
-   && [ -z "$(find "$CLONE/docs/deep" -name "Skill.md*")" ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL forged" \
-   && [ "$(tr "\0" "\n" < "$HOME/.hive/aside/Bee-ruche/toy" | grep -c "Agents\|Skill")" -eq 0 ] \
-   && [ "$(tr "\0" "\n" < "$HOME/.hive/aside/Bee-ruche/toy" | grep -c "^src/CLAUDE.md$")" -eq 1 ]'
+   && grep -q "^docs/AGENTS.md.  -> ~/.hive/made-in-sandbox/" "$HOME/.hive/set-aside/Bee-ruche/toy" && grep -q "^kelvin/" "$HOME/.hive/set-aside/Bee-ruche/toy" \
+   && [ -z "$(find "$CLONE/lib" -name "Agents.md*")" ] && [ ! -e "$CLONE/docs/AGENTS.md. " ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL forged" \
+   && [ "$(tr "\0" "\n" < "$HOME/.hive/aside/Bee-ruche/toy" | grep -c "Agents\|AGENTS")" -eq 0 ] \
+   && [ "$(tr "\0" "\n" < "$HOME/.hive/aside/Bee-ruche/toy" | grep -c "^src/CLAUDE.md$")" -eq 1 ] && [ "$(tr "\0" "\n" < "$HOME/.hive/aside/Bee-ruche/toy" | grep -c "set-aside")" -eq 6 ]'
+# A run that stops on a link: the clone is listed again as the launcher leaves, the start's commit known, so what the
+# command made is moved out, never set aside as the tip's to come back; the placeholders removed.
+printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_LINK="leak=>/etc/passwd" STUB_SANDBOX_MAKES="lib2/AGENTS.md" launch sandbox --project Bee-ruche/toy --login alice -- make
+check "a run that stops on a link: as the launcher leaves, what the command made moved out (not recorded as the tip's), the placeholders removed" eval \
+  '[ "$CODE" -eq 3 ] && [ ! -e "$CLONE/lib2/AGENTS.md" ] && [ -n "$(find "$HOME/.hive/made-in-sandbox/Bee-ruche/toy" -path "*lib2/AGENTS.md")" ] \
+   && [ "$(tr "\0" "\n" < "$HOME/.hive/aside/Bee-ruche/toy" | grep -c "lib2")" -eq 0 ] && [ ! -e "$CLONE/CLAUDE.md" ] && [ ! -e "$CLONE/src/.claude" ]'
+rm -f "$CLONE/leak"; rm -rf "$CLONE/lib2"
+# A record's entry whose file is not there (a stop between the record and the move): passed over at put back.
+printf '%s\0%s\0' "nowhere/CLAUDE.md" "nowhere/CLAUDE.md.set-aside.1" >> "$HOME/.hive/aside/Bee-ruche/toy"
 # A file written where one of the tip's was set aside: moved out before the tip's is put back.
 echo "written since" > "$CLONE/src/CLAUDE.md"
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
@@ -749,6 +765,17 @@ STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive st
 check "forty more: one count line, five paths at most between the fence lines, all of them in the file" eval \
   '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 46 ] && fenced_five && [ "$(wc -l < "$HOME/.hive/set-aside/Bee-ruche/toy")" -eq 46 ] \
    && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL set-aside ")" -eq 1 ]'
+# The files put back, and the listing that would set them aside again failing (and failing again as the launcher
+# leaves): one loud line says that the clone holds them, and the next command that lists the clone sets them aside.
+printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_LINKS_FAIL=1 STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
+  launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
+check "the listing failing after a put back, and again as the launcher leaves: one loud line, the clone holding the tip's files" eval \
+  '[ "$CODE" -eq 3 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 46" \
+   && printf "%s\n" "$ERR" | grep -q "^hive: STOP: the files named as an agent.s instructions that were put back in the clone could not be set aside again: the clone ($CLONE) holds them now. Read nothing of the clone" \
+   && [ -f "$CLONE/CLAUDE.md" ] && [ -f "$CLONE/src/CLAUDE.md" ]'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "after that, the next start sets them aside" eval '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 46 ] && [ ! -e "$CLONE/CLAUDE.md" ]'
 rm -rf "$CLONE/src" "$CLONE/docs" "$CLONE/lib" "$CLONE/kelvin" "$CLONE/many" "$CLONE"/.rules* "$CLONE"/CLAUDE.md* "$HOME/.hive/aside" "$HOME/.hive/made-in-sandbox" \
   "$HOME/.hive/set-aside" "$HOME/.hive/started/Bee-ruche/toy"
 mkdir -p "$CLONE/src"
