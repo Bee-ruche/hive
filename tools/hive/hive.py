@@ -6444,7 +6444,7 @@ def new_task_refusals(config, task_id, task, known_options):
         return refusals + [f"{task_id}: a number that is no number (NaN, an infinity)"]
     if len(task_json(task)) > cutter["context_chars"] + LINE_SLACK:
         refusals.append(f"{task_id}: its line is longer than its context and {LINE_SLACK} characters")
-    if task_id.rpartition("-")[0] != config["project"]:
+    if not (isinstance(task_id, str) and re.fullmatch(re.escape(config["project"]) + r"-[0-9]{4}", task_id)):  # (whole: the name, then four digits)
         refusals.append(f"{task_id}: a new task's id is the project's own: {config['project']}-<four digits>")
     if "closed" in task:
         refusals.append(f"{task_id}: a new task is open")

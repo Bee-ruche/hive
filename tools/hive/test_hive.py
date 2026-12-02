@@ -15555,6 +15555,25 @@ class TestTheCutGate(unittest.TestCase):
         self.config["judge"]["options"] = {"unit": "all"}
         self.assertEqual(self.gate(closed, {**self.NEW, "options": {"unit": "parse"}}), [], "a name the project's judge uses")
 
+    def test_a_new_tasks_id_is_the_projects_name_and_four_digits_whole(self):
+        """The gate holds a new line's id whole, wherever the line stands: the project's name, a dash, four digits, and
+        nothing else, whatever reader brought the line to it (a task file and a backlog are read as the run reads
+        them, whose own rule on an id is wider: any project's). An id with the project's name before its last dash
+        is not enough."""
+        said = "a new task's id is the project's own: toy-<four digits>"
+        self.assertNotIn(True, [said in refusal for refusal in hive.new_task_refusals(self.config, "toy-0006", self.NEW, set())])
+        for task_id in ("toy-abcd", "toy-006", "toy-00060", "toy-0006x", "toy-", "other-0006", "toy-sub-0006", "Toy-0006",
+                        "toy-0006\n", " toy-0006", "xtoy-0006", "toy--0006"):
+            with self.subTest(task_id=task_id):
+                refusals = hive.new_task_refusals(self.config, task_id, {**self.NEW, "id": task_id}, set())
+                self.assertIn(True, [said in refusal for refusal in refusals], refusals)
+        # The same through the backlog's own check, and the cut's, for an id the run's reader takes (another project's).
+        planned = {"id": "toy-0020", "title": "Later", "files": ["lib.c"], "goal": PROVED_GAIN}
+        self.assertTrue(any(said in r for r in hive.backlog_check(self.config, {}, {"toy-sub-0020": {**planned, "id": "toy-sub-0020"}},
+                                                                  self.published)))
+        closed = {**self.published["toy-0001"], "closed": True}
+        self.assertTrue(any(said in r for r in self.gate(closed, {**self.NEW, "id": "toy-sub-0006"})))
+
 
     def test_the_backlog_a_cut_proposes(self):
         """The backlog is the architect's plan: the cut adds to it and changes nothing of it (hive.backlog_check)."""
