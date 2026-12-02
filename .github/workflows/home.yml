@@ -3,7 +3,8 @@
 # a person may only remove a listed project afterwards, on a report under docs/listing.md (hive/delisted.json).
 # README.md, "The hive's home page", says more.
 #
-# Two jobs, in Bee-ruche/hive alone (a fork's copy does nothing). build reads this repository (contents: read, the
+# Two jobs, in Bee-ruche/hive alone, from its main branch (a fork's copy, or a start by hand on another branch, does
+# nothing). build reads this repository (contents: read, the
 # job's whole token) and makes the page into a folder of its own, holds it to plain files, and uploads it as the
 # artifact GitHub Pages takes. home.py is given the job's token for its questions to GitHub's API alone, so that the
 # limit of readers with no account does not empty the page; the projects' pages and their branches are read with no
@@ -33,7 +34,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'Bee-ruche/hive'
+    if: github.repository == 'Bee-ruche/hive' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -56,7 +57,7 @@ jobs:
 
   deploy:
     needs: build
-    if: github.repository == 'Bee-ruche/hive' && (github.event_name == 'workflow_dispatch' || vars.HOME_PAGES == 'true')
+    if: github.repository == 'Bee-ruche/hive' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.HOME_PAGES == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

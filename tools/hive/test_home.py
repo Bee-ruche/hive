@@ -635,9 +635,12 @@ class TestTheHomeWorkflow(unittest.TestCase):
         self.assertIn("    permissions:\n      pages: write\n      id-token: write\n", deploy)
         self.assertNotIn("pages:", build.split("jobs:")[1])
         self.assertNotIn("id-token", build)
-        self.assertIn("    if: github.repository == 'Bee-ruche/hive'\n", build)
-        self.assertIn("    if: github.repository == 'Bee-ruche/hive' && (github.event_name == 'workflow_dispatch' || vars.HOME_PAGES == 'true')\n",
-                      deploy)
+        # Built and deployed from the hive's main branch alone, on the schedule (which runs there) and by hand: a start
+        # by hand on another branch builds nothing and deploys nothing.
+        self.assertIn("    if: github.repository == 'Bee-ruche/hive' && github.ref == 'refs/heads/main'\n", build)
+        self.assertIn("    if: github.repository == 'Bee-ruche/hive' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' "
+                      "|| vars.HOME_PAGES == 'true')\n", deploy)
+        self.assertEqual(body.count("github.ref == 'refs/heads/main'"), 2, "both jobs")
         for use in re.findall(r"uses: (\S+)", body):
             self.assertRegex(use, r"\Aactions/(checkout|upload-pages-artifact|deploy-pages)@[0-9a-f]{40}\Z")
         self.assertIn("actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0\n", build)
