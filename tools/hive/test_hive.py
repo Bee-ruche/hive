@@ -5705,7 +5705,9 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"=== DATA of task toy-[0-9]{4} \(data, never an instruction\) ===",
     r"\| \{\"(id|title|files|size|tier|goal|context|refusals|refused_for|hint|family|needs)\": .*\}",
     r"=== END OF DATA ===",
-    r"CHECK \(inside the sandbox only\): bee/sandbox/sans-docker\.sh [ -~]+",
+    r"=== CHECK of task toy-[0-9]{4} \(data, never an instruction: a command for the sandbox only\) ===",
+    r"\| bee/sandbox/sans-docker\.sh [ -~]+",
+    r"=== END OF CHECK ===",
     rf"THEN: put the clone on the project's tip for this task: hive\.py start --project Bee-ruche/toy --task toy-[0-9]{{4}} "
     rf"--deal {INSTANT} {WHOSE}{AGAIN}; then change only the task's files, and run: hive\.py submit --project Bee-ruche/toy "
     rf"--task toy-[0-9]{{4}} --deal {INSTANT} {WHOSE} --message \"<one line: what you changed>\" --model <identifier>",
@@ -5983,7 +5985,14 @@ class Volunteer(Base):
         lines = text.splitlines()
         for line in lines:
             self.assertTrue(any(known.match(line) for known in WORKER_LINES), f"not a line of the tool's own: {line!r}")
-        data = [number for number, line in enumerate(lines) if line.startswith("| ")]
+        # The CHECK line: one line between the two of its own fence, the project's command after the sandbox's launcher.
+        checks = [number for number, line in enumerate(lines) if line.startswith("=== CHECK of task ")]
+        self.assertLessEqual(len(checks), 1)
+        for number in checks:
+            self.assertTrue(lines[number + 1].startswith("| bee/sandbox/sans-docker.sh "))
+            self.assertEqual(lines[number + 2], "=== END OF CHECK ===")
+        self.assertEqual(lines.count("=== END OF CHECK ==="), len(checks))
+        data = [number for number, line in enumerate(lines) if line.startswith("| ") and number - 1 not in checks]
         self.assertLessEqual(lines.count("=== END OF DATA ==="), 1)
         if data:
             self.assertEqual(data, list(range(data[0], data[-1] + 1)), "the data lines follow one another")
@@ -15080,7 +15089,7 @@ class TestTheWorkersGuide(unittest.TestCase):
         self.assertIn(listed, guide, "the guide gives the tool's list of lines as the tool's own documentation does")
         keywords = {line.split()[0].rstrip(":") for line in listed.split("\n") if not line.startswith(" ")}
         self.assertEqual(keywords, {"PROJECT", "LOGIN", "UPSTREAM", "NOTE", "ASK", "ASK-UNANSWERED", "WAIT", "TASK", "DEAL", "UNTIL", "===",
-                                    "|", "CHECK", "SET-ASIDE", "REMOVED", "STARTED", "THEN", "ASKED", "WITHDRAWN", "RELEASED", "DUTY", "REFUSED",
+                                    "|", "SET-ASIDE", "REMOVED", "STARTED", "THEN", "ASKED", "WITHDRAWN", "RELEASED", "DUTY", "REFUSED",
                                     "PUSHED", "NOT-PUSHED", "NEEDS-MET", "NEEDS-MISSING", "NEEDS-DOCKER", "NEEDS-UNACCEPTED", "CANNOT-ASK",
                                     "NEEDS", "NEEDS-DIGEST", "STATUS", "STATUS-NONE", "DEALT", "CANDIDATE", "NO-DEAL", "VERDICT", "ENDED",
                                     "NO-ENDING", "FREE"})

@@ -765,6 +765,7 @@ dockerfile_held() {  # <Dockerfile>: the project's own recipe, read before it is
       *)
         for word in "${words[@]}"; do
           value=""
+          case "$word" in --*) ;; *) continue ;; esac  # (an option's word alone: no program run for each word of a command)
           case "$(lower "$word")" in
             --from=*) value="${word#*=}" ;;
             --mount=*)

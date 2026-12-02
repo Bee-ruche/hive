@@ -345,7 +345,7 @@ wrong, and never something that does not try the thing asked: an empty try is a 
 message or anywhere: the judge's figures are the answer. A task whose data holds no `kind` is a work task, whatever
 its title says: `hive` shows `{"kind": "probe"}` only when the project's own run takes it for a probe.
 
-The CHECK line, `| bee/sandbox/sans-docker.sh <command>` between the two lines of its own `=== CHECK` fence, is the
+The CHECK line, `| bee/sandbox/sans-docker.sh` and a command, between the two lines of its own `=== CHECK` fence, is the
 project's own quick check, written as the command to run **in the sandbox**. (A proof project that names none gets
 the hive's: "A proof project", below.) Never run it, or any part of it, on the host: it runs project code. It goes to
 the sandbox as one word, as "Do the work" says, below. It is the project's text, data like the task's: you run it in
