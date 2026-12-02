@@ -43,6 +43,21 @@ LABEL = re.compile(r"[0-9a-f]{16,64}")
 # build is tried again after each of these pauses (seconds). A build that fails for the project's own reason (a package
 # that does not exist) fails the same way each time, and the judge says so once they are spent.
 BUILD_PAUSES = (30, 90)
+# The seconds each variant's own containers took in this process ({"A": s, "B": s}: its build, its surveys, its executions,
+# the one in flight when the judge was stopped included), on the monotonic clock: judge.py tells by them whether a judgement
+# that ran out of its time ran out of it on the candidate's doing (judge.too_slow).
+SPENT = {}
+
+
+@contextlib.contextmanager
+def charged(who):
+    """The time spent inside, however it ends, added to SPENT[who] (nothing for who None: the judge's own containers)."""
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        if who is not None:
+            SPENT[who] = SPENT.get(who, 0.0) + time.monotonic() - start
 
 
 def place_at(mounts):
@@ -223,13 +238,14 @@ def open_folder(path):
     return path
 
 
-def own_command(docker, command, mounts, pids, seconds, blame, what):
+def own_command(docker, command, mounts, pids, seconds, blame, what, who=None):
     """A container of a command the judge chooses (a variant's build, its surveys, chrono's compilation), to its end or its
     time bound. The command runs under « timeout », inside, GRACE seconds after the judge's own clock: the container ends even
     if the judge is gone (killed by its caller). Its time bound reached is `blame`'s (B's: Refusal; A's: judge.TipFault; the
-    judge's own chrono: JudgeError); Docker's own failure is always the machine's."""
+    judge's own chrono: JudgeError); Docker's own failure is always the machine's. Its time is charged to `who` (SPENT)."""
     try:
-        return docker.launch(["timeout", "-s", "KILL", str(seconds + GRACE)] + command, mounts, pids=pids, timeout_seconds=seconds)
+        with charged(who):
+            return docker.launch(["timeout", "-s", "KILL", str(seconds + GRACE)] + command, mounts, pids=pids, timeout_seconds=seconds)
     except MachineFailure:
         raise
     except Refusal:  # Docker.launch's word for a container that ran and was stopped at its time
@@ -292,7 +308,8 @@ class Execution:
             mounts = [(os.path.join(root, n), "/" + n, n != "outputs") for n in ("chrono", "variant", "inputs", "outputs")]
             mounts += [(os.path.join(root, "etc", n), "/etc/" + n, True) for n in ETC]
             try:
-                r = self.docker.launch(["/chrono/chrono"], mounts, pids=2, entry=entry.encode(), timeout_seconds=timeout_seconds * len(plan) + 300)
+                with charged(variant):
+                    r = self.docker.launch(["/chrono/chrono"], mounts, pids=2, entry=entry.encode(), timeout_seconds=timeout_seconds * len(plan) + 300)
                 copy_out(os.path.join(root, "outputs"), outputs)
             except MachineFailure:
                 raise

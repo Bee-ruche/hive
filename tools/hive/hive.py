@@ -5888,9 +5888,10 @@ def the_relay_judge(registry_root, settings, workdir):
 def proof_judge(registry_root, workdir=None, timeout=3600):
     """The judge of the fourth kind (tools/judge/proof.py, docs/proof-judge.md) as a judge function: the one file a task
     names, Proofs/<statement>.lean, is a proof of that statement of the project's, which Lean's kernel accepts. Code 0
-    correct, 1 refused, 2 failure to judge; the report holds no figure (the answer is yes or no). A step of the judge
-    stopped at its time or memory bound is a failure to judge, which says nothing of the proof: the base then asks about
-    the tip itself, and counts the failure against the deal (docs/proof-judge.md, section 4). The tip against itself
+    correct, 1 refused, 2 failure to judge; the report holds no figure (the answer is yes or no). A candidate's step
+    stopped at one of the judge's bounds (time, memory, stack, the compiled module's size) is refused: its proof exceeds
+    the bounds the project publishes; the canary's, on the tip against itself, is a failure to judge (docs/proof-judge.md,
+    section 4). The tip against itself
     is asked with --tip-itself (the project's statements compiled, the statement found, the kind's own canary judged
     through every step); the tip judged as a candidate (`question`) is a candidate's whole judgement, its own file of
     the task judged as a candidate's is. Run by judge_process: at its time the judge is told to stop, and unmounts its

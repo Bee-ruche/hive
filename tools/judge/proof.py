@@ -30,8 +30,9 @@ One judgement, the tip's side first (as the reference and relay kinds do):
      found there as a theorem; a failure is on the tip's side (`"fault": "tip"`): nothing of the candidate's has run;
   4. the candidate's file judged by the runner (proof/run.py): compiled under the whitelist, checked again by the kernel
      in a process of its own, its type compared with the statement's, its axioms audited, and checked by a second
-     kernel. Accepted: 0. Refused: 1. A step stopped at its time or memory bound says nothing of the proof
-     (docs/proof-judge.md, section 4): a failure to judge, which the hive counts against the deal, never as a refusal.
+     kernel. Accepted: 0. Refused: 1. A candidate's step stopped at its time, memory or stack bound, or a compiled
+     module over its bound, is the candidate's proof past the bounds the project publishes: refused (docs/proof-judge.md,
+     section 4). The workspace and the canary are the judge's own: their failures, a limit included, are failures to judge.
 The tip against itself stops after step 3 and judges the canary's own proof through step 4's every container instead:
 a machine that cannot mount or run the three steps says so before any candidate is charged for it.
 """
@@ -316,8 +317,8 @@ def verdict_of(said, what):
     if said["verdict"] == "refused":
         raise Refusal(f"{what}: {said['step']}: {said['reason']}")
     if said["verdict"] == "limit":
-        raise JudgeError(f"{what}: a step stopped at its bound ({said['step']}: {said['reason']}): the judge's failure, which says nothing "
-                         "of the proof (docs/proof-judge.md, section 4)")
+        raise Refusal(f"{what}: the candidate's proof exceeds the judge's bounds ({said['step']}: {said['reason']}; docs/proof-judge.md, "
+                      "section 4)")
     raise JudgeError(f"{what}: the judge failed ({said['step']}: {said['reason']})")
 
 

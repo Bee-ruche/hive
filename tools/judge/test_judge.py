@@ -2059,6 +2059,48 @@ class TestTheBasesFailuresAndTheTime(unittest.TestCase):
         with open(self.log) as f:
             self.assertRegex(f.read(), r"\nrm -f bee-judge-[0-9a-f]{12}\n")
 
+    def test_a_judgement_whose_time_ran_out_on_the_candidates_containers_refuses_it(self):
+        """The judgement's time (--budget) used up while B's own containers took at least twice A's and a minute more, and
+        at least half of the judgement: B's refusal, « too slow ». Anything else stays code 2: A and B even (the tip against
+        itself), B slower by less, the time gone elsewhere, the caller's SIGTERM, nothing of B's run."""
+        budget, caller = judge.OutOfTime("the judgement's time is used up (--budget)", budget=True), judge.OutOfTime("stopped by its caller (SIGTERM)")
+        for stopped, a, b, elapsed, refused in ((budget, 10.0, 100.0, 150.0, True), (budget, 0.0, 61.0, 100.0, True),
+                                                (budget, 100.0, 100.0, 210.0, False), (budget, 50.0, 159.0, 220.0, False),
+                                                (budget, 10.0, 100.0, 1000.0, False), (budget, 0.0, 0.0, 10.0, False),
+                                                (caller, 10.0, 100.0, 150.0, False)):
+            with self.subTest(budget=stopped.budget, a=a, b=b, elapsed=elapsed):
+                ended = judge.too_slow(stopped, elapsed, {"A": a, "B": b})
+                if refused:
+                    self.assertIsInstance(ended, reading.Refusal)
+                    self.assertIn("too slow", str(ended))
+                else:
+                    self.assertIs(ended, stopped)
+        # each variant's own containers charged to it, the one in flight when the judge is stopped included; the judge's own none
+        container.SPENT.clear()
+        for folder in ("chrono", "B", "inputs"):
+            os.makedirs(os.path.join(self.dir, folder))
+        with self.assertRaises(judge.OutOfTime):
+            container.Execution(self.Stand(budget), os.path.join(self.dir, "chrono"), {"B": os.path.join(self.dir, "B")}, self.dir).launch(
+                "B", os.path.join(self.dir, "inputs"), os.path.join(self.dir, "out"),
+                [("verify", [container.HARNESS, "verify", "/inputs", "/outputs"])])
+        with self.assertRaises(judge.OutOfTime):
+            container.own_command(self.Stand(budget), ["true"], [], 64, 900, reading.Refusal, "the compilation of A", "A")
+        container.own_command(self.Stand(0), ["true"], [], 64, 900, reading.JudgeError, "chrono's compilation")
+        self.assertEqual(sorted(container.SPENT), ["A", "B"])
+        # main: at the budget, B's containers having taken the time, a refusal; the caller's SIGTERM, still code 2
+        tip = self.toy_copy("tip-slow")
+
+        def judged(spent, stopped):
+            def run(args, parser, beginning):
+                container.SPENT.update(spent)
+                raise stopped
+            return run
+        for spent, stopped, raised in (({"A": 5.0, "B": 3600.0}, budget, reading.Refusal), ({"A": 3000.0, "B": 3600.0}, budget, judge.OutOfTime),
+                                       ({"A": 5.0, "B": 3600.0}, caller, judge.OutOfTime)):
+            with self.subTest(spent=spent, budget=stopped.budget), mock.patch.object(judge, "judged", judged(spent, stopped)):
+                with self.assertRaises(raised):
+                    judge.main(["--tooling", tip, "--source-a", tip, "--source-b", tip, "--budget", "3"])
+
     def test_every_container_carries_the_label_its_caller_gives(self):
         def run_line():
             with open(self.log) as f:

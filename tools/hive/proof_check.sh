@@ -20,7 +20,7 @@
 #
 # Exit code: 0 passes the three steps as run here; 1 refused (the reason above it); 2 a wrong use; 3 not the hive's proof
 # checker; 4 the project's statements do not compile (not the file's fault); 5 the second kernel failed, or a step ended
-# otherwise (the judge would fail to judge the file, not refuse it); 6 a step stopped at a bound (a limit, not a refusal).
+# otherwise (the judge would fail to judge the file, not refuse it); 6 a step stopped at a bound (a limit: the judge refuses the file for it).
 set -eu
 name="${1:-}"
 case "$name" in
@@ -57,7 +57,7 @@ ended() {  # <which step> <its log> <its exit status>: back where it ended well;
   [ "$3" -eq 0 ] && return 0
   tail -n 20 "$2.out"; tail -n 20 "$2.err" >&2
   case "$3" in
-    124|137) echo "proof-check: the judge's $1 step stopped at a bound (its time, $seconds s, or the sandbox's memory): the judge does not refuse a file for that, it fails to judge it (a limit)"; exit 6 ;;
+    124|137) echo "proof-check: the judge's $1 step stopped at a bound (its time, $seconds s, or the sandbox's memory): the judge refuses a file for that: its proof exceeds the judge's bounds (a limit)"; exit 6 ;;
   esac
   if [ "$3" -eq 1 ] && last "$2" | grep -q '^REFUSED '; then echo "proof-check: REFUSED by the judge's $1 step (the reason above)"; exit 1; fi
   echo "proof-check: the judge's $1 step ended otherwise (exit $3): the judge would fail to judge this file, not refuse it (tell the project)"

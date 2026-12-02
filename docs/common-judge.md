@@ -220,8 +220,15 @@ itself. The judge's own chrono that does not compile in time is a code 2 too.
 whole judgement: the containers' own bounds (900 s for a build or its surveys, 3,600 s for a verification, 1,800 s for a
 scenario) cannot be added up to fit it, since the plugin's sides, scenarios and repetitions multiply them. At that clock,
 or on SIGTERM from its caller, the judge removes the container that runs (`docker rm -f`), unmounts its tmpfs, removes its
-work folder and stops with code 2, whoever ran. A candidate slow or spinning below its containers' own bounds therefore
-costs a failure to judge rather than a refusal. The containers of the judge's own commands (builds, surveys, chrono's
+work folder and stops: with code 2, unless the time ran out on the candidate's own doing. Each variant's own containers (its
+build, its surveys, its executions, the one in flight included) are timed (`container.SPENT`); A's and B's do the same work on
+the same inputs, in the same number, alternately, so that an honest candidate as fast as the base takes about as long, and the
+base against itself (the hive's question about the tip) the same within one container in flight. When the clock (`--budget`,
+never the caller's SIGTERM) stops a judgement in which B's containers took at least twice A's and a minute more
+(`judge.TOO_SLOW`, `TOO_SLOW_FLOOR`), and at least half of the judgement's time (the time went to B, not to the image, the
+plugin's corpus or A), the judge refuses B, « too slow » (code 1). A candidate slow or spinning below its containers' own
+bounds was a failure to judge before 2 December 2026, which only cost it a mark against its deal; slower than that, but not
+twice the base's, it still is. The containers of the judge's own commands (builds, surveys, chrono's
 compilation) run under `timeout -s KILL`, inside, 30 seconds after their bound (`container.GRACE`), and each execution
 under chrono's own clock: none outlives its bound if the judge is killed. The hive runs the judge in a session of its own,
 its containers under a label of its own (`BEE_JUDGE_LABEL`); past its time it sends SIGTERM, kills the session a minute

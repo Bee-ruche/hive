@@ -28,7 +28,8 @@ Usage:
                               [--build-network host] [--budget SECONDS]
   --tooling: copy of the PR's BASE (its bee/judge/project.py is the plugin)
   --source-a / --source-b: repositories of the reference (A, the base) and of the candidate (B, the PR)
-  --budget: the whole judgement's time; past it, or on SIGTERM, every container is removed and the judge stops with code 2
+  --budget: the whole judgement's time; past it, or on SIGTERM, every container is removed and the judge stops with code 2,
+            or 1 when the time ran out on B's own containers (too_slow)
 Output: a JSON report in ab.py's format (measurements, metrics, instructions) plus a « judge » section.
 Exit code: 0 if all of B's outputs are correct, 1 if the judge refuses B, 2 if the environment
 is not suitable (Docker missing, a base that does not compile, an invalid plugin, a badly set-up judge), a failure of the machine
@@ -109,9 +110,33 @@ class TipFault(JudgeError):
 
 
 class OutOfTime(BaseException):
-    """The judgement's whole time is used up (--budget), or the judge's caller stopped it (SIGTERM). A BaseException, so that
-    no plugin's « except Exception » holds it: every container is removed and every folder given back on the way out
-    (container.Docker.launch, container.Execution.launch, main's finally), and the judge stops with code 2, whoever ran."""
+    """The judgement's whole time is used up (--budget: `budget` True), or the judge's caller stopped it (SIGTERM). A
+    BaseException, so that no plugin's « except Exception » holds it: every container is removed and every folder given back
+    on the way out (container.Docker.launch, container.Execution.launch, main's finally), and the judge stops with code 2,
+    unless the time ran out on the candidate's own doing (too_slow)."""
+
+    def __init__(self, message, budget=False):
+        super().__init__(message)
+        self.budget = budget
+
+
+# When the judgement's time (--budget) runs out, B's own containers (its build, its surveys, its executions, the one in flight
+# included: container.SPENT) are weighed against A's, which do the same work on the same inputs, in the same number, A and B
+# alternating: an honest candidate as fast as the base takes about as long, the base against itself (the hive's question
+# about the tip) the same within one container in flight. The time ran out on B's doing, a refusal (« too slow »), when B's
+# took at least TOO_SLOW times A's and TOO_SLOW_FLOOR seconds more, and at least half of the judgement's time: the time went to
+# B's containers, not to the image, the plugin's corpus or A. Otherwise, or on the caller's SIGTERM, a failure to judge (2).
+TOO_SLOW, TOO_SLOW_FLOOR = 2, 60
+
+
+def too_slow(stopped, elapsed, spent):
+    """What a judgement stopped by OutOfTime ends with: a Refusal when its time (--budget) ran out on B's doing (above), else
+    `stopped` itself (code 2). `elapsed`: the judgement's seconds; `spent`: container.SPENT."""
+    a, b = spent.get("A", 0.0), spent.get("B", 0.0)
+    if getattr(stopped, "budget", False) and b >= TOO_SLOW * a + TOO_SLOW_FLOOR and b >= elapsed / 2:
+        return Refusal(f"too slow: the judgement's time ran out, B's own containers having taken {b:.0f} s of its {elapsed:.0f} s, "
+                       f"the base's {a:.0f} s for the same work")
+    return stopped
 
 
 def stopping():
@@ -125,7 +150,8 @@ def stopping():
 def out_of_time(received, _frame):
     """The handler of SIGALRM (--budget) and SIGTERM: once only, so that the way out is not cut short again."""
     stopping()
-    raise OutOfTime("the judgement's time is used up (--budget)" if received == signal.SIGALRM else "stopped by its caller (SIGTERM)")
+    raise OutOfTime("the judgement's time is used up (--budget)" if received == signal.SIGALRM else "stopped by its caller (SIGTERM)",
+                    budget=received == signal.SIGALRM)
 
 
 # ------------------------------------------------------------------ plugin
@@ -306,7 +332,7 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
     failure = TipFault if label == "A" else Refusal  # (A is built first, before anything of B's)
     command = ["sh", "/tooling/" + plugin.BUILD, "/sources", "/tooling", "/output"]
     r = container.own_command(docker, command, [(sources, "/sources", True), (tooling, "/tooling", True), (output, "/output", False)],
-                              64, 900, failure, f"the compilation of {label}")
+                              64, 900, failure, f"the compilation of {label}", label)
     if r.returncode != 0:
         raise failure(f"the compilation of {label} failed: " + clean(r.stderr))
     obj_folder = os.path.join(output, "obj")
@@ -334,7 +360,7 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
     script = ('umask 000 && cd /build/obj && nm -P -A "$@" > /surveys/symbols.txt'
               ' && objdump -h "$@" > /surveys/sections.txt && objdump -d --no-show-raw-insn "$@" > /surveys/disassembly.txt')
     r = container.own_command(docker, ["sh", "-c", script, "surveys"] + objects,
-                              [(output, "/build", True), (surveys_folder, "/surveys", False)], 64, 900, failure, f"{label}: analysis surveys")
+                              [(output, "/build", True), (surveys_folder, "/surveys", False)], 64, 900, failure, f"{label}: analysis surveys", label)
     if r.returncode != 0:
         raise failure(f"{label}: analysis surveys failed: " + clean(r.stderr))
     try:  # (what the build left, read: a link, a special file, a file missing or too large is `failure`'s)
@@ -614,14 +640,18 @@ def main(argv=None):
         print(" ".join(fetch_history(os.path.abspath(args.tooling), args.history, token)))
         return 0
 
-    beginning = time.time()
+    beginning, start = time.time(), time.monotonic()
+    container.SPENT.clear()
     if args.budget is not None and not args.image_only:
         # One clock for the whole judgement: the containers' own bounds (900 s for a build, 1800 s for a scenario…) are far
-        # above any judgement's time once added up, and depend on the plugin. At the clock, whoever runs, code 2.
+        # above any judgement's time once added up, and depend on the plugin. At the clock, code 2, unless B's own containers
+        # took the time (too_slow): B's refusal.
         signal.signal(signal.SIGALRM, out_of_time)
         signal.alarm(args.budget)
     try:
         return judged(args, parser, beginning)
+    except OutOfTime as stopped:
+        raise too_slow(stopped, time.monotonic() - start, container.SPENT) from None
     finally:
         signal.alarm(0)
 

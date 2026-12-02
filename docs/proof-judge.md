@@ -122,11 +122,16 @@ list refuses until they are read.
 
 **4. Limits, and failure kept apart.** The check runs under a time limit and a memory limit, to be measured on the
 project (such checks can be long and heavy), with no network, read-only
-outside a scratch folder. The second kernel check counts within the time. A check that runs out of time or memory, or
-crashes on a stack overflow, is the judge's failure, which says nothing of the proof (P15): the candidate is not
-refused for it. Repeated limit
-hits by the same member count against its day's deals, though not as refusals, so that nobody spends the judge's time
-for free.
+outside a scratch folder. The second kernel check counts within the time. A candidate's check that runs out of time or
+memory, whose stack overflows, or whose compiled module is over its bound, is refused: the candidate's proof exceeds the
+judge's bounds. Until 2 December 2026 such a check was the judge's failure, which says nothing of the proof (P15), and
+the candidate was not refused for it; but then a candidate could turn its own judgement into a failure to judge at will
+(a proof made to run long, or to compile into a huge module), which costs it only a mark against its deal where a
+refusal ends the deal. The bounds are the project's, published in its manifest and measured on the run's machine
+(`hive.py measure`), and the kind's canary shows, at each question about the tip, that this machine runs every step
+within them: a proof that does not fit them is the candidate's doing, as a unit past its time is in the reference kind.
+The workspace, the project's statements and the canary stay the judge's own: a limit there is a failure to judge. Any
+other crash of a step stays the judge's failure too: a defect of the registry's programs is no candidate's doing.
 
 **5. Warm caches.** Loading the mathematics library is most of a check's time: the proof itself takes a few
 seconds. The judge's image holds the library built at the version the project
@@ -248,8 +253,10 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   - The verdict comes from the second step: refused on its exit code 1 with a last line `REFUSED`; on its exit code 0
     with a last line `ACCEPTED`, a third step must agree before the candidate is accepted. What the first step prints
     counts only when it refuses. Any other
-    ending, and Docker's own failures, are the judge's failure; a step stopped at its time or memory bound is a
-    « limit », kept apart from both (section 4). Who pays for repeated limits is for the hive's ruling, with the kind.
+    ending, and Docker's own failures, are the judge's failure; a step stopped at its time or memory bound, or whose
+    stack overflowed (Lean's or Rust's own words for it), or a compiled module over its bound (written whole, or stopped by
+    the full tmpfs it is written in), is a « limit », kept apart from both by the runner, which cannot tell a candidate
+    from the canary: the kind refuses a candidate for it, and takes the canary's for the machine's (section 4).
   - **The third step, a second kernel**, in a container of its own: Lean's exporter (`lean4export`, in the release)
     writes the solution and all it rests on, and `nanoda`, a type checker written apart from Lean's kernel (in Rust,
     also in the release), checks again that they type-check. It is no audit of the statement: it compares no type with
@@ -304,9 +311,8 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     a candidate writes it: a failure there is on the tip's side (`"fault": "tip"`), before anything of the
     candidate's runs. The workspace is then closed to every writer (remounted read-only), and the judgement's folder is
     the judge's alone (mode 0700: Docker's daemon, root, mounts from it). Last the runner, on the candidate's file.
-  - Accepted is 0, refused 1. A step stopped at its time or memory bound is a failure to judge (2), as section 4 says:
-    the hive then asks about the tip itself and counts the failure against the deal, three times at most, never as a
-    refusal. The runner's own failures are 2 as well.
+  - Accepted is 0, refused 1. A candidate's step stopped at one of the judge's bounds (a « limit » of the runner) is a
+    refusal (1), as section 4 says: the candidate's proof exceeds the judge's bounds. The runner's own failures are 2.
   - The tip against itself compiles the project's statements, finds the task's, and judges the canary's proof
     (`proof/canary/Solution.lean`) through every container a candidate's judgement takes: a machine that cannot mount,
     or run the three steps, says so before any candidate is charged.
@@ -353,11 +359,10 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
 ## Not built yet
 
 - The measured limits of section 4: each step's bounds are the manifest's, and the third step writes its export in the
-  container's `/tmp` (64 MiB). Repeated limit hits by one member do not count against its day's deals yet: each is a
-  failure to judge, counted against its deal as any is (judged again at the next run, three times at most).
+  container's `/tmp` (64 MiB). A limit hit by a candidate is its refusal (section 4).
 - Bounds that fit the run's machine: the canary passes on any machine, so a manifest whose `memory_mb` or `seconds` the
   machine that judges cannot give (the hosted runner of the project's run) stops honest proofs at a limit, and each
-  costs its deal a failure. `hive.py measure` says `memory_mb` beside the memory of the machine it runs on (NOTE
+  is refused. `hive.py measure` says `memory_mb` beside the memory of the machine it runs on (NOTE
   memory) and the seconds of each step of the canary and of the project's proofs on that machine; the architect keeps
   the bounds within the run's machine.
 - The statements' gate in the run: `hive.py measure` and a project's own check run it, but a task is cut on the

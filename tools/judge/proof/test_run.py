@@ -120,15 +120,18 @@ class TestTheRunner(unittest.TestCase):
             with self.subTest(script=script):
                 self.assertFailed(self.judge(self.fake(compile_script=script, verify_script="echo ACCEPTED x; exit 0")), "compile", words)
         big = self.fake(compile_script='head -c 4096 /dev/zero > "$4"', verify_script="echo ACCEPTED x; exit 0")
-        self.assertFailed(self.judge(big, olean_max=1024), "compile", "over 1024 bytes")
+        got = self.judge(big, olean_max=1024)  # (the file's proof past the judge's bound: a limit, which proof.py refuses)
+        self.assertEqual((got["verdict"], got["step"], got["reason"]), ("limit", "compile", "its compiled module is over 1024 bytes"), got)
 
     @unittest.skipUnless(TMPFS, "the first step's tmpfs")
     def test_the_first_step_cannot_fill_the_host_s_disk(self):
-        """Its tmpfs holds the module's bound and a mebibyte more, and few files: past them, its writes fail."""
-        for script in ('head -c 3000000 /dev/zero > "$4" || exit 2', 'i=0; while [ $i -lt 40 ]; do : > /compiled/f$i || exit 2; i=$((i+1)); done'):
-            with self.subTest(script=script):
-                got = self.judge(self.fake(compile_script=script, verify_script="echo ACCEPTED x; exit 0"), olean_max=1024)
-                self.assertFailed(got, "compile", "exit 2")
+        """Its tmpfs holds the module's bound and a mebibyte more, and few files: past them, its writes fail. A module whose
+        write the full tmpfs stopped is past its bound (a limit); many empty files, the judge's failure."""
+        got = self.judge(self.fake(compile_script='head -c 3000000 /dev/zero > "$4" || exit 2', verify_script="echo ACCEPTED x; exit 0"), olean_max=1024)
+        self.assertEqual((got["verdict"], got["step"], got["reason"]), ("limit", "compile", "its compiled module is over 1024 bytes"), got)
+        got = self.judge(self.fake(compile_script='i=0; while [ $i -lt 40 ]; do : > /compiled/f$i || exit 2; i=$((i+1)); done',
+                                   verify_script="echo ACCEPTED x; exit 0"), olean_max=1024)
+        self.assertFailed(got, "compile", "exit 2")
 
     def test_the_second_step_sees_its_module_alone_and_read_only(self):
         """/workspace is writable by all in the fake copy: only the read-only mount keeps the step out of it. (/crossed is
@@ -201,6 +204,14 @@ class TestTheRunner(unittest.TestCase):
         heavy = self.fake(compile_script=': > "$4"', verify_script="tail /dev/zero")
         got = self.judge(heavy, memory="128m")
         self.assertEqual((got["verdict"], got["step"]), ("limit", "verify"), got)
+        # a stack that overflowed, in Lean's words or Rust's, is a bound too; any other crash, the judge's failure
+        for script, word in (('echo "Stack overflow detected. Aborting." >&2; exit 134', "limit"),
+                             ("echo \"thread 'main' has overflowed its stack\" >&2; exit 134", "limit"),
+                             ('echo "Stack overflow detected. Aborting." >&2; echo "REFUSED x"; exit 1', "refused"),
+                             ("echo segfault >&2; exit 139", "failed")):
+            with self.subTest(script=script):
+                got = self.judge(self.fake(compile_script=script))
+                self.assertEqual((got["verdict"], got["step"]), (word, "compile"), got)
 
     def test_names_the_runner_holds(self):
         for statement, modules in (("Candidate.solution", ["Toy.Statements"]), (STATEMENT, ["Candidate"]),

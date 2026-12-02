@@ -24,10 +24,15 @@ depends on), and exits with the verdict's code:
 - 1 `refused` (the candidate's file, by one of the first two steps' reasons);
 - 2 `failed`, the judge's own failure, which says nothing of the proof (any other ending of a step, the second kernel's
   disagreement, and Docker's own failures);
-- 3 `limit`, a step stopped at its time or memory bound.
+- 3 `limit`, the file's proof past one of the judge's bounds: a step stopped at its time or memory bound, or whose stack
+  overflowed (Lean's or the second kernel's own words for it, on its error output), or a compiled module over its bound
+  (written whole, or stopped by the full memory file system it is written in).
 
-A limit is kept apart from both: the candidate is not refused for it (section 4), and who pays for repeated limits is
-for the hive's ruling, not for this runner. Run as a user that can run Docker; no network is given to either step.
+A limit is kept apart from both here, since this runner cannot tell a candidate's file from the kind's canary: the proof
+kind refuses a candidate for it (proof.py, docs/proof-judge.md section 4: the bounds are the project's published ones, the
+canary shows the machine runs every step within them), and takes the canary's for the machine's failure. Any other crash
+of a step stays the judge's failure: a defect of the registry's programs is no candidate's doing. Run as a user that can
+run Docker; no network is given to either step.
 """
 
 import errno
@@ -71,6 +76,9 @@ KERNEL = ('export LEAN_PATH=/workspace/lib:/crossed; '
 NANODA = {"use_stdin": True, "permitted_axioms": ["propext", "Classical.choice", "Quot.sound"],
           "unpermitted_axiom_hard_error": False, "nat_extension": True, "string_extension": True, "print_success_message": True}
 CHECKED = re.compile(rb"^Checked [0-9]+ declarations with no typechecker errors", re.M)
+# A step whose stack overflowed, in its own words: Lean's runtime (« Stack overflow detected. Aborting. ») or Rust's, for the
+# second kernel (« thread 'main' has overflowed its stack »), each then aborting. Only a step that did not end with 0 or 1.
+STACK = re.compile(rb"Stack overflow detected|has overflowed its stack")
 
 
 def verdict(word, step, reason):
@@ -100,7 +108,18 @@ def step(docker, command, mounts, seconds, took=None, name=None):
             took[name] = round(time.monotonic() - start, 1)
     if ran.oom_killed:
         return None, "stopped at its memory bound"
+    if ran.returncode not in (0, 1) and STACK.search(ran.stderr or b""):
+        return None, f"its stack overflowed (exit {ran.returncode})"
     return ran, None
+
+
+def written(folder):
+    """The bytes of the regular files the first step left in its folder, no link followed."""
+    total = 0
+    for name in os.listdir(folder):
+        info = os.lstat(os.path.join(folder, name))
+        total += info.st_size if stat.S_ISREG(info.st_mode) else 0
+    return total
 
 
 def read_candidate(candidate):
@@ -187,6 +206,8 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
             said = last_line(ran.stdout)
             if ran.returncode == 1 and said.startswith("REFUSED "):
                 return verdict("refused", "compile", said)
+            if ran.returncode != 0 and written(compiled) > olean_max:  # (its write stopped by the full memory file system)
+                return verdict("limit", "compile", f"its compiled module is over {olean_max} bytes")
             if ran.returncode != 0:
                 return verdict("failed", "compile", f"exit {ran.returncode}: {said}")
             names = sorted(os.listdir(compiled))
@@ -196,7 +217,7 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
             if not stat.S_ISREG(info.st_mode):
                 return verdict("failed", "compile", "the first step's module is not a regular file")
             if info.st_size > olean_max:
-                return verdict("failed", "compile", f"the first step's module is over {olean_max} bytes")
+                return verdict("limit", "compile", f"its compiled module is over {olean_max} bytes")
             os.makedirs(crossed)
             shutil.copyfile(os.path.join(compiled, names[0]), os.path.join(crossed, names[0]))
             os.chmod(os.path.join(crossed, names[0]), 0o444)
