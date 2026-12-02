@@ -36,11 +36,6 @@ jobs:
         run: |
           [[ "${REPOSITORY,,}" == bee-ruche/hive && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow is not Bee-ruche/hive's at a full commit: nothing runs" >&2; exit 1; }
           state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" || state="API error or timeout"
-          # (This job's token holds actions: write alone; should GitHub refuse it the hive's public compare, the same
-          # question is asked once without a token.)
-          if [[ "$state" == "API error or timeout" ]]; then
-            state="$(curl -fsS --max-time 60 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/Bee-ruche/hive/compare/main...$COMMIT" | jq -r .status)" || state="API error or timeout"
-          fi
           [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on Bee-ruche/hive's main ($state): nothing runs" >&2; exit 1; }
       - name: Ask for the project's next run, next_minutes after this run began, unless a run already waits or runs (GitHub's API alone; nothing fails the run)
         env:
