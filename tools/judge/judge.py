@@ -779,7 +779,8 @@ def judged(args, parser, beginning):
         inputs, mixed = apart(rng, {s: rounds_of(rng, l) for s, l in by_side.items()}, {s: len(l) for s, l in by_side.items()}, names)
         inputs_apart += len(mixed)
         order = draw.sample(list(plugin.SCENARIOS), len(plugin.SCENARIOS))
-        n, raw = run_apart(run, workdir, "apart", inputs, mixed, sides, plans, order, index, roots["B"], plugin.SCENARIOS.items())
+        n, raw = run_apart(run, workdir, "apart", inputs, mixed, sides, plans, order, index, roots["B"], plugin.SCENARIOS.items(),
+                           timeout_seconds=3600)  # (every verification input of the side: verification's own bound)
         compared += n
         steps.append(step("apart", "AB", order, raw))
         log(f"verification inputs run again in the scenarios: {n} outputs of B the same as in verification")
