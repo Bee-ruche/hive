@@ -9575,10 +9575,22 @@ fi
 exit 0
 """[1:]
     # Its first step: the run's own check of which repository and commit this workflow is (TestTheRunWorkflow.PROTOCOL),
-    # with nothing written for a later step, which needs no commit.
+    # with nothing written for a later step, which needs no commit; GitHub's compare asked three times at most, and an
+    # API that never answers said as an error of the job, in its log and its summary.
     CHECK = {"name": "This workflow's own repository and commit, on Bee-ruche/hive's main (or nothing is asked)",
              "env": TestTheRunWorkflow.PROTOCOL["env"],
-             "run": TestTheRunWorkflow.PROTOCOL["run"].replace('echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"\n', "")}
+             "run": TestTheRunWorkflow.PROTOCOL["run"].splitlines(keepends=True)[0] + r"""for attempt in 1 2 3; do  # GitHub's compare, asked three times at most, 10 then 20 seconds apart
+  if state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi
+  state=""
+  if (( attempt < 3 )); then sleep $(( attempt * 10 )); fi
+done
+if [[ -z "$state" ]]; then
+  said="next run: GitHub's API did not answer whether this workflow's commit $COMMIT is on Bee-ruche/hive's main, three times: the chain of next runs stops here (the schedule, or a run by hand, starts it again)"
+  echo "::error::$said"
+  [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || echo "$said" >> "$GITHUB_STEP_SUMMARY"
+  exit 1
+fi
+""" + TestTheRunWorkflow.PROTOCOL["run"].splitlines(keepends=True)[2]}
     REPOSITORY, RUN_ID, REF = "Bee-ruche/toyBee", "123", "Bee-ruche/toyBee/.github/workflows/hive.yml@refs/heads/master"
     CALLER_JOB = {"needs": "hive", "if": "${{ !cancelled() && github.ref == 'refs/heads/master' }}", "permissions": {"actions": "write"},
                   "uses": "Bee-ruche/hive/.github/workflows/next.yml@" + "0" * 40, "with": {"next_minutes": 20}}
@@ -9632,21 +9644,41 @@ exit 0
         commit, folder = "1" * 40, Path(tempfile.mkdtemp(prefix="next-check-"))
         self.addCleanup(shutil.rmtree, folder, True)
         (folder / "bin").mkdir()
-        (folder / "bin/gh").write_text("#!/bin/sh\necho \"$@\" >> \"$FAKE/gh.log\"\n[ \"$GH_CODE\" = 0 ] || exit \"$GH_CODE\"\necho \"$GH_STATE\"\n")
-        os.chmod(folder / "bin/gh", 0o755)
+        # gh fails the first GH_FAILS times it is asked (a count kept in a file), then answers GH_STATE; sleep says how long.
+        (folder / "bin/gh").write_text("#!/bin/sh\necho \"$@\" >> \"$FAKE/gh.log\"\nn=$(cat \"$FAKE/n\" 2>/dev/null || echo 0); n=$((n + 1)); "
+                                       "echo $n > \"$FAKE/n\"\n[ \"$n\" -gt \"$GH_FAILS\" ] || exit 1\necho \"$GH_STATE\"\n")
+        (folder / "bin/sleep").write_text("#!/bin/sh\necho \"$1\" >> \"$FAKE/sleep.log\"\n")
+        for name in ("gh", "sleep"):
+            os.chmod(folder / "bin" / name, 0o755)
 
-        def check(repository, given, answer, code=0):
+        def check(repository, given, answer, fails=0, summary=True):
+            for name in ("n", "gh.log", "sleep.log", "summary"):
+                (folder / name).unlink(missing_ok=True)
             environment = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "FAKE": str(folder), "REPOSITORY": repository, "COMMIT": given,
-                           "GH_TOKEN": "t", "GH_STATE": answer, "GH_CODE": str(code)}
-            return subprocess.run(["bash", "-e", "-c", self.CHECK["run"]], env=environment, capture_output=True, text=True, timeout=60).returncode
+                           "GH_TOKEN": "t", "GH_STATE": answer, "GH_FAILS": str(fails), **({"GITHUB_STEP_SUMMARY": str(folder / "summary")} if summary else {})}
+            ran = subprocess.run(["bash", "-e", "-c", self.CHECK["run"]], env=environment, capture_output=True, text=True, timeout=60)
+            asked = len((folder / "gh.log").read_text().splitlines()) if (folder / "gh.log").exists() else 0
+            slept = (folder / "sleep.log").read_text().split() if (folder / "sleep.log").exists() else []
+            return ran.returncode, asked, slept, ran.stdout, (folder / "summary").read_text() if (folder / "summary").exists() else ""
 
         for repository, answer in (("Bee-ruche/hive", "behind"), ("Bee-ruche/hive", "identical"), ("bee-ruche/HIVE", "behind")):
-            self.assertEqual(check(repository, commit, answer), 0, (repository, answer))
-        for repository, given, answer, code in (("mallory/hive", commit, "behind", 0), ("", commit, "behind", 0), ("Bee-ruche/hive", "1" * 39, "behind", 0),
-                                                ("Bee-ruche/hive", "main", "behind", 0), ("Bee-ruche/hive", commit, "ahead", 0),
-                                                ("Bee-ruche/hive", commit, "diverged", 0), ("Bee-ruche/hive", commit, "behind", 1)):
-            self.assertEqual(check(repository, given, answer, code), 1, (repository, given, answer, code))
+            self.assertEqual(check(repository, commit, answer)[:3], (0, 1, []), (repository, answer))
+        for repository, given, answer in (("mallory/hive", commit, "behind"), ("", commit, "behind"), ("Bee-ruche/hive", "1" * 39, "behind"),
+                                          ("Bee-ruche/hive", "main", "behind"), ("Bee-ruche/hive", commit, "ahead"), ("Bee-ruche/hive", commit, "diverged")):
+            code, _, _, said, summary = check(repository, given, answer)
+            self.assertEqual((code, "::error::" in said, summary), (1, False, ""), (repository, given, answer))
+        # An API that fails is asked again, 10 then 20 seconds later; an answer at the second or third try goes on.
+        self.assertEqual(check("Bee-ruche/hive", commit, "behind", fails=2)[:3], (0, 3, ["10", "20"]))
+        self.assertEqual(check("Bee-ruche/hive", commit, "ahead", fails=1)[:3], (1, 2, ["10"]), "a definite answer stops as before")
+        # Three failures: the job stops, and says so as an error, in its log and in its summary.
+        code, asked, slept, said, summary = check("Bee-ruche/hive", commit, "behind", fails=3)
+        self.assertEqual((code, asked, slept), (1, 3, ["10", "20"]))
+        self.assertIn("::error::next run: GitHub's API did not answer whether this workflow's commit", said)
+        self.assertIn("the chain of next runs stops here", summary)
+        self.assertEqual(check("Bee-ruche/hive", commit, "", fails=0, summary=False)[:3], (1, 3, ["10", "20"]), "an empty answer is none")
         self.assertNotIn("GITHUB_OUTPUT", self.CHECK["run"], "nothing is handed to the next step")
+        for word in ("curl", "wget", "python", "git ", "checkout", "source", "eval"):
+            self.assertNotIn(word, self.CHECK["run"], word)
 
     def test_it_checks_out_nothing_reads_no_file_and_runs_nothing_but_githubs_api(self):
         """The step asks GitHub three things and nothing else, each by gh with the job's token: when this run's jobs

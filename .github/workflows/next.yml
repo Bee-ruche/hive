@@ -4,7 +4,8 @@
 # sets next_minutes (examples/project/.github/workflows/hive.yml). One job, two steps, no checkout: it reads no file,
 # of the project, of a candidate or of the hive, and runs nothing but GitHub's API, with the project's own token. Its
 # first step stops the job unless this workflow is Bee-ruche/hive's, at a full commit of its main branch, as the run's
-# and the page's jobs do. It waits until next_minutes have passed since this run began, then asks for a run of the caller's workflow, on the
+# and the page's jobs do (GitHub's answer is asked three times at most, and one that never comes is an error the job
+# says in its log and its summary). It waits until next_minutes have passed since this run began, then asks for a run of the caller's workflow, on the
 # branch this run ran on (a workflow_dispatch, which starts a run even when a run's own token makes it), unless a
 # run of that workflow on that branch, made in the last six hours, already waits or runs (an older one that is not over
 # is a ghost: said, not counted). A failure is said and fails nothing: a run never turns red because of this job.
@@ -35,7 +36,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "${REPOSITORY,,}" == bee-ruche/hive && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow is not Bee-ruche/hive's at a full commit: nothing runs" >&2; exit 1; }
-          state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" || state="API error or timeout"
+          for attempt in 1 2 3; do  # GitHub's compare, asked three times at most, 10 then 20 seconds apart
+            if state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi
+            state=""
+            if (( attempt < 3 )); then sleep $(( attempt * 10 )); fi
+          done
+          if [[ -z "$state" ]]; then
+            said="next run: GitHub's API did not answer whether this workflow's commit $COMMIT is on Bee-ruche/hive's main, three times: the chain of next runs stops here (the schedule, or a run by hand, starts it again)"
+            echo "::error::$said"
+            [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || echo "$said" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on Bee-ruche/hive's main ($state): nothing runs" >&2; exit 1; }
       - name: Ask for the project's next run, next_minutes after this run began, unless a run already waits or runs (GitHub's API alone; nothing fails the run)
         env:

@@ -672,8 +672,10 @@ add the job runs as before. It is the page's reason too ("The project's page, af
 
 What the job does, in two steps. The first, as every job of the run and of the page does, stops the job unless this
 workflow is `Bee-ruche/hive`'s at a full commit of its main branch (`job.workflow_repository`, `job.workflow_sha`,
-and GitHub's compare API): a copy of `next.yml` elsewhere, or a commit main does not hold, asks for nothing. The
-second:
+and GitHub's compare API, asked three times at most, 10 then 20 seconds apart): a copy of `next.yml` elsewhere, or a
+commit main does not hold, asks for nothing. An API that answers none of the three times stops the job too, with an
+error annotation in the run's log and a line in the job's summary saying that the chain of next runs stopped there.
+The second:
 
 1. It reads which workflow and branch called it from `github.workflow_ref` (in a called workflow, the caller's: for
    instance `owner/name/.github/workflows/hive.yml@refs/heads/master`), and stops unless that is a file of the
@@ -914,7 +916,8 @@ on GitHub yet.
     called workflow's job, and with `actions: write` alone (no `contents: read`);
   - that the job's first step (added 2 December 2026), GitHub's compare API on the public `Bee-ruche/hive` with that
     same token, holding `actions: write` alone, is answered: if GitHub refuses it, the step stops the job, the run is
-    not failed (`continue-on-error`), and no next run is asked, so the chain stops with a line in the job's log;
+    not failed (`continue-on-error`), and no next run is asked: after three tries the chain stops, with an error
+    annotation in the run's log and a line in the job's summary;
   - that GitHub refuses at the start a caller that gives a called job less than it asks for (the reason the job is a
     workflow of its own), and that a caller that gives it `actions: write` starts;
   - that a caller whose `next` job names a commit without `next.yml` does not start at all (the reason both pins move
