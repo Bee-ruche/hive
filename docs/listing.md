@@ -9,24 +9,44 @@ protocol: the list is the hive's showcase, not a permission.
 
 ## How a project is listed
 
-Its architect opens a pull request that adds the project to `hive/projects.json`, and ticks in its description that the
+Its architect opens a pull request that adds the project to `hive/projects.json`, and ticks in its description (the
+box of the pull request's template, [.github/pull_request_template.md](../.github/pull_request_template.md)) that the
 project keeps the rules below. The project is shown on the home page while it passes every check of
 `tools/hive/listing.py` (`listing.py check <owner/name>`):
 
 - its repository is public, not archived, and under an open-source license the hive's list names (MIT, Apache-2.0,
-  the BSD licenses, ISC, MPL-2.0, the GPL family, the Unlicense);
+  the BSD licenses, ISC, MPL-2.0, the GPL family, the Unlicense), as GitHub recognises it;
 - its owner's account is at least 90 days old;
 - its settings load, and its judge is of a kind the hive knows;
-- its runs are alive (its feed was written by a run within the last day);
-- its README holds the entry line and, beside it, the warning of [architect.md](architect.md) ("A warning beside the
-  line");
+- its runs are alive, as its feed says: the feed says a run wrote it within the last day, and no line of its ledger
+  is dated after it;
+- its README holds the entry line, as a whole line of its own, and beside it the warning of
+  [architect.md](architect.md) ("A warning beside the line"), HTML comments left out;
 - its public page answers;
 - it asks volunteers for no file or document (no need of the kind `file` or `document`; programs and resources the
   sandbox installs are fine): an architect may ask that of their bees, but such a project is not shown on the hive's
   page;
 - it was not removed under this page (`hive/delisted.json`).
 
-A project that stops passing a check leaves the page at its next build, and comes back once it passes again.
+A project that stops passing a check leaves the page at its next build, and comes back once it passes again. A
+project that cannot be checked at a build (GitHub does not answer, the build runs out of time) is left out of that
+build's page, which says so.
+
+## What the checks do not do
+
+The checks are a machine's, and they check less than a person reading the project would:
+
+- **What a card shows is what the project's own state says.** Its runs being alive, its tasks open and done, its
+  members and its last acceptance come from its feed and its ledger, which its architect's runs write on its own
+  repository. The hive reads them as its own tools read them, and does not count them again from anything else.
+- **Only the settings' `needs` are read** for what a volunteer must hold: not the tasks, nor the project's code.
+- **The owner's age is a speed bump**, against a project made for the day, not a proof of anyone's identity.
+- **The page check is that the address answers HTTP 200**, not what the page says.
+- **The README check reads its text, not how it renders**: whether the warning shows beside the line on GitHub is not
+  verified.
+- **A license GitHub does not recognise fails**, whatever its text says: GitHub's name for it is what is read.
+- **None of it checks the rules below.** A project that passes every check may still break one; the report and the
+  removal are for that.
 
 ## The rules a listed project keeps
 

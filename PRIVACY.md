@@ -6,7 +6,7 @@ What the hive records about the people who work for a project, where it is kept,
 
 The hive holds no project. Each project runs the hive's protocol from its own GitHub repository, and its architect
 decides what that project does with what it records. This repository, `Bee-ruche/hive`, holds the protocol, its tools
-and the hive's home page, and records nothing about anyone.
+and the hive's home page, and records nothing about volunteers.
 
 ## What a project records about a volunteer
 
