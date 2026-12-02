@@ -24428,6 +24428,20 @@ class TestTheProofCheck(unittest.TestCase):
         self.assertEqual(run.CHECKED.pattern, rb"^Checked [0-9]+ declarations with no typechecker errors")
         self.assertIn("grep -q '^{\"thm\":'", text, "the export ends with the solution, as the runner asks")
         self.assertIn("grep -q '^{\"thm\":'", run.KERNEL)
+        # The export's rule, run: the check's own function (exported) on exports the runner takes and refuses.
+        function = re.search(r"^exported\(\) \{.*?^\}$", text, re.M | re.S)
+        self.assertIsNotNone(function, "the check's export rule, a function of its own")
+        last = '{"thm":{"name":7,"type":1,"value":2}}'
+        for case, lines, error, good in (("its last theorem named solution", ['{"in":7,"str":{"pre":6,"str":"solution"}}', last], "", True),
+                                         ("its last theorem named otherwise", ['{"in":7,"str":{"pre":6,"str":"other"}}', last], "", False),
+                                         ("a solution that is not its last theorem", ['{"in":7,"str":{"pre":6,"str":"solution"}}', last, '{"def":{}}'], "", False),
+                                         ("an error said", ['{"in":7,"str":{"pre":6,"str":"solution"}}', last], "panic", False)):
+            with self.subTest(case), tempfile.TemporaryDirectory() as work:
+                Path(work, "export.ndjson").write_text("\n".join(lines) + "\n")
+                Path(work, "export.err").write_text(error)
+                ran = subprocess.run(["sh", "-c", function.group(0) + "\nexported", "check", work], env={"PATH": os.environ.get("PATH", ""), "work": work},
+                                     capture_output=True, text=True)
+                self.assertEqual(ran.returncode == 0, good, ran.stderr)
         named = 'grep -q "^{\\"in\\":$n,\\"str\\":{\\"pre\\":[0-9][0-9]*,\\"str\\":\\"solution\\"}}$"'
         self.assertIn(named, run.KERNEL, "the runner's check that the export's last theorem is named solution")
         self.assertIn(named, text, "the check's, the same")
