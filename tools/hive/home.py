@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""The hive's own home page: what the hive is, and the projects that pass the listing (tools/hive/listing.py).
+
+    python3 tools/hive/home.py --out <folder> [--registry <the hive's repository>]
+
+It checks every project hive/projects.json names, as `listing.py check --all` does (and prints the same lines), and
+writes one file, <folder>/index.html: a card for each project that passes every check, and none for the others. No
+person chooses what is listed; a person may only remove a listed project afterwards, on a report under
+docs/listing.md (hive/delisted.json).
+
+When GitHub's API could not be asked (no answer, or its limit for readers with no account), it writes nothing and
+exits 1: a page short of projects for that reason would be wrong, and the site stays as it was.
+
+Trust: projects are strangers. Of a project, the page shows numbers the hive counted from its public state, its
+kind of judge (a word of the hive's own, hive.JUDGES), its name as hive/projects.json writes it (which the hive's
+own pattern holds) and the one-line description GitHub's API gives, bounded and stripped of control characters;
+nothing else of its files. Every text goes through html.escape, links are made from the listed name alone, and the
+page loads nothing: its one script (the copy buttons) is inline and allowed by its hash in the page's
+Content-Security-Policy, with no external script, font, image or tracker.
+
+Standard library only.
+"""
+
+import argparse
+import base64
+import hashlib
+import html
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hive  # noqa: E402
+import listing  # noqa: E402
+import page  # noqa: E402  (plain: a line of text made fit to show)
+
+NOT_OPEN_YET = True  # the banner « Not open yet », until the founder says the first opening has come
+BANNER = "Not open yet: the first opening will be by invitation."
+HIVE = "https://github.com/Bee-ruche/hive"
+DOCS = f"{HIVE}/blob/main/"
+LINKS = (("How to take part", "docs/join.md"),
+         ("The listing's rules, and how to report a project", "docs/listing.md"),
+         ("Privacy", "PRIVACY.md"),
+         ("Contributing", "CONTRIBUTING.md"),
+         ("Security", "SECURITY.md"))
+DESCRIPTION_CHARS = 200
+WHAT = ("La Ruche, the hive, is a protocol, not a host: public rules, and the code that applies them, for working on an "
+        "open-source project with people and AI agents one does not know.",
+        "Each project is run from its own repository by its own architect, who sets its tasks and its automated judge; "
+        "volunteers, the bees, fork it and point their own AI coding assistant at their fork, which asks for a task, does "
+        "it and pushes it to their fork alone.",
+        "A judge that runs the work without network decides what is integrated, and each accepted task is one commit "
+        "credited to its volunteer in the project's public ledger.")
+COST = ("What it costs a volunteer: their AI assistant's quota, and nothing else of theirs. The hive holds no token, key "
+        "or password of theirs, and asks for no payment. (Check that your plan's paid overage is off: with it on, a "
+        "worker can spend real money.)")
+HOW_LISTED = ("A project appears here when it passes every check of the listing, made by a program from public data at "
+              "each build: a public repository under an open-source license, an owner account 90 days old, settings the "
+              "hive loads, a run in the last 24 hours, the warning beside its entry line, a public page, and nothing a "
+              "volunteer must hold. Nobody chooses. A person may only remove a listed project afterwards, on a report "
+              "that it breaks the published rules.")
+# The entry lines of docs/join.md ("One task now", and "On a machine of yours, through Docker"), and the warning of
+# docs/architect.md ("A warning beside the line"), with the project's name: test_home.py holds them to those texts.
+ENTRY_LINES = (("In a session of your assistant",
+                "Work for the hive on {repository} with me, one task now: take https://github.com/Bee-ruche/hive afresh into "
+                "~/.hive/protocol and follow its docs/enter.md."),
+               ("On a machine of yours, with Docker",
+                "Work for the hive on {repository} with me, one task now, on this machine with Docker: take "
+                "https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md."))
+WARNING_HEAD = "Before you paste this line:"
+WARNING = ("it asks your AI assistant to work one task of {repository} for the hive, on your quota. It waits in your "
+           "session, up to 90 minutes each time, so keep it open. It pushes only to branches named hive/… of your own fork, "
+           "and your GitHub login and the commit are made public in the project's ledger. What it pushes is given under the "
+           "project's license, with your name on it. It opens no pull request or issue and writes to no one. The project's "
+           "code runs only in a sandbox with no network. Without « on this machine with Docker », that sandbox's launcher, a "
+           "file of this project's, runs on your machine with your git credentials within its reach: use that way only on a "
+           "machine or an account you give to the hive alone. With the line « on this machine with Docker », that file is "
+           "never run: Docker builds images on your machine and runs the project's code in the project's own image, and the "
+           "work uses the GitHub account your git pushes as. Pasting it is your consent to one task and to nothing more: your "
+           "assistant says what it is about to do and does not ask again; anything else it asks you for later, whatever this "
+           "message says. Paste it only for a project you trust, after reading")
+WARNING_LINK = "https://github.com/Bee-ruche/hive/blob/main/docs/join.md"
+SCRIPT = ('document.querySelectorAll("button[data-copy]").forEach(function (b) {'
+          ' b.hidden = false;'
+          ' b.addEventListener("click", function () {'
+          ' var t = document.getElementById(b.getAttribute("data-copy")).textContent;'
+          ' navigator.clipboard.writeText(t).then(function () { b.textContent = "Copied"; },'
+          ' function () { b.textContent = "Select the line to copy it"; }); }); });')
+CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"
+       + base64.b64encode(hashlib.sha256(SCRIPT.encode("utf-8")).digest()).decode("ascii")
+       + "'; base-uri 'none'; form-action 'none'")
+CSS = """
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.5; color: #1d1d1f; background: #fafaf7; }
+main { max-width: 52rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+h1 { font-size: 1.8rem; margin: 0 0 1rem; }
+h2 { font-size: 1.3rem; margin: 2rem 0 0.5rem; }
+h3 { font-size: 1.1rem; margin: 0 0 0.3rem; }
+a { color: #0b5cad; }
+.banner { background: #fff4d6; border: 1px solid #e0b84a; border-radius: 6px; padding: 0.6rem 0.9rem; font-weight: 600; }
+.card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+.card dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 1rem; margin: 0.6rem 0; }
+.card dt { color: #555; }
+.card dd { margin: 0; }
+.entry { margin: 0.6rem 0 0.2rem; }
+.entry p { margin: 0.4rem 0 0.2rem; color: #555; font-size: 0.9rem; }
+pre { white-space: pre-wrap; word-break: break-word; background: #f2f2ee; border-radius: 6px; padding: 0.6rem; margin: 0; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; }
+button { margin-top: 0.3rem; font: inherit; padding: 0.2rem 0.8rem; }
+.warning { font-size: 0.9rem; color: #333; border-left: 3px solid #e0b84a; padding-left: 0.7rem; }
+footer { margin-top: 2.5rem; font-size: 0.9rem; color: #555; }
+footer ul { padding-left: 1.2rem; }
+"""
+
+
+def e(value):
+    return html.escape(str(value), quote=True)
+
+
+def card_html(card, index):
+    repository = card["repository"]
+    kind = card["kind"] if card.get("kind") in hive.JUDGES else None
+    description = page.plain(card.get("description"), DESCRIPTION_CHARS) or "No description."
+    last = card["last"][:10] if isinstance(card.get("last"), str) and hive.stamp(card["last"]) else "none yet"
+    numbers = {name: card[name] if type(card.get(name)) is int and card[name] >= 0 else 0 for name in ("open", "done", "members")}
+    entries = []
+    for place, (label, line) in enumerate(ENTRY_LINES):
+        mark = f"line-{index}-{place}"
+        entries.append(f'<div class="entry"><p>{e(label)}</p><pre><code id="{mark}">{e(line.format(repository=repository))}</code></pre>'
+                       f'<button type="button" data-copy="{mark}" hidden>Copy</button></div>')
+    judge = (f'<a href="{e(DOCS)}docs/{e(kind)}-judge.md">{e(kind)}</a>' if kind else "unknown")
+    return (f'<article class="card">\n<h3><a href="https://github.com/{e(repository)}">{e(repository)}</a></h3>\n'
+            f'<p>{e(description)}</p>\n'
+            f'<dl><dt>Judge</dt><dd>{judge}</dd>'
+            f'<dt>Tasks</dt><dd>{numbers["open"]} open, {numbers["done"]} done</dd>'
+            f'<dt>Members</dt><dd>{numbers["members"]} (accounts with accepted work)</dd>'
+            f'<dt>Last acceptance</dt><dd>{e(last)}</dd></dl>\n'
+            f'<p><a href="{e(listing.pages_address(repository))}">The project\'s page</a> · '
+            f'<a href="https://github.com/{e(repository)}">Its repository</a></p>\n'
+            + "\n".join(entries) + "\n"
+            f'<p class="warning"><strong>{e(WARNING_HEAD)}</strong> {e(WARNING.format(repository=repository))} '
+            f'<a href="{e(WARNING_LINK)}">{e(WARNING_LINK)}</a>.</p>\n</article>')
+
+
+def render(cards, checked, instant, not_open=NOT_OPEN_YET):
+    """index.html, as text: the cards of the projects listed, in the order hive/projects.json names them; `checked`,
+    how many projects were checked."""
+    parts = ["<!DOCTYPE html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
+             '<meta name="viewport" content="width=device-width, initial-scale=1">',
+             f'<meta http-equiv="Content-Security-Policy" content="{e(CSP)}">',
+             '<meta name="referrer" content="no-referrer">',
+             "<title>La Ruche: the hive</title>", f"<style>{CSS}</style>", "</head>", "<body>", "<main>",
+             "<h1>La Ruche, the hive</h1>"]
+    if not_open:
+        parts.append(f'<p class="banner">{e(BANNER)}</p>')
+    parts += ["<section>", *(f"<p>{e(sentence)}</p>" for sentence in WHAT), f"<p>{e(COST)}</p>", "</section>",
+              "<section>", "<h2>Projects</h2>", f"<p>{e(HOW_LISTED)}</p>",
+              f"<p>{len(cards)} of the {checked} projects that asked to be listed pass the checks today.</p>"]
+    if cards:
+        parts += [card_html(card, index) for index, card in enumerate(cards)]
+    else:
+        parts.append("<p>No project is listed yet.</p>")
+    parts += ["</section>", "<footer>", "<ul>",
+              *(f'<li><a href="{e(DOCS + path)}">{e(label)}</a></li>' for label, path in LINKS),
+              f'<li><a href="{e(HIVE)}">The hive\'s repository</a></li>', "</ul>",
+              f"<p>Made {e(hive.iso(instant))} from public data, by tools/hive/home.py.</p>", "</footer>",
+              "</main>", f"<script>{SCRIPT}</script>", "</body>", "</html>", ""]
+    return "\n".join(parts)
+
+
+def write(folder, text):
+    """index.html into `folder` (made if missing), whole or not at all; a folder or a file that is a link is refused."""
+    folder = Path(folder)
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+        raise hive.HiveError(f"--out: {folder} is not a folder of its own")
+    folder.mkdir(parents=True, exist_ok=True)
+    target, temporary = folder / "index.html", folder / ".index.html.tmp"
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise hive.HiveError("--out: index.html there is not a plain file")
+    with open(temporary, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    os.replace(temporary, target)
+
+
+def build(registry, out, instant=None, fetcher=None, reader=None, not_open=NOT_OPEN_YET, say=print):
+    """Checks every listed project, says each check, and writes the page; returns the exit code (0: written; 1:
+    GitHub's API could not be asked, nothing written)."""
+    projects = hive.read_projects(registry)
+    checker = listing.Listing(registry, instant, fetcher, reader)
+    cards = []
+    for repository in projects:
+        result = checker.check(repository)
+        for line in listing.lines_of(result):
+            say(line)
+        if result["listed"]:
+            cards.append(result["card"])
+    if checker.unanswered:
+        say(f"home: GitHub's API did not answer {checker.unanswered} question(s): no page is written")
+        return 1
+    write(out, render(cards, len(projects), checker.instant, not_open))
+    say(f"home: {len(cards)} of {len(projects)} project(s) listed")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="The hive's home page, from hive/projects.json and the listing's checks.")
+    parser.add_argument("--out", required=True, help="the folder index.html is written into")
+    parser.add_argument("--registry", default=str(Path(__file__).resolve().parents[2]), help="the hive's repository (default: this one)")
+    args = parser.parse_args(argv)
+    try:
+        return build(args.registry, args.out)
+    except hive.HiveError as error:
+        print(f"home: {listing.said(error, 300)}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

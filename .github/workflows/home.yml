@@ -1,0 +1,64 @@
+# The hive's own home page (tools/hive/home.py): what the hive is, and a card for each project of hive/projects.json
+# that passes every check of the listing (tools/hive/listing.py), read from public data with no account. Nobody chooses
+# what is listed; a person may only remove a listed project afterwards, on a report under docs/listing.md
+# (hive/delisted.json). README.md, "The hive's home page", says more.
+#
+# Two jobs, in Bee-ruche/hive alone (a fork's copy does nothing). build reads this repository (contents: read) and
+# GitHub's public API and the projects' public branches with no token (the step is given none), makes the page into a
+# folder of its own, holds it to plain files, and uploads it as the artifact GitHub Pages takes. When GitHub's API does
+# not answer, home.py writes nothing and the job fails: nothing is deployed, and the site stays as it was. deploy alone
+# may deploy (pages: write, id-token: write): one step, actions/deploy-pages, which runs none of the hive's code and
+# reads no file.
+#
+# It runs on its schedule only once this file is on the default branch, and by hand (workflow_dispatch). Until a
+# maintainer enables GitHub Pages with the source « GitHub Actions » (Settings, Pages), the deploy job simply fails,
+# and nothing else is changed: enabling Pages is the founder's act, never this workflow's. Where the actions a
+# repository allows are limited, actions/upload-pages-artifact and actions/deploy-pages are added at these commits.
+name: Hive home page
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: home
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'Bee-ruche/hive'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: The page, from hive/projects.json and the listing's checks (with no account), held to plain files
+        run: |
+          python3 tools/hive/home.py --out site
+          odd="$(find site -mindepth 1 \( \( ! -type f ! -type d \) -o \( -type f -links +1 \) \) -print -quit)"
+          [[ -z "$odd" ]] || { echo "home: the page's folder holds a link or a file of several names ($odd): nothing is uploaded" >&2; exit 1; }
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+          retention-days: 1
+
+  deploy:
+    needs: build
+    if: github.repository == 'Bee-ruche/hive'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment: github-pages
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,0 +1,4 @@
+{
+ "about": "The projects removed from the hive's home page (tools/hive/home.py) by a person, on a report that the project breaks a published rule of docs/listing.md: each with its repository on GitHub (owner/name), the date it was removed (YYYY-MM-DD) and the rule it breaks. The listing itself is mechanical (tools/hive/listing.py): nobody chooses what is listed; a project named here fails the check « delisted » until a change of this file, as any change of this repository, takes it out.",
+ "projects": []
+}

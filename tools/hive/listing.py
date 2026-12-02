@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""Whether a project may be listed on the hive's home page (tools/hive/home.py): checks a program makes, from public
+data alone, with no account. No person chooses what is listed; a person may only remove a listed project afterwards,
+on a report that it breaks the published rules (docs/listing.md), by naming it in hive/delisted.json.
+
+    python3 tools/hive/listing.py check <owner/name> [--registry <the hive's repository>]
+    python3 tools/hive/listing.py check --all [--registry <the hive's repository>]
+
+--all checks every project hive/projects.json names. For each project, one line per check, « PASS » or « FAIL », the
+project and the check's name, then what was found; then one line « LISTED » or « NOT-LISTED ». The exit code is 0
+only if every check of every project passed, 1 otherwise, 2 when the checks cannot be made (an argument, the hive's
+own files).
+
+The checks (CHECKS), each on what anyone can read:
+
+  repository  GitHub's API says the repository is public and not archived, under the very name it is listed by (a
+              repository renamed or moved answers with a redirection, which is not followed: its name is changed in
+              hive/projects.json by a pull request).
+  license     its license, as GitHub's API names it (license.spdx_id), is one of LICENSES (approved by the OSI).
+  owner       the account or organisation that owns it was created OWNER_DAYS_LEAST days ago at least (GitHub's API).
+  settings    its public state, as the hive's own « health » reads it (hive.read_public_state, then hive.health): its
+              settings load with the hive's own loader on its published branch, its judge is of a kind the hive holds
+              (hive.JUDGES), and its ledger and tasks can be read.
+  alive       a run of the hive wrote its feed less than ALIVE_HOURS hours ago: feed.json's « generated_at », on its
+              branch hive-state. The record job of every run writes the feed, whether anything was dealt or not; the
+              ledger gains a line only when something happens, so it says nothing of a quiet project.
+  warning     its README (GitHub's API) holds the hive's warning beside the entry line: the sentence « Before you
+              paste this line » and the line's own text, « Work for the hive on <owner/name> », within BESIDE_CHARS
+              characters of each other (docs/architect.md, "A warning beside the line").
+  page        its public page answers: https://<owner, lower-cased>.github.io/<name>/ gives HTTP 200 itself (a
+              redirection is not followed).
+  needs       its settings ask a volunteer to hold no particular file: no need of the kind « file » or « document »
+              (docs/protocol.md, "What a worker's machine needs"), only programs a sandbox installs from the system's
+              archive and resources (NEEDS_ALLOWED).
+  delisted    it is not named in hive/delisted.json.
+
+What crosses the network goes through two functions, each replaced in the tests: fetch() for GitHub's API, a README
+and a page (https alone, a timeout, a bounded read, no redirection followed, no account), and public_state() for the
+project's two public branches (the hive's own read_public_state, with no account, as « health » reads them). Nothing
+is written anywhere but a temporary folder, removed. Every value read is printed only through hive.safe_text.
+
+Standard library only.
+"""
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hive  # noqa: E402  (read_public_state, health, the loader, safe_text: the hive's own reading of a project)
+
+LICENSES = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0", "GPL-2.0", "GPL-3.0", "LGPL-2.1",
+            "LGPL-3.0", "AGPL-3.0", "Unlicense")  # as GitHub's API spells them (license.spdx_id)
+OWNER_DAYS_LEAST = 90
+ALIVE_HOURS = 24
+AHEAD = dt.timedelta(minutes=10)  # a feed dated further ahead than this is not believed
+WARNING_SENTENCE = "Before you paste this line"
+LINE_START = "Work for the hive on "
+BESIDE_CHARS = 4000  # the warning in docs/architect.md is some 1,400 characters long
+NEEDS_ALLOWED = ("program", "resources")  # the kinds of need a listed project may name: never a file or a document
+DELISTED_FILE = "hive/delisted.json"
+DELISTED_MOST = 1000
+DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+API = "https://api.github.com"
+HTTP_SECONDS = 30
+HTTP_BYTES = 1 << 20  # what is read of an answer at most: an answer larger than this is not read
+USER_AGENT = "bee-ruche-hive-listing"
+UNANSWERED = (403, 429)  # GitHub's API says it will not answer now (its limit for readers with no account)
+CHECKS = ("repository", "license", "owner", "settings", "alive", "warning", "page", "needs", "delisted")
+DESCRIPTION_MOST = 1000  # what is kept of the API's description before home.py bounds it again
+
+
+class _NoRedirection(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):  # (urllib then raises HTTPError with the 3xx status)
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirection)
+
+
+def fetch(url, accept="application/vnd.github+json"):
+    """(HTTP status, body) of one GET of an https address, with no account and a generic User-Agent; (None, b"") when
+    nothing answered in HTTP_SECONDS (or the address could not be reached). A redirection is not followed: its status
+    is the answer. The body is read up to HTTP_BYTES and one byte more, so that a caller can tell it was larger."""
+    if not url.startswith("https://"):
+        raise ValueError("listing: https alone")
+    request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": USER_AGENT})
+    try:
+        with _OPENER.open(request, timeout=HTTP_SECONDS) as answer:  # noqa: S310 (https alone, checked above)
+            return answer.status, answer.read(HTTP_BYTES + 1)
+    except urllib.error.HTTPError as error:
+        error.close()
+        return error.code, b""
+    except (OSError, ValueError):  # (URLError, a timeout, a TLS failure, a malformed answer)
+        return None, b""
+
+
+def public_state(repository):
+    """What « health » reads of a project, read as it reads it (hive.read_public_state, in a temporary folder, with
+    no account: hive.anonymous), and the bytes of feed.json on the same commit of its branch hive-state (None when it
+    holds none or it cannot be read): (the tuple read_public_state gives, feed). Raises hive.Unread (or HiveError)."""
+    with tempfile.TemporaryDirectory(prefix="hive-listing-") as scratch:
+        (Path(scratch) / "home").mkdir()
+        saved = hive.anonymous(Path(scratch) / "home")
+        try:
+            folder = Path(scratch) / "store"
+            read = hive.read_public_state(repository, folder)
+            try:
+                feed = hive.blob_at(folder, read[4], "feed.json", most=hive.STATE_BYTES)
+            except hive.HiveError:
+                feed = None
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+    return read, feed
+
+
+def read_delisted(registry):
+    """{owner/name in lower case: its entry} of hive/delisted.json, the projects a person removed from the listing on
+    a report (docs/listing.md). The hive's own file: one that is not as it should be stops the checks (HiveError)."""
+    path = Path(registry) / DELISTED_FILE
+    try:
+        with open(path, "rb") as f:
+            data = json.loads(f.read(hive.SETTINGS_BYTES).decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        raise hive.HiveError(f"{DELISTED_FILE}: cannot be read: no listing is decided") from None
+    entries = data.get("projects") if isinstance(data, dict) else None
+    if not (isinstance(entries, list) and len(entries) <= DELISTED_MOST
+            and all(isinstance(e, dict) and set(e) == {"repository", "date", "rule"}
+                    and isinstance(e["repository"], str) and hive.REPO_NAME.match(e["repository"])
+                    and isinstance(e["date"], str) and DATE.match(e["date"])
+                    and isinstance(e["rule"], str) and 0 < len(e["rule"]) <= 200 for e in entries)):
+        raise hive.HiveError(f"{DELISTED_FILE}: « projects »: a list of {{repository: owner/name, date: YYYY-MM-DD, rule}}: "
+                             "no listing is decided")
+    return {e["repository"].lower(): e for e in entries}
+
+
+def pages_address(repository):
+    """The address GitHub Pages serves a project's site at: https://<owner, lower-cased>.github.io/<name>/ (the
+    owner's own site, https://<owner>.github.io/, for a repository named <owner>.github.io)."""
+    owner, name = repository.split("/")
+    host = f"{owner.lower()}.github.io"
+    return f"https://{host}/" if name.lower() == host else f"https://{host}/{name}/"
+
+
+def json_of(body):
+    if len(body) > HTTP_BYTES:
+        return None
+    try:
+        return json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+
+
+def instant_of(value):
+    if not hive.stamp(value):
+        return None
+    try:
+        return hive.parse_iso(value)
+    except ValueError:
+        return None
+
+
+def said(value, limit=80):
+    return hive.safe_text(value, limit)
+
+
+class Listing:
+    """The checks of one project at a time (check), at one instant. `fetcher` and `reader` replace the two ways out
+    to the network (fetch, public_state); `unanswered` counts the questions GitHub's API did not answer (no answer, or
+    its limit), for home.py, which then makes no page rather than a page short of projects."""
+
+    def __init__(self, registry, instant=None, fetcher=None, reader=None):
+        self.registry, self.instant = Path(registry), instant or hive.now()
+        self.fetch, self.read_state = fetcher or fetch, reader or public_state
+        self.delisted = read_delisted(registry)
+        self.unanswered = 0
+
+    def api(self, path, accept="application/vnd.github+json"):
+        status, body = self.fetch(f"{API}/{path}", accept)
+        if status is None or status in UNANSWERED or status >= 500:
+            self.unanswered += 1
+        return status, body
+
+    def check(self, repository):
+        """{"repository", "checks": [(name, passed, what was found)] in the order of CHECKS, "listed", "card"}: the card
+        holds what home.py shows of a listed project (numbers, its kind of judge, the API's description, its
+        addresses), None for a project not listed."""
+        results, card = {}, {"repository": repository, "page": pages_address(repository), "url": f"https://github.com/{repository}"}
+        owner, _ = repository.split("/")
+
+        status, body = self.api(f"repos/{repository}")
+        data = json_of(body) if status == 200 else None
+        if status == 200 and isinstance(data, dict):
+            if not (isinstance(data.get("full_name"), str) and data["full_name"].lower() == repository.lower()):
+                results["repository"] = (False, "GitHub's answer names another repository")
+            elif data.get("private") is not False:
+                results["repository"] = (False, "private")
+            elif data.get("archived") is not False:
+                results["repository"] = (False, "archived")
+            else:
+                results["repository"] = (True, "public, not archived")
+            spdx = (data.get("license") or {}).get("spdx_id") if isinstance(data.get("license") or {}, dict) else None
+            if isinstance(spdx, str) and spdx in LICENSES:
+                results["license"] = (True, spdx)
+            elif isinstance(spdx, str):
+                results["license"] = (False, f"{said(spdx, 40)}: not one of {', '.join(LICENSES)}")
+            else:
+                results["license"] = (False, "no license GitHub names")
+            description = data.get("description")
+            card["description"] = description[:DESCRIPTION_MOST] if isinstance(description, str) else ""
+        else:
+            why = ("moved or renamed (a redirection, not followed)" if status in (301, 302, 307, 308)
+                   else "absent, or not public (404)" if status == 404
+                   else "GitHub's API did not answer" if status is None else f"GitHub's API answered {status}")
+            results["repository"] = results["license"] = (False, why)
+
+        status, body = self.api(f"users/{owner}")
+        data = json_of(body) if status == 200 else None
+        created = instant_of(data.get("created_at")) if isinstance(data, dict) else None
+        if created is None:
+            results["owner"] = (False, "its creation date could not be read" + ("" if status == 200 else f" ({status or 'no answer'})"))
+        else:
+            days = (self.instant - created).days
+            results["owner"] = (days >= OWNER_DAYS_LEAST, f"created {hive.iso(created)[:10]}, {days} days ago ({OWNER_DAYS_LEAST} at least)")
+
+        state = self.state_of(repository, results, card)
+
+        status, body = self.api(f"repos/{repository}/readme", "application/vnd.github.raw")
+        if status == 200 and len(body) <= HTTP_BYTES:
+            results["warning"] = self.warning(repository, body.decode("utf-8", errors="replace"))
+        else:
+            results["warning"] = (False, "no README could be read" + (f" ({status or 'no answer'})" if status != 200 else " (too large)"))
+
+        status, _ = self.fetch(card["page"], "text/html")
+        results["page"] = (status == 200, f"{card['page']} answered {status or 'nothing'}")
+
+        if state is not None:
+            kinds = [need["kind"] for need in state["config"].get("needs", ())]
+            refused = sorted({kind for kind in kinds if kind not in NEEDS_ALLOWED})
+            results["needs"] = ((False, f"names a need of the kind {', '.join(refused)}: a volunteer would have to hold a particular file")
+                                if refused else (True, f"{len(kinds)} need(s), none a file or a document"))
+        else:
+            results["needs"] = (False, "its settings could not be read")
+
+        removed = self.delisted.get(repository.lower())
+        results["delisted"] = ((False, f"removed on {removed['date']} under {said(removed['rule'])}") if removed
+                               else (True, f"not named in {DELISTED_FILE}"))
+
+        checks = [(name, *results[name]) for name in CHECKS]
+        listed = all(passed for _, passed, _ in checks)
+        return {"repository": repository, "checks": checks, "listed": listed, "card": card if listed else None}
+
+    def state_of(self, repository, results, card):
+        """The checks « settings » and « alive », from the project's public state; the card's numbers. Returns
+        {"config"} when the settings loaded, else None."""
+        try:
+            read, feed = self.read_state(repository)
+        except hive.Unread as error:
+            results["settings"] = (False, f"its public state could not be read ({error.because})")
+            results["alive"] = (False, "its public state could not be read")
+            return None
+        except (hive.HiveError, OSError):
+            results["settings"] = results["alive"] = (False, "its public state could not be read")
+            return None
+        config, ledger = read[0], read[2]
+        kind = (config.get("judge") or {}).get("kind")
+        health = hive.health([repository], lambda _: read, self.instant)
+        if health["unread"]:
+            results["settings"] = (False, f"the hive's health cannot read it ({health['unread'][0]['because']})")
+        elif kind not in hive.JUDGES:
+            results["settings"] = (False, "its judge is of no kind the hive holds")
+        else:
+            results["settings"] = (True, f"they load; its judge is of the kind {kind}")
+            summary = health["projects"][0]
+            accepted = [e for e in ledger.events if e.get("type") == "verdict" and e.get("result") == "accepted"]
+            instants = [i for i in (instant_of(e.get("at")) for e in accepted) if i is not None and i <= self.instant]
+            card.update(kind=kind, open=summary["tasks"]["open"] + summary["tasks"]["dealt"], done=summary["tasks"]["done"],
+                        members=len({e.get("member_id") for e in accepted if type(e.get("member_id")) is int}),
+                        last=hive.iso(max(instants)) if instants else None)
+        data = json_of(feed) if isinstance(feed, bytes) else None
+        written = instant_of(data.get("generated_at")) if isinstance(data, dict) else None
+        if written is None:
+            results["alive"] = (False, "no feed with the instant of a run on its branch hive-state")
+        elif written > self.instant + AHEAD:
+            results["alive"] = (False, f"its feed is dated {hive.iso(written)}, ahead of now")
+        else:
+            hours = (self.instant - written).total_seconds() / 3600
+            results["alive"] = (hours <= ALIVE_HOURS, f"a run wrote its feed at {hive.iso(written)}, {max(hours, 0):.1f} hours ago "
+                                                      f"({ALIVE_HOURS} at most)")
+        return {"config": config} if results["settings"][0] else None
+
+    @staticmethod
+    def warning(repository, text):
+        sentence = [m.start() for m in re.finditer(re.escape(WARNING_SENTENCE), text)]
+        line = [m.start() for m in re.finditer(re.escape(LINE_START + repository) + r"(?![A-Za-z0-9._-])", text, re.IGNORECASE)]
+        if not sentence:
+            return False, f"no « {WARNING_SENTENCE} »"
+        if not line:
+            return False, f"no entry line « {LINE_START}{repository} »"
+        apart = min(abs(a - b) for a in sentence for b in line)
+        return apart <= BESIDE_CHARS, f"the warning and the entry line, {apart} characters apart ({BESIDE_CHARS} at most)"
+
+
+def lines_of(result):
+    """What `check` prints of one project: a line per check, then LISTED or NOT-LISTED."""
+    repository = result["repository"]
+    printed = [f"{'PASS' if passed else 'FAIL'} {repository} {name}: {said(found, 300)}" for name, passed, found in result["checks"]]
+    failed = sum(1 for _, passed, _ in result["checks"] if not passed)
+    printed.append(f"LISTED {repository}" if result["listed"] else f"NOT-LISTED {repository} ({failed} of {len(CHECKS)} checks failed)")
+    return printed
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Whether projects may be listed on the hive's home page (from public data, no account).")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("check", help="check one project, or every project hive/projects.json names")
+    p.add_argument("repository", nargs="?", help="owner/name")
+    p.add_argument("--all", action="store_true", help="every project hive/projects.json names")
+    p.add_argument("--registry", default=str(Path(__file__).resolve().parents[2]), help="the hive's repository (default: this one)")
+    args = parser.parse_args(argv)
+    if args.all == (args.repository is not None):
+        parser.error("check: a repository (owner/name), or --all")
+    try:
+        if args.all:
+            projects = hive.read_projects(args.registry)
+        elif hive.REPO_NAME.match(args.repository):
+            projects = [args.repository]
+        else:
+            parser.error("check: a repository as owner/name")
+        listing = Listing(args.registry)
+    except hive.HiveError as error:
+        print(f"listing: {said(error, 300)}", file=sys.stderr)
+        return 2
+    every = True
+    for repository in projects:
+        result = listing.check(repository)
+        every = every and result["listed"]
+        print("\n".join(lines_of(result)), flush=True)
+    return 0 if every else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

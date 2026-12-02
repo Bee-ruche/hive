@@ -25,11 +25,13 @@ publishes the cut that passes the gate ([docs/protocol.md](docs/protocol.md), "T
   a project that calls it after the run ([docs/hosting.md](docs/hosting.md), "The project's page, after each run").
 - `.github/workflows/next.yml`: the project's next run, asked for after each run by the run itself, for a project that
   calls it after the run ([docs/hosting.md](docs/hosting.md), "The next run, asked for by the run").
+- `.github/workflows/home.yml`: the hive's own home page, built on a schedule and deployed to this repository's GitHub
+  Pages once a maintainer enables them ("The hive's home page", below).
 - `tools/hive/`: the hive's tool (`hive.py`: the steps of a run and the volunteer's commands), the project's page
-  (`page.py`), how a job of a run takes an earlier job's files (`artifact.py`), and their tests; and the local bee:
-  the volunteer's worker on Windows, macOS or Linux through Docker (`local.sh`; a PowerShell shim, `local.ps1`, not
-  yet used by the guides; the image's `Dockerfile`; the network gate `egress.py`; [docs/join.md](docs/join.md), "On a
-  machine of yours, through Docker").
+  (`page.py`), the hive's home page and its listing (`home.py`, `listing.py`), how a job of a run takes an earlier
+  job's files (`artifact.py`), and their tests; and the local bee: the volunteer's worker on Windows, macOS or Linux
+  through Docker (`local.sh`; a PowerShell shim, `local.ps1`, not yet used by the guides; the image's `Dockerfile`; the
+  network gate `egress.py`; [docs/join.md](docs/join.md), "On a machine of yours, through Docker").
 - `tools/judge/`: the judges the hive calls, the common judge and the reference judge, with their containers, their
   toy projects and their tests.
 - `hive/settings.json`: every setting of a project's file, described, with its bounds and recommended values.
@@ -37,12 +39,39 @@ publishes the cut that passes the gate ([docs/protocol.md](docs/protocol.md), "T
   `hive.py report` and the issue templates of `.github/ISSUE_TEMPLATE/`, how projects tell the hive what goes wrong
   ([docs/cutter.md](docs/cutter.md), "Feedback from projects to the hive"). A weakness is reported privately:
   [SECURITY.md](SECURITY.md).
+  A project it names is listed on the hive's home page when it passes the listing's checks; `hive/delisted.json` names
+  the projects a person removed from that page on a report.
 - `examples/project/`: what a project holds for the hive (its settings, its tasks, the workflow that calls the run),
   as the first test project, miniz, holds them; `examples/reference-project/`: the second test project's settings
   and tasks, whose judge is of the second kind.
 - `.claude/skills/bee-worker/`: the volunteer worker's guide; `.claude/skills/bee-cutter/`: the project cutter's;
   `.claude/skills/bee-architect/`: the guide an architect's own AI follows to put a project in the hive.
 - `docs/`: the protocol's text.
+
+## The hive's home page
+
+The hive lists the projects that run it on a home page of its own (`tools/hive/home.py`, deployed by
+`.github/workflows/home.yml` to this repository's GitHub Pages, which only a maintainer can enable). A project asks to
+be listed by a pull request that adds its repository to `hive/projects.json`. **Admission is mechanical: no person
+chooses.** At each build, `tools/hive/listing.py` reads public data alone, with no account, and the page shows a card
+(its name, GitHub's description of it, its kind of judge, its tasks open and done, its members, its last acceptance,
+its entry line with the warning beside it) for each project that passes every check:
+
+- its repository is public, not archived, under one of the licenses approved by the OSI that the listing names (MIT,
+  Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0, GPL-2.0, GPL-3.0, LGPL-2.1, LGPL-3.0, AGPL-3.0, Unlicense);
+- the account or organisation that owns it is 90 days old at least;
+- its settings load with the hive's own loader, and its judge is of a kind the hive holds;
+- a run of the hive wrote its feed (`feed.json` on its branch `hive-state`) less than 24 hours ago;
+- its README holds the hive's warning beside its entry line ([docs/architect.md](docs/architect.md), "A warning beside
+  the line");
+- its public page answers, at `https://<owner>.github.io/<name>/`;
+- its settings ask a volunteer to hold no particular file: no need of the kind `file` or `document`;
+- it is not named in `hive/delisted.json`.
+
+`python3 tools/hive/listing.py check <owner/name>` (or `check --all`) prints the same checks, one line each. A person
+(the founder by default) may only remove a listed project afterwards, on a report that it breaks the published rules
+([docs/listing.md](docs/listing.md)), by naming it in `hive/delisted.json` with the date and the rule. The page
+holds nothing of a project's files but numbers, its name and GitHub's description, escaped, and loads nothing.
 
 ## Where things stand
 

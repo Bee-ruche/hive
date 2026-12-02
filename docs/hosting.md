@@ -801,6 +801,38 @@ run that asked for them of every project would fail where they are not given. Th
 file itself (`TestThePageWorkflow` in `tools/hive/test_page.py`): its two jobs word for word, the rules
 they obey, the example caller, and the steps that make the page, run with bash.
 
+## Being listed on the hive's home page
+
+The hive's own home page lists the projects that run it (README.md of `Bee-ruche/hive`, "The hive's home page"). A
+project asks to be listed by a pull request to `Bee-ruche/hive` that adds its repository, as `owner/name`, to
+`hive/projects.json`. Before it asks, its lead can see what the listing will find:
+`python3 tools/hive/listing.py check <owner/name>`, with no account, prints one line per check, `PASS` or `FAIL`.
+
+What it must pass, each read from public data at every build of the page:
+
+- **The repository**: public, not archived, under the name the list gives (a repository renamed or moved is changed
+  in the list by a pull request), and under one of the licenses approved by the OSI that the listing names, as
+  GitHub's API names it (MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0, GPL-2.0, GPL-3.0, LGPL-2.1,
+  LGPL-3.0, AGPL-3.0, Unlicense).
+- **Its owner**: the account or organisation that owns it was created 90 days ago at least.
+- **Its settings**: `hive/project.json` on the published branch loads with the hive's own loader, its judge is of a
+  kind the hive holds, and its state can be read as `hive.py health` reads it.
+- **Its runs**: a run wrote the project's feed (`feed.json` on `hive-state`, which the record job writes at every run)
+  less than 24 hours ago.
+- **Its README**: the warning of [architect.md](architect.md) ("A warning beside the line") beside the entry line,
+  that is the sentence "Before you paste this line" and the line's own text, "Work for the hive on <owner/name>", 4000
+  characters apart at most.
+- **Its page**: `https://<owner, in lower case>.github.io/<name>/` answers HTTP 200 itself ("The project's page, after
+  each run").
+- **Nothing a volunteer must hold**: no need of the kind `file` or `document` ("What a worker's machine needs" in
+  [protocol.md](protocol.md)); programs a sandbox installs from the system's archive, and resources, are fine.
+- **Not removed**: the project is not named in `hive/delisted.json`.
+
+The hive never chooses: a project that passes every check has its card, one that fails a check has none until it
+passes again, at the next build. A person (the founder by default) may only remove a listed project afterwards, on a
+report that it breaks the published rules ([listing.md](listing.md) says them, and how to report a project), by
+naming it in `hive/delisted.json`, with the date and the rule.
+
 ## Notes on the file
 
 - **No expression appears in a `run:` line**: a text never becomes code; values reach a step through its `env:`.
