@@ -220,8 +220,8 @@ it what pasting it does, and that it is for a project one trusts. A text you may
 > **Before you paste this line:** it asks your AI assistant to work one task of `<owner/project>` for the hive, on
 > your quota. It waits in your session, up to 90 minutes each time, so keep it open. It pushes only to branches
 > named `hive/…` of your own fork, and your GitHub login and the commit are made public in the project's ledger. What
-> it pushes is given under the project's license, with your name on it. It
-> opens no pull request or issue and writes to no one. The project's code runs only in a sandbox with no network.
+> it pushes is given under the project's license, with your name on it.
+> It opens no pull request or issue and writes to no one. The project's code runs only in a sandbox with no network.
 > Without « on this machine with Docker »,
 > that sandbox's launcher, a file of this project's, runs on your machine with your git credentials within its reach:
 > use that way only on a machine or an account you give to the hive alone. With the line « on this machine with

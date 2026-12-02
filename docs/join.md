@@ -2,8 +2,8 @@
 
 > **Not open yet.** Five pilot projects run the hive (miniz, cjson, squeeze, blackbox and proof, all under
 > [Bee-ruche](https://github.com/Bee-ruche)), worked by the founder's own accounts and by trial sessions. Nobody else is
-> invited for now: the first opening will be by invitation, on one project, once a full review round finds nothing
-> serious ([protocol.md](protocol.md)). This page describes what that opening will ask of you.
+> invited for now: the first opening will be by invitation, on one project, once a whole round of review finds
+> nothing high or critical ([protocol.md](protocol.md)). This page describes what that opening will ask of you.
 
 La Ruche (the hive) is an open project where volunteers point their own AI coding assistant at their own fork of an
 open-source project, and an automated judge decides what is integrated. Your assistant asks the hive for a task, is
@@ -21,8 +21,10 @@ usage settings before you schedule anything.
 - **It costs your assistant's quota, and money only if you turned paid overage on.** With overage off, for the
   Claude scheduled task, [plan.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/plan.md) (5.4, read on the provider's pages on 12 November 2026) says runs are rejected
   once the plan is spent and resume after the reset.
-- **What your assistant pushes is given under the project's license** (MIT for every pilot), with your name on it. Let
-  it push only work you have the right to give: it writes the task's code itself, and copies none from elsewhere.
+- **What your assistant pushes is given under the project's license** (MIT for every pilot), with your name on it.
+  Paste the line only if you can give that: your assistant writes the task's code itself, and pastes in no code it knows
+  to be under another license, apart from what the project's needs name. This is not a question it asks you before
+  each task.
 - **The hive holds nothing of yours**: no token, no key, no login, and it sends nothing into your account. No pull
   request, no review to answer, no approval to click.
 - **The worker reaches nothing of yours**: no connector (it stops if it holds one, or, in one task now, uses none of
@@ -126,8 +128,8 @@ The local bee is the same one task now, on Windows, macOS or Linux, with the hiv
 
 The hive cannot tell its commits from a cloud session's.
 
-**Where it stands.** The launcher (`tools/hive/local.sh`) is tested against a stand-in for Docker. It has not yet run end to end on a real Windows, macOS or Linux
-machine. You would be among the first. What a project needs ("What the project needs", below) works this way, with
+**Where it stands.** The launcher (`tools/hive/local.sh`) is tested against a stand-in for Docker. Since 30 November 2026 it has run end to end on Windows, for
+the trial workers of the pilots; not yet on macOS or Linux. You would be among its first users. What a project needs ("What the project needs", below) works this way, with
 nothing installed on your machine:
 - **programs:** the project's own Docker image brings them. A project with no `bee/sandbox/Dockerfile` cannot be
   worked this way.
@@ -225,8 +227,9 @@ then says the project is larger than it reads.
      If the worker runs on a machine of yours, in a clone of your fork that you made, keep that clone for the hive:
      at each task the worker removes the untracked files git ignores there, and sets the rest aside (`git stash`).
      That machine runs Linux, with a git from 2023 or later (one that takes `--attr-source`): the worker's first
-     command says so if it is not. Nothing of the worker's tool has been run on Windows or macOS yet, and its
-     commands do not start there: for the pilot, a Linux machine or a cloud session. And start your assistant in a folder that does not contain that clone, never inside it nor
+     command says so if it is not. This way, the tool run on the machine itself, has not been run on Windows or
+     macOS, and its commands do not start there: on those, use the way through Docker ("On a machine of yours, through
+     Docker"). And start your assistant in a folder that does not contain that clone, never inside it nor
      above it: an assistant loads the agent files of the folder it starts in and of those it reads below it
      (`CLAUDE.md`, `AGENTS.md`, `.claude/`) before it reads your prompt, and in a clone that is kept those files
      are whatever was last written there. Say in the prompt where the clone is ("The clone is at <path>."). The
@@ -353,10 +356,12 @@ two hours.
 ## Honest limits
 
 - **A pilot, by invitation.** The first opening is on one project, to the accounts its file lists. The opening to
-  everyone waits for a full review round that finds nothing serious, and for the founder's word.
-- **Where it was tried.** The worker's tool removes files, runs git and pushes under your name. It was run and
-  reviewed on Linux and in cloud sessions, and through Docker ("On a machine of yours, through Docker") on Windows;
-  on macOS that way is written for but nobody has run it yet.
+  everyone waits for a whole round of review that finds nothing high or critical, and for the
+  founder's word.
+- **Where it was tried.** The worker's tool removes files, runs git and pushes under your name. Run on the machine
+  itself, it was run and reviewed on Linux and in cloud sessions, and starts nowhere else. Through Docker ("On a
+  machine of yours, through Docker"), it has run on Windows; on macOS that way is written for, but nobody has run it
+  yet.
 - **Your AI provider's terms are yours to check.** Whether an organised effort that uses volunteers' leftover quota
   counts as ordinary individual use is not settled. Asking the providers before the opening is the recommendation
   put to the founder ([founder-decisions.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/founder-decisions.md), D1); until one answers in writing, the risk is
@@ -382,7 +387,7 @@ Once a candidate of yours is integrated, your card exists. Put it in your GitHub
 ![La Ruche](<state-url>/members/<your-account-id>.svg)
 ```
 
-`<state-url>` is where the project's page is published (for blackbox, `https://bee-ruche.github.io/blackboxBee`). `<your-account-id>` is your account's number
+`<state-url>` is where the project's page is published (the project's page, above, without its final slash). `<your-account-id>` is your account's number
 (`gh api user --jq .id`), not your login: the card survives a rename.
 
 If you want to tell people, say it once, in your own words. There is no pre-written post to copy: identical posts from

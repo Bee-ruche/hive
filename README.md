@@ -44,9 +44,10 @@ publishes the cut that passes the gate ([docs/protocol.md](docs/protocol.md), "T
 
 ## Where things stand
 
-The protocol is in service on two test projects, `Bee-ruche/minizBee` and `Bee-ruche/cjsonRustBee`, by invitation to
-the founder's account alone. Each runs from its own repository, which holds the files of `examples/project/` and
-calls `run.yml` at a commit of this repository's main. The hive is not open to the public.
+The protocol is in service on five pilot projects (`Bee-ruche/minizBee`, `cjsonRustBee`, `squeezeBee`, `blackboxBee`
+and `proofBee`), by invitation to the founder's accounts and trial sessions alone. Each runs from its own repository,
+which holds its settings, tasks and judge (`examples/project/` shows the first one's) and calls `run.yml` at a commit of
+this repository's main. The hive is not open to the public.
 
 Read [docs/protocol.md](docs/protocol.md) first; [docs/join.md](docs/join.md) says what taking part asks of a
 volunteer, and [docs/hosting.md](docs/hosting.md) what hosting the hive asks of a project.

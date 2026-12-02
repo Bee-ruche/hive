@@ -9,9 +9,9 @@ task, does it in your fork, and pushes it there. The project's run reads your fo
 accepts becomes one commit credited to you on the project's hive branch. Start with [docs/join.md](docs/join.md).
 
 What your assistant pushes to a project is given under that project's license, with your name on it. Every pilot
-project is under MIT. Let it push only work you have the right to give: code it writes for the task, not code copied
-from elsewhere. The project's code runs only in a sandbox without network. Pasting the line is your consent to one
-task and nothing more ([docs/join.md](docs/join.md), "Honest limits").
+project is under MIT. Paste the line only if you can give that: your assistant writes the task's code itself, and
+pastes in no code it knows to be under another license, apart from what the project's needs name. The project's code runs only in a sandbox without network. Pasting the line is your consent to one
+task and nothing more ([docs/join.md](docs/join.md), "One task now, with your assistant").
 
 ## To the hive itself
 
