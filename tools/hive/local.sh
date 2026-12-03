@@ -1442,14 +1442,17 @@ folder_refused() {  # <path>: the stop on a folder of the clone, on the way to o
 }
 put_back() {  # what protected_aside set aside of the tip's, put back where it was, and said; what stands in its place
   # (written since) goes out of the clone first, as what a sandbox command made does. « back » is set before the first
-  # file is moved, and only if one is. An entry whose file could not be moved back stays in the record.
+  # file is moved, and only if one is. An entry whose file could not be moved back, or not through its folder, stays in
+  # the record.
   local path rel from count=0 made="made-in-sandbox/$OWNER/$NAME/$$$RANDOM"
   [ -f "$ASIDE_RECORD" ] && [ ! -L "$ASIDE_RECORD" ] || return 0
   LEAVE_MODE=tip
   KEPT=$(mktemp "$HIVE/.kept.XXXXXX") || die "no room under $HIVE"
   while IFS= read -r -d '' path && IFS= read -r -d '' rel; do
     from=$(aside_source "$path" "$rel") || continue
-    folder_inside "$(dirname "$path")" || folder_refused "$path"
+    # (Through a folder made a link, nothing is put back: the entry stays recorded, and « start », which removes such a
+    # link, is not kept from it.)
+    if ! folder_inside "$(dirname "$path")"; then printf '%s\0%s\0' "$path" "$rel" >> "$KEPT"; continue; fi
     PUT_BACK_PENDING=back
     if [ -e "$CLONE/$path" ] || [ -L "$CLONE/$path" ]; then
       mkdir -p "$(dirname "$HIVE/$made/$path")" && mv "$CLONE/$path" "$HIVE/$made/$path" 2>/dev/null \

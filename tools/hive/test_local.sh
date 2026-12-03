@@ -778,8 +778,9 @@ check "the listing failing after a sandbox that put nothing back: its stop alone
   '[ "$CODE" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^hive: STOP: the clone could not be listed after the sandbox" \
    && ! printf "%s\n" "$ERR" | grep -q "put back" && ! printf "%s\n" "$OUT" | grep -q "^LOCAL put-back" \
    && [ ! -e "$CLONE/CLAUDE.md" ] && [ ! -e "$CLONE/src/.claude" ] && [ "$(aside_entries)" -eq 7 ] && no_leftovers'
-# A folder on the way to one of them made a link (here, out of the clone): no placeholder is made through it, nothing is
-# put back through it, the run refused before the sandbox, the record whole.
+# A folder on the way to one of them made a link (here, out of the clone): no placeholder is made through it (the run
+# refused before the sandbox, the record whole), and nothing is put back through it (a start still runs: it removes such
+# a link).
 printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
 mkdir -p "$T/outside" && mv "$CLONE/src" "$T/src-real" && ln -s "$T/outside" "$CLONE/src"
 launch sandbox --project Bee-ruche/toy --login alice -- make
@@ -787,8 +788,9 @@ check "a folder on the way to a file set aside made a link: refused before the s
   'refused 2 "a folder of the clone on the way to src/" && [ -z "$(ls -A "$T/outside")" ] && ! ran sandbox \
    && [ "$(aside_entries)" -eq 7 ] && [ ! -e "$CLONE/CLAUDE.md" ] && no_leftovers'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
-check "put back through a folder made a link: refused, nothing written through it" eval \
-  'refused 2 "a folder of the clone on the way to src/" && [ -z "$(ls -A "$T/outside")" ] && ! ran tool && [ "$(aside_count)" = 5 ] && [ ! -e "$CLONE/CLAUDE.md" ]'
+check "put back through a folder made a link: nothing written through it, those entries kept, the start not kept from running (it removes such a link)" eval \
+  '[ "$CODE" -eq 0 ] && [ -z "$(ls -A "$T/outside")" ] && ran tool && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 5" && [ "$(aside_count)" = 5 ] \
+   && [ ! -e "$CLONE/CLAUDE.md" ] && [ "$(aside_entries)" -eq 7 ] && [ -n "$(aside_file src/CLAUDE.md)" ]'
 rm "$CLONE/src" && mv "$T/src-real" "$CLONE/src" && rmdir "$T/outside"
 # A record's entry whose file is not there (a stop between the record and the move): passed over at put back. An entry
 # an older launcher wrote, its file set aside in the clone under another name: put back from there, then set aside out
@@ -844,6 +846,10 @@ STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $ODD_TIP")" launch hive sta
 check "start: a path with a space, a comma and a colon, one with a double quote, and links, all moved out of the clone" eval \
   '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 4 ] && [ ! -e "$CLONE/$ODD_DIR/CLAUDE.md" ] && [ ! -L "$CLONE/AGENTS.md" ] && [ ! -L "$CLONE/sub/.cursor" ] \
    && [ ! -e "$CLONE/q\"d/CLAUDE.md" ] && [ -L "$(aside_file AGENTS.md)" ] && [ -L "$(aside_file sub/.cursor)" ] && none_in_clone'
+# (And an entry an older launcher wrote, its file set aside in the clone under another name: moved out of the clone
+# first, then shown by a mount as the others.)
+mkdir -p "$CLONE/old" && echo older > "$CLONE/old/CLAUDE.md.set-aside.3"
+printf '%s\0%s\0' "old/CLAUDE.md" "old/CLAUDE.md.set-aside.3" >> "$HOME/.hive/aside/Bee-ruche/toy"
 STUB_SANDBOX_STAGED="$HOME/.hive/staged/Bee-ruche/toy" STUB_SANDBOX_SEES="AGENTS.md sub/.cursor" launch sandbox --project Bee-ruche/toy --login alice -- make
 check "sandbox: a path with a space, a comma and a colon shown by a mount whose words read as Docker reads them" eval \
   '[ "$CODE" -eq 0 ] && [ "$(csv_fields "$(grep -F "target=/work/$ODD_DIR/CLAUDE.md" "$STUB_DIR/mounts.sandbox")")" = "type=bind
@@ -861,9 +867,12 @@ readonly" ] && grep -qx "type=bind,\"source=$HOME/.hive/staged/Bee-ruche/toy/sub
    && [ ! -e "$CLONE/sub/.cursor" ] && [ -L "$(aside_file AGENTS.md)" ] && no_leftovers'
 check "sandbox: a path no mount shows (a double quote) put back for the command alone, said, and set aside after it" eval \
   'printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 1" && ! grep -qF "q\"d" "$STUB_DIR/mounts.sandbox" && [ "$(aside_count)" = 1 ] \
-   && [ ! -e "$CLONE/q\"d/CLAUDE.md" ] && [ "$(cat "$(aside_file "q\"d/CLAUDE.md")")" = quoted ] && [ "$(aside_entries)" -eq 4 ] \
+   && [ ! -e "$CLONE/q\"d/CLAUDE.md" ] && [ "$(cat "$(aside_file "q\"d/CLAUDE.md")")" = quoted ] && [ "$(aside_entries)" -eq 5 ] \
    && ! printf "%s\n" "$ERR" | grep -q STOP'
-rm -rf "$CLONE/$ODD_DIR" "$CLONE/docs" "$CLONE/rules" "$CLONE/sub" "$CLONE/q\"d" "$CLONE/AGENTS.md" "$HOME/.hive/aside" "$HOME/.hive/aside-files" \
+check "sandbox: an older launcher's aside in the clone moved out of it first, then shown by a mount" eval \
+  '[ ! -e "$CLONE/old/CLAUDE.md.set-aside.3" ] && [ ! -e "$CLONE/old/CLAUDE.md" ] && [ "$(cat "$(aside_file old/CLAUDE.md)")" = older ] \
+   && grep -qx "type=bind,\"source=$(aside_file old/CLAUDE.md)\",\"target=/work/old/CLAUDE.md\",readonly" "$STUB_DIR/mounts.sandbox"'
+rm -rf "$CLONE/$ODD_DIR" "$CLONE/docs" "$CLONE/rules" "$CLONE/sub" "$CLONE/q\"d" "$CLONE/old" "$CLONE/AGENTS.md" "$HOME/.hive/aside" "$HOME/.hive/aside-files" \
   "$HOME/.hive/made-in-sandbox" "$HOME/.hive/set-aside" "$HOME/.hive/started/Bee-ruche/toy"
 
 # go: check, the clone made if there is none (here there is one), refresh, setup and next, each as the launcher runs it
