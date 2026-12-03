@@ -67,12 +67,14 @@ for imported in $(builtin compgen -A function); do builtin unset -f "$imported";
 set -u
 
 # (The tests' copy, test_local.sh, replaces these lines and no other: a folder of bare repositories for GitHub, the rule
-# that lets git read such a folder, and shorter bounds for the needs' fetch, the sandbox's command and a build.)
+# that lets git read such a folder, and shorter bounds for the needs' fetch, the sandbox's command, a build and the wait
+# for a sandbox's container removed.)
 GITHUB="https://github.com"
 FILE_PROTOCOL="never"
 NEEDS_SECONDS=1860         # how long the needs' fetch may take, at most (hive.py's own bound for all of them, and a minute)
 SANDBOX_SECONDS=10800      # how long one command in the sandbox may take, at most (a deal's three hours: beyond, its work is late anyway)
 BUILD_SECONDS=3600         # how long Docker may take to build an image, at most
+CONTAINER_SECONDS=60       # how long a sandbox's container removed is waited for, at most, until Docker lists it no more
 
 DOCKER="docker"
 GIT="git"
@@ -1593,6 +1595,7 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
   else
     # (Its container first: until it is gone, leave does not list the clone either. A mark with no name, an older or a
     # forged one: every container of this project's sandbox, by both labels.)
+    install_token
     if [ "$mode" = made ] && [[ $container =~ ^hive-sandbox-[0-9]+-[0-9]+$ ]]; then
       if remove_sandbox_container "$container"; then say "LOCAL removed-container $container"; fi
     else
@@ -1605,43 +1608,75 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
     stale_placeholders
   fi
   [ -n "$OWNER_IDS" ] || watch_clock_and_owner "$CLONE"
-  [ "$LEAVE_MODE" != made ] || QUARANTINE_OK=1
+  QUARANTINE_OK=1  # (a clone this cannot list or clear is moved aside whole, never left to stop every later command)
   aside_now "before this command (an earlier one was stopped with the tip's files put back, or in the sandbox)" "$LEAVE_MODE"
   QUARANTINE_OK=""
 }
-container_gone() {  # <id>: waited for until Docker lists no container of that id (60 s at most); 1 if it is still there
+# The sandbox's containers, as a stopped launcher may leave them: Docker asked within a short bound each time, its answers
+# held to their shape (a carriage return dropped), « no such container » told apart from a Docker that does not answer.
+# Each container this launcher runs as a sandbox carries three labels: hive.role=sandbox, hive.project=<owner>/<name>,
+# and hive.install=<this launcher's token>, made once in ~/.hive/install-token (a project's Dockerfile may give its image
+# the first two, and so a container the user runs from it; never the third).
+INSTALL_TOKEN=""
+install_token() {  # INSTALL_TOKEN, read, or made once (16 random bytes, written aside and renamed into place)
+  local file="$HIVE/install-token" written
+  if [ ! -f "$file" ] || [ -L "$file" ]; then
+    written=$(mktemp "$HIVE/.token.XXXXXX") || die "no room under $HIVE"
+    head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$written" && mv -f "$written" "$file" || { rm -f "$written"; die "no room under $HIVE"; }
+  fi
+  INSTALL_TOKEN=$(head -c 64 "$file" | tr -d '\r\n')
+  [[ $INSTALL_TOKEN =~ ^[0-9a-f]{32}$ ]] || die "$file is not a token this launcher writes: remove it, then run the command again"
+}
+docker_said() {  # <docker's words…>: what Docker answers, within 30 seconds, carriage returns dropped; 1 if it does not
+  local said
+  said=$(GIT_MEMORY_KB="" within 30 /dev/null "$DOCKER" "$@" 2>/dev/null) || return 1
+  printf '%s' "${said//$'\r'/}"
+}
+container_gone() {  # <id>: waited for until Docker lists no container of that id (CONTAINER_SECONDS at most); 1 if it is still there
   local i listed
-  for i in $(seq 60); do
-    listed=$("$DOCKER" ps -aq --no-trunc --filter "id=$1" 2>/dev/null) && [ -z "$listed" ] && return 0
-    [ "$i" -lt 60 ] && sleep 1
+  for i in $(seq "$CONTAINER_SECONDS"); do
+    listed=$(docker_said ps -aq --no-trunc --filter "id=$1") && [ -z "$listed" ] && return 0
+    [ "$i" -lt "$CONTAINER_SECONDS" ] && sleep 1
   done
   return 1
 }
-remove_sandbox_container() {  # <name>: this project's sandbox's container of that exact name removed (by the id read
-  # with its labels), and waited for until it is gone; 1 if there is none; a stop, the mark kept, if Docker does not
-  # say, if it is not this project's sandbox, or if it will not go. (« No such container » is told apart from a Docker
-  # that does not answer.)
-  local name="$1" listed said id rest
-  listed=$("$DOCKER" ps -aq --no-trunc --filter "name=^/$name\$" 2>/dev/null) \
+remove_checked() {  # <id> <name pattern>: the container of that id removed and waited for, once it is held to be this
+  # project's sandbox of this install (its id, a name the pattern matches, its three labels); 0 if it is gone (a container
+  # that vanished meanwhile included); a stop if Docker does not say, if it is another's, or if it will not go.
+  # (An older launcher's own sandbox, named by its mark, carries no token: an empty one is taken where a name was given.)
+  local id="$1" pattern="$2" said got name project role install listed
+  [[ $id =~ ^[0-9a-f]{64}$ ]] || die "Docker named a container in a way this launcher does not read: nothing is read of the clone. Tell the user"
+  if ! said=$(docker_said inspect --type container --format '{{.Id}}|{{.Name}}|{{index .Config.Labels "hive.project"}}|{{index .Config.Labels "hive.role"}}|{{index .Config.Labels "hive.install"}}' "$id"); then
+    listed=$(docker_said ps -aq --no-trunc --filter "id=$id") \
+      || die "Docker did not say what a container of the sandbox ($id) is: nothing is read of the clone. Run the command again; if it fails again, tell the user"
+    [ -z "$listed" ] && return 0
+    die "Docker did not say what a container of the sandbox ($id) is: nothing is read of the clone. Run the command again; if it fails again, tell the user"
+  fi
+  IFS='|' read -r got name project role install <<< "$said"
+  [ "$got" = "$id" ] && [[ $name =~ $pattern ]] && [ "$project" = "$OWNER/$NAME" ] && [ "$role" = sandbox ] \
+    && { [ "$install" = "$INSTALL_TOKEN" ] || { [ -z "$install" ] && [ "$pattern" != "$SANDBOX_NAMES" ]; }; } \
+    || die "a container named as this launcher's sandbox (${name#/}) is not this project's: it was left as it is, and the clone is not read. Tell the user"
+  docker_said rm -f "$id" >/dev/null
+  container_gone "$id" \
+    || die "the sandbox's container (${name#/}) could not be removed: nothing more is run on the clone. Run the command again; if it fails again, tell the user"
+}
+SANDBOX_NAMES='^/hive-sandbox-[0-9]+-[0-9]+$'
+remove_sandbox_container() {  # <name>: this project's sandbox's container of that exact name removed and waited for; 1 if
+  # there is none; a stop, the mark kept, as remove_checked says
+  local name="$1" listed id
+  listed=$(docker_said ps -aq --no-trunc --filter "name=^/$name\$") \
     || die "Docker did not answer as the sandbox's container ($name) was looked for: nothing is read of the clone. Run the command again; if it fails again, tell the user"
   [ -n "$listed" ] || return 1
-  said=$("$DOCKER" inspect --type container --format '{{.Id}} {{index .Config.Labels "hive.project"}} {{index .Config.Labels "hive.role"}}' "$name" 2>/dev/null) \
-    || die "Docker did not say what the sandbox's container ($name) is: nothing is read of the clone. Run the command again; if it fails again, tell the user"
-  id=${said%% *} rest=${said#* }
-  [[ $id =~ ^[0-9a-f]{64}$ ]] && [ "$rest" = "$OWNER/$NAME sandbox" ] \
-    || die "a container named as this launcher's sandbox ($name) is not this project's: it was left as it is, and the clone is not read. Tell the user"
-  "$DOCKER" rm -f "$id" >/dev/null 2>&1
-  container_gone "$id" \
-    || die "the sandbox's container ($name) could not be removed: nothing more is run on the clone. Run the command again; if it fails again, tell the user"
+  for id in $listed; do remove_checked "$id" "^/$name\$"; done
 }
-remove_project_sandboxes() {  # every container labelled as this project's sandbox (both labels, exact) removed, waited for
+remove_project_sandboxes() {  # every container of this project's sandbox of this install (named as this launcher names
+  # them, its three labels), each held as remove_checked holds it, removed and waited for
   local ids id
-  ids=$("$DOCKER" ps -aq --no-trunc --filter "label=hive.project=$OWNER/$NAME" --filter "label=hive.role=sandbox" 2>/dev/null) \
+  ids=$(docker_said ps -aq --no-trunc --filter "name=$SANDBOX_NAMES" --filter "label=hive.project=$OWNER/$NAME" --filter "label=hive.role=sandbox" \
+    --filter "label=hive.install=$INSTALL_TOKEN") \
     || die "Docker did not answer as this project's sandbox's containers were looked for: nothing is read of the clone. Run the command again; if it fails again, tell the user"
   for id in $ids; do
-    [[ $id =~ ^[0-9a-f]{64}$ ]] || die "Docker named a container in a way this launcher does not read: nothing is read of the clone. Tell the user"
-    "$DOCKER" rm -f "$id" >/dev/null 2>&1
-    container_gone "$id" || die "a container of this project's sandbox could not be removed: nothing more is run on the clone. Run the command again; if it fails again, tell the user"
+    remove_checked "$id" "$SANDBOX_NAMES"
     say "LOCAL removed-container ${id:0:12}"
   done
 }
@@ -1676,7 +1711,7 @@ quarantine_clone() {  # <what stopped>: the clone moved aside whole, with the re
   rm -rf "$HIVE/staged/$OWNER/$NAME"
   rm -f "$PUT_BACK_MARK"
   PUT_BACK_PENDING="" PLACEHOLDERS=()
-  say "LOCAL quarantined ~/.hive/quarantine/$OWNER/$NAME/$stamp: $1; the clone was moved there whole, nothing deleted, and nothing of it is read: the work done in it is in ~/.hive/quarantine/$OWNER/$NAME/$stamp/clone; local.sh clone makes a fresh one, and the task starts again"
+  say "LOCAL quarantined ~/.hive/quarantine/$OWNER/$NAME/$stamp: $1; the clone was moved there whole with the work done in it, nothing deleted. That folder is the user's alone: it may hold files named as an agent's instructions, and the assistant never opens nor reads anything of it. local.sh clone makes a fresh clone, and the task starts again"
   left_stop "$1: the clone was moved aside whole (LOCAL quarantined); make a fresh one with local.sh clone"
 }
 # For a command in the sandbox, the tip's files set aside stay aside: each is shown to the command, read-only, at its
@@ -2113,7 +2148,9 @@ case "$COMMAND" in
     # stopped (the assistant's tool may end it), the client is ended, and the container with it, by its name, here or
     # as the launcher leaves. (A stop that runs no trap, kill -9, leaves the container to run on.)
     sandboxing="hive-sandbox-$$-$RANDOM"
-    RUN=(run "${LIMITS[@]}" --network none --label hive.role=sandbox --label "hive.project=$OWNER/$NAME" --user "$user" --name "$sandboxing" -e HOME=/tmp/home -e LANG=C.UTF-8 \
+    install_token
+    RUN=(run "${LIMITS[@]}" --network none --label hive.role=sandbox --label "hive.project=$OWNER/$NAME" --label "hive.install=$INSTALL_TOKEN" --user "$user" \
+      --name "$sandboxing" -e HOME=/tmp/home -e LANG=C.UTF-8 \
       --tmpfs /tmp:rw,exec,mode=1777 -w /work "${MOUNTS[@]}" ${PROOF_MOUNT[@]+"${PROOF_MOUNT[@]}"})
     # (Before a placeholder is made or the command runs, the mark that a command in the sandbox may have left the clone
     # as it ran, with its container's name, cleared once everything is set aside: a launcher killed meanwhile with no trap
@@ -2124,15 +2161,21 @@ case "$COMMAND" in
     sandbox_shown "$DOCKER" "${RUN[@]}" "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
     SANDBOXING="$sandboxing"
     PUT_BACK_PENDING="${PUT_BACK_PENDING:-ran}"  # (whatever it leaves, the clone is listed again as the launcher leaves, if links_left does not)
+    # (From here on, a clone the launcher cannot list or clear is moved aside whole, as the launcher leaves too.)
+    QUARANTINE_OK=1
     GIT_MEMORY_KB="" within "$SANDBOX_SECONDS" /dev/null "$DOCKER" "${RUN[@]}" ${SHOWN_MOUNTS[@]+"${SHOWN_MOUNTS[@]}"} "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
     code=$?
-    [ "$code" -eq 0 ] || "$DOCKER" rm -f "$SANDBOXING" >/dev/null 2>&1
+    # Its container gone before the clone is listed: --rm removes it once it ends; past its bound, or once its client was
+    # stopped, it may run on; killed before Docker made it, it may come after. Looked for by its name once more, removed
+    # and waited for: if it will not go, this stops here, the mark kept, and leave tries again before it lists anything.
+    [ "$code" -eq 0 ] || docker_said rm -f "$SANDBOXING" >/dev/null
+    ( remove_sandbox_container "$SANDBOXING" || true ) \
+      || left_stop "the sandbox's container ($SANDBOXING) could not be removed after its command: the clone may still be written to"
     SANDBOXING=""
     remove_placeholders
     # A guarded name the command made, where there was none, goes out of the clone, as what else it made named as an
     # agent's instructions does (the clone listed past its bound, or such a file that cannot be moved out, moves the
     # clone aside whole: quarantine_clone).
-    QUARANTINE_OK=1
     MADE=""
     for name in $absent; do
       if [ -e "$CLONE/$name" ] || [ -L "$CLONE/$name" ]; then
