@@ -3878,6 +3878,12 @@ class TestJudgeAgainstVariants(unittest.TestCase):
         base = toy_with_four_scenarios(os.path.join(self.workdir, "base-same-mounts"), self.toy)
         with open(toy_file(base, "plugin"), "a", encoding="utf-8") as f:
             f.write(SAME_INPUTS)
+        # The base runs the same spy: B may leave no output the base does not leave (its ballast included). Only B's
+        # containers are read.
+        with open(os.path.join(base, "rle.c"), encoding="utf-8") as f:
+            spied_base = mounts_spy(f.read(), self.corpus)
+        with open(os.path.join(base, "rle.c"), "w", encoding="utf-8") as f:
+            f.write(spied_base)
         seed = next(g for g in (f"{i:02x}" * 16 for i in range(256)) if (lambda t: (lambda o, p: all(
             o.index(s) != p.index(s) for s in FOUR_SCENARIOS))(t.sample(list(FOUR_SCENARIOS), 4), t.sample(list(FOUR_SCENARIOS), 4)))(
             random.Random(bytes.fromhex(g))))
