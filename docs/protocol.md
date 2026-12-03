@@ -213,14 +213,15 @@ many branches, a fetch that failed, one that ran out of the whole of its 90 seco
 its account: three times within a day, over an hour at least (never one run alone), and the fork, with every fork of
 that account (one deleted and made again included), is read last, after every other, and not at all for six hours
 after the last of them, whatever it pushes. What may be GitHub's doing (a fetch that failed, or ran out of time)
-waits in `forks.json`, a day at most, for a run that tells it apart: one where another fork's fetch ended well, or
-where no other fetch ended badly and another fork's listing ended well (a quiet project), and where the fork fails
-again; then it is counted, at the instants it was found. A fork read whole meanwhile lets go of it: an incident of
-GitHub's, where every fetch fails, counts against nobody however long it lasts. Two forks that fail together at every
-run keep each other waiting on a quiet project; they take their quarter of the time at most (below).
+is counted only in a run that tells it apart, one finding for one run: a run where another fork's fetch ended well
+counts a first failure at once; one found in a run that could not tell it apart waits in `forks.json`, a day at most,
+and is counted at a later failure of the same fork, in a run where another fork's fetch ended well, or where no other
+fetch ended badly and another fork's listing ended well (a quiet project). A fork read whole meanwhile lets go of what
+waited: an incident of GitHub's, where every fetch fails, counts against nobody however long it lasts.
 A fork whose account holds a live deal or duty is never read last nor kept waiting so: when what was last found of it
 was a fetch that failed or ran out of time, or tips too long to read, its account is read after the others that hold
-one, with half its three minutes at each such run, 40 seconds at least. Every other fork last found so takes, with
+one (and the account's other fork is begun only within half its three minutes at each such run, 40 seconds at least);
+the fork itself has its 90 seconds to be fetched all the same. Every other fork last found so takes, with
 the others, a quarter of the reading's time at most. A fork so waiting holds nothing
 for the hive when what was last found of it was its owner's doing (heavy, too many branches), and is not read, at no
 cost, when it was a fetch that failed or ran out of time. The state keeps 5000 such forks and 5000 such accounts at
@@ -233,9 +234,11 @@ holds no such repository, or it is another account's, or no longer a fork of the
 stands, or does not answer, the list left it out, and the fork was not read. What the state remembers of a fork the
 list left out is kept: a list may be cut short. A run reads the list a page of 100 forks at a time, newest first, 200
 pages at most within two minutes: a page that fails, or a list longer than that, leaves the forks of the pages read
-read as usual, and the others waiting, at no cost to anybody. The forks the hive knows by their number are read whatever the
-list holds: GitHub is asked about each one it left out (300 at most, within a minute), first those of live deals and
-duties, then those the hive remembers read of guardians, trusted and active accounts, then those whose ask stands. A
+read as usual, and the others waiting, at no cost to anybody. The fork a live deal or duty was dealt in is read whatever the
+list holds: GitHub is asked about it by its number when the list leaves it out. When the list was cut short, so are
+the forks whose ask stands and those the hive remembers read of guardians, trusted and active accounts, the most
+recent first (300 at most, within a minute); one GitHub says it holds no more is let go. A run asks GitHub 500
+questions at most while it reads the forks (the list's pages, these, the accounts asked about). A
 fork GitHub's list says was pushed to last when the hive last read it whole, a read that found nothing, and that holds
 no ask, deal or duty, is not listed again until the list says another push (`forks.json` keeps that instant for 20 000 forks at most, a week);
 the forks that changed are read first. `accounts.json` keeps the accounts a fork of which was listed at the last run
