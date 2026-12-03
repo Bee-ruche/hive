@@ -6252,7 +6252,7 @@ class TestIgnoreList(Base):
         self.assertEqual((sorted(ignored["1101"]), len(ignored["1666"])), (sorted(mine), 4),
                          "alice's entries are untouched, and mallory's hold what is at her branch tips now, no more")
         candidate = self.alice.fresh("work").submit("toy-0001")
-        with mock.patch.object(hive, "commit_message", side_effect=lambda repo, sha: self.assertEqual(sha, candidate) or
+        with mock.patch.object(hive, "commit_message", side_effect=lambda repo, sha, timeout=300: self.assertEqual(sha, candidate) or
                                sh("git", "cat-file", "commit", sha, cwd=repo).stdout.split("\n\n", 1)[1]):
             self.assertEqual(self.one(self.w.run())["result"], "accepted", "her fork is still read, and only what is new in it")
 
