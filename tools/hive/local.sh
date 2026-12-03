@@ -1702,7 +1702,7 @@ made_place() {  # MADE: a folder of its own below ~/.hive/made-in-sandbox/<owner
   # function that asks (each sets MADE="" first), relative to ~/.hive
   local stamp
   [ -z "$MADE" ] || return 0
-  stamp=$(new_stamp "made-in-sandbox/$OWNER/$NAME") || die "no room under $HIVE"
+  stamp=$(new_stamp "made-in-sandbox/$OWNER/$NAME") || return 1  # (the move that needs it then fails, and says so)
   MADE="made-in-sandbox/$OWNER/$NAME/$stamp"
 }
 MADE=""

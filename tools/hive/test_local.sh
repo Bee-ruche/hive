@@ -1132,9 +1132,11 @@ check "a tip mark whose clone cannot be listed, Docker answering: the clone move
   '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ ! -e "$PUT_BACK_MARK" ] && ! ran tool \
    && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: the clone could not be listed before this command"'
 unquarantine
-# A file that cannot be moved out of the clone as the next command sets aside (here, a folder no one may write to): the
-# clone moved aside whole, with the record and its files, said by one line; local.sh clone then makes a fresh one.
+# A file that cannot be moved out of the clone as the next command sets aside (here, the folder of what a sandbox made
+# cannot be made: a file stands in its place; a folder made read-only gets its rights back first, and is no such case):
+# the clone moved aside whole, with the record and its files, said by one line; local.sh clone then makes a fresh one.
 mkdir -p "$CLONE/ro9" && echo foreign > "$CLONE/ro9/CLAUDE.md" && chmod a-w "$CLONE/ro9"
+rm -rf "$HOME/.hive/made-in-sandbox/Bee-ruche/toy" && mkdir -p "$HOME/.hive/made-in-sandbox/Bee-ruche" && : > "$HOME/.hive/made-in-sandbox/Bee-ruche/toy"
 put_back_mark_made() { mkdir -p "${PUT_BACK_MARK%/*}" && echo "made $DEEP_TIP" > "$PUT_BACK_MARK"; }
 put_back_mark_made
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
@@ -1147,6 +1149,7 @@ check "a file that cannot be moved out as the next command sets aside: the clone
 launch clone --project Bee-ruche/toy --login alice
 check "after a quarantine, local.sh clone makes a fresh clone" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL clone $CLONE" && ran clone'
 unquarantine && chmod u+w "$CLONE/ro9" && rm -rf "$CLONE/ro9"
+rm -f "$HOME/.hive/made-in-sandbox/Bee-ruche/toy"
 # A listing past its bound where a command in the sandbox may have run (a copy whose bound is 2000 bytes): as the next
 # command sets aside, and after a sandbox run, the clone moved aside whole, never a stop that every later command meets.
 sed 's|^LISTED_BYTES=8000000 |LISTED_BYTES=2000    |' "$LAUNCHER" > "$T/local-small.sh"
