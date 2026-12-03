@@ -100,9 +100,9 @@ runs ».
   hive chooses none), the rules a listed project keeps, and how to report one.
 - [PRIVACY.md](PRIVACY.md): what a project records about the people who work for it, where, and what they can ask.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): how to contribute, and how to report a weakness.
-- **No warranty.** This states the intent of those who build the hive until a license is chosen for this
-  repository, which will then say it in its own terms. The hive's protocol, tools and judges are given as they are,
-  without any warranty, express or implied, of fitness for a purpose or of freedom from faults. Those who build them
-  do not mean to be liable for any harm that comes of using them: to a volunteer's machine or account, to a project,
-  or to anyone else. A project is its architect's, and its files, tasks and code are theirs to answer for. Until that
-  license is chosen, nothing here is licensed for reuse beyond reading it and taking part in a project.
+- [LICENSE](LICENSE): this repository (the hive's protocol, tools, judges and texts) is under the MIT License. A
+  project's own code stays under the project's license.
+- **No warranty.** As the MIT License says in its own terms, the hive's protocol, tools and judges are given as they
+  are, without any warranty, express or implied, of fitness for a purpose or of freedom from faults. Those who build
+  them are not liable for any harm that comes of using them: to a volunteer's machine or account, to a project, or to
+  anyone else. A project is its architect's, and its files, tasks and code are theirs to answer for.

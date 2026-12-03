@@ -63,7 +63,7 @@ assistant loads its fork's agent files before it reads its owner's words.
    the goal, the step and the bounds, every setting, who is invited, every push to the project, every merge. What
    is set on GitHub's site you prepare, and the architect applies ("6. The repository's settings"). You change
    `<published>` only by the pushes this guide lists, each with the architect's yes; no force-push, no deletion, no
-   rewriting of history, on any branch. Where a decision is the hive's founder's (the hive's licence, inviting
+   rewriting of history, on any branch. Where a decision is the hive's founder's (inviting
    people while the hive's review is not finished, opening a project to any account, listing it among the hive's
    projects), say so, and do not act as if it were taken.
 4. **No secret.** No token, key or password, no e-mail address and no address that carries a credential, in a
@@ -118,7 +118,7 @@ the charter's first section.
    run clones it and lists its forks with no account), so the architect must also have the right to publish all it
    holds, data included. You do not judge a licence or a law: where the answer is not plainly yes, say so, and the
    architect settles it before you go on. The project's own licence is the architect's choice; the hive's own
-   licence is not decided yet, and is the founder's.
+   repository is under the MIT License, which binds no project.
 
 **When nothing a machine can check exists**, say it plainly: « The hive cannot take this project as it is: its
 judge would have to be a person, and the hive has none. » Then say what can be done: take a part a machine can
