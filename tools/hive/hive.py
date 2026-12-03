@@ -1901,8 +1901,8 @@ class GhApi:
             raise HiveError("gh api: an answer that is not JSON") from None
 
     def forks(self, repo):
-        """GitHub's list of the project's forks, newest first, a page of FORKS_PAGE at a time: FORKS_PAGES_MOST pages
-        at most, within FORKS_LIST_SECONDS in all. Raises ListCut, which carries the forks of the pages read, when a
+        """GitHub's list of the project's forks, newest first, a page of FORKS_PAGE at a time until a page holds none:
+        FORKS_PAGES_MOST pages at most, within FORKS_LIST_SECONDS in all. Raises ListCut, which carries the forks of the pages read, when a
         page fails, or the list goes on beyond either bound: the plan reads those, and the others wait (discover)."""
         listed, until = [], time.monotonic() + FORKS_LIST_SECONDS
         for page in range(1, FORKS_PAGES_MOST + 1):
@@ -1915,9 +1915,9 @@ class GhApi:
                                          timeout=max(1, min(API_SECONDS, left)))
             except HiveError as error:
                 raise ListCut(str(error), listed) from None
-            listed.extend(lines)
-            if len(lines) < FORKS_PAGE:
+            if not lines:  # (the end of the list: a page with nothing, whatever the pages before held)
                 return listed
+            listed.extend(lines)
         raise ListCut(f"GitHub's list of forks is longer than {FORKS_PAGES_MOST} pages", listed)
 
     def user(self, login):
@@ -2822,7 +2822,7 @@ DEMOTE_HOURS = 6  # ... and not at all for this many hours after the last of the
 STALE_DAYS = 7  # what the state remembers of a fork nothing was found of for this many days is let go (forks_pruned)
 COSTLY_KEPT_MOST = 5000  # the most forks the state remembers as costly
 ASKING_DAYS = 2  # for how long an ask left standing reads its fork early (fork_tier): then it is read as any other
-ASKED_DAYS = 2 * ASKING_DAYS  # an account's first ask found standing anchors those days for this long, asks withdrawn and made again included
+ASKED_DAYS = ASKING_DAYS  # an account's first ask found standing is kept while it stands and this long after: made again, it is the same ask
 ASKING_KEPT_MOST = 2000  # the most standing asks the state remembers (and the most accounts' first asks)
 UNREAD_KEPT_MOST = 5000  # the most accounts whose answer the hive could not read that the state remembers, for the day
 OWNERS_KEPT_MOST = 5000  # the most accounts whose forks were found costly within STRIKES_HOURS that the state remembers
@@ -2968,8 +2968,8 @@ def costly_ok(entry):
 def forks_ok(data):
     """The state's FORKS_FILE as the hive writes it: {"costly": {fork's number: costly_entry}, "asking": {fork's number:
     the instant its account's ask was first found standing}, "unread": {account's number: the day GitHub's answer about
-    it could not be read}, "owners": {account's number: owner_struck}, "asked": {account's number: the
-    instant its ask was first found standing}}, each within its bound."""
+    it could not be read}, "owners": {account's number: owner_struck}, "asked": {account's number: {"since":
+    the instant its ask was first found standing, "seen": the last}}}, each within its bound."""
     def numbered(part, most, ok):
         return isinstance(data[part], dict) and len(data[part]) <= most and all(isinstance(k, str) and bool(FORK_ID.match(k)) and ok(v)
                                                                              for k, v in data[part].items())
@@ -2979,17 +2979,17 @@ def forks_ok(data):
             and numbered("unread", UNREAD_KEPT_MOST, lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v)))
             and numbered("owners", OWNERS_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"why", "strikes"} and v["why"] in COSTLY
                          and isinstance(v["strikes"], list) and 1 <= len(v["strikes"]) <= STRIKES_KEPT and all(stamp(at) for at in v["strikes"]))
-            and numbered("asked", ASKING_KEPT_MOST, stamp))
+            and numbered("asked", ASKING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"since", "seen"} and stamp(v["since"]) and stamp(v["seen"])))
 
 
 def forks_pruned(state, instant):
     """What the state keeps of the forks, within its bounds: a costly fork's entry until STALE_DAYS after its time to be
     tried again and its last strike, the most recent COSTLY_KEPT_MOST of them; an account's strikes while one is within
-    STRIKES_HOURS, OWNERS_KEPT_MOST accounts at most; the asks within ASKING_DAYS of their account's first, and those first asks within
-    ASKED_DAYS, the ASKING_KEPT_MOST most recent of each; the accounts whose answer could not be read today,
-    UNREAD_KEPT_MOST at most. A fork GitHub's list did not hold keeps its entries (a list may be cut short): they go only
-    as they grow old, or when the bound needs their room. What has grown old goes first, and the bound takes the most
-    recent of what is left."""
+    STRIKES_HOURS, OWNERS_KEPT_MOST accounts at most; the asks within ASKING_DAYS of their account's first, and those
+    first asks ASKED_DAYS after the ask was last found standing, the ASKING_KEPT_MOST most recent of each; the accounts
+    whose answer could not be read today, UNREAD_KEPT_MOST at most. A fork GitHub's list did not hold keeps its entries
+    (a list may be cut short): they go only as they grow old, or when the bound needs their room. What has grown old
+    goes first, and the bound takes the most recent of what is left."""
     stale = instant - dt.timedelta(days=STALE_DAYS)
 
     def latest(entry):
@@ -3006,7 +3006,7 @@ def forks_pruned(state, instant):
             "asking": recent(state["asking"], parse_iso, instant - dt.timedelta(days=ASKING_DAYS), ASKING_KEPT_MOST),
             "unread": {k: day for k in unread},
             "owners": recent(owners, lambda v: max(map(parse_iso, v["strikes"])), instant - dt.timedelta(hours=STRIKES_HOURS), OWNERS_KEPT_MOST),
-            "asked": recent(state["asked"], parse_iso, instant - dt.timedelta(days=ASKED_DAYS), ASKING_KEPT_MOST)}
+            "asked": recent(state["asked"], lambda v: parse_iso(v["seen"]), instant - dt.timedelta(days=ASKED_DAYS), ASKING_KEPT_MOST)}
 
 
 def read_forks(folder):
@@ -3051,9 +3051,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     and no more bytes than one fetch may write; beyond either, it holds nothing for the hive until it holds less.
     FORKS_PER_ACCOUNT forks of one account are read in a run. An account the hive has not asked GitHub about is asked
     when one of its forks is first reached, before it is listed (eligible, ACCOUNT_LOOKUPS_MOST): an account too young,
-    or not a person's, costs no listing then nor afterwards, however many forks it holds. Within their tier, the forks of
-    the accounts not known come after those of the accounts the hive knows; once the run may ask about no other
-    account, they wait, unlisted.
+    or not a person's, costs no listing then nor afterwards, however many forks it holds. Once the run may ask about no other account,
+    the forks of the accounts not known wait, unlisted.
 
     WHAT THE RUNS REMEMBER OF THE FORKS (`forks_state`, the state's FORKS_FILE: read_forks; brought up to date here,
     for the plan to hand on). A fork found heavy, with more new branches than the hive reads, or too long to read, on
@@ -3174,12 +3173,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     levels = {fork["repo_id"]: fork_tier(fork, first, guardians, roles, asking, costly.get(str(fork["repo_id"])), instant, owned.get(str(fork["id"])))
               for fork in chosen}
 
-    def unknown(fork):
-        # Within tiers 3 and 4: first the accounts the hive asked GitHub about before, then the others, whose questions
-        # to GitHub take their time: thousands of new accounts never come before an account the hive knows.
-        return levels[fork["repo_id"]] >= len(TIER_SHARES) and str(fork["id"]) not in accounts
     order = secrets.token_bytes(16)  # (drawn here, at each run, and kept nowhere: nobody knows the order before the run reads)
-    forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], unknown(fork), hashlib.sha256(order + str(fork["repo_id"]).encode()).hexdigest()))
+    forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], hashlib.sha256(order + str(fork["repo_id"]).encode()).hexdigest()))
     # An account that is not here has no fork the hive reads for a member (a fork the project bars is one of them,
     # even when it is read for its owner's rulings or duties).
     reads = {fork["id"]: False for fork in forks if not barred(fork, config)}
@@ -4300,12 +4295,12 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     # A plan with nothing to remember and nothing to clear says nothing of it.
     # An ask keeps the instant its account's ask was first found standing: it reads its fork early for ASKING_DAYS from
     # then, and no longer, however long it stands, and whether it was withdrawn and made again meanwhile (the state
-    # keeps that instant ASKED_DAYS, whatever the account does).
+    # keeps that instant while the ask stands, and ASKED_DAYS after it was last found standing).
     kept_for = {sha for deal in conditional_deals for sha in deal["asks"]}  # (an ask a conditional deal will use once the run has answered)
     for repo_id, member_id in sorted({(str(e["repo_id"]), str(e["member_id"])) for e in entries if e["action"] == "ready" and e["sha"] not in kept_for
                                       and e["sha"] not in ignored.get(str(e["repo_id"]), ())}):
-        since = forks_state["asked"].get(member_id) or old_forks["asking"].get(repo_id) or iso(instant)
-        forks_state["asked"][member_id] = forks_state["asking"][repo_id] = since
+        since = (forks_state["asked"].get(member_id) or {}).get("since") or old_forks["asking"].get(repo_id) or iso(instant)
+        forks_state["asked"][member_id], forks_state["asking"][repo_id] = {"since": since, "seen": iso(instant)}, since
     forks_state.update(forks_pruned(forks_state, instant))
     nothing = empty_forks()
     return {"protocol": PROTOCOL, "project": config["project"], "settings": settings, "tip": tip, "at": iso(instant), "key": key,

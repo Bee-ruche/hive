@@ -1746,9 +1746,8 @@ class TestMembers(Base):
             self.assertEqual(self.w.run(), [])
 
     def test_forks_the_hive_does_not_read_are_not_even_listed_and_github_is_asked_once_about_an_account(self):
-        """A banned or uninvited account's fork costs nothing at all; a young account's costs one listing and one question,
-        once: the hive lists a fork before it asks GitHub about an account it does not know yet, and asks only for a fork
-        that holds a new tip."""
+        """A banned or uninvited account's fork costs nothing at all; a young account's costs one question, once, and no
+        listing: the hive asks GitHub about an account it does not know yet before it lists the account's fork."""
         self.w.set_config({"members": {"banned": [777]}})
         self.w.fork("banned", 777).submit("toy-0001")
         young = self.w.fork("young", 778, created="2026-10-01T00:00:00Z")
@@ -1770,7 +1769,7 @@ class TestMembers(Base):
             first = (sorted(set(listed)), sorted(set(asked)))
             listed.clear(), asked.clear()
             self.assertEqual(self.w.run(), [])
-        self.assertEqual(first, (["alice.git", "young.git"], ["alice", "young"]), "the banned one: neither asked about nor listed")
+        self.assertEqual(first, (["alice.git"], ["alice", "young"]), "the banned one: neither asked about nor listed; young, not listed")
         self.assertEqual((sorted(set(listed)), asked), (["alice.git"], []), "afterwards GitHub is asked nothing, and young is not listed")
         self.assertEqual(hive.read_accounts(self.w.state), {"101": "2020-01-01T00:00:00Z", "778": "2026-10-01T00:00:00Z"})
         with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-12-30T12:00:00Z"}):
@@ -4242,7 +4241,7 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         self.w.deal(self.alice, "toy-0002")  # (her deal is live: her ask stands)
         self.alice.ready()
         made = self.w.plan()
-        self.assertEqual(made["forks"], {**hive.empty_forks(), "asking": {"1101": NOW}, "asked": {"101": NOW}})
+        self.assertEqual(made["forks"], {**hive.empty_forks(), "asking": {"1101": NOW}, "asked": {"101": {"since": NOW, "seen": NOW}}})
         self.w.record()
         self.assertEqual(hive.read_forks(self.w.state), made["forks"])
         with mock.patch.dict(os.environ, {"HIVE_NOW": LATER}):
@@ -4257,12 +4256,13 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                  "unread": {"5": "2026-11-11", "6": "2026-11-12"},
                  "owners": {"7": {"why": "slow", "strikes": ["2026-11-11T11:00:00Z", "2026-11-12T11:00:00Z"]},
                             "8": {"why": "heavy", "strikes": ["2026-11-11T11:00:00Z"]}, "9": {"why": "many", "strikes": ["2026-11-12T10:00:00Z"]}},
-                 "asked": {"13": "2026-11-08T11:00:00Z", "14": "2026-11-09T13:00:00Z", "15": "2026-11-12T00:00:00Z"}}
+                 "asked": {"13": {"since": "2026-11-08T11:00:00Z", "seen": "2026-11-10T11:00:00Z"}, "14": {"since": "2026-11-01T00:00:00Z", "seen": "2026-11-10T13:00:00Z"},
+                           "15": {"since": "2026-11-12T00:00:00Z", "seen": "2026-11-12T00:00:00Z"}}}
         with mock.patch.object(hive, "COSTLY_KEPT_MOST", 2), mock.patch.object(hive, "ASKING_KEPT_MOST", 1), \
                 mock.patch.object(hive, "OWNERS_KEPT_MOST", 1):
             pruned = hive.forks_pruned(state, hive.parse_iso(NOW))
         self.assertEqual((sorted(pruned["costly"]), pruned["asking"], pruned["unread"]), (["3", "4"], {"2": "2026-11-12T00:00:00Z"}, {"6": "2026-11-12"}))
-        self.assertEqual((pruned["owners"], pruned["asked"]), ({"7": {"why": "slow", "strikes": ["2026-11-12T11:00:00Z"]}}, {"15": "2026-11-12T00:00:00Z"}))
+        self.assertEqual((pruned["owners"], pruned["asked"]), ({"7": {"why": "slow", "strikes": ["2026-11-12T11:00:00Z"]}}, {"15": state["asked"]["15"]}))
         pruned = hive.forks_pruned(state, hive.parse_iso(NOW))
         self.assertEqual((sorted(pruned["costly"]), sorted(pruned["asking"]), sorted(pruned["owners"]), sorted(pruned["asked"])),
                          (["2", "3", "4"], ["2", "3"], ["7", "9"], ["14", "15"]),
@@ -4276,7 +4276,7 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         empty = hive.empty_forks()
         for wrong in ({"costly": {}, "asking": {}}, {"costly": {}, "asking": {}, "unread": {}}, {**empty, "asking": ["1101"]}, {**empty, "costly": {"x": {}}},
                       {**empty, "asking": {"1101": "now"}}, {**empty, "unread": {"1": "yesterday"}}, {**empty, "owners": {"1": {"why": "slow", "strikes": []}}},
-                      {**empty, "owners": {"1": {"why": "tired", "strikes": [NOW]}}}, {**empty, "asked": {"x": NOW}}, {**empty, "more": {}}, []):
+                      {**empty, "owners": {"1": {"why": "tired", "strikes": [NOW]}}}, {**empty, "asked": {"x": {"since": NOW, "seen": NOW}}}, {**empty, "asked": {"1": NOW}}, {**empty, "more": {}}, []):
             self.assertFalse(hive.forks_ok(wrong), wrong)
         with mock.patch.object(hive, "ASKING_KEPT_MOST", 0):
             self.assertFalse(hive.forks_ok({**empty, "asking": {"1": NOW}}), "beyond its bound")
@@ -4285,22 +4285,24 @@ class TestWhatTheRunsRememberOfTheForks(Base):
 
     def test_an_ask_reads_its_fork_early_for_two_days_from_its_accounts_first_ask_whatever_is_withdrawn(self):
         """An ask withdrawn and made again is the same account's ask: it reads its fork early within ASKING_DAYS of the
-        first one, which the state keeps ASKED_DAYS; then an ask that stands, or comes, is read as any other's, and only
-        once that first ask is let go does a new one count from its own instant."""
+        first one, which the state keeps while the ask stands and ASKED_DAYS after it last stood; an ask that stands
+        longer is read as any other's. Only an ask made once the first is let go counts from its own instant."""
         self.w.set_config({"members": {"deals_per_day": 1}})
         self.w.deal(self.alice, "toy-0002", hours=24 * 10)  # (her deal is live all along: her ask stands)
         self.alice.ready()
-        (self.w.state / hive.FORKS_FILE).write_text(json.dumps({**hive.empty_forks(), "asked": {"101": NOW}}))  # (asked at NOW, withdrawn since)
-        with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-13T12:00:00Z"}):
+        forks = lambda: hive.read_forks(self.w.state)  # noqa: E731
+        (self.w.state / hive.FORKS_FILE).write_text(json.dumps({**hive.empty_forks(), "asked": {"101": {"since": NOW, "seen": NOW}}}))
+        for at, asking in (("2026-11-13T12:00:00Z", {"1101": NOW}), ("2026-11-14T12:00:01Z", {}), ("2026-11-16T12:00:00Z", {})):
+            with mock.patch.dict(os.environ, {"HIVE_NOW": at}):
+                self.w.plan()
+                self.w.record()
+            self.assertEqual((forks()["asking"], forks()["asked"]), (asking, {"101": {"since": NOW, "seen": at}}), at)
+        # Withdrawn for more than ASKED_DAYS: the first ask is let go, and one made then counts from its own instant.
+        (self.w.state / hive.FORKS_FILE).write_text(json.dumps({**hive.empty_forks(), "asked": {"101": {"since": NOW, "seen": "2026-11-15T12:00:00Z"}}}))
+        with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-17T12:00:01Z"}):
             made = self.w.plan()
-        self.assertEqual((made["forks"]["asking"], made["forks"]["asked"]), ({"1101": NOW}, {"101": NOW}), "the first ask's instant")
-        with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-14T12:00:01Z"}):
-            made = self.w.plan()
-        self.assertEqual((made["forks"]["asking"], made["forks"]["asked"]), ({}, {"101": NOW}), "past ASKING_DAYS: read as any other")
-        with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-16T12:00:01Z"}):
-            made = self.w.plan()
-        self.assertEqual(made["forks"]["asking"], {"1101": "2026-11-16T12:00:01Z"}, "past ASKED_DAYS: an ask counts from its own instant")
-        self.assertEqual(hive.ASKED_DAYS, 2 * hive.ASKING_DAYS)
+        self.assertEqual(made["forks"]["asking"], {"1101": "2026-11-17T12:00:01Z"})
+        self.assertEqual(hive.ASKED_DAYS, hive.ASKING_DAYS)
 
     def test_the_projects_own_history_is_walked_once_whatever_the_tips(self):
         """A fork's branches at commits of the project's own history are nobody's candidates: told by one walk of that
@@ -4557,8 +4559,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
     def test_an_account_too_young_is_asked_about_once_and_its_forks_never_listed(self):
         """An account the hive has not asked GitHub about is asked when its fork is first reached, before the fork is
         listed: one too young costs that one question, and no listing, at this run nor at any other, whatever its forks
-        hold or however many there are. The forks of accounts the hive does not know come after those of the accounts
-        it knows; once the run may ask GitHub about no other account, they wait, unlisted."""
+        hold or however many there are. Once the run may ask GitHub about no other account, the forks of the accounts
+        it does not know wait, unlisted."""
         bob = self.w.fork("bob", 102, created="2026-11-10T00:00:00Z")  # (two days old)
         carol, dave = self.w.fork("carol", 103), self.w.fork("dave", 104)
         bob.ready()
@@ -4585,8 +4587,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             with mock.patch.object(hive, "ACCOUNT_LOOKUPS_MOST", 1):
                 reads = run()
             (first,), other = asked, ({"bob", "dave"} - set(asked)).pop()
-            self.assertEqual((sorted(listed[:2]), other in listed, "bob" in listed), (["alice", "carol"], False, False),
-                             "the accounts the hive knows first; the account it may no longer ask about waits, unlisted")
+            self.assertEqual(({"alice", "carol"} <= set(listed), other in listed, "bob" in listed), (True, False, False),
+                             "the account the hive may no longer ask about waits, unlisted")
             self.assertEqual(reads[102], first == "bob", "bob, too young, holds nothing for the hive once asked about")
             reads = run()
             self.assertEqual((asked, "bob" in listed, reads[102]), ([other], False, True))
@@ -4633,8 +4635,9 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                 mock.patch.object(hive, "FORKS_PAGES_MOST", 2), self.assertRaises(hive.ListCut) as cut:
             api.forks("Bee-ruche/toy")
         self.assertEqual(len(cut.exception.listed), 200, "a list longer than a run reads")
-        with mock.patch.object(hive.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=page[:page.index("\n") + 1], stderr="")):
-            self.assertEqual(len(api.forks("Bee-ruche/toy")), 1, "a page that is not full is the last")
+        pages = [page[:page.index("\n") + 1], ""]
+        with mock.patch.object(hive.subprocess, "run", side_effect=lambda args, **kwargs: subprocess.CompletedProcess(args, 0, stdout=pages.pop(0), stderr="")):
+            self.assertEqual((len(api.forks("Bee-ruche/toy")), pages), (1, []), "the list ends on a page that holds none")
 
 
 class TestDealing(Base):

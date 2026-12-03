@@ -232,9 +232,9 @@ read as usual, and the others waiting, at no cost to anybody.
 hold a live deal or duty, then those of active accounts (an acceptance within `members.active_days`) and of the
 project's guardians and trusted accounts, then those whose ask the last run that read them left standing (for two
 days from the account's first ask, and no longer however long it stands, nor if it is withdrawn and made again: the
-state keeps that first ask four days; `forks.json` again, 2000 asks at most), then every other, then the forks found
-costly too often. Each of the first three tiers takes at most its share of the time (50 %, 25 % and 15 %), counted as
-its forks really took it, and the three end by 80 % of it: each of their forks is read within what its tier has left,
+state keeps that first ask while it stands and two days after; `forks.json` again, 2000 asks at most), then every
+other, then the forks found costly too often. Each of the first three tiers takes at most its share of the time
+(50 %, 25 % and 15 %), counted as its forks really took it, and the three end by 80 % of it: each of their forks is read within what its tier has left,
 so that what one takes beyond (a slow answer of GitHub's) is taken from its own tier's later forks, never from the
 forks of every other account, which always have the rest. The forks of one account take three minutes of the first
 tier at most. Within a tier the order is drawn from the system's secret source, as the draws of the deals are, and
@@ -245,11 +245,9 @@ accounts' at least), those left wait for the next run, at no cost to their membe
 GitHub about yet is asked when its fork is first reached, before the fork is listed: the fork of an account too young
 (or not a person's) is never listed, whatever it holds. A run asks about 100 accounts at most (each is asked once, and
 remembered), and the forks of the others wait, unlisted: an account that holds a deal was asked about when it was
-dealt. Within their tier, the forks of the accounts the hive does not know are read after those of the accounts it
-knows. An answer about an account the hive cannot read is remembered for the day: the
-account is not asked about again before the next one, and its fork holds nothing for the hive meanwhile. An account's
-age is the account's own, as GitHub gives it; a fork's own date decides nothing: a young fork says nothing of its
-owner's age, and the hive takes an old one for no proof of it either.
+dealt. An answer about an account the hive cannot read is remembered for the day: the account is not asked about
+again before the next one, and its fork holds nothing for the hive meanwhile. An account's age is the account's own,
+as GitHub gives it; a fork's own date decides nothing: a young fork says nothing of its owner's age, and the hive takes an old one for no proof of it either.
 
 **A guardian's fork is read for its rulings** ("Guardians"), in the same way and within the same bounds, whatever
 this section says of its account as a member's: the project's file names a guardian by the account's number, as it
