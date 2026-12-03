@@ -749,8 +749,9 @@ Everything in this guide holds, with these changes and no others:
     (`LOCAL not-put-back`). A launcher killed with no trap run may leave the tip's files put back by `setup`, `start`
     or `submit`, or what a sandbox command wrote, its container still running: the next `hive` or `sandbox` command
     removes that container and sets them aside first. So after any time limit or kill of the launcher, run a `hive` or
-    `sandbox` command of the launcher before you read anything of the clone. If one cannot be moved out, the launcher
-    moves the clone aside whole (`LOCAL quarantined`) and stops: `clone` makes a fresh one.
+    `sandbox` command of the launcher before you read anything of the clone. A project's code can force this: where
+    one cannot be moved out, or the clone cannot be listed, the launcher moves the clone aside whole with its work
+    (`LOCAL quarantined` names the folder) and stops: `clone` makes a fresh one, and the task starts again from `start`.
   - Never open a path that is a link, or that passes through one: on this machine a link is followed, and may lead
     out of the clone. `start` refuses a tip whose links lead out of it, and the launcher stops after the sandbox
     (`hive: STOP: …`) on any link the tip does not hold.

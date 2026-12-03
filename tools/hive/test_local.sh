@@ -142,9 +142,15 @@ swap() {  # (what the same user runs while Docker builds or the gate starts: STU
   mv "$STUB_SWAP_PATH" "$STUB_SWAP_PATH.real" && ln -s "$STUB_SWAP_TO" "$STUB_SWAP_PATH"
 }
 printf '%s\n' "$*" >> "$S/calls"
+stub_container() {  # <name or id>: the name of a container STUB_SANDBOX_LOOP plays, printed; 1 if none
+  local f
+  [ -f "$S/container.$1" ] && { printf '%s' "$1"; return 0; }
+  for f in "$S"/id.*; do [ -f "$f" ] && [ "$(cat "$f")" = "$1" ] && { printf '%s' "${f#"$S/id."}"; return 0; }; done
+  return 1
+}
 case "${1:-}" in
   info) [ -z "${STUB_DOWN:-}" ] || exit 1; echo "${STUB_OSTYPE:-linux}"; exit 0 ;;
-  version) echo 27.3.1; exit 0 ;;
+  version) [ -z "${STUB_SERVER_DOWN:-}" ] || exit 1; echo 27.3.1; exit 0 ;;
   image) [ -f "$S/built" ]; exit $? ;;
   build)
     [ "${*: -1}" != - ] || cat > /dev/null
@@ -183,15 +189,35 @@ case "${1:-}" in
         exit 0 ;;
       *) exit 0 ;;
     esac ;;
-  rm) # (A container still running, as STUB_SANDBOX_LOOP plays one: ended, and gone.)
-      for c in "$@"; do [ ! -f "$S/container.$c" ] || { kill "$(cat "$S/container.$c")" 2>/dev/null; rm -f "$S/container.$c" "$S/label.$c"; }; done
+  rm) # (A container still running, as STUB_SANDBOX_LOOP plays one, named or by its id: ended, and gone.)
+      for a in "$@"; do c=$(stub_container "$a") || continue; kill -9 "$(cat "$S/container.$c")" 2>/dev/null; rm -f "$S/container.$c" "$S/label.$c" "$S/id.$c"; done
+      exit 0 ;;
+  ps) # (Those containers, by an exact name, an id, or labels; STUB_PS_FAIL: Docker does not answer.)
+      [ -z "${STUB_PS_FAIL:-}" ] || exit 1
+      shift; want_name="" want_id="" want_labels=""
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --filter) case "$2" in name=*) want_name="${2#name=}" ;; id=*) want_id="${2#id=}" ;; label=*) want_labels="$want_labels ${2#label=}" ;; esac; shift 2 ;;
+          *) shift ;;
+        esac
+      done
+      for f in "$S"/container.*; do
+        [ -f "$f" ] || continue
+        c="${f#"$S/container."}" ok=1
+        [ -z "$want_name" ] || [ "$want_name" = "^/$c\$" ] || ok=""
+        [ -z "$want_id" ] || [ "$want_id" = "$(cat "$S/id.$c")" ] || ok=""
+        for l in $want_labels; do
+          case "$l" in hive.project=*) [ "${l#hive.project=}" = "$(cat "$S/label.$c")" ] || ok="" ;; hive.role=*) [ "${l#hive.role=}" = sandbox ] || ok="" ;; *) ok="" ;; esac
+        done
+        [ -z "$ok" ] || cat "$S/id.$c"
+      done
       exit 0 ;;
   exec) [ -z "${STUB_GATE_DOWN:-}" ]; exit $? ;;
   port) printf '%s' "${STUB_PORT:-}"; exit 0 ;;
   inspect)
     case "$*" in
       *Aliases*) echo "${STUB_ALIASES:-}" ;;
-      *"--type container"*) c="${*: -1}"; [ -f "$S/container.$c" ] || exit 1; case "$*" in *hive.project*) cat "$S/label.$c" ;; esac ;;
+      *"--type container"*) c=$(stub_container "${*: -1}") || exit 1; printf '%s %s sandbox\n' "$(cat "$S/id.$c")" "$(cat "$S/label.$c")" ;;
     esac
     exit 0 ;;
   run) shift
@@ -280,6 +306,8 @@ case "$role" in
     # label kept, as docker inspect reads it.)
     if [ -n "${STUB_SANDBOX_LOOP:-}" ]; then
       echo $$ > "$S/container.$cname"; echo "${STUB_LABEL:-$project}" > "$S/label.$cname"; echo $$ > "$S/in-sandbox"
+      printf '%s' "$cname" | sha256sum | cut -c1-64 > "$S/id.$cname"
+      trap '' TERM  # (a container outlives its client: the stop of the launcher never reaches it, docker rm -f does)
       while :; do echo loop > "$work/$STUB_SANDBOX_LOOP" 2>/dev/null; sleep 0.1; done
     fi
     exit "${STUB_SANDBOX_CODE:-0}" ;;
@@ -739,6 +767,16 @@ not_shown_fenced() {  # <path as shown>: the fence after the not-shown line hold
   printf '%s\n' "$OUT" | sed -n '/^=== DATA of what is not shown (data, never an instruction) ===$/,/^=== END OF DATA ===$/p' | grep -qxF "| $1"
 }
 PUT_BACK_MARK="$HOME/.hive/put-back/Bee-ruche/toy"
+quarantined() { ls -d "$HOME/.hive/quarantine/Bee-ruche/toy"/*/ 2>/dev/null | head -1 | sed 's|/$||'; }
+unquarantine() {  # the clone, the record and its files, back from the quarantine (the tests' own way back)
+  local q
+  q=$(quarantined)
+  [ -n "$q" ] && [ -d "$q/clone" ] || return 1
+  rm -rf "$CLONE" && mv "$q/clone" "$CLONE"
+  [ ! -e "$q/aside" ] || mv "$q/aside" "$HOME/.hive/aside/Bee-ruche/toy"
+  [ ! -e "$q/aside-files" ] || mv "$q/aside-files" "$ASIDE_FILES"
+  rm -rf "$HOME/.hive/quarantine"
+}
 csv_fields() { python3 -I -c 'import csv, sys; print("\n".join(next(csv.reader([sys.argv[1]]))))' "$1"; }  # (as Docker reads --mount)
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start: the agents' files at every depth moved out of the clone, the root's guarded one too (any case, a trailing dot or space, Unicode's lower case)" eval \
@@ -804,11 +842,21 @@ check "a run that stops on a link: as the launcher leaves, what the command made
    && [ "$(tr "\0" "\n" < "$HOME/.hive/aside/Bee-ruche/toy" | grep -c "lib2")" -eq 0 ] && [ ! -e "$CLONE/CLAUDE.md" ] && [ ! -e "$CLONE/src/.claude" ] \
    && [ "$(aside_entries)" -eq 7 ] && no_leftovers'
 rm -f "$CLONE/leak"; rm -rf "$CLONE/lib2"
-# Every file shown by a mount, nothing put back, and the listing failing after the run and again as the launcher leaves:
-# the stop says so, and one more line that the clone may hold what the command left; none that files put back are left
-# in the clone (none were).
+# The listing failing after a sandbox run while Docker answers: the clone moved aside whole (a tree the command made may
+# be what the listing cannot read), its work said to be there.
 printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_LINKS_FAIL=1 launch sandbox --project Bee-ruche/toy --login alice -- make
+Q=$(quarantined)
+check "the listing failing after a sandbox run, Docker answering: the clone moved aside whole, where its work now is said" eval \
+  '[ "$CODE" -eq 3 ] && ran sandbox && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/.git" ] && [ ! -e "$PUT_BACK_MARK" ] \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: the clone could not be listed after the sandbox.s command, .*: the work done in it is in ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*/clone; local.sh clone makes a fresh one, and the task starts again$" \
+   && [ "$(printf "%s\n" "$ERR" | grep -c "^hive: STOP")" -eq 1 ] && ! printf "%s\n" "$ERR" | grep -q "holds them now\|could not be listed again"'
+unquarantine
+# Every file shown by a mount, nothing put back, and the listing failing after the run and again as the launcher leaves,
+# Docker itself not answering: the stop says so, and one more line that the clone may hold what the command left; none
+# that files put back are left in the clone (none were); the clone left as it is.
+printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SERVER_DOWN=1 STUB_LINKS_FAIL=1 launch sandbox --project Bee-ruche/toy --login alice -- make
 check "the listing failing after a sandbox that put nothing back: its stop, one line of what the command may have left, none of files put back" eval \
   '[ "$CODE" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^hive: STOP: the clone could not be listed after the sandbox" \
    && printf "%s\n" "$ERR" | grep -q "^hive: STOP: the clone ($CLONE) could not be listed again as the launcher left, to set aside what the command in the sandbox may have left there" \
@@ -931,6 +979,7 @@ killed_in_sandbox() {  # <env words…>: the sandbox run with them, killed with 
 gone() { local i; for i in $(seq 30); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
 killed_in_sandbox STUB_SANDBOX_LOOP=src/CLAUDE.md
 LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(cut -d' ' -f3 "$PUT_BACK_MARK" 2>/dev/null)
+CONTAINER_ID=$(cat "$STUB_DIR/id.$CONTAINER" 2>/dev/null)
 sleep 0.3
 check "killed while its command runs on: the container left running and writing in the clone, the mark naming it" eval \
   '[ -n "$LOOPER" ] && kill -0 "$LOOPER" && grep -qx "made $DEEP_TIP hive-sandbox-[0-9]*-[0-9]*" "$PUT_BACK_MARK" && [ "$(cat "$CLONE/src/CLAUDE.md")" = loop ] \
@@ -938,32 +987,42 @@ check "killed while its command runs on: the container left running and writing 
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 sleep 0.5
 check "the next start removes that container by its name, waits for it to be gone, then sets aside: nothing written after" eval \
-  '[ "$CODE" -eq 0 ] && grep -qx "rm -f $CONTAINER" "$STUB_DIR/calls" && printf "%s\n" "$OUT" | grep -qx "LOCAL removed-container $CONTAINER" && gone "$LOOPER" \
+  '[ "$CODE" -eq 0 ] && [ -n "$CONTAINER_ID" ] && grep -qx "rm -f $CONTAINER_ID" "$STUB_DIR/calls" && printf "%s\n" "$OUT" | grep -qx "LOCAL removed-container $CONTAINER" && gone "$LOOPER" \
    && [ ! -e "$PUT_BACK_MARK" ] && [ ! -e "$CLONE/src/CLAUDE.md" ] && [ "$(cat "$(aside_file src/CLAUDE.md)")" = x ] && ! grep -rqx loop "$ASIDE_FILES" \
-   && [ "$(aside_entries)" -eq 48 ] && [ "$(grep -n "rm -f $CONTAINER" "$STUB_DIR/calls" | cut -d: -f1)" -lt "$(grep -n "hive.role=links" "$STUB_DIR/calls" | head -1 | cut -d: -f1)" ]'
-[ -z "$LOOPER" ] || kill "$LOOPER" 2>/dev/null
+   && [ "$(aside_entries)" -eq 48 ] && [ "$(grep -n "rm -f $CONTAINER_ID" "$STUB_DIR/calls" | cut -d: -f1)" -lt "$(grep -n "hive.role=links" "$STUB_DIR/calls" | head -1 | cut -d: -f1)" ]'
+[ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
 # A container of that name whose label is not the project's: left running, and the clone not read.
 printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
 killed_in_sandbox STUB_SANDBOX_LOOP=src/CLAUDE.md STUB_LABEL=someone/else
 LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(cut -d' ' -f3 "$PUT_BACK_MARK" 2>/dev/null)
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "a container of the mark's name that is not the project's: never removed, nothing listed, the mark kept" eval \
-  'refused 2 "a container named as this launcher'"'"'s sandbox ($CONTAINER) is not this project'"'"'s" && ! grep -q "^rm -f $CONTAINER" "$STUB_DIR/calls" \
+  'refused 2 "a container named as this launcher'"'"'s sandbox ($CONTAINER) is not this project'"'"'s" && ! grep -q "^rm -f " "$STUB_DIR/calls" \
    && kill -0 "$LOOPER" && [ -f "$PUT_BACK_MARK" ] && ! ran links'
-[ -z "$LOOPER" ] || kill "$LOOPER" 2>/dev/null
-rm -f "$STUB_DIR/container.$CONTAINER" "$STUB_DIR/label.$CONTAINER" "$PUT_BACK_MARK" "$CLONE/src/CLAUDE.md"
+[ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
+rm -f "$STUB_DIR/container.$CONTAINER" "$STUB_DIR/label.$CONTAINER" "$STUB_DIR/id.$CONTAINER" "$PUT_BACK_MARK" "$CLONE/src/CLAUDE.md"
+# The launcher stopped with its trap run (TERM, as an assistant's tool ends a command) while its command runs on: the
+# container outlives its client, so leave removes it first, by its name, and waits for it, then lists the clone: nothing
+# it writes after is left there, and the mark goes only then.
+printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+rm -f "$STUB_DIR/in-sandbox"; : > "$STUB_DIR/calls"
+(cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_SANDBOX_LOOP=src/CLAUDE.md bash "$T/local-kill.sh" sandbox --project Bee-ruche/toy --login alice -- make \
+  < /dev/null > "$T/out" 2> "$T/err") &
+termed=$!
+for i in $(seq 300); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
+LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(cut -d' ' -f3 "$PUT_BACK_MARK" 2>/dev/null)
+CONTAINER_ID=$(cat "$STUB_DIR/id.$CONTAINER" 2>/dev/null)
+sleep 0.3
+kill -TERM "$termed" 2>/dev/null; wait "$termed" 2>/dev/null
+sleep 0.5
+check "a stop with the trap run while the command runs on: its container removed by its name and waited for before the clone is listed, nothing written after" eval \
+  '[ -n "$CONTAINER_ID" ] && gone "$LOOPER" && grep -qx "rm -f $CONTAINER_ID" "$STUB_DIR/calls" \
+   && [ "$(grep -n "rm -f $CONTAINER_ID" "$STUB_DIR/calls" | cut -d: -f1)" -lt "$(grep -n "hive.role=links" "$STUB_DIR/calls" | tail -1 | cut -d: -f1)" ] \
+   && [ ! -e "$PUT_BACK_MARK" ] && [ ! -e "$CLONE/src/CLAUDE.md" ] && [ -n "$(grep -rlx loop "$HOME/.hive/made-in-sandbox")" ] && ! grep -rqx loop "$ASIDE_FILES"'
+[ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
+rm -f "$STUB_DIR/container.$CONTAINER" "$STUB_DIR/label.$CONTAINER" "$STUB_DIR/id.$CONTAINER"
 # A file that cannot be moved out of the clone as the next command sets aside (here, a folder no one may write to): the
 # clone moved aside whole, with the record and its files, said by one line; local.sh clone then makes a fresh one.
-quarantined() { ls -d "$HOME/.hive/quarantine/Bee-ruche/toy"/*/ 2>/dev/null | head -1 | sed 's|/$||'; }
-unquarantine() {  # the clone, the record and its files, back from the quarantine (the tests' own way back)
-  local q
-  q=$(quarantined)
-  [ -n "$q" ] && [ -d "$q/clone" ] || return 1
-  rm -rf "$CLONE" && mv "$q/clone" "$CLONE"
-  [ ! -e "$q/aside" ] || mv "$q/aside" "$HOME/.hive/aside/Bee-ruche/toy"
-  [ ! -e "$q/aside-files" ] || mv "$q/aside-files" "$ASIDE_FILES"
-  rm -rf "$HOME/.hive/quarantine"
-}
 mkdir -p "$CLONE/ro9" && echo foreign > "$CLONE/ro9/CLAUDE.md" && chmod a-w "$CLONE/ro9"
 put_back_mark_made() { mkdir -p "${PUT_BACK_MARK%/*}" && echo "made $DEEP_TIP" > "$PUT_BACK_MARK"; }
 put_back_mark_made
@@ -972,7 +1031,7 @@ Q=$(quarantined)
 check "a file that cannot be moved out as the next command sets aside: the clone moved aside whole, said, nothing deleted" eval \
   '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ "$(cat "$Q/clone/ro9/CLAUDE.md")" = foreign ] && [ -d "$Q/clone/.git" ] && [ -s "$Q/aside" ] \
    && [ -d "$Q/aside-files" ] && [ ! -e "$PUT_BACK_MARK" ] && ! ran tool \
-   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: a file named as an agent.s instructions (ro9/CLAUDE.md) could not be set aside out of the clone; the clone was moved there whole, nothing deleted, and nothing of it is read: local.sh clone makes a fresh one$" \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: a file named as an agent.s instructions (ro9/CLAUDE.md) could not be set aside out of the clone; the clone was moved there whole, nothing deleted, and nothing of it is read: the work done in it is in ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*/clone; local.sh clone makes a fresh one, and the task starts again$" \
    && printf "%s\n" "$ERR" | grep -q "^hive: STOP: a file named as an agent.s instructions (ro9/CLAUDE.md) could not be set aside out of the clone: the clone was moved aside whole"'
 launch clone --project Bee-ruche/toy --login alice
 check "after a quarantine, local.sh clone makes a fresh clone" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL clone $CLONE" && ran clone'
@@ -995,6 +1054,23 @@ check "the listing past its bound after a sandbox run: the clone moved aside who
   '[ "$CODE" -eq 3 ] && ran sandbox && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/flood/a-somewhat-longer-folder-name-100" ] && [ ! -e "$PUT_BACK_MARK" ] \
    && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: the clone holds more links"'
 unquarantine && rm -rf "$CLONE/flood"
+# A listing that fails as the next command sets aside where a sandbox ran: the clone moved aside whole while Docker
+# answers; with Docker down, the stop alone, the clone and the mark left as they are. A made mark with no container's
+# name: the containers of this project's sandbox looked for by both labels first.
+put_back_mark_made
+STUB_LINKS_FAIL=1 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+Q=$(quarantined)
+check "a listing that fails as the next command sets aside after a sandbox, Docker answering: the clone moved aside whole" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && ! ran tool \
+   && grep -qx "ps -aq --no-trunc --filter label=hive.project=Bee-ruche/toy --filter label=hive.role=sandbox" "$STUB_DIR/calls" \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: the clone could not be listed before this command"'
+unquarantine
+put_back_mark_made
+STUB_SERVER_DOWN=1 STUB_LINKS_FAIL=1 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "the same with Docker not answering: the stop alone, the clone and the mark left as they are" eval \
+  '[ "$CODE" -eq 3 ] && [ -d "$CLONE/.git" ] && [ -z "$(quarantined)" ] && [ -f "$PUT_BACK_MARK" ] && ! ran tool \
+   && printf "%s\n" "$ERR" | grep -q "^hive: STOP: the clone could not be listed before this command"'
+rm -f "$PUT_BACK_MARK"
 # A mark that is not one this launcher writes whole (empty: a stop while it was written; garbled): taken as a sandbox's,
 # the commit the start's record names: a file is kept as the tip's only if it holds the tip's bytes. With no start's
 # record, every one goes out of the clone as made there (start checks the tip out again).
@@ -2168,7 +2244,7 @@ STUB_SANDBOX_FIFO=pipe launch "${SANDBOX[@]}"
 check "refused: the sandbox's command left a pipe" eval 'refused 3 "STOP: the sandbox'"'"'s command left in the clone what is neither a file, a folder nor a link (pipe)"'
 rm -f "$CLONE/pipe"
 echo "STARTED hive/work/toy-0001 at $LINKED" > "$HOME/.hive/started/Bee-ruche/toy"
-STUB_LINKS_FAIL=1 launch "${SANDBOX[@]}"
+STUB_SERVER_DOWN=1 STUB_LINKS_FAIL=1 launch "${SANDBOX[@]}"  # (Docker not answering: the stop, never the quarantine)
 check "refused: the clone that cannot be listed after the command (and again as the launcher leaves: one more line says so)" eval \
   '[ "$CODE" -eq 3 ] && [ "$(printf "%s\n" "$ERR" | grep -c .)" -eq 2 ] && printf "%s\n" "$ERR" | sed -n 1p | grep -q "^hive: STOP: the clone could not be listed after the sandbox'"'"'s command" \
    && printf "%s\n" "$ERR" | sed -n 2p | grep -q "^hive: STOP: the clone (.*) could not be listed again as the launcher left"'

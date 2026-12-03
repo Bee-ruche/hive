@@ -508,7 +508,7 @@ EGRESS="hive-egress-$$-$RANDOM"  # the gate's container, this run's own
 # hand-over removed, the project's lock given back.
 
 PUSHED_NOW="" GATE_UP="" EMPTY_ON_EXIT="" COPY="" LOCKED="" FETCHER="" SANDBOXING="" SAID="" LISTED="" BUILD_FILE="" BUILD_OUT="" BUILD_KEPT=""
-SAME="" ASIDE_LINES="" PUT_BACK_PENDING="" LEAVE_MODE=tip KEPT="" STAGE="" RECORD_COPY=""
+SAME="" ASIDE_LINES="" PUT_BACK_PENDING="" LEAVE_MODE=tip KEPT="" STAGE="" RECORD_COPY="" TIP=""
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
 leave() {
   # The tip's files named as an agent's instructions, put back for a command that then ended before they were set aside
@@ -516,11 +516,20 @@ leave() {
   # aside now, in a shell of its own, so that a stop there leaves the rest of this to run. (The lock is still held, and
   # the gate is not needed.) Its own stops go unsaid: if it fails, one line says what the clone may hold, and the
   # assistant reads none of it.
+  # The sandbox's container, whose client a stop ended, is removed first and waited for, so that nothing writes in the
+  # clone once it is listed; if it will not go, the clone is not listed, the mark stays, and one line says so.
+  if [ -n "$SANDBOXING" ]; then
+    if ! ( remove_sandbox_container "$SANDBOXING" || true ) >/dev/null 2>&1; then
+      PUT_BACK_PENDING=""
+      printf 'hive: STOP: the sandbox'"'"'s container (%s) could not be removed as the launcher left: the clone (%s) may still be written to. Read nothing of the clone and run nothing more: tell the user\n' "$SANDBOXING" "$CLONE" >&2
+    fi
+  fi
   if [ -n "$PUT_BACK_PENDING" ]; then
     local pending="$PUT_BACK_PENDING"
     PUT_BACK_PENDING=""
     remove_placeholders
-    if ! ( trap 'rm -f ${LISTED:+"$LISTED"} ${SAME:+"$SAME"} ${ASIDE_LINES:+"$ASIDE_LINES"}' EXIT; aside_now "as the launcher leaves" "$LEAVE_MODE" ) 2>/dev/null; then
+    if ! ( trap 'rm -f ${LISTED:+"$LISTED"} ${SAME:+"$SAME"} ${ASIDE_LINES:+"$ASIDE_LINES"}' EXIT; aside_now "as the launcher leaves" "$LEAVE_MODE" ) 2>/dev/null \
+        && { [ -e "$CLONE" ] || [ -L "$CLONE" ]; }; then  # (moved aside whole, its own line said so)
       if [ "$pending" = back ]; then
         printf 'hive: STOP: the files named as an agent'"'"'s instructions that were put back in the clone could not be set aside again: the clone (%s) holds them now. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
       else
@@ -1322,7 +1331,14 @@ clone_listing() {  # <user> <when>: LISTED, the clone listed by LINKS_PY in the 
   code=${PIPESTATUS[0]}
   # (Past the bound first: the listing, cut there, ends on a broken pipe.)
   [ "$(wc -c < "$LISTED" | tr -d ' ')" -le "$LISTED_BYTES" ] || not_moved "the clone holds more links, pipes, sockets or files named as an agent's instructions than this launcher reads"
-  [ "$code" -eq 0 ] || left_stop "the clone could not be listed $2, to see that it holds no link of its own nor a file named as an agent's instructions"
+  # (Where a command in the sandbox may have run, a listing that fails while Docker answers, past its time or its memory
+  # on a tree the command made, moves the clone aside whole; with Docker down, the stop alone, the clone as it is.)
+  if [ "$code" -ne 0 ]; then
+    if [ -n "$QUARANTINE_OK" ] && "$DOCKER" version --format '{{.Server.Version}}' >/dev/null 2>&1; then
+      quarantine_clone "the clone could not be listed $2, to see that it holds no link of its own nor a file named as an agent's instructions"
+    fi
+    left_stop "the clone could not be listed $2, to see that it holds no link of its own nor a file named as an agent's instructions"
+  fi
 }
 not_moved() {  # <what was found>: where a command in the sandbox may have run (QUARANTINE_OK), the clone moved aside whole,
   # so that no later command stops on it again; elsewhere, the stop
@@ -1391,7 +1407,7 @@ said_aside() {  # <count> <file of lines>: the one line, its fenced paths, the f
 protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made: as the tip's only if it is the tip's bytes)
   # (PUT_BACK_PENDING and PUT_BACK_MARK are cleared once everything is set aside, and only then: a stop on the way
   # leaves them to leave, or to the next command.)
-  local path kind aside kept="" count=0 lines made="made-in-sandbox/$OWNER/$NAME/$$-$RANDOM" stamp="$$-$RANDOM"
+  local path kind aside kept="" count=0 lines MADE="" stamp="$$-$RANDOM"
   while [ -e "$HIVE/$ASIDE_FILES/$stamp" ] || [ -L "$HIVE/$ASIDE_FILES/$stamp" ]; do stamp="$$-$RANDOM"; done  # (a folder of its own)
   [ ${#PROTECTED_FOUND[@]} -gt 0 ] || { PUT_BACK_PENDING=""; rm -f "$PUT_BACK_MARK"; return 0; }
   lines=$(mktemp "$HIVE/.aside.XXXXXX") && SAME=$(mktemp "$HIVE/.same.XXXXXX") || die "no room under $HIVE"
@@ -1418,9 +1434,9 @@ protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made:
         || not_moved "a file named as an agent's instructions ($(shown "$path")) could not be set aside out of the clone"
       printf '%s -> ~/.hive/%s\n' "$(shown "$path")" "$(shown "$aside")" >> "$lines"
     else
-      mkparent "$HIVE/$made/$path" && mv "$CLONE/$path" "$HIVE/$made/$path" 2>/dev/null \
+      made_place && mkparent "$HIVE/$MADE/$path" && mv "$CLONE/$path" "$HIVE/$MADE/$path" 2>/dev/null \
         || not_moved "a file named as an agent's instructions ($(shown "$path")) could not be set aside out of the clone"
-      printf '%s -> ~/.hive/%s\n' "$(shown "$path")" "$(shown "$made/$path")" >> "$lines"
+      printf '%s -> ~/.hive/%s\n' "$(shown "$path")" "$(shown "$MADE/$path")" >> "$lines"
     fi
   done < <(printf '%s/\0' "${PROTECTED_FOUND[@]}" | LC_ALL=C sort -z)
   rm -f "$SAME"; SAME=""
@@ -1490,7 +1506,7 @@ put_back() {  # what protected_aside set aside of the tip's, put back where it w
   # the record.
   # (PUT_BACK_MARK, « tip », is written before the first file is moved: a launcher killed with no trap run leaves it,
   # and the next command on the clone sets them aside first, pending_aside.) Those kept are said (LOCAL not-put-back).
-  local path rel from dir count=0 made="made-in-sandbox/$OWNER/$NAME/$$-$RANDOM" refused=()
+  local path rel from dir count=0 MADE="" refused=()
   [ -f "$ASIDE_RECORD" ] && [ ! -L "$ASIDE_RECORD" ] || return 0
   LEAVE_MODE=tip
   KEPT=$(mktemp "$HIVE/.kept.XXXXXX") || die "no room under $HIVE"
@@ -1506,9 +1522,9 @@ put_back() {  # what protected_aside set aside of the tip's, put back where it w
     fi
     PUT_BACK_PENDING=back
     if [ -e "$CLONE/$path" ] || [ -L "$CLONE/$path" ]; then
-      mkparent "$HIVE/$made/$path" && mv "$CLONE/$path" "$HIVE/$made/$path" 2>/dev/null \
+      made_place && mkparent "$HIVE/$MADE/$path" && mv "$CLONE/$path" "$HIVE/$MADE/$path" 2>/dev/null \
         || left_stop "a file in the place of one set aside of the tip's ($(shown "$path")) could not be moved out of the clone"
-      say "LOCAL moved-out $(shown "$path") ~/.hive/$(shown "$made/$path")"
+      say "LOCAL moved-out $(shown "$path") ~/.hive/$(shown "$MADE/$path")"
     fi
     if mkparent "$CLONE/$path" && mv "$from" "$CLONE/$path" 2>/dev/null; then count=$((count + 1))
     else printf '%s\0%s\0' "$path" "$rel" >> "$KEPT"; refused+=("$path"); fi
@@ -1575,19 +1591,12 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
   if [ "$mode" = tip ] && [ -z "$commit" ]; then
     PUT_BACK_PENDING=back LEAVE_MODE=tip
   else
-    # (Its container first: until it is gone, leave does not list the clone either.)
+    # (Its container first: until it is gone, leave does not list the clone either. A mark with no name, an older or a
+    # forged one: every container of this project's sandbox, by both labels.)
     if [ "$mode" = made ] && [[ $container =~ ^hive-sandbox-[0-9]+-[0-9]+$ ]]; then
-      if label=$("$DOCKER" inspect --type container --format '{{index .Config.Labels "hive.project"}}' "$container" 2>/dev/null); then
-        [ "$label" = "$OWNER/$NAME" ] \
-          || die "a container named as this launcher's sandbox ($container) is not this project's: it was left as it is, and the clone is not read. Tell the user"
-        "$DOCKER" rm -f "$container" >/dev/null 2>&1
-        for i in $(seq 60); do
-          "$DOCKER" inspect --type container "$container" >/dev/null 2>&1 || break
-          [ "$i" -lt 60 ] || die "the sandbox's container a stopped launcher left ($container) could not be removed: nothing more is run on the clone. Run the command again; if it fails again, tell the user"
-          sleep 1
-        done
-        say "LOCAL removed-container $container"
-      fi
+      if remove_sandbox_container "$container"; then say "LOCAL removed-container $container"; fi
+    else
+      remove_project_sandboxes
     fi
     PUT_BACK_PENDING=ran LEAVE_MODE=made TIP=""  # (the sandbox's own command sets TIP again from the start's record)
     if [ "$mode" = made ] && [[ $commit =~ $SHA_RE ]]; then TIP="$commit"
@@ -1595,25 +1604,79 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
     [[ $TIP =~ $SHA_RE ]] || TIP=""
     stale_placeholders
   fi
-  QUARANTINE_OK=1
   [ -n "$OWNER_IDS" ] || watch_clock_and_owner "$CLONE"
+  [ "$LEAVE_MODE" != made ] || QUARANTINE_OK=1
   aside_now "before this command (an earlier one was stopped with the tip's files put back, or in the sandbox)" "$LEAVE_MODE"
   QUARANTINE_OK=""
 }
+container_gone() {  # <id>: waited for until Docker lists no container of that id (60 s at most); 1 if it is still there
+  local i listed
+  for i in $(seq 60); do
+    listed=$("$DOCKER" ps -aq --no-trunc --filter "id=$1" 2>/dev/null) && [ -z "$listed" ] && return 0
+    [ "$i" -lt 60 ] && sleep 1
+  done
+  return 1
+}
+remove_sandbox_container() {  # <name>: this project's sandbox's container of that exact name removed (by the id read
+  # with its labels), and waited for until it is gone; 1 if there is none; a stop, the mark kept, if Docker does not
+  # say, if it is not this project's sandbox, or if it will not go. (« No such container » is told apart from a Docker
+  # that does not answer.)
+  local name="$1" listed said id rest
+  listed=$("$DOCKER" ps -aq --no-trunc --filter "name=^/$name\$" 2>/dev/null) \
+    || die "Docker did not answer as the sandbox's container ($name) was looked for: nothing is read of the clone. Run the command again; if it fails again, tell the user"
+  [ -n "$listed" ] || return 1
+  said=$("$DOCKER" inspect --type container --format '{{.Id}} {{index .Config.Labels "hive.project"}} {{index .Config.Labels "hive.role"}}' "$name" 2>/dev/null) \
+    || die "Docker did not say what the sandbox's container ($name) is: nothing is read of the clone. Run the command again; if it fails again, tell the user"
+  id=${said%% *} rest=${said#* }
+  [[ $id =~ ^[0-9a-f]{64}$ ]] && [ "$rest" = "$OWNER/$NAME sandbox" ] \
+    || die "a container named as this launcher's sandbox ($name) is not this project's: it was left as it is, and the clone is not read. Tell the user"
+  "$DOCKER" rm -f "$id" >/dev/null 2>&1
+  container_gone "$id" \
+    || die "the sandbox's container ($name) could not be removed: nothing more is run on the clone. Run the command again; if it fails again, tell the user"
+}
+remove_project_sandboxes() {  # every container labelled as this project's sandbox (both labels, exact) removed, waited for
+  local ids id
+  ids=$("$DOCKER" ps -aq --no-trunc --filter "label=hive.project=$OWNER/$NAME" --filter "label=hive.role=sandbox" 2>/dev/null) \
+    || die "Docker did not answer as this project's sandbox's containers were looked for: nothing is read of the clone. Run the command again; if it fails again, tell the user"
+  for id in $ids; do
+    [[ $id =~ ^[0-9a-f]{64}$ ]] || die "Docker named a container in a way this launcher does not read: nothing is read of the clone. Tell the user"
+    "$DOCKER" rm -f "$id" >/dev/null 2>&1
+    container_gone "$id" || die "a container of this project's sandbox could not be removed: nothing more is run on the clone. Run the command again; if it fails again, tell the user"
+    say "LOCAL removed-container ${id:0:12}"
+  done
+}
 QUARANTINE_OK=""  # set where the clone may be moved aside whole rather than stopping every later command (made mode)
+new_stamp() {  # <folder below ~/.hive>: a folder of its own made in it, its name (<pid>-<n>) printed: always a new one
+  local stamp i
+  mkdir -p "$HIVE/$1" || return 1
+  for i in $(seq 20); do
+    stamp="$$-$RANDOM"
+    mkdir "$HIVE/$1/$stamp" 2>/dev/null && { printf '%s' "$stamp"; return 0; }
+  done
+  return 1
+}
+made_place() {  # MADE: a folder of its own below ~/.hive/made-in-sandbox/<owner>/<name>/, made at the first need of the
+  # function that asks (each sets MADE="" first), relative to ~/.hive
+  local stamp
+  [ -z "$MADE" ] || return 0
+  stamp=$(new_stamp "made-in-sandbox/$OWNER/$NAME") || die "no room under $HIVE"
+  MADE="made-in-sandbox/$OWNER/$NAME/$stamp"
+}
+MADE=""
 quarantine_clone() {  # <what stopped>: the clone moved aside whole, with the record of what was set aside and those files,
-  # below ~/.hive/quarantine/<owner>/<name>/<n>/ (a move, never a delete); one line says so; local.sh clone makes a
-  # fresh clone; then the stop
-  local stamp="$$-$RANDOM" place
+  # below ~/.hive/quarantine/<owner>/<name>/<n>/ (a move, never a delete), its work with it; one line says so and where;
+  # local.sh clone makes a fresh clone, and the task starts again; then the stop
+  local stamp place
+  stamp=$(new_stamp "quarantine/$OWNER/$NAME") || left_stop "$1, and no folder could be made under $HIVE/quarantine to move the clone aside"
   place="$HIVE/quarantine/$OWNER/$NAME/$stamp"
-  mkdir -p "$place" && [ ! -L "$CLONE" ] && mv "$CLONE" "$place/clone" 2>/dev/null \
+  [ ! -L "$CLONE" ] && mv "$CLONE" "$place/clone" 2>/dev/null \
     || left_stop "$1, and the clone could not be moved aside to ~/.hive/quarantine/$OWNER/$NAME/$stamp"
   [ ! -e "$ASIDE_RECORD" ] || mv -f "$ASIDE_RECORD" "$place/aside" 2>/dev/null
   [ ! -e "$HIVE/$ASIDE_FILES" ] || mv "$HIVE/$ASIDE_FILES" "$place/aside-files" 2>/dev/null
   rm -rf "$HIVE/staged/$OWNER/$NAME"
   rm -f "$PUT_BACK_MARK"
   PUT_BACK_PENDING="" PLACEHOLDERS=()
-  say "LOCAL quarantined ~/.hive/quarantine/$OWNER/$NAME/$stamp: $1; the clone was moved there whole, nothing deleted, and nothing of it is read: local.sh clone makes a fresh one"
+  say "LOCAL quarantined ~/.hive/quarantine/$OWNER/$NAME/$stamp: $1; the clone was moved there whole, nothing deleted, and nothing of it is read: the work done in it is in ~/.hive/quarantine/$OWNER/$NAME/$stamp/clone; local.sh clone makes a fresh one, and the task starts again"
   left_stop "$1: the clone was moved aside whole (LOCAL quarantined); make a fresh one with local.sh clone"
 }
 # For a command in the sandbox, the tip's files set aside stay aside: each is shown to the command, read-only, at its
@@ -1658,7 +1721,7 @@ staged_copy() {  # <path>: a copy of what the tip's link at <path> leads to in t
 }
 sandbox_view() {  # SHOWN_PATHS, SHOWN_WORDS and SHOWN_SOURCES: those a mount may show (sandbox_shown makes their
   # placeholders, within the command line's bound); NOT_SHOWN: the others. Every entry whose file is there stays recorded.
-  local path rel from source host word dir made="made-in-sandbox/$OWNER/$NAME/$$-$RANDOM" stamp="$$-$RANDOM" moved=0
+  local path rel from source host word dir MADE="" stamp="$$-$RANDOM" moved=0
   while [ -e "$HIVE/$ASIDE_FILES/$stamp" ] || [ -L "$HIVE/$ASIDE_FILES/$stamp" ]; do stamp="$$-$RANDOM"; done  # (a folder of its own)
   [ -f "$ASIDE_RECORD" ] && [ ! -L "$ASIDE_RECORD" ] || return 0
   STAGE="$HIVE/staged/$OWNER/$NAME"
@@ -1685,9 +1748,9 @@ sandbox_view() {  # SHOWN_PATHS, SHOWN_WORDS and SHOWN_SOURCES: those a mount ma
     printf '%s\0%s\0' "$path" "$rel" >> "$KEPT"
     if [ "$dir" != . ] && [ ! -d "$CLONE/$dir" ]; then NOT_SHOWN+=("$path"); continue; fi
     if [ -e "$CLONE/$path" ] || [ -L "$CLONE/$path" ]; then
-      mkparent "$HIVE/$made/$path" && mv "$CLONE/$path" "$HIVE/$made/$path" 2>/dev/null \
+      made_place && mkparent "$HIVE/$MADE/$path" && mv "$CLONE/$path" "$HIVE/$MADE/$path" 2>/dev/null \
         || left_stop "a file in the place of one set aside of the tip's ($(shown "$path")) could not be moved out of the clone"
-      say "LOCAL moved-out $(shown "$path") ~/.hive/$(shown "$made/$path")"
+      say "LOCAL moved-out $(shown "$path") ~/.hive/$(shown "$MADE/$path")"
     fi
     source="" word=""
     case "$path" in
@@ -2070,12 +2133,12 @@ case "$COMMAND" in
     # agent's instructions does (the clone listed past its bound, or such a file that cannot be moved out, moves the
     # clone aside whole: quarantine_clone).
     QUARANTINE_OK=1
-    made="made-in-sandbox/$OWNER/$NAME/$$-$RANDOM"
+    MADE=""
     for name in $absent; do
       if [ -e "$CLONE/$name" ] || [ -L "$CLONE/$name" ]; then
-        mkparent "$HIVE/$made/$name" && mv "$CLONE/$name" "$HIVE/$made/$name" 2>/dev/null \
+        made_place && mkparent "$HIVE/$MADE/$name" && mv "$CLONE/$name" "$HIVE/$MADE/$name" 2>/dev/null \
           || not_moved "what the sandbox's command made at the root's guarded name $name could not be moved out of the clone"
-        say "LOCAL moved-out $name ~/.hive/$made/$name"
+        say "LOCAL moved-out $name ~/.hive/$MADE/$name"
       fi
     done
     links_left
