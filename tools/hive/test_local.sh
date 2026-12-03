@@ -1089,7 +1089,7 @@ STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login 
 check "a made mark with no name: only this project's sandbox of this install removed (name, three labels, inspected), the others left running" eval \
   '[ "$CODE" -eq 0 ] && [ ! -e "$STUB_DIR/container.hive-sandbox-9-9" ] && [ -f "$STUB_DIR/container.hive-sandbox-7-7" ] \
    && [ -f "$STUB_DIR/container.hive-sandbox-8-8" ] && [ -f "$STUB_DIR/container.users-debug" ] && [ ! -e "$PUT_BACK_MARK" ] \
-   && [ "$(grep -c "^rm -f " "$STUB_DIR/calls")" -eq 1 ] && grep -qx "rm -f $(printf "%s" hive-sandbox-9-9 | sha256sum | cut -c1-64)" "$STUB_DIR/calls" \
+   && [ "$(grep -cE "^rm -f [0-9a-f]{64}$" "$STUB_DIR/calls")" -eq 1 ] && grep -qx "rm -f $(printf "%s" hive-sandbox-9-9 | sha256sum | cut -c1-64)" "$STUB_DIR/calls" \
    && grep -q "^inspect --type container --format " "$STUB_DIR/calls"'
 kill -9 "$REAL" "$NOTOKEN" "$OTHER" "$DEBUG" 2>/dev/null
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
