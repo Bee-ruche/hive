@@ -3025,7 +3025,8 @@ def forks_ok(data):
     the instant its ask was first found standing, "seen": the last}}, "pending": {fork's number: {"id": its account's
     number, "why": the last finding, "at": the instants of the findings that wait for a run that tells them from
     GitHub's doing}}, "read": {fork's number: {"id": its account's number, "pushed": GitHub's instant of its last push
-    when it was last read whole, "at": that run's instant}}}, each within its bound."""
+    when it was last read whole, "at": that run's instant, "quiet": whether that read found nothing}}}, each within its
+    bound."""
     def numbered(part, most, ok):
         return isinstance(data[part], dict) and len(data[part]) <= most and all(isinstance(k, str) and bool(FORK_ID.match(k)) and ok(v)
                                                                              for k, v in data[part].items())
@@ -3038,8 +3039,8 @@ def forks_ok(data):
             and numbered("asked", ASKING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"since", "seen"} and stamp(v["since"]) and stamp(v["seen"]))
             and numbered("pending", PENDING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"id", "why", "at"} and type(v["id"]) is int
                          and v["why"] in STRUGGLED and isinstance(v["at"], list) and 1 <= len(v["at"]) <= STRIKES_KEPT and all(stamp(at) for at in v["at"]))
-            and numbered("read", READ_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"id", "pushed", "at"} and type(v["id"]) is int
-                         and stamp(v["pushed"]) and stamp(v["at"])))
+            and numbered("read", READ_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"id", "pushed", "at", "quiet"} and type(v["id"]) is int
+                         and stamp(v["pushed"]) and stamp(v["at"]) and type(v["quiet"]) is bool))
 
 
 def forks_pruned(state, instant):
@@ -3282,12 +3283,13 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     read_before = dict(state["read"])
 
     def unchanged(fork):
-        # A fork of tier 3 GitHub says was pushed to last when the hive last read it whole: it holds nothing new, and
-        # is not listed again until GitHub says another push (GitHub's instant, compared as GitHub said it, never with
+        # A fork of tier 3 GitHub says was pushed to last when the hive last read it whole, a read that found nothing:
+        # it holds nothing new, and is not listed again until GitHub says another push (GitHub's instant, compared as GitHub said it, never with
         # the hive's clock). A fork that holds an ask, a deal or a duty, or that a list gives no such instant of, is
         # listed at every run.
         seen = read_before.get(str(fork["repo_id"]))
-        return levels[fork["repo_id"]] == 3 and seen is not None and stamp(fork.get("pushed_at")) and fork["pushed_at"] == seen["pushed"]
+        return (levels[fork["repo_id"]] == 3 and seen is not None and seen["quiet"] and stamp(fork.get("pushed_at"))
+                and fork["pushed_at"] == seen["pushed"])
 
     def behind(fork):
         # Within tier 0, an account whose fork was last found slow, failing or too long to read comes after the others
@@ -3309,7 +3311,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     most, held = max(FETCH_WEIGHTS * limits["history_bytes"], FETCH_FLOOR), packs_weight(repo)
     stood, fetched = [], 0  # the forks whose fetch failed on branches that stood still; how many fetches ended well
     pending = []  # (fork, account, why): what is struck only in a run that tells it from GitHub's doing (healthy, below)
-    listed_well, fetched_well, fetched_badly = set(), set(), set()  # (the forks whose listing, or fetch, ended well or not)
+    listed_well, fetched_well, fetched_badly, read_whole = set(), set(), set(), set()  # (the forks whose listing, or fetch, ended well or
+    # not; those read whole)
     upstream = {}  # (the project's own history, walked once, when a tip first needs it)
     limits_said = f"{limits['heads_per_fork']} {most}"  # (what a fork was found costly under: a project that raises a limit reads it again at once)
     unlisted = heads_digest({}, f"{limits_said} unlisted")  # (a fork with more branches than the hive lists, under these limits)
@@ -3319,11 +3322,14 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         # A fork found costly is counted for its account too (owner_struck), whichever of the account's forks it is.
         owned[account] = owner_struck(owned.get(account), why, instant)
 
-    def remember_read(fork):
-        # A fork read whole, with GitHub's instant of its last push as the list gave it before the fork was listed:
-        # while GitHub says no other, the fork is not listed again (unchanged).
+    def remember_read(fork, found):
+        # A fork read whole, with GitHub's instant of its last push as the list gave it before the fork was listed, and
+        # whether that read found nothing (`found`: what it found). One that found nothing is not listed again while
+        # GitHub says no other push (unchanged); one that found anything (an ask the plan may leave unused, a ruling)
+        # is listed at every run. Either way its number is remembered with its account's (the forks known by number).
+        read_whole.add(str(fork["repo_id"]))
         if stamp(fork.get("pushed_at")):
-            state["read"][str(fork["repo_id"])] = {"id": fork["id"], "pushed": fork["pushed_at"], "at": iso(instant)}
+            state["read"][str(fork["repo_id"])] = {"id": fork["id"], "pushed": fork["pushed_at"], "at": iso(instant), "quiet": not found}
 
     def healthy(key):
         # True if this run tells what was found of fork `key` from GitHub's doing: another fork's fetch ended well; or
@@ -3446,7 +3452,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 else:
                     costly[key] = read_whole_entry(entry, digest, instant)
                 state["asking"].pop(key, None)  # (read whole: whether an ask of it stands is this run's to say, plan)
-                remember_read(fork)
+                remember_read(fork, [])
                 read_as(fork, member, holds, True)
                 continue
             slot += 1
@@ -3606,7 +3612,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             else:
                 costly[key] = read_whole_entry(entry, digest, instant)
             state["asking"].pop(key, None)  # (read whole: whether an ask of it stands is this run's to say, plan)
-            remember_read(fork)
+            remember_read(fork, found)
             read_as(fork, member, holds, True)
         except HiveError as error:
             log(f"discovery: one fork skipped ({error})")
@@ -3630,13 +3636,17 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             read_as(fork, member, holds, True)
     # What may be GitHub's doing (a fetch that failed, on branches that stood still or moved, one that ran out of the
     # whole of FETCH_SECONDS) waits in the state (« pending », a day at most) for a run that tells it from GitHub's
-    # doing (healthy): this one, or a later one. Then it counts toward being read last, at the instants it was found,
-    # for the fork and for its account.
+    # doing (healthy) and finds the fork failing again: this one, or a later one. Then it counts toward being read last,
+    # at the instants it was found, for the fork and for its account. A fork read whole at a later run lets go of what
+    # waited: an incident of GitHub's, however long, never lands on a fork that is read well once it is over.
     for key, account, why in pending:
         was = state["pending"].get(key)
         state["pending"][key] = {"id": int(account), "why": why, "at": ((was["at"] if was else []) + [iso(instant)])[-STRIKES_KEPT:]}
+    failed_now = {key for key, _, _ in pending}
     for key, waiting in sorted(state["pending"].items()):
-        if healthy(key):
+        if key in read_whole and key not in failed_now:
+            del state["pending"][key]  # (read whole since: what waited was GitHub's doing, or is let go with it)
+        elif healthy(key) and key in failed_now:
             if key in costly:
                 costly[key] = strike_at(costly[key], waiting["at"])
             owned[str(waiting["id"])] = {**strike_at(owned.get(str(waiting["id"])) or {"strikes": []}, waiting["at"]), "why": waiting["why"]}

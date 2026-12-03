@@ -214,8 +214,10 @@ its account: three times within a day, over an hour at least (never one run alon
 that account (one deleted and made again included), is read last, after every other, and not at all for six hours
 after the last of them, whatever it pushes. What may be GitHub's doing (a fetch that failed, or ran out of time)
 waits in `forks.json`, a day at most, for a run that tells it apart: one where another fork's fetch ended well, or
-where no other fetch ended badly and another fork's listing ended well (a quiet project); then it is counted, at the
-instants it was found. An incident of GitHub's, where every fetch fails, counts against nobody however long it lasts.
+where no other fetch ended badly and another fork's listing ended well (a quiet project), and where the fork fails
+again; then it is counted, at the instants it was found. A fork read whole meanwhile lets go of it: an incident of
+GitHub's, where every fetch fails, counts against nobody however long it lasts. Two forks that fail together at every
+run keep each other waiting on a quiet project; they take their quarter of the time at most (below).
 A fork whose account holds a live deal or duty is never read last nor kept waiting so: when what was last found of it
 was a fetch that failed or ran out of time, or tips too long to read, its account is read after the others that hold
 one, with half its three minutes at each such run, 40 seconds at least. Every other fork last found so takes, with
@@ -234,8 +236,8 @@ pages at most within two minutes: a page that fails, or a list longer than that,
 read as usual, and the others waiting, at no cost to anybody. The forks the hive knows by their number are read whatever the
 list holds: GitHub is asked about each one it left out (300 at most, within a minute), first those of live deals and
 duties, then those the hive remembers read of guardians, trusted and active accounts, then those whose ask stands. A
-fork GitHub's list says was pushed to last when the hive last read it whole, and that holds no ask, deal or duty, is
-not listed again until the list says another push (`forks.json` keeps that instant for 20 000 forks at most, a week);
+fork GitHub's list says was pushed to last when the hive last read it whole, a read that found nothing, and that holds
+no ask, deal or duty, is not listed again until the list says another push (`forks.json` keeps that instant for 20 000 forks at most, a week);
 the forks that changed are read first. `accounts.json` keeps the accounts a fork of which was listed at the last run
 (all of them after a list cut short), 20 000 at most.
 
