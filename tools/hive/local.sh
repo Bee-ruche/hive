@@ -545,7 +545,6 @@ leave() {
   [ -z "$EMPTY_ON_EXIT" ] || empty_slot
   [ -z "$GATE_UP" ] || "$DOCKER" rm -f "$EGRESS" >/dev/null 2>&1
   [ -z "$FETCHER" ] || "$DOCKER" rm -f "$FETCHER" >/dev/null 2>&1
-  [ -z "$SANDBOXING" ] || "$DOCKER" rm -f "$SANDBOXING" >/dev/null 2>&1  # (the sandbox's container, whose client a stop ended)
   [ -z "$LISTED" ] || rm -f "$LISTED" "$LISTED.tip"
   [ -z "$SAID" ] || rm -f "$SAID"
   [ -z "$LOCKED" ] || rm -rf "$LOCK"
@@ -1571,6 +1570,7 @@ aside_now() {  # <when> <tip|made>: the clone listed, and what it holds named as
   # only if it holds the tip's bytes (made: where a command in the sandbox may have run)
   local list_user="$OWNER_IDS"
   [ "${list_user%%:*}" = 0 ] && list_user=65534:65534
+  [ "$2" != made ] || restore_writable
   clone_listing "$list_user" "$1"
   protected_listed
   rm -f "$LISTED"; LISTED=""
@@ -1633,12 +1633,20 @@ docker_said() {  # <docker's words…>: what Docker answers, within 30 seconds, 
   printf '%s' "${said//$'\r'/}"
 }
 container_gone() {  # <id>: waited for until Docker lists no container of that id (CONTAINER_SECONDS at most); 1 if it is still there
-  local i listed
-  for i in $(seq "$CONTAINER_SECONDS"); do
+  local start="$SECONDS" listed
+  while :; do
     listed=$(docker_said ps -aq --no-trunc --filter "id=$1") && [ -z "$listed" ] && return 0
-    [ "$i" -lt "$CONTAINER_SECONDS" ] && sleep 1
+    [ $((SECONDS - start)) -lt "$CONTAINER_SECONDS" ] || return 1
+    sleep 1
   done
-  return 1
+}
+restore_writable() {  # the owner's rights on every folder of the clone given back (a command in the sandbox may take its
+  # own write right from the clone's root or any folder, and nothing could then be moved out of it, nor the clone moved
+  # aside): folders alone, found without following any link (find's own default), so that nothing out of the clone is
+  # touched; what cannot be changed is left to the listing and the moves to say
+  [ -d "$CLONE" ] && [ ! -L "$CLONE" ] || return 0
+  find "$CLONE" -type d ! -perm -u=rwx -exec chmod u+rwx {} + 2>/dev/null
+  return 0
 }
 remove_checked() {  # <id> <name pattern>: the container of that id removed and waited for, once it is held to be this
   # project's sandbox of this install (its id, a name the pattern matches, its three labels); 0 if it is gone (a container
@@ -1702,6 +1710,7 @@ quarantine_clone() {  # <what stopped>: the clone moved aside whole, with the re
   # below ~/.hive/quarantine/<owner>/<name>/<n>/ (a move, never a delete), its work with it; one line says so and where;
   # local.sh clone makes a fresh clone, and the task starts again; then the stop
   local stamp place
+  restore_writable  # (a folder moved to another needs its own write right)
   stamp=$(new_stamp "quarantine/$OWNER/$NAME") || left_stop "$1, and no folder could be made under $HIVE/quarantine to move the clone aside"
   place="$HIVE/quarantine/$OWNER/$NAME/$stamp"
   [ ! -L "$CLONE" ] && mv "$CLONE" "$place/clone" 2>/dev/null \
@@ -2168,10 +2177,17 @@ case "$COMMAND" in
     # Its container gone before the clone is listed: --rm removes it once it ends; past its bound, or once its client was
     # stopped, it may run on; killed before Docker made it, it may come after. Looked for by its name once more, removed
     # and waited for: if it will not go, this stops here, the mark kept, and leave tries again before it lists anything.
-    [ "$code" -eq 0 ] || docker_said rm -f "$SANDBOXING" >/dev/null
+    # (Only ever by remove_sandbox_container, which holds a container of that name to be this project's sandbox first.
+    # A command that did not end well is looked for once more after a short pause: Docker may make or end it late.)
     ( remove_sandbox_container "$SANDBOXING" || true ) \
       || left_stop "the sandbox's container ($SANDBOXING) could not be removed after its command: the clone may still be written to"
+    if [ "$code" -ne 0 ]; then
+      sleep 2
+      ( remove_sandbox_container "$SANDBOXING" || true ) \
+        || left_stop "the sandbox's container ($SANDBOXING) could not be removed after its command: the clone may still be written to"
+    fi
     SANDBOXING=""
+    restore_writable
     remove_placeholders
     # A guarded name the command made, where there was none, goes out of the clone, as what else it made named as an
     # agent's instructions does (the clone listed past its bound, or such a file that cannot be moved out, moves the

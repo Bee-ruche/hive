@@ -313,7 +313,12 @@ case "$role" in
       mkdir -p "$(dirname "$work/${STUB_SANDBOX_LINK%%=>*}")" && rm -rf "$work/${STUB_SANDBOX_LINK%%=>*}" && ln -s "${STUB_SANDBOX_LINK#*=>}" "$work/${STUB_SANDBOX_LINK%%=>*}"
     fi
     [ -z "${STUB_SANDBOX_FIFO:-}" ] || mkfifo "$work/$STUB_SANDBOX_FIFO"
-    [ -z "${STUB_SANDBOX_SLEEP:-}" ] || { echo $$ > "$S/in-sandbox"; exec sleep "$STUB_SANDBOX_SLEEP"; }
+    # (A command that runs on, STUB_SANDBOX_SLEEP: a container of its name and labels, as docker ps and inspect see it.)
+    if [ -n "${STUB_SANDBOX_SLEEP:-}" ]; then
+      echo $$ > "$S/in-sandbox"; echo $$ > "$S/container.$cname"
+      printf '%s\n' "${labels[@]}" > "$S/labels.$cname"; printf '%s' "$cname" | sha256sum | cut -c1-64 > "$S/id.$cname"
+      exec sleep "$STUB_SANDBOX_SLEEP"
+    fi
     # (A command that runs on and writes, STUB_SANDBOX_LOOP, over and over: a container until docker rm -f ends it, its
     # label kept, as docker inspect reads it.)
     if [ -n "${STUB_SANDBOX_LOOP:-}" ]; then
@@ -328,8 +333,11 @@ case "$role" in
     if [ -n "${STUB_SANDBOX_DETACH:-}" ]; then
       ( trap '' TERM; while :; do echo loop > "$work/$STUB_SANDBOX_DETACH" 2>/dev/null; sleep 0.1; done ) < /dev/null > /dev/null 2>&1 &
       echo $! > "$S/container.$cname"; echo $! > "$S/in-sandbox"
-      printf '%s\n' "${labels[@]}" > "$S/labels.$cname"; printf '%s' "$cname" | sha256sum | cut -c1-64 > "$S/id.$cname"
+      printf '%s\n' "${labels[@]}" | sed "s|^hive.project=.*|hive.project=${STUB_LABEL:-$project}|" > "$S/labels.$cname"
+      printf '%s' "$cname" | sha256sum | cut -c1-64 > "$S/id.$cname"
     fi
+    # (Folders whose write right the command takes away, STUB_SANDBOX_CHMOD, « . » for the clone's root.)
+    for p in ${STUB_SANDBOX_CHMOD:-}; do chmod a-w "$work/$p"; done
     exit "${STUB_SANDBOX_CODE:-0}" ;;
   links)
     # The tool's image lists the clone: the launcher's own script (local.sh LINKS_PY, the command's fourth word), run
@@ -1066,6 +1074,28 @@ check "a container Docker will not remove: a stop after the run, the clone never
    && printf "%s\n" "$ERR" | grep -q "^hive: STOP: the sandbox.s container (hive-sandbox-[0-9]*-[0-9]*) could not be removed as the launcher left: the clone"'
 [ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$PUT_BACK_MARK" "$CLONE/src/CLAUDE.md"
+# A container of the sandbox's name that carries another project's label, its command ended well or not: never removed,
+# by its name or its id, after the run nor as the launcher leaves; the clone not listed, the mark kept.
+for sandbox_code in 0 5; do
+  printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+  rm -f "$STUB_DIR/in-sandbox"
+  STUB_SANDBOX_CODE=$sandbox_code STUB_LABEL=someone/else STUB_SANDBOX_DETACH=src/CLAUDE.md launch sandbox --project Bee-ruche/toy --login alice -- make
+  LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null)
+  check "a container of the sandbox's name with another project's label (its command's code $sandbox_code): never removed after the run nor as the launcher leaves" eval \
+    '[ "$CODE" -eq 3 ] && kill -0 "$LOOPER" && ! grep -qE "^rm -f ([0-9a-f]{64}|hive-sandbox-)" "$STUB_DIR/calls" && ! ran links && [ -f "$PUT_BACK_MARK" ] \
+     && printf "%s\n" "$ERR" | grep -q "^hive: a container named as this launcher.s sandbox (hive-sandbox-[0-9]*-[0-9]*) is not this project.s" \
+     && printf "%s\n" "$ERR" | grep -q "^hive: STOP: the sandbox.s container (hive-sandbox-[0-9]*-[0-9]*) could not be removed as the launcher left"'
+  [ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
+  rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$PUT_BACK_MARK" "$CLONE/src/CLAUDE.md"
+done
+# A command that takes the write right from the clone's root and from a folder where it made a file named as an
+# agent's instructions: the owner's rights given back before the listing, that file moved out, the clone not moved aside.
+printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_MAKES=ro7/AGENTS.md STUB_SANDBOX_CHMOD="ro7 ." launch sandbox --project Bee-ruche/toy --login alice -- make
+check "a clone's root and a folder made read-only by the command: rights given back, what it made moved out, no quarantine" eval \
+  '[ "$CODE" -eq 0 ] && [ -z "$(quarantined)" ] && [ -w "$CLONE" ] && [ -w "$CLONE/ro7" ] && [ ! -e "$CLONE/ro7/AGENTS.md" ] \
+   && [ -n "$(find "$HOME/.hive/made-in-sandbox/Bee-ruche/toy" -path "*ro7/AGENTS.md")" ] && [ ! -e "$PUT_BACK_MARK" ]'
+chmod u+w "$CLONE" "$CLONE/ro7" 2>/dev/null; rm -rf "$CLONE/ro7"
 # A made mark that names no container (an older launcher's, or forged): only this project's sandboxes of this install
 # are removed, named as this launcher names them, all three labels held, each inspected first. A container a user runs
 # from the project's image (its Dockerfile's two labels), one without the install's token, one of another role, and one
@@ -2255,8 +2285,10 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 started=$(date +%s)
 STUB_SANDBOX_SLEEP=30 launch "${SANDBOX[@]}"
 took=$(( $(date +%s) - started ))
-check "a command in the sandbox past its bound: its client stopped, its container removed by its name (the tests' copy: 3 s)" eval \
-  '[ "$took" -lt 15 ] && [ "$CODE" -ne 0 ] && grep -q "^rm -f hive-sandbox-[0-9]*-[0-9]*\$" "$STUB_DIR/calls"'
+check "a command in the sandbox past its bound: its client stopped, its container found by its name and removed by its id (the tests' copy: 3 s)" eval \
+  '[ "$took" -lt 20 ] && [ "$CODE" -ne 0 ] && grep -qE "^rm -f [0-9a-f]{64}$" "$STUB_DIR/calls" && ! grep -q "^rm -f hive-sandbox-" "$STUB_DIR/calls" \
+   && grep -q "^ps -aq --no-trunc --filter name=^/hive-sandbox-[0-9]*-[0-9]*\$\$" "$STUB_DIR/calls"'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
 # The launcher stopped (TERM, as an assistant's tool ends a command) while the command runs: its container removed
 # as it leaves, before the command itself has ended (a copy whose bound is a minute: only the stop can remove it).
 sed 's|^SANDBOX_SECONDS=3 |SANDBOX_SECONDS=60|' "$LAUNCHER" > "$T/local-long.sh"
@@ -2269,9 +2301,10 @@ stopped_in_sandbox() {
   [ -s "$STUB_DIR/in-sandbox" ] || { kill -9 "$pid" 2>/dev/null; wait "$pid"; return 1; }
   kill -TERM "$pid"
   for i in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
-  grep -q "^rm -f hive-sandbox-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && kill -0 "$(cat "$STUB_DIR/in-sandbox")" 2>/dev/null && removed=1
-  kill "$(cat "$STUB_DIR/in-sandbox")" 2>/dev/null
+  grep -qE "^rm -f [0-9a-f]{64}$" "$STUB_DIR/calls" && ! grep -q "^rm -f hive-sandbox-" "$STUB_DIR/calls" && gone "$(cat "$STUB_DIR/in-sandbox")" && removed=1
+  kill -9 "$(cat "$STUB_DIR/in-sandbox")" 2>/dev/null
   wait "$pid"
+  rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
   [ -n "$removed" ]
 }
 check "the launcher stopped while the sandbox's command runs: the container removed as it leaves" stopped_in_sandbox
