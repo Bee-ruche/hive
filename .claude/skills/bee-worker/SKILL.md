@@ -747,7 +747,10 @@ Everything in this guide holds, with these changes and no others:
     files, more than one command line holds) are never put back for it: they stay aside, the command runs without
     them, and one line says so (`LOCAL not-shown`); one the launcher refuses to put back is said too
     (`LOCAL not-put-back`). A launcher killed with no trap run may leave the tip's files put back by `setup`, `start`
-    or `submit`, or what a sandbox command wrote: the next `hive` or `sandbox` command sets them aside first.
+    or `submit`, or what a sandbox command wrote, its container still running: the next `hive` or `sandbox` command
+    removes that container and sets them aside first. So after any time limit or kill of the launcher, run a `hive` or
+    `sandbox` command of the launcher before you read anything of the clone. If one cannot be moved out, the launcher
+    moves the clone aside whole (`LOCAL quarantined`) and stops: `clone` makes a fresh one.
   - Never open a path that is a link, or that passes through one: on this machine a link is followed, and may lead
     out of the clone. `start` refuses a tip whose links lead out of it, and the launcher stops after the sandbox
     (`hive: STOP: …`) on any link the tip does not hold.
