@@ -118,7 +118,7 @@ the charter's first section.
    run clones it and lists its forks with no account), so the architect must also have the right to publish all it
    holds, data included. You do not judge a licence or a law: where the answer is not plainly yes, say so, and the
    architect settles it before you go on. The project's own licence is the architect's choice; the hive's own
-   repository is under the MIT License, which binds no project.
+   repository is under the MIT License, which binds no project beyond the copies it makes of the hive's files.
 
 **When nothing a machine can check exists**, say it plainly: « The hive cannot take this project as it is: its
 judge would have to be a person, and the hive has none. » Then say what can be done: take a part a machine can

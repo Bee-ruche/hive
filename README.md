@@ -101,8 +101,8 @@ runs ».
 - [PRIVACY.md](PRIVACY.md): what a project records about the people who work for it, where, and what they can ask.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): how to contribute, and how to report a weakness.
 - [LICENSE](LICENSE): this repository (the hive's protocol, tools, judges and texts) is under the MIT License. A
-  project's own code stays under the project's license.
-- **No warranty.** As the MIT License says in its own terms, the hive's protocol, tools and judges are given as they
-  are, without any warranty, express or implied, of fitness for a purpose or of freedom from faults. Those who build
-  them are not liable for any harm that comes of using them: to a volunteer's machine or account, to a project, or to
-  anyone else. A project is its architect's, and its files, tasks and code are theirs to answer for.
+  project's own code stays under the project's license; a copy of the hive's files keeps their MIT notice.
+- **No warranty.** The MIT License gives the hive's protocol, tools and judges as they are, without warranty, and
+  disclaims its authors' liability, to the extent the law allows; its own words are those that count. Those who build
+  the hive do not mean to be liable for harm that comes of using it: to a volunteer's machine or account, to a project,
+  or to anyone else. A project is its architect's, and its files, tasks and code are theirs to answer for.

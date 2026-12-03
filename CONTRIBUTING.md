@@ -15,8 +15,8 @@ task and nothing more ([docs/join.md](docs/join.md), "One task now, with your as
 
 ## To the hive itself
 
-The hive is its protocol, its tools and its judges, in this repository. A change to it is a pull request here. Before
-it is merged, it needs:
+The hive is its protocol, its tools and its judges, in this repository. A change to it is a pull request here. What
+you contribute here is given under the MIT License ([LICENSE](LICENSE)). Before it is merged, it needs:
 
 - the project's tests, run without network;
 - the continuous integration, green at the exact commit merged;
