@@ -1850,11 +1850,13 @@ def write_ignored(folder, mapping):
 
 
 def accounts_ok(data):
-    return isinstance(data, dict) and all(isinstance(k, str) and FORK_ID.match(k) and (v == "" or stamp(v)) for k, v in data.items())
+    return (isinstance(data, dict) and len(data) <= ACCOUNTS_KEPT_MOST
+            and all(isinstance(k, str) and FORK_ID.match(k) and (v == "" or stamp(v)) for k, v in data.items()))
 
 
 def read_accounts(folder):
-    """account id -> the instant GitHub says it was created ("" if it is not a person's account): asked once."""
+    """account id -> the instant GitHub says it was created ("" if it is not a person's account): asked once, kept while a
+    fork of it is listed (discover), ACCOUNTS_KEPT_MOST at most."""
     data = read_state(folder, "accounts.json", {})
     return data if accounts_ok(data) else {}
 
@@ -1871,6 +1873,8 @@ API_SECONDS = 120  # how long one question to GitHub's API may take (a page of t
 FORKS_PAGE = 100  # the forks one page of GitHub's list holds (its most)
 FORKS_PAGES_MOST = 200  # the pages of that list a run reads at most (20 000 forks) ...
 FORKS_LIST_SECONDS = 120  # ... within this many seconds in all: the forks of the pages beyond wait (GhApi.forks, discover)
+KNOWN_FORKS_MOST = 300  # the forks the hive knows by their number (a live deal's or duty's, a standing ask's, a guardian's, a trusted or
+KNOWN_SECONDS = 60  # active account's) that GitHub's list left out and a run asks GitHub about one by one, and within this many seconds
 
 
 class ListCut(HiveError):
@@ -1886,7 +1890,10 @@ class GhApi:
 
     def _json_lines(self, *args, absent=False, timeout=API_SECONDS):
         """`absent`: GitHub's « Not Found » (HTTP 404) is an answer, nothing, and not a failure: what a repository
-        GitHub no longer holds gets. Any other failure, or none said, stays one."""
+        GitHub no longer holds gets. Any other failure, or none said, stays one. Within `timeout`, and no later than
+        `until`, the monotonic instant a caller may set on the object (discover: what a fork has left), one second at least."""
+        until = getattr(self, "until", None)
+        timeout = timeout if until is None else max(1, min(timeout, until - time.monotonic()))
         try:
             result = subprocess.run(["gh", "api", *args], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
         except (subprocess.TimeoutExpired, OSError) as error:
@@ -1911,7 +1918,7 @@ class GhApi:
                 raise ListCut(f"GitHub's list of forks not read within {FORKS_LIST_SECONDS} s", listed)
             try:
                 lines = self._json_lines(f"repos/{repo}/forks?per_page={FORKS_PAGE}&sort=newest&page={page}", "--jq",
-                                         ".[] | {full_name, repo_id: .id, login: .owner.login, id: .owner.id, type: .owner.type}",
+                                         ".[] | {full_name, repo_id: .id, login: .owner.login, id: .owner.id, type: .owner.type, pushed_at}",
                                          timeout=max(1, min(API_SECONDS, left)))
             except HiveError as error:
                 raise ListCut(str(error), listed) from None
@@ -1928,12 +1935,13 @@ class GhApi:
 
     def repository(self, repo_id):
         """The repository GitHub numbers `repo_id` (a fork's number, as a ledger line names it): its name, its
-        owner's login and number, and the name of the repository it is a fork of (null for none), as GitHub says them now;
-        None when GitHub says it holds no such repository (« Not Found »: deleted, or never was)."""
+        owner's login, number and kind, the name of the repository it is a fork of (null for none), and the instant of
+        its last push, as GitHub says them now; None when GitHub says it holds no such repository (« Not Found »:
+        deleted, or never was)."""
         if type(repo_id) is not int or repo_id <= 0:
             raise HiveError("a repository's number unreadable")
-        answer = self._json_lines(f"repositories/{repo_id}", "--jq", "{full_name, login: .owner.login, id: .owner.id, parent: .parent.full_name}",
-                                  absent=True)
+        answer = self._json_lines(f"repositories/{repo_id}", "--jq",
+                                  "{full_name, login: .owner.login, id: .owner.id, type: .owner.type, parent: .parent.full_name, pushed_at}", absent=True)
         return answer[0] if answer else None
 
     def url(self, full_name):
@@ -2593,6 +2601,16 @@ def eligible(fork, api, config, instant, accounts, lookups=None, ask=True):
     return (instant - parse_iso(accounts[key])).days >= config["members"]["min_account_age_days"]
 
 
+def known_fork(answer, repo_id, repository):
+    """A fork as GitHub's list gives one (fork_shape), from GitHub's answer about a repository by its number
+    (api.repository): None unless that answer says a person's fork of the project (`repository`)."""
+    if not isinstance(answer, dict) or not isinstance(answer.get("parent"), str) or answer["parent"].casefold() != repository.casefold():
+        return None
+    fork = {"full_name": answer.get("full_name"), "repo_id": repo_id, "login": answer.get("login"), "id": answer.get("id"), "type": answer.get("type"),
+            **({"pushed_at": answer["pushed_at"]} if stamp(answer.get("pushed_at")) else {})}
+    return fork if fork_shape(fork) else None
+
+
 def fork_gone(api, repo_id, member_id, repository):
     """True if GitHub says the fork a deal or a duty was dealt in (`repo_id`, the number its line names) is gone: it
     holds no such repository, or the repository is no longer that account's, or no longer a fork of the project. Asked
@@ -2811,6 +2829,9 @@ READ_LEAST = 10  # ... and this many at least, whatever its tier's share of the 
 FORK_LEAST = FETCH_LEAST + READ_LEAST  # a fork of tiers 0 to 2 is begun only while its tier's share leaves it this much
 FORK_OVERRUN = FETCH_LEAST + READ_LEAST + 10  # the most a fork of tiers 0 to 2 goes past the time its tier gave it (the floors above, git's small steps)
 ACCOUNT_FIRST_SECONDS = LIST_SECONDS + FETCH_SECONDS + FORK_READ_SECONDS  # what the forks of one account take of tier 0, together
+ACCOUNT_FIRST_LEAST = FORK_SECONDS + READ_LEAST  # ... halved after each run in a row one of them was found slow, failing or too long to
+                                                 # read (first_allowance), never below this: what an honest small fork needs
+TROUBLED_SHARE = 0.25  # the most of the discovery's time the forks of tiers 3 and 4 last found slow or failing take together
 FORKS_PER_ACCOUNT = 2  # the forks of one account read in a run: a member's commands push to one, under the project's name or another (--fork)
 COSTLY = ("heavy", "many", "failed", "doubt", "slow", "cut", "ok")  # what the state remembers of a fork (costly_entry)
 COSTLY_TIMES_MOST = 64  # the count of runs a fork was found costly in a row stops there
@@ -2819,6 +2840,7 @@ STRIKES_HOURS = 24  # over how long the times a fork was found costly are counte
 STRIKES_KEPT = 16  # ... and how many of them are kept
 DEMOTE_STRIKES = 3  # found costly this many times within STRIKES_HOURS: the fork is read last (fork_tier) ...
 DEMOTE_HOURS = 6  # ... and not at all for this many hours after the last of them (costly_skipped), whatever its branches
+DEMOTE_SPAN_HOURS = 1  # ... the strikes that demote span this many hours at least: two runs an hour apart, never one run alone
 STALE_DAYS = 7  # what the state remembers of a fork nothing was found of for this many days is let go (forks_pruned)
 COSTLY_KEPT_MOST = 5000  # the most forks the state remembers as costly
 ASKING_DAYS = 2  # for how long an ask left standing reads its fork early (fork_tier): then it is read as any other
@@ -2826,6 +2848,9 @@ ASKED_DAYS = ASKING_DAYS  # an account's first ask found standing is kept while 
 ASKING_KEPT_MOST = 2000  # the most standing asks the state remembers (and the most accounts' first asks)
 UNREAD_KEPT_MOST = 5000  # the most accounts whose answer the hive could not read that the state remembers, for the day
 OWNERS_KEPT_MOST = 5000  # the most accounts whose forks were found costly within STRIKES_HOURS that the state remembers
+PENDING_KEPT_MOST = 5000  # the most forks whose findings wait for a run that tells them from GitHub's doing (discover)
+READ_KEPT_MOST = 20000  # the most forks the state remembers read whole, with what GitHub said of their last push then
+ACCOUNTS_KEPT_MOST = 20000  # the most accounts accounts.json holds: those a fork of which GitHub listed at the last run (discover)
 # The most of a discovery's time the forks of each tier may take (fork_tier: 0, 1, 2), counted as the time each of its
 # forks really took (tier_bound); tiers 0 to 2 together end by TIERS_ABOVE_MOST of it from the discovery's start, so
 # that the rest is always left for the forks of every other account (tier 3, in the drawn order), and what is left
@@ -2855,11 +2880,23 @@ def owner_struck(old, why, instant):
     return {"why": why, "strikes": (recent_strikes(old, instant) + [iso(instant)])[-STRIKES_KEPT:]}
 
 
+def demoting(strikes):
+    """True if these strikes demote a fork: DEMOTE_STRIKES of them at least, spanning DEMOTE_SPAN_HOURS at least, so
+    that one run alone, however many findings it makes, never demotes anybody."""
+    return len(strikes) >= DEMOTE_STRIKES and max(map(parse_iso, strikes)) - min(map(parse_iso, strikes)) >= dt.timedelta(hours=DEMOTE_SPAN_HOURS)
+
+
 def strikes_of(entry, owner, instant):
     """The instants a fork was found costly within STRIKES_HOURS (`entry`, costly_entry), or its account's forks were
-    (`owner`, owner_struck), whichever are more: what demotes a fork (demoted, costly_skipped)."""
+    (`owner`, owner_struck): the account's when they demote and the fork's do not, else the fork's (demoted,
+    costly_skipped)."""
     mine, theirs = recent_strikes(entry, instant), recent_strikes(owner, instant)
-    return theirs if len(theirs) > len(mine) else mine
+    return theirs if demoting(theirs) and not demoting(mine) else mine
+
+
+def strike_at(entry, instants):
+    """`entry` (costly_entry, owner_struck) with strikes at `instants` too: findings a later run confirmed (discover)."""
+    return {**entry, "strikes": sorted(entry["strikes"] + list(instants))[-STRIKES_KEPT:]}
 
 
 def costly_entry(old, digest, why, instant, strike=True):
@@ -2873,8 +2910,8 @@ def costly_entry(old, digest, why, instant, strike=True):
     next »: when it is tried again, 2, 4, 8... hours on, RECHECK_MOST_HOURS at most; « strikes »: the instants it was
     found costly within STRIKES_HOURS, whatever its branches (`strike`: this run adds one), which read it last once
     they are DEMOTE_STRIKES (fork_tier, costly_skipped). A push changes the digest, never the strikes. What may be
-    GitHub's doing (a doubt, a fetch that failed or ran out of time) is struck only in a run where another fork's fetch
-    ended well (discover); a « cut » never is."""
+    GitHub's doing (a doubt, a fetch that failed or ran out of time) is struck only once a run tells it from GitHub's
+    doing (discover, healthy); a « cut » never is. The strikes demote once DEMOTE_STRIKES of them span DEMOTE_SPAN_HOURS."""
     strikes = recent_strikes(old, instant) + ([iso(instant)] if strike else [])
     if why == "slow":
         times = old["times"] + 1 if old and old["why"] == "slow" else 1
@@ -2894,21 +2931,21 @@ def read_whole_entry(old, digest, instant):
 
 
 def demoted(entry, instant, owner=None):
-    """True if a fork, or the forks of its account (`owner`), were found costly DEMOTE_STRIKES times within STRIKES_HOURS:
-    it is read last (fork_tier)."""
-    return len(strikes_of(entry, owner, instant)) >= DEMOTE_STRIKES
+    """True if a fork, or the forks of its account (`owner`), were found costly DEMOTE_STRIKES times within STRIKES_HOURS,
+    over DEMOTE_SPAN_HOURS at least (demoting): it is read last (fork_tier)."""
+    return demoting(strikes_of(entry, owner, instant))
 
 
 def costly_skipped(entry, digest, instant, owner=None, first=False):
     """Why a fork is not fetched at this run, or None. « demoted »: it, or the forks of its account (`owner`), were found
-    costly DEMOTE_STRIKES times lately; it waits DEMOTE_HOURS after the last of them, whatever its branches, and whatever
+    costly DEMOTE_STRIKES times lately (demoting); it waits DEMOTE_HOURS after the last of them, whatever its branches, and whatever
     fork of the account it is. « same »: its branches are those it was found heavy, or with more new branches than the
     hive reads, or too long to read, on (each the same on the same branches), and its time to be tried again has not
     come. A fork whose fetch failed, or ran out of time, is fetched again at the next run, unless it is demoted: what
     failed may be GitHub's doing. `first`: the fork's account holds a live deal or duty (tier 0): it is never demoted,
     and waits for nothing but branches found heavy or too many, where what a fetch would find is known."""
     strikes = [] if first else strikes_of(entry, owner, instant)
-    if len(strikes) >= DEMOTE_STRIKES and instant < max(map(parse_iso, strikes)) + dt.timedelta(hours=DEMOTE_HOURS):
+    if demoting(strikes) and instant < max(map(parse_iso, strikes)) + dt.timedelta(hours=DEMOTE_HOURS):
         return "demoted"
     if entry is not None and entry["heads"] == digest and instant < parse_iso(entry["next"]) \
             and entry["why"] in (("heavy", "many") if first else ("heavy", "many", "cut")):
@@ -2940,22 +2977,38 @@ def fork_tier(fork, first, guardians, roles, asking, entry=None, instant=None, o
                2 if str(fork["repo_id"]) in asking else 3)
 
 
-def tier_bound(level, now_, started, window, spent, account_spent):
+def tier_bound(level, now_, started, window, spent, account_spent, account_most=ACCOUNT_FIRST_SECONDS):
     """The monotonic instant a fork of tier `level` (0 to 2) begun at `now_` must be read by, or None if it is not begun:
     its tier's share of the discovery's time (TIER_SHARES) less what the tier's forks already took (`spent`: tier ->
     seconds, as each of its forks really took them, an overrun included); tiers 0 to 2 end by TIERS_ABOVE_MOST of the
     time from the discovery's start (`started`), less FORK_OVERRUN, so that what a fork takes beyond its bound is never
-    the other accounts'; and in tier 0, what the account's forks already took (`account_spent`) within
-    ACCOUNT_FIRST_SECONDS. A fork is begun only while that leaves FORK_LEAST."""
+    the other accounts'; and in tier 0, what the account's forks already took (`account_spent`) within its allowance
+    (`account_most`: first_allowance). A fork is begun only while that leaves FORK_LEAST."""
     ends = [now_ + TIER_SHARES[level] * window - spent.get(level, 0), started + TIERS_ABOVE_MOST * window - FORK_OVERRUN]
     if level == 0:
-        ends.append(now_ + ACCOUNT_FIRST_SECONDS - account_spent)
+        ends.append(now_ + account_most - account_spent)
     bound = min(ends)
     return bound if bound - now_ >= FORK_LEAST else None
 
 
+STRUGGLED = ("slow", "failed", "doubt", "cut")  # what a fork may be found that GitHub, the network or the machine may have caused
+
+
+def struggled(entry):
+    """How many runs in a row a fork was last found slow, failing or too long to read (costly_entry), 0 for none."""
+    return entry["times"] if entry is not None and entry["why"] in STRUGGLED else 0
+
+
+def first_allowance(entry):
+    """What the forks of an account that holds a live deal or duty take of tier 0 at this run: ACCOUNT_FIRST_SECONDS,
+    halved after each run in a row the fork was last found slow, failing or too long to read (struggled), never less
+    than ACCOUNT_FIRST_LEAST. Such an account is read after the others of tier 0, and never out of it: its member is
+    waited for, and never read last."""
+    return max(ACCOUNT_FIRST_LEAST, ACCOUNT_FIRST_SECONDS / 2 ** min(struggled(entry), 16))
+
+
 def empty_forks():
-    return {"costly": {}, "asking": {}, "unread": {}, "owners": {}, "asked": {}}
+    return {"costly": {}, "asking": {}, "unread": {}, "owners": {}, "asked": {}, "pending": {}, "read": {}}
 
 
 def costly_ok(entry):
@@ -2969,7 +3022,10 @@ def forks_ok(data):
     """The state's FORKS_FILE as the hive writes it: {"costly": {fork's number: costly_entry}, "asking": {fork's number:
     the instant its account's ask was first found standing}, "unread": {account's number: the day GitHub's answer about
     it could not be read}, "owners": {account's number: owner_struck}, "asked": {account's number: {"since":
-    the instant its ask was first found standing, "seen": the last}}}, each within its bound."""
+    the instant its ask was first found standing, "seen": the last}}, "pending": {fork's number: {"id": its account's
+    number, "why": the last finding, "at": the instants of the findings that wait for a run that tells them from
+    GitHub's doing}}, "read": {fork's number: {"id": its account's number, "pushed": GitHub's instant of its last push
+    when it was last read whole, "at": that run's instant}}}, each within its bound."""
     def numbered(part, most, ok):
         return isinstance(data[part], dict) and len(data[part]) <= most and all(isinstance(k, str) and bool(FORK_ID.match(k)) and ok(v)
                                                                              for k, v in data[part].items())
@@ -2979,7 +3035,11 @@ def forks_ok(data):
             and numbered("unread", UNREAD_KEPT_MOST, lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v)))
             and numbered("owners", OWNERS_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"why", "strikes"} and v["why"] in COSTLY
                          and isinstance(v["strikes"], list) and 1 <= len(v["strikes"]) <= STRIKES_KEPT and all(stamp(at) for at in v["strikes"]))
-            and numbered("asked", ASKING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"since", "seen"} and stamp(v["since"]) and stamp(v["seen"])))
+            and numbered("asked", ASKING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"since", "seen"} and stamp(v["since"]) and stamp(v["seen"]))
+            and numbered("pending", PENDING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"id", "why", "at"} and type(v["id"]) is int
+                         and v["why"] in STRUGGLED and isinstance(v["at"], list) and 1 <= len(v["at"]) <= STRIKES_KEPT and all(stamp(at) for at in v["at"]))
+            and numbered("read", READ_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"id", "pushed", "at"} and type(v["id"]) is int
+                         and stamp(v["pushed"]) and stamp(v["at"])))
 
 
 def forks_pruned(state, instant):
@@ -2987,9 +3047,11 @@ def forks_pruned(state, instant):
     tried again and its last strike, the most recent COSTLY_KEPT_MOST of them; an account's strikes while one is within
     STRIKES_HOURS, OWNERS_KEPT_MOST accounts at most; the asks within ASKING_DAYS of their account's first, and those
     first asks ASKED_DAYS after the ask was last found standing, the ASKING_KEPT_MOST most recent of each; the accounts
-    whose answer could not be read today, UNREAD_KEPT_MOST at most. A fork GitHub's list did not hold keeps its entries
-    (a list may be cut short): they go only as they grow old, or when the bound needs their room. What has grown old
-    goes first, and the bound takes the most recent of what is left."""
+    whose answer could not be read today, UNREAD_KEPT_MOST at most; the findings that wait for a run that tells them
+    from GitHub's doing within STRIKES_HOURS, PENDING_KEPT_MOST forks at most; the forks read whole within STALE_DAYS,
+    READ_KEPT_MOST at most. A fork GitHub's list did
+    not hold keeps its entries (a list may be cut short): they go only as they grow old, or when the bound needs their
+    room. What has grown old goes first, and the bound takes the most recent of what is left."""
     stale = instant - dt.timedelta(days=STALE_DAYS)
 
     def latest(entry):
@@ -3006,17 +3068,22 @@ def forks_pruned(state, instant):
             "asking": recent(state["asking"], parse_iso, instant - dt.timedelta(days=ASKING_DAYS), ASKING_KEPT_MOST),
             "unread": {k: day for k in unread},
             "owners": recent(owners, lambda v: max(map(parse_iso, v["strikes"])), instant - dt.timedelta(hours=STRIKES_HOURS), OWNERS_KEPT_MOST),
-            "asked": recent(state["asked"], lambda v: parse_iso(v["seen"]), instant - dt.timedelta(days=ASKED_DAYS), ASKING_KEPT_MOST)}
+            "asked": recent(state["asked"], lambda v: parse_iso(v["seen"]), instant - dt.timedelta(days=ASKED_DAYS), ASKING_KEPT_MOST),
+            "pending": recent({k: {**v, "at": recent_strikes({"strikes": v["at"]}, instant)} for k, v in state["pending"].items()
+                              if recent_strikes({"strikes": v["at"]}, instant)}, lambda v: max(map(parse_iso, v["at"])),
+                              instant - dt.timedelta(hours=STRIKES_HOURS), PENDING_KEPT_MOST),
+            "read": recent(state["read"], lambda v: parse_iso(v["at"]), stale, READ_KEPT_MOST)}
 
 
 def read_forks(folder):
     """What the runs remember of the forks between them (FORKS_FILE): the forks found costly (costly_entry) and the
     accounts whose forks were (owner_struck), those whose ask was left standing and their accounts' first asks
-    (fork_tier), and the accounts GitHub's answer about could not be read today (eligible). A file written before the runs remembered accounts (its first
-    three parts alone) is read with the others empty. A file that is not as the hive writes it is nothing: every fork
-    is read as if found for the first time."""
+    (fork_tier), the accounts GitHub's answer about could not be read today (eligible), the findings that wait for a run
+    that tells them from GitHub's doing, and the forks read whole with GitHub's instant of their last push (discover). A
+    file the runs wrote with fewer parts (its first three at least) is read with the others empty. A file that is not
+    as the hive writes it is nothing: every fork is read as if found for the first time."""
     data = read_state(folder, FORKS_FILE, empty_forks())
-    if isinstance(data, dict) and set(data) == {"costly", "asking", "unread"}:
+    if isinstance(data, dict) and {"costly", "asking", "unread"} <= set(data) <= set(empty_forks()):
         data = {**empty_forks(), **data}
     return data if forks_ok(data) else empty_forks()
 
@@ -3063,7 +3130,9 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     for the fork and for its account (owner_struck): DEMOTE_STRIKES times within STRIKES_HOURS, and the fork, and every
     fork of the account (one deleted and made again included), is read last, and not at all for DEMOTE_HOURS, whatever
     it pushes; unless the account holds a live deal or duty. What may be GitHub's doing (a fetch that failed, or ran
-    out of time) is counted only in a run where another fork's fetch ended well. The forks whose ask the last run that
+    out of time) is counted only once a run tells it from GitHub's doing: another fork's fetch ended well in it, or
+    no other fetch ended badly and another fork's listing ended well (healthy); until then it waits in the state, a day at
+    most. Strikes demote only when they span DEMOTE_SPAN_HOURS. The forks whose ask the last run that
     read them left standing are read early, within ASKING_DAYS of their account's first ask; and the accounts GitHub's
     answer about could not be read are not asked about again that day.
 
@@ -3080,6 +3149,15 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     (FETCHED_BYTES), what is left waits for the next run, at no cost to anybody. So does the fork of an account the run
     may no longer ask GitHub about, and every fork GitHub's list left out when it was cut short (ListCut).
     `dealt_in`: the forks (numbers) live deals and duties were dealt in, read first among an account's forks.
+    The forks the hive knows by their number (`dealt_in`, the state's standing asks, and the forks it remembers read of
+    guardians, trusted accounts and the accounts `first` names) are asked of GitHub one by one when its list leaves
+    them out (known_fork, KNOWN_FORKS_MOST, KNOWN_SECONDS), and read as if listed. A fork of tier 3 GitHub says was
+    pushed to last when the hive last read it whole is read so, unlisted (« read »); within tier 3 the forks that
+    changed come first. Within tier 0, an account whose fork was last found slow, failing or too long to read comes
+    after the others, with half the time at each such run (first_allowance); in tiers 3 and 4 such forks take
+    TROUBLED_SHARE of the time together at most. A question to GitHub about an account keeps to the fork's bound, or
+    to the discovery's end. `accounts` keeps the accounts a fork of which was listed (all of them after a list cut short),
+    ACCOUNTS_KEPT_MOST at most.
 
     An ask may name the part of the project its member prefers. What the fork wrote there is compared with `parts`
     (the project's own strings: project_parts) and goes no further than that comparison: the entry keeps the
@@ -3139,6 +3217,34 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         if fork_shape(fork) and fork["repo_id"] not in numbers:  # (a fork GitHub lists twice is one fork)
             numbers.add(fork["repo_id"])
             listing.append(fork)
+    # The forks the hive knows by their number, whatever GitHub's list holds (it is newest first, and bounded: anybody
+    # who makes forks enough pushes the older ones out of it): those live deals and duties were dealt in (`dealt_in`),
+    # those of the accounts the project's file names a guardian or trusts with a role and of the accounts `first`
+    # names, as the state remembers them read, and those whose ask stands. Each the list left out is asked of GitHub
+    # by its number (api.repository), KNOWN_FORKS_MOST at most within KNOWN_SECONDS, and read as if listed when GitHub
+    # says it is a person's fork of the project.
+    remembered = {}
+    for number, seen in state["read"].items():
+        remembered.setdefault(seen["id"], []).append(int(number))
+    standing = [int(key) for key, since in state["asking"].items() if parse_iso(since) > instant - dt.timedelta(days=ASKING_DAYS)]
+    wanted = [*sorted(number for number in dealt_in if type(number) is int),
+              *(number for account in sorted({*guardians, *roles, *first}) for number in sorted(remembered.get(account, ()))), *sorted(standing)]
+    wanted = [number for number in dict.fromkeys(wanted) if number not in numbers][:KNOWN_FORKS_MOST]
+    known_until = min(until, time.monotonic() + KNOWN_SECONDS) if wanted else until  # (no question to the clock for nothing)
+    for number in wanted:
+        if time.monotonic() >= known_until:
+            log("discovery: the forks the hive knows by their number that GitHub's list left out could not all be asked about; the others wait")
+            break
+        api.until = known_until
+        try:
+            fork = known_fork(api.repository(number), number, config["repo"])
+        except HiveError:
+            fork = None
+        finally:
+            api.until = None
+        if fork is not None:
+            numbers.add(number)
+            listing.append(fork)
     if listed is not None:
         listed.update(fork["id"] for fork in listing)
     # (What the state remembers of a fork the list does not hold is kept: a list may be cut short. It goes as it grows
@@ -3173,8 +3279,22 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     levels = {fork["repo_id"]: fork_tier(fork, first, guardians, roles, asking, costly.get(str(fork["repo_id"])), instant, owned.get(str(fork["id"])))
               for fork in chosen}
 
+    read_before = dict(state["read"])
+
+    def unchanged(fork):
+        # A fork of tier 3 GitHub says was pushed to last when the hive last read it whole: it holds nothing new, and
+        # is not listed again until GitHub says another push (GitHub's instant, compared as GitHub said it, never with
+        # the hive's clock). A fork that holds an ask, a deal or a duty, or that a list gives no such instant of, is
+        # listed at every run.
+        seen = read_before.get(str(fork["repo_id"]))
+        return levels[fork["repo_id"]] == 3 and seen is not None and stamp(fork.get("pushed_at")) and fork["pushed_at"] == seen["pushed"]
+
+    def behind(fork):
+        # Within tier 0, an account whose fork was last found slow, failing or too long to read comes after the others
+        # (first_allowance); within tier 3, the forks that changed since they were last read whole come first.
+        return (struggled(costly.get(str(fork["repo_id"]))) > 0) if levels[fork["repo_id"]] == 0 else unchanged(fork)
     order = secrets.token_bytes(16)  # (drawn here, at each run, and kept nowhere: nobody knows the order before the run reads)
-    forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], hashlib.sha256(order + str(fork["repo_id"]).encode()).hexdigest()))
+    forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], behind(fork), hashlib.sha256(order + str(fork["repo_id"]).encode()).hexdigest()))
     # An account that is not here has no fork the hive reads for a member (a fork the project bars is one of them,
     # even when it is read for its owner's rulings or duties).
     reads = {fork["id"]: False for fork in forks if not barred(fork, config)}
@@ -3188,14 +3308,28 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             duty_reads[fork["id"]] = whole
     most, held = max(FETCH_WEIGHTS * limits["history_bytes"], FETCH_FLOOR), packs_weight(repo)
     stood, fetched = [], 0  # the forks whose fetch failed on branches that stood still; how many fetches ended well
-    pending = []  # (fork, account, why): what is struck only if another fork's fetch ended well in this run (below)
+    pending = []  # (fork, account, why): what is struck only in a run that tells it from GitHub's doing (healthy, below)
+    listed_well, fetched_well, fetched_badly = set(), set(), set()  # (the forks whose listing, or fetch, ended well or not)
     upstream = {}  # (the project's own history, walked once, when a tip first needs it)
     limits_said = f"{limits['heads_per_fork']} {most}"  # (what a fork was found costly under: a project that raises a limit reads it again at once)
-    window, spent, account_spent, passed, bound = until - started, {}, {}, set(), None
+    unlisted = heads_digest({}, f"{limits_said} unlisted")  # (a fork with more branches than the hive lists, under these limits)
+    window, spent, account_spent, passed, bound, troubled_spent = until - started, {}, {}, set(), None, 0.0
 
     def strike(account, why):
         # A fork found costly is counted for its account too (owner_struck), whichever of the account's forks it is.
         owned[account] = owner_struck(owned.get(account), why, instant)
+
+    def remember_read(fork):
+        # A fork read whole, with GitHub's instant of its last push as the list gave it before the fork was listed:
+        # while GitHub says no other, the fork is not listed again (unchanged).
+        if stamp(fork.get("pushed_at")):
+            state["read"][str(fork["repo_id"])] = {"id": fork["id"], "pushed": fork["pushed_at"], "at": iso(instant)}
+
+    def healthy(key):
+        # True if this run tells what was found of fork `key` from GitHub's doing: another fork's fetch ended well; or
+        # no other fork's fetch ended badly and another fork's listing ended well (a quiet project, where nothing else
+        # is fetched). In an incident of GitHub's where every fetch fails, none is.
+        return bool(fetched_well - {key}) or (not fetched_badly - {key} and bool(listed_well - {key}))
 
     def within(most_seconds):
         # What one step of the fork being read may take: `most_seconds` at most, and, in tiers 0 to 2, no later than
@@ -3210,24 +3344,44 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             log("discovery: room allowed for what the forks hold used up; the forks left wait for the next run")
             break
         key, account, level = str(fork["repo_id"]), str(fork["id"]), levels[fork["repo_id"]]
+        entry, owner, walked, troubled = costly.get(key), owned.get(account), 0.0, False
+        if level == 3 and unchanged(fork):
+            # Pushed to last when the hive last read it whole: it holds nothing new, and is read so, unlisted.
+            if fork["id"] in reads:
+                reads[fork["id"]] = True
+            continue
         # Tiers 0 to 2: each takes at most its share of the time (TIER_SHARES), as its forks really took it, and the
         # three end by TIERS_ABOVE_MOST of it: the forks of the other accounts always have the rest. A fork of theirs
-        # is read within the bound its tier gives it; one of tier 3 or 4 has its own bounds alone.
-        bound = tier_bound(level, now_, started, window, spent, account_spent.get(fork["id"], 0)) if level < len(TIER_SHARES) else None
-        if level < len(TIER_SHARES) and bound is None:
-            if level not in passed:
-                passed.add(level)
-                log(f"discovery: the forks of tier {level} had their share of the time, or their account's; those left wait for the next run")
+        # is read within the bound its tier gives it (in tier 0, within its account's allowance: first_allowance). In
+        # tiers 3 and 4, the forks last found slow, failing or too long to read take TROUBLED_SHARE of the time
+        # together at most, each within what is left of it; the others have their own bounds alone.
+        if level < len(TIER_SHARES):
+            bound = tier_bound(level, now_, started, window, spent, account_spent.get(fork["id"], 0), first_allowance(entry))
+        elif struggled(entry):
+            troubled, bound = True, now_ + TROUBLED_SHARE * window - troubled_spent
+            bound = bound if bound - now_ >= FORK_LEAST else None
+        else:
+            bound = None
+        if bound is None and (level < len(TIER_SHARES) or troubled):
+            said = level if level < len(TIER_SHARES) else "troubled"
+            if said not in passed:
+                passed.add(said)
+                log(f"discovery: the forks of tier {level} had their share of the time, or their account's; those left wait for the next run"
+                    if level < len(TIER_SHARES) else "discovery: the forks last found slow or failing had their share of the time; those left wait")
             continue
-        entry, owner, walked = costly.get(key), owned.get(account), 0.0
         try:
             # `member`: the fork is one the hive reads for a member, and what is said of it in `reads` is said below.
             # A fork read for its owner's rulings or duties alone changes nothing there. An account the hive has not
-            # asked GitHub about yet is asked now, at first sight, before its fork is listed (ACCOUNT_LOOKUPS_MOST): one
-            # too young, or not a person's, then costs no listing, at this run nor at any other, whatever it holds or
-            # however many forks it has; one this run could no longer ask about waits, unlisted: `reads` says its fork
-            # was not read.
-            member, guardian, holds = eligible(fork, api, config, instant, accounts, lookups), fork["id"] in guardians, roles.get(fork["id"], set())
+            # asked GitHub about yet is asked now, at first sight, before its fork is listed (ACCOUNT_LOOKUPS_MOST), and
+            # no later than the fork's bound, or the discovery's end: one too young, or not a person's, then costs no
+            # listing, at this run nor at any other, whatever it holds or however many forks it has; one this run could
+            # no longer ask about waits, unlisted: `reads` says its fork was not read.
+            api.until = bound if bound is not None else until
+            try:
+                member = eligible(fork, api, config, instant, accounts, lookups)
+            finally:
+                api.until = None
+            guardian, holds = fork["id"] in guardians, roles.get(fork["id"], set())
             if member is None:
                 if not lookups.get("said"):  # (said once)
                     log("discovery: the accounts this run may ask GitHub about are asked; the forks of the others wait")
@@ -3239,14 +3393,17 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             if not member and not guardian and not holds:
                 continue
             member = bool(member)
-            if costly_skipped(entry, None, instant, owner, level == 0) == "demoted":
-                # Found costly too often lately, this fork or another of its account's, whatever its branches: it
-                # waits, unlisted. What it holds is said as the last finding said it (heavy or too many branches: its
-                # owner's doing, read, holding nothing; a fetch that failed or ran out of time, which may be GitHub's
-                # doing: not read, at no cost). A fork of an account that holds a live deal or duty never waits so.
+            if costly_skipped(entry, None, instant, owner, level == 0) == "demoted" or \
+                    (level != 0 and entry is not None and entry["heads"] == unlisted and instant < parse_iso(entry["next"])):
+                # Found costly too often lately, this fork or another of its account's, whatever its branches; or found
+                # with more branches than the hive lists, before its time to be tried again (unless its account holds a
+                # deal or a duty): it waits, unlisted. What it holds is said as the last finding said it (heavy or too
+                # many branches: its owner's doing, read, holding nothing; a fetch that failed or ran out of time, which
+                # may be GitHub's doing: not read, at no cost). A fork of an account that holds a live deal or duty is
+                # never demoted.
                 log("discovery: a fork found costly too often lately, or one of an account whose forks were, is not fetched yet")
-                last = entry if len(recent_strikes(entry, instant)) >= len(recent_strikes(owner, instant)) else owner
-                if last["why"] in ("heavy", "many"):
+                last = owner if demoting(recent_strikes(owner, instant)) and not demoting(recent_strikes(entry, instant)) else entry
+                if last is not None and last["why"] in ("heavy", "many"):
                     read_as(fork, member, holds, True)
                 continue
             url = fork_url(api, fork["full_name"], allow_local)
@@ -3256,9 +3413,11 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 heads = listed_heads(repo, url, allow_local, branches, seconds=within(LIST_SECONDS))
             except HiveError:
                 continue
+            listed_well.add(key)  # (GitHub and the network served this listing: healthy, below)
+            state["read"].pop(key, None)  # (read whole again below, or not)
             if heads is None:
                 log("discovery: a fork has more branches than the hive lists; it is not read")
-                costly[key] = costly_entry(entry, heads_digest({}, f"{limits_said} unlisted"), "many", instant)
+                costly[key] = costly_entry(entry, unlisted, "many", instant)
                 strike(account, "many")
                 read_as(fork, member, holds, True)  # its owner's doing: for the hive it holds nothing
                 continue
@@ -3287,6 +3446,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 else:
                     costly[key] = read_whole_entry(entry, digest, instant)
                 state["asking"].pop(key, None)  # (read whole: whether an ask of it stands is this run's to say, plan)
+                remember_read(fork)
                 read_as(fork, member, holds, True)
                 continue
             slot += 1
@@ -3312,9 +3472,10 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 # A fetch that ran out of time is its own verdict: a large push of the fork's, or a slow GitHub or
                 # network, which the hive cannot tell apart. It is never held against the fork's member (not read, at
                 # no cost), and the fork is fetched again at the next run with twice the time (fetch_seconds). It
-                # counts toward being read last only once the fetch had the whole of FETCH_SECONDS to itself, and in a
-                # run where another fork's fetch ended well (below).
+                # counts toward being read last only once the fetch had the whole of FETCH_SECONDS to itself, and once a
+                # run tells it from GitHub's doing (healthy, below).
                 log("discovery: one fork's fetch did not end within its time; it is fetched again at the next run, with more")
+                fetched_badly.add(key)
                 costly[key] = costly_entry(entry, digest, "slow", instant, strike=False)
                 if seconds >= FETCH_SECONDS:
                     pending.append((key, account, "slow"))
@@ -3326,13 +3487,14 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 # is the cause, or GitHub, or the network: which one is told once every fork was read (below), at
                 # each run anew, whatever an earlier run found. If it cannot be listed any more, the hive could not
                 # read it: it is not read, at no cost to its member. Either way it counts toward being read last only
-                # in a run where another fork's fetch ended well: in an incident of GitHub's every fetch may fail, and
-                # every branch seem to move.
+                # once a run tells it from GitHub's doing (healthy, below): in an incident of GitHub's every fetch may
+                # fail, and every branch seem to move.
                 changed = None
                 try:
                     changed = listed_heads(repo, url, allow_local, seconds=within(LIST_SECONDS)) != heads
                 except HiveError:
                     pass
+                fetched_badly.add(key)
                 if changed:
                     costly[key] = costly_entry(entry, digest, "failed", instant, strike=False)
                     pending.append((key, account, "failed"))
@@ -3345,6 +3507,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                                                                        "its branches stood still" if changed is False else "it is not read"))
                 continue
             fetched += bool(missing)  # (a fetch that ended well: GitHub, the machine and the network served this run)
+            if missing:
+                fetched_well.add(key)
             if "commits" not in upstream and any(pair not in missing for pair in fresh):
                 # The project's own history, walked once for the run, within the time the reading of forks has left
                 # (upstream_history), when a tip first needs it: the run's time, never this fork's nor its tier's. Where
@@ -3442,6 +3606,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             else:
                 costly[key] = read_whole_entry(entry, digest, instant)
             state["asking"].pop(key, None)  # (read whole: whether an ask of it stands is this run's to say, plan)
+            remember_read(fork)
             read_as(fork, member, holds, True)
         except HiveError as error:
             log(f"discovery: one fork skipped ({error})")
@@ -3451,22 +3616,40 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 spent[level] = spent.get(level, 0) + took
                 if level == 0:
                     account_spent[fork["id"]] = account_spent.get(fork["id"], 0) + took
+            if troubled:
+                troubled_spent += time.monotonic() - now_ - walked
     # A fork whose fetch failed on branches that stood still, in a run where another fork's fetch ended well: what
     # failed is that fork, its owner's doing, and it counts as read, holding nothing for the hive at this run. In a
     # run where no fetch ended well, the hive cannot tell the fork from GitHub or the network: it is not read, at no
-    # cost to its member, however many runs found it so before (a « doubt » is never turned into « read »). What may
-    # be GitHub's doing (those, a fetch that failed on branches that moved, one that ran out of the whole of
-    # FETCH_SECONDS) counts toward being read last in such a run alone, for the fork and for its account.
+    # cost to its member, however many runs found it so before (a « doubt » is never turned into « read »).
     if fetched:
         if stood:
             log(f"discovery: {len(stood)} fork(s) whose fetch failed while another's ended well count as read, holding nothing")
         for fork, member, holds in stood:
             costly[str(fork["repo_id"])]["why"] = "failed"
             read_as(fork, member, holds, True)
-        for key, account, why in pending:
-            costly[key]["strikes"] = (recent_strikes(costly[key], instant) + [iso(instant)])[-STRIKES_KEPT:]
-            strike(account, why)
+    # What may be GitHub's doing (a fetch that failed, on branches that stood still or moved, one that ran out of the
+    # whole of FETCH_SECONDS) waits in the state (« pending », a day at most) for a run that tells it from GitHub's
+    # doing (healthy): this one, or a later one. Then it counts toward being read last, at the instants it was found,
+    # for the fork and for its account.
+    for key, account, why in pending:
+        was = state["pending"].get(key)
+        state["pending"][key] = {"id": int(account), "why": why, "at": ((was["at"] if was else []) + [iso(instant)])[-STRIKES_KEPT:]}
+    for key, waiting in sorted(state["pending"].items()):
+        if healthy(key):
+            if key in costly:
+                costly[key] = strike_at(costly[key], waiting["at"])
+            owned[str(waiting["id"])] = {**strike_at(owned.get(str(waiting["id"])) or {"strikes": []}, waiting["at"]), "why": waiting["why"]}
+            del state["pending"][key]
+    # accounts.json keeps the accounts a fork of which GitHub listed at this run (all of them while a list cut short says
+    # nothing of the others), ACCOUNTS_KEPT_MOST at most, those listed first: an account asked about again later costs
+    # one question.
     state.update(forks_pruned(state, instant))
+    now_listed = {str(fork["id"]) for fork in listing}
+    kept = set(sorted((account for account in accounts if cut_short or account in now_listed), key=lambda account: (account not in now_listed, account))
+               [:ACCOUNTS_KEPT_MOST])
+    for account in [account for account in accounts if account not in kept]:
+        del accounts[account]
     return entries, ignored, reads
 
 
