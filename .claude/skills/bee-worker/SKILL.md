@@ -742,7 +742,10 @@ Everything in this guide holds, with these changes and no others:
     `start`, `submit` and every sandbox command (`LOCAL set-aside`), and puts the tip's back only while
     `setup`, `start` or `submit` runs (`LOCAL put-back`): while a command of the launcher runs, run nothing else on
     the clone and read none of it. A sandbox command sees them read-only at their paths, from where they were set
-    aside, through empty placeholders the launcher removes after it.
+    aside (out of the clone), through empty placeholders the launcher removes after it; the few a mount cannot show
+    (a path with a double quote or a line's end, a link to what the tip holds as no plain file nor folder of plain
+    files, more than one command line holds) are put back for that command alone (`LOCAL put-back`), and set aside
+    after it.
   - Never open a path that is a link, or that passes through one: on this machine a link is followed, and may lead
     out of the clone. `start` refuses a tip whose links lead out of it, and the launcher stops after the sandbox
     (`hive: STOP: …`) on any link the tip does not hold.
