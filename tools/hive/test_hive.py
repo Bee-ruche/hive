@@ -4961,6 +4961,38 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         self.assertIn(honest, read, "the honest holder is read within three runs")
         self.assertTrue(len(state["tried"]) >= 2 * runs - 1, state["tried"])
 
+    def test_the_part_of_tier_0_kept_for_the_holders_found_slow_is_theirs_whatever_the_others_take(self):
+        """Fifteen deal holders whose forks take 30 seconds each would fill tier 0: STRUGGLED_FIRST_SHARE of the time is
+        kept for the holders last found slow, failing or too long to read, and an honest one of them is begun and read
+        at the first run. What GitHub answered by number is all the plan uses: a fork it did not answer about in this
+        run was not read. A plan written before « tried » existed is read with it empty."""
+        clock, cost, real = [5000.0], {}, hive.fetch_bounded
+        first = {}
+        for number in range(16):
+            fork = self.w.fork(f"holder{number}", 200 + number)
+            fork.write(f"src/h{number}.c", f"int h{number};\n").commit().marker("toy-0002", deal=False).push()
+            cost[str(fork.bare)], first[200 + number] = 30, 0
+        honest = self.w.forks["holder15"]
+        cost[str(honest.bare)] = 85
+        state = {**hive.empty_forks(), "costly": {"1215": {"heads": "a" * 64, "why": "slow", "times": 1, "next": NOW, "strikes": []}}}
+
+        def fetching(repo, url, *args):
+            clock[0] += cost.get(url, 0)
+            return real(repo, url, *args)
+
+        with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "fetch_bounded", side_effect=fetching):
+            self.discovered(state, first=first)
+        self.assertNotIn("1215", state["costly"], "the honest holder found slow before is read at the first run")
+        self.assertIn("1215", state["tried"])
+        api = mock.Mock()
+        api.repository.side_effect = AssertionError("asked again")
+        self.assertEqual([hive.fork_gone(api, 1101, 101, self.w.repository, {}), hive.fork_gone(api, 1101, 101, self.w.repository, {1101: None})],
+                         [False, True])
+        made = self.w.plan()
+        old = {**made, "forks": {**hive.empty_forks(), "asking": {"1101": NOW}}}
+        del old["forks"]["tried"]
+        self.assertEqual(hive.read_plan(old, self.w.load()[0])[1]["forks"]["tried"], {})
+
 
 class TestDealing(Base):
     """The hive deals the tasks: at any time at most one member may submit for a task, and the hive decides who."""
