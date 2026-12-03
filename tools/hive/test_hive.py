@@ -4874,7 +4874,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             self.assertEqual(asked, [9001, 9002, 9003], "the most recent ask first, then the remembered fork")
             self.assertEqual((state["asking"], state["read"]), ({}, {}), "GitHub holds none of them: let go")
             state.update({"asking": {str(9000 + n): NOW for n in range(5)}})
-            for patches, calls in (({"KNOWN_FORKS_MOST": 2}, 2), ({"KNOWN_SECONDS": 0}, 0), ({"API_CALLS_MOST": 3}, 2)):
+            for patches, calls in (({"KNOWN_FORKS_MOST": 2}, 2), ({"KNOWN_ASKS_MOST": 3}, 3), ({"KNOWN_SECONDS": 0}, 0), ({"API_CALLS_MOST": 103}, 2),
+                                   ({"API_CALLS_MOST": 3, "ACCOUNT_LOOKUPS_MOST": 0}, 2)):
                 asked.clear()
                 with mock.patch.multiple(hive, **patches), mock.patch.object(self.w.api, "forks", side_effect=hive.ListCut("cut", [])):
                     self.discovered(json.loads(json.dumps(state)))
@@ -4893,6 +4894,72 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         self.assertEqual(state["read"]["1101"], {"id": 101, "pushed": "2026-11-01T00:00:00Z", "at": NOW, "quiet": False})
         with mock.patch.object(self.w.api, "forks", side_effect=hive.ListCut("gh api: TimeoutExpired", [])):
             self.assertEqual(self.discovered(state, first={101: 1}), ([candidate], {101: True}), "asked by number, and read")
+
+    def test_the_runs_questions_to_github_keep_their_part_for_the_accounts(self):
+        """The list's pages, then the forks of live deals and duties asked by number whatever is left, then the other
+        forks asked by number while ACCOUNT_LOOKUPS_MOST questions are left, then the accounts asked about with what is
+        left. A complete list that leaves out the fork of a live deal has it asked by number all the same, and the plan
+        does not ask GitHub about it again."""
+        forks = [self.w.fork(login, number) for login, number in (("bob", 102), ("carol", 103), ("dave", 104))]
+        for fork in forks:
+            fork.ready()
+        asked, users, real_repository, real_user = [], [], self.w.api.repository, self.w.api.user
+        given = [fork for fork in self.w.api.forks(self.w.repository) if fork["id"] != 101]
+
+        def repository(repo_id):
+            asked.append(repo_id)
+            return real_repository(repo_id)
+
+        def user(login):
+            users.append(login)
+            return real_user(login)
+
+        state = {**hive.empty_forks(), "asking": {str(9000 + n): NOW for n in range(4)}}
+        with mock.patch.object(self.w.api, "repository", side_effect=repository), mock.patch.object(self.w.api, "user", side_effect=user), \
+                mock.patch.object(self.w.api, "forks", side_effect=hive.ListCut("gh api: TimeoutExpired", given)), \
+                mock.patch.multiple(hive, API_CALLS_MOST=6, ACCOUNT_LOOKUPS_MOST=2):
+            hive.discover(self.w.harvest, self.w.load()[0], self.w.api, set(), hive.now(), allow_local=True, accounts={}, forks_state=state,
+                          dealt_in={1101})
+        self.assertEqual((asked, len(users)), ([1101, 9000], 2), "two pages (the forks, then the one that failed), the deal's fork, one ask (two questions left), two accounts")
+        # A complete list that leaves out the fork of a live deal: asked by number, read; the plan asks no more.
+        candidate = self.alice.submit("toy-0001")
+        asked.clear()
+        with mock.patch.object(self.w.api, "repository", side_effect=repository), mock.patch.object(self.w.api, "forks", return_value=given):
+            made = self.w.plan()
+        self.assertEqual(([c["sha"] for c in made["queue"]], asked), ([candidate], [1101]))
+
+    def test_the_deal_holders_found_slow_are_read_in_turn_and_take_their_part_of_tier_0(self):
+        """Five deal holders whose forks are slow at every run, and one whose push needs 85 seconds: all of them last
+        found slow, they are read after the others of tier 0, the one tried least lately first, while such forks have
+        taken less than STRUGGLED_FIRST_SHARE of the time; the honest one is read within three runs, whatever the draw."""
+        clock, needs = [5000.0], {}
+        holders = []
+        for number in range(6):
+            fork = self.w.fork(f"holder{number}", 200 + number)
+            sha = fork.write(f"src/h{number}.c", f"int h{number};\n").commit().marker("toy-0002", deal=False).push()
+            needs[str(fork.bare)] = 85 if number == 5 else 10 * hive.FETCH_SECONDS
+            holders.append((fork, sha))
+        honest = holders[5][1]
+        slow = {"heads": "a" * 64, "why": "slow", "times": 1, "next": NOW, "strikes": []}
+        state = {**hive.empty_forks(), "costly": {str(1200 + number): dict(slow) for number in range(6)}}
+        real = hive.fetch_bounded
+
+        def fetching(repo, url, *args):
+            if url not in needs:
+                return real(repo, url, *args)
+            clock[0] += min(args[5], needs[url])
+            return "slow" if args[5] < needs[url] else real(repo, url, *args)
+
+        read, runs = [], 0
+        with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "fetch_bounded", side_effect=fetching):
+            for at in ("2026-11-12T12:00:00Z", "2026-11-12T12:30:00Z", "2026-11-12T13:00:00Z"):
+                runs += 1
+                with mock.patch.dict(os.environ, {"HIVE_NOW": at}):
+                    read = self.discovered(state, first={200 + number: 0 for number in range(6)})[0]
+                if honest in read:
+                    break
+        self.assertIn(honest, read, "the honest holder is read within three runs")
+        self.assertTrue(len(state["tried"]) >= 2 * runs - 1, state["tried"])
 
 
 class TestDealing(Base):

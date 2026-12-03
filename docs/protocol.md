@@ -220,8 +220,9 @@ fetch ended badly and another fork's listing ended well (a quiet project). A for
 waited: an incident of GitHub's, where every fetch fails, counts against nobody however long it lasts.
 A fork whose account holds a live deal or duty is never read last nor kept waiting so: when what was last found of it
 was a fetch that failed or ran out of time, or tips too long to read, its account is read after the others that hold
-one (and the account's other fork is begun only within half its three minutes at each such run, 40 seconds at least);
-the fork itself has its 90 seconds to be fetched all the same. Every other fork last found so takes, with
+one, in turn (the one tried least lately first), while such forks have taken less than a fifth of the reading's
+time (and the account's other fork is begun only within half its three minutes at each such run, 40 seconds at
+least); the fork itself has its 90 seconds to be fetched all the same. Every other fork last found so takes, with
 the others, a quarter of the reading's time at most. A fork so waiting holds nothing
 for the hive when what was last found of it was its owner's doing (heavy, too many branches), and is not read, at no
 cost, when it was a fetch that failed or ran out of time. The state keeps 5000 such forks and 5000 such accounts at
@@ -238,7 +239,8 @@ read as usual, and the others waiting, at no cost to anybody. The fork a live de
 list holds: GitHub is asked about it by its number when the list leaves it out. When the list was cut short, so are
 the forks whose ask stands and those the hive remembers read of guardians, trusted and active accounts, the most
 recent first (300 at most, within a minute); one GitHub says it holds no more is let go. A run asks GitHub 500
-questions at most while it reads the forks (the list's pages, these, the accounts asked about). A
+questions at most while it reads the forks (the list's pages, these, the accounts asked about), and keeps 100 of them
+for the accounts but for the forks of live deals and duties; standing asks take half of the 300 at most. A
 fork GitHub's list says was pushed to last when the hive last read it whole, a read that found nothing, and that holds
 no ask, deal or duty, is not listed again until the list says another push (`forks.json` keeps that instant for 20 000 forks at most, a week);
 the forks that changed are read first. `accounts.json` keeps the accounts a fork of which was listed at the last run
