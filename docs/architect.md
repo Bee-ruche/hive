@@ -5,9 +5,9 @@ judge deciding what is integrated. This page is the path from « I have a projec
 own AI can walk it with you: its guide is [`.claude/skills/bee-architect/`](../.claude/skills/bee-architect/SKILL.md).
 What a project holds is in [hosting.md](hosting.md); this page does not repeat it.*
 
-**The hive is in its pilot.** Its pilot projects run with the founder's account alone, and its review, which every
-invitation waits for, is not finished ([join.md](join.md)). You can set a project up and run it with your own account
-as its only volunteer; inviting other people, and opening a project to any account, wait for the founder's word.
+**The hive is in its pilot.** Its pilot projects run with the founder's accounts; one of them, blackbox, also takes the
+accounts it invites ([join.md](join.md)). You can set a project up and run it with your own account as its only
+volunteer; inviting other people, and opening a project to any account, wait for the founder's word.
 
 ## Is the hive the right tool for this?
 

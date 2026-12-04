@@ -6,10 +6,12 @@ calls the hive's run from there ([hosting.md](hosting.md)); in this text, « the
 `Bee-ruche/hive`, at the commit the project's run names: the hive's code and its judges.*
 
 > **Status: in service by invitation for five pilot projects** (miniz since 16 November 2026, cjson since
-> 17 November, then squeeze, blackbox and proof, worked by the founder's own accounts and by trial sessions; since
-> 19 November each runs from its own repository, as [hosting.md](hosting.md) says). **Nobody else is invited
-> before a whole round of review by another model, on the code as it stands, finds nothing high or critical**
-> ([plan.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/plan.md), 7.2). In an
+> 17 November, then squeeze, blackbox and proof; since 19 November each runs from its own repository, as
+> [hosting.md](hosting.md) says). Four are worked by the founder's own accounts and by trial sessions alone.
+> **blackbox is the first to take the accounts it invites** (December 2026), once a whole round of review by
+> another model, on the code as it stood (316b1f6), found nothing high or critical
+> ([plan.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/plan.md), 7.2). **Opening a project to any
+> account waits for the founder's word.** In an
 > earlier draft, members competed for tasks and the hive decided who came first; review after review, by a model
 > other than the one that wrote the collector, that decision was where the guarantees gave way. This version removes
 > the competition: **the hive deals each task to one member at a time.**
