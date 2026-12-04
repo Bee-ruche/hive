@@ -10150,12 +10150,12 @@ def bootstrap_lines(listed, panel, how, kind, judge, opening, chosen, raw=None):
             for key, entry in entries.items():
                 presets = entry.get("presets", {})
                 if opening in presets and presets[opening] != presets.get("trial"):
-                    said = "the founder's decision, not before the hive's review" if presets[opening] is None and key == "members.only" \
+                    said = "the founder's decision alone" if presets[opening] is None and key == "members.only" \
                         else "not before its first run"
                     lines.append(f"LATER {key} {preset_word(presets[opening])}: when the project opens ({opening}), {said}.")
             if opening == "open":
                 lines.append("LATER opening: opening a project to any account is the founder's decision, not the architect's, and waits for "
-                             "the hive's review (.claude/skills/bee-architect/, rule 3).")
+                             "the founder's word (.claude/skills/bee-architect/, rule 3).")
     for practice, entry in panel.items():
         cell, unbuilt = entry["cells"][kind], entry["status"].startswith("not built")
         if cell == "on" and not unbuilt:

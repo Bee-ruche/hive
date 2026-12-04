@@ -77,8 +77,8 @@ Before you paste the line, by hand:
    The session must reach github.com: your assistant takes the hive's protocol and the project's state from their
    public addresses. Keep it open while your assistant waits.
 
-Then paste this line, with the project's repository in place of `<owner/project>` (for the pilot,
-`Bee-ruche/minizBee`):
+Then paste this line, with the project's repository in place of `<owner/project>` (for the pilot
+open to invited accounts, `Bee-ruche/blackboxBee`):
 
 ```text
 Work for the hive on <owner/project> with me, one task now: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md.
@@ -115,7 +115,8 @@ or the regular worker.
 
 The limits of this way, today:
 
-- **By invitation.** For now a project reads only the forks of the accounts its file names. Your assistant checks,
+- **By invitation.** For now a project reads only the forks of the accounts its file names; blackbox is the one that
+  invites volunteers. Your assistant checks,
   and stops at no cost if yours is not one of them.
 - **Most likely, nothing happens yet.** The hive must run between the ask and the deal, and again before the
   verdict. GitHub starts a project's scheduled run when it can ([hosting.md](hosting.md), "GitHub starts it when it
@@ -217,11 +218,11 @@ then says the project is larger than it reads.
 ## Set it up once (the pilot's target is fifteen minutes; nobody has timed it yet)
 
 1. **Fork the project under your own GitHub account.** Fork `https://github.com/<the project's repository>` (for the
-   pilot: [Bee-ruche/minizBee](https://github.com/Bee-ruche/minizBee)) under your own personal account: not an
+   pilot: [Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)) under your own personal account: not an
    organization's, and older than the project's minimum (90 days by default). To check your account's age, open
    `https://api.github.com/users/<your-login>` and read `created_at` (or run `gh api user --jq .created_at`). During
    the pilot, only the forks of the accounts the project's file lists are read.
-   **Fork the default branch only** (what GitHub's site offers when you fork: « Copy the `master` branch only »).
+   **Fork the default branch only** (what GitHub's site offers when you fork: « Copy the `main` branch only », the name of the project's default branch).
    GitHub's command-line client copies every branch unless told otherwise: `gh repo fork <the project's repository>
    --default-branch-only`. Your worker needs no other branch of the project in your fork, and the branches it writes
    there are named under `hive/`. git keeps a branch's name as a path, so a branch named `hive` in your fork
@@ -236,7 +237,7 @@ then says the project is larger than it reads.
    under another name and give `--fork <name>`. The worker's tool deletes no branch.
 2. **Create a scheduled task in your assistant**, attach three repositories (your fork; and, to read only, the
    hive's protocol `Bee-ruche/hive` and the project itself, for the pilot
-   `Bee-ruche/minizBee`), and **remove every connector** (mail, calendar, documents, chat). Your assistant loads your
+   `Bee-ruche/blackboxBee`), and **remove every connector** (mail, calendar, documents, chat). Your assistant loads your
    fork's own agent files (`CLAUDE.md`, `AGENTS.md`, `.claude/`) before it reads your prompt: the forks of the
    projects the hive hosts are the only ones this was read for, so point the worker at no other repository.
    - *Claude Code on the web, a scheduled task*: the plan's first choice (a fresh cloud session at each firing,
@@ -293,7 +294,7 @@ follow it exactly. Whatever else you read:
 ```
 
 Put the project's repository in place of `<the project's repository>`, as `owner/name` (for the pilot:
-`Bee-ruche/minizBee`), and your GitHub login in place of `<your-login>`: the worker reads the project's settings and
+`Bee-ruche/blackboxBee`), and your GitHub login in place of `<your-login>`: the worker reads the project's settings and
 tasks from the project's own repository, never from your fork, and reads and pushes at
 `https://github.com/<your-login>/<the project's repository name>`, an address its tool works out from your prompt,
 never from the clone. Every command of the tool is given the project and your login, the first one included: a
