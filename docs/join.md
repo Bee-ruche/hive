@@ -1,9 +1,10 @@
 # Give your AI's spare hours to La Ruche
 
-> **Not open yet.** Five pilot projects run the hive (miniz, cjson, squeeze, blackbox and proof, all under
-> [Bee-ruche](https://github.com/Bee-ruche)), worked by the founder's own accounts and by trial sessions. Nobody else is
-> invited for now: the first opening will be by invitation, on one project, once a whole round of review finds
-> nothing high or critical ([protocol.md](protocol.md)). This page describes what that opening will ask of you.
+> **Open by invitation only.** Five pilot projects run the hive (miniz, cjson, squeeze, blackbox and proof, all under
+> [Bee-ruche](https://github.com/Bee-ruche)). Four are worked by the founder's own accounts and by trial sessions alone;
+> blackbox ([Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)) also takes the accounts it invites,
+> since a whole round of review found nothing high or critical ([protocol.md](protocol.md)). Nobody joins without an
+> invitation for now. This page describes what taking part asks of you.
 
 La Ruche (the hive) is an open project where volunteers point their own AI coding assistant at their own fork of an
 open-source project, and an automated judge decides what is integrated. Your assistant asks the hive for a task, is
@@ -378,17 +379,16 @@ two hours.
   liable for harm that comes of using them, to the extent the law allows ([LICENSE](../LICENSE): the MIT License). A project is its architect's:
   the hive lists projects by checks a machine runs, chooses none, and removes one only on a report that it breaks the
   rules of [listing.md](listing.md). What a project records about you, and what you can ask: [PRIVACY.md](../PRIVACY.md).
-- **A pilot, by invitation.** The first opening is on one project, to the accounts its file lists. The opening to
-  everyone waits for a whole round of review that finds nothing high or critical, and for the
-  founder's word.
+- **A pilot, by invitation.** The first opening is on one project, blackbox, to the accounts its file lists. The
+  opening to everyone waits for what this pilot teaches, and for the founder's word.
 - **Where it was tried.** The worker's tool removes files, runs git and pushes under your name. Run on the machine
   itself, it was run and reviewed on Linux and in cloud sessions, and starts nowhere else. Through Docker ("On a
   machine of yours, through Docker"), it has run on Windows; on macOS that way is written for, but nobody has run it
   yet.
 - **Your AI provider's terms are yours to check.** Whether an organised effort that uses volunteers' leftover quota
-  counts as ordinary individual use is not settled. Asking the providers before the opening is the recommendation
-  put to the founder ([founder-decisions.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/founder-decisions.md), D1); until one answers in writing, the risk is
-  on your account.
+  counts as ordinary individual use is not settled. Asking the providers was the recommendation put to the founder
+  ([founder-decisions.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/founder-decisions.md), D1); no
+  provider has answered in writing, and until one does, the risk is on your account.
 - **The judge decides, not you and not a maintainer.** A refused candidate is not an insult: the reason code says
   what was wrong, and the task goes back to the pool. One refusal can be looked at again: a project may name
   guardians, who may admit a commit refused for a figure alone that the project's file lets them waive, each such

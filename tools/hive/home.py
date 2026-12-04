@@ -41,8 +41,8 @@ import hive  # noqa: E402
 import listing  # noqa: E402
 import page  # noqa: E402  (plain: a line of text made fit to show)
 
-NOT_OPEN_YET = True  # the banner « Not open yet », until the founder says the first opening has come
-BANNER = "Not open yet: the first opening will be by invitation."
+NOT_OPEN_YET = True  # the banner, until the founder says a project may be opened to any account
+BANNER = "Open by invitation only: one pilot project takes the accounts it invites."
 HIVE = "https://github.com/Bee-ruche/hive"
 DOCS = f"{HIVE}/blob/main/"
 LINKS = (("How to take part", "docs/join.md"),
