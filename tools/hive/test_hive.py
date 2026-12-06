@@ -21091,9 +21091,10 @@ class TestTheDoctor(Base):
             "class Project:\n    METRICS = [('Frames', 'lower', 'frames')]\n    EXACT = ('Frames',)\n"
         code, lines = self.exact_project(without, goal)
         self.assertEqual((code, self.word(lines, "exact")), (1, "WRONG"), lines)
-        self.assertIn("the plugin at the tip of main, where the judge reads it, declares no frames in EXACT, and task toy-0005 names "
-                      "value_frames: the judge gives no value_frames or base_frames for a figure that is not exact, so no candidate meets them",
-                      self.text(lines, "exact"))
+        self.assertIn("the plugin at the tip of main, where the judge reads it, declares no frames in EXACT: the judge gives no value_frames or "
+                      "base_frames for a figure that is not exact, so no candidate meets what uses it.", self.text(lines, "exact"))
+        self.assertTrue(self.text(lines, "exact").endswith("(docs/common-judge.md, \"Exact figures\"). Used by: task toy-0005 names value_frames"),
+                        lines)
         self.assertIn("bring the plugin to main (main merged into it) before main's settings and tasks use it", self.text(lines, "exact"))
         code, lines = self.exact_project(declared, goal)
         self.assertEqual((code, self.said(lines, "exact")), (0, [("OK", "frames: declared in EXACT by the plugin at the tip of main")]), lines)
@@ -21117,8 +21118,9 @@ class TestTheDoctor(Base):
                     self.assertEqual((code, said), (0, []), lines)
                     continue
                 self.assertEqual((code, [word for word, _ in said]), (1, ["OK", "WRONG"] if plugin == declared else ["WRONG", "WRONG"]), lines)
-                self.assertIn(f"declares no gain in EXACT, and task toy-0004 names sure_gain: judge.repetitions {repetitions} is too few for the "
-                              "sign test, and only an exact figure then gives a sure_gain of 1, so no candidate meets them", self.text(lines, "exact"))
+                self.assertIn(f"declares no gain in EXACT: judge.repetitions {repetitions} is too few for the sign test, and only an exact figure "
+                              "then gives a sure_gain of 1, so no candidate meets what uses it.", self.text(lines, "exact"))
+                self.assertIn("Used by: task toy-0004 names sure_gain", self.text(lines, "exact"))
         # What the doctor cannot read without running the plugin.
         metrics = "    METRICS = [('Frames', 'lower', 'frames')]\n"
         for plugin in ("NAMES = ('Frames',)\nclass Project:\n    EXACT = NAMES\n", "class Project:\n    def __init__(self, o):\n        self.EXACT = ('Frames',)\n",
@@ -21175,8 +21177,10 @@ class TestTheDoctor(Base):
         self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in [*TASKS[:4], {**TASKS[4], "goal": goal, "closed": True}]))
         self.assertEqual(self.said(self.doctor()[1], "goals-require"), [("OK", "each goal still to do asks at least what judge.require asks on the "
                                                                               "figures it names")], "a closed task is not held")
-        (self.w.published / hive.BACKLOG_FILE).write_text(json.dumps({"id": "toy-0009", "title": "Later", "files": ["lib.c"], "goal": goal}) + "\n")
-        self.assertIn("backlog toy-0009: judge.require accepts no candidate", self.text(self.doctor()[1], "goals-require"))
+        (self.w.published / hive.BACKLOG_FILE).write_text(json.dumps({"id": "toy-0009", "title": "Later", "files": ["lib.c"], "goal": goal}) + "\n"
+                                                          + json.dumps({"id": "toy-0005", "title": "Published", "files": ["lib.c"], "goal": goal}) + "\n")
+        said = self.said(self.doctor()[1], "goals-require")
+        self.assertEqual([text.split(":")[0] for _, text in said], ["backlog toy-0009"], "a line already published is read from the tasks file")
         self.healthy()
         (self.w.published / hive.BACKLOG_FILE).unlink()
         self.w.set_config({"protected": ["tests/**", "bee/**"]})

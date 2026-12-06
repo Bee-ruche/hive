@@ -119,9 +119,11 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   planned task « correct » also says on whose word it was shown to fail at the tip: `shown` `judge` (a run of the
   project's judge) or `word` (the architect's, `--failing`).
 - `for_the_cutter`: stuck tasks it closed and could not cut again (`no_rule`: a goal « correct »; `at_the_floor`,
-  `under_the_floor`: the goal cannot go lower; `signalled`: most of its failures are releases whose members said the
-  task, not its goal, stood in the way, with `signals`: for each of the six codes C1 reads (`duplicate`, `needs_first`,
-  `off_task_request`, `outside_files`, `too_large`, `unclear`), how many established members said it on the task, on
+  `under_the_floor`: the goal cannot go lower, or, for `under_the_floor`, it no longer asks what `judge.require` asks:
+  your new task's goal then holds the bound the gate names when `cut-check` refuses it; `signalled`: most of its
+  failures are releases whose members said the task, not its goal, stood in the way, with `signals`: for each of the
+  six codes C1 reads (`duplicate`, `needs_first`, `off_task_request`, `outside_files`, `too_large`, `unclear`), how
+  many established members said it on the task, on
   any line, not only the releases C1 counted). These are yours:
   cut them again ("Writing tasks"); a `signalled` one as its codes say (below, "What members signalled"). **Cut the
   `signalled` ones first**, before any task you write because the project is short: no rule will cut them, and the

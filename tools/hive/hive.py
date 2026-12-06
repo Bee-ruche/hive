@@ -11365,11 +11365,12 @@ def exact_named(config, goals, threshold):
 
 def still_to_do(seen):
     """[(where, goal)] of the project's tasks still to do as the doctor read them: each published task neither closed
-    nor done (an accepted candidate on the ledger), then each line of the backlog."""
+    nor done (an accepted candidate on the ledger), then each line of the backlog not published yet."""
     done = seen.ledger.done() if seen.ledger else set()
     return [(f"task {task_id}", task.get("goal") or {"kind": "correct"}) for task_id, task in (seen.tasks or {}).items()
             if not task.get("closed") and task_id not in done] \
-        + [(f"backlog {task_id}", task.get("goal") or {"kind": "correct"}) for task_id, task in (seen.backlog or {}).items()]
+        + [(f"backlog {task_id}", task.get("goal") or {"kind": "correct"}) for task_id, task in (seen.backlog or {}).items()
+           if task_id not in (seen.tasks or {})]  # (a line already published is read from the tasks file, as the cutter skips it)
 
 
 def doctor_exact(out, seen, data, threshold):
@@ -11401,9 +11402,9 @@ def doctor_exact(out, seen, data, threshold):
             why = (f"the judge gives no value_{key} or base_{key} for a figure that is not exact" if not proofs else
                    f"judge.repetitions {seen.config['judge'].get('repetitions', 10)} is too few for the sign test, and only an exact figure "
                    f"then gives a sure_{key} of 1" + (f"; nor is value_{key} or base_{key} given" if len(uses) > sum(f.startswith(PROOF) for _, f in uses) else ""))
-            out.say("WRONG", "exact", f"the plugin at the tip of {branch}, where the judge reads it, declares no {key} in EXACT, and {shown}: {why}, "
-                                      f"so no candidate meets them. Declare it in EXACT and bring the plugin to {branch} (main merged into it) before "
-                                      "main's settings and tasks use it (docs/common-judge.md, \"Exact figures\")")
+            out.say("WRONG", "exact", f"the plugin at the tip of {branch}, where the judge reads it, declares no {key} in EXACT: {why}, so no candidate "
+                                      f"meets what uses it. Declare it in EXACT and bring the plugin to {branch} (main merged into it) before main's "
+                                      f"settings and tasks use it (docs/common-judge.md, \"Exact figures\"). Used by: {shown}")
     for key in sorted(listed):
         if key not in declared:
             out.say("NOTE", "exact", f"judge.metrics lists {', '.join(figure for _, figure in listed[key])}, and the plugin at the tip of {branch} "
