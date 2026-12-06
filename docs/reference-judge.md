@@ -166,8 +166,8 @@ known limit. Where the reference needs a library none of the images holds, one w
 December 2026 (https://github.com/Bee-ruche/tcpdumpRustBee): the library's answers written once into a corpus, in an
 image of the project's own, outside the judge; the corpus kept at the tip under a path no candidate can change, the
 reference's side working from it in the judge's image; and the project's own check on each pull request writing the
-corpus again in that image and comparing it with the tip's. A pull request that changes that image or the check
-itself is read by whoever merges it.
+corpus again in that image and comparing it with the tip's. That image's recipe and the check are kept under
+`protected` too, and a pull request that changes them is read as code by the maintainer who merges it.
 
 ## For the base
 

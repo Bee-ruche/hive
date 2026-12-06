@@ -87,16 +87,21 @@ architect read so:
 
 - **Every change to the files of `<published>` and `<branch>` goes by pull request** on `<PROJECT>`, never by a
   direct push. "Show the architect each file" is the pull request. It is merged as the person's brief says, after the
-  reads and checks it names. The session approves no review of its own pull request. Making a branch this guide names
-  (`<branch>` from `<published>`, `hive-state`) is a push, with the person's yes.
+  reads and checks it names. The session approves no review of its own pull request. One that changes `.github/`
+  (the pin) or `hive/project.json` is merged by the person, or by the session only where their brief says it may
+  merge that one. Making a branch this guide names (`<branch>` from `<published>`, `hive-state`) is a push, with the
+  person's yes.
 - **The person's yes** is needed for every setting of `hive/project.json`, for each public step (the pin, lifting the
-  pause, the first run, a listing among the hive's projects) and for inviting anyone. A brief that names the step and
-  its value is that yes. A step the brief does not name waits for their word.
+  pause, the first run), for the architect's own container and `--plugin-runs-here` ("5. Measuring"), and for
+  inviting anyone. A brief that names the step and its value is that yes. A step the brief does not name waits for
+  their word. Inviting, opening a project to any account and listing it among the hive's projects stay the
+  founder's word first (rule 3, section 8): a brief from anyone else does not replace it.
 - **GitHub's settings** (section 6) are prepared as a list for the person, and never applied, even where the
   session's tools could.
 - **What only the person's hand does** (the fork, the bee's session) the session prepares and hands over (section 7).
 - **Where this guide does not answer**, take the most conservative path it allows, write the gap down with its
-  section, and go on. Ask the person only when no such path exists.
+  section, and go on. Never a path that needs a yes you lack; a refusal stays final (rule 5). Ask the person only
+  when no such path exists.
 
 Your report goes to that person, with every gap you met.
 
@@ -192,8 +197,8 @@ What to weigh:
   "The proof at the tip"). A goal made of tests that fail today is the `reference` kind's.
 - **A port judged by a figure** (the share of a reference's outputs it already matches, say), not unit by unit with
   goals « correct »: the `build` kind of project takes the `reference` judge alone. Name it K4, explore, with a K2
-  goal, on `common` (`hive bootstrap --kind explore --judge common`), and write that in the charter. K4's practices
-  that are on hold; its options start off. lieroBee is one (https://github.com/Bee-ruche/lieroBee).
+  goal, on `common` (`hive bootstrap --kind explore --judge common`), and write that in the charter. The practices
+  that are on for K4 hold; its options start off. lieroBee is one (https://github.com/Bee-ruche/lieroBee).
 - **A certificate**: a data file that a trusted verifier checks, giving an exact figure (a code and its distance, a
   witness and its size). It takes `common` with a plug-in: the build embeds the file's bytes, and the plug-in's own
   code checks them and gives the figure. K4 when the file is the fruit of a search. `hive measure` judges with no
@@ -350,9 +355,9 @@ the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the n
   `measure` stops unless given `--plugin-runs-here`. That flag is the architect's to give, once they have read
   `bee/judge/project.py` at the tip of `<branch>`, which no candidate can change; never add it in their place. An
   agent architect (see "When the architect is an agent session") gives it only in its own container ("Off Linux"),
-  once it has read the plug-in itself, and names in its report the commit it read.
+  with the person's yes, once it has read the plug-in itself, and names in its report the commit it read.
 
-**Off Linux** (Windows, macOS), `hive measure` does not run on the machine itself. What every pilot's architect did
+**Off Linux** (Windows, macOS), `hive measure` does not run on the machine itself. What the pilots' architects did
 instead, in December 2026: a Linux container of the architect's own, privileged, that holds its own Docker engine
 (Docker in Docker), on their machine's Docker. In it, the hive taken afresh, a fresh clone of the project (never
 `<CLONE>` itself: rule 2), and `hive measure` as above, as root of that container, which gives the judge its mounts.
@@ -360,10 +365,12 @@ The judge's own containers run inside it as anywhere: with `--network none`. The
 alone, as on Linux. The hive gives no script for it.
 
 - **It is the architect's own tool, trusted as they are, never a bee's.** A privileged container holds Docker's
-  whole Linux machine (on Docker Desktop, its virtual machine): it is no sandbox. Give it no credential, no token,
-  and not the machine's own Docker socket. The architect starts it, or says yes to it by name.
-- **`--plugin-runs-here`** is given there as above, and only once the plug-in at the tip of `<branch>` has been
-  read: it runs in the judge's process, as root of that container.
+  whole Linux machine: it is no sandbox, and it can reach what that machine reaches (on Docker Desktop, a virtual
+  machine that also reaches the host's drives). Give it no credential, no token, no folder of the machine (no bind
+  mount) and not the machine's own Docker socket. The clone it judges is made inside it; a private project's clone
+  is copied in by the architect, with no token. The architect starts it, or says yes to it by name.
+- **`--plugin-runs-here`** is given there as above, and only once the plug-in has been read in that same fresh
+  clone, at the commit `measure` then judges: it runs in the judge's process, as root of that container.
 
 Read its lines with the architect: each figure, exact or with its spread; for `relay`, each phase's processor time
 and memory against its bound; each judgement's duration against `judge.timeout_seconds`. Then its `DECIDE` lines,
@@ -433,11 +440,11 @@ otherwise, even where your tools could: a rule that guards the project is set by
 
 1. **The settings** hold the `trial` preset since the first commit: `members.only` the architect's own account
    number alone, `backoff_hours` 0, `members.deals_per_day` 50. Check them again before anything runs. The first run
-   always uses `trial`. The `invitation` preset is applied only after it, on the architect's word, once the founder's
-   is given (section 8). If a brief asks for the invitation values, or others, from the first commit: keep, setting
-   by setting, the more restrictive value of the two (the longer wait, the fewer deals, a bound on active members
-   rather than none), with `members.only` the architect's account alone whatever is asked. Write the values asked in
-   the charter as the next step, and say so in your report.
+   uses `trial`, or values more restrictive than it, never laxer. The `invitation` preset is applied only after it,
+   on the architect's word, once the founder's is given (section 8). If a brief asks for the invitation values, or
+   others, from the first commit: keep, setting by setting, the more restrictive value of the two (the longer wait,
+   the fewer deals, a bound on active members rather than none), with `members.only` the architect's account alone
+   whatever is asked. Write the values asked in the charter as the next step, and say so in your report.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in both its `uses`
    lines, replaced by the commit you took (on the hive's main), on `<published>`, with the architect's yes and through
    the review their rules ask. From then on GitHub starts the run as it can (`docs/hosting.md`, "GitHub starts it
@@ -466,8 +473,10 @@ otherwise, even where your tools could: a rule that guards the project is set by
    This session runs without me typing in it: stop and tell me on anything that needs my answer.
    ```
 
-   The first is `docs/join.md`'s line for the local bee; the third is its sentence for a session nobody types in.
-   The person starts that session, in that folder, and pastes them.
+   The first is `docs/join.md`'s line for the local bee. The second and third are its sentences for a session the
+   person does not type in (its scheduled-task way): the login, and the stop on anything that needs their answer.
+   The person starts that session, in that folder, and pastes them. If the account the launcher reads is not that
+   login, the bee stops (`docs/local.md`, "Start, and wait"); the session does not switch the machine's credentials.
 
    **A second account as a bee** (a machine account of the architect's, say) is not covered by this guide. A trial
    uses the architect's own account, through the local bee's launcher (`tools/hive/local.sh`), which pushes as the

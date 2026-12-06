@@ -18456,13 +18456,18 @@ class TestTheArchitectsGuide(unittest.TestCase):
                           settings["members.only"]["presets"]["trial"]["accounts"], settings["members.most_active"]["presets"]["invitation"]),
                          (0, 50, "one", 10))
         self.assertIn("`members.only` the architect's own account number alone, `backoff_hours` 0, `members.deals_per_day` 50.", guide)
-        self.assertIn("The first run always uses `trial`.", guide)
+        self.assertIn("The first run uses `trial`, or values more restrictive than it, never laxer.", guide)
+        self.assertIn("with `members.only` the architect's account alone whatever is asked.", guide)
         self.assertIn("(10 in the preset", guide)
         kinds = listed["project_kinds"]
         self.assertEqual(kinds["build"]["judges"], ["reference"])
         self.assertIn("common", kinds["explore"]["judges"])
         self.assertIn("explore", hive.PRACTICE_KINDS)
         self.assertIn("`hive bootstrap --kind explore --judge common`", guide)
+        panel, how = hive.practices_panel(self.REGISTRY)
+        self.assertIn("JUDGE common: fits a project of kind explore.", hive.bootstrap_lines(listed, panel, how, "explore", "common", "trial", []))
+        with self.assertRaisesRegex(hive.HiveError, "takes a judge of kind reference, not common"):
+            hive.bootstrap_lines(listed, panel, how, "build", "common", "trial", [])
         self.assertIn("`--kind explore --judge common`", practices)
         self.assertIn('p.add_argument("--plugin-runs-here"', Path(hive.__file__).read_text(encoding="utf-8"))
 
@@ -18475,6 +18480,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("`/tmp` is a memory file system of 64 MB, mounted `noexec`, and `HOME` points there.", page)
         mount = re.search(r'mount_point\("mount", "-t", "tmpfs", "-o", f"size=\{megabytes\}m,([a-z0-9_=,]*)"', reference).group(1)
         self.assertEqual(mount.split(","), ["nr_inodes=16384", "mode=0777", "nosuid", "nodev"], "no noexec on /out")
+        self.assertIn('cmd += ["--mount", f"type=bind,source={host},target={target}" + (",readonly" if read_only else "")]', container,
+                      "nor on its bind mount")
         self.assertIn("Build in `/out`, which allows running what is written there, and holds `output_mb` megabytes and 16,384 files at most.", page)
         images = re.search(r"^IMAGES = \{(.*)\}$", reference, re.M).group(1)
         self.assertEqual(re.findall(r'"([a-z]+)": \(', images), ["common", "rust", "wasm"])
