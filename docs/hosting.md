@@ -47,6 +47,10 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   So is one whose tasks left are all probes, which only members with an acceptance are dealt: a newcomer is dealt
   nothing.
 - `backlog`: `hive/backlog.jsonl`, if there is one, reads as the cutter reads it.
+- `goals-require`, for a project whose `judge.require` asks anything: each goal of a task still to do (open, without an
+  accepted candidate) and of each line of the backlog asks what the requirements ask on the figures it names, as the
+  cutter's gate holds a new task to it ([cutter.md](cutter.md), "The gate"); one that does not is WRONG (the
+  requirements may have changed since it was written): the task is closed and cut again, the line mended.
 - `caller`, for each workflow job of the published branch that calls `Bee-ruche/hive`'s `run.yml`:
   - the call names a commit's full id, not the forty zeros;
   - the job's own `if:` reads `github.ref == 'refs/heads/<the published branch>'`, as the example caller's does: a job
@@ -78,6 +82,13 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `branch`: the branch the hive writes exists.
 - `judge`: what the project's kind of judge needs, at the tip of the branch the hive writes, where the judge reads it:
   - the common judge: its plugin, read as a file and never loaded (the judge checks its contract when it loads it);
+    and, on a line of its own (`exact`), the exact figures the published branch uses: a metric whose `value_` or
+    `base_` a goal still to do, a line of the backlog or `judge.require` names (or whose `sure_` they name where
+    `judge.repetitions` is too few for the sign test, under 6) and that the plugin there does not declare in `EXACT` is
+    WRONG: no candidate meets them until the plugin that declares it reaches that branch ([common-judge.md](common-judge.md),
+    "Exact figures"); so is an `EXACT` that names, beside them, a metric its `METRICS` do not hold, or one twice (the
+    judge refuses such a plugin); one `judge.metrics` lists alone is a NOTE; an `EXACT` the doctor cannot read without
+    running the plugin (anything but literal `EXACT` and `METRICS` in an undecorated `class Project` of its own) is CANNOT;
   - a reference, relay or proof judge: its manifest, no larger than its kind reads, held to the kind's own check, and its
     worst case within the time a judgement is given less the judge's own margin;
   - the paths a reference or relay manifest names, as the judge copies them: plain files and folders alone (no link,

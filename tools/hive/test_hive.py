@@ -10838,6 +10838,80 @@ class TestTheNextRunWorkflowWithJq(TestTheNextRunWorkflow):
         return super().step(*args, jq=True, **kwargs)
 
 
+class TestTheJudgeCheckExample(unittest.TestCase):
+    """examples/project/.github/workflows/judge-check.yml (docs/common-judge.md, "The project's judge check"): the reference
+    an architect copies for the project's own check of its judge. It holds what it teaches: every check fails the job
+    (bash, set -euo pipefail first in every step, nothing that lets a failure pass, a refusal expected by its own code),
+    no secret, reading only, each action named by the commit the hive's own workflows name, and the hive's judge at the
+    commit the project's run names."""
+    ROOT = TestTheRunWorkflow.ROOT
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = (cls.ROOT / "examples/project/.github/workflows/judge-check.yml").read_text(encoding="utf-8")
+        cls.flow = read_workflow(cls.text)
+        (cls.job,) = cls.flow["jobs"].values()
+        cls.runs = [step["run"] for step in cls.job["steps"] if "run" in step]
+        cls.code = [line for line in cls.text.splitlines() if not line.lstrip().startswith("#")]
+
+    def test_every_check_fails_the_job(self):
+        self.assertEqual(self.job["defaults"], {"run": {"shell": "bash"}})
+        self.assertEqual(len(self.runs), 6)
+        for step in self.job["steps"]:
+            with self.subTest(step=step.get("name", step.get("uses"))):
+                self.assertFalse(set(step) - {"name", "run", "uses", "with"}, "no shell of its own, no continue-on-error, no condition")
+                self.assertTrue("run" not in step or step["run"].startswith("set -euo pipefail\n"), step)
+        for ignored in ("set +", "|| true", "|| :", "continue-on-error", "<(", "shell:"):
+            self.assertFalse([line for line in self.code if ignored in line and line.strip() != "shell: bash"], ignored)
+        for line in self.code:
+            if "||" in line:
+                self.assertTrue(line.endswith(" || code=$?") or re.fullmatch(r' *if \[ [^]]* \] \|\| \[ [^]]* \]; then', line), line)
+        itself = next(run for run in self.runs if "--source-b tip " in run)
+        refused = next(run for run in self.runs if "--source-b refused " in run)
+        for run, expected in ((itself, 0), (refused, 1)):
+            self.assertIn(" || code=$?\n", run)
+            self.assertIn(f'if [ "$code" -ne {expected} ]; then\n', run)
+            self.assertEqual(run.count("--json"), 1)
+        # What each judgement checks, read from the judge's own report, and the arguments the hive gives, in every step that asks the judge.
+        self.assertIn('if report["judge"]["outcome"] != "correct":\n    sys.exit(', itself)
+        self.assertIn('if metric.get("exact") is True and metric["A"]["values"] != metric["B"]["values"]:\n        sys.exit(', itself)
+        self.assertIn("python3 -B protocol/tools/judge/judge.py --tooling tip --source-a tip --source-b tip \"${arguments[@]}\" --json itself.json", itself)
+        self.assertIn("cp -R tip refused\ncp -R tip/bee/judge/known-failure/. refused/\n", refused)
+        self.assertIn("python3 -B protocol/tools/judge/judge.py --tooling tip --source-a tip --source-b refused \"${arguments[@]}\" --json refused.json",
+                      refused)
+        self.assertIn("python3 -I -B - refused.json tip/bee/judge/known-failure.reason <<'EOF'\n", refused)
+        self.assertIn('if judge.get("outcome") != "refusal" or not expected or expected not in str(judge.get("reason", "")):\n    sys.exit(', refused)
+        asking = [run for run in self.runs if "protocol/tools/judge/judge.py" in run]
+        self.assertEqual(len(asking), 3)
+        self.assertIn("--image-only \"${arguments[@]}\"", asking[0])
+        for run in asking:
+            self.assertTrue(run.startswith("set -euo pipefail\nmapfile -t arguments < arguments.txt\n"), run)
+        self.assertIn("> arguments.txt <<'EOF'\n", self.runs[2])
+        self.assertIn('print(f"--repetitions={judge.get(\'repetitions\', 10)}")\nfor key, value in hive.judge_options({"judge": judge}, tasks).items():\n'
+                      '    print(f"--option={key}={value}")\n', self.runs[2])
+
+    def test_it_reads_only_holds_no_secret_and_names_each_action_by_a_commit(self):
+        self.assertEqual(self.flow["permissions"], {"contents": "read"})
+        self.assertNotIn("permissions", self.job)
+        for word in ("secrets", "GITHUB_TOKEN", "token", "github.event.pull_request.head"):
+            self.assertNotIn(word, "\n".join(self.code))
+        pinned = set(re.findall(r"uses: (actions/checkout@[0-9a-f]{40}) # v", (self.ROOT / ".github/workflows/run.yml").read_text(encoding="utf-8")))
+        uses = [step for step in self.job["steps"] if "uses" in step]
+        self.assertEqual(len(uses), 2)
+        for step in uses:
+            self.assertIn(step["uses"], pinned, "the commit the hive's own workflows name")
+            self.assertIs(step["with"]["persist-credentials"], False)
+        self.assertEqual({k: v for k, v in uses[1]["with"].items() if k != "persist-credentials"},
+                         {"repository": "Bee-ruche/hive", "ref": "0" * 40, "path": "protocol"})
+        caller = (self.ROOT / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
+        pins = self.runs[0]
+        for workflow in ("run", "next"):
+            self.assertIn(f"sed -n 's|^ *uses: Bee-ruche/hive/\\.github/workflows/{workflow}\\.yml@\\([0-9a-f]\\{{40\\}}\\)$|\\1|p' "
+                          "project/.github/workflows/hive.yml)", pins)
+            self.assertRegex(caller, rf"(?m)^ *uses: Bee-ruche/hive/\.github/workflows/{workflow}\.yml@0{{40}}$", "the lines it reads, as the caller holds them")
+        self.assertIn('if [ "$judged" != "$runs" ] || [ "$judged" != "$next" ]; then', pins)
+
+
 class TestTheProjectHoldsItsSettingsAndItsState(Base):
     """A project holds its own settings and tasks (hive/project.json, hive/tasks.jsonl, on the branch it publishes, its
     repository's default branch) and its state (its branch hive-state), and calls the hive's run (run.yml) from its
@@ -16824,6 +16898,60 @@ class TestTheCutGate(unittest.TestCase):
         self.assertTrue(any(said in r for r in self.gate(closed, {**self.NEW, "id": "toy-sub-0006"})))
 
 
+    def test_a_new_goal_asks_what_judge_require_asks_on_the_figures_it_names(self):
+        """judge.require refuses a candidate whatever its task's goal says (hive.run: requirement_not_met before the goal).
+        A new task whose goal a candidate can meet while the requirements still refuse it is refused at the gate
+        (hive.require_refusals, through new_task_refusals: the task file a cut proposes and the backlog alike): a looser
+        bound on a figure the goal names, and a bound on value_<metric> missing from a goal on that metric. What the goal
+        does not touch stays the requirements' alone; a published task is not held to it again."""
+        judge = {"metrics": ["suspects", "value_excess", "base_excess", "sure_excess", "gain_excess", "worse_excess", "gain_speed", "sure_speed",
+                             "gain_instructions", "outputs_compared"],
+                 "confirm": ["sure_excess", "sure_speed"],
+                 "require": [{"name": "suspects", "max": 0}, {"name": "value_excess", "max": 0}, {"name": "gain_instructions", "min": -0.01},
+                             {"name": "worse_excess", "max": 0}]}
+        self.config = hive.config_of({**CONFIG, "judge": judge, "cutter": {"changes": 3}}, "hive/project.json")
+        proof = {"name": "sure_excess", "min": 1}
+        refused = lambda goal: [r for r in hive.new_task_refusals(self.config, "toy-0006", {**self.NEW, "goal": goal}, set())  # noqa: E731
+                                if "judge.require" in r]
+        for goal in ({"kind": "metric", "name": "value_excess", "max": 0, "and": [proof]},
+                     {"kind": "metric", "name": "value_excess", "max": -3, "and": [proof]},
+                     {"kind": "metric", "name": "sure_excess", "min": 1, "and": [{"name": "value_excess", "max": 0}, {"name": "gain_excess", "min": 0.1}]},
+                     {"kind": "metric", "name": "gain_speed", "min": 0.05, "and": [{"name": "sure_speed", "min": 1}]},
+                     {"kind": "metric", "name": "gain_instructions", "min": 0.02, "and": [{"name": "sure_speed", "min": 1}]},
+                     {"kind": "metric", "name": "gain_instructions", "min": -0.01, "and": [{"name": "sure_speed", "min": 1}]},
+                     {"kind": "correct"}):
+            with self.subTest(consistent=goal):
+                self.assertEqual(refused(goal), [])
+        cases = (({"kind": "metric", "name": "value_excess", "max": 5, "and": [proof]}, "value_excess above 0"),  # looser max
+                 ({"kind": "metric", "name": "value_excess", "min": -9, "and": [proof]}, "value_excess above 0"),  # a min alone is no max
+                 ({"kind": "metric", "name": "gain_excess", "min": 0.1, "and": [proof]}, "value_excess above 0"),  # the figure missing
+                 ({"kind": "metric", "name": "sure_excess", "min": 1}, "value_excess above 0"),  # the proof alone
+                 ({"kind": "metric", "name": "sure_excess", "min": 1, "and": [{"name": "base_excess", "min": 1}]}, "value_excess above 0"),
+                 ({"kind": "metric", "name": "sure_speed", "min": 1, "and": [{"name": "base_excess", "min": 1}]}, "value_excess above 0"),
+                 ({"kind": "metric", "name": "sure_speed", "min": 1, "and": [{"name": "worse_excess", "max": 0}]}, "value_excess above 0"),
+                 ({"kind": "metric", "name": "gain_instructions", "min": -0.02, "and": [{"name": "sure_speed", "min": 1}]},
+                  "gain_instructions below -0.01"),  # looser min
+                 ({"kind": "metric", "name": "gain_speed", "min": 0.05, "and": [{"name": "sure_speed", "min": 1}, {"name": "gain_instructions", "max": 1}]},
+                  "gain_instructions below -0.01"))  # named with the other bound alone
+        for goal, said in cases:
+            with self.subTest(refused=goal):
+                self.assertEqual(refused(goal), [f"toy-0006: goal: judge.require accepts no candidate with {said}: the goal asks it too, "
+                                                 f"« {'max' if 'above' in said else 'min'} » {said.split()[-1]} or "
+                                                 f"{'less' if 'above' in said else 'more'} on {said.split()[0]}"])
+        # A requirement's « and », and a figure bounded both ways: each bound is asked, by one condition or two.
+        self.config["judge"]["require"] = [{"name": "outputs_compared", "min": 1, "and": [{"name": "value_excess", "min": -5, "max": 0}]}]
+        both = {"kind": "metric", "name": "value_excess", "max": 0, "and": [proof, {"name": "value_excess", "min": -5}]}
+        self.assertEqual(refused(both), [])
+        self.assertEqual(len(refused({**both, "and": [proof]})), 1, "the min of the requirement's « and » is missing")
+        self.assertEqual(len(refused({"kind": "metric", "name": "gain_excess", "min": 0.1, "and": [proof]})), 2)
+        # Through the gate of a cut and of a backlog: the new line is refused; a published one is never held to it again.
+        loose = {**self.NEW, "goal": {"kind": "metric", "name": "value_excess", "max": 5, "and": [proof]}}
+        self.assertTrue(any("judge.require" in r for r in self.gate({**self.published["toy-0001"], "closed": True}, loose)))
+        self.assertTrue(any("judge.require" in r for r in hive.backlog_check(self.config, {}, {"toy-0020": {**loose, "id": "toy-0020"}},
+                                                                            self.published)))
+        self.published["toy-0002"] = {**self.published["toy-0002"], "goal": loose["goal"]}
+        self.assertEqual(self.gate(), [], "a published task stays as it is: the doctor says it (goals-require)")
+
     def test_the_backlog_a_cut_proposes(self):
         """The backlog is the architect's plan: the cut adds to it and changes nothing of it (hive.backlog_check)."""
         planned = {"id": "toy-0020", "title": "Later", "files": ["lib.c"], "goal": PROVED_GAIN, "needs": ["toy-0004"]}
@@ -16899,6 +17027,22 @@ class TestTheCut(unittest.TestCase):
         self.assertNotIn("toy-0006", self.published, "the published tasks are not changed in place")
         self.config["cutter"]["floors"] = {"gain": 0.004}
         self.assertEqual(self.cut(stuck=["toy-0004"])[0]["toy-0006"]["goal"]["min"], 0.01, "half, when half is above the floor")
+
+    def test_a_lower_goal_never_asks_less_than_judge_require(self):
+        """The deterministic cutter halves a stuck task's goal down to the floor, and never under what judge.require asks
+        of that figure: the gate would refuse the lower goal (require_refusals), and the whole cut with it. A goal
+        published under the requirement already is under the floor."""
+        self.config["judge"]["metrics"] = [*self.config["judge"]["metrics"], "gain_instructions"]
+        self.config["judge"]["require"] = [{"name": "gain", "min": 0.012}, {"name": "gain", "min": 0.015}]
+        proposal, said = self.cut(stuck=["toy-0004"])
+        self.assertEqual(proposal["toy-0006"]["goal"], {**PROVED_GAIN, "min": 0.015})
+        self.assertEqual(said["added"][0]["lowered"], [["gain", 0.02, 0.015]])
+        self.config["judge"]["require"] = [{"name": "outputs_compared", "min": 0, "and": [{"name": "gain", "min": 0.02}]}]
+        self.assertEqual(self.cut(stuck=["toy-0004"])[1]["for_the_cutter"], [{"id": "toy-0004", "because": "at_the_floor"}])
+        self.config["judge"]["require"] = [{"name": "gain", "min": 0.03}]
+        self.assertEqual(self.cut(stuck=["toy-0004"])[1]["for_the_cutter"], [{"id": "toy-0004", "because": "under_the_floor"}])
+        self.config["judge"]["require"] = [{"name": "gain_instructions", "min": 0.5}]
+        self.assertEqual(self.cut(stuck=["toy-0004"])[0]["toy-0006"]["goal"]["min"], 0.01, "another figure's bound is no floor")
 
     def test_what_the_rules_do_not_cut(self):
         proposal, said = self.cut(stuck=["toy-0001", "toy-0004"], live=["toy-0004"])
@@ -18665,7 +18809,7 @@ class TestTheCuttersGuide(unittest.TestCase):
         written += re.findall(r"`(hive [a-z-]+ --[^`\n]*)`", guide) + re.findall(r"`\(cd [^`\n]* && (hive [a-z-]+ [^)`\n]*)\)`", guide)
         values = {"<PROJECT>": "Bee-ruche/toy", "<LOGIN>": "carol", "<FORK>": "toy"}
         given = []
-        names = ("tally", "outline", "cut", "cut_check", "publish_cut", "duty")
+        names = ("tally", "outline", "cut", "cut_check", "publish_cut", "duty", "doctor")
         for name in names:
             patch = mock.patch.object(hive, f"cmd_{name}", side_effect=given.append)
             patch.start()
@@ -18681,11 +18825,64 @@ class TestTheCuttersGuide(unittest.TestCase):
                     except SystemExit:
                         self.fail("the tool does not take this command line")
         commands = sorted({args.command for args in given})
-        self.assertEqual(commands, ["cut", "cut-check", "duty", "outline", "publish-cut", "tally"], "each command of both ways, at least once")
+        self.assertEqual(commands, ["cut", "cut-check", "doctor", "duty", "outline", "publish-cut", "tally"], "each command of both ways, at least once")
         duties = [args for args in given if args.command == "duty"]
         self.assertEqual({(args.login, args.fork, args.release, args.withdraw) for args in duties},
                          {("carol", "toy", None, False), ("carol", "toy", "out_of_reach", False), ("carol", "toy", None, True)},
                          "the duty is asked, given back with a code, and the ask taken back, under the account's login and its fork")
+
+    def test_each_cycle_runs_the_doctor_and_reports_a_pin_behind_main(self):
+        """The scheduled cutter is what runs on every project each day: each cycle runs the doctor, goes on whatever it
+        finds (its exit code is the architect's to read, not a reason to stop), and reports a pin behind the hive's main
+        with the titles of main's commits since, for the architect to decide; it never moves the pin. The protocol's clone
+        holds main's whole history, or the doctor cannot tell how far behind a pin is: the guide's own commands, run on a
+        stand-in of the hive's repository, make a fresh clone whole and an older shallow clone whole again, at main's tip."""
+        guide = (REGISTRY / ".claude/skills/bee-cutter/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("hive doctor --project <PROJECT> --repo . > /tmp/doctor.txt || echo \"the doctor ended with $?\" >> /tmp/doctor.txt\n", guide)
+        self.assertIn("git -C ~/.hive/protocol log --no-merges --format='%h %ad %s' --date=short <pin>..origin/main > /tmp/news.txt && head -n 30 /tmp/news.txt\n", guide)
+        self.assertIn("If it fails or lists nothing, say in your report that the pin's news could not be listed", guide)
+        report = guide[guide.index("## The report"):]
+        self.assertIn("4. **The doctor**", report)
+        self.assertIn("the hive's pin", report)
+        self.assertIn("Moving the pin is the\n   architect's decision, never yours.", report)
+        block = re.search(r"```bash\n(# The hive's protocol .*?: stop\" >&2; exit 1; \}\n)", guide, re.S).group(1)
+        self.assertNotIn("--depth", block)
+        with tempfile.TemporaryDirectory() as tmp:
+            upstream = Path(tmp) / "hive.git"
+            sh("git", "init", "--quiet", "--bare", "-b", "main", str(upstream), cwd=tmp)
+            work = Path(tmp) / "work"
+            sh("git", "clone", "--quiet", str(upstream), str(work), cwd=tmp)
+            for number in range(3):
+                sh("git", "commit", "--quiet", "--allow-empty", "-m", f"the hive, step {number}", cwd=work)
+            sh("git", "push", "--quiet", "origin", "HEAD:refs/heads/main", cwd=work)
+            script = block.replace("https://github.com/Bee-ruche/hive", f"file://{upstream}")
+            home = Path(tmp) / "home"
+            env = {**os.environ, **GIT_ENV, **QUIET_GIT, "HOME": str(home)}
+            for start in ("none", "shallow", "unreachable", "whole and unreachable"):
+                with self.subTest(start=start):
+                    shutil.rmtree(home, ignore_errors=True)
+                    home.mkdir()
+                    if start != "none":
+                        (home / ".hive").mkdir()
+                        depth = ["--depth", "1"] if start != "whole and unreachable" else []
+                        sh("git", "clone", "--quiet", *depth, f"file://{upstream}", str(home / ".hive/protocol"), cwd=tmp)
+                        sh("git", "commit", "--quiet", "--allow-empty", "-m", "the hive, later", cwd=work)
+                        sh("git", "push", "--quiet", "origin", "HEAD:refs/heads/main", cwd=work)
+                    if "unreachable" in start:  # (a fetch fails: a plain shell, as an agent's, goes on past an && list; the block stops)
+                        upstream.rename(upstream.with_name("gone.git"))
+                        done = subprocess.run(["bash", "-c", script + "echo went on\n"], cwd=tmp, env=env, capture_output=True, text=True)
+                        upstream.with_name("gone.git").rename(upstream)
+                        self.assertEqual((done.returncode, done.stderr.strip().splitlines()[-1], done.stdout),
+                                         (1, "the hive's protocol could not be taken afresh: stop", ""), done.stderr)
+                        continue
+                    subprocess.run(["bash", "-c", script], cwd=tmp, env=env, check=True, capture_output=True)
+                    protocol = home / ".hive/protocol"
+                    tip = sh("git", "rev-parse", "HEAD", cwd=work).stdout.strip()
+                    self.assertEqual(sh("git", "rev-parse", "--is-shallow-repository", cwd=protocol).stdout.strip(), "false")
+                    self.assertEqual([sh("git", "rev-parse", ref, cwd=protocol).stdout.strip() for ref in ("HEAD", "refs/remotes/origin/main")], [tip, tip])
+                    first = sh("git", "rev-list", "--max-parents=0", "HEAD", cwd=protocol).stdout.strip()
+                    self.assertEqual(sh("git", "rev-list", "--count", f"{first}..origin/main", cwd=protocol).stdout.strip(), "2" if start == "none" else "3",
+                                     "main's whole history, from its first commit")
 
 
 class TestHealth(unittest.TestCase):
@@ -20860,6 +21057,122 @@ class TestTheDoctor(Base):
                     self.assertIn("cutter.floors names none", self.text(lines, "floors"))
         self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {"open": 5, "floors": {"gain": 0.01}}})
         self.assertEqual(self.said(self.doctor()[1], "floors"), [("OK", "gain at least 0.01")])
+
+    def exact_project(self, plugin, goal=None, repetitions=None, require=(), metrics=("value_frames", "base_frames", "sure_frames")):
+        """The healthy project with an exact figure's names in its settings (judge.metrics, judge.require) and in one open task's
+        goal, and the plugin at the tip of the branch the hive writes as given."""
+        self.healthy()
+        if (self.w.seed / self.PLUGIN).read_text() != plugin:
+            self.w.upstream_commit(self.PLUGIN, plugin)
+        judge = {**JUDGE, "metrics": [*JUDGE["metrics"], *metrics], "confirm": [*JUDGE["confirm"], "sure_frames"], "require": list(require)}
+        if repetitions is not None:
+            judge["repetitions"] = repetitions
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "judge": judge})
+        tasks = [*TASKS[:4], {**TASKS[4], "goal": goal} if goal else TASKS[4]]
+        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in tasks))
+        return self.doctor()
+
+    def test_an_exact_figure_the_settings_use_is_declared_by_the_plugin_where_the_judge_reads_it(self):
+        """The judge reads its plugin at the tip of the branch the hive writes, and the settings and tasks on the branch the
+        project publishes: a value_<metric> or base_<metric> that main's goals or judge.require use, or a sure_<metric> where
+        judge.repetitions gives the sign test no threshold, needs the plugin there to declare the metric in EXACT, or no
+        candidate can meet them (WRONG); judge.metrics listing one alone is a NOTE. The plugin is read as text, never run:
+        an EXACT the doctor cannot read so is CANNOT. A project that uses none hears nothing of it."""
+        goal = {"kind": "metric", "name": "value_frames", "max": 5, "and": [{"name": "sure_frames", "min": 1}]}
+        without, declared = "class Project:\n    METRICS = [('frames', 'lower', 'frames')]\n", \
+            "class Project:\n    METRICS = [('Frames', 'lower', 'frames')]\n    EXACT = ('Frames',)\n"
+        code, lines = self.exact_project(without, goal)
+        self.assertEqual((code, self.word(lines, "exact")), (1, "WRONG"), lines)
+        self.assertIn("the plugin at the tip of main, where the judge reads it, declares no frames in EXACT, and task toy-0005 names "
+                      "value_frames: the judge gives no value_frames or base_frames for a figure that is not exact, so no candidate meets them",
+                      self.text(lines, "exact"))
+        self.assertIn("bring the plugin to main (main merged into it) before main's settings and tasks use it", self.text(lines, "exact"))
+        code, lines = self.exact_project(declared, goal)
+        self.assertEqual((code, self.said(lines, "exact")), (0, [("OK", "frames: declared in EXACT by the plugin at the tip of main")]), lines)
+        # judge.require alone (no goal names the figure): still WRONG; judge.metrics alone: a NOTE.
+        code, lines = self.exact_project(without, require=[{"name": "value_frames", "max": 9}])
+        self.assertEqual((code, self.word(lines, "exact")), (1, "WRONG"), lines)
+        self.assertIn("judge.require names value_frames", self.text(lines, "exact"))
+        code, lines = self.exact_project(without)
+        self.assertEqual((code, self.word(lines, "exact")), (0, "NOTE"), lines)
+        self.assertIn("judge.metrics lists value_frames, base_frames, and the plugin at the tip of main declares no frames", self.text(lines, "exact"))
+        code, lines = self.exact_project(declared)
+        self.assertEqual((code, self.said(lines, "exact")), (0, [("OK", "frames: declared in EXACT by the plugin at the tip of main")]), lines)
+        # Too few repetitions for the sign test: a proof on a figure that is not exact is used as an exact one (toy-0004's
+        # sure_gain as much as the new task's sure_frames).
+        proved = {"kind": "metric", "name": "sure_frames", "min": 1}
+        for repetitions, plugin in ((5, without), (6, without), (5, declared), (1, declared)):
+            with self.subTest(repetitions=repetitions, plugin=plugin):
+                code, lines = self.exact_project(plugin, proved, repetitions, metrics=("sure_frames",))
+                said = sorted(self.said(lines, "exact"))
+                if repetitions == 6:
+                    self.assertEqual((code, said), (0, []), lines)
+                    continue
+                self.assertEqual((code, [word for word, _ in said]), (1, ["OK", "WRONG"] if plugin == declared else ["WRONG", "WRONG"]), lines)
+                self.assertIn(f"declares no gain in EXACT, and task toy-0004 names sure_gain: judge.repetitions {repetitions} is too few for the "
+                              "sign test, and only an exact figure then gives a sure_gain of 1, so no candidate meets them", self.text(lines, "exact"))
+        # What the doctor cannot read without running the plugin.
+        metrics = "    METRICS = [('Frames', 'lower', 'frames')]\n"
+        for plugin in ("NAMES = ('Frames',)\nclass Project:\n    EXACT = NAMES\n", "class Project:\n    def __init__(self, o):\n        self.EXACT = ('Frames',)\n",
+                       "class Project(Base):\n    pass\n", "class Project:\n    EXACT: tuple\n", f"class Project:\n{metrics}    EXACT = ('Frames',)\nclass Project:\n    pass\n",
+                       f"class Project:\n{metrics}    EXACT = ('Frames', 3)\n", "class Project(:\n", "class Project:\n    EXACT = ('Frames',)\n",
+                       f"@wrap\nclass Project:\n{metrics}    EXACT = ('Frames',)\n", f"class Project:\n{metrics}    EXACT = ('Frames',)\nProject = wrap(Project)\n",
+                       f"class Project:\n{metrics}    EXACT = ('Frames',)\n    def __getattr__(self, name):\n        return ()\n",
+                       f"class Project:\n{metrics}    EXACT = ()\nProject.EXACT = ('Frames',)\n", f"class Project:\n    METRICS = make()\n    EXACT = ('Frames',)\n",
+                       f"class Project:\n{metrics}    EXACT = ('Frames',)\ntry:\n    from base import Project\nexcept ImportError:\n    pass\n",
+                       f"class Project:\n{metrics}    METRICS.append(('Frames', 'lower', 'frames'))\n    EXACT = ('Frames',)\n",
+                       f"class Project:\n{metrics}    METRICS[0] = ('Frames', 'lower', 'frames')\n    EXACT = ('Frames',)\n"):
+            with self.subTest(plugin=plugin):
+                code, lines = self.exact_project(plugin, goal)
+                self.assertEqual((code, self.word(lines, "exact")), (0, "CANNOT"), lines)
+        # An EXACT the judge would refuse: a name its METRICS do not hold as written, or one twice.
+        for exact, named in (("('frames',)", "frames"), ("('Frames', 'Frames')", "Frames"), ("('Frames', 'speed')", "speed")):
+            with self.subTest(exact=exact):
+                code, lines = self.exact_project(f"class Project:\n{metrics}    EXACT = {exact}\n", goal)
+                self.assertEqual((code, self.word(lines, "exact")), (1, "WRONG"), lines)
+                self.assertIn(f"its EXACT names {named}, which is not once each a name of its METRICS (written the same way): the judge refuses "
+                              "the plugin, and judges nothing", self.text(lines, "exact"))
+        self.assertEqual(hive.plugin_exact(b"class Project(object):\n    pass\n"), frozenset())
+        self.assertEqual(hive.plugin_exact(b"class Project:\n    EXACT = ()\n    def m(self):\n        return self.EXACT\n"), frozenset())
+        self.assertEqual(hive.plugin_exact(b"class Project:\n    METRICS = [('A b', 'lower', 'x'), ('Excess-E12', 'lower', 'x')]\n"
+                                           b"    EXACT = ['A b']\n    EXACT = ('Excess-E12',)\n"), {"excess_e12"})
+        self.assertEqual(hive.plugin_exact(b"\xef\xbb\xbf" + f"class Project:\n{metrics}    EXACT: tuple = ('Frames',)\n".encode()), {"frames"})
+        self.assertIsNone(hive.plugin_exact(b"class Project:\n    EXACT, OTHER = ('x',), 1\n"))
+        self.assertIsNone(hive.plugin_exact(b"\xff"))
+        self.assertIsNone(hive.plugin_exact(b"class Project:\n    if True:\n        EXACT = ('x',)\n"))
+        self.w.set_config({"protected": ["tests/**", "bee/**"]})
+        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in TASKS))
+        self.assertEqual(self.said(self.doctor()[1], "exact"), [], "nothing uses an exact figure: nothing is said")
+
+    def test_a_goal_still_to_do_asks_what_judge_require_asks(self):
+        """judge.require may change after a task was published: the doctor holds the goals of the tasks still to do (open
+        and not done, and the backlog's lines) to the rule the gate holds a new task to (require_refusals). A closed task is
+        not; a project that requires nothing hears nothing of it."""
+        goal = {"kind": "metric", "name": "value_frames", "max": 5, "and": [{"name": "sure_frames", "min": 1}]}
+        declared = "class Project:\n    EXACT = ('frames',)\n"
+        code, lines = self.exact_project(declared, goal, require=[{"name": "value_frames", "max": 0}])
+        self.assertEqual((code, self.said(lines, "goals-require")), (1, [(
+            "WRONG", "task toy-0005: judge.require accepts no candidate with value_frames above 0: the goal asks it too, \"max\" 0 or less on "
+                     "value_frames (close the task and cut it again, or mend the line of the backlog)")]), lines)
+        verdict = {"type": "verdict", "at": "2026-11-12T10:00:00Z", "task": "toy-0005", "deal": "2026-11-12T09:00:00Z", "member_id": 101,
+                   "repo_id": 1101, "sha": "a" * 40, "result": "accepted", "judged": True, "model": None, "member": "alice", "commit": "b" * 40,
+                   "figures": {}, "report": {}, "hive": HIVE_COMMIT}
+        self.state_branch(json.dumps(verdict) + "\n")
+        self.assertEqual(self.said(self.doctor()[1], "goals-require"), [("OK", "each goal still to do asks at least what judge.require asks on the "
+                                                                              "figures it names")], "a task done is not held")
+        self.state_branch()
+        code, lines = self.exact_project(declared, {**goal, "max": 0}, require=[{"name": "value_frames", "max": 0}])
+        self.assertEqual((code, self.said(lines, "goals-require")), (0, [("OK", "each goal still to do asks at least what judge.require asks on the "
+                                                                                "figures it names")]), lines)
+        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in [*TASKS[:4], {**TASKS[4], "goal": goal, "closed": True}]))
+        self.assertEqual(self.said(self.doctor()[1], "goals-require"), [("OK", "each goal still to do asks at least what judge.require asks on the "
+                                                                              "figures it names")], "a closed task is not held")
+        (self.w.published / hive.BACKLOG_FILE).write_text(json.dumps({"id": "toy-0009", "title": "Later", "files": ["lib.c"], "goal": goal}) + "\n")
+        self.assertIn("backlog toy-0009: judge.require accepts no candidate", self.text(self.doctor()[1], "goals-require"))
+        self.healthy()
+        (self.w.published / hive.BACKLOG_FILE).unlink()
+        self.w.set_config({"protected": ["tests/**", "bee/**"]})
+        self.assertEqual(self.said(self.doctor()[1], "goals-require"), [])
 
     def test_the_members_and_the_guardians_as_the_file_names_them(self):
         self.healthy()

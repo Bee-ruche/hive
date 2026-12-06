@@ -441,6 +441,9 @@ GitHub starts a project's run a few times a day ([hosting.md](hosting.md), "GitH
 5. **The cutter publishes** the tasks on the branch the project publishes, under the architect's account. Going
    back is one commit.
 6. **It records why** it cut as it did, for the architect.
+7. **It runs the doctor** ([hosting.md](hosting.md), "Checking a project") and reports what it finds MISSING or WRONG,
+   and a pin behind the hive's main, with the titles of main's commits since: the architect learns of what a newer
+   hive brings at the next cycle, and decides. The cutter never moves the pin.
 
 In this version the only lever on the mix of work is how many tasks of each kind are open: the hive deals at
 random among the open tasks a member may take. A draw weighted by the cutter is a change of the protocol, for later.
@@ -499,6 +502,14 @@ prints every reason it finds to refuse it, and passes it only if there is none (
   already use, each a short plain value;
 - every condition of a new task's goal on a figure the project floors (`cutter.floors`, for figures where more is
   better, never a proof) asks at least that floor, with a « min »;
+- a new task's goal asks what `judge.require` asks on the figures it names (`require_refusals`): every bound the
+  requirements put on a figure of the goal, as tight or tighter (a « max » no higher, a « min » no lower), and a bound
+  on `value_<metric>` in every goal that names a figure of that metric (`value_`, `base_`, `sure_`, `gain_` or
+  `worse_<metric>`). A candidate that meets the goal is then never refused by a requirement the task did not say.
+  Requirements on figures the goal does not touch (`suspects`, another metric, a `worse_` beside a `gain_` goal) stay
+  every candidate's, as for any task, and a goal « correct » asks nothing more. A published task is not held to it
+  again: the doctor says which tasks still to do no longer meet it (`goals-require`). The deterministic cutter never
+  halves a goal under what `judge.require` asks of that figure;
 - what a new task needs is done; a new task that names a parent leaves no copy of it open: the parent is closed in
   the same cut, or done;
 - **no task is empty**: a goal on a figure holds a proof, which a candidate that changes nothing never gives; a new

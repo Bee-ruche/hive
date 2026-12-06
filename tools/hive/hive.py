@@ -178,6 +178,7 @@ Standard library only: the job that holds the write token installs nothing.
 """
 
 import argparse
+import ast
 import base64
 import datetime as dt
 import fnmatch
@@ -6943,6 +6944,13 @@ def exact_values(metric):
     return base, value, (value > base if higher else value < base), (value < base if higher else value > base)
 
 
+def figure_key(name):
+    """The part of the hive's figure names that comes from one of the judge's metrics: its name in lower case, every run
+    of other characters than a-z and 0-9 one underscore, none at either end, 50 characters at most (gain_<key>,
+    value_<key>, sure_<key>…: judge_figures; the doctor reads a plugin's EXACT so: doctor_exact)."""
+    return re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_")[:50]
+
+
 def judge_figures(published, report_path):
     """Numbers out of the common judge's answer: report.py's whole numbers, and each metric's gain.
 
@@ -6973,7 +6981,7 @@ def judge_figures(published, report_path):
                 figures[f"suspects_{kind}"] = kinds[kind]
         for family, proves in ((report.get("metrics") or {}, True), (report.get("instructions") or {}, False)):
             for name, metric in family.items():
-                key = re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_")[:50]
+                key = figure_key(name)
                 if not (key and isinstance(metric, dict)):
                     continue
                 if number(metric.get("gain")):
@@ -7413,12 +7421,53 @@ def on_the_tip(path, paths):
     return any(p.startswith(path) for p in paths) if path.endswith("/") else path in paths
 
 
+METRIC_FIGURES = ("value_", "base_", PROOF, "gain_", "worse_")  # the figures the common judge gives for one metric (judge_figures)
+
+
+def required_bounds(config):
+    """The bounds the project's judge.require puts on the judge's figures, one (figure, « min » or « max », value) each:
+    the conditions' own and those of their « and », every one of which a candidate meets to be accepted."""
+    return [(condition["name"], bound, condition[bound]) for top in config["judge"]["require"] for condition in (top, *top.get("and", ()))
+            for bound in ("min", "max") if bound in condition]
+
+
+def require_refusals(config, goal):
+    """What the project's judge.require holds a new task's goal to (the gate: new_task_refusals), as sentences: a goal
+    that a candidate can meet while the requirements still refuse it tells the volunteer less than the hive asks, and
+    their work is refused on a figure the task never named. So the goal says it:
+    - every bound judge.require puts on a figure the goal names (its own figure or one of its « and ») the goal asks
+      too, as tight or tighter: a « max » no higher, a « min » no lower (two of the goal's conditions on that figure
+      may give the two bounds);
+    - a bound on value_<metric>, an exact figure's absolute value (the candidate's own result, which the tip may be far
+      from), is asked by every goal that names a figure of that metric (value_, base_, sure_, gain_ or worse_<metric>):
+      « beat the tip on it » is not the task when the project accepts only what reaches the bound.
+    Not checked, and the project's for every candidate as for any task: a requirement on a figure the goal does not
+    touch (suspects, another metric, a no-regression worse_<metric> beside a goal on gain_<metric>), and every
+    requirement under a goal « correct ». A published task is never held to this rule again (the requirements may
+    change after it): the doctor says which tasks still to do no longer meet it."""
+    if goal.get("kind") != "metric":
+        return []
+    asked = [goal, *goal.get("and", [])]
+    named = {condition.get("name") for condition in asked}
+    refusals = []
+    for name, bound, value in required_bounds(config):
+        metric = name[len("value_"):] if name.startswith("value_") else None
+        if name not in named and not (metric and any(f"{prefix}{metric}" in named for prefix in METRIC_FIGURES)):
+            continue
+        tight = [c[bound] for c in asked if c.get("name") == name and bound in c]
+        if not any(given <= value if bound == "max" else given >= value for given in tight):
+            refusals.append(f"judge.require accepts no candidate with {name} {'above' if bound == 'max' else 'below'} {value}: the goal "
+                            f"asks it too, « {bound} » {value} or {'less' if bound == 'max' else 'more'} on {name}")
+    return refusals
+
+
 def new_task_refusals(config, task_id, task, known_options):
     """What the gate holds a new task's own line to, wherever it stands (the task file a cut proposes, the backlog):
     it says nothing but what a task says (NEW_TASK_KEYS), within bounds; it is open, under an id of the project's own;
     its title is printable, its context within cutter.context_chars, its options under known names, each a short plain
-    value; every condition of its goal on a figure the project floors asks at least that floor, with a « min »; and a
-    probe's goal is on a figure, and only a probe says how many answers it asks (1 to PROBE_ANSWERS_MOST)."""
+    value; every condition of its goal on a figure the project floors asks at least that floor, with a « min »; its goal
+    asks at least what judge.require asks on the figures it names (require_refusals); and a probe's goal is on a figure, and
+    only a probe says how many answers it asks (1 to PROBE_ANSWERS_MOST)."""
     cutter, refusals, goal = config["cutter"], [], task.get("goal") or {"kind": "correct"}
     extra = sorted(set(task) - set(NEW_TASK_KEYS))
     if extra:
@@ -7445,6 +7494,7 @@ def new_task_refusals(config, task_id, task, known_options):
         floor = cutter["floors"].get(condition.get("name"))
         if floor is not None and not ("min" in condition and "max" not in condition and condition["min"] >= floor):
             refusals.append(f"{task_id}: goal: at least {floor} on {condition['name']}, with « min » (cutter.floors)")
+    refusals += [f"{task_id}: goal: {said}" for said in require_refusals(config, goal)]
     # A probe asks its goal as any task does, floors included: it is its answer that may come in below them.
     kind = task.get("kind", "work")
     if "answers" in task and not (kind == "probe" and type(task["answers"]) is int and 1 <= task["answers"] <= PROBE_ANSWERS_MOST):
@@ -7879,8 +7929,8 @@ def tip_paths(repo, commit):
 def easier(config, task):
     """The deterministic cutter's one way of cutting a stuck task again (docs/cutter.md, "The loop"): the same task
     with a lower goal. Each condition of its goal on a figure the project floors (cutter.floors) with a « min » above
-    the floor asks half as much, and never less than the floor; the proofs it holds stay as they are, so that a
-    candidate that changes nothing still meets none of it. Its context says so, after the architect's own words.
+    the floor asks half as much, and never less than the floor, nor than judge.require asks of that figure; the proofs
+    it holds stay as they are, so that a candidate that changes nothing still meets none of it. Its context says so, after the architect's own words.
     Returns (task, [(figure, what it asked, what it asks)]) without an id or a parent, or (None, why): « no_rule » for
     a goal « correct », whose cut is the AI cutter's, « at_the_floor » when no condition can go lower, « under_the_floor »
     when a condition on a floored figure asks less than its floor already, or with a « max »."""
@@ -7889,12 +7939,17 @@ def easier(config, task):
         return None, "no_rule"
     goal = json.loads(json.dumps(goal))  # a copy: nothing shared with the published line
     floors, lowered = config["cutter"]["floors"], []
+    required = {}  # (the least judge.require accepts of a figure: a lower goal never asks less, or the gate refuses it: require_refusals)
+    for name, bound, value in required_bounds(config):
+        if bound == "min":
+            required[name] = max(value, required.get(name, value))
     for condition in [goal, *goal.get("and", [])]:
         floor, bound = floors.get(condition.get("name")), condition.get("min")
         if floor is None:
             continue
+        floor = max(floor, required.get(condition["name"], floor))
         if "max" in condition or not number(bound) or bound < floor:
-            return None, "under_the_floor"  # (a goal published before its floor: the gate takes no part of it)
+            return None, "under_the_floor"  # (a goal published before its floor, or under a requirement: the gate takes no part of it)
         if max(floor, round(bound / 2, CUT_FIGURES)) < bound:
             condition["min"] = max(floor, round(bound / 2, CUT_FIGURES))
             lowered.append((condition["name"], bound, condition["min"]))
@@ -10626,8 +10681,8 @@ def doctor(args, repository, repo, listed):
         return True
     seen.commit = seen.branches[seen.published]
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
-    for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("tasks", doctor_tasks), ("caller", doctor_caller),
-                        ("branch", doctor_branch), ("judge", doctor_judge), ("sandbox", doctor_sandbox), ("needs", doctor_needs),
+    for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("tasks", doctor_tasks), ("goals-require", doctor_goals),
+                        ("caller", doctor_caller), ("branch", doctor_branch), ("judge", doctor_judge), ("sandbox", doctor_sandbox), ("needs", doctor_needs),
                         ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter), ("floors", doctor_floors),
                         ("members", doctor_members), ("guardians", doctor_guardians)):
         guarded(out, check, step, seen)
@@ -11074,8 +11129,10 @@ def doctor_judge(out, seen):
         return
     if kind == "common":
         plugin = module.PLUGIN_PATH.replace(os.sep, "/")
-        if doctor_file(out, "judge", repo, config, tip, plugin, "the common judge's plugin (docs/common-judge.md)", said=False) is not None:
+        data = doctor_file(out, "judge", repo, config, tip, plugin, "the common judge's plugin (docs/common-judge.md)", said=False)
+        if data is not None:
             out.say("OK", "judge", f"common: {plugin}, read as a file (the judge alone loads it, and checks its contract then)")
+            doctor_exact(out, seen, data, judge_module(seen.registry, "stats").sign_threshold)
         seen.bounds = [f"judge.timeout_seconds: {given_seconds} s for one judgement (the hive takes 1 to {JUDGEMENT_SECONDS_MOST}); "
                        f"judge.repetitions: {settings.get('repetitions', 10)} measures of each figure (1 to {REPETITIONS_MOST})."]
         return
@@ -11189,6 +11246,186 @@ def doctor_witnesses(out, entries, module):
         out.say("WRONG", "witnesses", f"{path} weighs {size} bytes, above the {module.STATEMENTS_BYTES} the statements' gate reads")
     else:
         out.say("NOTE", "witnesses", f"{path}, a plain file; whether each witness has the type its statement's hypotheses give: {gate}")
+
+
+LIST_CHANGES = ("append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse")  # (what changes a list in place: class_literal)
+
+
+def class_literal(tree, project, name):
+    """(found, value) of an attribute of a plugin's class Project as its own body assigns it, a literal (the last
+    assignment), read and never run (plugin_exact): (False, None) when the body assigns none; None when it is not a
+    literal, or when the file assigns that name anywhere else (in a method, on the class from outside, a tuple target),
+    assigns into it (an item) or changes it in place (LIST_CHANGES)."""
+    values, targets = [], set()
+    for node in project.body:
+        for target in node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []:
+            if isinstance(target, ast.Name) and target.id == name:
+                values.append(node.value)
+                targets.add(id(target))
+    def named(node):
+        return isinstance(node, (ast.Name, ast.Attribute)) and getattr(node, "id", getattr(node, "attr", None)) == name
+
+    if any(named(node) and id(node) not in targets and isinstance(node.ctx, (ast.Store, ast.Del)) for node in ast.walk(tree)) \
+            or any(isinstance(node, ast.Subscript) and named(node.value) and isinstance(node.ctx, (ast.Store, ast.Del)) for node in ast.walk(tree)) \
+            or any(isinstance(node, ast.Attribute) and named(node.value) and node.attr in LIST_CHANGES for node in ast.walk(tree)):
+        return None
+    if not values:
+        return False, None
+    if values[-1] is None:
+        return None
+    try:
+        return True, ast.literal_eval(values[-1])
+    except (ValueError, TypeError, SyntaxError, RecursionError, MemoryError):
+        return None
+
+
+def plugin_exact(data):
+    """The figure keys a common judge's plugin declares exact (its EXACT: docs/common-judge.md, "Exact figures"), read from
+    its bytes as Python's own parser reads them, never run (the doctor runs no file of a project): the class Project the
+    module defines once at its top level, undecorated, its name bound nowhere else, with no base but object and no
+    __getattr__; its EXACT, a literal tuple or list of names in the class's own body, each a name of its METRICS (a
+    literal list of (name, direction, unit) there too), once, as the judge asks when it loads the plugin (figure_key of
+    each: the hive's figure names); or no EXACT anywhere in the file (an empty set). A text when EXACT names a metric its
+    METRICS do not hold, or one twice: the judge then refuses the plugin, and judges nothing. None for anything else (an
+    EXACT or METRICS computed, inherited or set elsewhere, a file that does not parse): whether the judge would see it is
+    then the judge's to say when it loads the plugin."""
+    try:
+        tree = ast.parse(data.decode("utf-8-sig"))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    classes = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Project"]
+    if not classes:  # (one: a second Project anywhere in the file is a name bound again, below)
+        return None
+    project = classes[0]
+    rebound = any(isinstance(node, ast.Name) and node.id == "Project" and isinstance(node.ctx, (ast.Store, ast.Del)) for node in ast.walk(tree)) \
+        or any(isinstance(node, ast.alias) and (node.asname or node.name.split(".")[0]) == "Project" for node in ast.walk(tree)) \
+        or any(isinstance(node, ast.ExceptHandler) and node.name == "Project" for node in ast.walk(tree)) \
+        or any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node is not project and node.name == "Project"
+               for node in ast.walk(tree))
+    if rebound or project.decorator_list or project.keywords \
+            or not all(isinstance(base, ast.Name) and base.id == "object" for base in project.bases) \
+            or any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in ("__getattr__", "__getattribute__")
+                   for node in project.body):
+        return None
+    exact = class_literal(tree, project, "EXACT")
+    if exact is None:
+        return None
+    found, names = exact
+    if not found:
+        return frozenset()
+    if not (isinstance(names, (tuple, list)) and all(isinstance(name, str) for name in names)):
+        return None
+    if not names:
+        return frozenset()
+    metrics = class_literal(tree, project, "METRICS")
+    if metrics is None or not metrics[0] or not isinstance(metrics[1], (tuple, list)) \
+            or not all(isinstance(m, (tuple, list)) and m and isinstance(m[0], str) for m in metrics[1]):
+        return None
+    known = [m[0] for m in metrics[1]]
+    wrong = sorted({name for name in names if name not in known or names.count(name) > 1})
+    if wrong:
+        return (f"its EXACT names {', '.join(safe_text(name, 60) for name in wrong[:5])}, which is not once each a name of its METRICS (written "
+                "the same way): the judge refuses the plugin, and judges nothing")
+    return frozenset(figure_key(name) for name in names)
+
+
+def exact_named(config, goals, threshold):
+    """(asked, listed): the metrics the project uses as exact figures, {key: [(where, figure)]}. asked: by judge.require
+    or a goal still to be met (`goals`: [(where, goal)]), as value_<key> or base_<key>, which the common judge gives for
+    an exact figure alone; or as sure_<key> where judge.repetitions gives the sign test no threshold (`threshold`: the
+    judge's stats.sign_threshold), where only an exact figure can be proven. listed: value_<key> or base_<key> in
+    judge.metrics, for a key nothing asks."""
+    asked, listed, signless = {}, {}, []
+
+    def proofs_count():  # (the sign test's threshold for judge.repetitions: computed once, and only when a proof is named)
+        if not signless:
+            signless.append(threshold(config["judge"].get("repetitions", 10)) is None)
+        return signless[0]
+
+    def named(name, where, into, proofs=True):
+        prefix = next((p for p in (*EXACT_PREFIXES, PROOF) if isinstance(name, str) and name.startswith(p) and len(name) > len(p)), None)
+        if prefix is None or (prefix == PROOF and not (proofs and proofs_count())):
+            return
+        if (where, name) not in into.get(name[len(prefix):], []):
+            into.setdefault(name[len(prefix):], []).append((where, name))
+
+    for name, _, _ in required_bounds(config):
+        named(name, "judge.require", asked)
+    for where, goal in goals:
+        for condition in [goal, *goal.get("and", [])] if goal.get("kind") == "metric" else []:
+            named(condition.get("name"), where, asked)
+    for name in config["judge"]["metrics"]:
+        if not any(name == f"{p}{key}" for key in asked for p in EXACT_PREFIXES):
+            named(name, "judge.metrics", listed, proofs=False)
+    return asked, listed
+
+
+def still_to_do(seen):
+    """[(where, goal)] of the project's tasks still to do as the doctor read them: each published task neither closed
+    nor done (an accepted candidate on the ledger), then each line of the backlog."""
+    done = seen.ledger.done() if seen.ledger else set()
+    return [(f"task {task_id}", task.get("goal") or {"kind": "correct"}) for task_id, task in (seen.tasks or {}).items()
+            if not task.get("closed") and task_id not in done] \
+        + [(f"backlog {task_id}", task.get("goal") or {"kind": "correct"}) for task_id, task in (seen.backlog or {}).items()]
+
+
+def doctor_exact(out, seen, data, threshold):
+    """The exact figures the published settings and tasks use, against the plugin at the tip of the branch the hive
+    writes, where the judge reads it (docs/common-judge.md, "Exact figures"): a metric judge.require, a goal of a task
+    still to do or a line of the backlog uses as an exact figure (exact_named) and the plugin there does not declare in
+    its EXACT is WRONG, since no candidate is then given value_<metric> (nor, below six repetitions, sure_<metric>) and
+    none can meet them; one judge.metrics lists alone is a NOTE. Nothing is said when nothing uses one. The plugin is
+    read as text (plugin_exact): one whose EXACT the doctor cannot read so is CANNOT."""
+    asked, listed = exact_named(seen.config, still_to_do(seen), threshold)
+    if not asked and not listed:
+        return
+    branch, declared = seen.config["branch"], plugin_exact(data)
+    names = ", ".join(sorted({*asked, *listed}))
+    if declared is None:
+        out.say("CANNOT", "exact", f"the settings or the tasks use {names} as exact figures, and the plugin at the tip of {branch} gives no EXACT "
+                                   "this command reads without running it (a literal tuple of names in class Project, beside a literal METRICS): the "
+                                   "judge says, when it loads it")
+        return
+    if isinstance(declared, str):
+        out.say("WRONG", "exact", f"the settings or the tasks use {names} as exact figures, and the plugin at the tip of {branch}: {declared} "
+                                  "(docs/common-judge.md, \"Exact figures\")")
+        return
+    for key in sorted(asked):
+        if key not in declared:
+            uses = asked[key]
+            shown = "; ".join(f"{where} names {figure}" for where, figure in uses[:3]) + (f"; {len(uses) - 3} more" if len(uses) > 3 else "")
+            proofs = any(figure.startswith(PROOF) for _, figure in uses)
+            why = (f"the judge gives no value_{key} or base_{key} for a figure that is not exact" if not proofs else
+                   f"judge.repetitions {seen.config['judge'].get('repetitions', 10)} is too few for the sign test, and only an exact figure "
+                   f"then gives a sure_{key} of 1" + (f"; nor is value_{key} or base_{key} given" if len(uses) > sum(f.startswith(PROOF) for _, f in uses) else ""))
+            out.say("WRONG", "exact", f"the plugin at the tip of {branch}, where the judge reads it, declares no {key} in EXACT, and {shown}: {why}, "
+                                      f"so no candidate meets them. Declare it in EXACT and bring the plugin to {branch} (main merged into it) before "
+                                      "main's settings and tasks use it (docs/common-judge.md, \"Exact figures\")")
+    for key in sorted(listed):
+        if key not in declared:
+            out.say("NOTE", "exact", f"judge.metrics lists {', '.join(figure for _, figure in listed[key])}, and the plugin at the tip of {branch} "
+                                     f"declares no {key} in EXACT: the judge gives no such figure, and a goal or a requirement on it would be met by "
+                                     "no candidate")
+    kept = sorted(key for key in {*asked, *listed} if key in declared)
+    if kept:
+        out.say("OK", "exact", f"{', '.join(kept)}: declared in EXACT by the plugin at the tip of {branch}")
+
+
+def doctor_goals(out, seen):
+    """The goals of the tasks still to do against judge.require (require_refusals, the rule the cutter's gate holds a
+    new task to): a published task or a planned one whose goal a candidate can meet while the requirements still refuse
+    it is WRONG (the requirements may have changed since it was written). A published task is never changed: it is
+    closed and cut again; a line of the backlog is the architect's to mend. Nothing is said for a project that requires
+    nothing, or whose settings or tasks do not load."""
+    if seen.config is None or seen.tasks is None or not seen.config["judge"]["require"]:
+        return
+    problems = [f"{where}: {said}" for where, goal in still_to_do(seen) for said in require_refusals(seen.config, goal)]
+    for problem in problems[:8]:
+        out.say("WRONG", "goals-require", f"{problem} (close the task and cut it again, or mend the line of the backlog)")
+    if len(problems) > 8:
+        out.say("WRONG", "goals-require", f"{len(problems) - 8} more")
+    if not problems:
+        out.say("OK", "goals-require", "each goal still to do asks at least what judge.require asks on the figures it names")
 
 
 def doctor_judge_tasks(out, seen, kind, manifest, module):

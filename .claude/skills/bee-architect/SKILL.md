@@ -315,6 +315,14 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
    `COPY --from`, a mount's `from=`) that is not `scratch`, an earlier stage, or a registry's pinned by its digest
    (`name@sha256:<64 hex>`). Only the images are pinned: an `ADD` of an address or a git repository, and what a `RUN`
    step fetches, still come from the network, unpinned (the launcher does not refuse them).
+   **The project's check of its judge**, on each pull request: for a common judge, copy
+   `examples/project/.github/workflows/judge-check.yml` to `.github/workflows/judge-check.yml` and add the project's
+   own checks the way its steps are written (`docs/common-judge.md`, "The project's judge check"; another kind: the same
+   shape, with its judge's command line). To write in the copy: the pin in place of its forty zeros (the same commit as
+   `hive.yml`'s, moved together), `<published>` and `<branch>` under `push`, and a known failure, the files of a
+   candidate the judge must refuse under `bee/judge/known-failure/` with words of its refusal's reason in
+   `bee/judge/known-failure.reason`. Every check must fail the job: `set -euo pipefail` first in every step, never
+   `set +e` or `|| true`, a refusal expected by its exit code and its reason.
 
 And a branch of its own:
 
@@ -554,7 +562,9 @@ account (the `open` preset). Say so to the architect. Once the word is given:
 - **Reading accepted work before publishing it.** What the judge accepts lands on `<branch>`, one commit per task,
   credited to its member; `<published>` moves only once a maintainer has read it, commit by commit, as a stranger's
   work: the judge checks what it measures, not what else a change does. What the maintainers commit on `<published>`
-  they bring to `<branch>`.
+  they bring to `<branch>`. A change of the judge's files (a plugin's `EXACT`, a figure it adds) reaches `<branch>`,
+  `<published>` merged into it, before any goal, `judge.require` or `judge.metrics` on `<published>` uses it: the judge
+  reads its files on `<branch>` and the settings on `<published>`, and the doctor says WRONG (`exact`) while they disagree.
 - **What the doctor raises**, run again after every change of the settings, the pin or the judge's files.
 - **What the feed and the tally raise**: a project that starves (nothing left to do), stuck tasks, deals given back
   because a machine cannot run the sandbox, errors of the judge, of the hive or of a push, a feed whose

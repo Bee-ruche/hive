@@ -137,6 +137,15 @@ a fixed metric that no scenario returns, read on verification alone, is named in
 `verification_only` in `metrics` and never `beyond_noise`: its value is the same at every repetition (unless the plugin
 declares it exact: "Exact figures", below).
 
+**State kept from one case to the next.** When the harness plays a scripted sequence of cases in one process (games,
+sessions, a list of inputs), a candidate that keeps state from one case to the next (a static, a cache, a counter) can give
+the expected outputs when the cases run in one order and wrong ones in another. The judge's shuffled order catches it only
+by chance: each repetition draws one order. A plugin whose harness compares outputs over such a sequence should also play
+its whole list a second time in reverse, in the same run, and compare each case's output (or its digest) with the first
+pass's, a difference being B's refusal: lieroBee's harness does so (`bee/judge/execution.c`), and refused 12 candidates of 12
+that kept such state. It does not catch everything: a state set by the first case alone and kept the same afterwards gives
+the same outputs in both passes, and is caught only across runs.
+
 **Each execution on its own tmpfs (ruche-0117).** Nothing the judge's setup shows a container depends on the run's progress
 (its position, the variant pass, the repetition, the mode). Just before each container, the judge mounts a fresh tmpfs
 (`container.TMPFS`: 4 GiB, 262,144 files; as root or through `sudo -n`, an error otherwise) and creates there anew, in a fixed
@@ -309,7 +318,13 @@ The floor does not move as the tip improves: « at most 120 frames missed » sta
 and on that very figure (`check_goals`: a bound on `value_<figure>` holds `sure_<figure>` with a minimum of 1, or the task does
 not load): the candidate must also be better than the tip there.
 For a whole-number figure, « below X » is `"max": X - 1`. A goal's own figure is never `base_<figure>` (the tip's value,
-which no candidate changes): such a task does not load.
+which no candidate changes): such a task does not load. A bound `judge.require` puts on `value_<figure>` is asked by every
+new task whose goal is on that figure, as tight or tighter (the cutter's gate: `require_refusals`).
+
+**The order: the plugin first, then the settings.** The judge reads the plugin at the tip of the branch the hive writes
+(`hive`) and the settings and tasks on the published branch: bring a plugin that declares a figure in `EXACT` to `hive`
+(the published branch merged into it) before a goal, `judge.require` or `judge.metrics` on the published branch names its
+`value_` or `base_`, or no candidate meets them meanwhile; `hive.py doctor` says WRONG (`exact`) while they disagree.
 
 **The plugin's options when no task is judged.** A judgement gives the plugin the project's options (`judge.options`) and its
 task's over them. The hive also loads the plugin when it judges no task's candidate: to make the judge's image (`hive.py
@@ -318,6 +333,19 @@ one task over them, the task the project's file names (`judge.options_task`, a t
 load), or else the file's first open task (its first task when none is open: `hive.judge_options`, `options_task`). A plugin
 that needs no option is given only options it already takes when it judges. The image is made once, for those options: a
 plugin's `PACKAGES` must not depend on a task's options (judging has no network to make another image).
+
+## The project's judge check
+
+A project checks its own judge on each pull request, in a workflow of its own: the hive's judge at the commit its run
+names, the tip judged against itself, a known failure refused for its own reason, and what else it checks of its judge
+(its plugin's own tests, a known success). `examples/project/.github/workflows/judge-check.yml` is the reference to copy
+and extend (`TestTheJudgeCheckExample` holds it): every step runs under bash with `set -euo pipefail` as its first line,
+so that any check that fails fails the job; nothing lets a failure pass (no `set +e`, `|| true` or `continue-on-error`);
+a step that expects a refusal keeps the judge's code (`code=0`, then the command followed by `|| code=$?`) and fails
+unless it is the code expected, and a refusal for another reason than the one the project names (`judge.json`'s
+`judge.reason`, against `bee/judge/known-failure.reason`) fails too; each action is named by a commit; the workflow
+holds no secret, reads only (`contents: read`), and no checkout keeps a credential (`persist-credentials: false`). A
+check under `set +e` whose command is not the step's last passes whatever it finds.
 
 ## Versions
 
