@@ -89,7 +89,8 @@ architect read so:
   direct push. "Show the architect each file" is the pull request. It is merged as the person's brief says, after the
   reads and checks it names. The session approves no review of its own pull request. One that changes `.github/`
   (the pin) or `hive/project.json` is merged by the person, or by the session only where their brief says it may
-  merge that one. Making a branch this guide names (`<branch>` from `<published>`, `hive-state`) is a push, with the
+  merge that one: never by a bypass of a rule, nor on its own approval; where a rule would block it, the person
+  merges. Making a branch this guide names (`<branch>` from `<published>`, `hive-state`) is a push, with the
   person's yes.
 - **The person's yes** is needed for every setting of `hive/project.json`, for each public step (the pin, lifting the
   pause, the first run), for the architect's own container and `--plugin-runs-here` ("5. Measuring"), and for
@@ -366,11 +367,13 @@ alone, as on Linux. The hive gives no script for it.
 
 - **It is the architect's own tool, trusted as they are, never a bee's.** A privileged container holds Docker's
   whole Linux machine: it is no sandbox, and it can reach what that machine reaches (on Docker Desktop, a virtual
-  machine that also reaches the host's drives). Give it no credential, no token, no folder of the machine (no bind
+  machine that reaches the folders Docker Desktop shares with the host; on Windows, its drives). Give it no credential, no token, no folder of the machine (no bind
   mount) and not the machine's own Docker socket. The clone it judges is made inside it; a private project's clone
   is copied in by the architect, with no token. The architect starts it, or says yes to it by name.
 - **`--plugin-runs-here`** is given there as above, and only once the plug-in has been read in that same fresh
-  clone, at the commit `measure` then judges: it runs in the judge's process, as root of that container.
+  clone, at the commit `measure` then judges: it runs in the judge's process, as root of that container, with the
+  network that container holds for the image's build. So the reading is also for what the plug-in would reach: the
+  network, and what that machine reaches. A Linux machine set aside for it, where one is at hand, is better.
 
 Read its lines with the architect: each figure, exact or with its spread; for `relay`, each phase's processor time
 and memory against its bound; each judgement's duration against `judge.timeout_seconds`. Then its `DECIDE` lines,
@@ -443,8 +446,8 @@ otherwise, even where your tools could: a rule that guards the project is set by
    uses `trial`, or values more restrictive than it, never laxer. The `invitation` preset is applied only after it,
    on the architect's word, once the founder's is given (section 8). If a brief asks for the invitation values, or
    others, from the first commit: keep, setting by setting, the more restrictive value of the two (the longer wait,
-   the fewer deals, a bound on active members rather than none), with `members.only` the architect's account alone
-   whatever is asked. Write the values asked in the charter as the next step, and say so in your report.
+   the fewer deals, a bound on active members rather than none; where the two cannot be ordered, trial's), with
+   `members.only` the architect's account alone whatever is asked. Write the values asked in the charter as the next step, and say so in your report.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in both its `uses`
    lines, replaced by the commit you took (on the hive's main), on `<published>`, with the architect's yes and through
    the review their rules ask. From then on GitHub starts the run as it can (`docs/hosting.md`, "GitHub starts it
