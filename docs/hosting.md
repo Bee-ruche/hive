@@ -67,7 +67,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `goals-tip`, a NOTE for each goal still to do with a condition on `gain_<metric>` while the tip has `value_<metric>` at
   0, by the report of the latest acceptance on the ledger: the judge gives no gain from 0, so no candidate meets it (an
   earlier task went further than planned). Those figures say the tip while nothing else moved the branch the hive
-  writes since; nothing is said before a first acceptance, nor of a metric that report gives no `value_` of.
+  writes since; nothing is said before a first acceptance, nor of a metric that report gives no `value_` of. A report
+  carries `value_<metric>` only where `judge.metrics` lists it: a goal on the gain of a metric the plug-in declares
+  exact while `judge.metrics` lists no `value_` of it is a NOTE too, once, for the doctor cannot see that metric at 0.
 - `caller`, for each workflow job of the published branch that calls `Bee-ruche/hive`'s `run.yml`:
   - the call names a commit's full id, not the forty zeros;
   - the job's own `if:` reads `github.ref == 'refs/heads/<the published branch>'`, as the example caller's does: a job

@@ -10714,6 +10714,7 @@ class Seen:
         self.backlog, self.bounds, self.unreadable = {}, [], ""
         self.network, self.manifest = False, None  # --network: the needs' files may be fetched; the judge's manifest, as read
         self.plan = None  # --plan: the bytes of the backlog the architect means to publish, read in place of the published one
+        self.exact = None  # the metrics the common judge's plugin declares in EXACT (plugin_exact), when the doctor could read them
 
 
 def doctor(args, repository, repo, listed):
@@ -10731,7 +10732,7 @@ def doctor(args, repository, repo, listed):
     seen.commit = seen.branches[seen.published]
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("tasks", doctor_tasks), ("goals-require", doctor_goals),
-                        ("goals-cases", doctor_cases), ("goals-tip", doctor_tip_goals), ("caller", doctor_caller), ("branch", doctor_branch), ("judge", doctor_judge),
+                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians)):
         guarded(out, check, step, seen)
@@ -10821,6 +10822,8 @@ def doctor_tasks(out, seen):
     if seen.tasks is None:
         if seen.files is not None and seen.files.get(TASKS_FILE) is not None and seen.config is None:
             out.say("CANNOT", "tasks", "the settings do not load: the tasks are read with them")
+        if seen.plan is not None:
+            out.say("CANNOT", "backlog", "the plan given (--plan) is not read: a backlog is read against the published tasks, which did not load")
         return
     result = tally_of(seen)
     said = f"{len(seen.tasks)} listed, {result['left']} left to do, {result['open']} open, {result['dealable']} dealable now, " \
@@ -10846,7 +10849,7 @@ def doctor_tasks(out, seen):
     else:
         out.say("OK", "backlog", planned + (f"{len(seen.backlog)} planned task(s)" if seen.backlog else
                                             "no line" if planned else f"none ({BACKLOG_FILE} is optional)"))
-        dry_backlog(out, seen, result)
+        guarded(out, "backlog-dry", lambda o, s: dry_backlog(o, s, result), seen)
     # A cut publishes a planned line as it reads (cut): a line of the backlog whose id is published with other words was
     # changed after it was published, or while it was being published (docs/cutter.md, "Changing the plan").
     changed = [task_id for task_id, line in seen.backlog.items() if task_id in seen.tasks
@@ -10866,7 +10869,7 @@ def dry_backlog(out, seen, result):
     a task not done yet is still to come. Nothing is said of a project that starves (MISSING tasks says it), nor of one
     with at least cutter.open tasks left."""
     left, aim = result["left"], seen.config["cutter"]["open"]
-    if not 0 < left < aim:
+    if seen.unreadable or not 0 < left < aim:  # (a ledger the hive cannot read or count: hive-state says WRONG, and the counts are not the project's)
         return
     rows = result["tasks"]
     done = {task_id for task_id, row in rows.items() if row["status"] == "done"}
@@ -11224,6 +11227,8 @@ def doctor_judge(out, seen):
         data = doctor_file(out, "judge", repo, config, tip, plugin, "the common judge's plugin (docs/common-judge.md)", said=False)
         if data is not None:
             out.say("OK", "judge", f"common: {plugin}, read as a file (the judge alone loads it, and checks its contract then)")
+            declared = plugin_exact(data)
+            seen.exact = declared if isinstance(declared, (set, frozenset)) else None
             doctor_exact(out, seen, data, judge_module(seen.registry, "stats").sign_threshold)
         seen.bounds = [f"judge.timeout_seconds: {given_seconds} s for one judgement (the hive takes 1 to {JUDGEMENT_SECONDS_MOST}); "
                        f"judge.repetitions: {settings.get('repetitions', 10)} measures of each figure (1 to {REPETITIONS_MOST})."]
@@ -11546,16 +11551,26 @@ def doctor_tip_goals(out, seen):
     values are the tally's (tally, « tip »): the report of the latest acceptance on the ledger, whose value_<metric>
     (an exact metric judge.metrics lists) became the tip's; they say the tip only while nothing else moved the branch
     the hive writes since, so a NOTE, never a refusal. Nothing is said before a first acceptance, nor of a metric that
-    report gives no value_ of."""
+    report gives no value_ of; but a goal on the gain of a metric the plugin declares exact (EXACT, as the judge's check
+    read it: seen.exact) while judge.metrics lists no value_ of it is a NOTE too, once: no report carries its value, and
+    the doctor cannot see it at 0."""
     if seen.config is None or seen.tasks is None:
         return
+    asked = [(where, sorted({c["name"] for c in [goal, *goal.get("and", [])] if isinstance(c.get("name"), str) and c["name"].startswith("gain_")}))
+             for where, goal in still_to_do(seen) if goal.get("kind") == "metric"]
+    # An exact metric (the plugin's EXACT) whose gain a goal asks gives its absolute value, value_<metric>, to a report
+    # only where judge.metrics lists it: without it the doctor cannot see the metric at 0.
+    blind = sorted({name[len("gain_"):] for _, names in asked for name in names} & (seen.exact or set())
+                   - {name[len("value_"):] for name in seen.config["judge"]["metrics"] if name.startswith("value_")})
+    if blind:
+        out.say("NOTE", "goals-tip", f"goals still to do ask the gain of {', '.join(blind[:8])}{' and more' if len(blind) > 8 else ''}, exact by the plugin, "
+                                     "whose value at the tip the doctor cannot read: judge.metrics lists no value_ of them, which each acceptance's "
+                                     "report would then carry; list it, to see a case at 0 (docs/common-judge.md, \"Exact figures\")")
     tip = tally_of(seen)["tip"]
     if tip is None:
         return
     zero = {name[len("value_"):] for name, value in tip["report"].items() if name.startswith("value_") and value == 0}
-    found = [f"{where}: {name}" for where, goal in still_to_do(seen) if goal.get("kind") == "metric"
-             for name in sorted({c.get("name") for c in [goal, *goal.get("and", [])]})
-             if isinstance(name, str) and name.startswith("gain_") and name[len("gain_"):] in zero]
+    found = [f"{where}: {name}" for where, names in asked for name in names if name[len("gain_"):] in zero]
     for item in found[:8]:
         out.say("NOTE", "goals-tip", f"{item}: the metric is at 0 at the tip (value_ in the report of the latest acceptance, {tip['task']} at "
                                      f"{tip['at']}), and the judge gives no gain from 0, so no candidate meets this goal: mend the line of the "

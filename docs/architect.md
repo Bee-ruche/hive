@@ -355,7 +355,8 @@ The file reaches the container on its standard input, and nothing else of your m
 and `hive cut --plan` write nothing, and the cut ends with 2 when the file does not read as the hive reads a backlog
 (the doctor then says WRONG `backlog`). It needs the project's branch `hive-state` (made at its setting up), and
 stops with 2 without it. Tried on Windows 11 in Git Bash with copies of the repositories in place of GitHub (the
-file reached the container byte for byte, the clones held); the doctor and the cut against GitHub not yet.
+file reached the container byte for byte, the clones held); the cut against GitHub not yet, and the doctor's line, added
+since, not yet at all.
 
 ```bash
 PROJECT='<owner/project>'

@@ -19057,7 +19057,8 @@ class TestTheCuttersGuide(unittest.TestCase):
         rule = judge[judge.index("## Changing the judge while deals run"):judge.index("## The project's judge check")]
         for words in ("A candidate is judged by the judge as it is when it is judged, never as it was when its task was dealt",
                       "So a change of the judge lands while no deal is live", "`hive tally` shows no task `dealt`",
-                      "closing the task a deal holds ends that deal at once, at no cost to its member",
+                      "the architect closes the task a deal holds, by a commit of their own",
+                      "the next run ends that deal at no cost to its member",
                       "a pause does not do it"):
             self.assertIn(words, rule)
         self.assertIn("lands while no deal is live: a candidate is judged by the judge as it is when judged", architect)
@@ -21520,6 +21521,11 @@ class TestTheDoctor(Base):
         code, lines = self.doctor()
         self.assertEqual((code, self.word(lines, "backlog"), self.said(lines, "backlog-dry")), (1, "WRONG", []), lines)
         backlog.unlink()
+        self.state_branch('{"type": "deal", "task": 5, "member_id": "x", "at": 7, "until": null}\n'
+                          '{"type": "verdict", "result": "accepted", "member_id": 3, "at": "2026-11-12T10:00:00Z", "deal": 4}\n[]\n')
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "hive-state"), self.said(lines, "backlog-dry")), (1, "WRONG", []), "a ledger the hive cannot count")
+        self.state_branch()
         self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 4}})
         self.assertEqual(self.said(self.doctor()[1], "backlog-dry"), [], "as many left as the cutter keeps open")
         self.w.set_config({"protected": ["tests/**", "bee/**"]})
@@ -21538,6 +21544,13 @@ class TestTheDoctor(Base):
         plugin = "class Project:\n    METRICS = [('Frames', 'lower', 'frames')]\n    EXACT = ('Frames',)\n"
         metrics = ("value_frames", "base_frames", "sure_frames", "gain_frames")
         gain = {"kind": "metric", "name": "gain_frames", "min": 0.05, "and": [{"name": "sure_frames", "min": 1}]}
+        code, lines = self.exact_project(plugin, gain, metrics=("sure_frames", "gain_frames"))
+        self.assertEqual(self.said(lines, "goals-tip"), [(
+            "NOTE", "goals still to do ask the gain of frames, exact by the plugin, whose value at the tip the doctor cannot read: judge.metrics "
+                    "lists no value_ of them, which each acceptance's report would then carry; list it, to see a case at 0 (docs/common-judge.md, "
+                    "\"Exact figures\")")], "an exact metric whose value no report carries")
+        self.assertEqual(self.said(self.exact_project("class Project:\n    pass\n", gain, metrics=("sure_frames", "gain_frames"))[1], "goals-tip"), [],
+                         "a metric the plugin does not declare exact gives no value_ to list")
         code, lines = self.exact_project(plugin, gain, metrics=metrics)
         self.assertEqual(self.said(lines, "goals-tip"), [], "no acceptance yet")
 
@@ -21605,6 +21618,12 @@ class TestTheDoctor(Base):
             with self.subTest(given=given.name):
                 self.assertEqual(self.doctor(more=("--plan", str(given))), (2, []))
         (self.w.published / hive.BACKLOG_FILE).unlink()
+        plan.write_text(text)
+        self.w.tasks_file.write_text("not json\n")
+        code, lines = self.doctor(more=("--plan", str(plan)))
+        self.assertEqual((code, self.said(lines, "backlog")), (1, [("CANNOT", "the plan given (--plan) is not read: a backlog is read against the "
+                                                                              "published tasks, which did not load")]), lines)
+        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in TASKS))
 
     def test_a_goal_on_a_sum_the_project_keeps_by_case_is_a_note(self):
         """A goal measures its subject (docs/practices.md, P27): where judge.metrics keeps a metric by case as well as its sum

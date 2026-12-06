@@ -608,8 +608,8 @@ account (the `open` preset). Say so to the architect. Once the word is given:
   Such a change (a script, a case, the plug-in, `judge.require`) lands while no deal is live: a candidate is judged by
   the judge as it is when judged, a deal dealt before the change included, and a refusal then counts against its
   member. Just before merging, `hive tally` shows no task `dealt` (wait for a live deal's verdict or its end); merge
-  right after, and read the tally again; where it cannot wait, closing the dealt task ends its deal at no cost, and it is
-  cut again after (`docs/common-judge.md`, "Changing the judge while deals run"). A pause does not do it.
+  right after, and read the tally again; where it cannot wait, the architect closes the dealt task by a commit of their
+  own (the cutter's gate never closes one): the next run ends its deal at no cost, and it is cut again after (`docs/common-judge.md`, "Changing the judge while deals run"). A pause does not do it.
 - **The next tasks, before the backlog runs dry.** Nothing writes them but the architect, or the AI cutter where the
   project runs one: the deterministic cutter publishes the backlog and nothing else. The doctor's NOTE `backlog-dry`
   says the last tasks are left and no line can follow them. Write the next lines with the architect from the charter

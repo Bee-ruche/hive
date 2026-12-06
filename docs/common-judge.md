@@ -397,7 +397,7 @@ A candidate is judged by the judge as it is when it is judged, never as it was w
 the tip of the branch the hive writes, which the candidate is merged on ([protocol.md](protocol.md), step 4), and the
 settings at the commit of the published branch the run plans on ([hosting.md](hosting.md), "What each job may do").
 So a change of the judge (a new public script or case, a reference, the plug-in's `METRICS` or `EXACT`, `judge.require`
-or `judge.metrics`) judges every candidate after it lands, those of deals already live included: a candidate written
+or `judge.metrics`, or a new pin of the hive, which brings the judge's own code) judges every candidate after it lands, those of deals already live included: a candidate written
 against the judge as it was is judged by the judge as it is, and a refusal it then draws (`judge_refused`,
 `goal_not_met`, `requirement_not_met`) counts as any such refusal does, a failure of its member's on the task.
 
@@ -406,9 +406,12 @@ So a change of the judge lands while no deal is live:
   or once its time is up (`deal_hours`, then `grace_hours`): wait for it;
 - deals start only at a run: merge right after the check, and read the tally again after the change lands. A deal
   dealt in between was dealt against the judge as it was: read its verdict knowing that;
-- where the change cannot wait, closing the task a deal holds ends that deal at once, at no cost to its member
-  ([protocol.md](protocol.md), "How tasks are dealt"); cut the task again after the change;
-- a pause does not do it: a paused project judges nothing while the pause lasts, and the deals' time runs on.
+- where the change cannot wait, the architect closes the task a deal holds, by a commit of their own on
+  `hive/tasks.jsonl` (the cutter's gate never closes a dealt task): the next run ends that deal at no cost to its member,
+  and a candidate it finds for it is set aside, not refused ([protocol.md](protocol.md), "How tasks are dealt"); cut the
+  task again after the change;
+- a pause does not do it: a paused project judges nothing while the pause lasts, the deals' time runs on, and a deal
+  still live when it ends is judged by the judge as it then is.
 
 The judge's files reach the branch the hive writes before any setting on the published branch uses what they add
 ("Exact figures"): both changes keep to this rule. A change of the judge also changes what the tasks still to do
