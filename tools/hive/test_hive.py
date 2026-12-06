@@ -17043,6 +17043,14 @@ class TestTheCut(unittest.TestCase):
         self.assertEqual(self.cut(stuck=["toy-0004"])[1]["for_the_cutter"], [{"id": "toy-0004", "because": "under_the_floor"}])
         self.config["judge"]["require"] = [{"name": "gain_instructions", "min": 0.5}]
         self.assertEqual(self.cut(stuck=["toy-0004"])[0]["toy-0006"]["goal"]["min"], 0.01, "another figure's bound is no floor")
+        # Requirements tightened since the task was published, which its goal does not ask: no lower goal the gate would
+        # refuse (and the whole cut with it); the AI cutter cuts it again.
+        self.config["judge"]["metrics"] = [*self.config["judge"]["metrics"], "value_gain"]
+        for require in ([{"name": "value_gain", "max": 0}], [{"name": "gain", "max": 0.5}]):
+            with self.subTest(require=require):
+                self.config["judge"]["require"] = require
+                proposal, said = self.cut(stuck=["toy-0004"])
+                self.assertEqual((said["for_the_cutter"], said["added"]), ([{"id": "toy-0004", "because": "under_the_floor"}], []))
 
     def test_what_the_rules_do_not_cut(self):
         proposal, said = self.cut(stuck=["toy-0001", "toy-0004"], live=["toy-0004"])

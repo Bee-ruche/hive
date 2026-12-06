@@ -509,7 +509,8 @@ prints every reason it finds to refuse it, and passes it only if there is none (
   Requirements on figures the goal does not touch (`suspects`, another metric, a `worse_` beside a `gain_` goal) stay
   every candidate's, as for any task, and a goal « correct » asks nothing more. A published task is not held to it
   again: the doctor says which tasks still to do no longer meet it (`goals-require`). The deterministic cutter never
-  halves a goal under what `judge.require` asks of that figure;
+  halves a goal under what `judge.require` asks of that figure, and leaves to the AI cutter (`under_the_floor`) a stuck
+  task whose goal no longer asks what the requirements ask;
 - what a new task needs is done; a new task that names a parent leaves no copy of it open: the parent is closed in
   the same cut, or done;
 - **no task is empty**: a goal on a figure holds a proof, which a candidate that changes nothing never gives; a new

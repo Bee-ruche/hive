@@ -7933,7 +7933,8 @@ def easier(config, task):
     it holds stay as they are, so that a candidate that changes nothing still meets none of it. Its context says so, after the architect's own words.
     Returns (task, [(figure, what it asked, what it asks)]) without an id or a parent, or (None, why): « no_rule » for
     a goal « correct », whose cut is the AI cutter's, « at_the_floor » when no condition can go lower, « under_the_floor »
-    when a condition on a floored figure asks less than its floor already, or with a « max »."""
+    when a condition on a floored figure asks less than its floor already, or with a « max », or when the lower goal would
+    not ask what judge.require asks (require_refusals: the requirements changed since the task was published)."""
     goal = task.get("goal") or {"kind": "correct"}
     if goal.get("kind") != "metric":
         return None, "no_rule"
@@ -7953,6 +7954,8 @@ def easier(config, task):
         if max(floor, round(bound / 2, CUT_FIGURES)) < bound:
             condition["min"] = max(floor, round(bound / 2, CUT_FIGURES))
             lowered.append((condition["name"], bound, condition["min"]))
+    if require_refusals(config, goal):
+        return None, "under_the_floor"  # (judge.require changed since it was published: the gate would refuse the lower goal, and the cut)
     if not lowered:
         return None, "at_the_floor"
     child = {key: task[key] for key in NEW_TASK_KEYS if key in task and key not in ("id", "parent", "context")}
