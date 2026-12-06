@@ -3778,7 +3778,7 @@ class TestJudgeAgainstVariants(unittest.TestCase):
             return ran
 
         with mock.patch.object(hive.subprocess, "run", side_effect=listened):
-            runs = hive.measure_runs(ask, hive.measure_tasks("common", None, {"project": "toy"}, {}), 2)
+            runs = hive.measure_runs(ask, hive.measure_tasks("common", None, {"project": "toy", "judge": {}}, {}), 2)
         self.assertEqual([code for _, code, _, _, _, _ in runs], [0, 0], f"{runs}\nwhat the judge said:\n" + "\n".join(map(str, heard)))
         answered = [figures for _, _, figures, _, _, _ in runs]
         gains = sorted(name for name in answered[0] if name.startswith("gain_"))
