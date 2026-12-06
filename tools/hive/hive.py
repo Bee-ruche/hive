@@ -7985,7 +7985,8 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
                            "hold some back)"),
     "prove_backlog": ("hive cut --failing", "backlog lines cleared by what they need wait for the proof at the tip: the next quiet run gives "
                       "it, or run the judge at the tip and give your word"),
-    "write_tasks": ("hive/backlog.jsonl", "no backlog line is cleared by what it needs and the tasks run out: write the next ones, or pause "
+    "write_tasks": ("hive/backlog.jsonl", "no backlog line is cleared by what it needs and the tasks run out: write the next ones (the architect, or the AI cutter where "
+                    "the project runs one: docs/cutter.md, \"When the backlog runs dry\"), or pause "
                     "a project that is done"),
     "no_cut_duty": ("trusted.accounts", "no account is dealt cut duties: the backlog is published only when someone runs a cut"),
     "needs_closed": ("hive/backlog.jsonl", "backlog lines need a task closed without being done, and wait for ever: write each again to need "
@@ -8405,16 +8406,7 @@ def cmd_cut(args):
     if args.plan is None:
         backlog, unread = backlog_at(args.repo, commit, config, published)
     else:  # (the architect's own backlog, not published yet: what the cut would do once it is, on the published tasks and state)
-        try:  # (a plain file, opened neither through a link nor waiting on a pipe; read once, within the hive's bound)
-            descriptor = os.open(args.plan, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-            with os.fdopen(descriptor, "rb") as f:
-                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                    raise HiveError("--plan: not a plain file")
-                planned = f.read(SETTINGS_BYTES + 1)
-        except OSError as error:
-            raise HiveError(f"--plan: {type(error).__name__}: the file cannot be read (a plain file, not a link)") from None
-        if len(planned) > SETTINGS_BYTES:
-            raise HiveError(f"--plan: larger than the {SETTINGS_BYTES} bytes the hive reads of a backlog")
+        planned = plan_bytes(args.plan)
         backlog, unread = backlog_of(planned, config, published)
         if unread:  # (a dry run that publishes nothing because its plan does not read would pass for a safe change)
             raise HiveError(f"--plan: the backlog does not read as the hive reads one, and the cut would publish nothing of it: {unread}")
@@ -8457,6 +8449,23 @@ def cmd_cut(args):
     plan = {} if args.plan is None else {"dry_run": True, "plan": hashlib.sha256(planned).hexdigest(), "proposal": None}  # (no file, no digest)
     print(json.dumps({"project": config["project"], "published": commit, "tip": tip, "backlog": len(backlog), "backlog_unread": unread,
                       **said, "proposal": hashlib.sha256(data).hexdigest(), **plan}, sort_keys=True, indent=1, ensure_ascii=True))
+
+
+def plan_bytes(path):
+    """The bytes of a backlog the architect has not published yet (--plan of cut and of doctor): a plain file of this
+    machine, opened neither through a link nor waiting on a pipe, read once, within the bound the hive reads a backlog
+    to. A HiveError for anything else: the caller ends with 2, never as a reading of an empty plan."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(descriptor, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise HiveError("--plan: not a plain file")
+            planned = f.read(SETTINGS_BYTES + 1)
+    except OSError as error:
+        raise HiveError(f"--plan: {type(error).__name__}: the file cannot be read (a plain file, not a link)") from None
+    if len(planned) > SETTINGS_BYTES:
+        raise HiveError(f"--plan: larger than the {SETTINGS_BYTES} bytes the hive reads of a backlog")
+    return planned
 
 
 def backlog_at(repo, commit, config, published):
@@ -10670,11 +10679,17 @@ def cmd_doctor(args):
     (--repo, its branches under refs/remotes/origin as its last fetch left them) and the hive's own tree (--registry);
     it asks no address (but for the files of the project's needs, with --network), runs no file of the project and writes nothing. Exit code 1 when a check is MISSING or WRONG;
     2 when it cannot start (another system than Linux, a --project that is not owner/name, a clone git cannot read, the
-    hive's own list of settings unreadable)."""
+    hive's own list of settings unreadable, a --plan that is not a plain file it can read). --plan: the backlog as the
+    architect means to publish it, read in place of the published one by every check that reads the backlog (backlog,
+    backlog-changed, backlog-dry, goals-require, goals-cases, goals-tip, exact); the settings, the tasks and the rest
+    are still the published branch's, as the clone's last fetch left it (docs/cutter.md, "Changing the plan")."""
     if not sys.platform.startswith("linux"):
         raise HiveError(ONLY_ON_LINUX_DOCTOR)
     repository, repo = repository_of(args), args.repo
     listed = settings_list(args.registry)
+    # --plan: the backlog as the architect means to publish it, read in place of the published one (a plan that cannot
+    # be opened as a plain file ends here, with 2; one that opens and does not read as a backlog is WRONG backlog).
+    args.planned = None if getattr(args, "plan", None) is None else plan_bytes(args.plan)
     saved = os.environ.get("GIT_NO_LAZY_FETCH")
     # (Every git it starts: no object is fetched as it is read, whatever a clone says; git reads this from 2.44 on. An
     # older git does not, and the refusal of a clone that would fetch, below, is the guard there.)
@@ -10698,12 +10713,13 @@ class Seen:
         self.state = self.ledger = self.tip = None
         self.backlog, self.bounds, self.unreadable = {}, [], ""
         self.network, self.manifest = False, None  # --network: the needs' files may be fetched; the judge's manifest, as read
+        self.plan = None  # --plan: the bytes of the backlog the architect means to publish, read in place of the published one
 
 
 def doctor(args, repository, repo, listed):
     """The checks and the decisions of cmd_doctor, printed; True if one is MISSING or WRONG."""
     out, seen = Doctor(), Seen(repo, repository, args.registry)
-    seen.network = getattr(args, "network", False)
+    seen.network, seen.plan = getattr(args, "network", False), getattr(args, "planned", None)
     if fetches_what_it_reads(repo):
         out.say("WRONG", "clone", "a partial clone, or one with a promisor remote, whose git would fetch the files it reads: take a full clone")
         return True
@@ -10715,7 +10731,7 @@ def doctor(args, repository, repo, listed):
     seen.commit = seen.branches[seen.published]
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("tasks", doctor_tasks), ("goals-require", doctor_goals),
-                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("branch", doctor_branch), ("judge", doctor_judge),
+                        ("goals-cases", doctor_cases), ("goals-tip", doctor_tip_goals), ("caller", doctor_caller), ("branch", doctor_branch), ("judge", doctor_judge),
                         ("sandbox", doctor_sandbox), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians)):
         guarded(out, check, step, seen)
@@ -10811,18 +10827,26 @@ def doctor_tasks(out, seen):
            f"{len(result['stuck'])} stuck, {len(result['short_of_members'])} short of members" \
            + ("" if seen.state else " (no state: as before a first run)") + seen.unreadable
     if result["starving"]:
-        out.say("MISSING", "tasks", f"the project starves, nothing is left to deal; cut tasks (docs/cutter.md, \"The loop\"): {said}")
+        out.say("MISSING", "tasks", "the project starves, nothing is left to deal; cut tasks (docs/cutter.md, \"The loop\"), and where the backlog "
+                                    f"holds nothing more, plan the next lines (docs/cutter.md, \"When the backlog runs dry\"): {said}")
     elif probes_only(result):
         out.say("MISSING", "tasks", "every task left to do is a probe, which is dealt only to a member with an accepted contribution on "
                                     f"the project: a newcomer is dealt nothing; cut tasks that are not probes (docs/cutter.md, \"Probes\"): {said}")
     else:
         out.say("OK", "tasks", said)
-    seen.backlog, unread = backlog_at(seen.repo, seen.commit, seen.config, seen.tasks)
+    if seen.plan is None:
+        seen.backlog, unread = backlog_at(seen.repo, seen.commit, seen.config, seen.tasks)
+        planned = ""
+    else:  # (the architect's own backlog, not published yet: every check that reads the backlog reads it)
+        seen.backlog, unread = backlog_of(seen.plan, seen.config, seen.tasks)
+        planned = f"the plan given (--plan, SHA-256 {hashlib.sha256(seen.plan).hexdigest()}) read in place of {BACKLOG_FILE} on {seen.published}: "
     if unread:
-        out.say("WRONG", "backlog", unread)
+        out.say("WRONG", "backlog", planned + unread)
         seen.backlog = {}
     else:
-        out.say("OK", "backlog", f"{len(seen.backlog)} planned task(s)" if seen.backlog else f"none ({BACKLOG_FILE} is optional)")
+        out.say("OK", "backlog", planned + (f"{len(seen.backlog)} planned task(s)" if seen.backlog else
+                                            "no line" if planned else f"none ({BACKLOG_FILE} is optional)"))
+        dry_backlog(out, seen, result)
     # A cut publishes a planned line as it reads (cut): a line of the backlog whose id is published with other words was
     # changed after it was published, or while it was being published (docs/cutter.md, "Changing the plan").
     changed = [task_id for task_id, line in seen.backlog.items() if task_id in seen.tasks
@@ -10832,6 +10856,32 @@ def doctor_tasks(out, seen):
                                            "the published task of the same id, and a change made after a line is published does nothing (the "
                                            "cut skips it): close the task and cut it again, and put the backlog's line back to the published words or take it out "
                                            "(docs/cutter.md, \"Changing the plan\")")
+
+
+def dry_backlog(out, seen, result):
+    """The last tasks left (open or dealt), fewer than the cutter keeps open (cutter.open), and no line of the backlog a
+    cut could publish after them: none not published yet that neither waits for ever on a task closed without being
+    done (closed_needs) nor is refused by the gate (new_task_refusals). A NOTE, « backlog-dry »: « starving » says
+    nothing while a task is still open or dealt, and the project then starves once those are done. A line that waits on
+    a task not done yet is still to come. Nothing is said of a project that starves (MISSING tasks says it), nor of one
+    with at least cutter.open tasks left."""
+    left, aim = result["left"], seen.config["cutter"]["open"]
+    if not 0 < left < aim:
+        return
+    rows = result["tasks"]
+    done = {task_id for task_id, row in rows.items() if row["status"] == "done"}
+    closed = {task_id for task_id, row in rows.items() if row["status"] == "closed"}
+    planned = {task_id: line for task_id, line in seen.backlog.items() if task_id not in seen.tasks}
+    stranded = closed_needs(planned, closed, done)
+    known = options_known(seen.config, seen.tasks)
+    refused = [task_id for task_id, line in planned.items() if task_id not in stranded and new_task_refusals(seen.config, task_id, line, known)]
+    if len(planned) > len(stranded) + len(refused):
+        return
+    why = [f"{count} {what}" for count, what in ((len(stranded), "wait for ever on a task closed without being done"),
+                                                (len(refused), "the gate refuses")) if count]
+    out.say("NOTE", "backlog-dry", f"{left} task(s) left to do, fewer than the {aim} the cutter keeps open (cutter.open), and the backlog holds "
+                                   "no line a cut could publish after them" + (f" (of its lines not published, {' and '.join(why)})" if why else "")
+                                   + ": plan the next lines before the project starves (docs/cutter.md, \"When the backlog runs dry\")")
 
 
 def doctor_caller(out, seen):
@@ -11487,6 +11537,31 @@ def doctor_goals(out, seen):
         out.say("WRONG", "goals-require", f"{len(problems) - 8} more")
     if not problems:
         out.say("OK", "goals-require", "each goal still to do asks at least what judge.require asks on the figures it names")
+
+
+def doctor_tip_goals(out, seen):
+    """The goals still to do that ask a gain of a metric the tip already has at 0 (« goals-tip », a NOTE): a gain is
+    measured against the tip's value, and from 0 the common judge gives none (no gain_<metric>), so no candidate meets
+    a condition on it. That happens once an earlier task went further than planned: a case already at 0. The tip's
+    values are the tally's (tally, « tip »): the report of the latest acceptance on the ledger, whose value_<metric>
+    (an exact metric judge.metrics lists) became the tip's; they say the tip only while nothing else moved the branch
+    the hive writes since, so a NOTE, never a refusal. Nothing is said before a first acceptance, nor of a metric that
+    report gives no value_ of."""
+    if seen.config is None or seen.tasks is None:
+        return
+    tip = tally_of(seen)["tip"]
+    if tip is None:
+        return
+    zero = {name[len("value_"):] for name, value in tip["report"].items() if name.startswith("value_") and value == 0}
+    found = [f"{where}: {name}" for where, goal in still_to_do(seen) if goal.get("kind") == "metric"
+             for name in sorted({c.get("name") for c in [goal, *goal.get("and", [])]})
+             if isinstance(name, str) and name.startswith("gain_") and name[len("gain_"):] in zero]
+    for item in found[:8]:
+        out.say("NOTE", "goals-tip", f"{item}: the metric is at 0 at the tip (value_ in the report of the latest acceptance, {tip['task']} at "
+                                     f"{tip['at']}), and the judge gives no gain from 0, so no candidate meets this goal: mend the line of the "
+                                     "backlog, or close the task and cut it again on another figure (docs/cutter.md, \"When the backlog runs dry\")")
+    if len(found) > 8:
+        out.say("NOTE", "goals-tip", f"{len(found) - 8} more")
 
 
 def figure_key_of(name):
@@ -16866,6 +16941,8 @@ def main(argv=None):
     p.add_argument("--repo", required=True, help="a clone of the project, its branches under refs/remotes/origin as its last fetch left them")
     p.add_argument("--network", action="store_true", help="fetch the files and documents of the project's needs, as a worker's tool does, "
                                                           "into a temporary folder (otherwise the doctor reads no address)")
+    p.add_argument("--plan", help="the backlog as the architect means to publish it (a plain file of this machine), read in place of the "
+                                  "published one by every check that reads the backlog; everything else is read on the published branch")
     p.set_defaults(run=cmd_doctor)
     p = sub.add_parser("bootstrap", help="what the hive recommends for a project of a kind, a judge and a way of opening: settings, practices "
                                          "and options, read from the hive's own lists; nothing run, nothing written (docs/architect.md)")

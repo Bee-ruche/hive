@@ -247,6 +247,14 @@ it what pasting it does, and that it is for a project one trusts. A text you may
   at its pace, with a range, how many more volunteers it could take now and what bounds it, and what to do
   (SUGGEST lines, each naming the setting or file it means). It decides nothing: you do ([cutter.md](cutter.md),
   "The forecast").
+- Plan the next tasks before the backlog runs dry: nothing writes them but you, or the AI cutter where you run one.
+  The doctor says `backlog-dry` once the last tasks are left and no line of the backlog can follow them; write the next
+  lines from the charter and the tip's figures, case by case, and check them before they land with `hive doctor --plan`
+  and `hive cut --plan` ([cutter.md](cutter.md), "When the backlog runs dry"). A case already at 0 leaves no gain to
+  ask: the doctor's `goals-tip` names a goal still to do on one.
+- Change the judge (a script, a case, its plug-in, `judge.require`) only while no deal is live: a candidate is judged
+  by the judge as it is when judged, those of deals dealt before the change included ([common-judge.md](common-judge.md),
+  "Changing the judge while deals run").
 - Measure again once the project has moved far.
 - Take a newer hive by changing the caller's pin, reviewed ([hosting.md](hosting.md), "Which version of the hive a
   project runs"); stop it by disabling the workflow or with `"paused": true` ("Stopping the hive").
@@ -340,13 +348,14 @@ echo "written: ~/.hive/architect-status.txt (the container ended with $?)"
 )
 ```
 
-**A dry run of a changed backlog** (`docs/cutter.md`, "Changing the plan"): what the cut would do once your change of
-`hive/backlog.jsonl` lands, before it does. Run the block above first (it takes the hive and makes the image), then
-write your project and the changed file on the first two lines and paste this one. The file reaches the container on
-its standard input, and nothing else of your machine does; `hive cut --plan` writes nothing, and ends with 2 when the
-file does not read as the hive reads a backlog. It needs the project's branch `hive-state` (made at its setting
-up), and stops with 2 without it. Tried on Windows 11 in Git Bash with copies of the repositories in place of GitHub
-(the file reached the container byte for byte, the clones held); the cut itself against GitHub not yet.
+**A dry run of a changed backlog** (`docs/cutter.md`, "Changing the plan"): what the doctor says of your change of
+`hive/backlog.jsonl` and what the cut would do once it lands, before it does. Run the block above first (it takes the
+hive and makes the image), then write your project and the changed file on the first two lines and paste this one.
+The file reaches the container on its standard input, and nothing else of your machine does; `hive doctor --plan`
+and `hive cut --plan` write nothing, and the cut ends with 2 when the file does not read as the hive reads a backlog
+(the doctor then says WRONG `backlog`). It needs the project's branch `hive-state` (made at its setting up), and
+stops with 2 without it. Tried on Windows 11 in Git Bash with copies of the repositories in place of GitHub (the
+file reached the container byte for byte, the clones held); the doctor and the cut against GitHub not yet.
 
 ```bash
 PROJECT='<owner/project>'
@@ -365,7 +374,8 @@ head -c 16777217 > /tmp/plan.jsonl
 git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 2
 git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 2
 git clone --quiet --depth 1 --branch hive-state "https://github.com/$PROJECT" /tmp/state || exit 2
-python3 -I /tmp/hive/tools/hive/hive.py cut --project "$PROJECT" --repo /tmp/repo --state /tmp/state --plan /tmp/plan.jsonl
+echo "== doctor, on the plan"; python3 -I /tmp/hive/tools/hive/hive.py doctor --project "$PROJECT" --repo /tmp/repo --plan /tmp/plan.jsonl; echo "== exit $?"
+echo "== cut, on the plan"; python3 -I /tmp/hive/tools/hive/hive.py cut --project "$PROJECT" --repo /tmp/repo --state /tmp/state --plan /tmp/plan.jsonl
 ' < "$PLAN"
 echo "(the container ended with $?)"
 )

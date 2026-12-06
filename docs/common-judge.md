@@ -391,6 +391,29 @@ What they cost:
   replaced by a change of the plug-in, reviewed as any and brought to the branch the hive writes before the settings
   name its figure ("Exact figures", "The order").
 
+## Changing the judge while deals run
+
+A candidate is judged by the judge as it is when it is judged, never as it was when its task was dealt: its files at
+the tip of the branch the hive writes, which the candidate is merged on ([protocol.md](protocol.md), step 4), and the
+settings at the commit of the published branch the run plans on ([hosting.md](hosting.md), "What each job may do").
+So a change of the judge (a new public script or case, a reference, the plug-in's `METRICS` or `EXACT`, `judge.require`
+or `judge.metrics`) judges every candidate after it lands, those of deals already live included: a candidate written
+against the judge as it was is judged by the judge as it is, and a refusal it then draws (`judge_refused`,
+`goal_not_met`, `requirement_not_met`) counts as any such refusal does, a failure of its member's on the task.
+
+So a change of the judge lands while no deal is live:
+- just before merging it, `hive tally` shows no task `dealt`; a deal that is live ends with its candidate's verdict,
+  or once its time is up (`deal_hours`, then `grace_hours`): wait for it;
+- deals start only at a run: merge right after the check, and read the tally again after the change lands. A deal
+  dealt in between was dealt against the judge as it was: read its verdict knowing that;
+- where the change cannot wait, closing the task a deal holds ends that deal at once, at no cost to its member
+  ([protocol.md](protocol.md), "How tasks are dealt"); cut the task again after the change;
+- a pause does not do it: a paused project judges nothing while the pause lasts, and the deals' time runs on.
+
+The judge's files reach the branch the hive writes before any setting on the published branch uses what they add
+("Exact figures"): both changes keep to this rule. A change of the judge also changes what the tasks still to do
+ask (a case added, a figure now at 0): run `hive doctor` after it.
+
 ## The project's judge check
 
 A project checks its own judge on each pull request, in a workflow of its own: the hive's judge at the commit its run

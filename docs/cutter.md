@@ -273,8 +273,11 @@ as it read. So check, just before it lands, that the id is not in `hive/tasks.js
 not list it in `added`; and after it lands, that the id is still absent from the tasks file. `hive cut --plan <file>`
 is a dry run of the cut on the backlog as the change will leave it, read from a file of the architect's machine, against
 the published tasks and the state: it prints what the cut would publish once the change lands, and writes nothing; a
-plan that does not read ends with 2, never as a cut that publishes nothing. Off Linux, [architect.md](architect.md),
-"On Windows or macOS", gives its block. A line already published
+plan that does not read ends with 2, never as a cut that publishes nothing. `hive doctor --plan <file>` reads the same
+file in place of the published backlog for every check of the doctor that reads the backlog (`backlog`,
+`backlog-changed`, `backlog-dry`, `goals-require`, `goals-cases`, `goals-tip`, `exact`); everything else it reads on
+the published branch, as the clone's last fetch left it: without `--plan` the doctor checks the backlog as merged, never
+a change that has not landed. Off Linux, [architect.md](architect.md), "On Windows or macOS", gives their block. A line already published
 is a task: it is closed and cut again, never rewritten; the doctor says `backlog-changed` (a NOTE) for a line of the
 backlog whose id is published with other words, until that line reads as the task again or is taken out (the links
 of the backlog resolve against the tasks file); a task published on purpose with other words than its plan draws it
@@ -288,6 +291,30 @@ list of what not to plan, or the AI cutter may plan it again; so does a line tha
 another line supersedes it: taken out, not left waiting, or every cut and the doctor's notes keep naming it. The
 cutter's own proposals never remove or change a line of the published backlog (the gate, below); the architect's
 commit is not a proposal.
+
+**When the backlog runs dry.** The deterministic cutter publishes what the backlog plans and nothing else: once its
+lines are published, nothing new is offered. The next lines are the architect's to write, by a commit of their own on
+the published branch, as any change of the plan. Where the project runs an AI cutter, it also writes lines at its
+cycles, through the gate (its guide, "Writing tasks"), and the architect reads them as any change. A project without
+an AI cutter whose architect writes none starves. Write them before it does:
+- **When**: the doctor says `backlog-dry` (a NOTE) once fewer tasks are left to do than `cutter.open` and no line
+  of the backlog can be published after them (one that waits for ever, `needs_closed`, or that the gate refuses, does
+  not count); `starving` says nothing while a task is still open or dealt. The forecast's `write_tasks` says it too,
+  at the project's pace.
+- **From what**: the charter (the goal, its directions, what not to plan), and the tip's figures: the report of the
+  latest acceptance (`hive tally`, its `tip`), case by case where `judge.metrics` keeps a metric by case, to see which
+  cases are left and how far each is; `hive measure` once the tip has moved far; then the tasks done and closed, and
+  what the members signalled ("Signals"). A case the tip already has at its best leaves nothing to ask: the judge
+  gives no `gain_` from 0, so a goal on the `gain_` of a case at 0 is never met, and for a count of what goes wrong
+  0 is the best there is (no candidate is better, so its `sure_` is never 1). Plan on the cases left; a case done
+  is kept from going back by `judge.require` (its `worse_` at `max` 0), not by a task. The doctor says `goals-tip`
+  (a NOTE) for a goal still to do that asks the gain of a metric the tip has at 0: an earlier task went further than
+  planned.
+- **With which checks**: before the commit lands, `hive doctor --plan <file>` (each check of the doctor on the
+  backlog: goals that ask what `judge.require` asks, goals on cases, figures at 0, exact figures) and `hive cut --plan
+  <file>` (what the cut would publish); after it lands, `hive doctor` again, and that no new id is in the tasks file
+  with other words (`backlog-changed`): a cut that ran in between may have given that id to a task of its own (one cut
+  again from a stuck task takes the next free number), and the line is then skipped. Write it again under a new id.
 
 ## The deterministic cutter
 

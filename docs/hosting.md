@@ -48,7 +48,12 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   nothing.
 - `backlog`: `hive/backlog.jsonl`, if there is one, reads as the cutter reads it. `backlog-changed`, a NOTE: a line of it whose
   id is published with other words (changed after it was published, or while it was; [cutter.md](cutter.md),
-  "Changing the plan").
+  "Changing the plan"). `backlog-dry`, a NOTE: fewer tasks are left to do than `cutter.open`, and no line of the backlog
+  can be published after them (none not published yet but those that wait for ever or that the gate refuses): the
+  project starves once those are done ([cutter.md](cutter.md), "When the backlog runs dry"). With `--plan <file>`, the
+  doctor reads that file in place of the published backlog, for these checks and every other that reads the backlog;
+  the line then names the plan and its SHA-256. Without it, the doctor reads the published branch alone, as the
+  clone's last fetch left it, and checks no change that has not landed.
 - `goals-require`, for a project whose `judge.require` asks anything: each goal of a task still to do (open, without an
   accepted candidate) and of each line of the backlog asks what the requirements ask on the figures it names, as the
   cutter's gate holds a new task to it ([cutter.md](cutter.md), "The gate"); one that does not is WRONG (the
@@ -59,6 +64,10 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   and for each goal that bounds a case's `gain_` without that case's own proof (`sure_<metric>_<case>`, where
   `judge.metrics` keeps one: an instruction count has none; a goal on a `value_` holds its own already).
   A sum is a metric that is no case of another: a goal on a group of cases names a case.
+- `goals-tip`, a NOTE for each goal still to do with a condition on `gain_<metric>` while the tip has `value_<metric>` at
+  0, by the report of the latest acceptance on the ledger: the judge gives no gain from 0, so no candidate meets it (an
+  earlier task went further than planned). Those figures say the tip while nothing else moved the branch the hive
+  writes since; nothing is said before a first acceptance, nor of a metric that report gives no `value_` of.
 - `caller`, for each workflow job of the published branch that calls `Bee-ruche/hive`'s `run.yml`:
   - the call names a commit's full id, not the forty zeros;
   - the job's own `if:` reads `github.ref == 'refs/heads/<the published branch>'`, as the example caller's does: a job

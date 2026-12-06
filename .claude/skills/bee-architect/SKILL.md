@@ -268,8 +268,11 @@ accepted while its subject stays undone. So a task's goal measures its subject:
 - each task's goal names its subject's cases, each with its own proof: `gain_<figure>_<case>` with
   `sure_<figure>_<case>`, never the sum's `sure_<figure>`, which a gain on other cases meets (an instruction count,
   which has no proof of its own, holds the stopwatch's proof of the same case, as minizBee's goals do). A counted case that the
-  tip gives 0 has no `gain_` (`docs/common-judge.md`, "Exact figures"): its goal bounds `value_<figure>_<case>`, with
-  `sure_<figure>_<case>`. A goal on the sum alone is for a task whose subject is the whole; the charter says which
+  tip gives 0 has no `gain_` (`docs/common-judge.md`, "Exact figures"): where more is better, its goal bounds
+  `value_<figure>_<case>`, with `sure_<figure>_<case>`; where less is better (a count of what goes wrong), 0 is its
+  best and no candidate can prove better, so it takes no task: `judge.require` keeps it there (the doctor's NOTE
+  `goals-tip` names a goal still to do on the gain of a figure the tip has at 0, once an earlier task went further than
+  planned). A goal on the sum alone is for a task whose subject is the whole; the charter says which
   cases each kind of task is about;
 - `cutter.floors` gives each case's gain a floor above what the case gains without its subject (work on shared code
   moves several cases at once), measured by judging a few accepted commits of other subjects and reading each case's
@@ -602,6 +605,17 @@ account (the `open` preset). Say so to the architect. Once the word is given:
   maintainers commit on `<published>` they bring to `<branch>`. A change of the judge's files (a plugin's `EXACT`, a figure it adds) reaches `<branch>`,
   `<published>` merged into it, before any goal, `judge.require` or `judge.metrics` on `<published>` uses it: the judge
   reads its files on `<branch>` and the settings on `<published>`, and the doctor says WRONG (`exact`) while they disagree.
+  Such a change (a script, a case, the plug-in, `judge.require`) lands while no deal is live: a candidate is judged by
+  the judge as it is when judged, a deal dealt before the change included, and a refusal then counts against its
+  member. Just before merging, `hive tally` shows no task `dealt` (wait for a live deal's verdict or its end); merge
+  right after, and read the tally again; where it cannot wait, closing the dealt task ends its deal at no cost, and it is
+  cut again after (`docs/common-judge.md`, "Changing the judge while deals run"). A pause does not do it.
+- **The next tasks, before the backlog runs dry.** Nothing writes them but the architect, or the AI cutter where the
+  project runs one: the deterministic cutter publishes the backlog and nothing else. The doctor's NOTE `backlog-dry`
+  says the last tasks are left and no line can follow them. Write the next lines with the architect from the charter
+  and the tip's figures (the tally's `tip`: the latest acceptance's report, case by case), never on a case the tip has
+  at its best (section 3; the doctor's NOTE `goals-tip`), and check them before they land with `hive doctor --plan` and
+  `hive cut --plan`, then the doctor again after (`docs/cutter.md`, "When the backlog runs dry").
 - **What the doctor raises**, run again after every change of the settings, the pin or the judge's files.
 - **What the feed and the tally raise**: a project that starves (nothing left to do), stuck tasks, deals given back
   because a machine cannot run the sandbox, errors of the judge, of the hive or of a push, a feed whose
@@ -648,7 +662,7 @@ with `git ls-remote failed`.
 | --- | --- | --- |
 | `hive doctor` | Whether the project is well formed now: its settings, its tasks (`OK tasks: N listed, L left to do, O open, D dealable now, S stuck, M short of members`), its ledger's length (`hive-state`), its caller and pin (`hive-commit`), its caller's one run at a time (`concurrency`: a group, `cancel-in-progress` false), its judge's files, sandbox and members; `DECIDE`, the settings left to the hive's defaults. Exit 1 on a MISSING or a WRONG; a project with nothing left to do is `MISSING tasks`, and so is one whose tasks left are all probes (a newcomer is dealt none). | It reads the clone as its last fetch left it, and fetches nothing. Four CANNOT lines are always there, for the repository's settings, which it cannot see: hold them on GitHub's site to section 6; other CANNOT lines (`needs`, `needs-fetch`) say what it could not check here. `hive-commit` says how many commits behind the hive's main the pin is, and is a NOTE when the run it pins lacks what main's worker tool uses (the bees' signals, duties, publish-cut, the page), naming each. |
 | `hive tally` | Each task's `status` (`open`, `dealt`, `done`, `closed`), its deals, acceptances, refusals by reason, errors by kind, deals given back by code (`out_of_reach`, `cannot_run`); for the project, `left`, `open`, `dealable`, `starving` (nothing left to do), `stuck` (tasks that three members with an earlier acceptance failed), `short_of_members`, `tip` (the latest acceptance's report), and the members' signals: `alarms`, `headroom`, `disagreements`, `signalled` (`docs/cutter.md`, "Signals"). | It asks GitHub for the published tip at the moment it runs; the state is taken again each time. |
-| `hive cut` | What the cutter's rules would do now, with nothing pushed: `closed` (stuck tasks), `added`, `waiting` (backlog lines held back, and stuck tasks left open, with why), `for_the_cutter` (what the rules leave to the cutter). It writes the file `--out` names; when the rules' own proposal fails the gate, it prints `REFUSED` lines, writes no file and ends with 2. With `--plan <file>` in place of `--out`, a dry run on a backlog not published yet: nothing written, 2 when the file does not read (off Linux, `docs/architect.md`, "On Windows or macOS"). | A backlog line held back gives what holds it back of its own first (`gate`, `needs_closed`, `needs`, `parent`, `files`, `shown_passing`, `not_shown_failing`), and `enough_open` (the cut's own `left`, counted after its closings and additions, at `aim` or more) or `changes` only when nothing else does. |
+| `hive cut` | What the cutter's rules would do now, with nothing pushed: `closed` (stuck tasks), `added`, `waiting` (backlog lines held back, and stuck tasks left open, with why), `for_the_cutter` (what the rules leave to the cutter). It writes the file `--out` names; when the rules' own proposal fails the gate, it prints `REFUSED` lines, writes no file and ends with 2. With `--plan <file>` in place of `--out`, a dry run on a backlog not published yet: nothing written, 2 when the file does not read (off Linux, `docs/architect.md`, "On Windows or macOS"); `hive doctor --plan <file>` reads the same file in place of the published backlog for every check that reads the backlog. Without `--plan` the doctor checks the backlog as merged alone. | A backlog line held back gives what holds it back of its own first (`gate`, `needs_closed`, `needs`, `parent`, `files`, `shown_passing`, `not_shown_failing`), and `enough_open` (the cut's own `left`, counted after its closings and additions, at `aim` or more) or `changes` only when nothing else does. |
 | The pin's log | The commits of the hive's main after the one the project pins, one line each. | A run at an old pin lacks what came after: read the list for what the project's workers and cutter already use. |
 | `tip.json`, on `hive-state` | For a `reference` project alone: the judge's answer about the tip for each planned task « correct » (`failing`, `passing` or `unknown`, with `at` and `runs`). `failing` proves once two runs in a row, six hours apart at least, gave it at a tip where it still holds (`docs/cutter.md`, "The proof at the tip"). | No command prints it whole: read `~/.hive/architect-state/tip.json`, as data. |
 | `feed.json`, on `hive-state` | `generated_at`: when the run last wrote the feed. | One that stops moving is a schedule GitHub disabled, or runs that fail before they write it. |
@@ -691,7 +705,8 @@ with 2 and `hive: --project: one of the projects hive/projects.json lists`. List
   (the doctor's `backlog` line names the line that names the missing one). Never let the cut publish a line you no
   longer want, to close it after: a member could be dealt it meanwhile. The change holds once it lands: just before
   merging, check that the id is not in `hive/tasks.jsonl` and that `hive cut` does not list it in `added`, and see what
-  the cut will do once it lands with `hive cut --plan <the changed backlog file>` (a dry run, nothing written); after,
+  the cut will do once it lands with `hive cut --plan <the changed backlog file>` (a dry run, nothing written), and
+  what the doctor says of it with `hive doctor --plan <the same file>` (the doctor alone reads only what has landed); after,
   check that it is still absent (the doctor's NOTE `backlog-changed` says when a published task and its backlog line
   differ). Where another cut runs on its own schedule (a scheduled cutter, accounts trusted with `cut`), no check
   closes the window: merge right after the check, and take the published route for a line published meanwhile. A

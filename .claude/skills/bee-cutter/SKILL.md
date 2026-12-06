@@ -202,8 +202,9 @@ writes its `goal`, whatever the published lines do.
 - **The goal measures the task's subject** (docs/practices.md, P27). Where `judge.metrics` gives a figure by case
   as well as its sum (`<figure>_<case>` beside `<figure>`: scripts, screens, inputs), a task about some cases names
   their figures in its goal, each with its own proof (`gain_<figure>_<case>` with `sure_<figure>_<case>`, for each
-  case of its subject; `value_<figure>_<case>` for a counted case whose figure has no gain because the tip gives 0;
-  an instruction count, which has no proof of its own, with the stopwatch's proof of the same case), never the sum
+  case of its subject; for a counted case the tip gives 0, which has no gain, `value_<figure>_<case>` where more is
+  better, and no task at all where less is better: 0 is then its best, and no candidate can prove better (the doctor's
+  NOTE `goals-tip` names a goal on the gain of a figure at 0); an instruction count, which has no proof of its own, with the stopwatch's proof of the same case), never the sum
   alone nor the sum's proof alone: a candidate could raise the sum by work on other cases and be accepted with its
   subject undone. The sum alone is for a task whose subject is the whole. The charter says which cases a kind of task
   is about; where it does not and the title's subject is no case the figures name, write the goal the published tasks
@@ -549,8 +550,10 @@ Your final message, for the architect, short:
    protected; stuck tasks you could not cut; pieces the judge cannot check yet; a missing charter; the
    gate's refusals; the new values of `unit` you wrote, and where the charter or the prompt gave them; anything in
    the project that disagreed with this guide.
-4. **The doctor**: each MISSING and WRONG line, by its check's name and the tool's own sentence, with no text of the
-   project's in it but ids, the outline's names and paths (the rule below); and **the hive's pin**: when the
+4. **The doctor**: each MISSING and WRONG line, and its NOTE lines `backlog-dry` (the backlog holds nothing more to
+   publish after the last tasks: the architect plans the next lines, docs/cutter.md, "When the backlog runs dry") and
+   `goals-tip` (a goal on the gain of a figure the tip has at 0, which no candidate meets), by its check's name and the
+   tool's own sentence, with no text of the project's in it but ids, the outline's names and paths (the rule below); and **the hive's pin**: when the
    `hive-commit` line says it is behind main, how far, and the titles the log above listed, for the architect to
    read: a newer hive may bring what the project wants (a kind of figure, a check, a fix). Moving the pin is the
    architect's decision, never yours.
