@@ -336,17 +336,22 @@ one: each names a setting, its default, its bounds, what the list recommends and
 decides each; you write the decision into `hive/project.json`, push with their yes, and run the doctor again.
 
 **Before a pull request is merged**, the doctor can read its head in a throwaway clone of the project, never
-`<CLONE>`: the doctor reads the branches under `refs/remotes/origin`, so point `<published>` there at the pull
-request's head (and `<branch>` too, for a change that goes to both):
+`<CLONE>`: the doctor reads the branches under `refs/remotes/origin`, so point the pull request's base there
+(`<base>`: `<published>`, or `<branch>`) at its head. One clone serves one pull request; a change to both branches is
+two pull requests, each read in a clone of its own:
 
 ```bash
-pr=$(mktemp -d) && git clone --quiet https://github.com/<PROJECT> "$pr/clone"
-git -C "$pr/clone" fetch --quiet origin "pull/<number>/head" && git -C "$pr/clone" update-ref refs/remotes/origin/<published> FETCH_HEAD
-hive doctor --project <PROJECT> --repo "$pr/clone"
+(
+pr=$(mktemp -d) && trap 'rm -rf "$pr"' EXIT
+git clone --quiet https://github.com/<PROJECT> "$pr/clone" \
+  && git -C "$pr/clone" fetch --quiet origin "pull/<number>/head" \
+  && git -C "$pr/clone" update-ref refs/remotes/origin/<base> FETCH_HEAD \
+  && hive doctor --project <PROJECT> --repo "$pr/clone"
+)
 ```
 
-What it says is about the pull request's head as it stands, not about `<published>` once merged: run the doctor on
-`<CLONE>` again after the merge.
+What it says is about the pull request's head as it stands, not about `<base>` once merged (a head behind `<base>`
+lacks its later commits): run the doctor on `<CLONE>` again after the merge.
 
 ## 5. Measuring: the step and the bounds
 
@@ -467,8 +472,7 @@ otherwise, even where your tools could: a rule that guards the project is set by
    lines, replaced by the commit you took (on the hive's main), on `<published>`, with the architect's yes and through
    the review their rules ask. From then on GitHub starts the run as it can (`docs/hosting.md`, "GitHub starts it
    when it can"), each run asks for the next, and a paused project's runs do no work. Leave that chain turning while
-   the project is paused: each such run is a short no-op on Actions minutes, and the doctor checks the job that
-   asks for the next run (`next-run`). Fetch and run the doctor again:
+   the project is paused: each such run is short and changes nothing. Fetch and run the doctor again:
    only now does it check the caller's guard and the commit (`hive-commit`), and the job that asks for the next run
    (`next-run`). Those lines must read OK. CANNOT on `hive-commit` (the commit is not on the hive's main as your
    clone knows it, or your clone lacks it) still ends with 0, and is a stop: take the hive afresh, run the doctor
