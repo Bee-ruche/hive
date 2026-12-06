@@ -18314,6 +18314,56 @@ class TestTheTipAsACandidate(Base):
         self.run_leaves(handed=lambda tip: None)
         self.assertEqual(self.written(), {}, "no answer, and no error")
 
+    def test_the_architect_changes_the_plan_by_a_commit_of_their_own(self):
+        """docs/cutter.md, "The backlog and the charter": the backlog is the architect's plan, and a line not published yet is
+        theirs to change, by a commit of their own on the published branch. Rewritten in place, under its id, the line is
+        published as it now reads, and an answer about the tip given for its older words does not stand for it (line_digest).
+        Taken out, with the lines that need it pointed at another in the same commit, it is never published, and they wait
+        for that other. Taken out alone, the lines that need it name no task, and the backlog does not read: the cut
+        publishes nothing of it and says so. What the cutter itself proposes is still held to the gate: it never removes or
+        changes a line (backlog_check)."""
+        first, after = planned_leaf(2, ["src/a.c"]), planned_leaf(3, ["src/a.c"], needs=["leaf-0002"])
+        self.plan_backlog(first, after)
+        self.assertEqual(self.run_leaves(), {"leaf-0002": "failing"}, "a quiet run asks the judge about the line as it reads")
+        self.assertEqual(self.run_leaves(at=SIX_HOURS_ON), {"leaf-0002": "failing"}, "and again six hours on: « failing » proves")
+        self.assertEqual(self.cut()["added"], [{"id": "leaf-0002", "from": "backlog", "shown": "judge"}], "the line as it reads stands proven")
+        wider = planned_leaf(2, ["src/a.c"], title="Write the leaves 2 and 4 together")
+        self.assertEqual(self.entry()["line"], hive.line_digest(first))
+        self.plan_backlog(wider, after)
+        said = self.cut()
+        self.assertEqual(said["added"], [], "rewritten in place, its older words' proof does not stand for it")
+        self.assertIn({"id": "leaf-0002", "because": "not_shown_failing"}, said["waiting"])
+        said = self.cut("--failing", "leaf-0002")
+        self.assertEqual(said["added"], [{"id": "leaf-0002", "from": "backlog", "shown": "word"}])
+        self.assertIn({"id": "leaf-0003", "because": "needs"}, said["waiting"])
+        published = [json.loads(line) for line in (Path(self.tmp.name) / "proposal.jsonl").read_text().splitlines()]
+        self.assertEqual([task["title"] for task in published if task["id"] == "leaf-0002"], ["Write the leaves 2 and 4 together"],
+                         "published as the line reads now")
+        self.assertNotEqual(hive.line_digest(first), hive.line_digest(wider), "an answer given for the older words is not for these")
+        # Taken out, its dependents pointed at the line that replaces it, in the same commit.
+        replacing, repointed = planned_leaf(4, ["src/a.c"]), {**after, "needs": ["leaf-0004"]}
+        self.plan_backlog(replacing, repointed)
+        said = self.cut("--failing", "leaf-0004")
+        self.assertEqual(said["added"], [{"id": "leaf-0004", "from": "backlog", "shown": "word"}])
+        self.assertEqual([entry for entry in said["waiting"] if entry["id"] == "leaf-0003"], [{"id": "leaf-0003", "because": "needs"}])
+        self.assertNotIn("leaf-0002", json.dumps(said), "a line taken out is never published, nor waited on")
+        # Taken out alone: a line that needs it names no task, and the backlog does not read.
+        self.plan_backlog(replacing, after)
+        said = self.cut("--failing", "leaf-0004")
+        self.assertTrue(said.get("backlog_unread"), said)
+        self.assertEqual(said["added"], [])
+        config, tasks, _ = self.v.load()
+        sh("git", "fetch", "--quiet", "origin", cwd=self.v.harvest)
+        self.assertIn("task leaf-0003: needs: a list of the ids of other tasks of the file", hive.backlog_at(self.v.harvest, self.v.publish(), config, tasks)[1] or "")
+        # So does a line that names it as its parent.
+        self.plan_backlog(replacing, planned_leaf(5, ["src/a.c"], parent="leaf-0002"))
+        self.assertTrue(self.cut("--failing", "leaf-0004").get("backlog_unread"))
+        # The cutter's own proposal may not do it: against the published backlog, its gate refuses a line taken out or changed.
+        published_backlog = {"leaf-0004": replacing, "leaf-0003": repointed}
+        self.assertIn("leaf-0004: a line of the backlog is never removed", hive.backlog_check(config, published_backlog, {"leaf-0003": repointed}, tasks))
+        self.assertIn("leaf-0004: a line of the backlog does not change",
+                      hive.backlog_check(config, published_backlog, {"leaf-0004": {**replacing, "title": "Other"}, "leaf-0003": repointed}, tasks))
+
     def test_a_run_asks_about_two_planned_tasks_at_most_and_the_rest_wait(self):
         self.v.upstream_commit("src/b.c", "THE JUDGE CANNOT RUN THIS\n")
         self.plan_backlog(planned_leaf(2, ["src/a.c"]), planned_leaf(3, ["src/a.c"]), planned_leaf(5, ["src/b.c"]))
@@ -18905,6 +18955,27 @@ class TestTheCuttersGuide(unittest.TestCase):
         self.assertEqual({(args.login, args.fork, args.release, args.withdraw) for args in duties},
                          {("carol", "toy", None, False), ("carol", "toy", "out_of_reach", False), ("carol", "toy", None, True)},
                          "the duty is asked, given back with a code, and the ask taken back, under the account's login and its fork")
+
+    def test_the_architect_alone_changes_a_planned_line_and_the_guides_say_how(self):
+        """A planned line not published yet is the architect's to rewrite in place or take out, by a commit of their own,
+        its dependents pointed elsewhere in the same commit (TestTheTipAsACandidate shows the hive reads it so), checked
+        just before and after it lands; the cutter never does, and reports a line it thinks wrong. Each guide says its part."""
+        read = lambda path: " ".join((REGISTRY / path).read_text(encoding="utf-8").split())  # noqa: E731
+        cutter_doc, architect, cutter = read("docs/cutter.md"), read(".claude/skills/bee-architect/SKILL.md"), read(".claude/skills/bee-cutter/SKILL.md")
+        plan = cutter_doc[cutter_doc.index("## The backlog and the charter"):cutter_doc.index("## The deterministic cutter")]
+        for words in ("**Changing the plan.** A line not published yet is the architect's to change, by a commit of their own",
+                      "rewritten in place under its id", "taken out, it is never published, and no later line takes its id",
+                      "or name it as their `parent`, are pointed at another in the same commit",
+                      "The change holds from the moment the commit lands, not from when it is written",
+                      "A line already published is a task: it is closed and cut again, never rewritten",
+                      "nor does the architect's word `--failing`, given for the line as it read then"):
+            self.assertIn(words, plan)
+        self.assertIn("**Changing the plan** (`docs/cutter.md`, \"The backlog and the charter\")", architect)
+        self.assertIn("Never let the cut publish a line you no longer want, to close it after", architect)
+        self.assertIn("just before merging, check that the id is not in `hive/tasks.jsonl`", architect)
+        self.assertIn("You never remove or change a line of the backlog", cutter)
+        self.assertIn("A line you think wrong, report to the architect.", cutter)
+        self.assertIn("`backlog-changed`, a NOTE", read("docs/hosting.md"))
 
     def test_a_goal_measures_its_subject_where_architects_and_cutters_read_it(self):
         """docs/practices.md, P27 and P28: the rule that a task's goal measures its subject, and held-out cases, stand where
@@ -21288,6 +21359,24 @@ class TestTheDoctor(Base):
         (self.w.published / hive.BACKLOG_FILE).unlink()
         self.w.set_config({"protected": ["tests/**", "bee/**"]})
         self.assertEqual(self.said(self.doctor()[1], "goals-require"), [])
+
+    def test_a_backlog_line_published_with_other_words_is_a_note(self):
+        """A cut publishes a planned line as it reads: a line of the backlog whose id is published with other words was changed
+        after it was published (or while it was), and the change does nothing (docs/cutter.md, "Changing the plan"). A line
+        published as it reads, closed since or not, says nothing."""
+        self.healthy()
+        backlog = self.w.published / hive.BACKLOG_FILE
+        same = [{k: v for k, v in TASKS[2].items() if k != "closed"}, TASKS[3]]
+        backlog.write_text("".join(json.dumps(t) + "\n" for t in same))
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "backlog-changed")), (0, []), lines)
+        backlog.write_text("".join(json.dumps(t) + "\n" for t in [same[0], {**TASKS[3], "title": "Gain of 3 %"}]))
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "backlog-changed")), (0, [(
+            "NOTE", "toy-0004: the backlog's line differs from the published task of the same id, and a change made after a line is published "
+                    "does nothing (the cut skips it): close the task and cut it again, and put the backlog's line back to the published words or take "
+                    "it out (docs/cutter.md, \"Changing the plan\")")]), lines)
+        backlog.unlink()
 
     def test_a_goal_on_a_sum_the_project_keeps_by_case_is_a_note(self):
         """A goal measures its subject (docs/practices.md, P27): where judge.metrics keeps a metric by case as well as its sum

@@ -261,6 +261,24 @@ for one thing, the proof at the tip (below):
   published, and is skipped: the backlog is the plan, the tasks file what is offered now. The AI cutter writes there
   what it plans beyond this cycle.
 
+**Changing the plan.** A line not published yet is the architect's to change, by a commit of their own on the
+published branch: rewritten in place under its id (a wider task, another goal), it is published as it then reads, and
+an answer the judge gave about the tip for its older words does not stand for it (nor does the architect's word
+`--failing`, given for the line as it read then); taken out, it is never published, and no later line takes its id.
+The lines that need a line taken out, or name it as their `parent`, are pointed at another in the same commit, or
+taken out too: a `needs` or a `parent` that names no task makes the whole backlog unreadable, and the cut publishes
+nothing of it until it is mended (the doctor's `backlog` line names the line that names the missing one). The change
+holds from the moment the commit lands, not from when it is written: a cut that runs before then may publish the line
+as it read. So check, just before it lands, that the id is not in `hive/tasks.jsonl` yet and that `hive cut` does
+not list it in `added`; and after it lands, that the id is still absent from the tasks file. A line already published
+is a task: it is closed and cut again, never rewritten; the doctor says `backlog-changed` (a NOTE) for a line of the
+backlog whose id is published with other words, until that line reads as the task again or is taken out (the links
+of the backlog resolve against the tasks file); a task published on purpose with other words than its plan draws it
+too. Where a cut is about to publish the line (the line is in `added`), merge the change at once or wait for the
+cut, and then take the published route. A line taken out because it was superseded goes in the charter's
+list of what not to plan, or the AI cutter may plan it again. The cutter's own proposals never remove or change a
+line of the published backlog (the gate, below); the architect's commit is not a proposal.
+
 ## The deterministic cutter
 
 `hive.py cut --out <file>` reads the settings, the tasks and the backlog on the published branch, the ledger through

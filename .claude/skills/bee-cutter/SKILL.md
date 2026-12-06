@@ -318,8 +318,9 @@ writes its `goal`, whatever the published lines do.
   and cut it again asking fewer answers if the direction is still worth trying.
 - What you plan beyond this cycle, or that waits for something, goes to the backlog with its `needs`, in the order
   it should come. Write the backlog you propose to `/tmp/backlog.jsonl`: the published one as it is
-  (`git show <commit>:hive/backlog.jsonl`, none if it is absent), your lines after it. A line of the backlog is
-  never removed or changed: the backlog is the architect's plan, and `hive cut` skips a line once it is published.
+  (`git show <commit>:hive/backlog.jsonl`, none if it is absent), your lines after it. You never remove or change
+  a line of the backlog: the backlog is the architect's plan, which the architect alone changes, by a commit of their
+  own; `hive cut` skips a line once it is published. A line you think wrong, report to the architect.
 
 ## Check
 

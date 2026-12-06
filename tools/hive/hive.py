@@ -10794,6 +10794,15 @@ def doctor_tasks(out, seen):
         seen.backlog = {}
     else:
         out.say("OK", "backlog", f"{len(seen.backlog)} planned task(s)" if seen.backlog else f"none ({BACKLOG_FILE} is optional)")
+    # A cut publishes a planned line as it reads (cut): a line of the backlog whose id is published with other words was
+    # changed after it was published, or while it was being published (docs/cutter.md, "Changing the plan").
+    changed = [task_id for task_id, line in seen.backlog.items() if task_id in seen.tasks
+               and task_json({k: v for k, v in seen.tasks[task_id].items() if k != "closed"}) != task_json(line)]
+    if changed:
+        out.say("NOTE", "backlog-changed", f"{', '.join(changed[:8])}{' and more' if len(changed) > 8 else ''}: the backlog's line differs from "
+                                           "the published task of the same id, and a change made after a line is published does nothing (the "
+                                           "cut skips it): close the task and cut it again, and put the backlog's line back to the published words or take it out "
+                                           "(docs/cutter.md, \"Changing the plan\")")
 
 
 def doctor_caller(out, seen):

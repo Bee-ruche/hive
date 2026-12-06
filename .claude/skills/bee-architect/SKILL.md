@@ -681,7 +681,17 @@ with 2 and `hive: --project: one of the projects hive/projects.json lists`. List
 - Backlog lines held back for `gate` or `files`: mend them in `hive/backlog.jsonl`, pushed to `<published>` with the
   architect's yes (one of this guide's pushes, rule 3). `needs` waits for another task to be done, and `parent` for
   another to be done or closed. `needs_closed` (a line that needs a task closed without being done, named in `need`)
-  waits for ever: write it again to need the task cut from that one, or take it out, with the same yes. For
+  waits for ever: write it again to need the task cut from that one, or take it out, with the same yes.
+  **Changing the plan** (`docs/cutter.md`, "The backlog and the charter"): a planned line not published yet that
+  turns out wrong (a wider task supersedes it, another goal fits better) is rewritten in place, under its id, or taken
+  out, by a commit on `<published>` with the same yes (a pull request, for an agent session); the lines that need one
+  taken out, or name it as `parent`, are pointed at another in the same commit, or the whole backlog does not read
+  (the doctor's `backlog` line names the line that names the missing one). Never let the cut publish a line you no
+  longer want, to close it after: a member could be dealt it meanwhile. The change holds once it lands: just before
+  merging, check that the id is not in `hive/tasks.jsonl` and that `hive cut` does not list it in `added`; after, that
+  it is still absent (the doctor's NOTE `backlog-changed` says when a published task and its backlog line differ). A
+  line already published is a task: closed and cut again, never rewritten. Give no later line the id of one taken out,
+  and write a superseded idea in the charter's list of what not to plan. For
   `not_shown_failing`, wait for the judge's proof (`tip.json`), or, once a run of the judge by hand at the
   tip showed the task failing, give the cutter the architect's word (`--failing`, `docs/cutter.md`, "The proof at the
   tip").

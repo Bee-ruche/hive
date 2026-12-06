@@ -46,7 +46,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   member new to the project: no probe), stuck, short of members. A project with nothing left to do starves: MISSING.
   So is one whose tasks left are all probes, which only members with an acceptance are dealt: a newcomer is dealt
   nothing.
-- `backlog`: `hive/backlog.jsonl`, if there is one, reads as the cutter reads it.
+- `backlog`: `hive/backlog.jsonl`, if there is one, reads as the cutter reads it. `backlog-changed`, a NOTE: a line of it whose
+  id is published with other words (changed after it was published, or while it was; [cutter.md](cutter.md),
+  "Changing the plan").
 - `goals-require`, for a project whose `judge.require` asks anything: each goal of a task still to do (open, without an
   accepted candidate) and of each line of the backlog asks what the requirements ask on the figures it names, as the
   cutter's gate holds a new task to it ([cutter.md](cutter.md), "The gate"); one that does not is WRONG (the
