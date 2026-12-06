@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 SIGN_TEST_THRESHOLD = 0.02
+EXACT_MOST = 1e15  # the largest exact figure the judge takes (the hive's own bound on a figure: hive.number)
 
 
 def sign_threshold(n, alpha=SIGN_TEST_THRESHOLD):
@@ -47,6 +48,32 @@ def sign_test(values_a, values_b, direction):
         "beyond_noise": k is not None and b_wins >= k,
         "degradation_beyond_noise": k is not None and a_wins >= k,
     }
+
+
+def exact_number(value):
+    """True for a figure an exact test reads: a whole or decimal number, never a boolean or None, at most EXACT_MOST in size
+    (the most the hive keeps of a figure: a larger one would reach it as no figure at all)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) <= EXACT_MOST  # (NaN and infinities fail it too)
+
+
+def exact_test(values_a, values_b, direction, repetitions):
+    """The verdict on an EXACT figure (a plugin's EXACT: deterministic, the same at every run), with no statistical test.
+
+    Each variant must give a number at each of the `repetitions` measured repetitions, and the same number every time: a
+    figure missing, not a number, or that differs from one repetition to the next is not exact, and ValueError says so (the
+    judge's error, never the candidate's acceptance). B is better beyond doubt when its one value is better than A's one
+    value in the figure's direction, worse when A's is better; equal values are neither."""
+    if direction not in ("higher", "lower"):
+        raise ValueError(f"direction {direction!r}: higher or lower")
+    for label, values in (("A", values_a), ("B", values_b)):
+        if len(values) != repetitions or not all(exact_number(v) for v in values):
+            raise ValueError(f"{label} did not give a number at each of the {repetitions} repetitions")
+        if len(set(values)) != 1:
+            raise ValueError(f"{label} gave {len(set(values))} different values over the repetitions (an exact figure gives one)")
+    a, b = values_a[0], values_b[0]
+    better = (b > a) if direction == "higher" else (b < a)
+    worse = (b < a) if direction == "higher" else (b > a)
+    return {"repetitions": repetitions, "value_a": a, "value_b": b, "beyond_noise": better, "degradation_beyond_noise": worse}
 
 
 def summary(values_of):
@@ -89,7 +116,9 @@ def show_table(report):
             continue
         s = m["sign_test"]
         gain = "-" if m["gain"] is None else f"{100 * m['gain']:+.2f}%"
-        if m["beyond_noise"]:
+        if m.get("exact"):
+            verdict = "exact: better" if m["beyond_noise"] else "exact: WORSE" if m["degradation_beyond_noise"] else "exact: the same"
+        elif m["beyond_noise"]:
             verdict = "improvement beyond the noise"
         elif m["degradation_beyond_noise"]:
             verdict = "DEGRADATION beyond the noise"

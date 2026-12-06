@@ -183,6 +183,9 @@ def load_plugin(tooling, options):
         raise JudgeError("incomplete plugin: " + ", ".join(missing))
     if any(not (isinstance(m, (tuple, list)) and len(m) == 3 and m[1] in DIRECTIONS) for m in plugin.METRICS):
         raise JudgeError("plugin's METRICS: (name, direction, unit) each, the direction higher or lower")
+    exact, names = getattr(plugin, "EXACT", ()), [m[0] for m in plugin.METRICS]
+    if not isinstance(exact, (tuple, list)) or any(not isinstance(n, str) or n not in names for n in exact) or len(set(exact)) != len(exact):
+        raise JudgeError("plugin's EXACT: names of its METRICS, each once (the figures that are exact: the same at every run)")
     sides = tuple(plugin.SIDES)
     if not sides or any(not inputs_module.SIDE_ALLOWED.fullmatch(s) for s in sides) or len(set(sides)) != len(sides):
         raise JudgeError("plugin's SIDES invalid")
@@ -875,23 +878,17 @@ def judged(args, parser, beginning):
             "metrics": {}, "measurements": {"A": {}, "B": {}},
         }
         report["method"].update(getattr(plugin, "METHOD", {}))
+        exact = tuple(getattr(plugin, "EXACT", ()))
+        if exact:
+            report["method"]["exact"] = EXACT_METHOD
         # A fixed metric that no scenario computes from its timed outputs is read on verification alone (ruche-0117): flagged, and
-        # never beyond the noise (its value is the same at every repetition, which the sign test would take for a sure gain).
+        # never beyond the noise (its value is the same at every repetition, which the sign test would take for a sure gain),
+        # unless the plugin declares it exact (EXACT: metrics_section).
         without_measurement = sorted((set(fixed["A"]) | set(fixed["B"])) - timed)
-        for name, direction, unit in plugin.METRICS:
-            values_a = [m.get(name) for m in measurements["A"]]
-            values_b = [m.get(name) for m in measurements["B"]]
-            a, b = stats.summary(values_a), stats.summary(values_b)
-            sign = stats.sign_test(values_a, values_b, direction)
-            report["metrics"][name] = {
-                "direction": direction, "unit": unit, "A": a, "B": b, "gain": stats.relative_gain(a["median"], b["median"], direction),
-                "beyond_noise": sign["beyond_noise"] and name not in without_measurement,
-                "degradation_beyond_noise": sign["degradation_beyond_noise"], "verification_only": name in without_measurement,
-                "sign_test": sign,
-                "minmax_disjoint": (a["median"] is not None and b["median"] is not None and (a["max"] < b["min"] or b["max"] < a["min"])),
-            }
-            report["measurements"]["A"][name] = a["median"]
-            report["measurements"]["B"][name] = b["median"]
+        report["metrics"] = metrics_section(plugin.METRICS, exact, measurements, without_measurement, args.repetitions)
+        for name, metric in report["metrics"].items():
+            report["measurements"]["A"][name] = metric["A"]["median"]
+            report["measurements"]["B"][name] = metric["B"]["median"]
 
         # 3. Instruction count: Valgrind in the container, the whole process, its summary read by chrono.
         if not args.no_instructions and plugin.INSTRUCTIONS:
@@ -976,6 +973,46 @@ def judged(args, parser, beginning):
     text = write_report(args.json, report)
     print(text)
     return 0
+
+
+EXACT_METHOD = ("an exact figure (the plugin's EXACT) takes no statistical test: A must give one and the same number at every measured "
+                "repetition, and B too, or the judge stops with an error (code 2: never an acceptance); B is better beyond doubt when "
+                "its value is better than A's. A figure no scenario returns is read on verification alone, one run of each variant, "
+                "the same value at every repetition")
+
+
+def metrics_section(metrics, exact, measurements, without_measurement, repetitions):
+    """judge.json's « metrics »: for each of the plugin's METRICS (name, direction, unit), A's and B's values over the measured
+    repetitions (`measurements`: {variant: [{name: value}], one per repetition}), the median gain, and whether B is better or
+    worse beyond the noise.
+
+    A measured figure takes the sign test (stats.sign_test); a fixed figure no scenario returns (`without_measurement`, read on
+    verification alone) is never beyond the noise, the same value at every repetition. A figure the plugin declares EXACT takes
+    stats.exact_test instead, whether a scenario returns it or not: one number for A and one for B at every repetition, else
+    JudgeError; B better than A, or worse, is then certain. Its entry says « exact »: true (false for every other)."""
+    section = {}
+    for name, direction, unit in metrics:
+        values_a = [m.get(name) for m in measurements["A"]]
+        values_b = [m.get(name) for m in measurements["B"]]
+        verdict = None
+        if name in exact:  # (first: a value that is no number is said so, before any statistic reads it)
+            try:
+                verdict = stats.exact_test(values_a, values_b, direction, repetitions)
+            except ValueError as error:
+                raise JudgeError(f"the exact figure {clean(name, 60)} is not exact: {error}: the plugin or the judge is wrong") from None
+        a, b = stats.summary(values_a), stats.summary(values_b)
+        sign = stats.sign_test(values_a, values_b, direction)
+        entry = {
+            "direction": direction, "unit": unit, "A": a, "B": b, "gain": stats.relative_gain(a["median"], b["median"], direction),
+            "beyond_noise": sign["beyond_noise"] and name not in without_measurement,
+            "degradation_beyond_noise": sign["degradation_beyond_noise"], "verification_only": name in without_measurement,
+            "sign_test": sign, "exact": False,
+            "minmax_disjoint": (a["median"] is not None and b["median"] is not None and (a["max"] < b["min"] or b["max"] < a["min"])),
+        }
+        if verdict is not None:
+            entry.update(exact=True, beyond_noise=verdict["beyond_noise"], degradation_beyond_noise=verdict["degradation_beyond_noise"])
+        section[name] = entry
+    return section
 
 
 def write_report(path, report):

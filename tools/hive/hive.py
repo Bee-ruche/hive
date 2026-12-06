@@ -512,7 +512,7 @@ NEED_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 REGISTRY_MARKS = ("in_service",)
 # The judge's settings a project's file may give (judge): those load_config holds, and those the judge's own functions
 # read when the judging step makes them (the_common_judge, the_reference_judge).
-JUDGE_KEYS = ("kind", "metrics", "require", "confirm", "history", "repetitions", "timeout_seconds", "options")
+JUDGE_KEYS = ("kind", "metrics", "require", "confirm", "history", "repetitions", "timeout_seconds", "options", "options_task")
 ACCOUNT_AGE_MOST = 3650  # the oldest a project may ask an account to be (members.min_account_age_days): ten years
 MEMBERS_NAMED_MOST = 1000  # the most accounts a project's file names in members.only and members.banned together (members_named_refusal)
 REPETITIONS_MOST = 1_000  # how many times the common judge may take each measure (judge.repetitions)
@@ -909,6 +909,9 @@ def config_of(raw, path, repository=None):
     for key, most in (("repetitions", REPETITIONS_MOST), ("timeout_seconds", JUDGEMENT_SECONDS_MOST)):
         if key in judge and (type(judge[key]) is not int or not 1 <= judge[key] <= most):
             raise HiveError(f"{path}: judge.{key}: a whole number, from 1 to {most}")
+    if judge.get("options_task") is not None and not (isinstance(judge["options_task"], str) and TASK_ID.match(judge["options_task"])):
+        raise HiveError(f"{path}: judge.options_task: the id of a task of the project (project-0001), whose options the common judge "
+                        "is given when it judges no task's candidate (its image, the tip measured)")
     config["guardians"] = guardians_of(raw.get("guardians"), judge, path)
     # A banned account is one whose forks the hive does not read; a guardian is one whose fork it reads for its
     # rulings. An account named both is a file that says two things of it, and the file does not load. (By number:
@@ -1280,7 +1283,8 @@ def check_goals(config, tasks):
     """A goal names figures the judge gives: a task whose goal could never be met is a mistake to fix, not to run.
     A goal on a figure holds one of the judge's proofs the project takes (judge.confirm), with a minimum of 1 or more:
     a measure accepts no candidate alone, whatever the project and whatever its judge. A project that takes no proof
-    has goals of the kind « correct » only."""
+    has goals of the kind « correct » only. A goal's own figure is never base_<metric>, the tip's value of an exact
+    figure (judge_figures): an absolute goal names the candidate's, value_<metric>, with its own proof beside it (sure_<metric>)."""
     confirm = config["judge"]["confirm"]
     for task in tasks.values():
         goal = task.get("goal") or {"kind": "correct"}
@@ -1290,6 +1294,13 @@ def check_goals(config, tasks):
             continue
         if goal.get("kind") != "metric" or not condition_ok(goal, config["judge"]["metrics"]):
             raise HiveError(f"task {task['id']}: goal: « correct », or « metric » on a figure listed in the project's judge.metrics")
+        if goal["name"].startswith("base_"):
+            raise HiveError(f"task {task['id']}: goal: its own figure is the candidate's; base_<metric> is the tip's value, which no "
+                            "candidate changes (value_<metric> is the candidate's)")
+        own = goal["name"][len("value_"):] if goal["name"].startswith("value_") else None
+        if own is not None and not any(c.get("name") == PROOF + own and c.get("min", 0) >= 1 for c in [goal, *goal.get("and", [])]):
+            raise HiveError(f"task {task['id']}: goal: a bound on value_{own} holds its own proof, {PROOF}{own} with a minimum of 1: the candidate is "
+                            "better than the tip on that very figure")
         if not any(c.get("name") in confirm and c.get("min", 0) >= 1 for c in [goal, *goal.get("and", [])]):
             raise HiveError(f"task {task['id']}: goal: it must hold one of the judge's proofs the project takes (judge.confirm), with a "
                             "minimum of 1 or more; a project that lists none takes goals of the kind « correct » only")
@@ -1375,6 +1386,9 @@ def settings_from(settings, listed, repository):
     tasks = tasks_of(listed.decode("utf-8").split("\n"), TASKS_FILE)
     check_goals(config, tasks)
     check_links(tasks)
+    named = config["judge"].get("options_task")
+    if named is not None and named not in tasks:
+        raise HiveError(f"{PROJECT_FILE}: judge.options_task: {named} is no task of {TASKS_FILE}")
     return config, tasks
 
 
@@ -6870,16 +6884,63 @@ JUDGE_IMAGES = {"common": ("tools/judge/judge.py", "--tooling", "tree", "--image
                 "proof": ("tools/judge/proof.py", "--tip", "tree", "--image-only")}
 
 
-def judge_image(registry_root, kind, tree):
-    """The command that makes the image of a kind of judge, from the project's own tree."""
+def judge_image(registry_root, kind, tree, options=None):
+    """The command that makes the image of a kind of judge, from the project's own tree. The common judge loads the
+    project's plug-in to learn its packages: it is given the options it is judged with (`options`: judge_options), as a
+    judgement gives them."""
     program, *words = JUDGE_IMAGES[kind]
-    return [sys.executable, str(Path(registry_root) / program), *(str(tree) if word == "tree" else word for word in words)]
+    command = [sys.executable, str(Path(registry_root) / program), *(str(tree) if word == "tree" else word for word in words)]
+    if kind == "common":
+        for key, value in (options or {}).items():
+            command += ["--option", f"{key}={value}"]
+    return command
+
+
+def options_task(config, tasks):
+    """The task whose options the common judge is given when it judges no task's candidate (its image, the tip measured):
+    the one the project's file names (judge.options_task), else the first open task of the file, else its first task; None for a
+    file with no task."""
+    named = config["judge"].get("options_task")
+    if named is not None:
+        return tasks.get(named)
+    return next((task for task in tasks.values() if not task.get("closed")), next(iter(tasks.values()), None))
+
+
+def judge_options(config, tasks):
+    """The plug-in's options for the common judge's image: the project's (judge.options), then those of options_task, as a
+    judgement merges a task's over the project's (common_judge): options its plug-in takes when it judges, nothing else (until
+    then it was given none here)."""
+    project, task = config["judge"].get("options"), (options_task(config, tasks) or {}).get("options")
+    return {**(project if isinstance(project, dict) else {}), **(task if isinstance(task, dict) else {})}
 
 
 # The kinds of suspect the common judge counts (tools/judge/judge.py: SEVERITY, its own words; a test holds the two
 # lists equal). The hive reads no other key of that count.
 SUSPECT_KINDS = ("incomplete_analysis", "architecture", "forbidden_call", "forbidden_symbol", "instruction", "bytes", "section",
                  "symbol", "defined_symbol", "external_call", "source")
+
+
+EXACT_PREFIXES = ("value_", "base_")  # an exact figure's own values: the candidate's (value_<metric>) and the tip's (base_<metric>)
+
+
+def exact_values(metric):
+    """(the tip's value, the candidate's value, the candidate's is better, it is worse) of a figure the common judge's
+    report says exact (its « exact »: true, the plugin's EXACT: judge_figures asks), or None. Read again here rather than taken on the judge's word:
+    A's values over the repetitions all one number, B's too, each a figure the hive accepts (number), the direction higher
+    or lower. Anything else gives no value at all: a goal on it is then not met."""
+    if metric.get("direction") not in ("higher", "lower"):
+        return None
+    found = []
+    for side in ("A", "B"):
+        summary = metric.get(side)
+        values = summary.get("values") if isinstance(summary, dict) else None
+        if not (isinstance(values, list) and values and all(number(v) and v == values[0] for v in values)
+                and all(summary.get(k) == values[0] and number(summary.get(k)) for k in ("median", "min", "max"))):
+            return None
+        found.append(values[0])
+    base, value = found
+    higher = metric["direction"] == "higher"
+    return base, value, (value > base if higher else value < base), (value < base if higher else value > base)
 
 
 def judge_figures(published, report_path):
@@ -6889,6 +6950,13 @@ def judge_figures(published, report_path):
     of the outputs). A count made by a tool that runs the program inside itself (the report's « instructions ») gives
     a gain and a worse_, and no sure_, under whatever name the project's plug-in gave it. Which of the sure_ figures
     are proofs is the project's to say (judge.confirm): those the judged program cannot bear upon.
+
+    An EXACT figure of the report's « metrics » (the plugin's EXACT, docs/common-judge.md) also gives its absolute values,
+    value_<metric> (the candidate's) and base_<metric> (the tip's), whatever the gain (none when the tip's value is 0); its
+    sure_ is 1 only when the judge says so and those values say so too (exact_values), its worse_ 1 when either says it
+    is worse (a worse_ can only refuse); a figure said exact whose values are not one number each gives no value and a
+    sure_ of 0. A goal may then ask « value_<metric> at most X ». A measured figure gives none: its median is the
+    machine's as much as the candidate's.
 
     suspects_<kind> says how many of the suspects are of each kind the judge knows (SUSPECT_KINDS), for the kinds it
     counted at least one of: a member whose candidate fell on the project's bound on suspects reads which of the
@@ -6906,12 +6974,24 @@ def judge_figures(published, report_path):
         for family, proves in ((report.get("metrics") or {}, True), (report.get("instructions") or {}, False)):
             for name, metric in family.items():
                 key = re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_")[:50]
-                if key and isinstance(metric, dict) and number(metric.get("gain")):
+                if not (key and isinstance(metric, dict)):
+                    continue
+                if number(metric.get("gain")):
                     figures[f"gain_{key}"] = metric["gain"]
                     figures[f"worse_{key}"] = 1 if metric.get("degradation_beyond_noise") is True else 0
-                    figures.pop(f"{PROOF}{key}", None)
+                    for gone in (PROOF, *EXACT_PREFIXES):  # (a later figure of the same name replaces the earlier one's)
+                        figures.pop(f"{gone}{key}", None)
                     if proves:
                         figures[f"{PROOF}{key}"] = 1 if metric.get("beyond_noise") is True else 0
+                if proves and metric.get("exact") is True:
+                    exact = exact_values(metric)
+                    if exact is None:  # (said exact, and its values are not: no proof, nothing absolute)
+                        figures[f"{PROOF}{key}"] = 0
+                        continue
+                    base, value, better, worse = exact
+                    figures[f"value_{key}"], figures[f"base_{key}"] = value, base
+                    figures[f"worse_{key}"] = 1 if worse or metric.get("degradation_beyond_noise") is True else 0
+                    figures[f"{PROOF}{key}"] = 1 if better and metric.get("beyond_noise") is True else 0
     except (OSError, ValueError, AttributeError, TypeError):
         pass  # no figure beyond report.py's: a goal on a gain is then not met
     return figures
@@ -7172,10 +7252,10 @@ def cmd_image(args):
     work tree, at that very commit: judging_plan). A project that is paused, or a plan that says so, makes none."""
     repository = repository_of(args)
     made, commit = judging_plan(args)
-    config, _ = settings_at(args.repo, commit, repository)
+    config, tasks = settings_at(args.repo, commit, repository)
     if paused(config) or made.get("paused"):
         return
-    made_it = subprocess.run(judge_image(args.registry, config["judge"]["kind"], args.repo), stdin=subprocess.DEVNULL)
+    made_it = subprocess.run(judge_image(args.registry, config["judge"]["kind"], args.repo, judge_options(config, tasks)), stdin=subprocess.DEVNULL)
     if made_it.returncode != 0:
         raise HiveError(f"the judge's image could not be made ({config['judge']['kind']}, code {made_it.returncode}): nothing is judged")
 
@@ -11385,15 +11465,16 @@ def mount_trial(registry, parent=None):
     return reason
 
 
-def make_image(registry, kind, tree):
+def make_image(registry, kind, tree, options=None):
     """The judge's image, made as the run's judging job makes it (cmd_image: judge_image), from the project's own tree.
     The one step with the network, before any of the project's code runs. True if it was made."""
-    return subprocess.run(judge_image(registry, kind, tree), stdin=subprocess.DEVNULL).returncode == 0
+    return subprocess.run(judge_image(registry, kind, tree, options), stdin=subprocess.DEVNULL).returncode == 0
 
 
 def measure_tasks(kind, manifest, config, tasks):
     """The tasks the tip is judged for, as the judge takes them: the common judge, one, with the project's own options
-    (judge.options) and none of a task's; a relay judge, one, its files the program's paths; a reference judge, one for
+    (judge.options) and the options of options_task (the task the file names, else its first), as a judgement of that
+    task's candidate merges them; a relay judge, one, its files the program's paths; a reference judge, one for
     each unit the open tasks name (each a whole judgement of its own), or the manifest's first unit where none does; a
     proof judge, one, the proof file of the first statement an open task names, or of the manifest's first statement.
     Each named so that no task of the project is taken for it."""
@@ -11408,7 +11489,8 @@ def measure_tasks(kind, manifest, config, tasks):
         named = sorted({(task.get("options") or {}).get("unit") for task in tasks.values() if not task.get("closed")} & set(manifest["units"]))
         units = named or sorted(manifest["units"])[:1]
         return [{"id": f"{name}-{unit}", "files": list(manifest["units"][unit]["files"]), "options": {"unit": unit}} for unit in units]
-    return [{"id": name, "files": []}]
+    options = (options_task(config, tasks) or {}).get("options")
+    return [{"id": name, "files": [], **({"options": dict(options)} if isinstance(options, dict) and options else {})}]
 
 
 def measure_clock():
@@ -11795,7 +11877,7 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
     out, repo = Doctor(), args.repo
     image = work / "image"
     materialize(repo, tree_of(repo, published), image)  # (the project's own tree at its published branch, as the run's image step takes it)
-    if not make_image(args.registry, kind, image):
+    if not make_image(args.registry, kind, image, judge_options(config, tasks)):
         raise HiveError(f"the judge's image could not be made ({kind}): nothing is measured")
     out.say("OK", "image", f"the {kind} judge's image, made from {published}")
     (work / "judge").mkdir()

@@ -3898,6 +3898,102 @@ exec {real} "$@"
             path.write_text(json.dumps(other), encoding="utf-8")
             self.assertEqual(hive.judge_figures({"suspects": "0", "outputs_compared": "12"}, path), {"suspects": 0, "outputs_compared": 12})
 
+    def test_an_exact_figure_gives_its_two_values_and_a_goal_may_bound_the_candidates(self):
+        """An exact figure of the common judge's report (« exact »: true, the plug-in's EXACT) gives value_<metric> (the
+        candidate's) and base_<metric> (the tip's) whatever its gain, read again from the report's values: its sure_ only
+        when those values and the judge both say the candidate is better, its worse_ when either says it is worse. Values
+        that are not one number for each side give no value and no proof. A measured figure, or a count, gives none."""
+        def exact(a, b, direction="lower", gain=None, better=None, worse=None, **more):
+            def side(values):
+                return {"median": values[0] if values else None, "min": min(values) if values else None,
+                        "max": max(values) if values else None, "values": values}
+            return {"exact": True, "direction": direction, "A": side(a), "B": side(b), "gain": gain,
+                    "beyond_noise": better if better is not None else (b[0] < a[0] if direction == "lower" else b[0] > a[0]),
+                    "degradation_beyond_noise": worse if worse is not None else (b[0] > a[0] if direction == "lower" else b[0] < a[0]), **more}
+        metrics = {
+            "Frames missed": exact([10] * 3, [9] * 3, gain=0.1),
+            "excess": exact([0] * 3, [-3] * 3),
+            "score": exact([2.5], [3.0], "higher", gain=0.2),
+            "same": exact([4] * 2, [4] * 2, gain=0.0),
+            "worse": exact([4] * 2, [5] * 2, gain=-0.25),
+            "liar": exact([10] * 3, [11] * 3, gain=-0.1, better=True, worse=False),
+            "uneven": exact([10, 10, 11], [9] * 3, gain=0.1, better=True),
+            "summary_off": {**exact([10] * 3, [9] * 3, gain=0.1), "B": {"median": 8, "min": 9, "max": 9, "values": [9, 9, 9]}},
+            "boolean": exact([True] * 2, [False] * 2, gain=1.0),
+            "no_values": {**exact([10], [9], gain=0.1), "A": {"median": 10, "min": 10, "max": 10, "values": []}},
+            "sideways": exact([10], [9], gain=0.1, direction="down", better=True, worse=False),
+            "string": {**exact([10], [9], gain=0.1), "exact": "true"},
+            "bool_summary": {**exact([1], [0], gain=1.0), "A": {"median": True, "min": 1, "max": 1, "values": [1]}},
+            "values_int": {**exact([10], [9], gain=0.1), "B": {"median": 9, "min": 9, "max": 9, "values": 9}},
+            "side_none": {**exact([10], [9], gain=0.1), "A": None},
+            "flagged": exact([10], [10], gain=0.0, worse=True),
+            "unproved": exact([10], [9], gain=0.1, better=False),
+            "values_off": {**exact([10], [9], gain=0.1), "A": {"median": 10, "min": 10, "max": 10, "values": [10, 12]}},
+            "bool_values": {**exact([1], [0], gain=1.0), "A": {"median": 1, "min": 1, "max": 1, "values": [True]}},
+            "same_up_flagged": exact([4], [4], "higher", gain=0.0, better=True),
+            "same_down_flagged": exact([4], [4], "lower", gain=0.0, better=True),
+            "timed": {"gain": 0.3, "beyond_noise": True, "degradation_beyond_noise": False, "A": {"median": 1.0, "values": [1.0]},
+                      "B": {"median": 0.7, "values": [0.7]}, "exact": False, "direction": "lower"},
+        }
+        path = Path(tempfile.mkdtemp(dir=self.tmp.name)) / "judge.json"
+        path.write_text(json.dumps({"judge": {}, "metrics": metrics, "instructions": {"instructions_c": exact([100], [90], gain=0.1)}}),
+                        encoding="utf-8")
+        figures = hive.judge_figures({"suspects": "0", "outputs_compared": "12"}, path)
+        self.assertEqual(figures, {
+            "suspects": 0, "outputs_compared": 12,
+            "gain_frames_missed": 0.1, "worse_frames_missed": 0, "sure_frames_missed": 1, "value_frames_missed": 9, "base_frames_missed": 10,
+            "value_excess": -3, "base_excess": 0, "worse_excess": 0, "sure_excess": 1,
+            "gain_score": 0.2, "worse_score": 0, "sure_score": 1, "value_score": 3.0, "base_score": 2.5,
+            "gain_same": 0.0, "worse_same": 0, "sure_same": 0, "value_same": 4, "base_same": 4,
+            "gain_worse": -0.25, "worse_worse": 1, "sure_worse": 0, "value_worse": 5, "base_worse": 4,
+            "gain_liar": -0.1, "worse_liar": 1, "sure_liar": 0, "value_liar": 11, "base_liar": 10,
+            "gain_uneven": 0.1, "worse_uneven": 0, "sure_uneven": 0,
+            "gain_summary_off": 0.1, "worse_summary_off": 0, "sure_summary_off": 0,
+            "gain_boolean": 1.0, "worse_boolean": 0, "sure_boolean": 0,
+            "gain_no_values": 0.1, "worse_no_values": 0, "sure_no_values": 0,
+            "gain_sideways": 0.1, "worse_sideways": 0, "sure_sideways": 0,
+            "gain_string": 0.1, "worse_string": 0, "sure_string": 1,
+            "gain_bool_summary": 1.0, "worse_bool_summary": 0, "sure_bool_summary": 0,
+            "gain_values_int": 0.1, "worse_values_int": 0, "sure_values_int": 0,
+            "gain_side_none": 0.1, "worse_side_none": 0, "sure_side_none": 0,
+            "gain_flagged": 0.0, "worse_flagged": 1, "sure_flagged": 0, "value_flagged": 10, "base_flagged": 10,
+            "gain_unproved": 0.1, "worse_unproved": 0, "sure_unproved": 0, "value_unproved": 9, "base_unproved": 10,
+            "gain_values_off": 0.1, "worse_values_off": 0, "sure_values_off": 0,
+            "gain_bool_values": 1.0, "worse_bool_values": 0, "sure_bool_values": 0,
+            "gain_same_up_flagged": 0.0, "worse_same_up_flagged": 0, "sure_same_up_flagged": 0, "value_same_up_flagged": 4, "base_same_up_flagged": 4,
+            "gain_same_down_flagged": 0.0, "worse_same_down_flagged": 0, "sure_same_down_flagged": 0, "value_same_down_flagged": 4,
+            "base_same_down_flagged": 4,
+            "gain_timed": 0.3, "worse_timed": 0, "sure_timed": 1,
+            "gain_instructions_c": 0.1, "worse_instructions_c": 0})
+        # A later entry of the same name, with a gain, replaces the exact one's figures, its values included.
+        path.write_text(json.dumps({"judge": {}, "metrics": {"frames": exact([10], [9], gain=0.1)},
+                                    "instructions": {"Frames": {"gain": 0.4, "degradation_beyond_noise": False}}}), encoding="utf-8")
+        self.assertEqual(hive.judge_figures({}, path), {"gain_frames": 0.4, "worse_frames": 0})
+        # An absolute goal: the candidate's value within a bound, a proof beside it, read from what the project keeps.
+        kept = hive.clean_report(figures, ["value_frames_missed", "base_frames_missed", "sure_frames_missed", "value_excess", "sure_excess"])
+        goal = {"kind": "metric", "name": "value_frames_missed", "max": 9, "and": [{"name": "sure_frames_missed", "min": 1}]}
+        self.assertTrue(hive.goal_met({"goal": goal}, kept))
+        self.assertFalse(hive.goal_met({"goal": {**goal, "max": 8}}, kept))
+        self.assertFalse(hive.goal_met({"goal": goal}, {**kept, "sure_frames_missed": 0}))
+        self.assertFalse(hive.goal_met({"goal": goal}, {k: v for k, v in kept.items() if k != "value_frames_missed"}), "no value, no goal")
+        self.assertTrue(hive.goal_met({"goal": {"kind": "metric", "name": "value_excess", "max": -1, "and": [{"name": "sure_excess", "min": 1}]}}, kept))
+        self.assertFalse(hive.goal_met({"goal": {"kind": "metric", "name": "value_excess", "max": -4, "and": [{"name": "sure_excess", "min": 1}]}}, kept))
+        # check_goals: such a goal loads; one whose own figure is the tip's value (base_) does not, whatever stands beside it.
+        config = {"judge": {"metrics": ["value_frames_missed", "base_frames_missed", "sure_frames_missed"], "confirm": ["sure_frames_missed"]}}
+        hive.check_goals(config, {"liero-0001": {"id": "liero-0001", "goal": goal}})
+        hive.check_goals(config, {"liero-0001": {"id": "liero-0001", "goal": {**goal, "and": [*goal["and"], {"name": "base_frames_missed", "min": 1}]}}})
+        for wrong in ({**goal, "name": "base_frames_missed"}, {"kind": "metric", "name": "base_frames_missed", "max": 0}):
+            with self.subTest(goal=wrong), self.assertRaisesRegex(hive.HiveError, "liero-0001: goal: its own figure is the candidate's"):
+                hive.check_goals(config, {"liero-0001": {"id": "liero-0001", "goal": wrong}})
+        # A bound on value_<metric> holds that very figure's proof: the candidate is better than the tip on it, not on another.
+        config["judge"]["metrics"] += ["sure_speed"]
+        config["judge"]["confirm"] += ["sure_speed"]
+        hive.check_goals(config, {"liero-0001": {"id": "liero-0001", "goal": {**goal, "and": [{"name": "sure_speed", "min": 1}, *goal["and"]]}}})
+        for wrong in ({**goal, "and": [{"name": "sure_speed", "min": 1}]}, {**goal, "and": [{"name": "sure_frames_missed", "min": 0.5}]},
+                      {**goal, "and": [{"name": "sure_frames_missed", "max": 1}, {"name": "sure_speed", "min": 1}]}):
+            with self.subTest(goal=wrong), self.assertRaisesRegex(hive.HiveError, "liero-0001: goal: a bound on value_frames_missed holds its own proof"):
+                hive.check_goals(config, {"liero-0001": {"id": "liero-0001", "goal": wrong}})
+
     def test_a_goal_on_a_figure_always_holds_a_proof_the_project_takes(self):
         """No measure accepts a candidate alone, whatever the project and whatever its judge: a goal on a figure holds one
         of the judge's proofs the project takes (judge.confirm: figures named sure_<measure>), with a minimum of 1 or
@@ -11097,6 +11193,60 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
             self.step(judge, *image(hashlib.sha256((judge / "taken/plan/plan.json").read_bytes()).hexdigest()))
             self.assertEqual(made, [], "a plan that says the project is paused: no image")
 
+    def test_the_common_judges_image_is_made_with_the_options_it_judges_with(self):
+        """The common judge loads the project's plug-in to make its image: it is given the project's options and those of
+        the task the file names (judge.options_task), else of its first task, as a judgement gives a task's over the
+        project's. The other kinds take no option there."""
+        self.assertEqual(hive.judge_image("/protocol", "common", "/project", {"code": "d13/n33", "level": 9}),
+                         [sys.executable, "/protocol/tools/judge/judge.py", "--tooling", "/project", "--image-only",
+                          "--option", "code=d13/n33", "--option", "level=9"])
+        self.assertEqual(hive.judge_image("/protocol", "relay", "/project", {"code": "x"}),
+                         [sys.executable, "/protocol/tools/judge/relay.py", "--tip", "/project", "--image-only"])
+        config = {"judge": {"options": {"code": "d0", "seed": "1"}}}
+        tasks = {"toy-0002": {"id": "toy-0002", "options": {"code": "d2"}}, "toy-0001": {"id": "toy-0001", "options": {"code": "d1", "x": 1}},
+                 "toy-0003": {"id": "toy-0003"}, "toy-0004": {"id": "toy-0004", "options": ["code"]}}
+        for named, task, options in ((None, "toy-0002", {"code": "d2", "seed": "1"}), ("toy-0001", "toy-0001", {"code": "d1", "x": 1, "seed": "1"}),
+                                     ("toy-0003", "toy-0003", {"code": "d0", "seed": "1"}), ("toy-0004", "toy-0004", {"code": "d0", "seed": "1"})):
+            with self.subTest(named=named):
+                given = {"judge": {**config["judge"], **({"options_task": named} if named else {})}}
+                self.assertEqual((hive.options_task(given, tasks)["id"], hive.judge_options(given, tasks)), (task, options))
+        self.assertEqual((hive.options_task({"judge": {}}, {}), hive.judge_options({"judge": {}}, {})), (None, {}))
+        closed = {"toy-0009": {"id": "toy-0009", "closed": True, "options": {"code": "d9"}}, **tasks}
+        self.assertEqual(hive.options_task({"judge": {}}, closed)["id"], "toy-0002", "the first open task")
+        self.assertEqual(hive.options_task({"judge": {"options_task": "toy-0009"}}, closed)["id"], "toy-0009", "named: closed or not")
+        self.assertEqual(hive.options_task({"judge": {}}, {"toy-0009": closed["toy-0009"]})["id"], "toy-0009", "no open task: the first")
+        self.assertEqual(hive.judge_options({"judge": {"options": "code"}}, tasks), {"code": "d2"})
+        with mock.patch.object(hive.subprocess, "run", side_effect=lambda command, **_: subprocess.CompletedProcess(command, 0)) as ran:
+            self.assertTrue(hive.make_image("/protocol", "common", "/project", {"code": "d1"}))
+        self.assertEqual(ran.call_args.args[0][-2:], ["--option", "code=d1"])
+        for wrong in (5, "toy 1", ["toy-0001"], "", "toy-1"):
+            self.w.set_config({"judge": {**JUDGE, "options_task": wrong}})
+            with self.subTest(options_task=wrong), self.assertRaisesRegex(hive.HiveError, "judge.options_task: the id of a task of the project"):
+                self.w.load()
+        self.w.set_config({"judge": {**JUDGE, "options_task": None}})
+        self.assertIsNone(self.w.load()[0]["judge"]["options_task"], "null: as if the file said nothing")
+        self.w.set_config({"judge": {**JUDGE, "options_task": "toy-0002"}})
+        self.assertEqual(self.w.load()[0]["judge"]["options_task"], "toy-0002")
+        self.w.set_config({"judge": {**JUDGE, "options": {"code": "d0"}}})
+        self.w.tasks_file.write_text("".join(json.dumps(dict(task, options={"code": "d13/n33"}) if task["id"] == "toy-0001" else task) + "\n"
+                                             for task in TASKS))
+        self.w.fork("bob", 102).submit("toy-0001", content=LIB + "/* FAST */\n")
+        plan, judge = self.job("plan"), self.job("judge")
+        digest = self.plan_step(plan)
+        self.carry(plan, judge, candidates=False)
+        made, real = [], subprocess.run
+
+        def run(command, **options):
+            if command[:1] == [sys.executable]:
+                made.append(command)
+                return subprocess.CompletedProcess(command, 0)
+            return real(command, **options)
+        with mock.patch.object(hive.subprocess, "run", side_effect=run):
+            self.step(judge, "image", "--registry", "protocol", "--project", "Bee-ruche/toy", "--repo", "project", "--plan", "taken/plan/plan.json",
+                      "--plan-sha256", digest)
+        self.assertEqual(made, [[sys.executable, str(judge / "protocol/tools/judge/judge.py"), "--tooling", str(judge / "project"), "--image-only",
+                                 "--option", "code=d13/n33"]])
+
 
 class TestAWorkerReadsTheProjectWhereTheHiveDoes(Volunteer):
     """A worker is told the project's repository (its prompt names it); it reads the project's settings and tasks on
@@ -15313,7 +15463,8 @@ class TestTheSettingsList(unittest.TestCase):
             hive.the_common_judge("registry", config["judge"], "work")
             hive.the_reference_judge("registry", config["judge"], "work")
         judged = {"judge.repetitions": common.call_args.kwargs["repetitions"], "judge.options": dict(common.call_args.kwargs["options"]),
-                  "judge.timeout_seconds": common.call_args.kwargs["timeout"]}
+                  "judge.timeout_seconds": common.call_args.kwargs["timeout"],
+                  "judge.options_task": config["judge"].get("options_task")}  # (read with .get where it is read: options_task)
         self.assertEqual(reference.call_args.kwargs["timeout"], judged["judge.timeout_seconds"], "the two kinds of judge take the same time by default")
         # Every place the tool reads a judge's setting with a value of its own for a file that gives none (the judging
         # step's own time per judgement among them) takes the list's.
@@ -20847,6 +20998,7 @@ class TestTheMeasure(Base):
         super().setUp()
         self.w.set_config({"protected": ["tests/**", "bee/**"]})
         self.registry, self.hive_commit, self.off_main = self.hives_clone()
+        self.image_options = []  # the options each image was made with (judge_options)
         self.asked = []
         self.trials, self.trial_environments = [], []  # the parent folder given to each trial mount, and the environment it ran in
         self.gate_said, self.gate_trees = self.PROOF_GATE_OK, []  # what the statements' gate says (a proof project's), the trees it was given
@@ -20875,7 +21027,8 @@ class TestTheMeasure(Base):
                 mock.patch.object(hive, "docker_here", return_value=docker), \
                 mock.patch.object(hive, "mount_trial", side_effect=lambda registry, parent: (
                     self.trials.append(parent), self.trial_environments.append(dict(os.environ)), None if root else self.TRIAL_REFUSED)[-1]), \
-                mock.patch.object(hive, "make_image", side_effect=lambda registry, kind, tree: made.append((kind, sorted(os.listdir(tree)))) or image), \
+                mock.patch.object(hive, "make_image", side_effect=lambda registry, kind, tree, options=None: (
+                    made.append((kind, sorted(os.listdir(tree)))), self.image_options.append(options), image)[-1]), \
                 mock.patch.object(hive, "judge_of", return_value=self.stand_in(answers)), \
                 mock.patch.object(hive, "statements_gate", side_effect=lambda registry, tree, workdir: (
                     self.gate_trees.append((tree, sorted(os.listdir(tree)))), self.gate_said)[-1]), \
@@ -21025,6 +21178,33 @@ class TestTheMeasure(Base):
         self.assertIn("the judge's own proof called that noise a gain 1 time(s) of 3, which only a floor guards", floor)
         self.assertTrue(self.line(lines, "CANNOT phases: ").startswith("CANNOT phases: the common judge's plug-in"))
         self.assertIn("judge.timeout_seconds: propose 240. Rule: 2 times the longest judgement on this machine (120 s)", " ".join(self.decided(lines)))
+
+    def test_a_common_project_is_measured_and_its_image_made_with_the_options_of_its_first_or_named_task(self):
+        """The common judge's plug-in, when no task's candidate is judged, is given the project's options and those of one
+        task over them: the task the file names (judge.options_task), else the file's first. The image is made with the
+        same; a project and tasks with no options give none, as before."""
+        self.healthy()
+        answers = [{"code": 0, "report": {"gain": 0.0, "sure_gain": 0, "outputs_compared": 12}}] * 4
+        code, lines, _ = self.measure(answers[:1], "--times", "1", "--plugin-runs-here")
+        self.assertEqual(code, 0, lines)
+        self.assertEqual((self.asked[-1]["task"], self.image_options), ({"id": "toy-measure", "files": []}, [{}]), "no option anywhere: none")
+        tasks = [{"id": "toy-0007", "title": "Second by id, first in the file", "files": ["lib.c"], "options": {"code": "d13/n33", "level": 9}},
+                 {"id": "toy-0001", "title": "Make f0 faster", "files": ["lib.c"], "options": {"code": "d12/n173"}},
+                 {"id": "toy-0002", "title": "Work in src", "files": ["src/"], "options": {}}]
+        self.w.tasks_file.write_text("".join(json.dumps(task) + "\n" for task in tasks))
+        for named, task_options in ((None, {"code": "d13/n33", "level": 9}), ("toy-0001", {"code": "d12/n173"}), ("toy-0002", None)):
+            with self.subTest(named=named):
+                self.w.set_config({"protected": ["tests/**", "bee/**"], "judge": {**JUDGE, "options": {"code": "d0", "seed": "1"},
+                                                                                 **({"options_task": named} if named else {})}})
+                self.image_options.clear()
+                code, lines, _ = self.measure(answers[:1], "--times", "1", "--plugin-runs-here")
+                self.assertEqual(code, 0, lines)
+                self.assertEqual(self.asked[-1]["task"], {"id": "toy-measure", "files": [], **({"options": task_options} if task_options else {})})
+                self.assertEqual(self.image_options, [{"code": "d0", "seed": "1", **(task_options or {})}])
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "judge": {**JUDGE, "options_task": "toy-0099"}})
+        code, lines, err = self.measure([], "--times", "1", "--plugin-runs-here")
+        self.assertEqual(code, 2, lines)
+        self.assertIn("judge.options_task: toy-0099 is no task of hive/tasks.jsonl", err)
 
     def test_a_reference_project_one_judgement_a_unit_and_a_refusal_noted(self):
         self.reference_project([{"id": "toy-0001", "title": "Port upper", "files": ["port/upper.c"], "options": {"unit": "upper"}},

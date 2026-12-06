@@ -372,6 +372,112 @@ class TestStatistics(unittest.TestCase):
         self.assertIsNone(stats.relative_gain(0, 1, "higher"))
 
 
+class TestExactFigures(unittest.TestCase):
+    """A plugin's EXACT figures: no statistical test; A and B one number each at every repetition, else the judge's error."""
+
+    def test_the_exact_test(self):
+        for direction, a, b, better, worse in (("higher", 3, 4, True, False), ("higher", 4, 3, False, True), ("higher", 3, 3, False, False),
+                                               ("lower", 3, 4, False, True), ("lower", 4, 3, True, False), ("lower", 3, 3, False, False),
+                                               ("lower", 0, -1, True, False), ("higher", 0.5, 0.25, False, True)):
+            with self.subTest(direction=direction, a=a, b=b):
+                for n in (1, 2, 6):
+                    verdict = stats.exact_test([a] * n, [b] * n, direction, n)
+                    self.assertEqual(verdict, {"repetitions": n, "value_a": a, "value_b": b, "beyond_noise": better,
+                                               "degradation_beyond_noise": worse})
+
+    def test_what_is_not_exact_is_an_error(self):
+        """A value missing, not a number, a count other than the repetitions, two values in one variant: ValueError, for A as
+        for B; a direction other than higher or lower too."""
+        wrong = [[None, 1, 1], [1, None, 1], [True, True, True], [1, 1, float("nan")], [float("inf")] * 3, ["1", "1", "1"], [b"1"] * 3,
+                 [1, 1], [1, 1, 1, 1], [], [1, 1, 2], [2, 1, 1], [1, 1.5, 1]]
+        for values in wrong:
+            for a, b in ((values, [1, 1, 1]), ([1, 1, 1], values)):
+                with self.subTest(a=a, b=b), self.assertRaises(ValueError):
+                    stats.exact_test(a, b, "lower", 3)
+        with self.assertRaisesRegex(ValueError, "B gave 2 different values"):
+            stats.exact_test([1, 1, 1], [0, 0, 1], "lower", 3)
+        with self.assertRaisesRegex(ValueError, "A did not give a number at each of the 3"):
+            stats.exact_test([1, 1], [0, 0, 0], "lower", 3)
+        with self.assertRaises(ValueError):
+            stats.exact_test([1], [0], "smaller", 1)
+        self.assertEqual(stats.exact_test([1.0, 1], [2, 2.0], "higher", 2)["beyond_noise"], True)  # (1.0 and 1: one number)
+        self.assertEqual(stats.exact_test([1e15], [-1e15], "lower", 1)["value_b"], -1e15)  # (the hive's own bound on a figure, hive.number)
+        for big in (1e15 + 2 ** 10, -2e15, 10 ** 16):
+            with self.subTest(big=big), self.assertRaisesRegex(ValueError, "did not give a number"):
+                stats.exact_test([big], [0], "lower", 1)
+
+    def test_the_plugin_declares_its_exact_figures(self):
+        """EXACT names METRICS, each once, in a tuple or a list; a plugin without it has none."""
+        folder = tempfile.mkdtemp(prefix="bee-exact-")
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        base = os.path.join(folder, "toy")
+        shutil.copytree(TOY, base, ignore=shutil.ignore_patterns("__pycache__"))
+        with open(toy_file(base, "plugin"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertFalse(hasattr(judge.load_plugin(base, {})[0], "EXACT"))
+        anchor = '    METHOD = {"max_memory_kb"'
+        for given, valid in (('("ratio",)', True), ('["ratio", "max_memory_kb"]', True), ("()", True), ('"ratio"', False),
+                             ('("ratio", "ratio")', False), ('("frames",)', False), ("(1,)", False), ("None", False),
+                             ('{"ratio": 1}', False), ('("ratio", None)', False)):
+            with open(toy_file(base, "plugin"), "w", encoding="utf-8") as f:
+                f.write(replace_with(text, anchor, f"    EXACT = {given}\n{anchor}"))
+            with self.subTest(given=given):
+                if valid:
+                    self.assertEqual(list(judge.load_plugin(base, {})[0].EXACT), list(eval(given)))
+                else:
+                    with self.assertRaisesRegex(reading.JudgeError, "plugin's EXACT"):
+                        judge.load_plugin(base, {})
+        # A name that is not text is never an exact figure's, even where a metric (wrongly) bears it.
+        with open(toy_file(base, "plugin"), "w", encoding="utf-8") as f:
+            f.write(replace_with(text, anchor, f"    EXACT = (7,)\n    METRICS = METRICS + [(7, 'lower', 'x')]\n{anchor}"))
+        with self.assertRaisesRegex(reading.JudgeError, "plugin's EXACT"):
+            judge.load_plugin(base, {})
+
+    METRICS = [("frames", "lower", "frames"), ("speed", "higher", "MB/s")]
+
+    def section(self, a, b, exact=("frames",), without=(), repetitions=3):
+        return judge.metrics_section(self.METRICS, exact, {"A": a, "B": b}, list(without), repetitions)
+
+    def test_the_metrics_section(self):
+        """An exact figure: beyond the noise when B's one value is better, worse when A's is, whether or not a scenario
+        returns it (verification_only); « exact » true. Every other metric as before: the sign test, never beyond the noise
+        when read on verification alone, « exact » false."""
+        a = [{"frames": 10, "speed": s} for s in (1, 2, 3)]
+        better = [{"frames": 9, "speed": s} for s in (2, 3, 4)]
+        section = self.section(a, better)
+        self.assertEqual({k: section["frames"][k] for k in ("exact", "beyond_noise", "degradation_beyond_noise", "verification_only")},
+                         {"exact": True, "beyond_noise": True, "degradation_beyond_noise": False, "verification_only": False})
+        self.assertEqual((section["frames"]["A"]["values"], section["frames"]["B"]["values"]), ([10] * 3, [9] * 3))
+        self.assertEqual((section["speed"]["exact"], section["speed"]["beyond_noise"]), (False, False))  # (3 pairs: no sign test passes)
+        self.assertEqual(section["frames"]["sign_test"]["b_wins"], 3)
+        for without in ((), ("frames",)):
+            with self.subTest(without=without):
+                section = self.section(a, better, without=without)
+                self.assertTrue(section["frames"]["beyond_noise"])
+                self.assertEqual(section["frames"]["verification_only"], bool(without))
+                worse = self.section(better, a, without=without)["frames"]
+                self.assertEqual((worse["beyond_noise"], worse["degradation_beyond_noise"]), (False, True))
+                same = self.section(a, a, without=without)["frames"]
+                self.assertEqual((same["beyond_noise"], same["degradation_beyond_noise"]), (False, False))
+        # The same figure, not declared exact: the sign test, and nothing beyond the noise read on verification alone.
+        six_a, six_b = [{"frames": 10}] * 6, [{"frames": 9}] * 6
+        plain = judge.metrics_section(self.METRICS[:1], (), {"A": six_a, "B": six_b}, [], 6)["frames"]
+        self.assertEqual((plain["exact"], plain["beyond_noise"]), (False, True))
+        plain = judge.metrics_section(self.METRICS[:1], (), {"A": six_a, "B": six_b}, ["frames"], 6)["frames"]
+        self.assertEqual((plain["exact"], plain["beyond_noise"], plain["verification_only"]), (False, False, True))
+        self.assertEqual(self.section(a[:1], better[:1], repetitions=1)["frames"]["beyond_noise"], True)  # one repetition is enough
+
+    def test_an_exact_figure_that_is_not_is_the_judges_error(self):
+        a = [{"frames": 10, "speed": 1}] * 3
+        for b in ([{"frames": 9}, {"frames": 9}, {"frames": 8}], [{"frames": 9}, {}, {"frames": 9}], [{"frames": None}] * 3,
+                  [{"frames": True}] * 3, [{"frames": 9}] * 2, [{"frames": 9}, {"frames": "9"}, {"frames": 9}]):
+            for first, second in ((a, b), (b, a)):
+                with self.subTest(a=first, b=second), self.assertRaisesRegex(reading.JudgeError, "the exact figure frames is not exact"):
+                    self.section(first, second)
+        with self.assertRaisesRegex(reading.JudgeError, "A did not give a number at each of the 3 repetitions"):
+            self.section(a[:2], [{"frames": 9}] * 2)  # (fewer values than the repetitions, on both sides alike)
+
+
 class TestInputs(unittest.TestCase):
     def test_validation(self):
         good = inputs.Input("f", "k000", b"x", 1)
@@ -1606,6 +1712,79 @@ REPORT = {"repetitions": 10, "metrics": {"compression_throughput": {"gain": 0.25
     "seed_origin": {"seed": "drawn", "order_seed": "drawn"}, "image": "bee-common-judge:0123456789abcdef",
     "image_id": "sha256:" + "ef" * 32, "suspicious_constructs_omitted": 3, "verification": {"outputs_compared": 57},
     "suspicious_constructs": [{"type": "source", "detail": f"pragma {i}"} for i in range(judge.SUSPICIOUS_MAX)]}}
+
+
+class TestExactThroughTheJudge(unittest.TestCase):
+    """judge.main with EXACT figures, container.Docker emulated (as TestOrderAndFingerprints): a figure no scenario returns,
+    with no scenario at all, judged exact; a timed figure declared exact, which differs between repetitions, stops the judge."""
+
+    def setUp(self):
+        self.workdir = tempfile.mkdtemp(prefix="bee-exact-")
+        self.addCleanup(shutil.rmtree, self.workdir, ignore_errors=True)
+
+    def toy(self, name, *changes):
+        base = os.path.join(self.workdir, name)
+        shutil.copytree(TOY, base, ignore=shutil.ignore_patterns("__pycache__"))
+        path = toy_file(base, "plugin")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        for old, new in changes:
+            text = replace_with(text, old, new)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return base
+
+    def judged(self, base, repetitions=3):
+        emulated, output_text = EmulatedDocker(), io.StringIO()
+        # (judging sets GIT_ALLOW_PROTOCOL in the process's environment: given back, so that no later test finds it)
+        with mock.patch.dict(os.environ), mock.patch.object(judge.shutil, "which", return_value="/usr/bin/docker"), \
+                mock.patch.object(judge.container, "build_image", return_value="image"), \
+                mock.patch.object(judge.container, "image_id", return_value="sha256:" + "0" * 64), \
+                mock.patch.object(judge, "variant", side_effect=emulated_variant), \
+                mock.patch.object(judge.container, "Docker", return_value=emulated), \
+                mock.patch.object(judge.container, "compile_stopwatch", side_effect=lambda docker, workdir: empty_open_folder(workdir)), \
+                mock.patch.object(judge, "build", return_value=surveys()), \
+                contextlib.redirect_stdout(output_text), contextlib.redirect_stderr(io.StringIO()):
+            code = judge.main(["--tooling", base, "--source-a", base, "--source-b", base, "--repetitions", str(repetitions)])
+        return code, json.loads(output_text.getvalue()), emulated
+
+    def test_a_figure_no_scenario_returns_with_no_scenario_at_all(self):
+        """lieroBee's shape without its play scenario: SCENARIOS empty, the exact figure read on verification alone, the same
+        value at every repetition; A against itself: exact, neither better nor worse, one repetition enough."""
+        base = self.toy("no-scenario", ('SCENARIOS = {"compression": "f", "decompression": "z"}', "SCENARIOS = {}"),
+                        ('INSTRUCTIONS = ("compression", "decompression")', "INSTRUCTIONS = ()"),
+                        ('    METHOD = {"max_memory_kb"', '    EXACT = ("ratio",)\n    METHOD = {"max_memory_kb"'))
+        for repetitions in (1, 3):
+            with self.subTest(repetitions=repetitions):
+                code, report_, emulated = self.judged(base, repetitions)
+                ratio = report_["metrics"]["ratio"]
+                self.assertEqual(code, 0)
+                self.assertEqual((ratio["exact"], ratio["verification_only"], ratio["beyond_noise"], ratio["degradation_beyond_noise"]),
+                                 (True, True, False, False))
+                self.assertEqual(len(ratio["A"]["values"]), repetitions)
+                self.assertEqual(len(set(ratio["A"]["values"] + ratio["B"]["values"])), 1)
+                self.assertEqual(report_["metrics"]["max_memory_kb"]["exact"], False)
+                self.assertIn("exact", report_["method"])
+                self.assertEqual([c["labels"] for c in emulated.containers], [["verify"]] * 4)  # (two sides, A and B: no scenario run)
+
+    def test_a_timed_figure_declared_exact_stops_the_judge(self):
+        """The emulated processor time grows with each container: a throughput declared exact differs between repetitions, a
+        failure to judge (JudgeError), never a verdict; a figure that is the same at every run (the emulated memory) passes."""
+        base = self.toy("timed", ('    METHOD = {"max_memory_kb"', '    EXACT = ("compression_throughput",)\n    METHOD = {"max_memory_kb"'))
+        with self.assertRaisesRegex(reading.JudgeError, "the exact figure compression_throughput is not exact: A gave 3 different values"):
+            self.judged(base)
+        base = self.toy("memory", ('    METHOD = {"max_memory_kb"', '    EXACT = ("max_memory_kb",)\n    METHOD = {"max_memory_kb"'))
+        code, report_, _ = self.judged(base)
+        memory = report_["metrics"]["max_memory_kb"]
+        self.assertEqual((code, memory["exact"], memory["A"]["values"], memory["beyond_noise"]), (0, True, [1000] * 3, False))
+        self.assertIn("exact: the same", self.table(report_))
+        self.assertNotIn("exact", report_["metrics"]["ratio"]["sign_test"])
+
+    @staticmethod
+    def table(report_):
+        with contextlib.redirect_stderr(io.StringIO()) as shown:
+            stats.show_table(report_)
+        return shown.getvalue()
 
 
 class TestReport(unittest.TestCase):

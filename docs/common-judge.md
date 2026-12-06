@@ -51,6 +51,7 @@ judgement would run them unjudged, the plugin in the judge's own process.
 | `PREFIXES`, `ALLOWED` | the project's namespace (at least one prefix, each a word ending in `_`: `mz_`, `yaml_`) and external functions allowed on top of the common list (64 at most). The functions that serve to fool the measurement (clock, processes, environment, signals, system calls: `analysis.NEVER_ALLOWED`) are never allowed and are flagged by their exact name, before any exemption |
 | `SIDES` | input sides (`f`, `z`…, one lower-case letter each): never two sides mounted together; in verification, one container per side; in the measurements, one per scenario (below) |
 | `SCENARIOS`, `INSTRUCTIONS`, `METRICS`, `METHOD` | scenarios measured on the timer and their side; those whose instructions are counted; metrics (name, direction `higher` or `lower`, unit); method texts added to the report |
+| `EXACT` (optional) | names of `METRICS` that are exact: the same number at every run, judged without a statistical test ("Exact figures", below) |
 | `VERIFICATION` (optional) | keys the plugin adds to `judge.verification` in the report |
 | `corpus(tooling)` | the base's corpus, `[(name, bytes)]` (helper: `inputs.load_corpus`) |
 | `verification(rng, corpus)` | verification inputs (`inputs.Input`): corpus, randomly drawn data, derived data (streams produced by the host), invalid inputs |
@@ -133,7 +134,8 @@ timed outputs (the toy's ratio); it replaces the value `fixed()` reads on verifi
 `judge.verification.inputs_apart` (the inputs run again apart, in all), `instructions_without_apart` (instruction-count
 scenarios that got none); `judge.scenarios.steps` records them as the steps `apart` and `instructions_apart`. Since ruche-0117, the byte-for-byte check wants a comparable output in each scenario of the side, and
 a fixed metric that no scenario returns, read on verification alone, is named in `fixed_without_measurement`, marked
-`verification_only` in `metrics` and never `beyond_noise`: its value is the same at every repetition.
+`verification_only` in `metrics` and never `beyond_noise`: its value is the same at every repetition (unless the plugin
+declares it exact: "Exact figures", below).
 
 **Each execution on its own tmpfs (ruche-0117).** Nothing the judge's setup shows a container depends on the run's progress
 (its position, the variant pass, the repetition, the mode). Just before each container, the judge mounts a fresh tmpfs
@@ -268,6 +270,54 @@ base: 16 full commits at most, each an ancestor of the base (compare API of the 
 all checked before any fetch, each fetched with its tree and without its history, in 10 minutes at most in all, without
 loading the plugin. It passes `GH_TOKEN` to `gh` alone; in every mode the judge takes `GH_TOKEN` out of its environment before
 any plugin is loaded. An undeclared object is an error (code 2).
+
+## Exact figures
+
+Some figures are not measured but counted: frames missed, a certificate's excess, bytes written. They are the same at every
+run, and the sign test, made for noisy figures, only gets in their way: with alpha 0.02 it needs 6 repetitions where B wins
+all six, and a figure no scenario returns (read by `fixed()` on verification alone) is never beyond the noise. A plugin
+declares such figures in `EXACT`, a tuple of names of its `METRICS` (each once; anything else is an invalid plugin, code 2).
+For each of them (`judge.metrics_section`, `stats.exact_test`):
+- A and B must each give a number (finite, at most 1e15 in size as the hive keeps a figure, never a boolean or `None`) at
+  every measured repetition, and the same number every
+  time. A figure missing, not a number, or that differs from one repetition to the next is not exact: the judge stops with an
+  error (code 2), whichever variant it is, and never accepts. The hive counts that failure as any other (it asks about the
+  tip itself; a candidate that keeps failing the judge while the tip passes is refused).
+- B is better beyond doubt (`beyond_noise`) when its value is better than A's in the figure's direction, worse
+  (`degradation_beyond_noise`) when A's is better; equal values are neither. No test, no threshold: one repetition is enough
+  (`judge.repetitions` may be 1 for a project whose only proofs are exact figures; its timed figures then never pass the
+  sign test, which needs 6).
+- A figure no scenario returns is read on verification alone: one run of each variant, its value copied into every
+  repetition, so the agreement above says nothing more of it; the plugin's word that it is exact is what it rests on. It stays
+  marked `verification_only`, and is beyond the noise when B is better. A project that wants the agreement checked has a
+  scenario return the figure from its own outputs (lieroBee's `play`): each repetition is then a run of its own.
+- The figure's entry in `judge.json`'s « metrics » says `"exact": true` (`false` for every other), with its values in `A`
+  and `B` as any metric's; `method.exact` says how it was judged. The sign test is still recorded beside it, and read by no one.
+
+**Its absolute values.** For an exact figure the hive keeps, besides `gain_<figure>`, `worse_<figure>` and `sure_<figure>`,
+its two values: `value_<figure>`, the candidate's, and `base_<figure>`, the tip's (`hive.judge_figures`), whatever the gain
+(there is none when the tip's value is 0). It reads them again from the report rather than on the judge's word: A's values
+all one number, B's too; `sure_` is 1 only when the judge said so and those values say so too, `worse_` when either says
+the candidate is worse (a `worse_` can only refuse). A figure said exact whose values are not one number each gives no value
+and a `sure_` of 0: a goal on it is not met. A measured figure gives no `value_`: its median is the machine's as much as
+the candidate's. A project lists the ones it keeps in `judge.metrics`, and a task asks an absolute goal with the goal form
+it already has:
+
+    {"kind": "metric", "name": "value_frames_missed", "max": 120, "and": [{"name": "sure_frames_missed", "min": 1}]}
+
+The floor does not move as the tip improves: « at most 120 frames missed » stays 120. The proof beside it is still asked,
+and on that very figure (`check_goals`: a bound on `value_<figure>` holds `sure_<figure>` with a minimum of 1, or the task does
+not load): the candidate must also be better than the tip there.
+For a whole-number figure, « below X » is `"max": X - 1`. A goal's own figure is never `base_<figure>` (the tip's value,
+which no candidate changes): such a task does not load.
+
+**The plugin's options when no task is judged.** A judgement gives the plugin the project's options (`judge.options`) and its
+task's over them. The hive also loads the plugin when it judges no task's candidate: to make the judge's image (`hive.py
+image`, `judge.py --image-only`), and when `hive.py measure` judges the tip. There it gives the project's options and those of
+one task over them, the task the project's file names (`judge.options_task`, a task of its tasks file, or the file does not
+load), or else the file's first open task (its first task when none is open: `hive.judge_options`, `options_task`). A plugin
+that needs no option is given only options it already takes when it judges. The image is made once, for those options: a
+plugin's `PACKAGES` must not depend on a task's options (judging has no network to make another image).
 
 ## Versions
 

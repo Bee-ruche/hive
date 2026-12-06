@@ -554,7 +554,9 @@ the hive runs those git commands with an empty attribute source.
   (`judge.confirm`), with a minimum of 1: a task whose goal could never be met, or would rest on a measure alone,
   is refused when the project is loaded, at every step of the hive. The common judge gives a `sure_` figure for
   each measure of its report's « metrics »; a count made by a tool that runs the program inside itself is not one
-  of them, and has no `sure_` figure under any name. Among those figures a project takes as proofs the ones the
+  of them, and has no `sure_` figure under any name; for a figure its plug-in declares exact, it also gives the
+  candidate's and the tip's values, `value_<measure>` and `base_<measure>`, on which a goal may ask an absolute bound
+  ([common-judge.md](common-judge.md), "Exact figures"). Among those figures a project takes as proofs the ones the
   judged program cannot bear upon (the processor time the kernel reads, what the judge itself reads of the
   outputs), and its maintainers answer for that choice. What a project requires of every candidate
   (`judge.require`) can only refuse. **What the hive vouches for in an accepted contribution is its proof**: that
