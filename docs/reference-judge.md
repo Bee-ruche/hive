@@ -155,6 +155,20 @@ a step near its bound on a busy machine is not stopped for the time Docker took 
 also carries a time of its own, a little after the judge's (`GRACE`, 30 seconds past its bound, counted inside):
 it ends even if the judge is no longer there to stop it.
 
+**`/tmp` is small and not executable.** In every container, `/tmp` is a memory file system of 64 MB, mounted
+`noexec`, and `HOME` points there. A build that runs a program it wrote in `/tmp`, or keeps a large cache there (a
+compiler's, a package manager's), fails; in the reference's build or the control, that failure is on the tip's side.
+Build in `/out`, which allows running what is written there, and holds `output_mb` megabytes and 16,384 files at most.
+
+**No packages of the project's own.** The manifest names one of the three images, and nothing more: a reference
+project cannot add packages to its judge's image today (the common kind's plug-in can, with `PACKAGES`). That is a
+known limit. Where the reference needs a library none of the images holds, one way, which tcpdumpRustBee took in
+December 2026 (https://github.com/Bee-ruche/tcpdumpRustBee): the library's answers written once into a corpus, in an
+image of the project's own, outside the judge; the corpus kept at the tip under a path no candidate can change, the
+reference's side working from it in the judge's image; and the project's own check on each pull request writing the
+corpus again in that image and comparing it with the tip's. A pull request that changes that image or the check
+itself is read by whoever merges it.
+
 ## For the base
 
 A task of such a project names its unit (`options.unit`) and lists exactly that unit's files. The project's file

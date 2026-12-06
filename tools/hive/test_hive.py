@@ -18420,6 +18420,67 @@ class TestTheToolsNames(unittest.TestCase):
         self.assertEqual(sorted({name for name in given if given.count(name) > 1}), [])
 
 
+class TestTheArchitectsGuide(unittest.TestCase):
+    """What the architect's guide, and the pages it sends to, say of the hive's own lines, presets, kinds and judge
+    containers is what those hold."""
+    REGISTRY = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])  # set when the tests run on a copy
+
+    def read(self, name):
+        return (self.REGISTRY / name).read_text(encoding="utf-8")
+
+    def flat(self, name):
+        return " ".join(self.read(name).split())
+
+    def test_the_three_lines_an_agent_architect_hands_over_are_join_mds_own(self):
+        """An agent architect does not start the bee's session: it hands the person three lines. The first is
+        join.md's line for the local bee, the second join.md's login sentence, the third join.md's sentence for a
+        session nobody types in, each word for word."""
+        join, guide = self.read("docs/join.md"), self.read(".claude/skills/bee-architect/SKILL.md")
+        local = re.search(r"```text\n(Work for the hive on <owner/project> with me, one task now, on this machine with Docker: [^\n]*)\n```",
+                          join).group(1)
+        unattended = "This session runs without me typing in it: stop and tell me on anything that needs my answer."
+        self.assertIn(unattended, " ".join(join.split()))
+        self.assertIn("\"My GitHub login is <your-login>.\"", join)
+        self.assertIn("   ```text\n   " + local.replace("<owner/project>", "<PROJECT>") + "\n   My GitHub login is <login>.\n   "
+                      + unattended + "\n   ```\n", guide)
+        self.assertIn("it does not start the bee's session itself", " ".join(guide.split()))
+
+    def test_the_presets_and_kinds_the_guide_quotes_are_the_settings_lists(self):
+        """The trial preset's numbers the guide quotes, the invitation's bound on active members, and the kind and
+        judge it names for a port judged by a figure are those of hive/settings.json; the flag it gives off Linux is
+        one hive.py measure takes."""
+        listed = json.loads(self.read("hive/settings.json"))
+        settings = {entry["key"]: entry for entry in listed["settings"]}
+        guide, practices = self.flat(".claude/skills/bee-architect/SKILL.md"), self.flat("docs/practices.md")
+        self.assertEqual((settings["backoff_hours"]["presets"]["trial"], settings["members.deals_per_day"]["presets"]["trial"],
+                          settings["members.only"]["presets"]["trial"]["accounts"], settings["members.most_active"]["presets"]["invitation"]),
+                         (0, 50, "one", 10))
+        self.assertIn("`members.only` the architect's own account number alone, `backoff_hours` 0, `members.deals_per_day` 50.", guide)
+        self.assertIn("The first run always uses `trial`.", guide)
+        self.assertIn("(10 in the preset", guide)
+        kinds = listed["project_kinds"]
+        self.assertEqual(kinds["build"]["judges"], ["reference"])
+        self.assertIn("common", kinds["explore"]["judges"])
+        self.assertIn("explore", hive.PRACTICE_KINDS)
+        self.assertIn("`hive bootstrap --kind explore --judge common`", guide)
+        self.assertIn("`--kind explore --judge common`", practices)
+        self.assertIn('p.add_argument("--plugin-runs-here"', Path(hive.__file__).read_text(encoding="utf-8"))
+
+    def test_what_the_reference_judges_page_says_of_tmp_out_and_images_is_the_codes(self):
+        """docs/reference-judge.md: every container's /tmp is 64 MB, noexec, and HOME (container.py); /out is a
+        memory file system that does not forbid running and holds 16,384 files (reference.py); the manifest names one
+        of the kind's three images, and nothing adds packages to them."""
+        page, container, reference = self.flat("docs/reference-judge.md"), self.read("tools/judge/container.py"), self.read("tools/judge/reference.py")
+        self.assertIn('"--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", "-e", "HOME=/tmp"', container)
+        self.assertIn("`/tmp` is a memory file system of 64 MB, mounted `noexec`, and `HOME` points there.", page)
+        mount = re.search(r'mount_point\("mount", "-t", "tmpfs", "-o", f"size=\{megabytes\}m,([a-z0-9_=,]*)"', reference).group(1)
+        self.assertEqual(mount.split(","), ["nr_inodes=16384", "mode=0777", "nosuid", "nodev"], "no noexec on /out")
+        self.assertIn("Build in `/out`, which allows running what is written there, and holds `output_mb` megabytes and 16,384 files at most.", page)
+        images = re.search(r"^IMAGES = \{(.*)\}$", reference, re.M).group(1)
+        self.assertEqual(re.findall(r'"([a-z]+)": \(', images), ["common", "rust", "wasm"])
+        self.assertIn("The manifest names one of the three images, and nothing more", page)
+
+
 class TestTheCuttersGuide(unittest.TestCase):
     def test_the_guide_names_every_reason_the_cut_gives_for_a_task_it_leaves(self):
         """The AI cutter reads `waiting` in what `hive cut` prints: its guide names each reason the rules can give."""
