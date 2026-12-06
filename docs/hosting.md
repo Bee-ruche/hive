@@ -264,7 +264,10 @@ clone:
 - that file with one integer changed: the first written alone in the code of its longest function, never in a
   comment or a string. This one is made only for a UTF-8 file in a language the outline reads.
 
-A path that meets a link in the tip's tree is not written. No fake is judged when the judge failed on the tip.
+A path that meets a link in the tip's tree is not written. No fake is judged when the judge failed on the tip. The
+fakes stand for a careless candidate (an empty file, a change that does nothing right); they do not stand for a gain
+earned on cases the task is not about, which only a goal on the task's own cases refuses ([practices.md](practices.md),
+P27).
 
 The verdicts:
 - `OK fake-<task>-<empty|mutant>`: refused, as the run decides: by the judge, then by the project's requirements,

@@ -237,13 +237,18 @@ the cutter's, and the doctor's NOTE `goals-cases` names goals on a sum alone, or
 where the project reports its cases. An option for K1 and K4; K2's goals « correct » on one unit each already measure
 their subject.
 
-**P28 Held-out cases.** Cases no task names, scored only at the judgement and only as a bound of no regression, so
-that a candidate fitted to the known cases is tested on cases it was not tuned on (`docs/common-judge.md`, "Held-out
-cases"). Only cases whose inputs the judge draws at the judgement are unseen; cases whose inputs are in the
-repository can be replayed by anyone against their digests. The bound refuses a fit that breaks such cases, not one
-that leaves them as they were, and rewards nothing. For a judge held to a few fixed references; not needed where the
-judge draws its cases at each judgement. It costs references kept unpublished, refusals harder to explain, and cases
-to replace once they leak.
+**P28 Held-out cases.** Cases no task names, so that a candidate fitted to the known cases is tested on cases it was
+not tuned on (`docs/common-judge.md`, "Held-out cases"). Judged ones are scored only at the judgement and only as a
+bound of no regression; whatever is in the tip is public, so only inputs the judge draws at the judgement are unseen
+there, and cases whose inputs are in the repository can be replayed by anyone against their digests. The bound
+binds only what the tip already gets right, refuses a fit that breaks such cases, not one that leaves them as they
+were, and rewards nothing. Private cases kept by the maintainers outside every repository are run on each accepted
+commit before it is published: one that does worse there than the tip is not published but reverted on the branch
+the hive writes, and its subject becomes a new task, by the maintainer's reading, never an automatic verdict. The
+charter names which kind the project keeps. Either way, a judge held to references starts with
+many varied cases drawn from a wide pool, and gains new public ones from it when workers have fitted the old. Not
+needed where the judge draws its cases at each judgement. It costs references kept unpublished, refusals harder to
+explain, and cases to replace once they leak.
 
 ## How each option is turned on
 
@@ -262,7 +267,7 @@ backlog and the charter").
 | P12 Improving accepted work | K1, K2, K4 | The charter says which figures of `judge.metrics` a later task may improve on accepted files (speed at the same answers, for K2). The cutter then cuts a probe on a task in `headroom`, never a work task with a guessed threshold. No rule makes it automatic yet (partly built). In K1 it is the ordinary work. |
 | P19 The map of needs | all | Nothing to turn on: the architect writes `needs` on backlog lines, and the cutter on its tasks. Under K5 it waits for a judge kind (P17). |
 | P27 A goal measures its subject | K1, K4 | The plug-in reports the figure per case (`<figure>_<case>`); `judge.metrics` keeps them, `judge.confirm` takes each `sure_<figure>_<case>`, and `judge.require` bounds each with `worse_<figure>_<case>` `max` 0; the charter says which cases each kind of task is about. The cutter then writes each goal on its subject's cases, each with its own proof, the sum alone for a task about the whole, and the doctor's NOTE `goals-cases` names the goals that do not. |
-| P28 Held-out cases | K1, K2, K4 | The plug-in holds the cases (inputs drawn at the judgement, or expected outputs as digests alone) and reports their figure apart, under a name that is no case of a summed figure, which `judge.require` bounds with no regression and no goal names. The charter names them as held out, so that the cutter never writes a task on them. |
+| P28 Held-out cases | K1, K2, K4 | The plug-in holds the cases (inputs drawn at the judgement, or expected outputs as digests alone) and reports their figure apart, under a name that is no case of a summed figure, which `judge.require` bounds with no regression and no goal names; or the maintainers keep private cases outside every repository and run each accepted commit on them before publishing it. The charter names them as held out, so that the cutter never writes a task on them. |
 
 The options not built (P17, P18, P24, P25) have nothing to turn on: the set-up names them as missing.
 

@@ -96,12 +96,15 @@ your project has a file, it reads your default branch instead. Its `READ` line s
 - **For a figure** (judge `common` or `relay`): `--files <path>`, once per file, lists their functions longest first
   (`FUNCTION` lines): the 12 longest, or as many as `--most` asks, up to 40. These are candidates only: length says
   nothing of where the time goes. You choose, and each task's goal is a gain no lower than its floor, which
-  `hive.py measure` proposes.
+  `hive.py measure` proposes, on a figure that measures the task's subject: where the figure sums several cases, the
+  subject's own cases (`docs/practices.md`, P27).
 
 **A trial with fake bees.** Once the first tasks are in your project, `hive.py measure ... --fakes` (`docs/hosting.md`,
 "Measuring a project") also judges two fake candidates for each open task: its first file emptied, and changed by
 one integer. Your judge must refuse both. A `WRONG` line means a careless worker would be accepted: read the change,
-then mend the judge's cases or the task's goal first. A `NOTE` leaves that task untried.
+then mend the judge's cases or the task's goal first. A `NOTE` leaves that task untried. Fakes catch a careless
+worker, not a gain earned elsewhere: a candidate that raises a sum by work outside its task's subject meets a goal
+on the sum, and only a goal on the subject's own cases stops it (`docs/practices.md`, P27).
 
 **A trial with real bees.** Your first run is a trial: one account, yours, many deals a day and no wait (section 7
 below). Let workers of several models take the first tasks there, each declaring its model. Then

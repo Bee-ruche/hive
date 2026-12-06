@@ -18921,7 +18921,23 @@ class TestTheCuttersGuide(unittest.TestCase):
         self.assertIn("**P27 A goal measures its subject.**", practices)
         self.assertIn("**P28 Held-out cases.**", practices)
         self.assertIn("A goal measures its task's subject ([practices.md](practices.md), P27)", read("docs/cutter.md"))
-        self.assertIn("\n## Held-out cases\n", read("docs/common-judge.md"))
+        common = read("docs/common-judge.md")
+        self.assertIn("\n## Held-out cases\n", common)
+        held = common[common.index("\n## Held-out cases\n"):common.index("\n## The project's judge check\n")]
+        for words in ("- private cases kept by the maintainers outside every repository are the only recorded cases no worker can see.",
+                      "It binds only what the tip already gets right", "Many cases from the start."):
+            self.assertIn(words, held)
+        self.assertIn("so a plug-in that\n  needs to know which case an input is, a script's name or its reference, carries it in `expected`", common)
+        judges = architect[architect.index("## 2. Choosing a judge"):architect.index("## 3. An open goal")]
+        self.assertIn("- **A judge held to recorded references**", judges)
+        reading = architect[architect.index("## 9. What stays the architect's work"):architect.index("## 10. An existing project")]
+        self.assertIn("Where the project keeps private cases", reading)
+        self.assertIn("The maintainer reverts it on `<branch>` at once", reading, "a commit not published leaves the branch the hive writes")
+        self.assertIn("A floor is a choice, not a guard", opening)
+        self.assertIn("- `cutter.floors` gives each case's gain a floor above what the case gains without its subject", opening)
+        self.assertIn("Fakes catch a careless\nworker, not a gain earned elsewhere", read("docs/architect.md"))
+        self.assertIn("they do not stand for a gain\nearned on cases the task is not about", read("docs/hosting.md"))
+        self.assertIn("\"Held-out cases\"", read("docs/relay-judge.md"))
         for path in (".claude/skills/bee-architect/SKILL.md", "docs/practices.md", "docs/cutter.md", "docs/hosting.md"):
             self.assertIn("goals-cases", read(path), path)
         self.assertIn('("goals-cases", doctor_cases)', Path(hive.__file__).read_text(encoding="utf-8"))

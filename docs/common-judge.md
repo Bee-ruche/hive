@@ -50,7 +50,7 @@ judgement would run them unjudged, the plugin in the judge's own process.
 | `TOOLING`, `BASE_HEADERS`, `BUILD` | folders of the base mounted on `/tooling`; headers of the base copied into `/tooling/base/` (the harness is compiled with them); build script, run as `sh /tooling/<BUILD> /sources /tooling /output`, which must produce `/output/execution` and leave **each object of the project in `/output/obj/`**, one `obj/<name>.o` per translation unit of `SOURCES` (`.c`, `.S`, `.cc`…), two units with the same name being refused (otherwise the judge stops) |
 | `PREFIXES`, `ALLOWED` | the project's namespace (at least one prefix, each a word ending in `_`: `mz_`, `yaml_`) and external functions allowed on top of the common list (64 at most). The functions that serve to fool the measurement (clock, processes, environment, signals, system calls: `analysis.NEVER_ALLOWED`) are never allowed and are flagged by their exact name, before any exemption |
 | `SIDES` | input sides (`f`, `z`…, one lower-case letter each): never two sides mounted together; in verification, one container per side; in the measurements, one per scenario (below) |
-| `SCENARIOS`, `INSTRUCTIONS`, `METRICS`, `METHOD` | scenarios measured on the timer and their side; those whose instructions are counted; metrics (name, direction `higher` or `lower`, unit); method texts added to the report |
+| `SCENARIOS`, `INSTRUCTIONS`, `METRICS`, `METHOD` | scenarios measured on the timer and their side; those whose instructions are counted; metrics (name, direction `higher` or `lower`, unit); method texts added to the report. A figure that sums several cases is given by case too, one metric `<figure>_<case>` for each subject a task may have (docs/practices.md, P27) |
 | `EXACT` (optional) | names of `METRICS` that are exact: the same number at every run, judged without a statistical test ("Exact figures", below) |
 | `VERIFICATION` (optional) | keys the plugin adds to `judge.verification` in the report |
 | `corpus(tooling)` | the base's corpus, `[(name, bytes)]` (helper: `inputs.load_corpus`) |
@@ -63,7 +63,8 @@ judgement would run them unjudged, the plugin in the judge's own process.
 **What a plugin imports.** The judge puts its own folder first on the import path; a plugin imports two of its modules
 by name and uses these names alone:
 - `inputs`: `Input`, a named tuple `(side, name, data, size, expected)` (`expected` optional, `None` by default: what the
-  host expects of the input, known to the plugin alone); `perturb(rng, files, prefix=None)`, a copy of `[(name, bytes)]`
+  host expects of the input, known to the plugin alone; the judge renames every input, `e0000`…, so a plug-in that
+  needs to know which case an input is, a script's name or its reference, carries it in `expected`); `perturb(rng, files, prefix=None)`, a copy of `[(name, bytes)]`
   with a few bytes changed at random; `load_corpus(tooling, generator, folder, name_prefix="k")`, which runs the base's
   generator (python, on the host) and reads the files it leaves, under neutral names (`k000`…).
 - `reading`: `JudgeError` (code 2: the environment, the base or the plugin is wrong), `Refusal` (code 1: B is refused),
@@ -346,19 +347,36 @@ the same. Held-out cases test it on cases its tuning did not aim at:
   `judge.require` (`worse_<figure>` `max` 0), and no goal ever names it: a goal on it would ask workers to tune to it;
 - named in the charter as held out, so that the cutter writes no task on them (docs/practices.md, P28).
 
-How unseen they are depends on where their inputs live. The plug-in and its files are read from the base, in the
-project's public repository:
+How unseen they are depends on where they live. The plug-in and its files are read from the base, in the project's
+public repository, and whatever is in the tip is public:
 - inputs drawn at the judgement from the judge's seed are unseen: no worker has them before the judgement, and their
   check is the plug-in's rule (A against B, or an oracle it holds), since no expected output can be stored for them;
 - inputs in the repository with their expected outputs as digests alone (a SHA-256 for each) are only out of the way:
   anyone can run a candidate on them and compare its outputs with the digests, case by case, and so tune to them too,
-  though the expected outputs cannot be rebuilt from the digests. They catch a fit no one checked against them.
+  though the expected outputs cannot be rebuilt from the digests. They catch a fit no one checked against them;
+- private cases kept by the maintainers outside every repository are the only recorded cases no worker can see.
+  No judgement reads them (the judge reads the tip). The maintainer runs each accepted commit on them before
+  publishing it, as part of reading accepted work (`.claude/skills/bee-architect/`, section 9), by a procedure the
+  charter names, since the hive gives no tool for it: for instance the judge's own command on a copy of the base whose
+  plug-in also holds the private cases, never committed, the tip before the commit as A and the commit as B, each
+  private case's figure read from the report. A commit that does worse there than that tip is not published: the
+  maintainer reverts it on the branch the hive writes, so that later work is judged against a tip without it, and its
+  subject becomes a new task whose context names no private case. The maintainer's reading, never an automatic
+  verdict; and each such refusal tells its member a little about the private cases, so they are refreshed in time.
 
 What the bound does: it refuses a candidate whose fit to the known cases makes a held-out case worse than at the tip.
+It binds only what the tip already gets right: a case the tip misses constrains nothing until the tip gets it right.
 It does not refuse a fit that leaves the held-out cases as they were, and it rewards no real gain on them: a task's
 goal is still what proves its subject (P27).
 
-When: for a judge held to a few fixed references (a handful of scripted sequences, a fixed corpus of expected outputs),
+Many cases from the start. A few fixed cases are soon fitted: constants tuned until those outputs come out cost less
+than the real work. Give a judge held to references many varied cases from the start, drawn from a wide pool (seeds,
+clocks, inputs), so that fitting them should cost more than doing the work. A motivated worker can still fit many
+public cases: the private ones are there for that. When accepted work turns out right on the
+public cases and wrong on fresh ones from the same pool (the private cases show it), add new public cases from that
+pool, and refresh the private ones.
+
+When: for a judge held to fixed references (scripted sequences, a corpus of expected outputs),
 or where a task's subject could be faked by matching outputs instead of doing the work. Not needed where the judge
 already draws its cases at each judgement (the verification inputs a plug-in draws from the judge's seed, the reference
 judge's drawn cases: docs/reference-judge.md).

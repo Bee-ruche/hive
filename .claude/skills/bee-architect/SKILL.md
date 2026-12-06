@@ -210,6 +210,12 @@ What to weigh:
   reference sits under `protected`, on both branches, as the plug-in does. The choice is the architect's: write it in
   the charter, with the reference's path, and check with `--fakes` that the judge still refuses the fakes
   ("5. Measuring"). Every other rule of the kind still holds.
+- **A judge held to recorded references** (outputs captured once: frames, answers, files): give it many varied
+  cases from the start, drawn from a wide pool (seeds, clocks, inputs), so that tuning a program to them costs more
+  than doing the work; a few public cases are soon fitted. Keep private cases from the same pool outside every
+  repository for the reading of accepted work ("9. What stays the architect's work"). When accepted work turns out
+  right on the public cases and wrong on the private ones, add new public cases from the pool and refresh the private
+  ones (`docs/common-judge.md`, "Held-out cases").
 
 **When none fits** (a figure within a tolerance rather than byte for byte, a score on a test set, a proof that needs a
 library the proof judge's image does not hold, such as Mathlib, a program that needs the network or particular hardware, a build none of the kinds' images
@@ -264,7 +270,12 @@ accepted while its subject stays undone. So a task's goal measures its subject:
   which has no proof of its own, holds the stopwatch's proof of the same case, as minizBee's goals do). A counted case that the
   tip gives 0 has no `gain_` (`docs/common-judge.md`, "Exact figures"): its goal bounds `value_<figure>_<case>`, with
   `sure_<figure>_<case>`. A goal on the sum alone is for a task whose subject is the whole; the charter says which
-  cases each kind of task is about.
+  cases each kind of task is about;
+- `cutter.floors` gives each case's gain a floor above what the case gains without its subject (work on shared code
+  moves several cases at once), measured by judging a few accepted commits of other subjects and reading each case's
+  gain: a goal at the floor is then unlikely to be met by work elsewhere, and the cutter never halves a stuck goal
+  below it. A floor is a choice, not a guard (it bounds how much a goal asks, not where the gain comes from), and it
+  goes on a `gain_` figure alone: a goal on a `value_` figure has a `max`, which a floor does not take.
 The doctor's NOTE `goals-cases` names each goal still to do that is on a sum alone while the project reports its
 cases, or whose case holds no proof of its own. Where a model could be fitted to the known cases, keep some cases out
 of every task's reach as well: held-out cases (`docs/common-judge.md`, "Held-out cases"; P28), named so that they do
@@ -583,8 +594,12 @@ account (the `open` preset). Say so to the architect. Once the word is given:
 
 - **Reading accepted work before publishing it.** What the judge accepts lands on `<branch>`, one commit per task,
   credited to its member; `<published>` moves only once a maintainer has read it, commit by commit, as a stranger's
-  work: the judge checks what it measures, not what else a change does. What the maintainers commit on `<published>`
-  they bring to `<branch>`. A change of the judge's files (a plugin's `EXACT`, a figure it adds) reaches `<branch>`,
+  work: the judge checks what it measures, not what else a change does. Where the project keeps private cases
+  (`docs/common-judge.md`, "Held-out cases"), the maintainer also runs the commit on them, by the charter's own
+  procedure (the hive gives no tool for it): a commit that does worse there than the tip before it is not published.
+  The maintainer reverts it on `<branch>` at once, by a pull request as any change of theirs, so that later work is
+  judged against a tip without it, and writes its subject as a new task, whose context names no private case. What the
+  maintainers commit on `<published>` they bring to `<branch>`. A change of the judge's files (a plugin's `EXACT`, a figure it adds) reaches `<branch>`,
   `<published>` merged into it, before any goal, `judge.require` or `judge.metrics` on `<published>` uses it: the judge
   reads its files on `<branch>` and the settings on `<published>`, and the doctor says WRONG (`exact`) while they disagree.
 - **What the doctor raises**, run again after every change of the settings, the pin or the judge's files.

@@ -286,7 +286,9 @@ own clock, and no call that reads any of them is let through.
   is the project's build to bound (the pilot's rule refuses every way to include a file), and a build is never
   given the data.
 - **A program fitted to the data.** The data is fixed and public: a program may be tuned to it, and that is the
-  measure's nature (every byte of tuning that reaches the program is counted).
+  measure's nature (every byte of tuning that reaches the program is counted). That suits a figure that is the data's own;
+  where the work must hold beyond the cases a judge shows, only the maintainers' private cases of
+  [common-judge.md](common-judge.md), "Held-out cases", apply to a relay judge, which holds no plug-in of the project's.
 - **Determinism is tested, not enforced.** A program can still be right one time and wrong the next on purpose:
   the addresses of its memory, the bytes the kernel draws, `getrandom` (above) differ at every run, and a program
   may let them decide. Two encodings and two decodings catch a program that varies at every run; a decoder that
