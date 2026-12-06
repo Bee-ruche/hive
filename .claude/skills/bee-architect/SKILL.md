@@ -248,6 +248,28 @@ checkable before anything is cut, in one of four shapes, from what the architect
 Then the step, the least gain a task may ask (`cutter.floors`): measured, not guessed ("5. Measuring"). A project with gain
 figures and a cutter that names no floor at all takes a goal of any size: `hive.py doctor` says so as WRONG.
 
+**A figure that sums several cases** (`docs/practices.md`, P27). When the judge's figure adds up several cases
+(scripts, inputs, screens, files), a candidate can raise the sum by work on cases its task is not about, and be
+accepted while its subject stays undone. So a task's goal measures its subject:
+- the plug-in also reports the figure per case, or per group of cases (one more name in `METRICS` for each, its
+  value from the scenario that plays it, in `EXACT` too when it is counted); name each `<figure>_<case>`, in lower
+  case letters, digits and `_` (the hive turns any other character into `_` and keeps 50);
+- `judge.metrics` keeps them (`gain_`, `sure_` and `worse_<figure>_<case>`; `value_` and `base_` too for a counted
+  one), `judge.confirm` takes each `sure_<figure>_<case>` as a proof, and `judge.require` bounds each case with no
+  regression (`worse_<figure>_<case>` `max` 0), so that no case pays for another. A counted case carries no noise; on
+  a timed one, each such bound adds the sign test's false alarms (about 2 % of unchanged candidates refused per
+  case), so group timed cases, or bound the counted ones alone;
+- each task's goal names its subject's cases, each with its own proof: `gain_<figure>_<case>` with
+  `sure_<figure>_<case>`, never the sum's `sure_<figure>`, which a gain on other cases meets (an instruction count,
+  which has no proof of its own, holds the stopwatch's proof of the same case, as minizBee's goals do). A counted case that the
+  tip gives 0 has no `gain_` (`docs/common-judge.md`, "Exact figures"): its goal bounds `value_<figure>_<case>`, with
+  `sure_<figure>_<case>`. A goal on the sum alone is for a task whose subject is the whole; the charter says which
+  cases each kind of task is about.
+The doctor's NOTE `goals-cases` names each goal still to do that is on a sum alone while the project reports its
+cases, or whose case holds no proof of its own. Where a model could be fitted to the known cases, keep some cases out
+of every task's reach as well: held-out cases (`docs/common-judge.md`, "Held-out cases"; P28), named so that they do
+not read as a case of the sum (not `<figure>_<case>`).
+
 **When nobody can price an idea.** A `work` task bets on a threshold; a threshold nothing measured is a guess, and a
 wrong guess spends a worker's try and teaches nothing. Write in the charter what is measured and what is not, and
 the cutter turns a guess into a probe from there (`.claude/skills/bee-cutter/`, "Probes"):

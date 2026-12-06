@@ -197,6 +197,16 @@ writes its `goal`, whatever the published lines do.
   (docs/cutter.md, "The proof at the tip"), and the `hive cut` of a later cycle publishes the task once the judge
   showed it to fail there. Never pass `--failing` yourself: it is the architect's word, for a project whose judge
   cannot answer (the common kind) or for a run they made by hand.
+- **The goal measures the task's subject** (docs/practices.md, P27). Where `judge.metrics` gives a figure by case
+  as well as its sum (`<figure>_<case>` beside `<figure>`: scripts, screens, inputs), a task about some cases names
+  their figures in its goal, each with its own proof (`gain_<figure>_<case>` with `sure_<figure>_<case>`, for each
+  case of its subject; `value_<figure>_<case>` for a counted case whose figure has no gain because the tip gives 0;
+  an instruction count, which has no proof of its own, with the stopwatch's proof of the same case), never the sum
+  alone nor the sum's proof alone: a candidate could raise the sum by work on other cases and be accepted with its
+  subject undone. The sum alone is for a task whose subject is the whole. The charter says which cases a kind of task
+  is about; where it does not and the title's subject is no case the figures name, write the goal the published tasks
+  of that kind use and say so in your report. Never name a case the charter holds out (held-out cases:
+  docs/practices.md, P28).
 - `options`: only names and values the published tasks already use, with one exception: a new value of the option
   `unit`, when the charter or the architect's prompt gives that value word for word and says that the judge checks
   that piece (in a project that ports or builds, a piece the judge has just learned to check). The value is a plain

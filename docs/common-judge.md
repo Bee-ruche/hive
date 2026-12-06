@@ -334,6 +334,45 @@ load), or else the file's first open task (its first task when none is open: `hi
 that needs no option is given only options it already takes when it judges. The image is made once, for those options: a
 plugin's `PACKAGES` must not depend on a task's options (judging has no network to make another image).
 
+## Held-out cases
+
+A plug-in that holds a candidate to fixed references (outputs recorded once: answers, images, files) shows the cases
+it judges in the repository every worker reads. A candidate can then be fitted to them: constants, timings or a model
+tuned until the known outputs come out, which does no better on any case it was not tuned on, and wins the figure all
+the same. Held-out cases test it on cases its tuning did not aim at:
+- cases no task names, scored only at the judgement and only as a bound of no regression: the plug-in reports their
+  figure apart (a name of its own in `METRICS`, in `EXACT` when it is counted, never `<figure>_<case>` of a summed
+  figure, which would read as a case a task may name), the project keeps it in `judge.metrics` and bounds it in
+  `judge.require` (`worse_<figure>` `max` 0), and no goal ever names it: a goal on it would ask workers to tune to it;
+- named in the charter as held out, so that the cutter writes no task on them (docs/practices.md, P28).
+
+How unseen they are depends on where their inputs live. The plug-in and its files are read from the base, in the
+project's public repository:
+- inputs drawn at the judgement from the judge's seed are unseen: no worker has them before the judgement, and their
+  check is the plug-in's rule (A against B, or an oracle it holds), since no expected output can be stored for them;
+- inputs in the repository with their expected outputs as digests alone (a SHA-256 for each) are only out of the way:
+  anyone can run a candidate on them and compare its outputs with the digests, case by case, and so tune to them too,
+  though the expected outputs cannot be rebuilt from the digests. They catch a fit no one checked against them.
+
+What the bound does: it refuses a candidate whose fit to the known cases makes a held-out case worse than at the tip.
+It does not refuse a fit that leaves the held-out cases as they were, and it rewards no real gain on them: a task's
+goal is still what proves its subject (P27).
+
+When: for a judge held to a few fixed references (a handful of scripted sequences, a fixed corpus of expected outputs),
+or where a task's subject could be faked by matching outputs instead of doing the work. Not needed where the judge
+already draws its cases at each judgement (the verification inputs a plug-in draws from the judge's seed, the reference
+judge's drawn cases: docs/reference-judge.md).
+
+What they cost:
+- references made and kept without publishing them: only their digests in the repository, their outputs nowhere a
+  worker reads;
+- refusals harder to explain: a refusal on them says that a held-out case got worse, and the task's context cannot
+  show its expected output; each task's context says that such cases exist;
+- the judge's time for the extra cases, and, on a timed figure, the sign test's false alarms of one more bound;
+- upkeep: a case whose outputs leak (published, rebuilt from accepted work) is a known case from then on, and is
+  replaced by a change of the plug-in, reviewed as any and brought to the branch the hive writes before the settings
+  name its figure ("Exact figures", "The order").
+
 ## The project's judge check
 
 A project checks its own judge on each pull request, in a workflow of its own: the hive's judge at the commit its run

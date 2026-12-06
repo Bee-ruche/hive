@@ -10171,6 +10171,7 @@ def decisions(raw, config, tasks, backlog, listed, manifest_bounds):
 PRACTICES_DOC = "docs/practices.md"  # in the hive's own tree: the panel of practices, by kind of project
 PRACTICE_KINDS = ("optimise", "build", "prove", "explore", "fuzzy")  # the panel's columns K1 to K5, in that order
 PRACTICE_CELLS = ("on", "option", "later", "—")
+PRACTICES_MOST = 28  # the panel holds P01 to P28, in that order
 
 
 def practices_panel(registry):
@@ -10197,8 +10198,8 @@ def practices_panel(registry):
             if len(cells) != 3 or cells[0][:3] in how:
                 raise HiveError(f"{PRACTICES_DOC}: the options' row {cells[0]} does not read as « practice | kinds | how »")
             how[cells[0][:3]] = cells[2]
-    if list(panel) != [f"P{n:02}" for n in range(1, 27)] or not how or not set(how) <= set(panel):
-        raise HiveError(f"{PRACTICES_DOC}: the panel does not hold P01 to P26, or its options' table names a practice it does not hold")
+    if list(panel) != [f"P{n:02}" for n in range(1, PRACTICES_MOST + 1)] or not how or not set(how) <= set(panel):
+        raise HiveError(f"{PRACTICES_DOC}: the panel does not hold P01 to P{PRACTICES_MOST:02}, or its options' table names a practice it does not hold")
     return panel, how
 
 
@@ -10685,9 +10686,9 @@ def doctor(args, repository, repo, listed):
     seen.commit = seen.branches[seen.published]
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("tasks", doctor_tasks), ("goals-require", doctor_goals),
-                        ("caller", doctor_caller), ("branch", doctor_branch), ("judge", doctor_judge), ("sandbox", doctor_sandbox), ("needs", doctor_needs),
-                        ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter), ("floors", doctor_floors),
-                        ("members", doctor_members), ("guardians", doctor_guardians)):
+                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("branch", doctor_branch), ("judge", doctor_judge),
+                        ("sandbox", doctor_sandbox), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
+                        ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians)):
         guarded(out, check, step, seen)
     for check, where in REPOSITORY_SETTINGS:
         out.say("CANNOT", check, f"a setting of the repository on GitHub, which the hive reads with no account: see {where} "
@@ -11430,6 +11431,60 @@ def doctor_goals(out, seen):
         out.say("WRONG", "goals-require", f"{len(problems) - 8} more")
     if not problems:
         out.say("OK", "goals-require", "each goal still to do asks at least what judge.require asks on the figures it names")
+
+
+def figure_key_of(name):
+    """The metric a figure of the common judge's names (value_, base_, sure_, gain_ or worse_<metric>: METRIC_FIGURES), or
+    None for a figure of no metric (suspects, outputs_compared, a relay judge's own)."""
+    prefix = next((p for p in METRIC_FIGURES if isinstance(name, str) and name.startswith(p) and len(name) > len(p)), None)
+    return name[len(prefix):] if prefix else None
+
+
+def figure_cases(metrics):
+    """{metric: [its cases]}: the metrics of judge.metrics that the project also keeps by case, a case being a metric
+    named <metric>_<case> (docs/practices.md, P27)."""
+    keys = {key for key in map(figure_key_of, metrics) if key}
+    return {key: sorted(other for other in keys if other.startswith(key + "_")) for key in keys
+            if any(other.startswith(key + "_") for other in keys)}
+
+
+def doctor_cases(out, seen):
+    """A goal measures its subject (docs/practices.md, P27): where judge.metrics keeps a metric by case as well as its sum
+    (<metric>_<case>), a NOTE for each goal still to do (still_to_do) that names a sum and none of its cases (right for a
+    task whose subject is the whole, which the doctor cannot tell), and for each goal that bounds a case's gain_ without a
+    proof of that case itself (sure_<case>, with a min of 1 or more), where the project keeps one (in judge.metrics: an
+    instruction count has none, and takes the stopwatch's proof of the same case): a proof of the sum, or of another
+    figure, is met by a gain on other cases (a goal on value_<case> holds its own proof already: check_goals). A sum is a metric that is no case of another (a goal
+    on a group of cases names a case). NOTEs, never a failure; nothing is said for a project that keeps no metric by
+    case."""
+    if seen.config is None or seen.tasks is None:
+        return
+    cases = figure_cases(seen.config["judge"]["metrics"])
+    if not cases:
+        return
+    every_case = {case for listed in cases.values() for case in listed}
+    sums = sorted(key for key in cases if key not in every_case)
+    provable = {name[len(PROOF):] for name in seen.config["judge"]["metrics"] if name.startswith(PROOF)}  # (an instruction count has none)
+    found = []
+    for where, goal in still_to_do(seen):
+        conditions = [c for c in ([goal, *goal.get("and", [])] if goal.get("kind") == "metric" else []) if isinstance(c.get("name"), str)]
+        names = [c["name"] for c in conditions]
+        named = {figure_key_of(name) for name in names}
+        proofs = {c["name"][len(PROOF):] for c in conditions if c["name"].startswith(PROOF) and c.get("min", 0) >= 1}
+        for key in sums:
+            if key in named and not named & set(cases[key]):
+                shown = ", ".join(cases[key][:4]) + (", ..." if len(cases[key]) > 4 else "")
+                found.append(f"{where}: its goal is on {key} alone, which judge.metrics also gives by case ({shown}): right for a task "
+                             "whose subject is the whole; a task about some cases names their figures (docs/practices.md, P27)")
+        for case in sorted({figure_key_of(name) for name in names if name.startswith("gain_")} & every_case & provable - proofs):
+            found.append(f"{where}: its goal on {case} holds no proof of {case} itself (sure_{case}): a proof of the sum or of another "
+                         "figure is met by a gain on other cases (docs/practices.md, P27)")
+    for line in found[:8]:
+        out.say("NOTE", "goals-cases", line)
+    if len(found) > 8:
+        out.say("NOTE", "goals-cases", f"{len(found) - 8} more")
+    if not found:
+        out.say("OK", "goals-cases", f"no goal still to do is on {', '.join(sums)} alone, and each goal on a case holds its own proof")
 
 
 def doctor_judge_tasks(out, seen, kind, manifest, module):

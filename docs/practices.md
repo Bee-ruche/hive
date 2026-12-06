@@ -72,6 +72,8 @@ In the tables below, a practice's fit with each kind is one of:
 | P24 | A window to challenge an acceptance | — | option | later | option | later | not built |
 | P25 | Decoys made by the hive | — | — | later | option | later | not built |
 | P26 | A goal says how it is judged | on | on | later | on | later | partly |
+| P27 | A goal measures its subject | option | — | later | option | later | built (guides, a doctor NOTE) |
+| P28 | Held-out cases | option | option | — | option | later | built (a plug-in's own cases) |
 
 ## Each practice
 
@@ -223,6 +225,26 @@ it. A judgement by people would be a third kind of goal, named as such, so that 
 judgement is part of it. A required field checked only for being there says nothing. Partly
 built: the two machine kinds; the third waits for a judge kind (P17).
 
+**P27 A goal measures its subject.** Where the judge's figure sums several cases (scripts, inputs, screens, files), a
+goal on the sum lets a candidate be accepted for work on cases its task is not about, its subject still undone. The
+plug-in reports the figure per case or per group of cases too (`<figure>_<case>`), the project keeps them
+(`judge.metrics`, each `sure_<figure>_<case>` in `judge.confirm`) with no regression allowed on any
+(`worse_<figure>_<case>` in `judge.require`), and a task's goal names its subject's cases, each with its own proof; a
+goal on the sum alone is for a task whose subject is the whole (`.claude/skills/bee-architect/`, "3. An open goal";
+`.claude/skills/bee-cutter/`, "Writing tasks"). The gate cannot tell a task's subject: in a project whose every task
+changes the same program, no map from a task's files or options to cases says it, so the rule is the architect's and
+the cutter's, and the doctor's NOTE `goals-cases` names goals on a sum alone, or on a case with no proof of its own,
+where the project reports its cases. An option for K1 and K4; K2's goals « correct » on one unit each already measure
+their subject.
+
+**P28 Held-out cases.** Cases no task names, scored only at the judgement and only as a bound of no regression, so
+that a candidate fitted to the known cases is tested on cases it was not tuned on (`docs/common-judge.md`, "Held-out
+cases"). Only cases whose inputs the judge draws at the judgement are unseen; cases whose inputs are in the
+repository can be replayed by anyone against their digests. The bound refuses a fit that breaks such cases, not one
+that leaves them as they were, and rewards nothing. For a judge held to a few fixed references; not needed where the
+judge draws its cases at each judgement. It costs references kept unpublished, refusals harder to explain, and cases
+to replace once they leak.
+
 ## How each option is turned on
 
 Only the practices built today. Each is a line of the charter (`hive/charter.md`), in the architect's words, or the
@@ -239,6 +261,8 @@ backlog and the charter").
 | P11 A negation only on evidence | K4 | The charter gives a reason a statement may be false (a search, a measure), per statement or kind of statement, never a blanket « all ». Otherwise the cutter cuts a negation only on a measure or a search it holds, or on members' `cannot_hold` it has read and confirmed itself, never alone; never as the twin of every statement. |
 | P12 Improving accepted work | K1, K2, K4 | The charter says which figures of `judge.metrics` a later task may improve on accepted files (speed at the same answers, for K2). The cutter then cuts a probe on a task in `headroom`, never a work task with a guessed threshold. No rule makes it automatic yet (partly built). In K1 it is the ordinary work. |
 | P19 The map of needs | all | Nothing to turn on: the architect writes `needs` on backlog lines, and the cutter on its tasks. Under K5 it waits for a judge kind (P17). |
+| P27 A goal measures its subject | K1, K4 | The plug-in reports the figure per case (`<figure>_<case>`); `judge.metrics` keeps them, `judge.confirm` takes each `sure_<figure>_<case>`, and `judge.require` bounds each with `worse_<figure>_<case>` `max` 0; the charter says which cases each kind of task is about. The cutter then writes each goal on its subject's cases, each with its own proof, the sum alone for a task about the whole, and the doctor's NOTE `goals-cases` names the goals that do not. |
+| P28 Held-out cases | K1, K2, K4 | The plug-in holds the cases (inputs drawn at the judgement, or expected outputs as digests alone) and reports their figure apart, under a name that is no case of a summed figure, which `judge.require` bounds with no regression and no goal names. The charter names them as held out, so that the cutter never writes a task on them. |
 
 The options not built (P17, P18, P24, P25) have nothing to turn on: the set-up names them as missing.
 

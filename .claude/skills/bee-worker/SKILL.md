@@ -174,13 +174,13 @@ if [ -d ~/.hive/protocol/.git ]; then
     && git -C ~/.hive/protocol clean -ffdx --quiet
 else
   git clone --depth 1 https://github.com/Bee-ruche/hive ~/.hive/protocol
-fi
+fi || { echo "the hive's protocol could not be taken afresh: stop" >&2; exit 1; }
 if [ -d ~/.hive/state/<PROJECT>/.git ]; then
   git -C ~/.hive/state/<PROJECT> fetch --depth 1 https://github.com/<PROJECT> hive-state && git -C ~/.hive/state/<PROJECT> reset --hard FETCH_HEAD \
     && git -C ~/.hive/state/<PROJECT> clean -ffdx --quiet
 else
   git clone --depth 1 --branch hive-state https://github.com/<PROJECT> ~/.hive/state/<PROJECT>
-fi
+fi || { echo "the project's state could not be taken afresh: stop" >&2; exit 1; }
 hive setup --project <PROJECT> --login <LOGIN>   # prints PROJECT, LOGIN and UPSTREAM
 hive next --project <PROJECT> --state ~/.hive/state/<PROJECT> --login <LOGIN>
 ```

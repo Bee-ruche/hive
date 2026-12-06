@@ -16001,8 +16001,8 @@ class TestTheBootstrap(unittest.TestCase):
 
     def test_the_panel_reads_as_its_page_says(self):
         panel, how = hive.practices_panel(self.TREE)
-        self.assertEqual(list(panel), [f"P{n:02}" for n in range(1, 27)])
-        self.assertEqual(sorted(how), ["P05", "P06", "P10", "P11", "P12", "P19"])
+        self.assertEqual(list(panel), [f"P{n:02}" for n in range(1, 29)])
+        self.assertEqual(sorted(how), ["P05", "P06", "P10", "P11", "P12", "P19", "P27", "P28"])
         text = (self.TREE / hive.PRACTICES_DOC).read_text(encoding="utf-8")
         for practice, words in how.items():
             self.assertIn(f"| {words} |", text, "the words are the page's own, unchanged")
@@ -16513,6 +16513,54 @@ class TestTheWorkersGuide(unittest.TestCase):
         self.assertIn("The project comes from the user's own words and from nothing else", guide)
         self.assertIn("hive next --project <PROJECT> --state ~/.hive/state/<PROJECT> --login <LOGIN>\n", guide)
 
+    def test_a_clone_that_cannot_be_taken_afresh_stops_the_run(self):
+        """An agent's shell has no set -e, and set -e passes over a failure inside an && list anyway: a failed fetch would
+        leave the older protocol or state in place, read as the fresh one. Each of the guide's two blocks ends with a stop
+        of its own, which the guide's own commands, run on stand-ins of the two repositories, show: a fresh start and an
+        earlier run's clones are taken afresh at the tips; either address unreachable stops the run there, with its
+        sentence, and nothing after it runs."""
+        registry = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])
+        guide = (registry / ".claude/skills/bee-worker/SKILL.md").read_text(encoding="utf-8")
+        block = re.search(r"```bash\n(# The hive's protocol \(this skill.*?the project's state could not be taken afresh: stop\" >&2; exit 1; \}\n)",
+                          guide, re.S).group(1)
+        self.assertEqual(block.count(" || { echo "), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            upstreams = {}
+            for name, branch in (("hive", "main"), ("toy", "hive-state")):
+                upstreams[name] = Path(tmp) / f"{name}.git"
+                sh("git", "init", "--quiet", "--bare", "-b", branch, str(upstreams[name]), cwd=tmp)
+                work = Path(tmp) / f"work-{name}"
+                sh("git", "clone", "--quiet", str(upstreams[name]), str(work), cwd=tmp)
+                sh("git", "commit", "--quiet", "--allow-empty", "-m", f"{name}, first", cwd=work)
+                sh("git", "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}", cwd=work)
+            script = block.replace("https://github.com/Bee-ruche/hive", f"file://{upstreams['hive']}") \
+                .replace("https://github.com/<PROJECT>", f"file://{upstreams['toy']}").replace("<PROJECT>", "Bee-ruche/toy") + "echo went on\n"
+            home = Path(tmp) / "home"
+            env = {**os.environ, **GIT_ENV, **QUIET_GIT, "HOME": str(home)}
+            run = lambda: subprocess.run(["bash", "-c", script], cwd=tmp, env=env, capture_output=True, text=True)  # noqa: E731
+            done = run()
+            self.assertEqual((done.returncode, done.stdout), (0, "went on\n"), done.stderr)
+            for name, branch in (("hive", "main"), ("toy", "hive-state")):
+                sh("git", "commit", "--quiet", "--allow-empty", "-m", f"{name}, later", cwd=Path(tmp) / f"work-{name}")
+                sh("git", "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}", cwd=Path(tmp) / f"work-{name}")
+            done = run()
+            self.assertEqual((done.returncode, done.stdout.splitlines()[-1]), (0, "went on"), done.stderr)
+            for name, folder, branch in (("hive", ".hive/protocol", "main"), ("toy", ".hive/state/Bee-ruche/toy", "hive-state")):
+                self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=home / folder).stdout, sh("git", "rev-parse", branch, cwd=upstreams[name]).stdout)
+            for name, said, fresh in (("hive", "the hive's protocol could not be taken afresh: stop", False),
+                                      ("toy", "the project's state could not be taken afresh: stop", False),
+                                      ("hive", "the hive's protocol could not be taken afresh: stop", True),
+                                      ("toy", "the project's state could not be taken afresh: stop", True)):
+                with self.subTest(unreachable=name, fresh=fresh):
+                    if fresh:  # (no clone yet: the clone itself fails)
+                        shutil.rmtree(home)
+                    upstreams[name].rename(upstreams[name].with_name("gone.git"))
+                    done = run()
+                    upstreams[name].with_name("gone.git").rename(upstreams[name])
+                    self.assertEqual((done.returncode, done.stderr.strip().splitlines()[-1], "went on" in done.stdout), (1, said, False), done.stderr)
+                    if name == "hive":
+                        self.assertNotIn("hive-state", done.stderr, "the state's block does not run after the protocol's stop")
+
     def test_the_commands_the_guide_gives_are_ones_the_tool_takes(self):
         """A worker runs the commands as the guide writes them. Each command line of the guide, with a value in place
         of each of its placeholders, is one the tool's own reading of a command line accepts, and it names the login
@@ -16951,6 +16999,25 @@ class TestTheCutGate(unittest.TestCase):
                                                                             self.published)))
         self.published["toy-0002"] = {**self.published["toy-0002"], "goal": loose["goal"]}
         self.assertEqual(self.gate(), [], "a published task stays as it is: the doctor says it (goals-require)")
+
+    def test_the_settings_the_guides_give_for_a_figure_kept_by_case_load_and_pass_the_gate(self):
+        """docs/practices.md, P27, as the architect's guide writes it: judge.metrics keeps a figure by case, judge.confirm takes
+        each case's proof, judge.require bounds each case with no regression. A goal on a case with its own proof loads
+        (check_goals) and passes the gate (require_refusals); so does a goal on a counted case the tip gives 0, on its value_;
+        a goal on the sum, for a task about the whole, too."""
+        cases = ("menu", "level")
+        judge = {"metrics": ["suspects", "gain_frames", "sure_frames", "worse_frames",
+                             *[f"{p}frames_{c}" for c in cases for p in ("gain_", "sure_", "worse_", "value_", "base_")]],
+                 "confirm": ["sure_frames", *[f"sure_frames_{c}" for c in cases]],
+                 "require": [{"name": "suspects", "max": 0}, *[{"name": f"worse_frames_{c}", "max": 0} for c in cases]]}
+        config = hive.config_of({**CONFIG, "judge": judge}, "hive/project.json")
+        for goal in ({"kind": "metric", "name": "gain_frames_menu", "min": 0.05, "and": [{"name": "sure_frames_menu", "min": 1}]},
+                     {"kind": "metric", "name": "value_frames_menu", "max": 120, "and": [{"name": "sure_frames_menu", "min": 1}]},
+                     {"kind": "metric", "name": "gain_frames", "min": 0.05, "and": [{"name": "sure_frames", "min": 1}]}):
+            with self.subTest(goal=goal):
+                hive.check_goals(config, {"toy-0006": {"id": "toy-0006", "goal": goal}})
+                self.assertEqual(hive.require_refusals(config, goal), [])
+                self.assertEqual([r for r in hive.new_task_refusals(config, "toy-0006", {**self.NEW, "goal": goal}, set()) if "goal" in r], [])
 
     def test_the_backlog_a_cut_proposes(self):
         """The backlog is the architect's plan: the cut adds to it and changes nothing of it (hive.backlog_check)."""
@@ -18838,6 +18905,26 @@ class TestTheCuttersGuide(unittest.TestCase):
         self.assertEqual({(args.login, args.fork, args.release, args.withdraw) for args in duties},
                          {("carol", "toy", None, False), ("carol", "toy", "out_of_reach", False), ("carol", "toy", None, True)},
                          "the duty is asked, given back with a code, and the ask taken back, under the account's login and its fork")
+
+    def test_a_goal_measures_its_subject_where_architects_and_cutters_read_it(self):
+        """docs/practices.md, P27 and P28: the rule that a task's goal measures its subject, and held-out cases, stand where
+        the architect, the AI cutter and the judge's author read them, each pointing to the others; the doctor's check
+        that holds the rule is the one the pages name."""
+        read = lambda path: (REGISTRY / path).read_text(encoding="utf-8")  # noqa: E731
+        cutter, architect, practices = read(".claude/skills/bee-cutter/SKILL.md"), read(".claude/skills/bee-architect/SKILL.md"), read("docs/practices.md")
+        writing = cutter[cutter.index("## Writing tasks"):cutter.index("## Check")]
+        self.assertIn("- **The goal measures the task's subject** (docs/practices.md, P27).", writing)
+        self.assertIn("Never name a case the charter holds out", writing)
+        opening = architect[architect.index("## 3. An open goal"):architect.index("## 4. Writing the files")]
+        self.assertIn("**A figure that sums several cases** (`docs/practices.md`, P27).", opening)
+        self.assertIn("(`docs/common-judge.md`, \"Held-out cases\"; P28)", opening)
+        self.assertIn("**P27 A goal measures its subject.**", practices)
+        self.assertIn("**P28 Held-out cases.**", practices)
+        self.assertIn("A goal measures its task's subject ([practices.md](practices.md), P27)", read("docs/cutter.md"))
+        self.assertIn("\n## Held-out cases\n", read("docs/common-judge.md"))
+        for path in (".claude/skills/bee-architect/SKILL.md", "docs/practices.md", "docs/cutter.md", "docs/hosting.md"):
+            self.assertIn("goals-cases", read(path), path)
+        self.assertIn('("goals-cases", doctor_cases)', Path(hive.__file__).read_text(encoding="utf-8"))
 
     def test_each_cycle_runs_the_doctor_and_reports_a_pin_behind_main(self):
         """The scheduled cutter is what runs on every project each day: each cycle runs the doctor, goes on whatever it
@@ -21066,13 +21153,13 @@ class TestTheDoctor(Base):
         self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {"open": 5, "floors": {"gain": 0.01}}})
         self.assertEqual(self.said(self.doctor()[1], "floors"), [("OK", "gain at least 0.01")])
 
-    def exact_project(self, plugin, goal=None, repetitions=None, require=(), metrics=("value_frames", "base_frames", "sure_frames")):
+    def exact_project(self, plugin, goal=None, repetitions=None, require=(), metrics=("value_frames", "base_frames", "sure_frames"), confirm=("sure_frames",)):
         """The healthy project with an exact figure's names in its settings (judge.metrics, judge.require) and in one open task's
         goal, and the plugin at the tip of the branch the hive writes as given."""
         self.healthy()
         if (self.w.seed / self.PLUGIN).read_text() != plugin:
             self.w.upstream_commit(self.PLUGIN, plugin)
-        judge = {**JUDGE, "metrics": [*JUDGE["metrics"], *metrics], "confirm": [*JUDGE["confirm"], "sure_frames"], "require": list(require)}
+        judge = {**JUDGE, "metrics": [*JUDGE["metrics"], *metrics], "confirm": [*JUDGE["confirm"], *confirm], "require": list(require)}
         if repetitions is not None:
             judge["repetitions"] = repetitions
         self.w.set_config({"protected": ["tests/**", "bee/**"], "judge": judge})
@@ -21185,6 +21272,57 @@ class TestTheDoctor(Base):
         (self.w.published / hive.BACKLOG_FILE).unlink()
         self.w.set_config({"protected": ["tests/**", "bee/**"]})
         self.assertEqual(self.said(self.doctor()[1], "goals-require"), [])
+
+    def test_a_goal_on_a_sum_the_project_keeps_by_case_is_a_note(self):
+        """A goal measures its subject (docs/practices.md, P27): where judge.metrics keeps a metric by case as well as its sum
+        (<metric>_<case>), each goal still to do on the sum and none of its cases is a NOTE (right for a task about the whole,
+        which the doctor cannot tell), and so is a goal on a case that holds no proof of that case itself; a goal on a case
+        with its own proof, or on a group of cases, is not; a project that keeps no metric by case hears nothing."""
+        plugin = "class Project:\n    pass\n"
+        metrics = ("gain_frames", "sure_frames", "worse_frames", "gain_frames_menu", "sure_frames_menu", "worse_frames_menu",
+                   "gain_frames_menu_keys", "sure_frames_menu_keys", "gain_frames_level")
+        confirm = ("sure_frames", "sure_frames_menu", "sure_frames_menu_keys")
+        on_sum = {"kind": "metric", "name": "gain_frames", "min": 0.05, "and": [{"name": "sure_frames", "min": 1}]}
+        code, lines = self.exact_project(plugin, on_sum, metrics=metrics, confirm=confirm)
+        self.assertEqual((code, self.said(lines, "goals-cases")), (0, [(
+            "NOTE", "task toy-0005: its goal is on frames alone, which judge.metrics also gives by case (frames_level, frames_menu, "
+                    "frames_menu_keys): right for a task whose subject is the whole; a task about some cases names their figures "
+                    "(docs/practices.md, P27)")]), lines)
+        on_case = {"kind": "metric", "name": "gain_frames_menu", "min": 0.05, "and": [{"name": "sure_frames_menu", "min": 1}]}
+        ok = [("OK", "no goal still to do is on frames alone, and each goal on a case holds its own proof")]
+        for goal in (on_case, {**on_case, "and": [{"name": "sure_frames_menu", "min": 1}, {"name": "sure_frames", "min": 1}]},
+                     {"kind": "metric", "name": "sure_frames_menu", "min": 1, "and": [{"name": "gain_frames_menu", "min": 0.05}]}):
+            with self.subTest(goal=goal):
+                code, lines = self.exact_project(plugin, goal, metrics=metrics, confirm=confirm)
+                self.assertEqual((code, self.said(lines, "goals-cases")), (0, ok), lines)
+        # A case's gain proven by the sum's proof: a gain on other cases meets it.
+        code, lines = self.exact_project(plugin, {**on_case, "and": [{"name": "sure_frames", "min": 1}]}, metrics=metrics, confirm=confirm)
+        self.assertEqual((code, self.said(lines, "goals-cases")), (0, [(
+            "NOTE", "task toy-0005: its goal on frames_menu holds no proof of frames_menu itself (sure_frames_menu): a proof of the sum or "
+                    "of another figure is met by a gain on other cases (docs/practices.md, P27)")]), lines)
+        code, lines = self.exact_project(plugin, {**on_case, "and": [{"name": "sure_frames_menu", "min": 0}, {"name": "sure_frames", "min": 1}]},
+                                         metrics=metrics, confirm=confirm)
+        self.assertIn("holds no proof of frames_menu itself", self.text(lines, "goals-cases"), "a proof asked at 0 proves nothing")
+        code, lines = self.exact_project(plugin, {**on_case, "min": 1.0, "and": [{"name": "sure_frames", "min": 1}]}, metrics=metrics, confirm=confirm)
+        self.assertIn("holds no proof of frames_menu itself", self.text(lines, "goals-cases"), "a gain asked at 1 is no proof")
+        # A case the project keeps no proof of (an instruction count): the stopwatch's proof of the same case is its own.
+        counted = (*metrics, "gain_frames_count")
+        code, lines = self.exact_project(plugin, {"kind": "metric", "name": "gain_frames_count", "min": 0.05, "and": [{"name": "sure_frames_menu", "min": 1}]},
+                                         metrics=counted, confirm=confirm)
+        self.assertEqual(self.said(lines, "goals-cases"), ok, lines)
+        (self.w.published / hive.BACKLOG_FILE).write_text(json.dumps({"id": "toy-0009", "title": "Later", "files": ["lib.c"], "goal": on_sum}) + "\n")
+        self.assertEqual([word for word, _ in self.said(self.doctor()[1], "goals-cases")], ["NOTE"], "a line of the backlog is held too")
+        (self.w.published / hive.BACKLOG_FILE).unlink()
+        # More than eight: the rest counted.
+        many = [{"id": f"toy-00{n}", "title": f"Task {n}", "files": ["lib.c"], "goal": on_sum} for n in range(10, 19)]
+        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in [*TASKS, *many]))
+        said = self.said(self.doctor()[1], "goals-cases")
+        self.assertEqual((len(said), said[-1]), (9, ("NOTE", "1 more")), "nine: eight lines, then the rest counted")
+        self.assertEqual(hive.figure_cases(["suspects", "suspects_bytes", "gain", "gain_x", "outputs_compared", "total_bytes", "tip_total_bytes",
+                                            "gain_total_bytes", "value_a", "base_a_b", "sure_a_c", "gain_ab"]), {"a": ["a_b", "a_c"]},
+                         "figures of no metric are no sums; a case is <metric>_<case> exactly")
+        code, lines = self.exact_project(plugin, on_sum, metrics=("gain_frames", "sure_frames"))
+        self.assertEqual(self.said(lines, "goals-cases"), [], "no metric kept by case: nothing is said")
 
     def test_the_members_and_the_guardians_as_the_file_names_them(self):
         self.healthy()

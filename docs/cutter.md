@@ -436,7 +436,12 @@ GitHub starts a project's run a few times a day ([hosting.md](hosting.md), "GitH
    - The project is **starving** when nothing is left to do, open or dealt. That is an alarm for the architect:
      otherwise volunteers ask, are dealt nothing, and nobody notices.
 3. **The AI cutter** completes the proposal, from the architect's charter, the tally, and the project's code as a
-   mechanical projection shows it (below).
+   mechanical projection shows it (below). A goal measures its task's subject ([practices.md](practices.md), P27):
+   where the judge's figure sums several cases and the project keeps it by case too (`<figure>_<case>` in
+   `judge.metrics`), a task about some cases names their figures, each with its own proof, and the sum alone is for
+   a task about the whole; no case the charter holds out (P28) is ever named. The gate cannot tell a task's subject
+   (every task of a project may change the same program): the doctor's NOTE `goals-cases` names goals on a sum alone,
+   or on a case with no proof of its own.
 4. **The gate** checks the proposal against the published tasks (below). Nothing it refuses is published.
 5. **The cutter publishes** the tasks on the branch the project publishes, under the architect's account. Going
    back is one commit.

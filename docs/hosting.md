@@ -51,6 +51,12 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   accepted candidate) and of each line of the backlog asks what the requirements ask on the figures it names, as the
   cutter's gate holds a new task to it ([cutter.md](cutter.md), "The gate"); one that does not is WRONG (the
   requirements may have changed since it was written): the task is closed and cut again, the line mended.
+- `goals-cases`, for a project whose `judge.metrics` keeps a metric by case as well as its sum (`<metric>_<case>`,
+  [practices.md](practices.md), P27): a NOTE for each goal still to do that names a sum and none of its cases (right
+  for a task whose subject is the whole, which the doctor cannot tell; a task about some cases names their figures),
+  and for each goal that bounds a case's `gain_` without that case's own proof (`sure_<metric>_<case>`, where
+  `judge.metrics` keeps one: an instruction count has none; a goal on a `value_` holds its own already).
+  A sum is a metric that is no case of another: a goal on a group of cases names a case.
 - `caller`, for each workflow job of the published branch that calls `Bee-ruche/hive`'s `run.yml`:
   - the call names a commit's full id, not the forty zeros;
   - the job's own `if:` reads `github.ref == 'refs/heads/<the published branch>'`, as the example caller's does: a job
