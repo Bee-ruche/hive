@@ -8391,12 +8391,33 @@ def cmd_cut(args):
     writes it to --out (each published line as it is, a closed one with « closed »: true, the new ones after them) and
     prints what it did as JSON: ids, codes and numbers, and the proposal's SHA-256; a task « correct » it publishes from
     the backlog says on whose word it was shown to fail (« shown »: « judge » or « word »). A proposal the gate refuses
-    is not written. It changes nothing of the project."""
+    is not written. It changes nothing of the project. --plan, in place of --out: a dry run on a backlog the architect
+    has not published yet (« Changing the plan », docs/cutter.md), read as the published one is read; what it would
+    publish is printed (« dry_run », the plan's SHA-256) and nothing is written: a proposal is cut from a published
+    backlog alone."""
+    if (args.plan is None) == (args.out is None):
+        raise HiveError("give --out (the proposal is written), or --plan (a dry run on a backlog not published yet: nothing is written), "
+                        "one of the two")
     repository = repository_of(args)
     branch, commit = published_tip(args.repo, "origin")
     config, published = settings_on(args.repo, commit, branch, repository)
     listed = blob_at(args.repo, commit, TASKS_FILE)
-    backlog, unread = backlog_at(args.repo, commit, config, published)
+    if args.plan is None:
+        backlog, unread = backlog_at(args.repo, commit, config, published)
+    else:  # (the architect's own backlog, not published yet: what the cut would do once it is, on the published tasks and state)
+        try:  # (a plain file, opened neither through a link nor waiting on a pipe; read once, within the hive's bound)
+            descriptor = os.open(args.plan, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            with os.fdopen(descriptor, "rb") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    raise HiveError("--plan: not a plain file")
+                planned = f.read(SETTINGS_BYTES + 1)
+        except OSError as error:
+            raise HiveError(f"--plan: {type(error).__name__}: the file cannot be read (a plain file, not a link)") from None
+        if len(planned) > SETTINGS_BYTES:
+            raise HiveError(f"--plan: larger than the {SETTINGS_BYTES} bytes the hive reads of a backlog")
+        backlog, unread = backlog_of(planned, config, published)
+        if unread:  # (a dry run that publishes nothing because its plan does not read would pass for a safe change)
+            raise HiveError(f"--plan: the backlog does not read as the hive reads one, and the cut would publish nothing of it: {unread}")
     ledger, instant = Ledger(cutters_state(args.state, config)), now()
     lines = [line for line in map(tally_line, ledger.events) if line is not None]
     live, done = {task_id for task_id, deal in ledger.deals().items() if deal["state"] == "live"}, ledger.done()
@@ -8430,10 +8451,12 @@ def cmd_cut(args):
             out.append(line if proposal[task_id] is published[task_id] else json.dumps(proposal[task_id], ensure_ascii=False))
     out += [json.dumps(task, ensure_ascii=False) for task_id, task in proposal.items() if task_id not in published]
     data = ("\n".join(out) + "\n").encode("utf-8")
-    with open(args.out, "wb") as f:
-        f.write(data)
+    if args.out is not None:
+        with open(args.out, "wb") as f:
+            f.write(data)
+    plan = {} if args.plan is None else {"dry_run": True, "plan": hashlib.sha256(planned).hexdigest(), "proposal": None}  # (no file, no digest)
     print(json.dumps({"project": config["project"], "published": commit, "tip": tip, "backlog": len(backlog), "backlog_unread": unread,
-                      **said, "proposal": hashlib.sha256(data).hexdigest()}, sort_keys=True, indent=1, ensure_ascii=True))
+                      **said, "proposal": hashlib.sha256(data).hexdigest(), **plan}, sort_keys=True, indent=1, ensure_ascii=True))
 
 
 def backlog_at(repo, commit, config, published):
@@ -8447,6 +8470,12 @@ def backlog_at(repo, commit, config, published):
         return {}, safe_text(error, 300)
     if raw is None:
         return {}, None
+    return backlog_of(raw, config, published)
+
+
+def backlog_of(raw, config, published):
+    """(backlog, unread) of a backlog's bytes, read as backlog_at reads the published one (cut --plan reads the architect's
+    own, not published yet, the same way)."""
     try:
         backlog = tasks_of(raw.decode("utf-8").split("\n"), BACKLOG_FILE)
         check_goals(config, backlog)
@@ -11264,28 +11293,45 @@ def doctor_witnesses(out, entries, module):
 LIST_CHANGES = ("append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse")  # (what changes a list in place: class_literal)
 
 
-def class_literal(tree, project, name):
+def class_literal(tree, project, name, scope=None):
     """(found, value) of an attribute of a plugin's class Project as its own body assigns it, a literal (the last
     assignment), read and never run (plugin_exact): (False, None) when the body assigns none; None when it is not a
     literal, or when the file assigns that name anywhere else (in a method, on the class from outside, a tuple target),
-    assigns into it (an item) or changes it in place (LIST_CHANGES)."""
+    assigns into it (an item) or changes it in place (LIST_CHANGES). A name the class body gives it (EXACT = FIGURES) is
+    followed to the module's own body, where it must be bound once, at its top level and before the class, to a
+    literal, and nowhere else: no other assignment, import, definition, handler or pattern of that name (`scope`: the
+    module's body, for that second reading; nothing computed is ever followed). What no parser sees (globals(), exec,
+    a change through another name of the same list) is the judge's to find when it loads the plugin."""
     values, targets = [], set()
-    for node in project.body:
+    for node in project.body if scope is None else scope:
         for target in node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []:
             if isinstance(target, ast.Name) and target.id == name:
                 values.append(node.value)
                 targets.add(id(target))
+
     def named(node):
         return isinstance(node, (ast.Name, ast.Attribute)) and getattr(node, "id", getattr(node, "attr", None)) == name
 
     if any(named(node) and id(node) not in targets and isinstance(node.ctx, (ast.Store, ast.Del)) for node in ast.walk(tree)) \
             or any(isinstance(node, ast.Subscript) and named(node.value) and isinstance(node.ctx, (ast.Store, ast.Del)) for node in ast.walk(tree)) \
-            or any(isinstance(node, ast.Attribute) and named(node.value) and node.attr in LIST_CHANGES for node in ast.walk(tree)):
+            or any(isinstance(node, ast.Attribute) and named(node.value) and node.attr in LIST_CHANGES for node in ast.walk(tree)) \
+            or any(isinstance(node, ast.alias) and (node.asname or node.name.split(".")[0]) in (name, *(("*",) if scope is not None else ()))
+                   for node in ast.walk(tree)) \
+            or any(isinstance(node, ast.ExceptHandler) and node.name == name for node in ast.walk(tree)) \
+            or any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name for node in ast.walk(tree)) \
+            or any(type(node).__name__ in ("MatchAs", "MatchStar", "MatchMapping") and getattr(node, "name", None) == name
+                   or type(node).__name__ == "MatchMapping" and getattr(node, "rest", None) == name for node in ast.walk(tree)):
         return None
     if not values:
-        return False, None
-    if values[-1] is None:
+        return (False, None) if scope is None else None
+    if values[-1] is None or (scope is not None and len(values) != 1):
         return None
+    if scope is not None:
+        bound = next(i for i, node in enumerate(scope) if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is values[-1])
+        if not any(node is project for node in scope[bound + 1:]):
+            return None  # (bound after the class: the class reads it when it is made, and finds nothing)
+    if scope is None and isinstance(values[-1], ast.Name):
+        return class_literal(tree, project, values[-1].id, scope=tree.body)
     try:
         return True, ast.literal_eval(values[-1])
     except (ValueError, TypeError, SyntaxError, RecursionError, MemoryError):
@@ -11397,8 +11443,9 @@ def doctor_exact(out, seen, data, threshold):
     names = ", ".join(sorted({*asked, *listed}))
     if declared is None:
         out.say("CANNOT", "exact", f"the settings or the tasks use {names} as exact figures, and the plugin at the tip of {branch} gives no EXACT "
-                                   "this command reads without running it (a literal tuple of names in class Project, beside a literal METRICS): the "
-                                   "judge says, when it loads it")
+                                   "this command reads without running it: it reads EXACT and METRICS written in class Project as literals, or as "
+                                   "names of the module bound once to literals, never computed. hive measure, which loads the plug-in, shows a "
+                                   "figure-value_<metric> line for each metric the judge takes as exact")
         return
     if isinstance(declared, str):
         out.say("WRONG", "exact", f"the settings or the tasks use {names} as exact figures, and the plugin at the tip of {branch}: {declared} "
@@ -16797,7 +16844,9 @@ def main(argv=None):
     p.set_defaults(run=cmd_publish_cut, quiet=True)  # (it repeats nothing git said, and no error's words: QUIET)
     p = sub.add_parser("cut", help="the deterministic cutter: write the task file its rules propose, held to the gate (docs/cutter.md)")
     hive_side(p)
-    p.add_argument("--out", required=True, help="where to write the proposed hive/tasks.jsonl, a file of this machine")
+    p.add_argument("--out", help="where to write the proposed hive/tasks.jsonl, a file of this machine (or --plan)")
+    p.add_argument("--plan", help="a dry run: the backlog as the architect means to publish it (a file of this machine, read as "
+                                  "hive/backlog.jsonl is read), cut against the published tasks and the state; nothing is written")
     p.add_argument("--failing", action="append", help="the architect's word: a task of the backlog whose goal is « correct » that a run of "
                                                      "the judge at the project's tip, made by hand, showed to fail (once for each; the state's "
                                                      "tip.json holds the project's own runs' answers)")

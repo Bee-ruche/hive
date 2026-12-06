@@ -96,7 +96,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
     WRONG: no candidate meets them until the plugin that declares it reaches that branch ([common-judge.md](common-judge.md),
     "Exact figures"); so is an `EXACT` that names, beside them, a metric its `METRICS` do not hold, or one twice (the
     judge refuses such a plugin); one `judge.metrics` lists alone is a NOTE; an `EXACT` the doctor cannot read without
-    running the plugin (anything but literal `EXACT` and `METRICS` in an undecorated `class Project` of its own) is CANNOT;
+    running the plugin (anything but `EXACT` and `METRICS` written as literals in an undecorated `class Project` of its own,
+    or as names of the module bound once to literals: never computed) is CANNOT, and says that `hive.py measure`, which
+    loads the plug-in, shows a `figure-value_<metric>` line for each metric the judge takes as exact;
   - a reference, relay or proof judge: its manifest, no larger than its kind reads, held to the kind's own check, and its
     worst case within the time a judgement is given less the judge's own margin;
   - the paths a reference or relay manifest names, as the judge copies them: plain files and folders alone (no link,

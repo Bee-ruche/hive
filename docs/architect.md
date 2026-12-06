@@ -340,6 +340,37 @@ echo "written: ~/.hive/architect-status.txt (the container ended with $?)"
 )
 ```
 
+**A dry run of a changed backlog** (`docs/cutter.md`, "Changing the plan"): what the cut would do once your change of
+`hive/backlog.jsonl` lands, before it does. Run the block above first (it takes the hive and makes the image), then
+write your project and the changed file on the first two lines and paste this one. The file reaches the container on
+its standard input, and nothing else of your machine does; `hive cut --plan` writes nothing, and ends with 2 when the
+file does not read as the hive reads a backlog. It needs the project's branch `hive-state` (made at its setting
+up), and stops with 2 without it. Tried on Windows 11 in Git Bash with copies of the repositories in place of GitHub
+(the file reached the container byte for byte, the clones held); the cut itself against GitHub not yet.
+
+```bash
+PROJECT='<owner/project>'
+PLAN='<the changed backlog, a file of this machine>'
+(
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+[[ "$PROJECT" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "PROJECT is not owner/name: stop" >&2; exit 1; }
+[ -f "$PLAN" ] && [ ! -L "$PLAN" ] || { echo "PLAN is not a plain file: stop" >&2; exit 1; }
+HIVE_COMMIT=$(git -C ~/.hive/architect rev-parse HEAD) \
+  && IMAGE="hive-tool:$(git -C ~/.hive/architect rev-parse HEAD:tools/hive/Dockerfile)" \
+  && docker image inspect "$IMAGE" > /dev/null 2>&1 || { echo "run the block above first: stop" >&2; exit 1; }
+MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
+  --cpus 2 --memory 2g --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e PROJECT="$PROJECT" \
+  -e HIVE_COMMIT="$HIVE_COMMIT" -w /tmp "$IMAGE" sh -c '
+head -c 16777217 > /tmp/plan.jsonl
+git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 2
+git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 2
+git clone --quiet --depth 1 --branch hive-state "https://github.com/$PROJECT" /tmp/state || exit 2
+python3 -I /tmp/hive/tools/hive/hive.py cut --project "$PROJECT" --repo /tmp/repo --state /tmp/state --plan /tmp/plan.jsonl
+' < "$PLAN"
+echo "(the container ended with $?)"
+)
+```
+
 Read `~/.hive/architect-status.txt` (`less ~/.hive/architect-status.txt`), or give it to your AI with section 10 of
 its guide. A line « the container ended with » other than 0, or a file that begins with an error rather than a
 line `==`, says what failed: Docker, the network, or a project GitHub does not serve. Your project's repository is

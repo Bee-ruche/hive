@@ -270,14 +270,24 @@ taken out too: a `needs` or a `parent` that names no task makes the whole backlo
 nothing of it until it is mended (the doctor's `backlog` line names the line that names the missing one). The change
 holds from the moment the commit lands, not from when it is written: a cut that runs before then may publish the line
 as it read. So check, just before it lands, that the id is not in `hive/tasks.jsonl` yet and that `hive cut` does
-not list it in `added`; and after it lands, that the id is still absent from the tasks file. A line already published
+not list it in `added`; and after it lands, that the id is still absent from the tasks file. `hive cut --plan <file>`
+is a dry run of the cut on the backlog as the change will leave it, read from a file of the architect's machine, against
+the published tasks and the state: it prints what the cut would publish once the change lands, and writes nothing; a
+plan that does not read ends with 2, never as a cut that publishes nothing. Off Linux, [architect.md](architect.md),
+"On Windows or macOS", gives its block. A line already published
 is a task: it is closed and cut again, never rewritten; the doctor says `backlog-changed` (a NOTE) for a line of the
 backlog whose id is published with other words, until that line reads as the task again or is taken out (the links
 of the backlog resolve against the tasks file); a task published on purpose with other words than its plan draws it
 too. Where a cut is about to publish the line (the line is in `added`), merge the change at once or wait for the
-cut, and then take the published route. A line taken out because it was superseded goes in the charter's
-list of what not to plan, or the AI cutter may plan it again. The cutter's own proposals never remove or change a
-line of the published backlog (the gate, below); the architect's commit is not a proposal.
+cut, and then take the published route. That holds where the architect alone cuts. Where a cut runs on its own
+schedule (the architect's scheduled cutter, or the cuts of accounts trusted with `cut`, which the project's publisher
+publishes), no check closes the window: merge right after the check, and check again after. A trusted account's cut
+proposed before the change is stale and refused at no cost; one proposed after it reads the new backlog. A line
+published meanwhile takes the published route. A line taken out because it was superseded goes in the charter's
+list of what not to plan, or the AI cutter may plan it again; so does a line that waits for ever (`needs_closed`) once
+another line supersedes it: taken out, not left waiting, or every cut and the doctor's notes keep naming it. The
+cutter's own proposals never remove or change a line of the published backlog (the gate, below); the architect's
+commit is not a proposal.
 
 ## The deterministic cutter
 

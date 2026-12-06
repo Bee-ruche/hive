@@ -153,7 +153,9 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
 - `left`, `aim`, `short`: the tasks left to do, the project's target (`cutter.open`, or with `cutter.open_more` what its pace
   asks: `pace` says the tasks held and the acceptances it read, docs/cutter.md "How many tasks"), what is missing. **`starving`:
   nothing is left to do: the first line of your report**, which says whether this cycle ends it.
-- `backlog_unread`: the backlog could not be read; report it, write no task to it in this run.
+- `backlog_unread`: the backlog could not be read; report it, write no task to it in this run. (The cut's `--plan`, in
+  place of `--out`, is the architect's dry run on a backlog not published yet: it writes nothing, and nothing of it is
+  ever yours to publish.)
 
 If `short` is 0, `for_the_cutter` is empty and the tally's `signalled` is empty, write nothing of your own: publish
 the proposal if it changes anything, and report. The same if the charter or the judge leaves nothing you may write (a project whose judge

@@ -18364,6 +18364,50 @@ class TestTheTipAsACandidate(Base):
         self.assertIn("leaf-0004: a line of the backlog does not change",
                       hive.backlog_check(config, published_backlog, {"leaf-0004": {**replacing, "title": "Other"}, "leaf-0003": repointed}, tasks))
 
+    def test_a_dry_run_cuts_the_plan_before_it_is_published(self):
+        """hive cut --plan: what the cut would do once a changed backlog lands, read from a file of the architect's machine as
+        the published backlog is read (a plain file, not through a link), against the published tasks and the state; it prints
+        what it would publish (dry_run, the plan's SHA-256, no proposal's digest) and writes nothing. A plan that does not read
+        ends with 2, never as a cut that publishes nothing. --plan and --out go one without the other."""
+        first, after = planned_leaf(2, ["src/a.c"]), planned_leaf(3, ["src/a.c"], needs=["leaf-0002"])
+        self.plan_backlog(first, after)
+        self.run_leaves()
+        replacing = planned_leaf(4, ["src/a.c"], title="Write the leaves 2 and 4 together")
+        plan = Path(self.tmp.name) / "plan.jsonl"
+        text = "".join(json.dumps(line) + "\n" for line in (replacing, {**after, "needs": ["leaf-0004"]}))
+        plan.write_text(text)
+        out = Path(self.tmp.name) / "proposal.jsonl"
+        out.unlink(missing_ok=True)
+        code, printed = self.cutter("cut", "--plan", str(plan), "--failing", "leaf-0004")
+        said = json.loads(printed)
+        self.assertEqual((code, said["dry_run"], said["plan"], said["proposal"], said["added"]),
+                         (0, True, hashlib.sha256(text.encode()).hexdigest(), None, [{"id": "leaf-0004", "from": "backlog", "shown": "word"}]),
+                         "the plan's line, not the published one")
+        self.assertFalse(out.exists(), "a dry run writes nothing")
+        self.assertEqual(plan.read_text(), text, "nor over its plan")
+        published = self.cut("--failing", "leaf-0002")
+        self.assertNotIn("dry_run", published, "the published backlog's cut is no dry run")
+        self.assertEqual(published["added"], [{"id": "leaf-0002", "from": "backlog", "shown": "word"}])
+        self.assertRegex(published["proposal"], r"\A[0-9a-f]{64}\Z")
+        out.unlink()
+        # A plan that does not read ends with 2; so does one that is not a plain file, or is reached through a link.
+        plan.write_text(json.dumps(after) + "\n")
+        readable = Path(self.tmp.name) / "readable.jsonl"
+        readable.write_text(text)
+        link = Path(self.tmp.name) / "plan-link.jsonl"
+        link.symlink_to(readable)  # (the plan it leads to reads: only the link is refused)
+        pipe = Path(self.tmp.name) / "plan-pipe"
+        os.mkfifo(pipe)  # (no writer: read without waiting, it would give nothing, an empty plan; it is no plain file)
+        for given in (plan, link, Path(self.tmp.name), pipe):
+            with self.subTest(given=given.name), mock.patch("sys.stderr"):
+                self.assertEqual(self.cutter("cut", "--plan", str(given)), (2, None))
+        # One of the two, never both, never neither.
+        plan.write_text(text)
+        for more in (("--plan", str(plan), "--out", str(out)), ()):
+            with self.subTest(more=more), mock.patch("sys.stderr"):
+                self.assertEqual(self.cutter("cut", *more), (2, None))
+        self.assertFalse(out.exists())
+
     def test_a_run_asks_about_two_planned_tasks_at_most_and_the_rest_wait(self):
         self.v.upstream_commit("src/b.c", "THE JUDGE CANNOT RUN THIS\n")
         self.plan_backlog(planned_leaf(2, ["src/a.c"]), planned_leaf(3, ["src/a.c"]), planned_leaf(5, ["src/b.c"]))
@@ -18976,6 +19020,16 @@ class TestTheCuttersGuide(unittest.TestCase):
         self.assertIn("You never remove or change a line of the backlog", cutter)
         self.assertIn("A line you think wrong, report to the architect.", cutter)
         self.assertIn("`backlog-changed`, a NOTE", read("docs/hosting.md"))
+        # The dry run, the cuts that run on their own schedule, and a line that waits for ever once superseded.
+        for words in ("`hive cut --plan <file>` is a dry run of the cut on the backlog as the change will leave it",
+                      "That holds where the architect alone cuts. Where a cut runs on its own schedule",
+                      "A trusted account's cut proposed before the change is stale and refused at no cost",
+                      "so does a line that waits for ever (`needs_closed`) once another line supersedes it: taken out, not left waiting"):
+            self.assertIn(words, plan)
+        for words in ("`hive cut --plan <the changed backlog file>` (a dry run, nothing written)",
+                      "Where another cut runs on its own schedule (a scheduled cutter, accounts trusted with `cut`), no check closes the window",
+                      "One that another line supersedes is taken out, not left waiting"):
+            self.assertIn(words, architect)
 
     def test_a_goal_measures_its_subject_where_architects_and_cutters_read_it(self):
         """docs/practices.md, P27 and P28: the rule that a task's goal measures its subject, and held-out cases, stand where
@@ -21309,6 +21363,8 @@ class TestTheDoctor(Base):
             with self.subTest(plugin=plugin):
                 code, lines = self.exact_project(plugin, goal)
                 self.assertEqual((code, self.word(lines, "exact")), (0, "CANNOT"), lines)
+                self.assertIn("it reads EXACT and METRICS written in class Project as literals, or as names of the module bound once to "
+                              "literals, never computed. hive measure, which loads the plug-in, shows a figure-value_<metric> line", self.text(lines, "exact"))
         # An EXACT the judge would refuse: a name its METRICS do not hold as written, or one twice.
         for exact, named in (("('frames',)", "frames"), ("('Frames', 'Frames')", "Frames"), ("('Frames', 'speed')", "speed")):
             with self.subTest(exact=exact):
@@ -21321,6 +21377,28 @@ class TestTheDoctor(Base):
         self.assertEqual(hive.plugin_exact(b"class Project:\n    METRICS = [('A b', 'lower', 'x'), ('Excess-E12', 'lower', 'x')]\n"
                                            b"    EXACT = ['A b']\n    EXACT = ('Excess-E12',)\n"), {"excess_e12"})
         self.assertEqual(hive.plugin_exact(b"\xef\xbb\xbf" + f"class Project:\n{metrics}    EXACT: tuple = ('Frames',)\n".encode()), {"frames"})
+        # A name of the module bound once to a literal is followed; anything computed, or bound again, is not.
+        named = "FIGURES = ('Frames',)\nLISTED = [('Frames', 'lower', 'frames')]\n"
+        self.assertEqual(hive.plugin_exact(f"{named}class Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n".encode()), {"frames"})
+        self.assertEqual(hive.plugin_exact(b"from base import *\nclass Project:\n    METRICS = [('Frames', 'lower', 'frames')]\n"
+                                           b"    EXACT = ('Frames',)\n"), {"frames"}, "a star import does not touch a literal in the class itself")
+        for plugin in (f"{named}FIGURES = ('Other',)\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n",
+                       "FIGURES = tuple(['Frames'])\nLISTED = [('Frames', 'lower', 'frames')]\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n",
+                       f"{named}def more():\n    global FIGURES\n    FIGURES = ()\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n",
+                       f"{named}LISTED.append(('Speed', 'lower', 's'))\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n",
+                       f"{named}class Project:\n    FIGURES = ('Frames',)\n    METRICS = LISTED\n    EXACT = FIGURES\n",
+                       "if True:\n    FIGURES = ('Frames',)\nLISTED = [('Frames', 'lower', 'frames')]\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n",
+                       f"{named}class Project:\n    METRICS = LISTED\n    EXACT = NOWHERE\n",
+                       "LISTED = [('Frames', 'lower', 'frames')]\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\nFIGURES = ('Frames',)\n",
+                       f"{named}from base import FIGURES\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n",
+                       f"{named}try:\n    pass\nexcept ValueError as FIGURES:\n    pass\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n",
+                       f"{named}from base import *\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n",
+                       f"{named}FIGURES += ('Other',)\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n",
+                       f"{named}class Project:\n    METRICS = LISTED\n    EXACT = FIGURES\ndef FIGURES():\n    pass\n",
+                       f"{named}class FIGURES:\n    pass\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n",
+                       f"{named}match 1:\n    case FIGURES:\n        pass\nclass Project:\n    METRICS = LISTED\n    EXACT = FIGURES\n"):
+            with self.subTest(plugin=plugin):
+                self.assertIsNone(hive.plugin_exact(plugin.encode()))
         self.assertIsNone(hive.plugin_exact(b"class Project:\n    EXACT, OTHER = ('x',), 1\n"))
         self.assertIsNone(hive.plugin_exact(b"\xff"))
         self.assertIsNone(hive.plugin_exact(b"class Project:\n    if True:\n        EXACT = ('x',)\n"))
