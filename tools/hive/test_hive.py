@@ -19152,6 +19152,7 @@ class TestTheCuttersGuide(unittest.TestCase):
                       "start a run by hand (`gh workflow run hive.yml --repo <PROJECT>`)",
                       "Make both merges so.",
                       "A run not over after six hours is a ghost", "A run still waiting in `next / next` holds the caller's concurrency group",
+                      "cancel it first (`gh run cancel <id> --repo <PROJECT>`)",
                       "a merge into the hive's branch moves nothing they look at"):
             self.assertIn(words, rule)
         adopted = judge[judge.index("## The project's judge check"):judge.index("## Versions")]
