@@ -12140,7 +12140,7 @@ def make_image(registry, kind, tree, options=None):
 
 def measure_tasks(kind, manifest, config, tasks):
     """The tasks the tip is judged for, as the judge takes them: the common judge, one, with the project's own options
-    (judge.options) and the options of options_task (the task the file names, else its first), as a judgement of that
+    (judge.options) and the options of options_task (the task the file names, else its first not closed), as a judgement of that
     task's candidate merges them; a relay judge, one, its files the program's paths; a reference judge, one for
     each unit the open tasks name (each a whole judgement of its own), or the manifest's first unit where none does; a
     proof judge, one, the proof file of the first statement an open task names, or of the manifest's first statement.

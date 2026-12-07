@@ -516,8 +516,8 @@ otherwise, even where your tools could: a rule that guards the project is set by
    the fewer deals, a bound on active members rather than none; where the two cannot be ordered, trial's), with
    `members.only` the architect's account alone whatever is asked. Write the values asked in the charter as the next
    step, and say so in your report.
-2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in both its `uses`
-   lines (its three, with the page's job), and those of `.github/workflows/judge-check.yml`'s checkout of the hive,
+2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in its two `uses`
+   lines (a third with the page's job), and those of `.github/workflows/judge-check.yml`'s checkout of the hive,
    replaced by the commit you took (on the hive's main): three lines (four with the page's job), one commit, on
    `<published>`, with the architect's yes and through
    the review their rules ask. From then on GitHub starts the run as it can (`docs/hosting.md`, "GitHub starts it
