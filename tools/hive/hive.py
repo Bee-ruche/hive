@@ -10712,6 +10712,7 @@ class Seen:
         self.branches = self.published = self.commit = self.files = self.raw = self.config = self.tasks = None
         self.state = self.ledger = self.tip = None
         self.backlog, self.bounds, self.unreadable = {}, [], ""
+        self.backlog_unread = False  # the backlog (or the plan given) did not read: the checks that read its lines saw none
         self.network, self.manifest = False, None  # --network: the needs' files may be fetched; the judge's manifest, as read
         self.plan = None  # --plan: the bytes of the backlog the architect means to publish, read in place of the published one
         self.exact = None  # the metrics the common judge's plugin declares in EXACT (plugin_exact), when the doctor could read them
@@ -10824,7 +10825,8 @@ def doctor_tasks(out, seen):
             out.say("CANNOT", "tasks", "the settings do not load: the tasks are read with them")
         if seen.plan is not None:
             out.say("CANNOT", "backlog", "the plan given (--plan) is not read: a backlog is read against the published tasks, which did not load")
-        out.say("CANNOT", "backlog-dry", "the tasks did not load: the tasks left to do are counted on them")
+        for check in ("backlog-needs", "backlog-dry"):
+            out.say("CANNOT", check, "the tasks did not load: the backlog is read against them")
         return
     result = tally_of(seen)
     said = f"{len(seen.tasks)} listed, {result['left']} left to do, {result['open']} open, {result['dealable']} dealable now, " \
@@ -10846,11 +10848,13 @@ def doctor_tasks(out, seen):
         planned = f"the plan given (--plan, SHA-256 {hashlib.sha256(seen.plan).hexdigest()}) read in place of {BACKLOG_FILE} on {seen.published}: "
     if unread:
         out.say("WRONG", "backlog", planned + unread)
-        out.say("CANNOT", "backlog-dry", "the backlog does not read (WRONG backlog): its lines a cut could publish are not counted")
-        seen.backlog = {}
+        for check in ("backlog-needs", "backlog-dry"):
+            out.say("CANNOT", check, "the backlog does not read (WRONG backlog): its lines are not counted")
+        seen.backlog, seen.backlog_unread = {}, True
     else:
         out.say("OK", "backlog", planned + (f"{len(seen.backlog)} planned task(s)" if seen.backlog else
                                             "no line" if planned else f"none ({BACKLOG_FILE} is optional)"))
+        guarded(out, "backlog-needs", lambda o, s: closed_backlog_needs(o, s, result), seen)
         guarded(out, "backlog-dry", lambda o, s: dry_backlog(o, s, result), seen)
     # A cut publishes a planned line as it reads (cut): a line of the backlog whose id is published with other words was
     # changed after it was published, or while it was being published (docs/cutter.md, "Changing the plan").
@@ -10863,39 +10867,72 @@ def doctor_tasks(out, seen):
                                            "(docs/cutter.md, \"Changing the plan\")")
 
 
+def planned_lines(seen, result):
+    """(planned, done, closed): the lines of the backlog not published yet ({id: line}), and the published tasks done
+    and those closed without being done, by the tally's rows."""
+    rows = result["tasks"]
+    done = {task_id for task_id, row in rows.items() if row["status"] == "done"}
+    closed = {task_id for task_id, row in rows.items() if row["status"] == "closed"}
+    return {task_id: line for task_id, line in seen.backlog.items() if task_id not in seen.tasks}, done, closed
+
+
+def closed_backlog_needs(out, seen, result):
+    """The lines of the backlog not published yet that need a task closed without being done, directly or through other
+    lines of the backlog (closed_needs): each waits for ever, and no cut publishes it (« needs_closed »). A NOTE for each,
+    naming the closed task it reaches (eight, then how many more), « backlog-needs »; OK when there is none; CANNOT on a
+    ledger the hive cannot read or count, where a task done would read as closed without being done."""
+    if seen.unreadable:
+        out.say("CANNOT", "backlog-needs", "the ledger cannot be read or counted (WRONG hive-state): which tasks are done is not known")
+        return
+    planned, done, closed = planned_lines(seen, result)
+    stranded = sorted(closed_needs(planned, closed, done).items())
+    if not stranded:
+        out.say("OK", "backlog-needs", "no line of the backlog not published yet needs a task closed without being done" if planned else
+                                       "no line of the backlog not published yet")
+        return
+    for line_id, need in stranded[:8]:
+        out.say("NOTE", "backlog-needs", f"backlog {line_id}: it needs {need}, closed without being done, directly or through other lines of the "
+                                         f"backlog, and waits for ever: write the line that needs {need} again to need the task cut from it, or "
+                                         "take it out, by the commit that closes the task where you can (docs/cutter.md, \"Changing the plan\")")
+    if len(stranded) > 8:
+        out.say("NOTE", "backlog-needs", f"{len(stranded) - 8} more")
+
+
 def dry_backlog(out, seen, result):
     """The last tasks left (open or dealt), fewer than the cutter keeps open (cutter.open), and no line of the backlog a
     cut could publish after them: none not published yet that neither waits for ever on a task closed without being
     done (closed_needs) nor is refused by the gate (new_task_refusals). A NOTE, « backlog-dry »: « starving » says
     nothing while a task is still open or dealt, and the project then starves once those are done. A line that waits on
-    a task not done yet is still to come. Every reading says one line: OK when at least cutter.open tasks are left, or
-    when a line can follow the last ones (how many); a NOTE for a project that starves already (MISSING tasks), with
-    whether a cut has a line to publish; CANNOT when the ledger cannot be read or counted (here), or when the tasks or
-    the backlog do not load (doctor_tasks)."""
+    a task not done yet, or on a parent still open, is still to come; what else may hold a line back (its files, the
+    proof at the tip) is the cut's to say (its « waiting »), and is not read here. Every reading says one line: OK when
+    at least cutter.open tasks are left (dealable or not), or when a line can follow the last ones (how many, and how
+    many of them wait on a parent still open); a NOTE for a project that starves already (MISSING tasks), with whether a
+    line can follow; CANNOT when the ledger cannot be read or counted (here), or when the tasks or the backlog do not
+    load (doctor_tasks)."""
     left, aim = result["left"], seen.config["cutter"]["open"]
     if seen.unreadable:  # (a ledger the hive cannot read or count: hive-state says WRONG, and the counts are not the project's)
         out.say("CANNOT", "backlog-dry", "the ledger cannot be read or counted (WRONG hive-state): the tasks left to do are not the project's")
         return
     if left >= aim:
-        out.say("OK", "backlog-dry", f"{left} task(s) left to do, at least the {aim} the cutter keeps open (cutter.open): the next lines are not "
-                                     "needed yet")
+        out.say("OK", "backlog-dry", f"{left} task(s) left to do, dealable or not (the line tasks says how many are dealable now), at least the "
+                                     f"{aim} the cutter keeps open (cutter.open): the next lines are not needed yet")
         return
-    rows = result["tasks"]
-    done = {task_id for task_id, row in rows.items() if row["status"] == "done"}
-    closed = {task_id for task_id, row in rows.items() if row["status"] == "closed"}
-    planned = {task_id: line for task_id, line in seen.backlog.items() if task_id not in seen.tasks}
+    planned, done, closed = planned_lines(seen, result)
     stranded = closed_needs(planned, closed, done)
     known = options_known(seen.config, seen.tasks)
     refused = [task_id for task_id, line in planned.items() if task_id not in stranded and new_task_refusals(seen.config, task_id, line, known)]
-    coming = len(planned) - len(stranded) - len(refused)
-    if left == 0:  # (MISSING tasks says the project starves: this line says whether a cut can mend it)
+    coming = [task_id for task_id in planned if task_id not in stranded and task_id not in refused]
+    orphans = sum(1 for task_id in coming if planned[task_id].get("parent") in seen.tasks
+                  and planned[task_id]["parent"] not in done | closed)
+    lines = (f"{len(coming)} line(s) of the backlog not published yet that neither wait for ever on a task closed without being done nor are "
+             "refused by the gate" + (f" ({orphans} of them name as parent a task still open: published only once it is closed or done)" if orphans else "")
+             + ": `hive cut` says when each can be published (its waiting)")
+    if left == 0:  # (MISSING tasks says the project starves: this line says whether a line can follow)
         out.say("NOTE", "backlog-dry", "nothing is left to do (MISSING tasks), " + (
-            f"and {coming} line(s) of the backlog not published yet a cut could publish: the next cut publishes those whose needs are done"
-            if coming else "and the backlog holds no line a cut could publish: plan the next lines (docs/cutter.md, \"When the backlog runs dry\")"))
+            f"and {lines}" if coming else "and the backlog holds no line a cut could publish: plan the next lines (docs/cutter.md, \"When the backlog runs dry\")"))
         return
     if coming:
-        out.say("OK", "backlog-dry", f"{left} task(s) left to do, fewer than the {aim} the cutter keeps open (cutter.open), and {coming} line(s) of "
-                                     "the backlog not published yet a cut could publish after them, now or once what they need is done")
+        out.say("OK", "backlog-dry", f"{left} task(s) left to do, fewer than the {aim} the cutter keeps open (cutter.open), and {lines}")
         return
     why = [f"{count} {what}" for count, what in ((len(stranded), "wait for ever on a task closed without being done"),
                                                 (len(refused), "the gate refuses")) if count]
@@ -11569,25 +11606,30 @@ def doctor_tip_goals(out, seen):
     metric judge.metrics lists) became the tip's; they say the tip only while nothing else moved the branch the hive
     writes since, so a NOTE for each such goal, never a refusal. Every reading says what it saw: OK when no goal still
     to do asks a gain, OK for the metrics asked whose value that report gives and not at 0, and CANNOT for those it
-    cannot see: before a first acceptance, on a ledger the hive cannot read or count, or for a metric that report gives
-    no value_ of. A metric the plugin declares exact (EXACT, as the judge's check read it: seen.exact) while
+    cannot see: before a first acceptance, on a ledger the hive cannot read or count, for a metric that report gives no
+    value_ of that is a number, and for the backlog's goals when the backlog does not read (the OK then says the
+    published tasks alone). A metric the plugin declares exact (EXACT, as the judge's check read it: seen.exact) while
     judge.metrics lists no value_ of it is named in that CANNOT line: no report carries its value until it is listed."""
     if seen.config is None or seen.tasks is None:
         out.say("CANNOT", "goals-tip", "the settings or the tasks did not load: the goals still to do are read on them")
         return
+    if seen.backlog_unread:
+        out.say("CANNOT", "goals-tip", "the backlog does not read (WRONG backlog): the goals of its lines are not looked at, those of the "
+                                       "published tasks alone")
     asked = [(where, sorted({c["name"] for c in [goal, *goal.get("and", [])] if isinstance(c.get("name"), str) and c["name"].startswith("gain_")}))
              for where, goal in still_to_do(seen) if goal.get("kind") == "metric"]
     metrics = sorted({name[len("gain_"):] for _, names in asked for name in names})
     if not metrics:
-        out.say("OK", "goals-tip", "no goal still to do asks a gain (gain_<metric>)")
+        out.say("OK", "goals-tip", "no " + ("published task still to do" if seen.backlog_unread else "goal still to do") + " asks a gain (gain_<metric>)")
         return
     if seen.unreadable:
         out.say("CANNOT", "goals-tip", "the ledger cannot be read or counted (WRONG hive-state): the tip's values are read on it")
         return
     tip = tally_of(seen)["tip"]
     report = tip["report"] if tip is not None else {}
-    shown = {name[len("value_"):] for name in report if name.startswith("value_")}
-    zero = {name[len("value_"):] for name, value in report.items() if name.startswith("value_") and value == 0}
+    values = {name[len("value_"):]: value for name, value in report.items() if name.startswith("value_") and isinstance(value, (int, float))
+              and not isinstance(value, bool) and math.isfinite(value)}  # (a value that is no number is not read)
+    shown, zero = set(values), {metric for metric, value in values.items() if value == 0}
     unseen, clear = [m for m in metrics if m not in shown], [m for m in metrics if m in shown and m not in zero]
     # An exact metric (the plugin's EXACT) whose gain a goal asks gives its absolute value, value_<metric>, to a report
     # only where judge.metrics lists it: without it the doctor cannot see the metric at 0.
@@ -11596,14 +11638,15 @@ def doctor_tip_goals(out, seen):
         said = ", ".join(unseen[:8]) + (f" and {len(unseen) - 8} more" if len(unseen) > 8 else "")
         out.say("CANNOT", "goals-tip", f"goals still to do ask the gain of {said}, " + (
             "and the ledger holds no acceptance yet, whose report gives the tip's values" if tip is None else
-            f"of which the report of the latest acceptance ({tip['task']} at {tip['at']}) gives no value_: the doctor cannot see them at 0")
+            f"of which the report of the latest acceptance ({tip['task']} at {tip['at']}) gives no value_ that is a number: the doctor cannot see them at 0 (a metric not exact has none)")
             + (f"; {', '.join(blind[:8])}{' and more' if len(blind) > 8 else ''} exact by the plugin, and judge.metrics lists no value_ of them, "
                "which each acceptance's report would then carry: list it, to see a case at 0 (docs/common-judge.md, \"Exact figures\")" if blind else ""))
     if tip is None:
         return
     if clear:
-        out.say("OK", "goals-tip", f"{', '.join(clear[:8])}{f' and {len(clear) - 8} more' if len(clear) > 8 else ''}: not at 0 at the tip (value_ "
-                                   f"in the report of the latest acceptance, {tip['task']} at {tip['at']})")
+        out.say("OK", "goals-tip", f"{', '.join(clear[:8])}{f' and {len(clear) - 8} more' if len(clear) > 8 else ''}: not at 0 at the tip, by the "
+                                   f"value_ in the report of the latest acceptance ({tip['task']} at {tip['at']}), while nothing else moved the "
+                                   "branch the hive writes")
     found = [f"{where}: {name}" for where, names in asked for name in names if name[len("gain_"):] in zero]
     for item in found[:8]:
         out.say("NOTE", "goals-tip", f"{item}: the metric is at 0 at the tip (value_ in the report of the latest acceptance, {tip['task']} at "

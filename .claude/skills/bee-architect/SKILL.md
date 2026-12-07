@@ -660,7 +660,7 @@ with `git ls-remote failed`.
 
 | What | Tells | Mind |
 | --- | --- | --- |
-| `hive doctor` | Whether the project is well formed now: its settings, its tasks (`OK tasks: N listed, L left to do, O open, D dealable now, S stuck, M short of members`), its ledger's length (`hive-state`), its caller and pin (`hive-commit`), its caller's one run at a time (`concurrency`: a group, `cancel-in-progress` false), its judge's files, sandbox and members; `DECIDE`, the settings left to the hive's defaults. Exit 1 on a MISSING or a WRONG; a project with nothing left to do is `MISSING tasks`, and so is one whose tasks left are all probes (a newcomer is dealt none). | It reads the clone as its last fetch left it, and fetches nothing. Four CANNOT lines are always there, for the repository's settings, which it cannot see: hold them on GitHub's site to section 6; other CANNOT lines (`needs`, `needs-fetch`, `backlog-dry`, `goals-tip`) say what it could not check here. `hive-commit` says how many commits behind the hive's main the pin is, and is a NOTE when the run it pins lacks what main's worker tool uses (the bees' signals, duties, publish-cut, the page), naming each. |
+| `hive doctor` | Whether the project is well formed now: its settings, its tasks (`OK tasks: N listed, L left to do, O open, D dealable now, S stuck, M short of members`), its ledger's length (`hive-state`), its caller and pin (`hive-commit`), its caller's one run at a time (`concurrency`: a group, `cancel-in-progress` false), its judge's files, sandbox and members; `DECIDE`, the settings left to the hive's defaults. Exit 1 on a MISSING or a WRONG; a project with nothing left to do is `MISSING tasks`, and so is one whose tasks left are all probes (a newcomer is dealt none). | It reads the clone as its last fetch left it, and fetches nothing. Four CANNOT lines are always there, for the repository's settings, which it cannot see: hold them on GitHub's site to section 6; other CANNOT lines (`needs`, `needs-fetch`, `backlog-needs`, `backlog-dry`, `goals-tip`) say what it could not check here. `hive-commit` says how many commits behind the hive's main the pin is, and is a NOTE when the run it pins lacks what main's worker tool uses (the bees' signals, duties, publish-cut, the page), naming each. |
 | `hive tally` | Each task's `status` (`open`, `dealt`, `done`, `closed`), its deals, acceptances, refusals by reason, errors by kind, deals given back by code (`out_of_reach`, `cannot_run`); for the project, `left`, `open`, `dealable`, `starving` (nothing left to do), `stuck` (tasks that three members with an earlier acceptance failed), `short_of_members`, `tip` (the latest acceptance's report), and the members' signals: `alarms`, `headroom`, `disagreements`, `signalled` (`docs/cutter.md`, "Signals"). | It asks GitHub for the published tip at the moment it runs; the state is taken again each time. |
 | `hive cut` | What the cutter's rules would do now, with nothing pushed: `closed` (stuck tasks), `added`, `waiting` (backlog lines held back, and stuck tasks left open, with why), `for_the_cutter` (what the rules leave to the cutter). It writes the file `--out` names; when the rules' own proposal fails the gate, it prints `REFUSED` lines, writes no file and ends with 2. With `--plan <file>` in place of `--out`, a dry run on a backlog not published yet: nothing written, 2 when the file does not read (off Linux, `docs/architect.md`, "On Windows or macOS"); `hive doctor --plan <file>` reads the same file in place of the published backlog for every check that reads the backlog. Without `--plan` the doctor checks the backlog as merged alone. | A backlog line held back gives what holds it back of its own first (`gate`, `needs_closed`, `needs`, `parent`, `files`, `shown_passing`, `not_shown_failing`), and `enough_open` (the cut's own `left`, counted after its closings and additions, at `aim` or more) or `changes` only when nothing else does. |
 | The pin's log | The commits of the hive's main after the one the project pins, one line each. | A run at an old pin lacks what came after: read the list for what the project's workers and cutter already use. |
@@ -695,7 +695,8 @@ with 2 and `hive: --project: one of the projects hive/projects.json lists`. List
 - Backlog lines held back for `gate` or `files`: mend them in `hive/backlog.jsonl`, pushed to `<published>` with the
   architect's yes (one of this guide's pushes, rule 3). `needs` waits for another task to be done, and `parent` for
   another to be done or closed. `needs_closed` (a line that needs a task closed without being done, named in `need`)
-  waits for ever: write it again to need the task cut from that one, or take it out, with the same yes. One that
+  waits for ever (the doctor's NOTE `backlog-needs` names it): write it again to need the task cut from that one, or
+  take it out, with the same yes. One that
   another line supersedes is taken out, not left waiting (every cut and the doctor's notes keep naming it), and its
   idea goes in the charter's list of what not to plan.
   **Changing the plan** (`docs/cutter.md`, "The backlog and the charter"): a planned line not published yet that
@@ -722,14 +723,25 @@ with 2 and `hive: --project: one of the projects hive/projects.json lists`. List
   `released_by_all`): the ledger holds the release's code and the member's signals (`goal_beyond`, `too_large`,
   `splits`, `cannot_hold`), never its words, by design; a release with no signal says only that the try fell short.
   The member is never dealt that task again, so a second release is another member's. Once three distinct members
-  with an earlier acceptance failed on it (releases out of reach, refusals, deals run out), it is stuck, and the cut closes it; on a
-  project with fewer such members none is ever stuck, and the task stays open, dealt to no one who gave it back, until
-  it is closed. Where no AI cutter runs, close it by a commit of the architect's own on `hive/tasks.jsonl`
-  (`"closed": true`), with the yes, and plan the smaller tasks in the backlog with it as `parent`. Each one is a rung
-  whose goal is on a figure its own part of the work moves: a case, a range of steps or frames, one function's figure,
-  the first step that differs. Never the whole's figure that only the whole work meets, such as a large share of a
-  sum, or a figure counted after a first wrong step: a worker short of a goal submits nothing. Where no figure moves
-  with part of the work, the judge needs one first (`docs/cutter.md`, "Deals given back").
+  with an earlier acceptance failed on it (releases out of reach, refusals, deals run out), it is stuck, and the cut
+  closes it (and, on floored figures, cuts it again with its goal halved on the same figures: where those move only
+  with the whole work, that child is out of reach too); on a project with fewer such members none is ever stuck, and
+  the task stays open, dealt to no one who gave it back, until it is closed. One release alone is no reason to close
+  it: decide on its signals, on `released_by_all`, and on the judge's figures at the tip. To cut it again where no AI
+  cutter runs:
+  1. Close it by a commit of the architect's own on `hive/tasks.jsonl`, with the yes: `"closed": true` added to its
+     line, nothing else changed, while the tally shows it neither dealt nor with a candidate waiting for the judge.
+     Before it lands, `hive cut-check --proposal <the changed tasks file>`, without `--backlog`, holds the closing.
+  2. In the same commit, write again the backlog's lines that need it to need a rung, or take them out (the doctor's
+     NOTE `backlog-needs` names a line left waiting for ever), and plan the rungs with it as `parent`. Check that
+     backlog with `hive cut --plan` and `hive doctor --plan`; `cut-check --backlog` holds a cut's proposal, which
+     changes no line of the published backlog, and refuses an architect's own change of the plan.
+  3. Each rung's goal is on a figure its own part of the work moves: a case, a range of steps or frames, one
+     function's figure, the first step that differs. Never the whole's figure that only the whole work meets, such
+     as a large share of a sum, or a figure counted after a first wrong step: a worker short of a goal submits
+     nothing. Where the judge counts whole frames, cases or steps exactly, cut along what can be right on its own:
+     still stretches apart from moving ones, one family of cases, one clock or scene at a time. Where no figure moves
+     with part of the work, the judge needs one first (`docs/cutter.md`, "Deals given back").
 - A schedule disabled: the architect enables it on the workflow's page.
 - Then section 9, and your report.
 

@@ -48,11 +48,15 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   nothing.
 - `backlog`: `hive/backlog.jsonl`, if there is one, reads as the cutter reads it. `backlog-changed`, a NOTE: a line of it whose
   id is published with other words (changed after it was published, or while it was; [cutter.md](cutter.md),
-  "Changing the plan"). `backlog-dry`, a NOTE: fewer tasks are left to do than `cutter.open`, and no line of the backlog
+  "Changing the plan"). `backlog-needs`, a NOTE for each line not published yet that needs a task closed without being
+  done, directly or through other lines, and so waits for ever: written again to need the task cut from it, or taken
+  out ([cutter.md](cutter.md), "Deals given back"); OK when there is none. `backlog-dry`, a NOTE: fewer tasks are left to do than `cutter.open`, and no line of the backlog
   can be published after them (none not published yet but those that wait for ever or that the gate refuses): the
   project starves once those are done ([cutter.md](cutter.md), "When the backlog runs dry"). Otherwise it says OK:
-  as many tasks left as `cutter.open` or more, or how many lines can follow them; on a project that starves already, a
-  NOTE says whether a cut has a line to publish; CANNOT when the tasks, the backlog or the ledger do not read. With `--plan <file>`, the
+  as many tasks left as `cutter.open` or more, dealable or not, or how many lines can follow them, and how many of
+  those wait on a parent still open (what else holds a line back, its files or the proof at the tip, `hive cut` says);
+  on a project that starves already, a NOTE says whether a line can follow. Both say CANNOT when the tasks, the
+  backlog or the ledger do not read. With `--plan <file>`, the
   doctor reads that file in place of the published backlog, for these checks and every other that reads the backlog;
   the line then names the plan and its SHA-256. Without it, the doctor reads the published branch alone, as the
   clone's last fetch left it, and checks no change that has not landed.
@@ -70,8 +74,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   0, by the report of the latest acceptance on the ledger: the judge gives no gain from 0, so no candidate meets it (an
   earlier task went further than planned). Those figures say the tip while nothing else moved the branch the hive
   writes since. It says OK when no goal still to do asks a gain, and OK for the metrics whose `value_` that report gives
-  and not at 0, naming the acceptance. It says CANNOT before a first acceptance, on a ledger it cannot count, and for a
-  metric that report gives no `value_` of. A report carries `value_<metric>` only where `judge.metrics` lists it: the
+  and not at 0, naming the acceptance. It says CANNOT before a first acceptance, on a ledger it cannot count, for the
+  backlog's goals when the backlog does not read, and for a metric that report gives no `value_` of that is a number:
+  a metric the plug-in does not declare exact has none, so that CANNOT stays while a goal asks its gain. A report carries `value_<metric>` only where `judge.metrics` lists it: the
   CANNOT line names a metric the plug-in declares exact while `judge.metrics` lists no `value_` of it, to be listed.
 - `caller`, for each workflow job of the published branch that calls `Bee-ruche/hive`'s `run.yml`:
   - the call names a commit's full id, not the forty zeros;

@@ -83,8 +83,9 @@ The rules that keep the ledger's history true:
   once what it needs is done. A closed task is never done, and never taken as done: a line of the backlog that needs
   one, directly or through other lines of the backlog not published yet, waits for ever. The cut says so
   (`needs_closed`, with the closed task it reaches, `need`), before any other wait on what it needs; the forecast
-  leaves such lines out of its stock and suggests writing them again (`needs_closed`). Write the line again to need
-  the task cut from the closed one (its child, whose `parent` names it), or take it out.
+  leaves such lines out of its stock and suggests writing them again (`needs_closed`), and the doctor names each (a
+  NOTE, `backlog-needs`). Write the line again to need the task cut from the closed one (its child, whose `parent`
+  names it), or take it out, in the commit that closes the task where the architect closes it.
 - The project's page draws the map from these links, given the project's task file (`tools/hive/page.py --tasks`):
   the tree of cuts, each task under the one it was cut from, what each task waits for, and how each stands (open,
   dealt, done, closed); a branch whose tasks are all done or closed is one row, and on a large map the rows that lead to
@@ -179,7 +180,7 @@ below.
   back for want of a machine, which says nothing of the task, is left out of it.
 - **Stuck**: a deal given back as out of reach by a member with an acceptance before it counts as a deal left to run
   out does ("The loop"). A member gives a task back once at most, since it is never dealt that task again (below):
-  the releases on one task are distinct members', and each counts, as a refusal or a deal run out does, toward the
+  the tally counts each member once on a task, and each release out of reach counts, as a refusal or a deal run out does, toward the
   three distinct members with an earlier acceptance whose failures make it stuck. On a project with fewer than three such members no task
   is ever stuck, and `released_by_all` (below) is the flag. One given back because a machine cannot run the sandbox says nothing of the task, and
   counts for nothing there: many of them say the project's sandbox is hard to run, which is for the architect.
@@ -189,15 +190,35 @@ below.
   say ("Signals"); without one, its goal is likely beyond what the idea gives, or the task too large for a deal: cut
   it smaller, or turn the idea into a probe ("Probes"), whose answer records the judge's figures. One release from
   one member says little.
-- **Cut again smaller, each rung on a figure part of the work moves.** The task given back is closed, and the tasks cut
-  from it name it as `parent`. Each one's goal is on a figure its own part of the work moves: a case, a range of steps
-  or frames, one function's figure, the first step that differs. A goal that only the whole work meets is out of reach
+- **Cut again smaller, each rung on a figure part of the work moves.** One release from one member is no reason to
+  close a task: a task given back is cut again once it is stuck, or once it is listed `released_by_all` and the AI
+  cutter or the architect, reading its releases and signals, decides to. It is then closed, and the tasks cut from it
+  name it as `parent`. Each one's goal is on a figure its own part of the work moves: a case, a range of steps or
+  frames, one function's figure, the first step that differs. A goal that only the whole work meets is out of reach
   for each part as it was for the whole: a large share of a sum, or a figure counted after a first wrong step, where
   every later step stays wrong until that one is right. A worker short of a `work` task's goal submits nothing, so the
   ledger records no figure of its try. Where no figure moves with part of the work, the judge needs one first (the
   architect's: a case, a metric by case), or the idea becomes a probe. What the tally holds of a release is its code
   and its member's signals (`goal_beyond`, `too_large`, `splits`, `cannot_hold`: "Signals"), never its words; a release
   with no signal says only that the try fell short.
+- **Where the judge counts whole frames, cases or steps exactly**, part of the work gains nothing until a whole one is
+  right. Cut along what can be right on its own: the stretches that do not move (a still screen, a frozen frame) apart
+  from those that do, one family of cases at a time, one clock or one scene at a time, the first step that differs
+  before the ones after it. Each rung's goal is on the figures of its own stretch or cases, which the judge keeps by
+  case where the project lists them ([practices.md](practices.md), P27).
+- **What the rules already did.** A stuck task whose goal is on figures the project floors is cut again by rule ("The
+  deterministic cutter", 1), each condition halved, on the same figures; one given back with `goal_beyond` stays with
+  that halving, since only the codes C1 reads send a stuck task to the AI cutter. Where those figures move only with
+  the whole work, the halved task is out of reach too: the AI cutter reports it to the architect, who closes it before
+  it is dealt and plans the rungs.
+- **Closing by hand**, where no AI cutter runs: the architect adds `"closed": true` to the task's line in
+  `hive/tasks.jsonl`, and changes nothing else in it, by a commit of their own on the published branch, while the tally
+  shows the task neither dealt nor with a candidate waiting for the judge. Before it lands, `hive cut-check --proposal
+  <the changed tasks file>`, without `--backlog`, holds that change to the gate: one closing, never under a holder.
+  In the same commit, the lines of the backlog that need the task are written again to need a rung, or taken out
+  (else they wait for ever: `needs_closed`; the doctor's NOTE `backlog-needs` names them), and the rungs are planned
+  with it as `parent`. `hive cut --plan` and `hive doctor --plan` check that backlog ("Changing the plan");
+  `cut-check --backlog` does not, for it holds a cut's proposal, which changes no line of the published backlog.
 - **Never dealt again to its member**: a task given back as out of reach is left out of that member's draw for good,
   however few tasks are left ([protocol.md](protocol.md), "How tasks are dealt", 4); one given back for want of a
   machine, or because the assistant would not do it, may come back to it when no other task is left for it. The
@@ -593,7 +614,9 @@ prints every reason it finds to refuse it, and passes it only if there is none (
 
 The backlog a cut changes is held with it (`--backlog`): a line of the published backlog is never removed or changed,
 and a line the cut adds is held to what the gate holds a new task's own line to, under an id the tasks file does not
-use.
+use. That holds a cut's proposal. The architect's own change of the plan, by a commit of their own ("Changing the
+plan"), may rewrite a line not published yet or take it out, which `--backlog` refuses: it is checked with `hive cut
+--plan` and `hive doctor --plan` instead, and a closing in the same commit with `cut-check` without `--backlog`.
 
 A proposal that passes is named by its bytes: `cut-check` prints its SHA-256 and the published commit it was held
 against (`CHECKED`), then the new tasks « correct » the judge showed to fail (`shown to fail at the tip by the judge:
