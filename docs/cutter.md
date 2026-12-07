@@ -213,8 +213,8 @@ below.
   dealt (the gate never closes a dealt task) and plans the rungs.
 - **Closing by hand**, where no AI cutter runs: the architect adds `"closed": true` to the task's line in
   `hive/tasks.jsonl`, and changes nothing else in it, by a commit of their own on the published branch, while the tally
-  shows the task neither dealt nor with a candidate waiting for the judge (a change of the judge that cannot wait is the
-  one case for closing a dealt task: [common-judge.md](common-judge.md), "Changing the judge while deals run"). Just
+  shows the task neither dealt nor with a candidate waiting for the judge (a change of the judge needs no closing: each deal
+  keeps the judge it was dealt under: [common-judge.md](common-judge.md), "Changing the judge while deals run"). Just
   before it lands, `hive cut-check --proposal <the changed tasks file>`, without `--backlog`, on a state fetched again,
   holds that change to the gate: one closing, never under a holder.
   In the same commit, the lines of the backlog that need the task are written again to need a rung, or taken out
@@ -353,6 +353,13 @@ an AI cutter whose architect writes none starves. Write them before it does:
   <file>` (what the cut would publish); after it lands, `hive doctor` again, and that no new id is in the tasks file
   with other words (`backlog-changed`): a cut that ran in between may have given that id to a task of its own (one cut
   again from a stuck task takes the next free number), and the line is then skipped. Write it again under a new id.
+
+**What an older judge let in.** Each deal is judged by the judge version it was dealt under
+([common-judge.md](common-judge.md), "Changing the judge while deals run"), and an acceptance under an older version
+is measured again by the current judge at a later run. The tally lists in `judges.regressions` those the current judge
+refuses (`failing`), finds short of a requirement (`short` names them) or could not judge (`unknown`), each with its
+commit, its task and the current judge's figures. Nothing is undone: each is work for a task that wins back what the
+current judge finds lost, cut as any task is, its goal on the figure that fell.
 
 **A result that beats other cases.** Where the judge takes one result per case and the project keeps the best known
 of each (a records judge: sphereBee keeps a spherical code per dimension and size, its records in `records.tsv`), an

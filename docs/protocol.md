@@ -396,7 +396,7 @@ What ends a deal, and what it costs its member:
 | its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | a wait that doubles |
 | its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | a wait of two hours, each time, never doubled, as when the judge refused a candidate: the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach, it is never dealt to that member again |
 | its time is up and the fork holds no candidate | the same wait that doubles |
-| the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task | none: not the member's doing |
+| the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task, or the judge the deal was dealt under could not be rebuilt for it (`judge_retired`), or the project retired that judge and the current one refused the candidate (`judge_changed`) | none: not the member's doing |
 
 These are a project's defaults (two hours as the first wait); a project whose file names one account alone may
 set the wait to nothing while it is tried, and then only the day's count is left of what follows.
@@ -441,6 +441,8 @@ it**: exactly what would land.
 | `push_refused` | the project's repository declined the commit (a rule on what may be pushed there), three times |
 | `not_answered` | the hive spent six runs on this deal's candidates without an answer, for no fault it can pin on them (see "What holds over time") |
 | `task_closed` | the project closed the task between the plan and the write step |
+| `judge_retired` | the judge version the deal was dealt under could not be rebuilt for its candidate (its settings, its files or its pin's code out of reach, more older versions live than a run rebuilds, or it fails on the tip itself while the current judge does not): at no cost ([common-judge.md](common-judge.md), "Changing the judge while deals run") |
+| `judge_changed` | the project retired the judge version the deal was dealt under (`judge.retire`: a hole closed), and the current judge refused the candidate: at no cost; the line keeps the current judge's figures |
 
 Agent instruction files are protected because an integrated instruction would be read by every later worker: a
 stored prompt injection. Coding agents read such files in sub-folders too, so the rule holds at any depth. Changes
@@ -1107,6 +1109,16 @@ The hive's files there:
   a later run builds from a promise keeps the promise's: the run that judged, not the one that found the push
   landed. A line without it (written before this rule, or by a job not given the commit) stays valid, and
   whatever reads the ledger takes both.
+
+  **A deal names the judge it is dealt under, and a verdict the judge that judged it.** A deal's line carries `judge`:
+  the judge version of its run (`id`, twelve hexadecimal digits; `tip`, the commit of the hive's branch whose judge's
+  files it reads; `settings`, the commit of the published branch its judge settings are read at; `hive`, the pin), and
+  its candidate is judged by that version ([common-judge.md](common-judge.md), "Changing the judge while deals run").
+  A verdict judged by a version says which (`judged_by`). Each acceptance under an older version is measured again by
+  the current judge at a later run, on a line of its own, `rebaseline` (`commit`, `parent`, `task`, `from`, `judge`,
+  `answer`: « passing », « failing » or « unknown », `report`, `short`), recorded once per commit: it changes no
+  verdict. Lines without these fields (written before this rule) stay valid: such a deal is judged by the run's own
+  judge.
 
   A commit has one verdict as a candidate. One that a guardian admitted and the hive then accepted has a second,
   which names the ruling (`ruling`, `guardian_id`, `guardian`, `waived`: "Guardians") and is recorded once per

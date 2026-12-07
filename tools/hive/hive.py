@@ -1511,6 +1511,7 @@ class Ledger:
       ruling    a guardian's ruling that did not end in an integration (void, or its commit refused again): once per ruling
       duty      the hive dealt a duty of a role to a trusted account       once per role and run
       duty-end  a duty ended: its time ran out, or its account gave it back  once per duty
+      rebaseline  an acceptance under an older judge version measured again by the current judge  once per commit
 
     A ruling that ends in an integration is answered by a verdict like any other, which names the ruling too: either
     way a ruling has one answer, and the line that gives it is told from every other by the ruling's own id (mark).
@@ -6397,7 +6398,8 @@ def build_feed(config, tasks, ledger, tip, plan_=None):
         status = "done" if task["id"] in done else "closed" if task.get("closed") else "dealt" if live else "open"
         if live and status == "dealt":
             held[member_mark(deal["member"])] = {"task": task["id"], "at": deal["at"], "until": deal["until"],
-                                                 "candidate": (deal["member_id"], task["id"]) in present}
+                                                 "candidate": (deal["member_id"], task["id"]) in present,
+                                                 **deal_judge_of(ledger, deal)}
         # A task the judge keeps refusing asks for a stronger worker: `hint` rises by one for every three DIFFERENT
         # members refused, among those the judge has accepted something from. It is a hint for people: tasks are
         # dealt by their own tier.
@@ -6445,7 +6447,26 @@ def build_feed(config, tasks, ledger, tip, plan_=None):
             "min_account_age_days": config["members"]["min_account_age_days"],
             "deals_per_day": config["members"]["deals_per_day"], "deals": held, "wait": waits, "tasks": listed,
             "members": base, "releases": list(RELEASES), "signals": sorted(SIGNALS), "duties": duties, "duty_wait": duty_waits,
-            "models": list(config["models"])}
+            "models": list(config["models"]), **judges_in_feed(config, ledger, plan_)}
+
+
+def deal_judge_of(ledger, deal):
+    """What the feed says of a live deal's judge: {« judge »: the version it was dealt under} where its line records one
+    (judge_version), else nothing."""
+    line = ledger.deal_line(deal["task"], deal["member_id"], deal["at"]) or {}
+    return {"judge": line["judge"]["id"]} if version_ok(line.get("judge")) else {}
+
+
+def judges_in_feed(config, ledger, plan_):
+    """The feed's « judges », where the run names a version or a live deal was dealt under one: « current », the version
+    this run deals under (None where the run names none); « live », {version: {« deals », « until »}} (Ledger.live_judges);
+    « retired », the versions the project's file retires (judge.retire): a deal under one of them is judged by the current
+    judge, and a refusal of that judge's costs its member nothing (judge_changed). Versions alone: no text of the file's."""
+    current = (plan_ or {}).get("judge")
+    live = ledger.live_judges()
+    if current is None and set(live) <= {"none"} and not config["judge"]["retire"]:
+        return {}
+    return {"judges": {"current": current["id"] if current else None, "live": live, "retired": sorted(config["judge"]["retire"])}}
 
 
 def build_stats(ledger):
@@ -7695,7 +7716,24 @@ def cmd_tally(args):
     ledger, instant = Ledger(cutters_state(args.state, config)), now()
     lines = [line for line in map(tally_line, ledger.events) if line is not None]
     result = tally(tasks, lines, instant, members=active_members(ledger, instant, config), taken=taken_accounts(ledger, config))
-    print(json.dumps({"project": config["project"], "published": commit, **result}, sort_keys=True, indent=1, ensure_ascii=True))
+    print(json.dumps({"project": config["project"], "published": commit, **result, **judges_tallied(ledger, config)}, sort_keys=True, indent=1,
+                     ensure_ascii=True))
+
+
+def judges_tallied(ledger, config):
+    """The tally's « judges », where any deal was dealt under a judge version (judge_version) or the project retires one:
+    « live », {version: {« deals »: its live deals, « until »: the latest of their ends}} (« none »: deals whose line
+    names no version, judged by the run's own judge), which the project's grace then follows; « retired », the versions
+    the project's file retires; « regressions », the acceptances under an older version that the current judge, measuring
+    them again (rebaseline lines), refuses (« failing »), finds short of a requirement (« short ») or could not judge:
+    work for the cutter, whose tasks win back what the current judge finds lost."""
+    live = ledger.live_judges()
+    measured = [e for e in ledger.events if e.get("type") == "rebaseline"]
+    if set(live) <= {"none"} and not config["judge"]["retire"] and not measured:
+        return {}
+    regressions = [{key: e.get(key) for key in ("commit", "task", "from", "judge", "answer", "short", "report", "at")} for e in measured
+                   if e.get("answer") != "passing" or e.get("short")]
+    return {"judges": {"live": live, "retired": sorted(config["judge"]["retire"]), "regressions": regressions}}
 
 
 TITLE_CHARS = 200  # the longest title a new task may carry
@@ -11214,7 +11252,8 @@ def doctor(args, repository, repo, listed):
         return True
     seen.commit = seen.branches[seen.published]
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
-    for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("tasks", doctor_tasks), ("goals-require", doctor_goals),
+    for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("judges", doctor_judges), ("tasks", doctor_tasks),
+                        ("goals-require", doctor_goals),
                         ("goals-cases", doctor_cases), ("caller", doctor_caller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians)):
@@ -11289,6 +11328,35 @@ def doctor_state(out, seen):
     if seen.state is not None:
         out.say("OK", "hive-state", f"at {seen.state}; " + (f"its ledger holds {len(seen.ledger.events)} line(s)" if kept else
                                                           "no ledger yet: the run writes it"))
+
+
+def doctor_judges(out, seen):
+    """The judge versions the ledger's live deals were dealt under (judge_version, Ledger.live_judges), what the project
+    retires (judge.retire) and the acceptances under an older version the current judge finds worse (judges_tallied).
+    Says nothing for a ledger whose deals name no version and a file that retires none."""
+    if seen.ledger is None or seen.config is None:
+        return
+    said = judges_tallied(seen.ledger, seen.config)
+    if not said:
+        return
+    judges = said["judges"]
+    live = {name: held for name, held in judges["live"].items() if name != "none"}
+    if live:
+        out.say("OK", "judges", "judge versions of live deals: " + ", ".join(f"{name} ({held['deals']} deal(s), until {held['until']})"
+                                                                          for name, held in sorted(live.items())))
+    if len(live) > 1:
+        out.say("NOTE", "judges", f"{len(live)} judge versions are live: each run rebuilds an older one (its settings, its files, its pin's code "
+                                  "and image) for its candidates until its last deal ends (deal_hours, then grace_hours); a version that "
+                                  "lets wrong work through is retired with judge.retire (docs/common-judge.md, \"Changing the judge while "
+                                  "deals run\")")
+    idle = sorted(name for name in judges["retired"] if name not in live)
+    if idle:
+        out.say("NOTE", "judges", "judge.retire names version(s) no live deal holds: " + ", ".join(idle) + ": take them out of the file once "
+                                  "their deals have ended (they retire nothing more)")
+    if judges["regressions"]:
+        out.say("NOTE", "judges", f"{len(judges['regressions'])} acceptance(s) under an older judge the current judge finds worse "
+                                  "(the tally's judges.regressions: " + ", ".join(f"{e['commit'][:12]} {e['answer']}" for e in judges["regressions"]
+                                                                                  if isinstance(e.get("commit"), str)) + "): cut tasks that win it back")
 
 
 def tally_of(seen):
@@ -16213,6 +16281,15 @@ def my_deal(feed, login):
     return (deal if ok else None), (wait if until and until > now() else None)
 
 
+def judge_retired_for(feed, deal):
+    """True if the feed says the project retired the judge version this deal was dealt under (judges_in_feed), which is
+    not the run's current one (retiring the current judge retires nothing: judged_under)."""
+    judges = feed.get("judges")
+    retired = judges.get("retired") if isinstance(judges, dict) else None
+    return (isinstance(deal.get("judge"), str) and bool(JUDGE_ID.match(deal["judge"])) and isinstance(retired, list) and deal["judge"] in retired
+            and deal["judge"] != judges.get("current"))
+
+
 def base_full(feed, login):
     """How many active members the project's trusted base covers, if the feed says that the project has them and
     deals no task to a new member now, and that this login is not one of its active members; else None. The feed is
@@ -16547,6 +16624,10 @@ def cmd_next(args):
                 # feed shows (probe_in_feed): a run at an older commit takes the line for a work task, and so does this.
                 **({"kind": "probe"} if task.get("kind") == "probe" and probe_in_feed(feed, task["id"]) else {}),
                 **feed_counts(feed, task["id"]), **feed_family(feed, task["id"])}
+        if judge_retired_for(feed, deal):
+            # The project retired the judge this deal was dealt under (judge.retire): the current judge judges the candidate, and
+            # a refusal of its costs nothing (judge_changed). A version's name, and a yes: no text of the feed.
+            data["judge"] = {"version": deal["judge"], "retired": True}
         listed = needs_data(config, args.needs_home, args.needs_shown)  # (the project's files and documents, where each is: data, as the task's text is)
         if listed:
             data["needs"] = listed

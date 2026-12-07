@@ -19062,13 +19062,15 @@ class TestTheCuttersGuide(unittest.TestCase):
         self.assertIn("`backlog-dry` (the backlog holds nothing more to publish", cutter)
         judge = read("docs/common-judge.md")
         rule = judge[judge.index("## Changing the judge while deals run"):judge.index("## The project's judge check")]
-        for words in ("A candidate is judged by the judge as it is when it is judged, never as it was when its task was dealt",
-                      "So a change of the judge lands while no deal is live", "`hive tally` shows no task `dealt`",
-                      "the architect closes the task a deal holds, by a commit of their own",
-                      "the next run ends that deal at no cost to its member",
-                      "a pause does not do it"):
+        for words in ("**Each deal is judged by the judge it was dealt under.**", "A candidate is judged by its deal's version, never by a newer one",
+                      "**So a change of the judge lands whenever it is ready**",
+                      "the architect still closes the task a deal holds, by a commit of their own",
+                      "the next run ends that deal at no cost to its member"):
             self.assertIn(words, rule)
-        self.assertIn("lands while no deal is live: a candidate is judged by the judge as it is when judged", architect)
+        for words in ("So a change of the judge lands while no deal is live", "disable the workflow", "a pause does not do it"):
+            self.assertNotIn(words, rule)
+        self.assertIn("lands whenever it is ready: each deal is judged by the judge version it was dealt under", architect)
+        self.assertNotIn("lands while no deal is live", architect)
         hosting = read("docs/hosting.md")
         for check in ("`backlog-dry`, a NOTE", "`goals-tip`, a NOTE", "With `--plan <file>`, the doctor reads that file in place of the published backlog"):
             self.assertIn(check, hosting)
@@ -19136,60 +19138,78 @@ class TestTheCuttersGuide(unittest.TestCase):
                       "a metric the plug-in does not declare exact is measured and has none, and an OK says so instead"):
             self.assertIn(words, hosting)
 
-    def test_the_guides_say_when_to_merge_a_change_of_the_judge_the_three_pin_lines_and_the_judge_check(self):
-        """A change of the judge lands between two runs: no run's plan, record, judge or apply going and none waiting (a run
-        whose only job left is next / next only waits to ask for the next), then no task dealt, for every merge that brings
-        the change where it is read, the one into the hive's branch included (record checks the published branch alone);
-        where runs leave no gap, the workflow is disabled first. Three lines name the hive's commit and move together; the
-        doctor's judge-check holds the third, and a project adopts the reference judge check as a change of the judge. A
-        records judge's accepted result may beat neighbouring cases, which the architect checks and cuts tasks for."""
+    def test_the_guides_say_how_a_change_of_the_judge_lands_the_three_pin_lines_and_the_judge_check(self):
+        """A change of the judge lands whenever it is ready: each deal is judged by the judge version it was dealt under,
+        new deals get the current one, an older version retires once its last deal ends; its cost and its cache are said,
+        an acceptance under an older version is measured again, a version that cannot be rebuilt ends its deals at no
+        cost, and a change that closes a hole retires the older version (judge.retire). The one order kept: the judge's
+        files reach the hive's branch before the settings that use them. Three lines name the hive's commit and move
+        together; the doctor's judge-check holds the third, and a project adopts the reference judge check as a change of
+        the judge. A records judge's accepted result may beat neighbouring cases, which the architect checks and cuts
+        tasks for."""
         read = lambda path: " ".join((REGISTRY / path).read_text(encoding="utf-8").split())  # noqa: E731
         judge, hosting, architect = read("docs/common-judge.md"), read("docs/hosting.md"), read(".claude/skills/bee-architect/SKILL.md")
         rule = judge[judge.index("## Changing the judge while deals run"):judge.index("## The project's judge check")]
-        for words in ("So a change of the judge lands while no deal is live, between two runs",
-                      "its plan deals at once, and its `record` writes the deals a few minutes later, which the tally cannot see before",
-                      "**first, disable the workflow**", "`gh workflow disable hive.yml --repo <PROJECT>`",
-                      "the runs were NOT listed: nothing is checked", "${jobs:-none listed}",
-                      "gh run list --repo <PROJECT> --workflow hive.yml --limit 20 --json databaseId,status",
-                      "--jq '.[] | select(.status != \"completed\") | \"\\(.databaseId) \\(.status)\"'",
-                      "--jq '[.jobs[] | select(.status != \"completed\") | .name] | join(\", \")'",
-                      "runs `in_progress` whose one job not over is the one that asks for the next run (`next / next` with the example caller)",
-                      "`none listed`, `NOT READ`, or a run `queued`, `pending`, `waiting` or `requested`: wait, and run it again",
-                      "then `hive tally` shows no task `dealt`", "**last, enable the workflow**",
-                      "start a run by hand (`gh workflow run hive.yml --repo <PROJECT>`)",
-                      "Make both merges so.",
-                      "A run not over after six hours is a ghost", "A run still waiting in `next / next` holds the caller's concurrency group",
-                      "cancel it first (`gh run cancel <id> --repo <PROJECT>`)",
-                      "a merge into the hive's branch moves nothing they look at"):
+        for words in ("each deal's line records it: `judge`, with `id` (the name)",
+                      "the hive's own files (`hive/**`) aside, since they change at every cut and judge nothing",
+                      "the tip's tree and the candidate's are both given that version's judge's files (`with_judge_files`)",
+                      "One judge measures both sides, so the comparison stays fair",
+                      "No pause, no empty tally, no disabled workflow",
+                      "An older version retires by itself once its last deal ends (`deal_hours`, then `grace_hours`): that bounds the overlap",
+                      "`hive tally` (`judges.live`", "and the doctor (`judges`) say which versions are live",
+                      "**the judge's files reach the branch the hive writes before any setting on the published branch uses what they add**",
+                      "**What an older version costs, and how it is kept.**", "so the cache is keyed by content",
+                      "On GitHub's hosted runners nothing is kept from one run to the next",
+                      "for at most `deal_hours` plus `grace_hours`", "A run rebuilds at most three older versions (`OLDER_JUDGES_MOST`)",
+                      "**A version that cannot be rebuilt ends its deals at no cost.**", "`judge_retired`, at no cost to its member",
+                      "A failure of an older judge on the tip stops no other candidate",
+                      "**An acceptance under an older version is measured again by the current judge.**", "(`judges.regressions`)",
+                      "Nothing is undone: the candidate was judged fairly by its own judge",
+                      "**Urgent: a change that closes a hole retires the older version.**", "`judge.retire`, `{\"<version>\": \"<why, one line>\"}`",
+                      "is `judge_changed`, at no cost to its member", "A retired version is never rebuilt, so the hole is not run again",
+                      "Retiring changes no judge", "Keep it rare and explicit",
+                      "**Where the old rule still holds.** Nowhere for a project at a pin with versions",
+                      "Make that one change while the tally shows no task `dealt`"):
             self.assertIn(words, rule)
+        for words in ("between two runs", "**first, disable the workflow**", "gh run list", "a pause does not do it"):
+            self.assertNotIn(words, rule)
         adopted = judge[judge.index("## The project's judge check"):judge.index("## Versions")]
         for words in ("**A project that runs without it, or with a copy older than the reference, adopts it.**",
                       "The doctor's NOTE `judge-check` says what the project's own lacks",
                       "The known failure adds files under `bee/judge/`", "merge them as a change of the judge"):
             self.assertIn(words, adopted)
+        self.assertNotIn("with no deal live", adopted)
         pin = hosting[hosting.index("## Which version of the hive a project runs"):hosting.index("## Stopping the hive")]
         self.assertNotIn("is changing that line, and nothing else", pin)
         for words in ("**Taking a newer version is changing the lines that name that commit, and nothing else**",
                       "Three lines name it, and all three name the same commit", "the `uses:` line of `run.yml` and the `uses:` line of `next.yml`",
                       "the `ref:` of its checkout of `Bee-ruche/hive`", "The doctor says WRONG while they differ (`next-run`, `judge-check`)",
-                      "it lands as a change of the judge does: between two runs, with no deal live",
+                      "it lands as a change of the judge does: the deals live go on under the pin they were dealt under",
                       "a fourth, its `page.yml` line, which the doctor does not compare"):
             self.assertIn(words, pin)
-        self.assertIn("- `judge-check`, for each workflow of the published branch that checks out `Bee-ruche/hive` (`repository:`)", hosting)
+        self.assertNotIn("with no deal live", pin)
+        for words in ("- `judge-check`, for each workflow of the published branch that checks out `Bee-ruche/hive` (`repository:`)",
+                      "- `judges`, where a deal was dealt under a judge version or the project retires one (`judge.retire`)",
+                      "The same step makes the image of each older judge version the plan's candidates were dealt under",
+                      "(taken only where that commit is on the hive's main, before the run's own pin)"):
+            self.assertIn(words, hosting)
         self.assertNotIn("the pin line changed, and nothing else", architect)
         for words in ("**A newer hive**: the three lines that name the hive's commit changed together",
-                      "disable the workflow first, so that no run starts in between",
-                      "lists no run with a job not over but `next / next`, which only waits to ask for the next run",
-                      "the one that brings `<published>` into `<branch>` (the judge's files, read there;",
-                      "lands while no deal is live: a candidate is judged by the judge as it is when judged",
+                      "merge the judge's files into `<branch>` first, then the settings on `<published>` that use them",
+                      "lands whenever it is ready: each deal is judged by the judge version it was dealt under",
+                      "**A change that closes a hole**", "add the older version to `judge.retire`",
+                      "deals live go on under the pin they were dealt under",
                       "**The project's judge check, adopted**", "three lines (four with the page's job), one commit, on `<published>`",
                       "and the judge check's commit (`judge-check`)", "**A result that beats other cases**"):
             self.assertIn(words, architect)
+        for words in ("disable the workflow first", "lands while no deal is live", "between two runs, no task dealt"):
+            self.assertNotIn(words, architect)
         architect_doc = read("docs/architect.md")
         for words in ("Take a newer hive by changing the lines that name its commit together",
-                      "the workflow disabled first, then no run planning, judging or writing, and no task `dealt` in the tally",
+                      "each deal is judged by the judge version it was dealt under, new deals get the current one",
                       "Adopt the reference judge check where the doctor's NOTE `judge-check` says"):
             self.assertIn(words, architect_doc)
+        self.assertNotIn("the workflow disabled first", architect_doc)
         cutter_doc = read("docs/cutter.md")
         for words in ("**A result that beats other cases.**", "an accepted result may beat neighbouring cases too, which no task asked for",
                       "Dropping a point of a spherical code for n points gives a code for n-1 whose largest cosine is no larger",
@@ -20779,6 +20799,42 @@ class TestJudgeVersions(Base):
             self.w.set_config({"judge": {**JUDGE, "retire": wrong}})
             with self.subTest(retire=wrong), self.assertRaisesRegex(hive.HiveError, "judge.retire"):
                 self.w.load()
+
+    def test_the_feed_the_tally_and_the_doctor_name_the_live_versions_and_what_the_current_judge_finds_worse(self):
+        first, second, result = self.accepted_under_version_one()
+        self.go()  # the acceptance under version 1 measured again
+        older, current = first["judge"]["id"], second["judge"]["id"]
+        feed = self.w.feed_file()
+        self.assertEqual(feed["judges"], {"current": current, "live": {current: {"deals": 1, "until": second["until"]}}, "retired": []})
+        self.assertEqual(feed["deals"][hive.member_mark("bob")]["judge"], current, "each deal says the version it is judged by")
+        config, _, ledger = self.w.load()
+        said = hive.judges_tallied(ledger, config)["judges"]
+        self.assertEqual(said["live"], {current: {"deals": 1, "until": second["until"]}})
+        self.assertEqual([(e["commit"], e["from"], e["answer"]) for e in said["regressions"]], [(result["commit"], older, "failing")])
+        seen = hive.Seen(self.w.harvest, self.w.repository, self.w.registry)
+        seen.ledger, seen.config = ledger, {**config, "judge": {**config["judge"], "retire": {older: "a hole"}}}
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            hive.doctor_judges(hive.Doctor(), seen)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[0], f"OK judges: judge versions of live deals: {current} (1 deal(s), until {second['until']})")
+        self.assertTrue(lines[1].startswith(f"NOTE judges: judge.retire names version(s) no live deal holds: {older}"), lines)
+        self.assertTrue(lines[2].startswith("NOTE judges: 1 acceptance(s) under an older judge the current judge finds worse"), lines)
+        self.assertIn(f"{result['commit'][:12]} failing", lines[2])
+        # A worker whose deal is under a retired version reads it in its task's data.
+        self.assertTrue(hive.judge_retired_for({"judges": {"current": current, "retired": [older]}}, {"judge": older}))
+        self.assertFalse(hive.judge_retired_for({"judges": {"current": current, "retired": [current]}}, {"judge": current}), "never the current one")
+        self.assertFalse(hive.judge_retired_for({"judges": {"current": current, "retired": [older]}}, {"judge": current}))
+        self.assertFalse(hive.judge_retired_for({"judges": "x"}, {"judge": older}))
+        self.w.upstream_commit("tests/rule", "BAD1\nBAD2\nBAD3\n")  # version 3: Bob's deal is now under an older one, which the project retires
+        self.w.set_config({"judge": {**JUDGE, "retire": {current: "BAD3 let wrong work through"}}})
+        self.w.run(judge_by_rule)
+        self.assertEqual(self.w.feed_file()["judges"]["retired"], [current])
+        self.assertNotEqual(self.w.feed_file()["judges"]["current"], current)
+        printed = self.w.next("bob")
+        self.assertIn('| {"judge": {"version": "' + current + '", "retired": true}}', printed)
+        # Without versions, the feed and the tally say nothing of them.
+        self.assertEqual(hive.judges_in_feed({"judge": {"retire": {}}}, hive.Ledger(self.w.root / "empty"), {}), {})
+        self.assertEqual(hive.judges_tallied(hive.Ledger(self.w.root / "empty"), {"judge": {"retire": {}}}), {})
 
     def test_a_judge_that_cannot_be_rebuilt_ends_its_deal_at_no_cost(self):
         at = "2026-11-12T11:30:00Z"

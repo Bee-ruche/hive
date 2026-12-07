@@ -117,6 +117,11 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   that tree is no clone, does not hold the commit, or does not show it on its main, which may be older than the
   commit.
 - `hive-state`: the branch exists, and its ledger reads and counts as the run reads it.
+- `judges`, where a deal was dealt under a judge version or the project retires one (`judge.retire`): OK with the
+  versions of the live deals, each with its live deals and the latest of their ends; a NOTE when two or more are live
+  (each run rebuilds the older ones for their candidates), when `judge.retire` names a version no live deal holds (take
+  it out), and when the current judge, measuring an acceptance under an older version again, finds it worse (work to
+  cut: the tally's `judges.regressions`). Nothing for a ledger whose deals name no version.
 - `branch`: the branch the hive writes exists.
 - `judge`: what the project's kind of judge needs, at the tip of the branch the hive writes, where the judge reads it:
   - the common judge: its plugin, read as a file and never loaded (the judge checks its contract when it loads it);
@@ -550,7 +555,7 @@ them apart:
 | --- | --- | --- | --- | --- | --- |
 | `plan` | `hive.py plan` | reads | the project (its settings at its published branch's tip), its forks (public), the state | nothing: it uploads `plan.json` and the bundle, and publishes the plan's SHA-256 as a job output | runs code from a fork |
 | `record` | `hive.py record` | writes | the plan, the project's settings at the plan's commit, the state | the branch `hive-state` | reads a fork; runs anyone's code; unpacks another job's archive |
-| `judge` | `hive.py image`, `hive.py judge` | reads | the project, its settings and backlog at the plan's commit, the plan and the bundle, the state | nothing: it uploads `verdicts.json` (the candidates' answers, and its answers about the tip) | talks to a fork; has the network while a candidate's code runs |
+| `judge` | `hive.py image`, `hive.py judge` | reads | the project, its settings and backlog at the plan's commit (and at the commits its older judge versions name), the plan and the bundle, the state, and (image step) the hive's older pins from Bee-ruche/hive | nothing: it uploads `verdicts.json` (the candidates' answers, and its answers about the tip) | talks to a fork; has the network while a candidate's code runs |
 | `apply` | `hive.py apply` | writes | the plan, the bundle, the verdicts, the project's settings and backlog at the plan's commit, the state | the hive's branch and the branch `hive-state` | reads a fork; runs anyone's code; unpacks another job's archive |
 
 What carries it:
@@ -631,7 +636,13 @@ it is.
   nothing more. Any commit to the published branch does the same to the run in flight, whether or not it changes
   `hive/`: maintainers who publish while the hive judges cost that run its answers, which the next run gives again.
 - **The judge's image** is made by `hive.py image`, before any candidate's code is on the machine, for the kind of
-  judge the settings name, from the project's tree as the judging job cloned it: the plan's commit (above).
+  judge the settings name, from the project's tree as the judging job cloned it: the plan's commit (above). The same
+  step makes the image of each older judge version the plan's candidates were dealt under ([common-judge.md](common-judge.md),
+  "Changing the judge while deals run"): from the project's tree at the commit of the published branch that version
+  names, by the hive's code at that version's pin, which it fetches from `https://github.com/Bee-ruche/hive` into the
+  job's `pins` folder when the pin is not the run's own (taken only where that commit is on the hive's main, before the
+  run's own pin). The judging step reads that folder, without the network. Each kind's image is named by a digest of
+  what makes it: an older version that needs the current image makes nothing new.
 - **The state** is the branch `hive-state` as each job checks it out when it starts: `judge` and `apply` start after
   `record` and read what it wrote. A push of the state only adds to the branch; one that finds it moved takes what
   was saved there and pushes again, a bounded number of times, and stops where the same file was written by both
@@ -661,8 +672,9 @@ change says otherwise. Three lines name it, and all three name the same commit: 
 which the doctor does not compare); in the project's judge check (`.github/workflows/judge-check.yml`), the
 `ref:` of its checkout of `Bee-ruche/hive`, which the reference's first step holds equal to both
 ([common-judge.md](common-judge.md), "The project's judge check"). The doctor says WRONG while they differ
-(`next-run`, `judge-check`). A new pin brings the judge's own code, so it lands as a change of the judge does: between
-two runs, with no deal live ([common-judge.md](common-judge.md), "Changing the judge while deals run"). A
+(`next-run`, `judge-check`). A new pin brings the judge's own code, so it lands as a change of the judge does: the deals
+live go on under the pin they were dealt under, whose code the image step fetches from the hive's main, and new deals
+get the new one ([common-judge.md](common-judge.md), "Changing the judge while deals run"). A
 newer commit reads the state an older one wrote; a file of the state that an older commit does not know (`tip.json`,
 for one) is neither read nor saved by it, and stays as it is. The proof at the tip ([cutter.md](cutter.md)) acts in a
 project from the first run whose caller names a commit that holds it; until then the project's cutter publishes a

@@ -261,12 +261,13 @@ it what pasting it does, and that it is for a project one trusts. A text you may
   never gets back a task it gave back; three distinct members with an earlier acceptance who failed on a task make it
   stuck, and on a project with fewer such members it stays open until you close it ([cutter.md](cutter.md), "Deals
   given back").
-- Change the judge (a script, a case, its plug-in, `judge.require`, the pin) only while no deal is live, between two
-  runs: the workflow disabled first, then no run planning, judging or writing, and no task `dealt` in the tally, for
-  each merge that brings the change where it is read (on the published branch, and into the hive's branch for the
-  judge's files); then the workflow enabled again and a run started by hand. A candidate is judged
-  by the judge as it is when judged, those of deals dealt before the change included ([common-judge.md](common-judge.md),
-  "Changing the judge while deals run", which gives the command).
+- Change the judge (a script, a case, its plug-in, `judge.require`, the pin) whenever the change is ready: each deal
+  is judged by the judge version it was dealt under, new deals get the current one, and an older version retires once
+  its last deal ends. Merge the judge's files into the hive's branch before the settings that use them. The tally
+  (`judges`) and the doctor (`judges`) name the versions live, and the acceptances under an older version that the
+  current judge finds worse, which are work to cut. Where the older judge lets wrong work through, retire it
+  (`judge.retire`): its deals are then judged by the current judge, a refusal at no cost to their members
+  ([common-judge.md](common-judge.md), "Changing the judge while deals run").
 - Adopt the reference judge check where the doctor's NOTE `judge-check` says the project has none or what its own
   lacks; its known failure is a change of the judge ([common-judge.md](common-judge.md), "The project's judge check").
 - Where one result per case is kept (a records judge), check after each acceptance which other cases it beats (a

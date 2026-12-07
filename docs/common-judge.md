@@ -394,64 +394,100 @@ What they cost:
 
 ## Changing the judge while deals run
 
-A candidate is judged by the judge as it is when it is judged, never as it was when its task was dealt: its files at
-the tip of the branch the hive writes, which the candidate is merged on ([protocol.md](protocol.md), step 4), and the
-settings at the commit of the published branch the run plans on ([hosting.md](hosting.md), "What each job may do").
-So a change of the judge (a new public script or case, a reference, the plug-in's `METRICS` or `EXACT`, `judge.require`
-or `judge.metrics`, or a new pin of the hive, which brings the judge's own code) judges every candidate after it lands, those of deals already live included: a candidate written
-against the judge as it was is judged by the judge as it is, and a refusal it then draws (`judge_refused`,
-`goal_not_met`, `requirement_not_met`) counts as any such refusal does, a failure of its member's on the task.
+**Each deal is judged by the judge it was dealt under.** What judges a candidate is a *judge version*, named by twelve
+hexadecimal digits (`judge_version` in `tools/hive/hive.py`): a SHA-256 over three things, as a run reads them when it
+plans:
+- the hive's judge code at the run's pin: its judge programs (`tools/judge/`) and the hive's own call of the project's
+  kind (`judge_identity`, the digest an answer about the tip already records);
+- the project's judge settings: the `judge` block of `hive/project.json` on the published branch, `judge.retire`
+  aside (below);
+- the judge's files at the tip of the branch the hive writes: every path the project protects (`protected`), the
+  hive's own files (`hive/**`) aside, since they change at every cut and judge nothing. A project's plug-in, cases,
+  references and scripts live there, at paths no candidate can change.
 
-So a change of the judge lands while no deal is live, between two runs, and no run starts in between. In order
-(`<PROJECT>` is `owner/name`; `hive.yml` the caller's file):
-- **first, disable the workflow** ([hosting.md](hosting.md), "Stopping the hive"; `gh workflow disable hive.yml --repo
-  <PROJECT>`): from then on no run starts, by the schedule, by hand, or by a run's request for the next one, which
-  GitHub refuses; a run in flight goes on to its end. Without it, a run may start between the checks below and the
-  merge: its plan deals at once, and its `record` writes the deals a few minutes later, which the tally cannot see
-  before;
-- **then no run deals or is about to.** GitHub lists the runs not over, and the jobs of each that are not:
+Each run's plan names the version it deals under, and each deal's line records it: `judge`, with `id` (the name),
+`tip` (the commit of the branch the hive writes whose judge's files it reads: the plan's tip), `settings` (the commit of
+the published branch its settings are read at: the plan's) and `hive` (the pin, the commit of `Bee-ruche/hive` the run
+runs). Those three commits are what a later run rebuilds the version from.
 
-  ```bash
-  runs="$(mktemp)"
-  gh run list --repo <PROJECT> --workflow hive.yml --limit 20 --json databaseId,status \
-    --jq '.[] | select(.status != "completed") | "\(.databaseId) \(.status)"' > "$runs" \
-    && echo "runs not over: $(wc -l < "$runs")" || echo "the runs were NOT listed: nothing is checked"
-  while read -r id status; do
-    jobs="$(gh run view "$id" --repo <PROJECT> --json jobs \
-      --jq '[.jobs[] | select(.status != "completed") | .name] | join(", ")')" || jobs="NOT READ"
-    echo "run $id ($status), jobs not over: ${jobs:-none listed}"
-  done < "$runs"
-  ```
+A candidate is judged by its deal's version, never by a newer one:
+- the tip's tree and the candidate's are both given that version's judge's files (`with_judge_files`): a case added
+  since is not there, one removed since is back, and the candidate's code is merged on the tip as it is now. One judge
+  measures both sides, so the comparison stays fair;
+- its judge settings: the kind and its options, `judge.metrics`, `judge.require`, `judge.confirm`, `judge.history`, the
+  repetitions and the time of a judgement, as the published branch held them at the version's commit;
+- its pin's code: the run's own when the pin is the same, else the hive's tree at that pin, which the judging job's
+  image step fetches from the hive's main (taken only where that commit is on main, before the run's own pin) and whose
+  own `judge_of` makes the judge.
 
-  It must say `runs not over: 0`, or list only runs `in_progress` whose one job not over is the one that asks for
-  the next run (`next / next` with the example caller): such a run's `plan`, `record`, `judge` and `apply` are over
-  (`hive / plan` and so on, with the example caller), and the request it waits to make is refused. Any other job not
-  over (a page's job too), `none listed`, `NOT READ`, or a run `queued`, `pending`, `waiting` or `requested`: wait,
-  and run it again. A run not over after six hours is a ghost ([hosting.md](hosting.md), "The next run, asked for by
-  the run"): cancel it. The line that says the runs were not listed (no login, another repository or file name)
-  means nothing was checked;
-- **then `hive tally` shows no task `dealt`**; a deal that is live ends with its candidate's verdict, or once its time
-  is up (`deal_hours`, then `grace_hours`): wait for it;
-- **then every merge that brings the change where it is read**, while the workflow is disabled: the settings and the
-  pin act from their merge on the published branch; the judge's files from the merge that brings the published branch
-  into the branch the hive writes, where the judge reads them. Make both merges so. The second is the one a run would
-  not catch: a run's `record` and `apply` write nothing once the published branch has moved since their plan, but a
-  merge into the hive's branch moves nothing they look at;
-- **last, enable the workflow** (`gh workflow enable hive.yml --repo <PROJECT>`) and start a run by hand (`gh workflow
-  run hive.yml --repo <PROJECT>`): the chain of next runs stops at a request GitHub refused. A run still waiting in
-  `next / next` holds the caller's concurrency group, and the run by hand waits behind it: cancel it first (`gh run
-  cancel <id> --repo <PROJECT>`), which costs nothing once its other jobs are over. Read the tally again once the new
-  run has run;
-- where the change cannot wait, the architect closes the task a deal holds, by a commit of their own on
-  `hive/tasks.jsonl` (the cutter's gate never closes a dealt task): the next run ends that deal at no cost to its member,
-  and a candidate it finds for it is set aside, not refused ([protocol.md](protocol.md), "How tasks are dealt"); cut the
-  task again after the change;
-- a pause does not do it: a paused project judges nothing while the pause lasts, the deals' time runs on, and a deal
-  still live when it ends is judged by the judge as it then is.
+The verdict's line names the version that judged it (`judged_by`). New deals get the current version. A guardian's
+ruling, the questions about the tip and `hive measure` use the current judge; so does a deal whose line names no
+version (one written by a run at a pin before versions, which the first run at a pin with them still judges as it
+would have).
 
-The judge's files reach the branch the hive writes before any setting on the published branch uses what they add
-("Exact figures"): both changes keep to this rule. A change of the judge also changes what the tasks still to do
-ask (a case added, a figure now at 0): run `hive doctor` after it.
+**So a change of the judge lands whenever it is ready**: a new public script or case, a reference, the plug-in's
+`METRICS` or `EXACT`, `judge.require` or `judge.metrics`, or a new pin of the hive, which brings the judge's own code.
+No pause, no empty tally, no disabled workflow: the deals live then end under the judge they were dealt under, and the
+next deals are dealt under the new one. An older version retires by itself once its last deal ends (`deal_hours`, then
+`grace_hours`): that bounds the overlap. `hive tally` (`judges.live`: each version's live deals and the latest of their
+ends) and the doctor (`judges`) say which versions are live.
+
+The one order that stays: **the judge's files reach the branch the hive writes before any setting on the published
+branch uses what they add** ("Exact figures"). Settings that name a figure the plug-in at the hive's tip does not
+make yet are a version too, and its deals would be refused for a figure the judge never gives. Merge the judge's files
+into the hive's branch first, then the settings; a run that plans between the two deals under the files with the old
+settings, which is a sound version. A change of the judge also changes what the tasks still to do ask (a case added,
+a figure now at 0): run `hive doctor` after it.
+
+**What an older version costs, and how it is kept.** For as long as a version has a live deal with a candidate to
+judge, each run that judges such a candidate rebuilds it: its settings read at their commit, its judge's files put in
+the two trees (an index of the hive's own, no checkout), its pin's tree fetched once into the job's `pins` folder, and
+its judge's image made in the image step, the judging job's one step with the network. Each kind names its image by
+what makes it, so the cache is keyed by content: the common, reference and relay kinds by a digest of the Dockerfile
+they build, its packages included (`bee-common-judge:<digest>`), the proof kind by a digest of its image files. A
+version whose image is the current one's makes nothing new; one whose plug-in asks other packages, or whose pin changed
+the Dockerfile, makes a second image. On GitHub's hosted runners nothing is kept from one run to the next: the cost is one more image build in
+each run that judges a candidate of that version, and a judgement of the tip under it when one of its candidates fails
+to judge, for at most `deal_hours` plus `grace_hours`. A run rebuilds at most three older versions (`OLDER_JUDGES_MOST`),
+those of the latest deals first.
+
+**A version that cannot be rebuilt ends its deals at no cost.** Its settings that no longer read at their commit, its
+files that cannot be put in a tree, its pin's code that cannot be fetched or does not hold the calls the run makes of it
+(`OLDER_CALLS`), more older versions in one run than it rebuilds, or its judge failing on the tip against itself while
+the current judge does not: the judging step answers « stale », and the write step refuses the candidate as
+`judge_retired`, at no cost to its member (the hive's side: no wait, and the task is not counted as held in vain). A
+failure of an older judge on the tip stops no other candidate: the machine is taken as down only when the current
+judge fails there too.
+
+**An acceptance under an older version is measured again by the current judge.** It became the tip, and every later
+candidate is measured against it by the current judge. At the next run, after the members' candidates and in the time
+they left, in any run, the judging step judges each such commit against its parent, both given the current judge's
+files (`rebaselines_due`, two a run at most, the oldest first), and the write step records the answer on a line of its
+own (`rebaseline`: the commit, its parent, its task, `from` the version that accepted it, `judge` the current one,
+`answer` « passing », « failing » or « unknown », the current judge's figures, and `short`, the project's requirements a
+passing answer misses). Nothing is undone: the candidate was judged fairly by its own judge. What the current judge
+finds worse is work: the tally lists it (`judges.regressions`), the doctor says so (`judges`, a NOTE), and the cutter
+cuts tasks that win it back.
+
+**Urgent: a change that closes a hole retires the older version.** Where the older judge lets wrong work through (a
+check a candidate can fool, a case that leaks), waiting for its deals to end is not acceptable. The architect names it
+in the published branch's settings: `judge.retire`, `{"<version>": "<why, one line>"}`, with the version as the tally
+and the doctor name it. From the next run, every live deal under a retired version is judged by the current judge (its
+files, its settings, its pin); its candidate's acceptance is an acceptance, and a refusal of the current judge's
+(`judge_refused`, `requirement_not_met`, `goal_not_met`, `not_proven`) is `judge_changed`, at no cost to its member
+(the line keeps the current judge's figures). A refusal before the judge (a conflict, a protected path) is what it is.
+The feed says so (`judges.retired`, and each deal's `judge`), and the worker's `hive next` adds `judge` with `retired`
+to the task's data. A retired version is never rebuilt, so the hole is not run again. Retiring changes no judge: the key
+is left out of a version's name, and the current version keeps its own. Keep it rare and explicit: it changes the rule a
+member worked under. Take the entry out once the version has no live deal (the doctor's NOTE says when).
+
+**Where the old rule still holds.** Nowhere for a project at a pin with versions. The first change of the pin to such a
+commit is itself a change of the judge whose live deals name no version: they are judged by the new pin's judge, as
+before this rule. Make that one change while the tally shows no task `dealt`, or accept that those deals are judged by
+the new judge. And where a change cannot wait and no version is to blame (a task's own line is wrong), the architect still
+closes the task a deal holds, by a commit of their own on `hive/tasks.jsonl` (the cutter's gate never closes a dealt
+task): the next run ends that deal at no cost to its member, and a candidate it finds for it is set aside, not refused
+([protocol.md](protocol.md), "How tasks are dealt").
 
 ## The project's judge check
 
@@ -472,7 +508,7 @@ command that does not begin with `set -euo pipefail`, a failure let pass, no ste
 out with the caller's, no known failure. Copy the reference, keep the project's own checks as steps written its way,
 and write in it the pin, the branches and the known failure. The known failure adds files under `bee/judge/`
 (`known-failure/` and `known-failure.reason`), the judge's own folder: merge them as a change of the judge ("Changing
-the judge while deals run"), between two runs with no deal live, on the published branch and into the hive's branch.
+the judge while deals run"): into the hive's branch, and on the published branch.
 
 ## Versions
 
