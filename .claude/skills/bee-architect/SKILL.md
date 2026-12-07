@@ -731,11 +731,15 @@ with 2 and `hive: --project: one of the projects hive/projects.json lists`. List
   cutter runs:
   1. Close it by a commit of the architect's own on `hive/tasks.jsonl`, with the yes: `"closed": true` added to its
      line, nothing else changed, while the tally shows it neither dealt nor with a candidate waiting for the judge.
-     Before it lands, `hive cut-check --proposal <the changed tasks file>`, without `--backlog`, holds the closing.
+     Just before it lands, on a state fetched again, `hive cut-check --proposal <the changed tasks file>`, without
+     `--backlog`, holds the closing. (A change of the judge that cannot wait is the one case for closing a dealt
+     task: `docs/common-judge.md`, "Changing the judge while deals run".)
   2. In the same commit, write again the backlog's lines that need it to need a rung, or take them out (the doctor's
      NOTE `backlog-needs` names a line left waiting for ever), and plan the rungs with it as `parent`. Check that
      backlog with `hive cut --plan` and `hive doctor --plan`; `cut-check --backlog` holds a cut's proposal, which
-     changes no line of the published backlog, and refuses an architect's own change of the plan.
+     changes no line of the published backlog, and refuses an architect's own change of the plan. Both read the plan
+     against the published tasks, where the task is still open: before the push, look for its id in the `needs` of
+     the backlog's lines, and once it lands, run `hive doctor` again (`backlog-needs`) and `hive cut`.
   3. Each rung's goal is on a figure its own part of the work moves: a case, a range of steps or frames, one
      function's figure, the first step that differs. Never the whole's figure that only the whole work meets, such
      as a large share of a sum, or a figure counted after a first wrong step: a worker short of a goal submits

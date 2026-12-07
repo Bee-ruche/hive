@@ -76,7 +76,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   writes since. It says OK when no goal still to do asks a gain, and OK for the metrics whose `value_` that report gives
   and not at 0, naming the acceptance. It says CANNOT before a first acceptance, on a ledger it cannot count, for the
   backlog's goals when the backlog does not read, and for a metric that report gives no `value_` of that is a number:
-  a metric the plug-in does not declare exact has none, so that CANNOT stays while a goal asks its gain. A report carries `value_<metric>` only where `judge.metrics` lists it: the
+  a metric the plug-in does not declare exact is measured and has none, and an OK says so instead, since the check is
+  for exact figures, the ones that reach 0 (where the doctor cannot read the plug-in's EXACT, it stays CANNOT). A report carries `value_<metric>` only where `judge.metrics` lists it: the
   CANNOT line names a metric the plug-in declares exact while `judge.metrics` lists no `value_` of it, to be listed.
 - `caller`, for each workflow job of the published branch that calls `Bee-ruche/hive`'s `run.yml`:
   - the call names a commit's full id, not the forty zeros;

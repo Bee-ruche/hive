@@ -19090,7 +19090,9 @@ class TestTheCuttersGuide(unittest.TestCase):
                       "one clock or one scene at a time",
                       "**What the rules already did.**", "one given back with `goal_beyond` stays with that halving",
                       "the architect adds `\"closed\": true` to the task's line in `hive/tasks.jsonl`, and changes nothing else in it",
-                      "`hive cut-check --proposal <the changed tasks file>`, without `--backlog`, holds that change to the gate",
+                      "`hive cut-check --proposal <the changed tasks file>`, without `--backlog`, on a state fetched again, holds that change to the gate",
+                      "before the push, look for its id in the `needs` of the backlog's lines",
+                      "a task needs cutting again as its members' signals say", "who closes it if it is not dealt (the gate never closes a dealt task)",
                       "the lines of the backlog that need the task are written again to need a rung, or taken out",
                       "`cut-check --backlog` does not, for it holds a cut's proposal"):
             self.assertIn(words, given)
@@ -19102,6 +19104,7 @@ class TestTheCuttersGuide(unittest.TestCase):
                       "nothing else changed, while the tally shows it neither dealt nor with a candidate waiting for the judge",
                       "`hive cut-check --proposal <the changed tasks file>`, without `--backlog`, holds the closing",
                       "write again the backlog's lines that need it to need a rung", "refuses an architect's own change of the plan",
+                      "look for its id in the `needs` of the backlog's lines, and once it lands, run `hive doctor` again",
                       "Each rung's goal is on a figure its own part of the work moves", "so a second release is another member's",
                       "cuts it again with its goal halved on the same figures", "still stretches apart from moving ones",
                       "waits for ever (the doctor's NOTE `backlog-needs` names it)",
@@ -19123,7 +19126,7 @@ class TestTheCuttersGuide(unittest.TestCase):
         for words in ("`backlog-needs`, a NOTE for each line not published yet that needs a task closed without being done",
                       "Otherwise it says OK: as many tasks left as `cutter.open` or more, dealable or not, or how many lines can follow them",
                       "It says CANNOT before a first acceptance, on a ledger it cannot count, for the backlog's goals when the backlog does not read",
-                      "a metric the plug-in does not declare exact has none, so that CANNOT stays"):
+                      "a metric the plug-in does not declare exact is measured and has none, and an OK says so instead"):
             self.assertIn(words, hosting)
 
     def test_a_goal_measures_its_subject_where_architects_and_cutters_read_it(self):
@@ -21656,7 +21659,10 @@ class TestTheDoctor(Base):
         code, lines = self.exact_project(plugin, gain, metrics=("sure_frames", "gain_frames"))
         self.assertEqual(self.said(lines, "goals-tip"), [("CANNOT", none_yet + listing)], "an exact metric whose value no report carries")
         self.assertEqual(self.said(self.exact_project("class Project:\n    pass\n", gain, metrics=("sure_frames", "gain_frames"))[1], "goals-tip"),
-                         [("CANNOT", none_yet)], "a metric the plugin does not declare exact gives no value_ to list")
+                         [("OK", "frames: measured, not exact by the plugin, so no report gives its value_: this check is for exact figures, "
+                                 "the ones that reach 0")], "a metric the plugin does not declare exact is measured: said once, as OK")
+        self.assertEqual(self.said(self.exact_project("class Project:\n    EXACT = tuple(['Frames'])\n", gain, metrics=metrics)[1], "goals-tip"),
+                         [("CANNOT", none_yet)], "an EXACT the doctor cannot read: it cannot tell a measured metric")
         code, lines = self.exact_project(plugin, gain, metrics=metrics)
         self.assertEqual(self.said(lines, "goals-tip"), [("CANNOT", none_yet)], "no acceptance yet")
 

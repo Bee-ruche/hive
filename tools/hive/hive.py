@@ -10681,7 +10681,7 @@ def cmd_doctor(args):
     2 when it cannot start (another system than Linux, a --project that is not owner/name, a clone git cannot read, the
     hive's own list of settings unreadable, a --plan that is not a plain file it can read). --plan: the backlog as the
     architect means to publish it, read in place of the published one by every check that reads the backlog (backlog,
-    backlog-changed, backlog-dry, goals-require, goals-cases, goals-tip, exact); the settings, the tasks and the rest
+    backlog-changed, backlog-needs, backlog-dry, goals-require, goals-cases, goals-tip, exact); the settings, the tasks and the rest
     are still the published branch's, as the clone's last fetch left it (docs/cutter.md, "Changing the plan")."""
     if not sys.platform.startswith("linux"):
         raise HiveError(ONLY_ON_LINUX_DOCTOR)
@@ -11609,7 +11609,8 @@ def doctor_tip_goals(out, seen):
     cannot see: before a first acceptance, on a ledger the hive cannot read or count, for a metric that report gives no
     value_ of that is a number, and for the backlog's goals when the backlog does not read (the OK then says the
     published tasks alone). A metric the plugin declares exact (EXACT, as the judge's check read it: seen.exact) while
-    judge.metrics lists no value_ of it is named in that CANNOT line: no report carries its value until it is listed."""
+    judge.metrics lists no value_ of it is named in that CANNOT line: no report carries its value until it is listed. One the
+    plugin does not declare exact is measured, never in a report: an OK says so once, since a CANNOT would stand for ever."""
     if seen.config is None or seen.tasks is None:
         out.say("CANNOT", "goals-tip", "the settings or the tasks did not load: the goals still to do are read on them")
         return
@@ -11627,10 +11628,17 @@ def doctor_tip_goals(out, seen):
         return
     tip = tally_of(seen)["tip"]
     report = tip["report"] if tip is not None else {}
-    values = {name[len("value_"):]: value for name, value in report.items() if name.startswith("value_") and isinstance(value, (int, float))
-              and not isinstance(value, bool) and math.isfinite(value)}  # (a value that is no number is not read)
+    # (the tally keeps of a report only the figures whose value is a number: tally_line)
+    values = {name[len("value_"):]: value for name, value in report.items() if name.startswith("value_")}
     shown, zero = set(values), {metric for metric, value in values.items() if value == 0}
     unseen, clear = [m for m in metrics if m not in shown], [m for m in metrics if m in shown and m not in zero]
+    # A metric the plugin declares no exact (EXACT as the judge's check read it) is measured: no report ever gives its
+    # value_, and this check is for exact figures, the ones that reach 0. Said once, as OK: a CANNOT would stand for ever.
+    measured = [m for m in unseen if seen.exact is not None and m not in seen.exact]
+    unseen = [m for m in unseen if m not in measured]
+    if measured:
+        out.say("OK", "goals-tip", f"{', '.join(measured[:8])}{f' and {len(measured) - 8} more' if len(measured) > 8 else ''}: measured, not "
+                                   "exact by the plugin, so no report gives its value_: this check is for exact figures, the ones that reach 0")
     # An exact metric (the plugin's EXACT) whose gain a goal asks gives its absolute value, value_<metric>, to a report
     # only where judge.metrics lists it: without it the doctor cannot see the metric at 0.
     blind = sorted(set(unseen) & (seen.exact or set()) - {name[len("value_"):] for name in seen.config["judge"]["metrics"] if name.startswith("value_")})

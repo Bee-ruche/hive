@@ -186,8 +186,8 @@ below.
   counts for nothing there: many of them say the project's sandbox is hard to run, which is for the architect.
 - **How to read it.** A release is its member's word: the hive checks nothing of the try, nor whether there was one,
   and a release costs its member a wait and no work. It is cheap evidence, weaker than a refusal, which the judge
-  measured. Given back as out of reach by several established members, a task needs cutting again as their signals
-  say ("Signals"); without one, its goal is likely beyond what the idea gives, or the task too large for a deal: cut
+  measured. Stuck, or given back as out of reach by every established member active now (`released_by_all`, below), a
+  task needs cutting again as its members' signals say ("Signals"); without one, its goal is likely beyond what the idea gives, or the task too large for a deal: cut
   it smaller, or turn the idea into a probe ("Probes"), whose answer records the judge's figures. One release from
   one member says little.
 - **Cut again smaller, each rung on a figure part of the work moves.** One release from one member is no reason to
@@ -207,18 +207,23 @@ below.
   before the ones after it. Each rung's goal is on the figures of its own stretch or cases, which the judge keeps by
   case where the project lists them ([practices.md](practices.md), P27).
 - **What the rules already did.** A stuck task whose goal is on figures the project floors is cut again by rule ("The
-  deterministic cutter", 1), each condition halved, on the same figures; one given back with `goal_beyond` stays with
-  that halving, since only the codes C1 reads send a stuck task to the AI cutter. Where those figures move only with
-  the whole work, the halved task is out of reach too: the AI cutter reports it to the architect, who closes it before
-  it is dealt and plans the rungs.
+  deterministic cutter", 1), each condition halved, on the same figures, while they stay above their floors; one given back with `goal_beyond` stays
+  with that halving, since `goal_beyond` is none of the codes C1 reads. Where those figures move only with the whole
+  work, the halved task is out of reach too: the AI cutter reports it to the architect, who closes it if it is not
+  dealt (the gate never closes a dealt task) and plans the rungs.
 - **Closing by hand**, where no AI cutter runs: the architect adds `"closed": true` to the task's line in
   `hive/tasks.jsonl`, and changes nothing else in it, by a commit of their own on the published branch, while the tally
-  shows the task neither dealt nor with a candidate waiting for the judge. Before it lands, `hive cut-check --proposal
-  <the changed tasks file>`, without `--backlog`, holds that change to the gate: one closing, never under a holder.
+  shows the task neither dealt nor with a candidate waiting for the judge (a change of the judge that cannot wait is the
+  one case for closing a dealt task: [common-judge.md](common-judge.md), "Changing the judge while deals run"). Just
+  before it lands, `hive cut-check --proposal <the changed tasks file>`, without `--backlog`, on a state fetched again,
+  holds that change to the gate: one closing, never under a holder.
   In the same commit, the lines of the backlog that need the task are written again to need a rung, or taken out
   (else they wait for ever: `needs_closed`; the doctor's NOTE `backlog-needs` names them), and the rungs are planned
   with it as `parent`. `hive cut --plan` and `hive doctor --plan` check that backlog ("Changing the plan");
-  `cut-check --backlog` does not, for it holds a cut's proposal, which changes no line of the published backlog.
+  `cut-check --backlog` does not, for it holds a cut's proposal, which changes no line of the published backlog. Both
+  read the plan against the published tasks, where the task is still open: before the push, look for its id in the
+  `needs` of the backlog's lines; once the commit lands, run `hive doctor` again (`backlog-needs`), and `hive cut`
+  shows the rungs no longer waiting on their `parent`.
 - **Never dealt again to its member**: a task given back as out of reach is left out of that member's draw for good,
   however few tasks are left ([protocol.md](protocol.md), "How tasks are dealt", 4); one given back for want of a
   machine, or because the assistant would not do it, may come back to it when no other task is left for it. The
@@ -308,7 +313,7 @@ is a dry run of the cut on the backlog as the change will leave it, read from a 
 the published tasks and the state: it prints what the cut would publish once the change lands, and writes nothing; a
 plan that does not read ends with 2, never as a cut that publishes nothing. `hive doctor --plan <file>` reads the same
 file in place of the published backlog for every check of the doctor that reads the backlog (`backlog`,
-`backlog-changed`, `backlog-dry`, `goals-require`, `goals-cases`, `goals-tip`, `exact`); everything else it reads on
+`backlog-changed`, `backlog-needs`, `backlog-dry`, `goals-require`, `goals-cases`, `goals-tip`, `exact`); everything else it reads on
 the published branch, as the clone's last fetch left it: without `--plan` the doctor checks the backlog as merged, never
 a change that has not landed. Off Linux, [architect.md](architect.md), "On Windows or macOS", gives their block. A line already published
 is a task: it is closed and cut again, never rewritten; the doctor says `backlog-changed` (a NOTE) for a line of the
