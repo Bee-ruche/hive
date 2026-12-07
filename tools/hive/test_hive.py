@@ -2673,7 +2673,7 @@ class TestFirstReview(Base):
             digest = "".join(c.args[0] for c in out.write.call_args_list).strip().split("plan_sha256=")[1]
             self.assertEqual(digest, hashlib.sha256(made.read_bytes()).hexdigest())
             written = json.loads(made.read_text())
-            self.assertEqual(sorted(written), ["accounts", "at", "bundle_sha256", "conditional", "deals", "expiries", "ignored", "key",
+            self.assertEqual(sorted(written), ["accounts", "at", "bundle_sha256", "conditional", "deals", "expiries", "ignored", "judge", "key",
                                                "landed", "ledger", "project", "protocol", "queue", "settings", "tip"])
             self.assertEqual(written["settings"], self.w.publish(), "the commit of the published branch the settings were read at")
             self.assertEqual([c["sha"] for c in written["queue"]], [candidate])
@@ -2695,7 +2695,7 @@ class TestFirstReview(Base):
             hive.main(["judge", *common, "--repo", str(self.w.bench), *files, "--plan-sha256", digest, "--workdir", str(self.w.work), "--out", str(verdicts)])
             handed = json.loads(verdicts.read_text())
             self.assertEqual((sorted(handed), [v["code"] for v in handed["answers"].values()], handed["started"]),
-                             (["answers", "down", "started", "tip"], [0], list(handed["answers"])))
+                             (["answers", "down", "rebaseline", "started", "tip"], [0], list(handed["answers"])))
             self.assertEqual(handed["tip"], {"commit": written["tip"], "answers": {}}, "a judge of the common kind is asked nothing about the tip")
             self.assertEqual((self.w.tip(), self.w.events()), (self.start, []))
             apply = ["apply", *common, "--repo", str(self.w.writer), *files, "--verdicts", str(verdicts)]
@@ -6416,7 +6416,7 @@ class TestLedger(unittest.TestCase):
                              f"{reason}: not the member's doing, no cost at all")
             self.assertEqual(self.standing(self.ledger(*accepted, *bad("10:30:00", "11:00:00", reason)), "11:00:01")[0], 0)
         self.assertEqual((hive.HIVE_SIDE_REASONS, hive.JUDGED_REASONS),
-                         (("not_answered", "task_closed"), ("judge_refused", "goal_not_met", "requirement_not_met")))
+                         (("not_answered", "task_closed", "judge_retired", "judge_changed"), ("judge_refused", "goal_not_met", "requirement_not_met")))
         for reason in hive.JUDGED_REASONS:  # examined by the judge and refused: two hours, each time, never doubled
             once = self.ledger(*bad("09:00:00", "10:00:00", reason))
             self.assertEqual([self.standing(once, clock)[:2] for clock in ("10:00:00", "11:59:59", "12:00:00")],

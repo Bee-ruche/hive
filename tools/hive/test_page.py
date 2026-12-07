@@ -847,15 +847,15 @@ class TestRefusals(Case):
         self.assertEqual((data["ended_by_hive"], data["totals"]["ended_by_hive"]), ([], 0))
         self.assertNotIn("Ended by the hive", seen.said)
 
-    def test_the_hive_s_side_is_two_reasons_and_every_other_reason_is_a_refusal_of_the_candidate(self):
-        self.assertEqual(page.HIVE_SIDE, ("not_answered", "task_closed"))
+    def test_the_hive_s_side_is_four_reasons_and_every_other_reason_is_a_refusal_of_the_candidate(self):
+        self.assertEqual(page.HIVE_SIDE, ("not_answered", "task_closed", "judge_retired", "judge_changed"))
         self.assertEqual(page.HIVE_SIDE, hive.HIVE_SIDE_REASONS)
         self.assertRegex(hive.REASONS["not_answered"], r"the hive spent .* for no fault it can pin on them")
         self.assertRegex(hive.REASONS["task_closed"], r"the task was closed while the candidate waited")
         data, seen = self.refused(*hive.REASONS, "a reason of tomorrow")
-        self.assertEqual({r["reason"] for r in data["refusals"]}, {*hive.REASONS, None} - {"not_answered", "task_closed"})
-        self.assertEqual({r["reason"] for r in data["ended_by_hive"]}, {"not_answered", "task_closed"})
-        self.assertEqual((data["totals"]["refused"], data["totals"]["ended_by_hive"]), (len(hive.REASONS) - 1, 2), "a reason the page does not know is a refusal")
+        self.assertEqual({r["reason"] for r in data["refusals"]}, {*hive.REASONS, None} - set(hive.HIVE_SIDE_REASONS))
+        self.assertEqual({r["reason"] for r in data["ended_by_hive"]}, set(hive.HIVE_SIDE_REASONS))
+        self.assertEqual((data["totals"]["refused"], data["totals"]["ended_by_hive"]), (len(hive.REASONS) + 1 - 4, 4), "a reason the page does not know is a refusal")
 
     # A candidate refused for a figure (the judge ran, the candidate is correct, a figure is short) keeps what the judge
     # measured in its ledger line. The page lists these candidates one by one, with what was asked and what was measured,

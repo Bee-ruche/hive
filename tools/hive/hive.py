@@ -1606,9 +1606,21 @@ class Ledger:
         return next((e for e in self.events if e.get("type") == "verdict" and e.get("sha") == sha and e.get("ruling") is None), None)
 
     def deal_line(self, task, member_id, at):
-        """The line of the deal a member held for a task from an instant, or None."""
-        return next((e for e in self.events if e.get("type") == "deal" and e.get("task") == task and e.get("member_id") == member_id
-                     and e.get("at") == at), None)
+        """The line of the deal a member held for a task from an instant, or None. Read through an index of the deal lines,
+        made again whenever the ledger has more lines than when it was made (a run asks it for each candidate)."""
+        if getattr(self, "_deal_index", None) is None or self._deal_index[0] != len(self.events):
+            index = {}
+            for e in self.events:
+                if e.get("type") == "deal":
+                    try:
+                        index.setdefault((e.get("task"), e.get("member_id"), e.get("at")), e)
+                    except TypeError:  # (a field no key can hold: never one a deal is asked by)
+                        pass
+            self._deal_index = (len(self.events), index)
+        try:
+            return self._deal_index[1].get((task, member_id, at))
+        except TypeError:
+            return None
 
     def done(self):
         """The tasks done: those with an accepted candidate, and the probes answered by as many distinct ESTABLISHED
@@ -4171,6 +4183,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     other (pinned_settings). deadline: the monotonic instant the plan keeps to (cmd_plan: PLAN_SECONDS from its start; by default,
     from the plan's own): the forks are read, and the candidates weighed, within what it leaves, and what they do not
     reach waits for the next run.
+    judge: the judge version the run deals under (judge_version), which the plan names (« judge ») and every deal it makes
+    records (deal_lines); None for a run given none.
 
     THE HIVE DEALS THE TASKS. At any time at most one member may submit for a task: its holder, the member of the
     task's latest deal. So there is no order to decide among members, no instant to trust, and nothing to gain by
@@ -6464,9 +6478,9 @@ def judges_in_feed(config, ledger, plan_):
     judge, and a refusal of that judge's costs its member nothing (judge_changed). Versions alone: no text of the file's."""
     current = (plan_ or {}).get("judge")
     live = ledger.live_judges()
-    if current is None and set(live) <= {"none"} and not config["judge"]["retire"]:
+    if current is None and set(live) <= {"none"} and not config["judge"].get("retire", {}):
         return {}
-    return {"judges": {"current": current["id"] if current else None, "live": live, "retired": sorted(config["judge"]["retire"])}}
+    return {"judges": {"current": current["id"] if current else None, "live": live, "retired": sorted(config["judge"].get("retire", {}))}}
 
 
 def build_stats(ledger):
@@ -7412,7 +7426,12 @@ def cmd_plan(args):
         write_json(args.out, {"protocol": PROTOCOL, "project": config["project"], "paused": True, "settings": commit})
     else:
         tip = tip_of(args.repo, config)
-        judge = judge_version(args.registry, config, args.repo, tip, commit, args.hive_commit)  # the version this run deals under
+        try:
+            judge = judge_version(args.registry, config, args.repo, tip, commit, args.hive_commit)  # the version this run deals under
+        except Exception as error:  # noqa: BLE001 (the run deals all the same, as a run given no version: its deals are judged by the judge of the run that judges them)
+            log(f"the judge version could not be named ({type(error).__name__}): this run's deals record none, and are judged by the judge "
+                "as it is when they are judged")
+            judge = None
         made = plan(args.repo, tip, config, tasks, Ledger(state), GhApi(), state, settings=commit, deadline=deadline, judge=judge)
         write_bundle_within(args.repo, made, args.bundle, min(900, max(BUNDLE_LEAST, deadline - time.monotonic())))
         write_json(args.out, made)
@@ -7729,11 +7748,11 @@ def judges_tallied(ledger, config):
     work for the cutter, whose tasks win back what the current judge finds lost."""
     live = ledger.live_judges()
     measured = [e for e in ledger.events if e.get("type") == "rebaseline"]
-    if set(live) <= {"none"} and not config["judge"]["retire"] and not measured:
+    if set(live) <= {"none"} and not config["judge"].get("retire", {}) and not measured:
         return {}
     regressions = [{key: e.get(key) for key in ("commit", "task", "from", "judge", "answer", "short", "report", "at")} for e in measured
                    if e.get("answer") != "passing" or e.get("short")]
-    return {"judges": {"live": live, "retired": sorted(config["judge"]["retire"]), "regressions": regressions}}
+    return {"judges": {"live": live, "retired": sorted(config["judge"].get("retire", {})), "regressions": regressions}}
 
 
 TITLE_CHARS = 200  # the longest title a new task may carry
@@ -8917,6 +8936,12 @@ def judge_identity(registry_root, config):
     the runner, the two programs, the list of kinds, the image, the canary); settings: the project's judge settings
     (settings_digest). An answer is carried to another run only under the same two: a judge changed since may answer
     otherwise."""
+    return judge_code_digest(registry_root, config), settings_digest(config)
+
+
+def judge_code_digest(registry_root, config):
+    """judge_identity's first digest: the hive's judge code for the project's kind, as this run holds it (also a judge
+    version's first part: judge_version)."""
     kind = config["judge"]["kind"]
     proof = kind == "proof"
     call = {"proof": PROOF_CALL, "relay": RELAY_CALL, "common": COMMON_CALL}.get(kind, REFERENCE_CALL)
@@ -8932,7 +8957,7 @@ def judge_identity(registry_root, config):
         for path in sorted(kept, key=lambda p: p.relative_to(folder).as_posix()):
             if not path.name.startswith("test_"):
                 digest.update(b"\0" + path.relative_to(folder).as_posix().encode("utf-8", "surrogateescape") + b"\0" + path.read_bytes())
-    return digest.hexdigest(), settings_digest(config)
+    return digest.hexdigest()
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -8968,7 +8993,7 @@ def judge_version(registry_root, config, repo, tip, settings, hive=None):
     writes whose judge's files it reads (the plan's tip), « settings »: the commit of the published branch its judge
     settings are read at (the plan's), « hive »: the commit of the hive whose judge code runs (the run's pin, None where
     the step was given none)}. The three commits are what a later run rebuilds it from (older_judge)."""
-    tools = judge_identity(registry_root, config)[0]
+    tools = judge_code_digest(registry_root, config)
     files = hashlib.sha256(b"".join(mode.encode() + b" " + sha.encode() + b"\t" + name + b"\0"
                                     for name, (mode, sha) in sorted(judge_entries(repo, tip, config).items()))).hexdigest()
     name = hashlib.sha256(f"{tools}\0{settings_digest_of(config['judge'])}\0{files}".encode()).hexdigest()[:12]
@@ -9018,7 +9043,7 @@ def judged_under(ledger, plan_, entry, config):
     held = line.get("judge") if line else None
     if not version_ok(held) or held["id"] == current["id"]:
         return current, False
-    if held["id"] in config["judge"]["retire"]:
+    if held["id"] in config["judge"].get("retire", {}):
         return current, True
     return held, False
 
