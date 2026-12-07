@@ -262,8 +262,9 @@ it what pasting it does, and that it is for a project one trusts. A text you may
   stuck, and on a project with fewer such members it stays open until you close it ([cutter.md](cutter.md), "Deals
   given back").
 - Change the judge (a script, a case, its plug-in, `judge.require`, the pin) only while no deal is live, between two
-  runs: no run planning, judging or writing, then no task `dealt` in the tally, for each merge that brings the change
-  where it is read (on the published branch, and into the hive's branch for the judge's files). A candidate is judged
+  runs: the workflow disabled first, then no run planning, judging or writing, and no task `dealt` in the tally, for
+  each merge that brings the change where it is read (on the published branch, and into the hive's branch for the
+  judge's files); then the workflow enabled again and a run started by hand. A candidate is judged
   by the judge as it is when judged, those of deals dealt before the change included ([common-judge.md](common-judge.md),
   "Changing the judge while deals run", which gives the command).
 - Adopt the reference judge check where the doctor's NOTE `judge-check` says the project has none or what its own
@@ -272,8 +273,8 @@ it what pasting it does, and that it is for a project one trusts. A text you may
   spherical code for n points, less a point, is one for n-1) and cut tasks for them ([cutter.md](cutter.md), "A
   result that beats other cases").
 - Measure again once the project has moved far.
-- Take a newer hive by changing the three lines that name its commit together (the caller's two `uses:` lines and the
-  judge check's `ref:`), reviewed and merged as a change of the judge ([hosting.md](hosting.md), "Which version of the
+- Take a newer hive by changing the three lines that name its commit together (the caller's two `uses:` lines, a third where
+  it has the page's job, and the judge check's `ref:`), reviewed and merged as a change of the judge ([hosting.md](hosting.md), "Which version of the
   hive a project runs"); stop it by disabling the workflow or with `"paused": true` ("Stopping the hive").
 
 ## 10. An existing project

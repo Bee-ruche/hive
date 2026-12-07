@@ -19140,15 +19140,17 @@ class TestTheCuttersGuide(unittest.TestCase):
         judge, hosting, architect = read("docs/common-judge.md"), read("docs/hosting.md"), read(".claude/skills/bee-architect/SKILL.md")
         rule = judge[judge.index("## Changing the judge while deals run"):judge.index("## The project's judge check")]
         for words in ("So a change of the judge lands while no deal is live, between two runs",
-                      "A run's `record` writes the deals its plan dealt a few minutes after the run starts",
+                      "its plan deals at once, and its `record` writes the deals a few minutes later, which the tally cannot see before",
+                      "**first, disable the workflow**", "`gh workflow disable hive.yml --repo <PROJECT>`",
+                      "the runs were NOT listed: nothing is checked", "${jobs:-none listed}",
                       "gh run list --repo <PROJECT> --workflow hive.yml --limit 20 --json databaseId,status",
                       "--jq '.[] | select(.status != \"completed\") | \"\\(.databaseId) \\(.status)\"'",
                       "--jq '[.jobs[] | select(.status != \"completed\") | .name] | join(\", \")'",
                       "runs `in_progress` whose one job not over is the one that asks for the next run (`next / next` with the example caller)",
-                      "a run `queued`, `pending`, `waiting` or `requested`, or a run with no job listed yet, is a run that deals or is about to",
-                      "then `hive tally` shows no task `dealt`", "disable the workflow first",
-                      "start a run by hand (`gh workflow run hive.yml`)",
-                      "Make both merges with these checks",
+                      "`none listed`, `NOT READ`, or a run `queued`, `pending`, `waiting` or `requested`: wait, and run it again",
+                      "then `hive tally` shows no task `dealt`", "**last, enable the workflow**",
+                      "start a run by hand (`gh workflow run hive.yml --repo <PROJECT>`)",
+                      "Make both merges so.",
                       "a merge into the hive's branch moves nothing they look at"):
             self.assertIn(words, rule)
         adopted = judge[judge.index("## The project's judge check"):judge.index("## Versions")]
@@ -19161,20 +19163,22 @@ class TestTheCuttersGuide(unittest.TestCase):
         for words in ("**Taking a newer version is changing the lines that name that commit, and nothing else**",
                       "Three lines name it, and all three name the same commit", "the `uses:` line of `run.yml` and the `uses:` line of `next.yml`",
                       "the `ref:` of its checkout of `Bee-ruche/hive`", "The doctor says WRONG while they differ (`next-run`, `judge-check`)",
-                      "it lands as a change of the judge does: between two runs, with no deal live"):
+                      "it lands as a change of the judge does: between two runs, with no deal live",
+                      "a fourth, its `page.yml` line, which the doctor does not compare"):
             self.assertIn(words, pin)
         self.assertIn("- `judge-check`, for each workflow of the published branch that checks out `Bee-ruche/hive` (`repository:`)", hosting)
         self.assertNotIn("the pin line changed, and nothing else", architect)
         for words in ("**A newer hive**: the three lines that name the hive's commit changed together",
-                      "a run whose only one is `next / next` merely waits to ask for the next run",
-                      "the one that brings `<published>` into `<branch>` (the judge's files, read there)",
+                      "disable the workflow first, so that no run starts in between",
+                      "lists no run with a job not over but `next / next`, which only waits to ask for the next run",
+                      "the one that brings `<published>` into `<branch>` (the judge's files, read there;",
                       "lands while no deal is live: a candidate is judged by the judge as it is when judged",
                       "**The project's judge check, adopted**", "three lines, one commit, on `<published>`",
                       "and the judge check's commit (`judge-check`)", "**A result that beats other cases**"):
             self.assertIn(words, architect)
         architect_doc = read("docs/architect.md")
         for words in ("Take a newer hive by changing the three lines that name its commit together",
-                      "no run planning, judging or writing, then no task `dealt` in the tally",
+                      "the workflow disabled first, then no run planning, judging or writing, and no task `dealt` in the tally",
                       "Adopt the reference judge check where the doctor's NOTE `judge-check` says"):
             self.assertIn(words, architect_doc)
         cutter_doc = read("docs/cutter.md")
@@ -21142,6 +21146,14 @@ class TestTheDoctor(Base):
                                (reference.replace("set -euo pipefail\n          mkdir", "set -Eeuo pipefail\n          mkdir"), None),
                                (added("      - run: python3 -B tip/check.py | tee check.txt\n"), "is not the first line of the step at line(s)"),
                                (added("      - run: python3 -B tip/check.py\n"), None),
+                               (added("      - run: |\n          python3 -B tip/check.py\n      - run: python3 -B tip/other.py\n"), None),
+                               (added("      - run: |\n          python3 -B tip/check.py | tee check.txt\n"), "is not the first line of the step at line(s)"),
+                               (added("      - run: |\n          python3 -B tip/check.py\n          python3 -B tip/other.py\n"), "is not the first line"),
+                               (added("      - run: |\n          # the plug-in's own tests\n          set -euo pipefail\n          python3 -B tip/check.py\n"
+                                      "          python3 -B tip/other.py\n"), None),
+                               (reference.replace("set -euo pipefail\n          mkdir", "set -e -u -o pipefail\n          mkdir"), None),
+                               (reference.replace("set -euo pipefail\n          mkdir", "set -e -o pipefail\n          mkdir"), "is not the first line"),
+                               (reference.replace("set -euo pipefail\n          mkdir", "set -eu\n          mkdir"), "is not the first line"),
                                (added("      - run: |\n          set -euo pipefail\n          python3 -B tip/check.py || true\n"), "a failure let pass: || true (line"),
                                (added("      - run: |\n          set -euo pipefail\n          python3 -B tip/check.py || :\n"), "a failure let pass: || : (line"),
                                (added("      - run: |\n          set -euo pipefail\n          set +e\n          python3 -B tip/check.py\n"),

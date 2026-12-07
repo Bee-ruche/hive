@@ -106,8 +106,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   project's check of its judge ([common-judge.md](common-judge.md), "The project's judge check"). Its `ref:` is the
   third line that names the hive's commit: none, the forty zeros, something other than a full commit id, or another
   commit than the caller's run is WRONG; an expression is CANNOT. Then a NOTE names what it lacks of the reference
-  (`examples/project/.github/workflows/judge-check.yml`), read as text: a step that runs more than one command and
-  does not begin with `set -euo pipefail`; `set +e`, `|| true`, `|| :` or `continue-on-error`; no line that names the
+  (`examples/project/.github/workflows/judge-check.yml`), read as text: a step that runs more than one command (a
+  block of more than one line that is not a comment, or a line with `|`, `;`, `&` or `\`) and does not begin with
+  `set -euo pipefail` (or `set -e -u -o pipefail`); `set +e`, `|| true`, `|| :` or `continue-on-error`; no line that names the
   caller's file (the step that compares the commits); no line that names a known failure, or the reference's
   `bee/judge/known-failure/` named but missing from the published branch, or its `.reason` empty. OK when none of it.
   With no such workflow, a NOTE names the reference to adopt (CANNOT when some workflow files could not be read).
@@ -655,7 +656,8 @@ the published branch that requires a pull request and the code owners' review, s
 
 **Taking a newer version is changing the lines that name that commit, and nothing else**, unless the hive's own
 change says otherwise. Three lines name it, and all three name the same commit: in the caller, the `uses:` line of
-`run.yml` and the `uses:` line of `next.yml`; in the project's judge check (`.github/workflows/judge-check.yml`), the
+`run.yml` and the `uses:` line of `next.yml` (and, in a caller with the page's job, a fourth, its `page.yml` line,
+which the doctor does not compare); in the project's judge check (`.github/workflows/judge-check.yml`), the
 `ref:` of its checkout of `Bee-ruche/hive`, which the reference's first step holds equal to both
 ([common-judge.md](common-judge.md), "The project's judge check"). The doctor says WRONG while they differ
 (`next-run`, `judge-check`). A new pin brings the judge's own code, so it lands as a change of the judge does: between

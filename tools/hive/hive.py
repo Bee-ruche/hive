@@ -9713,7 +9713,6 @@ CALLERS_SHOWN = 10  # the most callers the doctor says one line each of (it says
 # that names the hive's commit; what it runs, read as text; and what the reference holds.
 HIVE_CHECKOUT = re.compile(r"""\s*repository:\s*["']?(?i:bee-ruche/hive)["']?\s*""")
 STEP_RUN = re.compile(r"(\s*)(-\s+)?run:\s*(.*)")
-STRICT_SET = re.compile(r"set\s+-([A-Za-z]*)o\s+pipefail\s*(?:;.*)?")
 LET_PASS = (("set +e", re.compile(r"\bset\s+\+[A-Za-z]*e")), ("|| true", re.compile(r"\|\|\s*true\b")),
             ("|| :", re.compile(r"\|\|\s*:(?=\s|;|\)|$)")), ("continue-on-error", re.compile(r"^\s*(?:-\s+)?continue-on-error:\s*(?!false\s*$)\S")))
 KNOWN_FAILURE = "bee/judge/known-failure"
@@ -11143,10 +11142,10 @@ def judge_check_lacks(seen, lines, calls):
 
 
 def run_scripts(lines):
-    """[(line number, the first line of its script, stripped, whether it is one command)] of each step's « run: » of a
-    workflow: a block's first line that is not blank, or the line itself, which is one command when it holds no « | »,
-    « ; » or « & » (it fails the step whenever it fails). A « run: » with nothing after it (defaults: run: shell:) is no
-    step."""
+    """[(line number, the first command of its script, stripped, whether it is one command)] of each step's « run: » of
+    a workflow: of a block, its lines that are neither blank nor a comment; or the line itself. A script is one command
+    when it has one such line, holding no « | », « ; », « & » or backslash (it fails the step whenever it fails). A « run: »
+    with nothing after it (defaults: run: shell:) is no step."""
     found = []
     for index, line in enumerate(lines):
         step = STEP_RUN.fullmatch(without_comment(line))
@@ -11154,18 +11153,28 @@ def run_scripts(lines):
             continue
         value, depth = step.group(3), len(step.group(1)) + len(step.group(2) or "")
         if value[0] in "|>":
-            body = [other for other in lines[index + 1:index + 1 + JOB_LINES_MOST] if other.strip()]
-            first = body[0].strip() if body and len(body[0]) - len(body[0].lstrip(" ")) > depth else ""
+            body = []
+            for other in lines[index + 1:index + 1 + JOB_LINES_MOST]:
+                if other.strip() and len(other) - len(other.lstrip(" ")) <= depth:
+                    break
+                body.append(other.strip())
+            commands = [text for text in body if text and not text.startswith("#")]
         else:
-            first = value.strip().strip("\"'")
-        found.append((index + 1, first, value[0] not in "|>" and not re.search(r"[|;&]", first)))
+            commands = [value.strip().strip("\"'")]
+        first = commands[0] if commands else ""
+        found.append((index + 1, first, len(commands) == 1 and not re.search(r"[|;&\\]", first)))
     return found
 
 
 def strict_shell(first):
-    """Whether a script's first line is set -euo pipefail (its letters in any order, e and u among them)."""
-    strict = STRICT_SET.fullmatch(first)
-    return bool(strict) and {"e", "u"} <= set(strict.group(1))
+    """Whether a script's first command is set -euo pipefail, written in any of its forms: its options in one word or
+    several (set -e -u -o pipefail), e and u among them, and -o pipefail."""
+    words = first.split(";")[0].split()
+    if words[:1] != ["set"]:
+        return False
+    letters = {letter for word in words[1:] if re.fullmatch(r"-[A-Za-z]+", word) for letter in word[1:]}
+    piped = any(re.fullmatch(r"-[A-Za-z]*o", word) and after == "pipefail" for word, after in zip(words[1:], words[2:]))
+    return {"e", "u"} <= letters and piped
 
 
 def known_failure_held(repo, commit):

@@ -609,15 +609,14 @@ account (the `open` preset). Say so to the architect. Once the word is given:
   reads its files on `<branch>` and the settings on `<published>`, and the doctor says WRONG (`exact`) while they disagree.
   Such a change (a script, a case, the plug-in, `judge.require`) lands while no deal is live: a candidate is judged by
   the judge as it is when judged, a deal dealt before the change included, and a refusal then counts against its
-  member. Just before merging, no run of the hive plans, judges or writes, and none waits to start: the `gh` command
-  of `docs/common-judge.md`, "Changing the judge while deals run", lists each run not over with its jobs not over, and
-  a run whose only one is `next / next` merely waits to ask for the next run (a run's `record` writes its deals
-  minutes after the run starts, which the tally cannot see before). Then `hive tally` shows no task `dealt` (wait for
-  a live deal's verdict or its end); merge right after, and read the tally again. Where runs follow one another with no
-  gap, disable the workflow first, then enable it and start a run by hand. Every merge that brings the change where
-  it is read is made so: the one on `<published>` (the settings, the pin) and the one that brings `<published>` into
-  `<branch>` (the judge's files, read there); a run's `record` checks `<published>` alone, so a run in flight writes
-  its deals whatever `<branch>` became. Where it cannot wait, the architect closes the dealt task by a commit of their
+  member. To merge it (`docs/common-judge.md`, "Changing the judge while deals run", gives each command): disable the
+  workflow first, so that no run starts in between (a run's plan deals at once, and its `record` writes the deals
+  minutes later, which the tally cannot see before); then wait until its `gh` command lists no run with a job not
+  over but `next / next`, which only waits to ask for the next run, a request the disabled workflow refuses; then
+  `hive tally` shows no task `dealt` (wait for a live deal's verdict or its end); then make every merge that brings the
+  change where it is read: the one on `<published>` (the settings, the pin) and the one that brings `<published>` into
+  `<branch>` (the judge's files, read there; a run's `record` checks `<published>` alone); last, enable the workflow,
+  start a run by hand, and read the tally again once it ran. Where it cannot wait, the architect closes the dealt task by a commit of their
   own (the cutter's gate never closes one): the next run ends its deal at no cost, and it is cut again after (`docs/common-judge.md`, "Changing the judge while deals run"). A pause does not do it.
 - **The next tasks, before the backlog runs dry.** Nothing writes them but the architect, or the AI cutter where the
   project runs one: the deterministic cutter publishes the backlog and nothing else. The doctor's NOTE `backlog-dry`
@@ -633,7 +632,8 @@ account (the `open` preset). Say so to the architect. Once the word is given:
 - **The cutter's report**, at each cycle: what waits for the architect.
 - **The step and the bounds again**, with `hive measure`, once the tip has moved far.
 - **A newer hive**: the three lines that name the hive's commit changed together (`hive.yml`'s two `uses:` lines and
-  the `ref:` of `judge-check.yml`'s checkout of `Bee-ruche/hive`), and nothing else, reviewed as code is, and merged as
+  the `ref:` of `judge-check.yml`'s checkout of `Bee-ruche/hive`; a fourth, `page.yml`'s, where the caller has the
+  page's job), and nothing else, reviewed as code is, and merged as
   a change of the judge (above): between two runs, no task dealt. The doctor says WRONG (`next-run`, `judge-check`)
   while they differ (`docs/hosting.md`, "Which version of the hive a project runs").
 - **The project's judge check, adopted**: where the doctor's NOTE `judge-check` says the project has none, or what
