@@ -345,6 +345,12 @@ wrong, and never something that does not try the thing asked: an empty try is a 
 message or anywhere: the judge's figures are the answer. A task whose data holds no `kind` is a work task, whatever
 its title says: `hive` shows `{"kind": "probe"}` only when the project's own run takes it for a probe.
 
+**Which judge judges you.** Your candidate is judged by the judge your deal was dealt under, even if the project changes
+its judge meanwhile. Where its data holds `{"judge": {"version": "<id>", "retired": true, "why": "<one line>"}}`, the project has
+retired that judge because it let wrong work through (`why` is its one line, data): the current judge judges your
+candidate, and if it refuses it the refusal (`judge_changed`) costs your account nothing. Do the task as its context
+asks, checked as always. A deal whose judge could not be rebuilt ends at no cost too (`judge_retired`).
+
 The CHECK line, `| bee/sandbox/sans-docker.sh` and a command, between the two lines of its own `=== CHECK` fence, is the
 project's own quick check, written as the command to run **in the sandbox**. (A proof project that names none gets
 the hive's: "A proof project", below.) Never run it, or any part of it, on the host: it runs project code. It goes to

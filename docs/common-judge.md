@@ -464,7 +464,8 @@ files that cannot be put in a tree, its pin's code that cannot be fetched or doe
 the current judge does not: the judging step answers « stale », and the write step refuses the candidate as
 `judge_retired`, at no cost to its member (the hive's side: no wait, and the task is not counted as held in vain). A
 failure of an older judge on the tip stops no other candidate: the machine is taken as down only when the current
-judge fails there too.
+judge fails there too. A rebuilding that fails once (a pin that cannot be fetched in that run, an image that
+is not made in time) ends that run's candidates under the version: there is no second try.
 
 **An acceptance under an older version is measured again by the current judge.** It became the tip, and every later
 candidate is measured against it by the current judge. At the next run, after the members' candidates and in the time
@@ -486,8 +487,9 @@ and the doctor name it. From the next run, every live deal under a retired versi
 files, its settings, its pin); its candidate's acceptance is an acceptance, and a refusal of the current judge's
 (`judge_refused`, `requirement_not_met`, `goal_not_met`, `not_proven`) is `judge_changed`, at no cost to its member
 (the line keeps the current judge's figures). A refusal before the judge (a conflict, a protected path) is what it is.
-The feed says so (`judges.retired`, and each deal's `judge`), and the worker's `hive next` adds `judge` with `retired`
-to the task's data. A retired version is never rebuilt, so the hole is not run again. Retiring changes no judge: the key
+The feed says so (`judges.retired`, `judges.why` with each reason, and each deal's `judge`), and the worker's `hive
+next` adds `judge` with `retired` and `why` to the task's data. The current version, which is never retired (naming it
+retires nothing), is the feed's `judges.current`; the tally and the doctor name every live version. A retired version is never rebuilt, so the hole is not run again. Retiring changes no judge: the key
 is left out of a version's name, and the current version keeps its own. Keep it rare and explicit: it changes the rule a
 member worked under. Take the entry out once the version has no live deal (the doctor's NOTE says when). **A
 fix of the hive's sandbox is such a change**: an older pin runs its candidates in its own sandbox, so where a newer pin

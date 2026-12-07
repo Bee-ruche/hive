@@ -6486,12 +6486,14 @@ def judges_in_feed(config, ledger, plan_):
     """The feed's « judges », where the run names a version or a live deal was dealt under one: « current », the version
     this run deals under (None where the run names none); « live », {version: {« deals », « until »}} (Ledger.live_judges);
     « retired », the versions the project's file retires (judge.retire): a deal under one of them is judged by the current
-    judge, and a refusal of that judge's costs its member nothing (judge_changed). Versions alone: no text of the file's."""
+    judge, and a refusal of that judge's costs its member nothing (judge_changed). « why », each retired version's reason, as the project's
+    file says it (one line of printable ASCII, held by config_of): the project's own word to its members, as a task's text is."""
     current = (plan_ or {}).get("judge")
     live = ledger.live_judges()
     if current is None and set(live) <= {"none"} and not config["judge"].get("retire", {}):
         return {}
-    return {"judges": {"current": current["id"] if current else None, "live": live, "retired": sorted(config["judge"].get("retire", {}))}}
+    retire = config["judge"].get("retire", {})
+    return {"judges": {"current": current["id"] if current else None, "live": live, "retired": sorted(retire), "why": dict(sorted(retire.items()))}}
 
 
 def build_stats(ledger):
@@ -16696,8 +16698,10 @@ def cmd_next(args):
                 **feed_counts(feed, task["id"]), **feed_family(feed, task["id"])}
         if judge_retired_for(feed, deal):
             # The project retired the judge this deal was dealt under (judge.retire): the current judge judges the candidate, and
-            # a refusal of its costs nothing (judge_changed). A version's name, and a yes: no text of the feed.
-            data["judge"] = {"version": deal["judge"], "retired": True}
+            # a refusal of its costs nothing (judge_changed). A version's name, a yes, and the project's one line of why (data).
+            why = (feed["judges"].get("why") or {}).get(deal["judge"]) if isinstance(feed["judges"].get("why"), dict) else None
+            data["judge"] = {"version": deal["judge"], "retired": True,
+                             **({"why": why} if isinstance(why, str) and 0 < len(why) <= 200 and all(" " <= c <= "~" for c in why) else {})}
         listed = needs_data(config, args.needs_home, args.needs_shown)  # (the project's files and documents, where each is: data, as the task's text is)
         if listed:
             data["needs"] = listed

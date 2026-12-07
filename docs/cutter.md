@@ -824,7 +824,8 @@ hive reads; it is sent nothing, and it posts nothing for anyone.
   that their established member's own check passed, and what the established said of their effort, of a task against
   its size and of their confidence beside the verdict ("Signals"). Acceptance is counted by answer: of the candidates
   answered, the deals run out at the member's cost and the deals given back as out of reach, the share accepted. A
-  refusal the protocol puts on the hive's or the project's side (`not_answered`, `task_closed`) is left out;
+  refusal the protocol puts on the hive's or the project's side (`not_answered`, `task_closed`, `judge_retired`, `judge_changed`)
+  is left out;
   `judge_failed` and `push_refused`, which it charges to the candidate, count; a candidate a guardian admitted after
   its refusal is one answer more. Then the totals, each the sum of the projects', and the projects it could not read,
   each with a code: among them a project whose name or a task's id is longer than 64 characters, whose file names

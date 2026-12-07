@@ -20810,7 +20810,7 @@ class TestJudgeVersions(Base):
         self.go()  # the acceptance under version 1 measured again
         older, current = first["judge"]["id"], second["judge"]["id"]
         feed = self.w.feed_file()
-        self.assertEqual(feed["judges"], {"current": current, "live": {current: {"deals": 1, "until": second["until"]}}, "retired": []})
+        self.assertEqual(feed["judges"], {"current": current, "live": {current: {"deals": 1, "until": second["until"]}}, "retired": [], "why": {}})
         self.assertEqual(feed["deals"][hive.member_mark("bob")]["judge"], current, "each deal says the version it is judged by")
         config, _, ledger = self.w.load()
         said = hive.judges_tallied(ledger, config)["judges"]
@@ -20836,7 +20836,7 @@ class TestJudgeVersions(Base):
         self.assertEqual(self.w.feed_file()["judges"]["retired"], [current])
         self.assertNotEqual(self.w.feed_file()["judges"]["current"], current)
         printed = self.w.next("bob")
-        self.assertIn('| {"judge": {"version": "' + current + '", "retired": true}}', printed)
+        self.assertIn('| {"judge": {"version": "' + current + '", "retired": true, "why": "BAD3 let wrong work through"}}', printed)
         # Without versions, the feed and the tally say nothing of them.
         self.assertEqual(hive.judges_in_feed({"judge": {"retire": {}}}, hive.Ledger(self.w.root / "empty"), {}), {})
         self.assertEqual(hive.judges_tallied(hive.Ledger(self.w.root / "empty"), {"judge": {"retire": {}}}), {})
