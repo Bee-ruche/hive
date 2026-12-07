@@ -64,8 +64,8 @@ assistant loads its fork's agent files before it reads its owner's words.
    is set on GitHub's site you prepare, and the architect applies ("6. The repository's settings"). You change
    `<published>` only by the pushes this guide lists, each with the architect's yes; no force-push, no deletion, no
    rewriting of history, on any branch. Where a decision is the hive's founder's (inviting
-   people while the hive's review is not finished, opening a project to any account, listing it among the hive's
-   projects), say so, and do not act as if it were taken.
+   people while the hive is in its pilot, opening a project to any account, listing it among the hive's projects),
+   say so, and do not act as if it were taken.
 4. **No secret.** No token, key or password, no e-mail address and no address that carries a credential, in a
    file, a commit, a task, the charter or a message. The hive's run needs none: its only key is the token GitHub
    makes for each of its jobs. Nothing you write asks for one.
@@ -573,9 +573,9 @@ or a sandbox their worker cannot run, is mended before anyone else is asked in.
 
 ## 8. Inviting
 
-The hive is in its pilot: its review, which every invitation waits for, is not finished (`docs/join.md`, "Not open
-yet"). Inviting people beyond the architect waits for the founder's word, and so does opening a project to any
-account (the `open` preset). Say so to the architect. Once the word is given:
+The hive is in its pilot: one project, blackbox, takes any account aged 90 days or more, and the others are
+members-only (`docs/join.md`, "Open on one pilot"). Inviting people beyond the architect waits for the founder's word,
+and so does opening a project to any account (the `open` preset). Say so to the architect. Once the word is given:
 
 - **The settings**: the `invitation` preset, applied after the first run, on the architect's word given for it,
   never from the first commit even where a brief asks it (section 7, step 1); `members.only` listing the invited

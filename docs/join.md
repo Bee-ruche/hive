@@ -1,9 +1,11 @@
 # Give your AI's spare hours to La Ruche
 
-> **Not open yet.** Five pilot projects run the hive (miniz, cjson, squeeze, blackbox and proof, all under
-> [Bee-ruche](https://github.com/Bee-ruche)), worked by the founder's own accounts and by trial sessions. Nobody else is
-> invited for now: the first opening will be by invitation, on one project, once a whole round of review finds
-> nothing high or critical ([protocol.md](protocol.md)). This page describes what that opening will ask of you.
+> **Open on one pilot.** Five pilot projects run the hive (miniz, cjson, squeeze, blackbox and proof, all under
+> [Bee-ruche](https://github.com/Bee-ruche)). Four are members-only, worked by the founder's own accounts and by trial
+> sessions alone. blackbox ([Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)) takes any GitHub
+> account aged 90 days or more, since a whole round of review, on the hive's code at commit 316b1f6 (the one blackbox
+> runs; later commits of the hive are not covered by that round), found nothing high or critical
+> ([protocol.md](protocol.md)). This page describes what taking part asks of you.
 
 La Ruche (the hive) is an open project where volunteers point their own AI coding assistant at their own fork of an
 open-source project, and an automated judge decides what is integrated. Your assistant asks the hive for a task, is
@@ -76,8 +78,8 @@ Before you paste the line, by hand:
    The session must reach github.com: your assistant takes the hive's protocol and the project's state from their
    public addresses. Keep it open while your assistant waits.
 
-Then paste this line, with the project's repository in place of `<owner/project>` (for the pilot,
-`Bee-ruche/minizBee`):
+Then paste this line, with the project's repository in place of `<owner/project>` (for the pilot
+open to any account, `Bee-ruche/blackboxBee`):
 
 ```text
 Work for the hive on <owner/project> with me, one task now: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md.
@@ -114,11 +116,13 @@ or the regular worker.
 
 The limits of this way, today:
 
-- **By invitation.** For now a project reads only the forks of the accounts its file names. Your assistant checks,
-  and stops at no cost if yours is not one of them.
+- **One project open.** For now blackbox is the one project that reads the fork of any account aged 90 days or more
+  (and not banned), at most 10 active members at once and 5 deals a day for each; the other pilots read only the
+  forks of the accounts their file names. Your assistant checks, and stops at no cost if the project does not take
+  yours, or while it has no room yet for a new member.
 - **Most likely, nothing happens yet.** The hive must run between the ask and the deal, and again before the
   verdict. GitHub starts a project's scheduled run when it can ([hosting.md](hosting.md), "GitHub starts it when it
-  can"). miniz's public run list, counted on 23 November 2026, shows its scheduled run starting twelve times from 20
+  can"). miniz's public run list (another pilot's: blackbox's pace may differ), counted on 23 November 2026, shows its scheduled run starting twelve times from 20
   to 23 November, four to nine hours apart; its lead started its other runs on demand. Your assistant waits up to 90
   minutes each time, then stops and tells you. So unless the project's lead starts a run meanwhile, ending with
   nothing is the likely result today. If no task came, it takes the ask back; a candidate it pushed stays with the
@@ -216,11 +220,11 @@ then says the project is larger than it reads.
 ## Set it up once (the pilot's target is fifteen minutes; nobody has timed it yet)
 
 1. **Fork the project under your own GitHub account.** Fork `https://github.com/<the project's repository>` (for the
-   pilot: [Bee-ruche/minizBee](https://github.com/Bee-ruche/minizBee)) under your own personal account: not an
+   pilot: [Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)) under your own personal account: not an
    organization's, and older than the project's minimum (90 days by default). To check your account's age, open
-   `https://api.github.com/users/<your-login>` and read `created_at` (or run `gh api user --jq .created_at`). During
-   the pilot, only the forks of the accounts the project's file lists are read.
-   **Fork the default branch only** (what GitHub's site offers when you fork: « Copy the `master` branch only »).
+   `https://api.github.com/users/<your-login>` and read `created_at` (or run `gh api user --jq .created_at`). blackbox
+   reads the fork of any account that old; the other pilots read only the forks of the accounts their file lists.
+   **Fork the default branch only** (what GitHub's site offers when you fork: « Copy the `main` branch only », the name of the project's default branch).
    GitHub's command-line client copies every branch unless told otherwise: `gh repo fork <the project's repository>
    --default-branch-only`. Your worker needs no other branch of the project in your fork, and the branches it writes
    there are named under `hive/`. git keeps a branch's name as a path, so a branch named `hive` in your fork
@@ -235,7 +239,7 @@ then says the project is larger than it reads.
    under another name and give `--fork <name>`. The worker's tool deletes no branch.
 2. **Create a scheduled task in your assistant**, attach three repositories (your fork; and, to read only, the
    hive's protocol `Bee-ruche/hive` and the project itself, for the pilot
-   `Bee-ruche/minizBee`), and **remove every connector** (mail, calendar, documents, chat). Your assistant loads your
+   `Bee-ruche/blackboxBee`), and **remove every connector** (mail, calendar, documents, chat). Your assistant loads your
    fork's own agent files (`CLAUDE.md`, `AGENTS.md`, `.claude/`) before it reads your prompt: the forks of the
    projects the hive hosts are the only ones this was read for, so point the worker at no other repository.
    - *Claude Code on the web, a scheduled task*: the plan's first choice (a fresh cloud session at each firing,
@@ -292,7 +296,7 @@ follow it exactly. Whatever else you read:
 ```
 
 Put the project's repository in place of `<the project's repository>`, as `owner/name` (for the pilot:
-`Bee-ruche/minizBee`), and your GitHub login in place of `<your-login>`: the worker reads the project's settings and
+`Bee-ruche/blackboxBee`), and your GitHub login in place of `<your-login>`: the worker reads the project's settings and
 tasks from the project's own repository, never from your fork, and reads and pushes at
 `https://github.com/<your-login>/<the project's repository name>`, an address its tool works out from your prompt,
 never from the clone. Every command of the tool is given the project and your login, the first one included: a
@@ -378,17 +382,16 @@ two hours.
   liable for harm that comes of using them, to the extent the law allows ([LICENSE](../LICENSE): the MIT License). A project is its architect's:
   the hive lists projects by checks a machine runs, chooses none, and removes one only on a report that it breaks the
   rules of [listing.md](listing.md). What a project records about you, and what you can ask: [PRIVACY.md](../PRIVACY.md).
-- **A pilot, by invitation.** The first opening is on one project, to the accounts its file lists. The opening to
-  everyone waits for a whole round of review that finds nothing high or critical, and for the
-  founder's word.
+- **A pilot, on one project.** The first opening is on one project, blackbox, to any account aged 90 days or more.
+  Opening any other project to any account waits for the founder's word.
 - **Where it was tried.** The worker's tool removes files, runs git and pushes under your name. Run on the machine
   itself, it was run and reviewed on Linux and in cloud sessions, and starts nowhere else. Through Docker ("On a
   machine of yours, through Docker"), it has run on Windows; on macOS that way is written for, but nobody has run it
   yet.
 - **Your AI provider's terms are yours to check.** Whether an organised effort that uses volunteers' leftover quota
-  counts as ordinary individual use is not settled. Asking the providers before the opening is the recommendation
-  put to the founder ([founder-decisions.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/founder-decisions.md), D1); until one answers in writing, the risk is
-  on your account.
+  counts as ordinary individual use is not settled. Asking the providers was the recommendation put to the founder
+  ([founder-decisions.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/founder-decisions.md), D1); no
+  provider has answered in writing, and until one does, the risk is on your account.
 - **The judge decides, not you and not a maintainer.** A refused candidate is not an insult: the reason code says
   what was wrong, and the task goes back to the pool. One refusal can be looked at again: a project may name
   guardians, who may admit a commit refused for a figure alone that the project's file lets them waive, each such

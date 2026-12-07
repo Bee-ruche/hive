@@ -85,9 +85,10 @@ project's files but what its state says, its name and GitHub's description, esca
 ## Where things stand
 
 The protocol is in service on five pilot projects (`Bee-ruche/minizBee`, `cjsonRustBee`, `squeezeBee`, `blackboxBee`
-and `proofBee`), by invitation to the founder's accounts and trial sessions alone. Each runs from its own repository,
+and `proofBee`): four members-only, worked by the founder's accounts and trial sessions alone; `blackboxBee` takes any
+GitHub account aged 90 days or more. Each runs from its own repository,
 which holds its settings, tasks and judge (`examples/project/` shows the first one's) and calls `run.yml` at a commit of
-this repository's main. The hive is not open to the public.
+this repository's main. Beyond `blackboxBee`, the hive is not open to the public.
 
 Read [docs/protocol.md](docs/protocol.md) first; [docs/join.md](docs/join.md) says what taking part asks of a
 volunteer, and [docs/hosting.md](docs/hosting.md) what hosting the hive asks of a project.

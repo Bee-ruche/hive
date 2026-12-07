@@ -434,10 +434,10 @@ class TestThePage(Case):
         self.assertIn("1 of the 1 projects that asked to be listed pass the checks today.", text)
 
     def test_the_banner_while_not_open(self):
-        self.assertTrue(home.NOT_OPEN_YET, "on until the first opening")
+        self.assertTrue(home.NOT_OPEN_YET, "on until the hive is open beyond its one open pilot")
         self.assertIn(f'<p class="banner">{home.BANNER}</p>', self.build()[1])
         self.assertNotIn("banner", self.build(not_open=False)[1].split("</style>")[1])
-        self.assertEqual(home.BANNER, "Not open yet: the first opening will be by invitation.")
+        self.assertEqual(home.BANNER, "Open on one pilot: blackbox takes any account aged 90 days or more; the other projects are members-only.")
 
     def test_a_project_that_fails_a_check_is_absent_and_one_delisted_too(self):
         other = "Bee-ruche/port"

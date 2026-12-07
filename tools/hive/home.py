@@ -41,8 +41,8 @@ import hive  # noqa: E402
 import listing  # noqa: E402
 import page  # noqa: E402  (plain: a line of text made fit to show)
 
-NOT_OPEN_YET = True  # the banner « Not open yet », until the founder says the first opening has come
-BANNER = "Not open yet: the first opening will be by invitation."
+NOT_OPEN_YET = True  # the banner, until the founder says the hive is open beyond its one open pilot
+BANNER = "Open on one pilot: blackbox takes any account aged 90 days or more; the other projects are members-only."
 HIVE = "https://github.com/Bee-ruche/hive"
 DOCS = f"{HIVE}/blob/main/"
 LINKS = (("How to take part", "docs/join.md"),
