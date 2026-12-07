@@ -254,6 +254,14 @@ writes its `goal`, whatever the published lines do.
 - **A stuck task**: cut it smaller, not merely reworded: a part of its file (one of the outline's functions), a
   narrower change, or a lower goal still above the floor. Name it as `parent`, and close it in the same cycle if
   `hive cut` did not.
+- **A task given back as out of reach** (`released_for`; `for_the_cutter` with `released_by_all`, or stuck): each task
+  you cut from it is a rung whose goal is on a figure its own part of the work moves (a case, a range of steps or
+  frames, one function's figure, the first step that differs), never the whole's figure that only the whole work
+  meets (a large share of a sum, a figure counted after a first wrong step): a worker short of a goal submits
+  nothing, so each rung must be reachable alone. Where no figure moves with part of the work, report it to the
+  architect (the judge needs one), or cut a probe. You read the release's code and signals, never its words: a release
+  with no signal says only that the try fell short. A member never gets back a task it gave back, so its releases on
+  one task are distinct members'; it is stuck once three distinct established members failed on it, releases included.
 - **Short of tasks**: the charter's directions first. For a project that makes code faster, the functions that cost
   most (by the charter's figures; without any, the largest the outline lists in the files the published tasks
   change) that no open or done task names in its title for the same figure; for a project that ports or builds,
@@ -552,7 +560,8 @@ Your final message, for the architect, short:
    the project that disagreed with this guide.
 4. **The doctor**: each MISSING and WRONG line, and its NOTE lines `backlog-dry` (the backlog holds nothing more to
    publish after the last tasks: the architect plans the next lines, docs/cutter.md, "When the backlog runs dry") and
-   `goals-tip` (a goal on the gain of a figure the tip has at 0, which no candidate meets), by its check's name and the
+   `goals-tip` (a goal on the gain of a figure the tip has at 0, which no candidate meets), and a CANNOT line of either
+   (what it could not see: say it, never that the check passed), by its check's name and the
    tool's own sentence, with no text of the project's in it but ids, the outline's names and paths (the rule below); and **the hive's pin**: when the
    `hive-commit` line says it is behind main, how far, and the titles the log above listed, for the architect to
    read: a newer hive may bring what the project wants (a kind of figure, a check, a fix). Moving the pin is the

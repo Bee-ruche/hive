@@ -178,7 +178,10 @@ below.
   counts a deal given back as out of reach as an ending in the acceptance share of a kind or size of task; one given
   back for want of a machine, which says nothing of the task, is left out of it.
 - **Stuck**: a deal given back as out of reach by a member with an acceptance before it counts as a deal left to run
-  out does ("The loop"). One given back because a machine cannot run the sandbox says nothing of the task, and
+  out does ("The loop"). A member gives a task back once at most, since it is never dealt that task again (below):
+  the releases on one task are distinct members', and each counts, as a refusal or a deal run out does, toward the
+  three distinct members with an earlier acceptance whose failures make it stuck. On a project with fewer than three such members no task
+  is ever stuck, and `released_by_all` (below) is the flag. One given back because a machine cannot run the sandbox says nothing of the task, and
   counts for nothing there: many of them say the project's sandbox is hard to run, which is for the architect.
 - **How to read it.** A release is its member's word: the hive checks nothing of the try, nor whether there was one,
   and a release costs its member a wait and no work. It is cheap evidence, weaker than a refusal, which the judge
@@ -186,6 +189,15 @@ below.
   say ("Signals"); without one, its goal is likely beyond what the idea gives, or the task too large for a deal: cut
   it smaller, or turn the idea into a probe ("Probes"), whose answer records the judge's figures. One release from
   one member says little.
+- **Cut again smaller, each rung on a figure part of the work moves.** The task given back is closed, and the tasks cut
+  from it name it as `parent`. Each one's goal is on a figure its own part of the work moves: a case, a range of steps
+  or frames, one function's figure, the first step that differs. A goal that only the whole work meets is out of reach
+  for each part as it was for the whole: a large share of a sum, or a figure counted after a first wrong step, where
+  every later step stays wrong until that one is right. A worker short of a `work` task's goal submits nothing, so the
+  ledger records no figure of its try. Where no figure moves with part of the work, the judge needs one first (the
+  architect's: a case, a metric by case), or the idea becomes a probe. What the tally holds of a release is its code
+  and its member's signals (`goal_beyond`, `too_large`, `splits`, `cannot_hold`: "Signals"), never its words; a release
+  with no signal says only that the try fell short.
 - **Never dealt again to its member**: a task given back as out of reach is left out of that member's draw for good,
   however few tasks are left ([protocol.md](protocol.md), "How tasks are dealt", 4); one given back for want of a
   machine, or because the assistant would not do it, may come back to it when no other task is left for it. The

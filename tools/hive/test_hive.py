@@ -19068,6 +19068,37 @@ class TestTheCuttersGuide(unittest.TestCase):
         self.assertIn("hive.py doctor --project \"$PROJECT\" --repo /tmp/repo --plan /tmp/plan.jsonl", read("docs/architect.md"))
         self.assertIn("docs/cutter.md, \"When the backlog runs dry\"", hive.SUGGESTIONS["write_tasks"][1])
 
+    def test_the_guides_say_how_to_cut_again_a_task_given_back_out_of_reach(self):
+        """A task given back as out of reach is closed and cut again smaller, each rung's goal on a figure its own part of the
+        work moves, never one only the whole work meets; the tally holds the release's code and signals, never its words; a
+        member never gets a task back, so releases on one task are distinct members', toward the three that make it stuck.
+        The cutter's page, the architect's and both guides say it; the doctor's two last checks say a line on every reading."""
+        read = lambda path: " ".join((REGISTRY / path).read_text(encoding="utf-8").split())  # noqa: E731
+        cutter_doc, architect, cutter = read("docs/cutter.md"), read(".claude/skills/bee-architect/SKILL.md"), read(".claude/skills/bee-cutter/SKILL.md")
+        given = cutter_doc[cutter_doc.index("## Deals given back"):cutter_doc.index("## Signals")]
+        for words in ("A member gives a task back once at most, since it is never dealt that task again",
+                      "toward the three distinct members with an earlier acceptance whose failures make it stuck",
+                      "On a project with fewer than three such members no task is ever stuck, and `released_by_all` (below) is the flag",
+                      "**Cut again smaller, each rung on a figure part of the work moves.**",
+                      "A goal that only the whole work meets is out of reach for each part as it was for the whole",
+                      "a figure counted after a first wrong step", "never its words"):
+            self.assertIn(words, given)
+        for words in ("**A task given back as out of reach**", "never its words, by design",
+                      "close it by a commit of the architect's own on `hive/tasks.jsonl`", "plan the smaller tasks in the backlog with it as `parent`",
+                      "whose goal is on a figure its own part of the work moves", "so a second release is another member's"):
+            self.assertIn(words, architect)
+        for words in ("**A task given back as out of reach**", "each task you cut from it is a rung whose goal is on a figure its own part of the work moves",
+                      "never the whole's figure that only the whole work meets", "You read the release's code and signals, never its words",
+                      "it is stuck once three distinct established members failed on it, releases included",
+                      "and a CANNOT line of either (what it could not see: say it, never that the check passed)"):
+            self.assertIn(words, cutter)
+        self.assertIn("Close and cut again smaller a task given back as out of reach", read("docs/architect.md"))
+        hosting = read("docs/hosting.md")
+        for words in ("Otherwise it says OK: as many tasks left as `cutter.open` or more, or how many lines can follow them",
+                      "It says CANNOT before a first acceptance, on a ledger it cannot count, and for a metric that report gives no `value_` of"):
+            self.assertIn(words, hosting)
+        self.assertIn("`needs`, `needs-fetch`, `backlog-dry`, `goals-tip`) say what it could not check here", architect)
+
     def test_a_goal_measures_its_subject_where_architects_and_cutters_read_it(self):
         """docs/practices.md, P27 and P28: the rule that a task's goal measures its subject, and held-out cases, stand where
         the architect, the AI cutter and the judge's author read them, each pointing to the others; the doctor's check
@@ -21499,7 +21530,9 @@ class TestTheDoctor(Base):
         are left than the cutter keeps open (cutter.open) and the backlog holds no line a cut could publish after them: none not
         published yet that neither waits for ever on a task closed without being done nor is refused by the gate. A line still
         waiting on a task not done is to come; a line already published counts for nothing; a project that starves is
-        MISSING tasks, which now points to the same passage; an unreadable backlog is WRONG, and says nothing more."""
+        MISSING tasks, which now points to the same passage. Every reading says one line: OK with as many tasks left as the
+        cutter keeps open, or with a line to come (how many); a NOTE on a project that starves, saying whether a cut has a
+        line to publish; CANNOT when the backlog, the tasks or the ledger do not read."""
         self.healthy()
         backlog = self.w.published / hive.BACKLOG_FILE
         dry = ("4 task(s) left to do, fewer than the 10 the cutter keeps open (cutter.open), and the backlog holds no line a cut could publish "
@@ -21507,11 +21540,16 @@ class TestTheDoctor(Base):
         code, lines = self.doctor()
         self.assertEqual((code, self.said(lines, "backlog-dry")), (0, [("NOTE", dry.format(""))]), lines)
         later = {"id": "toy-0009", "title": "Later", "files": ["lib.c"]}
-        for planned in ([later], [{**later, "needs": ["toy-0001"]}]):
+        coming = ("4 task(s) left to do, fewer than the 10 the cutter keeps open (cutter.open), and {} line(s) of the backlog not published yet a "
+                  "cut could publish after them, now or once what they need is done")
+        for planned in ([later], [{**later, "needs": ["toy-0001"]}], [later, {**later, "id": "toy-0010", "needs": ["toy-0003"]}]):
             with self.subTest(planned=planned):
                 backlog.write_text("".join(json.dumps(t) + "\n" for t in [TASKS[3], *planned]))
                 code, lines = self.doctor()
-                self.assertEqual((code, self.said(lines, "backlog-dry")), (0, []), "a line to publish, now or once what it needs is done")
+                self.assertEqual((code, self.said(lines, "backlog-dry")), (0, [("OK", coming.format(1))]),
+                                 "a line to publish, now or once what it needs is done; one that waits for ever is not counted")
+        backlog.write_text("".join(json.dumps(t) + "\n" for t in [later, {**later, "id": "toy-0010"}]))
+        self.assertEqual(self.said(self.doctor()[1], "backlog-dry"), [("OK", coming.format(2))])
         backlog.write_text(json.dumps(TASKS[3]) + "\n")
         self.assertEqual(self.said(self.doctor()[1], "backlog-dry"), [("NOTE", dry.format(""))], "a line already published counts for nothing")
         backlog.write_text("".join(json.dumps(t) + "\n" for t in [{**later, "needs": ["toy-0003"]}, {**later, "id": "toy-0010", "context": "x" * 2500}]))
@@ -21519,45 +21557,65 @@ class TestTheDoctor(Base):
             " (of its lines not published, 1 wait for ever on a task closed without being done and 1 the gate refuses)"))])
         backlog.write_text("not json\n")
         code, lines = self.doctor()
-        self.assertEqual((code, self.word(lines, "backlog"), self.said(lines, "backlog-dry")), (1, "WRONG", []), lines)
+        self.assertEqual((code, self.word(lines, "backlog"), self.said(lines, "backlog-dry")), (1, "WRONG", [(
+            "CANNOT", "the backlog does not read (WRONG backlog): its lines a cut could publish are not counted")]), lines)
         backlog.unlink()
         self.state_branch('{"type": "deal", "task": 5, "member_id": "x", "at": 7, "until": null}\n'
                           '{"type": "verdict", "result": "accepted", "member_id": 3, "at": "2026-11-12T10:00:00Z", "deal": 4}\n[]\n')
         code, lines = self.doctor()
-        self.assertEqual((code, self.word(lines, "hive-state"), self.said(lines, "backlog-dry")), (1, "WRONG", []), "a ledger the hive cannot count")
+        self.assertEqual((code, self.word(lines, "hive-state"), self.said(lines, "backlog-dry")), (1, "WRONG", [(
+            "CANNOT", "the ledger cannot be read or counted (WRONG hive-state): the tasks left to do are not the project's")]),
+            "a ledger the hive cannot count")
         self.state_branch()
         self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 4}})
-        self.assertEqual(self.said(self.doctor()[1], "backlog-dry"), [], "as many left as the cutter keeps open")
+        self.assertEqual(self.said(self.doctor()[1], "backlog-dry"), [("OK", "4 task(s) left to do, at least the 4 the cutter keeps open "
+                                                                             "(cutter.open): the next lines are not needed yet")],
+                         "as many left as the cutter keeps open")
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 5}})
+        self.assertEqual(self.word(self.doctor()[1], "backlog-dry"), "NOTE", "one fewer left than the cutter keeps open")
         self.w.set_config({"protected": ["tests/**", "bee/**"]})
         self.w.tasks_file.write_text("".join(json.dumps({**t, "closed": True}) + "\n" for t in TASKS))
         code, lines = self.doctor()
-        self.assertEqual((code, self.said(lines, "backlog-dry")), (1, []), lines)
+        self.assertEqual((code, self.said(lines, "backlog-dry")), (1, [(
+            "NOTE", "nothing is left to do (MISSING tasks), and the backlog holds no line a cut could publish: plan the next lines "
+                    "(docs/cutter.md, \"When the backlog runs dry\")")]), lines)
         self.assertIn("and where the backlog holds nothing more, plan the next lines (docs/cutter.md, \"When the backlog runs dry\")",
                       self.text(lines, "tasks"))
+        backlog.write_text("".join(json.dumps(t) + "\n" for t in [later, {**later, "id": "toy-0010", "needs": ["toy-0003"]}]))
+        self.assertEqual(self.said(self.doctor()[1], "backlog-dry"), [(
+            "NOTE", "nothing is left to do (MISSING tasks), and 1 line(s) of the backlog not published yet a cut could publish: the next cut "
+                    "publishes those whose needs are done")], "a project that starves, and a line the next cut publishes")
+        backlog.unlink()
+        self.w.tasks_file.write_text("not json\n")
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "backlog-dry")), (1, [("CANNOT", "the tasks did not load: the tasks left to do are counted on them")]),
+                         lines)
+        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in TASKS))
 
     def test_a_goal_asking_a_gain_from_zero_is_a_note(self):
         """A gain is measured against the tip's value, and from 0 the judge gives none: a goal still to do (a published task, a
         line of the backlog) with a condition on gain_<metric> while the tip has value_<metric> at 0, by the report of the
         latest acceptance on the ledger, can never be met, and the doctor says « goals-tip » (a NOTE). A later acceptance
-        whose value is not 0 says the tip moved on; a goal on value_<metric> is not held; nothing is said before a first
-        acceptance."""
+        whose value is not 0 says the tip moved on (OK, naming the acceptance); no goal on a gain is OK; before a first
+        acceptance, on a ledger the hive cannot count, or for a metric whose value_ the report does not give, the doctor
+        says it cannot see (CANNOT), and names an exact metric judge.metrics does not list."""
         plugin = "class Project:\n    METRICS = [('Frames', 'lower', 'frames')]\n    EXACT = ('Frames',)\n"
         metrics = ("value_frames", "base_frames", "sure_frames", "gain_frames")
         gain = {"kind": "metric", "name": "gain_frames", "min": 0.05, "and": [{"name": "sure_frames", "min": 1}]}
+        none_yet = "goals still to do ask the gain of frames, and the ledger holds no acceptance yet, whose report gives the tip's values"
+        listing = ("; frames exact by the plugin, and judge.metrics lists no value_ of them, which each acceptance's report would then carry: list "
+                   "it, to see a case at 0 (docs/common-judge.md, \"Exact figures\")")
         code, lines = self.exact_project(plugin, gain, metrics=("sure_frames", "gain_frames"))
-        self.assertEqual(self.said(lines, "goals-tip"), [(
-            "NOTE", "goals still to do ask the gain of frames, exact by the plugin, whose value at the tip the doctor cannot read: judge.metrics "
-                    "lists no value_ of them, which each acceptance's report would then carry; list it, to see a case at 0 (docs/common-judge.md, "
-                    "\"Exact figures\")")], "an exact metric whose value no report carries")
-        self.assertEqual(self.said(self.exact_project("class Project:\n    pass\n", gain, metrics=("sure_frames", "gain_frames"))[1], "goals-tip"), [],
-                         "a metric the plugin does not declare exact gives no value_ to list")
+        self.assertEqual(self.said(lines, "goals-tip"), [("CANNOT", none_yet + listing)], "an exact metric whose value no report carries")
+        self.assertEqual(self.said(self.exact_project("class Project:\n    pass\n", gain, metrics=("sure_frames", "gain_frames"))[1], "goals-tip"),
+                         [("CANNOT", none_yet)], "a metric the plugin does not declare exact gives no value_ to list")
         code, lines = self.exact_project(plugin, gain, metrics=metrics)
-        self.assertEqual(self.said(lines, "goals-tip"), [], "no acceptance yet")
+        self.assertEqual(self.said(lines, "goals-tip"), [("CANNOT", none_yet)], "no acceptance yet")
 
-        def accepted(at, value):
+        def accepted(at, value, name="value_frames"):
             return json.dumps({"type": "verdict", "at": at, "task": "toy-0001", "deal": "2026-11-12T09:00:00Z", "member_id": 101, "repo_id": 1101,
                                "sha": "a" * 40, "result": "accepted", "judged": True, "model": None, "member": "alice", "commit": "b" * 40,
-                               "figures": {}, "report": {"value_frames": value, "base_frames": 7}, "hive": HIVE_COMMIT}) + "\n"
+                               "figures": {}, "report": {name: value, "base_frames": 7}, "hive": HIVE_COMMIT}) + "\n"
         self.state_branch(accepted("2026-11-12T10:00:00Z", 0))
         code, lines = self.doctor()
         self.assertEqual(self.said(lines, "goals-tip"), [(
@@ -21565,18 +21623,34 @@ class TestTheDoctor(Base):
                     "2026-11-12T10:00:00Z), and the judge gives no gain from 0, so no candidate meets this goal: mend the line of the backlog, "
                     "or close the task and cut it again on another figure (docs/cutter.md, \"When the backlog runs dry\")")], lines)
         self.state_branch(accepted("2026-11-12T10:00:00Z", 0) + accepted("2026-11-12T11:00:00Z", 2))
-        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [], "the latest acceptance says the tip")
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [(
+            "OK", "frames: not at 0 at the tip (value_ in the report of the latest acceptance, toy-0001 at 2026-11-12T11:00:00Z)")],
+            "the latest acceptance says the tip")
         self.state_branch(accepted("2026-11-12T10:00:00Z", 3))
-        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [], "a metric not at 0")
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [(
+            "OK", "frames: not at 0 at the tip (value_ in the report of the latest acceptance, toy-0001 at 2026-11-12T10:00:00Z)")], "a metric not at 0")
+        self.state_branch(accepted("2026-11-12T10:00:00Z", 0, name="value_other"))
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [(
+            "CANNOT", "goals still to do ask the gain of frames, of which the report of the latest acceptance (toy-0001 at 2026-11-12T10:00:00Z) "
+                      "gives no value_: the doctor cannot see them at 0")], "a report with no value_ of the metric")
+        self.state_branch('{"type": "deal", "task": 5, "member_id": "x", "at": 7, "until": null}\n'
+                          '{"type": "verdict", "result": "accepted", "member_id": 3, "at": "2026-11-12T10:00:00Z", "deal": 4}\n[]\n')
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [(
+            "CANNOT", "the ledger cannot be read or counted (WRONG hive-state): the tip's values are read on it")], "a ledger the hive cannot count")
         self.state_branch(accepted("2026-11-12T10:00:00Z", 0))
         on_value = {"kind": "metric", "name": "value_frames", "max": 0, "and": [{"name": "sure_frames", "min": 1}]}
-        self.assertEqual(self.said(self.exact_project(plugin, on_value, metrics=metrics)[1], "goals-tip"), [], "a goal on value_ is not held")
+        self.assertEqual(self.said(self.exact_project(plugin, on_value, metrics=metrics)[1], "goals-tip"), [
+            ("OK", "no goal still to do asks a gain (gain_<metric>)")], "a goal on value_ is not held")
         in_and = {"kind": "metric", "name": "sure_frames", "min": 1, "and": [{"name": "gain_frames", "min": 0.05}]}
         (self.w.published / hive.BACKLOG_FILE).write_text(json.dumps({"id": "toy-0009", "title": "Later", "files": ["lib.c"], "goal": in_and}) + "\n")
         said = self.said(self.exact_project(plugin, gain, metrics=metrics)[1], "goals-tip")
         self.assertEqual([text.split(": the metric")[0] for _, text in said], ["task toy-0005: gain_frames", "backlog toy-0009: gain_frames"])
         (self.w.published / hive.BACKLOG_FILE).unlink()
         self.state_branch()
+        self.w.tasks_file.write_text("not json\n")
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [(
+            "CANNOT", "the settings or the tasks did not load: the goals still to do are read on them")], "tasks that do not load")
+        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in TASKS))
 
     def test_the_doctor_reads_a_plan_in_place_of_the_published_backlog(self):
         """hive doctor --plan <file>: the backlog as the architect means to publish it, read in place of the published one by every
@@ -21589,7 +21663,9 @@ class TestTheDoctor(Base):
                                                                            "require": [{"name": "value_frames", "max": 0}]}})
         (self.w.published / hive.BACKLOG_FILE).write_text(json.dumps({"id": "toy-0009", "title": "Later", "files": ["lib.c"]}) + "\n")
         code, lines = self.doctor()
-        self.assertEqual((self.said(lines, "backlog"), self.said(lines, "backlog-dry")), ([("OK", "1 planned task(s)")], []), lines)
+        self.assertEqual((self.said(lines, "backlog"), self.said(lines, "backlog-dry")), ([("OK", "1 planned task(s)")], [(
+            "OK", "4 task(s) left to do, fewer than the 10 the cutter keeps open (cutter.open), and 1 line(s) of the backlog not published yet a "
+                  "cut could publish after them, now or once what they need is done")]), lines)
         goal = {"kind": "metric", "name": "value_frames", "max": 5, "and": [{"name": "sure_frames", "min": 1}]}
         text = json.dumps({"id": "toy-0010", "title": "Planned", "files": ["lib.c"], "goal": goal}) + "\n"
         plan = Path(self.tmp.name) / "plan.jsonl"

@@ -252,6 +252,11 @@ it what pasting it does, and that it is for a project one trusts. A text you may
   lines from the charter and the tip's figures, case by case, and check them before they land with `hive doctor --plan`
   and `hive cut --plan` ([cutter.md](cutter.md), "When the backlog runs dry"). A case already at 0 leaves no gain to
   ask: the doctor's `goals-tip` names a goal still to do on one.
+- Close and cut again smaller a task given back as out of reach: the tally gives its code and the member's signals,
+  never the member's words. Each smaller task's goal is on a figure its own part of the work moves (a case, a range of
+  steps, one function's figure), never one only the whole work meets. A member never gets back a task it gave back;
+  three distinct members with an earlier acceptance who failed on a task make it stuck, and on a project with fewer such members
+  it stays open until you close it ([cutter.md](cutter.md), "Deals given back").
 - Change the judge (a script, a case, its plug-in, `judge.require`) only while no deal is live: a candidate is judged
   by the judge as it is when judged, those of deals dealt before the change included ([common-judge.md](common-judge.md),
   "Changing the judge while deals run").

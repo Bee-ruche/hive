@@ -50,7 +50,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   id is published with other words (changed after it was published, or while it was; [cutter.md](cutter.md),
   "Changing the plan"). `backlog-dry`, a NOTE: fewer tasks are left to do than `cutter.open`, and no line of the backlog
   can be published after them (none not published yet but those that wait for ever or that the gate refuses): the
-  project starves once those are done ([cutter.md](cutter.md), "When the backlog runs dry"). With `--plan <file>`, the
+  project starves once those are done ([cutter.md](cutter.md), "When the backlog runs dry"). Otherwise it says OK:
+  as many tasks left as `cutter.open` or more, or how many lines can follow them; on a project that starves already, a
+  NOTE says whether a cut has a line to publish; CANNOT when the tasks, the backlog or the ledger do not read. With `--plan <file>`, the
   doctor reads that file in place of the published backlog, for these checks and every other that reads the backlog;
   the line then names the plan and its SHA-256. Without it, the doctor reads the published branch alone, as the
   clone's last fetch left it, and checks no change that has not landed.
@@ -67,9 +69,10 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `goals-tip`, a NOTE for each goal still to do with a condition on `gain_<metric>` while the tip has `value_<metric>` at
   0, by the report of the latest acceptance on the ledger: the judge gives no gain from 0, so no candidate meets it (an
   earlier task went further than planned). Those figures say the tip while nothing else moved the branch the hive
-  writes since; nothing is said before a first acceptance, nor of a metric that report gives no `value_` of. A report
-  carries `value_<metric>` only where `judge.metrics` lists it: a goal on the gain of a metric the plug-in declares
-  exact while `judge.metrics` lists no `value_` of it is a NOTE too, once, for the doctor cannot see that metric at 0.
+  writes since. It says OK when no goal still to do asks a gain, and OK for the metrics whose `value_` that report gives
+  and not at 0, naming the acceptance. It says CANNOT before a first acceptance, on a ledger it cannot count, and for a
+  metric that report gives no `value_` of. A report carries `value_<metric>` only where `judge.metrics` lists it: the
+  CANNOT line names a metric the plug-in declares exact while `judge.metrics` lists no `value_` of it, to be listed.
 - `caller`, for each workflow job of the published branch that calls `Bee-ruche/hive`'s `run.yml`:
   - the call names a commit's full id, not the forty zeros;
   - the job's own `if:` reads `github.ref == 'refs/heads/<the published branch>'`, as the example caller's does: a job
