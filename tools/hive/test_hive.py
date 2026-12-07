@@ -21097,6 +21097,9 @@ class TestTheDoctor(Base):
                          f"({hive.JUDGE_CHECK_EXAMPLE}, {hive.JUDGE_CHECK_DOC}): stable holds no bee/judge/known-failure/ folder, or no words in "
                          f"bee/judge/known-failure.reason, which its known failure needs. Adopting the reference's known failure adds files to the "
                          f"judge's folder, a change of the judge ({hive.CHANGING_JUDGE})")]), lines)
+        self.published_file(self.JUDGE_CHECK, reference.replace(hive.KNOWN_FAILURE, "bee/judge/refused-case"))
+        self.assertEqual(self.word(self.doctor()[1], "judge-check"), "OK", "a known failure of the project's own, named by its words alone")
+        self.published_file(self.JUDGE_CHECK, reference)
         self.published_file("bee/judge/known-failure/lib.c", "int broken(void) { return 1; }\n")
         self.published_file("bee/judge/known-failure.reason", " \n")
         self.assertEqual(self.word(self.doctor()[1], "judge-check"), "NOTE", "a reason with no words")
@@ -21153,6 +21156,10 @@ class TestTheDoctor(Base):
                 self.assertEqual((code, self.word(lines, "judge-check")), (0, "OK" if words is None else "NOTE"), lines)
                 if words:
                     self.assertIn(words, self.text(lines, "judge-check"))
+        self.published_file(self.JUDGE_CHECK, "name: Judge check\non: pull_request\njobs:\n  judge:\n    runs-on: ubuntu-24.04\n    steps:\n"
+                            f"      - uses: actions/checkout@{'1' * 40}\n        with:\n          repository: bee-ruche/HIVE\n          ref: {self.hive_commit}\n")
+        self.assertIn("no step runs a command; no step compares the commit it checks out with the caller's (hive.yml)",
+                      self.text(self.doctor()[1], "judge-check"))
         self.published_file(self.JUDGE_CHECK, reference)
         self.published_file(self.CALLER, None)
         self.published_file(".github/workflows/runner.yml", self.caller())
