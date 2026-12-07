@@ -43,7 +43,8 @@
   "waivers": "figures, each with the most a guardian's ruling may let it reach",
   "trusted accounts": "a list of entries, each {account: a GitHub account number, roles: a list of the roles the hive knows}",
   "patterns": "a list of paths or path patterns (dir/** for everything below a folder): printable, relative, with no empty or dot part",
-  "needs": "a list of entries, each {kind: program, file, document or resources, and the fields of its kind}"
+  "needs": "a list of entries, each {kind: program, file, document or resources, and the fields of its kind}",
+  "judge versions": "judge versions (twelve hexadecimal digits each, as the tally and the doctor name them), each with why in one line of printable ASCII"
  },
  "settings": [
   {"key": "protocol", "section": "project", "type": "protocol", "required": true, "fixed": 1, "what": "The version of the hive's protocol the file is written for. A file that names another does not load."},
@@ -98,6 +99,7 @@
   {"key": "judge.metrics", "section": "judge", "type": "figures", "default": [], "what": "The judge's figures the hive keeps on a verdict's line. A goal, a requirement, a proof or a waiver can only name one of these."},
   {"key": "judge.confirm", "section": "judge", "type": "figures", "default": [], "what": "The judge's proofs the project takes: kept figures named sure_<measure>, those the judged program cannot bear upon. Every goal on a figure must hold one."},
   {"key": "judge.require", "section": "judge", "type": "conditions", "default": [], "what": "What the project requires of every contribution, whatever its task: conditions on kept figures. They can only refuse."},
+  {"key": "judge.retire", "section": "judge", "type": "judge versions", "default": {}, "what": "The judge versions (sixteen at most) the project retires because they let wrong work through (a hole closed): every live deal dealt under one of them is judged by the current judge, and a refusal of that judge's costs its member nothing (judge_changed). A version changes no judge by being retired: the key is left out of the version's name. Rare and explicit; without it a deal is judged by the version it was dealt under (docs/common-judge.md, Changing the judge while deals run)."},
 
   {"key": "cutter.floors", "section": "cutter", "type": "floors", "default": {}, "what": "The least a task's goal may ask of a figure, for the figures the project names: the cutter's gate (hive.py cut-check) refuses a new task whose goal asks less. No run reads it. None names no floor, and the rule then holds nothing: hive.py doctor says WRONG for a project that keeps gain figures and has a cutter (a cutter block, or an account trusted with cut) with no floor at all."},
   {"key": "cutter.changes", "section": "cutter", "type": "whole number", "default": 10, "least": 1, "most": 500, "what": "The most task lines one cut adds or closes: the cutter's gate refuses a larger cut. No run reads it."},
