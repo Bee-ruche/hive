@@ -273,7 +273,7 @@ it what pasting it does, and that it is for a project one trusts. A text you may
   spherical code for n points, less a point, is one for n-1) and cut tasks for them ([cutter.md](cutter.md), "A
   result that beats other cases").
 - Measure again once the project has moved far.
-- Take a newer hive by changing the three lines that name its commit together (the caller's two `uses:` lines, a third where
+- Take a newer hive by changing the lines that name its commit together (the caller's two `uses:` lines, a third where
   it has the page's job, and the judge check's `ref:`), reviewed and merged as a change of the judge ([hosting.md](hosting.md), "Which version of the
   hive a project runs"); stop it by disabling the workflow or with `"paused": true` ("Stopping the hive").
 

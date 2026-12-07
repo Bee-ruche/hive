@@ -513,8 +513,9 @@ otherwise, even where your tools could: a rule that guards the project is set by
    `members.only` the architect's account alone whatever is asked. Write the values asked in the charter as the next
    step, and say so in your report.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in both its `uses`
-   lines, and those of `.github/workflows/judge-check.yml`'s checkout of the hive, replaced by the commit you took (on
-   the hive's main): three lines, one commit, on `<published>`, with the architect's yes and through
+   lines (its three, with the page's job), and those of `.github/workflows/judge-check.yml`'s checkout of the hive,
+   replaced by the commit you took (on the hive's main): three lines (four with the page's job), one commit, on
+   `<published>`, with the architect's yes and through
    the review their rules ask. From then on GitHub starts the run as it can (`docs/hosting.md`, "GitHub starts it
    when it can"), each run asks for the next, and a paused project's runs do no work. Leave that chain turning while
    the project is paused: each such run is short and changes nothing. Fetch and run the doctor again:

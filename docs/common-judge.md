@@ -426,8 +426,8 @@ So a change of the judge lands while no deal is live, between two runs, and no r
   the next run (`next / next` with the example caller): such a run's `plan`, `record`, `judge` and `apply` are over
   (`hive / plan` and so on, with the example caller), and the request it waits to make is refused. Any other job not
   over (a page's job too), `none listed`, `NOT READ`, or a run `queued`, `pending`, `waiting` or `requested`: wait,
-  and run it again. A run queued or pending for hours is a ghost ([hosting.md](hosting.md), "The next run, asked for
-  by the run"): cancel it. The line that says the runs were not listed (no login, another repository or file name)
+  and run it again. A run not over after six hours is a ghost ([hosting.md](hosting.md), "The next run, asked for by
+  the run"): cancel it. The line that says the runs were not listed (no login, another repository or file name)
   means nothing was checked;
 - **then `hive tally` shows no task `dealt`**; a deal that is live ends with its candidate's verdict, or once its time
   is up (`deal_hours`, then `grace_hours`): wait for it;
@@ -437,8 +437,10 @@ So a change of the judge lands while no deal is live, between two runs, and no r
   not catch: a run's `record` and `apply` write nothing once the published branch has moved since their plan, but a
   merge into the hive's branch moves nothing they look at;
 - **last, enable the workflow** (`gh workflow enable hive.yml --repo <PROJECT>`) and start a run by hand (`gh workflow
-  run hive.yml --repo <PROJECT>`), since the chain of next runs stopped with the request GitHub refused; read the
-  tally again once it has run;
+  run hive.yml --repo <PROJECT>`): the chain of next runs stops at a request GitHub refused. A run still waiting in
+  `next / next` holds the caller's concurrency group, and the run by hand waits behind it: cancel it first (`gh run
+  cancel <id> --repo <PROJECT>`), which costs nothing once its other jobs are over. Read the tally again once the new
+  run has run;
 - where the change cannot wait, the architect closes the task a deal holds, by a commit of their own on
   `hive/tasks.jsonl` (the cutter's gate never closes a dealt task): the next run ends that deal at no cost to its member,
   and a candidate it finds for it is set aside, not refused ([protocol.md](protocol.md), "How tasks are dealt"); cut the

@@ -19151,6 +19151,7 @@ class TestTheCuttersGuide(unittest.TestCase):
                       "then `hive tally` shows no task `dealt`", "**last, enable the workflow**",
                       "start a run by hand (`gh workflow run hive.yml --repo <PROJECT>`)",
                       "Make both merges so.",
+                      "A run not over after six hours is a ghost", "A run still waiting in `next / next` holds the caller's concurrency group",
                       "a merge into the hive's branch moves nothing they look at"):
             self.assertIn(words, rule)
         adopted = judge[judge.index("## The project's judge check"):judge.index("## Versions")]
@@ -19173,11 +19174,11 @@ class TestTheCuttersGuide(unittest.TestCase):
                       "lists no run with a job not over but `next / next`, which only waits to ask for the next run",
                       "the one that brings `<published>` into `<branch>` (the judge's files, read there;",
                       "lands while no deal is live: a candidate is judged by the judge as it is when judged",
-                      "**The project's judge check, adopted**", "three lines, one commit, on `<published>`",
+                      "**The project's judge check, adopted**", "three lines (four with the page's job), one commit, on `<published>`",
                       "and the judge check's commit (`judge-check`)", "**A result that beats other cases**"):
             self.assertIn(words, architect)
         architect_doc = read("docs/architect.md")
-        for words in ("Take a newer hive by changing the three lines that name its commit together",
+        for words in ("Take a newer hive by changing the lines that name its commit together",
                       "the workflow disabled first, then no run planning, judging or writing, and no task `dealt` in the tally",
                       "Adopt the reference judge check where the doctor's NOTE `judge-check` says"):
             self.assertIn(words, architect_doc)
