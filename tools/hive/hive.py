@@ -6899,8 +6899,8 @@ def judge_image(registry_root, kind, tree, options=None):
 
 def options_task(config, tasks):
     """The task whose options the common judge is given when it judges no task's candidate (its image, the tip measured):
-    the one the project's file names (judge.options_task), else the first open task of the file, else its first task; None for a
-    file with no task."""
+    the one the project's file names (judge.options_task), else the first task of the file not closed (a task done included:
+    neither the image nor measure reads the ledger), else its first task; None for a file with no task."""
     named = config["judge"].get("options_task")
     if named is not None:
         return tasks.get(named)
@@ -12562,7 +12562,8 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
     faked = open_tasks[:FAKE_TASKS] if getattr(args, "fakes", False) else []
     out.say("OK", "plan", f"{len(chosen) * args.times} judgement(s): {args.times} for each of {len(chosen)} task(s), each at most "
                           f"{settings.get('timeout_seconds', 3600)} s"
-            + (f"; then up to {2 * len(faked)} of fake candidates, for the open tasks {faked[0]['id']} to {faked[-1]['id']}"
+            + (f"; then up to {2 * len(faked)} of fake candidates, for the tasks not closed {faked[0]['id']} to {faked[-1]['id']}"
+               " (a task done included: no ledger is read)"
                + (f" (the first {FAKE_TASKS} of {len(open_tasks)} by id)" if len(open_tasks) > FAKE_TASKS else "") if faked else ""))
 
     canary_steps = []  # (the proof judge's steps, timed by its report: the canary's here, the project's proofs below)

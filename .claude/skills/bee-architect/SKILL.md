@@ -202,8 +202,11 @@ What to weigh:
   that are on for K4 hold; its options start off. lieroBee is one (https://github.com/Bee-ruche/lieroBee).
 - **A certificate**: a data file that a trusted verifier checks, giving an exact figure (a code and its distance, a
   witness and its size). It takes `common` with a plug-in: the build embeds the file's bytes, and the plug-in's own
-  code checks them and gives the figure. K4 when the file is the fruit of a search. `hive measure` judges with no
-  task's options: a value the plug-in needs to judge the tip goes in `judge.options`, which a task may add to.
+  code checks them and gives the figure. K4 when the file is the fruit of a search. `hive measure` and the judge's
+  image take the project's options (`judge.options`) and those of one task: the one `judge.options_task` names, a key
+  of `hive/project.json` (`hive/settings.json` is the catalogue of keys, not the project's settings), or else the
+  first task of the tasks file not closed, a task done included (neither reads the ledger). A value the plug-in needs
+  to judge the tip goes in `judge.options`, which a task may add to.
   sphereBee is one (https://github.com/Bee-ruche/sphereBee).
 - **The common kind's rule, « its outputs are the tip's »**, is the plug-in's own `verify` (`docs/common-judge.md`).
   A plug-in may hold a candidate's outputs instead to a reference the project keeps: no regression against it. That
@@ -462,7 +465,8 @@ The architect decides each number. You write it where its line says (`hive/proje
 branches), push with their yes, and run the doctor again.
 
 **The fakes** (`--fakes`, the bootstrap's trial with fake bees). Once the first tasks are written, `measure` judges two
-fake candidates for each open task, as a worker's candidate would be judged. The first has the task's first file
+fake candidates for each task not closed (a task done too: `measure` reads no ledger), as a worker's candidate
+would be judged. The first has the task's first file
 emptied. The second has one integer changed in the code of its longest function, as the line says.
 - `OK`: the judge refused the fake, or the project's requirements or the task's goal refused what it passed.
 - `WRONG`: a fake would be accepted. Read the change with the architect first: a mutant may touch code no case

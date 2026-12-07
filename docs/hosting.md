@@ -291,8 +291,9 @@ It prints, in the doctor's form:
   NOTE, which says when a step could be stopped by the machine before its own bound; CANNOT where the machine does not
   say. The run judges on another machine.
 
-**Fake candidates** (`--fakes`). After the tip, two candidates are judged for each open task, ten tasks at most (the
-first ten by id, as the plan line says). Each is made from a copy of the tip's tree, and nothing is written to the
+**Fake candidates** (`--fakes`). After the tip, two candidates are judged for each task not closed, ten tasks at most
+(the first ten by id, as the plan line says); a task done counts, for `measure` reads no ledger, and a fake on it tries
+the judge as well as any. Each is made from a copy of the tip's tree, and nothing is written to the
 clone:
 - the task's first file emptied;
 - that file with one integer changed: the first written alone in the code of its longest function, never in a

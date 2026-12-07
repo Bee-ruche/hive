@@ -19187,6 +19187,13 @@ class TestTheCuttersGuide(unittest.TestCase):
                       "Dropping a point of a spherical code for n points gives a code for n-1 whose largest cosine is no larger",
                       "the architect checks the project's records for the cases the accepted result beats", "The AI cutter does not"):
             self.assertIn(words, cutter_doc)
+        for words, text in (("(`judge.options_task` in `hive/project.json`, a task of its tasks file", judge),
+                            ("or else the tasks file's first task not closed, a task done included, since neither reads the ledger", judge),
+                            ("a key of `hive/project.json` (`hive/settings.json` is the catalogue of keys, not the project's settings)", architect),
+                            ("fake candidates for each task not closed (a task done too: `measure` reads no ledger)", architect),
+                            ("two candidates are judged for each task not closed", hosting), ("a task done counts, for `measure` reads no ledger", hosting)):
+            self.assertIn(words, text)
+        self.assertNotIn("`hive measure` judges with no task's options", architect)
         self.assertEqual((hive.JUDGE_CHECK_EXAMPLE, hive.KNOWN_FAILURE), ("examples/project/.github/workflows/judge-check.yml", "bee/judge/known-failure"))
         self.assertTrue((REGISTRY / hive.JUDGE_CHECK_EXAMPLE).is_file())
         for check in ("caller", "judge-check"):
@@ -22527,7 +22534,8 @@ class TestTheMeasure(Base):
         self.assertEqual(code, 1, "a fake that would be accepted fails the command")
         self.assertEqual([text for task, text, base in seen if task == "toy-0004" and text not in (b"", base)], [mutant])
         self.assertTrue(all(base == self.SOURCE.encode() for _, _, base in seen if base is not None), "the tip's own tree is never changed")
-        self.assertTrue(any(line.startswith("OK plan: ") and "then up to" in line and "fake candidates" in line for line in lines))
+        self.assertTrue(any(line.startswith("OK plan: ") and "then up to" in line and "fake candidates, for the tasks not closed toy-" in line
+                            and "(a task done included: no ledger is read)" in line for line in lines), "a task done is not closed: measure reads no ledger")
 
     def test_a_fake_short_of_the_goal_or_of_a_requirement_is_refused_and_a_judges_failure_is_no_verdict(self):
         code, lines, _ = self.fakes_measure(lambda text, task: self.TIP if text == self.SOURCE.encode() else

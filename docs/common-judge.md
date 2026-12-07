@@ -330,8 +330,9 @@ new task whose goal is on that figure, as tight or tighter (the cutter's gate: `
 **The plugin's options when no task is judged.** A judgement gives the plugin the project's options (`judge.options`) and its
 task's over them. The hive also loads the plugin when it judges no task's candidate: to make the judge's image (`hive.py
 image`, `judge.py --image-only`), and when `hive.py measure` judges the tip. There it gives the project's options and those of
-one task over them, the task the project's file names (`judge.options_task`, a task of its tasks file, or the file does not
-load), or else the file's first open task (its first task when none is open: `hive.judge_options`, `options_task`). A plugin
+one task over them, the task the project's file names (`judge.options_task` in `hive/project.json`, a task of its tasks
+file, or the file does not load), or else the tasks file's first task not closed, a task done included, since neither
+reads the ledger (its first task when all are closed: `hive.judge_options`, `options_task`). A plugin
 that needs no option is given only options it already takes when it judges. The image is made once, for those options: a
 plugin's `PACKAGES` must not depend on a task's options (judging has no network to make another image).
 
