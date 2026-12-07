@@ -403,7 +403,12 @@ plans:
   aside (below);
 - the judge's files at the tip of the branch the hive writes: every path the project protects (`protected`), the
   hive's own files (`hive/**`) aside, since they change at every cut and judge nothing. A project's plug-in, cases,
-  references and scripts live there, at paths no candidate can change.
+  references and scripts live there, at paths no candidate can change. Every protected path counts, a judge's file or not: an
+  edit of a protected file the judge does not read (a licence, a document) is a new version all the same, which costs
+  the older version's rebuilding while its deals last. Protect the judge's paths, and few others.
+
+What a version does not hold: a task's own line (its goal, its options, its files) is read in `hive/tasks.jsonl` as the
+published branch holds it when the candidate is judged, as before; a change of a dealt task's line acts on its deal.
 
 Each run's plan names the version it deals under, and each deal's line records it: `judge`, with `id` (the name),
 `tip` (the commit of the branch the hive writes whose judge's files it reads: the plan's tip), `settings` (the commit of
@@ -418,7 +423,8 @@ A candidate is judged by its deal's version, never by a newer one:
   repetitions and the time of a judgement, as the published branch held them at the version's commit;
 - its pin's code: the run's own when the pin is the same, else the hive's tree at that pin, which the judging job's
   image step fetches from the hive's main (taken only where that commit is on main, before the run's own pin) and whose
-  own `judge_of` makes the judge.
+  own `judge_of` makes the judge. The judge's files are taken by the version's own `protected` patterns, those of its
+  settings. Its judgement's time is its own setting, within the judging's total time, which is the current one's.
 
 The verdict's line names the version that judged it (`judged_by`). New deals get the current version. A guardian's
 ruling, the questions about the tip and `hive measure` use the current judge; so does a deal whose line names no
@@ -465,9 +471,11 @@ they left, in any run, the judging step judges each such commit against its pare
 files (`rebaselines_due`, two a run at most, the oldest first), and the write step records the answer on a line of its
 own (`rebaseline`: the commit, its parent, its task, `from` the version that accepted it, `judge` the current one,
 `answer` « passing », « failing » or « unknown », the current judge's figures, and `short`, the project's requirements a
-passing answer misses). Nothing is undone: the candidate was judged fairly by its own judge. What the current judge
-finds worse is work: the tally lists it (`judges.regressions`), the doctor says so (`judges`, a NOTE), and the cutter
-cuts tasks that win it back.
+passing answer misses), once per commit. Nothing is undone: the candidate was judged fairly by its own judge. What the
+current judge finds worse (« failing », or « passing » with `short`) is work: the tally lists it (`judges.regressions`),
+the doctor says so (`judges`, a NOTE), and the cutter cuts tasks that win it back. An « unknown » (the current judge
+could not judge it: its machine, a piece it does not know) says nothing either way: the tally lists it apart
+(`judges.unmeasured`), and the doctor says so.
 
 **Urgent: a change that closes a hole retires the older version.** Where the older judge lets wrong work through (a
 check a candidate can fool, a case that leaks), waiting for its deals to end is not acceptable. The architect names it
@@ -479,7 +487,10 @@ files, its settings, its pin); its candidate's acceptance is an acceptance, and 
 The feed says so (`judges.retired`, and each deal's `judge`), and the worker's `hive next` adds `judge` with `retired`
 to the task's data. A retired version is never rebuilt, so the hole is not run again. Retiring changes no judge: the key
 is left out of a version's name, and the current version keeps its own. Keep it rare and explicit: it changes the rule a
-member worked under. Take the entry out once the version has no live deal (the doctor's NOTE says when).
+member worked under. Take the entry out once the version has no live deal (the doctor's NOTE says when). **A
+fix of the hive's sandbox is such a change**: an older pin runs its candidates in its own sandbox, so where a newer pin
+closes a hole in it, retire the versions the tally names under the older pins, or their live deals run with the hole
+until they end.
 
 **Where the old rule still holds.** Nowhere for a project at a pin with versions. The first change of the pin to such a
 commit is itself a change of the judge whose live deals name no version: they are judged by the new pin's judge, as

@@ -20795,6 +20795,11 @@ class TestJudgeVersions(Base):
         config, _, ledger = self.w.load()
         self.assertIsNone(ledger.standing(self.alice.id, hive.now(), config)[1], "no wait")
         self.assertIn("judge_changed", hive.HIVE_SIDE_REASONS)
+        verdict = [e for e in self.w.events() if e["type"] == "verdict"][-1]
+        self.assertEqual((verdict["reason"], verdict["judged"]), ("judge_changed", False), "never counted as a refusal the judge examined")
+        entry = {t["id"]: t for t in self.w.feed_file()["tasks"]}[first["task"]]
+        self.assertEqual((entry["refusals"], entry["hint"]), (0, 1), "no refusal in the feed, no hint raised")
+        self.assertEqual(hive.build_stats(ledger)["models"], {}, "nor in the statistics of the models")
         for wrong in ({"x": "why"}, {"a" * 12: ""}, {"a" * 12: "café"}, {"a" * 13: "why"}, ["a" * 12]):
             self.w.set_config({"judge": {**JUDGE, "retire": wrong}})
             with self.subTest(retire=wrong), self.assertRaisesRegex(hive.HiveError, "judge.retire"):
@@ -20864,6 +20869,90 @@ class TestJudgeVersions(Base):
         self.assertEqual([v.get("stale") for v in verdicts.values()], [True], "no judge for version 1 in this step: « stale »")
         result = self.one(self.w.apply(json.loads(json.dumps(verdicts)), started=started)[0])
         self.assertEqual((result["result"], result["reason"]), ("refused", "judge_retired"))
+
+    def judged_by(self, older):
+        """Alice's candidate under version 1, judged with `older` making version 1's judge (Judges' `older`), the current
+        judge being judge_by_rule; returns (verdicts, the judging step's notes, the write step's outcome or None)."""
+        self.alice.ready()
+        self.go()
+        first = self.deal_of(self.alice)
+        self.change_the_judge()
+        self.alice.attempt(first["task"], first["at"])
+        self.w.plan()
+        self.w.record()
+        sh("git", "fetch", "--quiet", "origin", cwd=self.w.bench)
+        config, tasks, ledger = self.w.load()
+        hive.read_bundle(self.w.bench, self.w.made, self.w.bundle)
+        notes = {}
+        verdicts, outcomes, started = hive.judge_plan(self.w.bench, self.w.made, config, tasks, ledger, judge_by_rule, self.w.work,
+                                                      notes=notes, older=older, repository=self.w.repository)
+        applied = self.w.apply(json.loads(json.dumps(verdicts)), started=started)[0]
+        return verdicts, notes, (applied[0] if applied else None)
+
+    def test_an_older_judge_that_fails_on_the_tip_while_the_current_one_does_not_ends_the_deal_at_no_cost(self):
+        verdicts, notes, result = self.judged_by(lambda version, read: lambda *a, **k: {"code": 2})
+        self.assertEqual([v.get("stale") for v in verdicts.values()], [True])
+        self.assertFalse(notes["down"], "the machine is not taken as down: the current judge works on the tip")
+        self.assertEqual((result["result"], result["reason"]), ("refused", "judge_retired"))
+
+    def test_an_older_judge_that_fails_where_the_current_one_fails_too_is_a_machine_down(self):
+        with mock.patch.object(sys.modules[__name__], "judge_by_content", side_effect=lambda *a: {"code": 2}):
+            verdicts, notes, result = self.judged_by(lambda version, read: lambda *a, **k: {"code": 2})
+        self.assertEqual(verdicts, {}, "nothing answered")
+        self.assertTrue(notes["down"])
+
+    def test_a_conditional_deal_written_by_the_write_step_records_the_current_version(self):
+        self.alice.ready()
+        self.go()
+        first = self.deal_of(self.alice)
+        self.change_the_judge()
+        self.alice.attempt(first["task"], first["at"])
+        self.alice.ready()
+        result = self.one(self.go())
+        self.assertEqual((result["result"], result["judged_by"]), ("accepted", first["judge"]["id"]))
+        second = self.deal_of(self.alice)
+        self.assertNotEqual(second["task"], first["task"])
+        self.assertEqual(second["judge"], self.w.made["judge"], "dealt after the acceptance, by the write step, under the run's version")
+        self.assertNotEqual(second["judge"]["id"], first["judge"]["id"])
+
+    def test_a_plan_whose_version_is_not_its_own_tip_and_settings_is_refused(self):
+        self.alice.ready()
+        made = self.w.plan()
+        config = self.w.load()[0]
+        hive.read_plan(made, config)
+        for wrong in ({"tip": "0" * 40}, {"settings": "0" * 40}, {"id": "xyz"}, {"hive": "short"}):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(hive.HiveError, "unreadable"):
+                hive.read_plan({**made, "judge": {**made["judge"], **wrong}}, config)
+        self.assertTrue(hive.version_ok({**made["judge"], "later": 1}), "a field a later hive adds beside the four: still a version")
+
+    def test_unknown_measures_are_no_regressions_and_the_tally_keeps_each_field_to_its_form(self):
+        ledger = hive.Ledger(self.w.state)
+        line = {"type": "rebaseline", "at": NOW, "run": "r", "parent": "b" * 40, "task": "toy-0001", "from": "1" * 12, "judge": "2" * 12,
+                "report": {"gain": 0.1, "bad name": 1, "note": "text"}, "short": ["gain", "x y"]}
+        ledger.append([{**line, "commit": "a" * 40, "answer": "unknown", "short": []}, {**line, "commit": "c" * 40, "answer": "passing"},
+                       {**line, "commit": "d" * 40, "answer": "failing"}, {**line, "commit": "not a commit", "answer": "failing"}])
+        said = hive.judges_tallied(ledger, self.w.load()[0])["judges"]
+        self.assertEqual([e["commit"] for e in said["unmeasured"]], ["a" * 40])
+        self.assertEqual([(e["commit"], e["short"], e["report"]) for e in said["regressions"]],
+                         [("c" * 40, ["gain"], {"gain": 0.1}), ("d" * 40, ["gain"], {"gain": 0.1})])
+
+    def test_the_calls_a_run_makes_of_an_older_pin_keep_their_signatures(self):
+        """What a later run calls of this pin's hive.py when this pin is an older one (hive.OLDER_CALLS): their names and
+        the parameters the calls give. Change them and runs under a later pin can no longer rebuild this pin's judge."""
+        import inspect
+        self.assertEqual({name: list(inspect.signature(getattr(hive, name)).parameters) for name in hive.OLDER_CALLS},
+                         {"judge_of": ["registry_root", "settings", "workdir"], "judge_image": ["registry_root", "kind", "tree", "options"],
+                          "judge_options": ["config", "tasks"]})
+
+    def test_an_older_image_that_cannot_be_made_stops_nothing_else(self):
+        settings = self.w.publish()
+        sh("git", "fetch", "--quiet", "origin", cwd=self.w.bench)
+        version = {"id": "a" * 12, "tip": self.w.tip(), "settings": settings, "hive": None}
+        broken = mock.Mock(judge_image=mock.Mock(side_effect=TypeError("a signature changed")), judge_options=lambda *a: {})
+        with mock.patch.object(hive, "hive_at", return_value=broken):
+            self.assertFalse(hive.older_image(self.w.registry, None, self.w.bench, self.w.repository, version, {**version, "id": "b" * 12}))
+        with mock.patch.object(hive, "hive_at", side_effect=SystemExit(3)):
+            self.assertFalse(hive.older_image(self.w.registry, None, self.w.bench, self.w.repository, version, {**version, "id": "b" * 12}))
 
     def test_the_judges_files_of_an_older_version_take_the_place_of_the_tips_and_nothing_else(self):
         older = self.w.tip()

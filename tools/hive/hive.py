@@ -250,7 +250,6 @@ JUDGED_REASONS = ("judge_refused", "goal_not_met", "requirement_not_met")  # the
 NEAR_REASONS = ("not_proven",)  # examined, correct, the task's own figure reached: only a proof is missing or short
 MEASURED_REASONS = ("goal_not_met", "requirement_not_met", "not_proven")  # the judge ran, the candidate is correct, a figure is short: the line keeps the figures
 HIVE_SIDE_REASONS = ("not_answered", "task_closed", "judge_retired", "judge_changed")  # the hive's or the project's doing: no cost at all
-JUDGE_VERDICT_REASONS = ("judge_refused", "requirement_not_met", "goal_not_met", "not_proven")  # what the judge's answer refuses (judge_changed)
 # A probe (a task of the kind « probe ») asks one named thing to be tried, without knowing whether it helps: its answer
 # is what the judge measured. A member's candidate for a probe that the judge found correct, within every requirement
 # of the project, and short of the task's goal (ANSWER_REASONS) is refused, as any such candidate is, and its line
@@ -526,6 +525,7 @@ JUDGE_ID = re.compile(r"[0-9a-f]{12}\Z")
 OLDER_JUDGES_MOST = 3  # the most older versions one run rebuilds for its candidates (older_judges); a deal under another: judge_retired
 RETIRE_MOST = 16  # the most versions a project's file retires at once (judge.retire)
 REBASELINES_PER_RUN = 2  # the most acceptances under an older version a run measures again under the current judge (rebaselines_due)
+OLDER_IMAGE_SECONDS = 3600  # the longest the image step gives an older version's image (older_image)
 HIVE_ADDRESS = "https://github.com/Bee-ruche/hive"  # where an older pin of the hive is fetched from (fetch_pin)
 ACCOUNT_AGE_MOST = 3650  # the oldest a project may ask an account to be (members.min_account_age_days): ten years
 MEMBERS_NAMED_MOST = 1000  # the most accounts a project's file names in members.only and members.banned together (members_named_refusal)
@@ -5412,6 +5412,8 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
             # (A probe this answer completes is done from the next run, as Ledger.done reads the ledger then: a task has
             # one candidate in a run, and a guardian's ruling on it later in this run is judged as if it were not.)
             outcome.update(result="refused", reason=refusal.reason, detail=clean_detail(refusal.detail))
+            if refusal.reason == "judge_changed":
+                outcome["judged"] = False  # (by a judge its member did not work under: counted with the hive's side, never as a refusal the judge examined)
         except HiveError as error:
             log(f"{entry['sha'][:12]}: {error}")
             # A failure to derive is the candidate's doing only if the hive's machine works: it is asked to derive the
@@ -5531,7 +5533,7 @@ class Judges:
 
     def of(self, version):
         if self.is_current(version):
-            return self.judge, self.config["judge"], None
+            return self.judge, self.config["judge"], None, self.config
         if version["id"] not in self.made:
             made, read = None, self.settings_of(version)
             if version["id"] in self.allowed and self.older is not None and read is not None:
@@ -5539,7 +5541,7 @@ class Judges:
                     made = self.older(version, read)
                 except Exception as error:  # noqa: BLE001 (an older judge that cannot be made judges nothing: judge_retired)
                     log(f"judge version {version['id']}: its judge could not be made ({type(error).__name__}: {error})")
-            self.made[version["id"]] = None if made is None else (made, read[0]["judge"], version["tip"])
+            self.made[version["id"]] = None if made is None else (made, read[0]["judge"], version["tip"], read[0])
         return self.made[version["id"]]
 
     def metrics(self):
@@ -5591,11 +5593,11 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
         chosen = judges.of(version)
         if chosen is None:
             return dict(stale)
-        function, settings, source = chosen
+        function, settings, source, own = chosen
         if source is not None:
-            try:
-                base, tree = with_judge_files(repo, base or tree_of(repo, tip), source, judges.config), with_judge_files(repo, tree, source, judges.config)
-            except HiveError as error:
+            try:  # (the version's own judge's files, by its own patterns: those of the settings it was named from)
+                base, tree = with_judge_files(repo, base or tree_of(repo, tip), source, own), with_judge_files(repo, tree, source, own)
+            except (HiveError, OSError) as error:
                 log(f"{label}: judge version {version['id']}: its files cannot be put in the trees ({error})")
                 return dict(stale)
         folder = Path(tempfile.mkdtemp(prefix="judge-", dir=workdir))
@@ -5759,7 +5761,8 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
     judge_identity), it asks the judge about the plan's tip itself, judged as a candidate for each of the planned tasks
     tip_questions chooses, in the judging's time, and stops after an answer « unknown » (the judge could not say: its
     machine may be failing); notes["tip"] is what it answered: {task id: « failing », « passing » or « unknown »}, all
-    about the plan's tip. No candidate's code has run in this job before those questions. Whatever fails in them is
+    about the plan's tip. No candidate's code has run in this job before those questions but the tip's own history (the
+    acceptances measured again, below, are commits the tip holds). Whatever fails in them is
     said in the log and costs nothing else (tip_work).
 
     Each candidate is judged by the judge version its deal was dealt under (Judges; `older`: older_judge, which makes an
@@ -7600,11 +7603,11 @@ def older_image(registry, pins, repo, repository, version, current, address=HIVE
         module = hive_at(code, registry)
         materialize(repo, tree_of(repo, version["settings"]), work / "tree")
         made_it = subprocess.run(module.judge_image(str(code), read[0]["judge"]["kind"], work / "tree", module.judge_options(*read)),
-                                 stdin=subprocess.DEVNULL)
+                                 stdin=subprocess.DEVNULL, timeout=OLDER_IMAGE_SECONDS)
         if made_it.returncode != 0:
             raise HiveError(f"code {made_it.returncode}")
         return True
-    except (HiveError, OSError, ImportError, AttributeError, SyntaxError) as error:
+    except (Exception, SystemExit) as error:  # noqa: BLE001 (an older version's image that cannot be made stops nothing else: its candidates end at no cost)
         log(f"judge version {version['id']}: its image could not be made ({type(error).__name__}: {error}): its candidates end at no cost")
         return False
     finally:
@@ -7744,15 +7747,33 @@ def judges_tallied(ledger, config):
     « live », {version: {« deals »: its live deals, « until »: the latest of their ends}} (« none »: deals whose line
     names no version, judged by the run's own judge), which the project's grace then follows; « retired », the versions
     the project's file retires; « regressions », the acceptances under an older version that the current judge, measuring
-    them again (rebaseline lines), refuses (« failing »), finds short of a requirement (« short ») or could not judge:
-    work for the cutter, whose tasks win back what the current judge finds lost."""
+    them again (rebaseline lines), refuses (« failing ») or finds short of a requirement (« short »): work for the cutter,
+    whose tasks win back what the current judge finds lost; « unmeasured », those it could not judge (« unknown »: its
+    machine, or a piece it does not know), which say nothing either way. Each entry is the line's fields, each held to
+    its form (a commit id, a task id, versions, the answer's word, figures by name): nothing else of the line."""
     live = ledger.live_judges()
     measured = [e for e in ledger.events if e.get("type") == "rebaseline"]
     if set(live) <= {"none"} and not config["judge"].get("retire", {}) and not measured:
         return {}
-    regressions = [{key: e.get(key) for key in ("commit", "task", "from", "judge", "answer", "short", "report", "at")} for e in measured
-                   if e.get("answer") != "passing" or e.get("short")]
-    return {"judges": {"live": live, "retired": sorted(config["judge"].get("retire", {})), "regressions": regressions}}
+    kept = [rebaseline_entry(e) for e in measured]
+    kept = [e for e in kept if e is not None]
+    return {"judges": {"live": live, "retired": sorted(config["judge"].get("retire", {})),
+                       "regressions": [e for e in kept if e["answer"] == "failing" or (e["answer"] == "passing" and e["short"])],
+                       "unmeasured": [e for e in kept if e["answer"] == "unknown"]}}
+
+
+def rebaseline_entry(line):
+    """A rebaseline line as the tally gives it (judges_tallied), or None for one not of the hive's form."""
+    if not (is_sha(line.get("commit")) and isinstance(line.get("from"), str) and JUDGE_ID.match(line["from"])
+            and isinstance(line.get("judge"), str) and JUDGE_ID.match(line["judge"]) and line.get("answer") in ("passing", "failing", "unknown")):
+        return None
+    task = line.get("task") if isinstance(line.get("task"), str) and TASK_ID.match(line["task"]) else None
+    report = line.get("report") if isinstance(line.get("report"), dict) else {}
+    short = line.get("short") if isinstance(line.get("short"), list) else []
+    return {"commit": line["commit"], "task": task, "from": line["from"], "judge": line["judge"], "answer": line["answer"],
+            "at": instant_text(line.get("at")),
+            "short": sorted({name for name in short if isinstance(name, str) and FIGURE_NAME.match(name)}),
+            "report": {name: value for name, value in report.items() if isinstance(name, str) and FIGURE_NAME.match(name) and number(value)}}
 
 
 TITLE_CHARS = 200  # the longest title a new task may carry
@@ -9001,8 +9022,9 @@ def judge_version(registry_root, config, repo, tip, settings, hive=None):
 
 
 def version_ok(value):
-    """True for a judge version as a plan or a deal's line carries it (judge_version)."""
-    return (isinstance(value, dict) and set(value) == {"id", "tip", "settings", "hive"} and isinstance(value["id"], str)
+    """True for a judge version as a plan or a deal's line carries it (judge_version): its four fields, whatever a later
+    hive adds beside them (a deal it wrote is still judged by the version it names)."""
+    return (isinstance(value, dict) and set(value) >= {"id", "tip", "settings", "hive"} and isinstance(value["id"], str)
             and bool(JUDGE_ID.match(value["id"])) and is_sha(value["tip"]) and is_sha(value["settings"])
             and (value["hive"] is None or is_sha(value["hive"])))
 
@@ -9054,6 +9076,8 @@ def older_judges(ledger, plan_, config):
     candidate under any other is answered as one whose judge could not be rebuilt (judge_retired)."""
     current, latest = plan_.get("judge"), {}
     for entry in plan_.get("queue", ()):
+        if entry.get("long") or entry.get("heavy") or entry.get("large"):
+            continue  # (refused before the judge: it needs no judge rebuilt)
         version, _ = judged_under(ledger, plan_, entry, config)
         if version is not None and version["id"] != current["id"]:
             at, _ = latest.get(version["id"], ("", None))
@@ -11382,6 +11406,10 @@ def doctor_judges(out, seen):
         out.say("NOTE", "judges", f"{len(judges['regressions'])} acceptance(s) under an older judge the current judge finds worse "
                                   "(the tally's judges.regressions: " + ", ".join(f"{e['commit'][:12]} {e['answer']}" for e in judges["regressions"]
                                                                                   if isinstance(e.get("commit"), str)) + "): cut tasks that win it back")
+    if judges["unmeasured"]:
+        out.say("NOTE", "judges", f"{len(judges['unmeasured'])} acceptance(s) under an older judge the current judge could not measure again "
+                                  "(the tally's judges.unmeasured: " + ", ".join(e["commit"][:12] for e in judges["unmeasured"]) + "): its machine, "
+                                  "or a piece the current judge does not know; judge them by hand if they matter")
 
 
 def tally_of(seen):
