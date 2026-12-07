@@ -5507,11 +5507,11 @@ class Judges:
     function of an older version (older_judge), given its configuration and tasks; None in the write step, which runs no
     judge. A plan that names no version (current None) judges everything as `judge` does."""
 
-    def __init__(self, repo, config, judge=None, plan_=None, ledger=None, repository=None, older=None):
-        self.repo, self.config, self.judge, self.repository, self.older = repo, config, judge, repository, older
+    def __init__(self, repo, config, judge=None, plan_=None, ledger=None, repository=None, older=None, tasks=None):
+        self.repo, self.config, self.judge, self.repository, self.older, self.tasks = repo, config, judge, repository, older, tasks
         self.plan, self.ledger = plan_ or {}, ledger
         self.current = self.plan.get("judge")
-        self.allowed = {version["id"] for version in older_judges(ledger, self.plan, config)} if self.current and ledger is not None else set()
+        self.allowed = {version["id"] for version in older_judges(ledger, self.plan, config, tasks)} if self.current and ledger is not None else set()
         self.settings, self.made = {}, {}
 
     def is_current(self, version):
@@ -5548,7 +5548,7 @@ class Judges:
     def metrics(self):
         """Every figure a version of this run keeps (the write step reads the judging step's answers with them)."""
         names = list(self.config["judge"]["metrics"])
-        for version in older_judges(self.ledger, self.plan, self.config) if self.current and self.ledger is not None else ():
+        for version in older_judges(self.ledger, self.plan, self.config, self.tasks) if self.current and self.ledger is not None else ():
             read = self.settings_of(version)
             names += [name for name in (read[0]["judge"]["metrics"] if read else ()) if name not in names]
         return names
@@ -5676,6 +5676,10 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
         base = with_judge_files(repo, tree_of(repo, due["parent"]), files, judges.config)
         tree = with_judge_files(repo, tree_of(repo, due["commit"]), files, judges.config)
         answer = ask(due["parent"], tree, task, due["commit"], f"{due['commit'][:12]}: accepted under {due['from']}, measured again", base=base)
+        if answer["code"] == 2 and not machine_works(files, task):
+            state["down"] = True  # (the current judge fails on the tip itself: no try is spent, measured again at the next run)
+            log("the judge fails on the project's own tip: the acceptances under older judges are measured again at the next run")
+            return None
         return {"code": answer["code"], "report": answer["report"]}
 
     def about_the_tip(tip, task):
@@ -5779,7 +5783,7 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
     notes["rebaseline"] is {commit: the judge's answer}."""
     instant, plan_ = read_plan(plan_, config)
     ledger.append(settle(ledger, instant, landings(repo, plan_["tip"], ledger, instant)), write=False)
-    judges = Judges(repo, config, judge, plan_, ledger, repository, older)
+    judges = Judges(repo, config, judge, plan_, ledger, repository, older, tasks)
     due = tip_work("finding the acceptances to measure again", [], rebaselines_due, repo, ledger, plan_)
     questions = []
     if backlog and identity is not None and quiet(plan_, ledger):
@@ -6275,7 +6279,7 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
     due = tip_work("finding the questions that were due", None, lambda: {
         task["id"]: task for task in tip_questions(repo, config, tasks, backlog, ledger.done(), tip, read_tip_answers(state_folder),
                                                    plan_instant, identity)}) if asks else None
-    judges = Judges(repo, config, None, plan_, ledger, repository)
+    judges = Judges(repo, config, None, plan_, ledger, repository, tasks=tasks)
     measured = rebaseline_lines(tip_work("finding the acceptances to measure again", [], rebaselines_due, repo, ledger, plan_), rebaseline,
                                 config["judge"], plan_.get("judge"), plan_["key"], instant) if plan_.get("judge") else []
     answers = read_verdicts(verdicts, judges.metrics())
@@ -7590,7 +7594,12 @@ def cmd_image(args):
     checked = read_plan(made, config)[1]
     until = time.monotonic() + OLDER_IMAGE_SECONDS  # (one time for all of them: the judging comes after, in the same job)
     if args.state and checked.get("judge"):
-        for version in older_judges(Ledger(args.state), checked, config):
+        ledger = Ledger(args.state)  # (counted as the judging step counts it: the pushes the plan promised and found landed)
+        try:
+            ledger.append(settle(ledger, parse_iso(checked["at"]), landings(args.repo, checked["tip"], ledger, parse_iso(checked["at"]))), write=False)
+        except HiveError as error:  # (counted without them: at worst an image more, or one fewer, of an older version)
+            log(f"the promised pushes could not be read for the older judges' images ({error})")
+        for version in older_judges(ledger, checked, config, tasks):
             left = until - time.monotonic()
             if left < 60:
                 log(f"judge version {version['id']}: no time left for its image: its candidates end at no cost")
@@ -9086,7 +9095,7 @@ def judged_under(ledger, plan_, entry, config):
     return held, False
 
 
-def older_judges(ledger, plan_, config):
+def older_judges(ledger, plan_, config, tasks=None):
     """The older versions this run rebuilds (judged_under): those its candidates were dealt under, the latest deal's
     first, OLDER_JUDGES_MOST at most. The image step builds their images and the judging step judges with them; a
     candidate under any other is answered as one whose judge could not be rebuilt (judge_retired)."""
@@ -9094,8 +9103,9 @@ def older_judges(ledger, plan_, config):
     for entry in plan_.get("queue", ()):
         marks = ledger.ruling_marks(entry["admit"]["ruling"]) if entry.get("admit") else ledger.marks(entry["task"], entry["member_id"], entry["deal"])
         strikes = sum(1 for kind, unproven in marks if kind in ("judge", "hive", "push") and not unproven)
+        task = tasks.get(entry["task"]) if tasks is not None else {}
         if entry.get("long") or entry.get("heavy") or entry.get("large") or entry["task"] in done or strikes >= JUDGE_ATTEMPTS \
-                or len(marks) >= UNANSWERED_RUNS:
+                or len(marks) >= UNANSWERED_RUNS or task is None or task.get("closed"):
             continue  # (refused before the judge, as process refuses it: it needs no judge rebuilt)
         version, _ = judged_under(ledger, plan_, entry, config)
         if version is not None and version["id"] != current["id"]:

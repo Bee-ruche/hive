@@ -456,8 +456,10 @@ version whose image is the current one's makes nothing new; one whose plug-in as
 the Dockerfile, makes a second image. On GitHub's hosted runners nothing is kept from one run to the next: the cost is one more image build in
 each run that judges a candidate of that version, and a judgement of the tip under it when one of its candidates fails
 to judge, for at most `deal_hours` plus `grace_hours`. A run rebuilds at most three older versions (`OLDER_JUDGES_MOST`),
-those of the latest deals first. The older versions' images get one hour in all (`OLDER_IMAGE_SECONDS`); a version whose image is
-not made in it ends its candidates at no cost.
+those of the latest deals first. Only candidates that reach the judge count: one refused before it (its task closed or done, too
+many marks, too long or too heavy) needs no judge rebuilt. The older versions' images get one hour in all
+(`OLDER_IMAGE_SECONDS`); a version whose image is not made in it ends its candidates at no cost.
+
 **A version that cannot be rebuilt ends its deals at no cost.** Its settings that no longer read at their commit, its
 files that cannot be put in a tree, its pin's code that cannot be fetched or does not hold the calls the run makes of it
 (`OLDER_CALLS`), more older versions in one run than it rebuilds, or its judge failing on the tip against itself while
@@ -477,7 +479,8 @@ passing answer misses), once per commit once the current judge answers (« unkno
 three runs at most). Nothing is undone: the candidate was judged fairly by its own judge. What the
 current judge finds worse (« failing », or « passing » with `short`) is work: the tally lists it (`judges.regressions`),
 the doctor says so (`judges`, a NOTE), and the cutter cuts tasks that win it back. An « unknown » (the current judge
-could not judge it: its machine, a piece it does not know) says nothing either way: the tally lists it apart
+could not judge it: its machine, a piece it does not know) says nothing either way (a run whose current judge fails on the tip itself
+spends no try): the tally lists it apart
 (`judges.unmeasured`), and the doctor says so.
 
 **Urgent: a change that closes a hole retires the older version.** Where the older judge lets wrong work through (a

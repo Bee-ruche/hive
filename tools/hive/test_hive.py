@@ -21000,6 +21000,14 @@ class TestJudgeVersions(Base):
         config = hive.load_config(self.w.config_file, self.w.repository)
         older = hive.older_judges(ledger, {"judge": current, "queue": queue}, config)
         self.assertEqual([version["id"] for version in older], ["3" * 12, "2" * 12, "1" * 12])
+        # Candidates refused before the judge need no judge rebuilt: too long, on a closed task, or out of marks.
+        tasks = {f"toy-000{n}": {"id": f"toy-000{n}"} for n in range(1, 5)}
+        tasks["toy-0003"]["closed"] = True
+        ledger.append([{"type": "error", "at": NOW, "run": f"e{n}", "sha": f"{n:040x}", "task": "toy-0002", "member_id": 101,
+                        "deal": queue[1]["deal"], "kind": "judge"} for n in range(hive.JUDGE_ATTEMPTS)])
+        queue[3]["long"] = True
+        older = hive.older_judges(ledger, {"judge": current, "queue": queue}, config, tasks)
+        self.assertEqual([version["id"] for version in older], ["0" * 12])
         self.assertEqual(ledger.live_judges(), {f"{n}" * 12: {"deals": 1, "until": "2026-11-12T14:00:00Z"} for n in range(4)})
 
     def test_an_older_pin_runs_its_own_judge_code_fetched_from_the_hives_main(self):
