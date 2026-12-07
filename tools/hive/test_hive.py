@@ -19129,6 +19129,64 @@ class TestTheCuttersGuide(unittest.TestCase):
                       "a metric the plug-in does not declare exact is measured and has none, and an OK says so instead"):
             self.assertIn(words, hosting)
 
+    def test_the_guides_say_when_to_merge_a_change_of_the_judge_the_three_pin_lines_and_the_judge_check(self):
+        """A change of the judge lands between two runs: no run's plan, record, judge or apply going and none waiting (a run
+        whose only job left is next / next only waits to ask for the next), then no task dealt, for every merge that brings
+        the change where it is read, the one into the hive's branch included (record checks the published branch alone);
+        where runs leave no gap, the workflow is disabled first. Three lines name the hive's commit and move together; the
+        doctor's judge-check holds the third, and a project adopts the reference judge check as a change of the judge. A
+        records judge's accepted result may beat neighbouring cases, which the architect checks and cuts tasks for."""
+        read = lambda path: " ".join((REGISTRY / path).read_text(encoding="utf-8").split())  # noqa: E731
+        judge, hosting, architect = read("docs/common-judge.md"), read("docs/hosting.md"), read(".claude/skills/bee-architect/SKILL.md")
+        rule = judge[judge.index("## Changing the judge while deals run"):judge.index("## The project's judge check")]
+        for words in ("So a change of the judge lands while no deal is live, between two runs",
+                      "A run's `record` writes the deals its plan dealt a few minutes after the run starts",
+                      "gh run list --repo <PROJECT> --workflow hive.yml --limit 20 --json databaseId,status",
+                      "--jq '.[] | select(.status != \"completed\") | \"\\(.databaseId) \\(.status)\"'",
+                      "--jq '[.jobs[] | select(.status != \"completed\") | .name] | join(\", \")'",
+                      "runs `in_progress` whose one job not over is the one that asks for the next run (`next / next` with the example caller)",
+                      "a run `queued`, `pending`, `waiting` or `requested`, or a run with no job listed yet, is a run that deals or is about to",
+                      "then `hive tally` shows no task `dealt`", "disable the workflow first",
+                      "start a run by hand (`gh workflow run hive.yml`)",
+                      "Make both merges with these checks",
+                      "a merge into the hive's branch moves nothing they look at"):
+            self.assertIn(words, rule)
+        adopted = judge[judge.index("## The project's judge check"):judge.index("## Versions")]
+        for words in ("**A project that runs without it, or with a copy older than the reference, adopts it.**",
+                      "The doctor's NOTE `judge-check` says what the project's own lacks",
+                      "The known failure adds files under `bee/judge/`", "merge them as a change of the judge"):
+            self.assertIn(words, adopted)
+        pin = hosting[hosting.index("## Which version of the hive a project runs"):hosting.index("## Stopping the hive")]
+        self.assertNotIn("is changing that line, and nothing else", pin)
+        for words in ("**Taking a newer version is changing the lines that name that commit, and nothing else**",
+                      "Three lines name it, and all three name the same commit", "the `uses:` line of `run.yml` and the `uses:` line of `next.yml`",
+                      "the `ref:` of its checkout of `Bee-ruche/hive`", "The doctor says WRONG while they differ (`next-run`, `judge-check`)",
+                      "it lands as a change of the judge does: between two runs, with no deal live"):
+            self.assertIn(words, pin)
+        self.assertIn("- `judge-check`, for each workflow of the published branch that checks out `Bee-ruche/hive` (`repository:`)", hosting)
+        self.assertNotIn("the pin line changed, and nothing else", architect)
+        for words in ("**A newer hive**: the three lines that name the hive's commit changed together",
+                      "a run whose only one is `next / next` merely waits to ask for the next run",
+                      "the one that brings `<published>` into `<branch>` (the judge's files, read there)",
+                      "lands while no deal is live: a candidate is judged by the judge as it is when judged",
+                      "**The project's judge check, adopted**", "three lines, one commit, on `<published>`",
+                      "and the judge check's commit (`judge-check`)", "**A result that beats other cases**"):
+            self.assertIn(words, architect)
+        architect_doc = read("docs/architect.md")
+        for words in ("Take a newer hive by changing the three lines that name its commit together",
+                      "no run planning, judging or writing, then no task `dealt` in the tally",
+                      "Adopt the reference judge check where the doctor's NOTE `judge-check` says"):
+            self.assertIn(words, architect_doc)
+        cutter_doc = read("docs/cutter.md")
+        for words in ("**A result that beats other cases.**", "an accepted result may beat neighbouring cases too, which no task asked for",
+                      "Dropping a point of a spherical code for n points gives a code for n-1 whose largest cosine is no larger",
+                      "the architect checks the project's records for the cases the accepted result beats", "The AI cutter does not"):
+            self.assertIn(words, cutter_doc)
+        self.assertEqual((hive.JUDGE_CHECK_EXAMPLE, hive.KNOWN_FAILURE), ("examples/project/.github/workflows/judge-check.yml", "bee/judge/known-failure"))
+        self.assertTrue((REGISTRY / hive.JUDGE_CHECK_EXAMPLE).is_file())
+        for check in ("caller", "judge-check"):
+            self.assertIn(f'("{check}", doctor_', (REGISTRY / "tools/hive/hive.py").read_text(encoding="utf-8"))
+
     def test_a_goal_measures_its_subject_where_architects_and_cutters_read_it(self):
         """docs/practices.md, P27 and P28: the rule that a task's goal measures its subject, and held-out cases, stand where
         the architect, the AI cutter and the judge's author read them, each pointing to the others; the doctor's check
@@ -21006,6 +21064,106 @@ class TestTheDoctor(Base):
         code, lines = self.doctor()
         self.assertEqual((code, self.word(lines, "caller"), self.said(lines, "next-run")), (1, "MISSING", []),
                          "no job calls the run: the caller's line says so, and nothing more is said of the next run's job")
+
+    JUDGE_CHECK = ".github/workflows/judge-check.yml"
+
+    def reference_check(self, ref=None):
+        """The reference judge check, its forty zeros replaced by `ref` (the run's commit by default)."""
+        return (REGISTRY / hive.JUDGE_CHECK_EXAMPLE).read_text(encoding="utf-8").replace(hive.NO_COMMIT, ref or self.hive_commit)
+
+    def test_the_projects_judge_check_names_the_runs_commit_and_holds_what_the_reference_holds(self):
+        """judge-check (docs/common-judge.md, "The project's judge check"): the workflow that checks out Bee-ruche/hive
+        names the commit the caller's run names, the third line of the pin (docs/hosting.md, "Which version of the hive
+        a project runs"): WRONG for none, the forty zeros, no full id, or another commit; CANNOT for an expression. A NOTE
+        names what it lacks of the reference, read as text: set -euo pipefail first in each step of more than one
+        command, no failure let pass, a line that names the caller's file, a known failure (the reference's own held by
+        the published branch, its reason not empty). The reference, its known failure held, is OK. No such workflow is
+        a NOTE that names the reference (CANNOT when a workflow file was not read)."""
+        self.healthy()
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "judge-check")), (0, "NOTE"), lines)
+        self.assertTrue(self.text(lines, "judge-check").startswith("no workflow of stable checks out Bee-ruche/hive, so nothing checks the "
+                                                                   f"project's judge on its pull requests: {hive.JUDGE_CHECK_EXAMPLE} is the "
+                                                                   "reference to copy"), lines)
+        self.published_file(".github/workflows/big.yml", "#" * (hive.WORKFLOW_BYTES + 1))
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "judge-check")), (0, "CANNOT"), lines)
+        self.assertIn("(1 workflow file(s) not read: a link, a folder, or too large)", self.text(lines, "judge-check"))
+        self.published_file(".github/workflows/big.yml", None)
+        reference = self.reference_check()
+        self.published_file(self.JUDGE_CHECK, reference)
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "judge-check")), (0, [("NOTE", f"{self.JUDGE_CHECK} lacks what the reference holds "
+                         f"({hive.JUDGE_CHECK_EXAMPLE}, {hive.JUDGE_CHECK_DOC}): stable holds no bee/judge/known-failure/ folder, or no words in "
+                         f"bee/judge/known-failure.reason, which its known failure needs. Adopting the reference's known failure adds files to the "
+                         f"judge's folder, a change of the judge ({hive.CHANGING_JUDGE})")]), lines)
+        self.published_file("bee/judge/known-failure/lib.c", "int broken(void) { return 1; }\n")
+        self.published_file("bee/judge/known-failure.reason", " \n")
+        self.assertEqual(self.word(self.doctor()[1], "judge-check"), "NOTE", "a reason with no words")
+        self.published_file("bee/judge/known-failure/lib.c", None)
+        self.published_file("bee/judge/known-failure.reason", "the build fails\n")
+        self.assertEqual(self.word(self.doctor()[1], "judge-check"), "NOTE", "a reason, and no folder")
+        self.published_file("bee/judge/known-failure/lib.c", "int broken(void) { return 1; }\n")
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "judge-check")),
+                         (0, [("OK", f"{self.JUDGE_CHECK} checks out Bee-ruche/hive at {self.hive_commit}, the commit the caller runs, and holds "
+                                     "what the reference holds: set -euo pipefail first in each step, no failure let pass, its commit compared with "
+                                     "the caller's, a known failure")]), lines)
+        pinned = f'          ref: "{self.hive_commit}"\n'
+        self.assertIn(pinned, reference)
+        for line, word, words in ((f'          ref: "{self.off_main}"\n', "WRONG", f"it checks out Bee-ruche/hive at {self.off_main}, and the caller "
+                                   f"runs the hive at {self.hive_commit}: it checks another judge than the one the run uses. Three lines name"),
+                                  (f'          ref: {hive.NO_COMMIT}  # the pin\n', "WRONG", "the forty zeros name no commit"),
+                                  ('          ref: "v1"\n', "WRONG", "it checks out Bee-ruche/hive at v1, not a commit's full id"),
+                                  ("          ref: ${{ steps.pin.outputs.commit }}\n", "CANNOT", "an expression this command does not read"),
+                                  ("", "WRONG", "it checks out Bee-ruche/hive with no ref"),
+                                  (f"          ref: '{self.hive_commit}' # quoted\n", "OK", "the commit the caller runs")):
+            with self.subTest(line=line):
+                self.published_file(self.JUDGE_CHECK, reference.replace(pinned, line))
+                code, lines = self.doctor()
+                self.assertEqual((code, self.word(lines, "judge-check")), (1 if word == "WRONG" else 0, word), lines)
+                self.assertIn(words, self.text(lines, "judge-check"))
+        self.published_file(self.CALLER, self.caller(hive.NO_COMMIT))
+        self.published_file(self.JUDGE_CHECK, reference.replace(pinned, f'          ref: "{self.off_main}"\n'))
+        self.assertEqual(self.said(self.doctor()[1], "judge-check"),
+                         [("OK", f"{self.JUDGE_CHECK} checks out Bee-ruche/hive at {self.off_main}, and holds what the reference holds: set -euo "
+                                 "pipefail first in each step, no failure let pass, its commit compared with the caller's, a known failure")],
+                         "no commit of the caller's to compare with: the caller's own line says so")
+        self.published_file(self.CALLER, self.caller())
+        step = lambda name: re.sub(r"      - name: " + re.escape(name) + r".*?(?=      - name: |\Z)", "", reference, flags=re.S)  # noqa: E731
+        added = lambda text: reference + text  # noqa: E731
+        loose = reference.replace("          set -euo pipefail\n          mkdir tip\n", "          mkdir tip\n")
+        at = loose.split("\n").index("          mkdir tip")
+        for content, words in ((loose, f"set -euo pipefail is not the first line of the step at line(s) {at}, as the reference begins"),
+                               (reference.replace("set -euo pipefail\n          mkdir", "set -eo pipefail\n          mkdir"), "is not the first line"),
+                               (reference.replace("set -euo pipefail\n          mkdir", "set -Eeuo pipefail\n          mkdir"), None),
+                               (added("      - run: python3 -B tip/check.py | tee check.txt\n"), "is not the first line of the step at line(s)"),
+                               (added("      - run: python3 -B tip/check.py\n"), None),
+                               (added("      - run: |\n          set -euo pipefail\n          python3 -B tip/check.py || true\n"), "a failure let pass: || true (line"),
+                               (added("      - run: |\n          set -euo pipefail\n          python3 -B tip/check.py || :\n"), "a failure let pass: || : (line"),
+                               (added("      - run: |\n          set -euo pipefail\n          set +e\n          python3 -B tip/check.py\n"),
+                                "a failure let pass: set +e (line"),
+                               (added("      - continue-on-error: true\n        run: python3 -B tip/check.py\n"), "a failure let pass: continue-on-error (line"),
+                               (added("      - continue-on-error: false\n        run: python3 -B tip/check.py\n"), None),
+                               (step("The judge is the one the project's run names"), "no step compares the commit it checks out with the caller's (hive.yml)"),
+                               (step("A known failure is refused"), "no step names a known failure, which the judge must refuse")):
+            with self.subTest(content=content[-200:]):
+                self.published_file(self.JUDGE_CHECK, content)
+                code, lines = self.doctor()
+                self.assertEqual((code, self.word(lines, "judge-check")), (0, "OK" if words is None else "NOTE"), lines)
+                if words:
+                    self.assertIn(words, self.text(lines, "judge-check"))
+        self.published_file(self.JUDGE_CHECK, reference)
+        self.published_file(self.CALLER, None)
+        self.published_file(".github/workflows/runner.yml", self.caller())
+        self.assertIn("no step compares the commit it checks out with the caller's (runner.yml)", self.text(self.doctor()[1], "judge-check"))
+        self.published_file(".github/workflows/runner.yml", None)
+        self.published_file(self.CALLER, self.caller())
+        for number in range(hive.CALLERS_SHOWN):
+            self.published_file(f".github/workflows/judge-check-{number}.yml", reference)
+        said = self.said(self.doctor()[1], "judge-check")
+        self.assertEqual([word for word, _ in said], ["OK"] * hive.CALLERS_SHOWN + ["NOTE"], said)
+        self.assertEqual(said[-1][1], "1 more checkout(s) of Bee-ruche/hive, not shown here")
 
     def test_the_hives_commit_is_looked_for_in_the_hives_own_clone_and_the_doctors_own_is_said(self):
         """OK when the hive's clone here holds the commit on its main; CANNOT when it is no clone, or does not show the

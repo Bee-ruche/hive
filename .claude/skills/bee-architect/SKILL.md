@@ -513,12 +513,14 @@ otherwise, even where your tools could: a rule that guards the project is set by
    `members.only` the architect's account alone whatever is asked. Write the values asked in the charter as the next
    step, and say so in your report.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in both its `uses`
-   lines, replaced by the commit you took (on the hive's main), on `<published>`, with the architect's yes and through
+   lines, and those of `.github/workflows/judge-check.yml`'s checkout of the hive, replaced by the commit you took (on
+   the hive's main): three lines, one commit, on `<published>`, with the architect's yes and through
    the review their rules ask. From then on GitHub starts the run as it can (`docs/hosting.md`, "GitHub starts it
    when it can"), each run asks for the next, and a paused project's runs do no work. Leave that chain turning while
    the project is paused: each such run is short and changes nothing. Fetch and run the doctor again:
-   only now does it check the caller's guard and the commit (`hive-commit`), and the job that asks for the next run
-   (`next-run`). Those lines must read OK. CANNOT on `hive-commit` (the commit is not on the hive's main as your
+   only now does it check the caller's guard and the commit (`hive-commit`), the job that asks for the next run
+   (`next-run`), and the judge check's commit (`judge-check`). Those lines must read OK, `judge-check` but for its
+   NOTE. CANNOT on `hive-commit` (the commit is not on the hive's main as your
    clone knows it, or your clone lacks it) still ends with 0, and is a stop: take the hive afresh, run the doctor
    again, and if it still is not OK, tell the architect, and the project stays paused.
 3. **The pause lifted**: `"paused": true` taken out of `hive/project.json`, on `<published>`, with the architect's
@@ -607,8 +609,15 @@ account (the `open` preset). Say so to the architect. Once the word is given:
   reads its files on `<branch>` and the settings on `<published>`, and the doctor says WRONG (`exact`) while they disagree.
   Such a change (a script, a case, the plug-in, `judge.require`) lands while no deal is live: a candidate is judged by
   the judge as it is when judged, a deal dealt before the change included, and a refusal then counts against its
-  member. Just before merging, `hive tally` shows no task `dealt` (wait for a live deal's verdict or its end); merge
-  right after, and read the tally again; where it cannot wait, the architect closes the dealt task by a commit of their
+  member. Just before merging, no run of the hive plans, judges or writes, and none waits to start: the `gh` command
+  of `docs/common-judge.md`, "Changing the judge while deals run", lists each run not over with its jobs not over, and
+  a run whose only one is `next / next` merely waits to ask for the next run (a run's `record` writes its deals
+  minutes after the run starts, which the tally cannot see before). Then `hive tally` shows no task `dealt` (wait for
+  a live deal's verdict or its end); merge right after, and read the tally again. Where runs follow one another with no
+  gap, disable the workflow first, then enable it and start a run by hand. Every merge that brings the change where
+  it is read is made so: the one on `<published>` (the settings, the pin) and the one that brings `<published>` into
+  `<branch>` (the judge's files, read there); a run's `record` checks `<published>` alone, so a run in flight writes
+  its deals whatever `<branch>` became. Where it cannot wait, the architect closes the dealt task by a commit of their
   own (the cutter's gate never closes one): the next run ends its deal at no cost, and it is cut again after (`docs/common-judge.md`, "Changing the judge while deals run"). A pause does not do it.
 - **The next tasks, before the backlog runs dry.** Nothing writes them but the architect, or the AI cutter where the
   project runs one: the deterministic cutter publishes the backlog and nothing else. The doctor's NOTE `backlog-dry`
@@ -623,7 +632,21 @@ account (the `open` preset). Say so to the architect. Once the word is given:
   it again).
 - **The cutter's report**, at each cycle: what waits for the architect.
 - **The step and the bounds again**, with `hive measure`, once the tip has moved far.
-- **A newer hive**: the pin line changed, and nothing else, reviewed as code is.
+- **A newer hive**: the three lines that name the hive's commit changed together (`hive.yml`'s two `uses:` lines and
+  the `ref:` of `judge-check.yml`'s checkout of `Bee-ruche/hive`), and nothing else, reviewed as code is, and merged as
+  a change of the judge (above): between two runs, no task dealt. The doctor says WRONG (`next-run`, `judge-check`)
+  while they differ (`docs/hosting.md`, "Which version of the hive a project runs").
+- **The project's judge check, adopted**: where the doctor's NOTE `judge-check` says the project has none, or what
+  its own lacks of `examples/project/.github/workflows/judge-check.yml` (`set -euo pipefail` first in a step, a failure
+  let pass, the commits compared, a known failure), copy the reference and keep the project's own checks as its steps
+  (section 6). Its known failure adds files under `bee/judge/`, the judge's folder: a change of the judge, merged by the
+  rule above (`docs/common-judge.md`, "The project's judge check").
+- **A result that beats other cases**, where the judge takes one result per case and the project keeps the best of
+  each (a records judge): an accepted result may beat neighbouring cases too, which no task asked for and the tip's
+  report does not show. For spherical codes, dropping a point of a code for n points gives a code for n-1 whose
+  largest cosine is no larger. After each acceptance, check the project's records (sphereBee's `records.tsv`) for the
+  cases the accepted result beats by such a rule, which the charter states, and cut a task for each (`docs/cutter.md`,
+  "A result that beats other cases").
 - **Stopping**: the workflow disabled on its page, at once; or `"paused": true` in `hive/project.json`.
 - **What goes wrong in the hive itself**: an issue of `Bee-ruche/hive`, from its templates, which the architect
   posts or not; a weakness, privately (`SECURITY.md`).

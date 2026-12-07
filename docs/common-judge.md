@@ -401,11 +401,41 @@ or `judge.metrics`, or a new pin of the hive, which brings the judge's own code)
 against the judge as it was is judged by the judge as it is, and a refusal it then draws (`judge_refused`,
 `goal_not_met`, `requirement_not_met`) counts as any such refusal does, a failure of its member's on the task.
 
-So a change of the judge lands while no deal is live:
-- just before merging it, `hive tally` shows no task `dealt`; a deal that is live ends with its candidate's verdict,
-  or once its time is up (`deal_hours`, then `grace_hours`): wait for it;
-- deals start only at a run: merge right after the check, and read the tally again after the change lands. A deal
-  dealt in between was dealt against the judge as it was: read its verdict knowing that;
+So a change of the judge lands while no deal is live, between two runs:
+- just before merging it, no run of the hive is planning, judging or writing. A run's `record` writes the deals its
+  plan dealt a few minutes after the run starts: while a run's `plan` or `record` goes on, the tally cannot see the
+  deals it makes, and a deal `record` writes after the tally was read is one the check missed. GitHub lists the runs
+  that are not over, and the jobs of each that are not (`<PROJECT>` is `owner/name`; `hive.yml` the caller's file):
+
+  ```bash
+  gh run list --repo <PROJECT> --workflow hive.yml --limit 20 --json databaseId,status \
+    --jq '.[] | select(.status != "completed") | "\(.databaseId) \(.status)"' |
+  while read -r id status; do
+    echo "run $id ($status), jobs not over: $(gh run view "$id" --repo <PROJECT> --json jobs \
+      --jq '[.jobs[] | select(.status != "completed") | .name] | join(", ")')"
+  done
+  ```
+
+  Between two runs it prints nothing, or runs `in_progress` whose one job not over is the one that asks for the next
+  run (`next / next` with the example caller): such a run's `plan`, `record`, `judge` and `apply` are over (`hive /
+  plan` and so on, with the example caller), and it only waits to ask for the next run. Any other job not over, a run
+  `queued`, `pending`, `waiting` or `requested`, or a run with no job listed yet, is a run that deals or is about to:
+  wait for it;
+- then `hive tally` shows no task `dealt`; a deal that is live ends with its candidate's verdict, or once its time is
+  up (`deal_hours`, then `grace_hours`): wait for it;
+- deals start only at a run: merge right after both checks (the next run starts `next_minutes` after the last one
+  began, at once when the last ran longer), and read the tally again after the change lands. A deal dealt in between
+  was dealt against the judge as it was: read its verdict knowing that;
+- where runs follow one another with no gap between them (each longer than `next_minutes`), disable the workflow
+  first ([hosting.md](hosting.md), "Stopping the hive"): the run in flight goes on to its end and no other starts, its
+  request for the next run included. Check, merge, then enable the workflow again and start a run by hand (`gh
+  workflow run hive.yml`): the chain of next runs stopped with the request GitHub refused;
+- every merge that brings the change where it is read is made so: the settings and the pin act from their merge on
+  the published branch; the judge's files from the merge that brings the published branch into the branch the hive
+  writes, where the judge reads them. Make both merges with these checks. The second needs them most: a run's
+  `record` and `apply` write nothing once the published branch has moved since their plan, but a merge into the hive's
+  branch moves nothing they look at, so a run in flight then writes the deals it dealt against the judge's files as
+  they were;
 - where the change cannot wait, the architect closes the task a deal holds, by a commit of their own on
   `hive/tasks.jsonl` (the cutter's gate never closes a dealt task): the next run ends that deal at no cost to its member,
   and a candidate it finds for it is set aside, not refused ([protocol.md](protocol.md), "How tasks are dealt"); cut the
@@ -429,6 +459,14 @@ unless it is the code expected, and a refusal for another reason than the one th
 `judge.reason`, against `bee/judge/known-failure.reason`) fails too; each action is named by a commit; the workflow
 holds no secret, reads only (`contents: read`), and no checkout keeps a credential (`persist-credentials: false`). A
 check under `set +e` whose command is not the step's last passes whatever it finds.
+
+**A project that runs without it, or with a copy older than the reference, adopts it.** The doctor's NOTE
+`judge-check` says what the project's own lacks: no workflow that checks out `Bee-ruche/hive`, a step of more than one
+command that does not begin with `set -euo pipefail`, a failure let pass, no step that compares the commit it checks
+out with the caller's, no known failure. Copy the reference, keep the project's own checks as steps written its way,
+and write in it the pin, the branches and the known failure. The known failure adds files under `bee/judge/`
+(`known-failure/` and `known-failure.reason`), the judge's own folder: merge them as a change of the judge ("Changing
+the judge while deals run"), between two runs with no deal live, on the published branch and into the hive's branch.
 
 ## Versions
 

@@ -354,6 +354,17 @@ an AI cutter whose architect writes none starves. Write them before it does:
   with other words (`backlog-changed`): a cut that ran in between may have given that id to a task of its own (one cut
   again from a stuck task takes the next free number), and the line is then skipped. Write it again under a new id.
 
+**A result that beats other cases.** Where the judge takes one result per case and the project keeps the best known
+of each (a records judge: sphereBee keeps a spherical code per dimension and size, its records in `records.tsv`), an
+accepted result may beat neighbouring cases too, which no task asked for and the tip's report does not show (the
+tip's own result for those cases did not change). Dropping a point of a spherical code for n points gives a code for
+n-1 whose largest cosine is no larger: a new record for n may beat the record for n-1, and so on down. After each
+acceptance, the architect checks the project's records for the cases the accepted result beats by such a rule, which
+the charter states, and cuts a task for each one it beats: that case's result, derived from the accepted one and
+written as the project writes a result, its goal on that case's own figure, against what the tip already has
+(`goals-tip`). The AI cutter does not: it never reads a candidate, nor a file a volunteer wrote beyond the outline
+("What the cutter reads, and what it never reads").
+
 ## The deterministic cutter
 
 `hive.py cut --out <file>` reads the settings, the tasks and the backlog on the published branch, the ledger through

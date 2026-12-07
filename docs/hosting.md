@@ -102,6 +102,15 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   written otherwise is CANNOT. A caller without such a job is no fault: a NOTE says the runs then come only when
   GitHub's schedule or a person starts one. Where no job calls the run at all, `caller` says MISSING and this line
   says nothing.
+- `judge-check`, for each workflow of the published branch that checks out `Bee-ruche/hive` (`repository:`): the
+  project's check of its judge ([common-judge.md](common-judge.md), "The project's judge check"). Its `ref:` is the
+  third line that names the hive's commit: none, the forty zeros, something other than a full commit id, or another
+  commit than the caller's run is WRONG; an expression is CANNOT. Then a NOTE names what it lacks of the reference
+  (`examples/project/.github/workflows/judge-check.yml`), read as text: a step that runs more than one command and
+  does not begin with `set -euo pipefail`; `set +e`, `|| true`, `|| :` or `continue-on-error`; no line that names the
+  caller's file (the step that compares the commits); no line that names a known failure, or the reference's
+  `bee/judge/known-failure/` named but missing from the published branch, or its `.reason` empty. OK when none of it.
+  With no such workflow, a NOTE names the reference to adopt (CANNOT when some workflow files could not be read).
 - `hive-commit`: the commit the caller names is on the hive's main, as the clone the command runs from knows it. The
   line also names that clone's own commit: the run uses the pinned one, whatever the doctor runs at. It is CANNOT when
   that tree is no clone, does not hold the commit, or does not show it on its main, which may be older than the
@@ -644,7 +653,13 @@ So the lead copies the id from the main branch of `Bee-ruche/hive` itself, and a
 code is: a `CODEOWNERS` line that names the project's maintainers for `.github/workflows/hive.yml`, with a ruleset on
 the published branch that requires a pull request and the code owners' review, so that no one changes the pin alone.
 
-**Taking a newer version is changing that line, and nothing else**, unless the hive's own change says otherwise. A
+**Taking a newer version is changing the lines that name that commit, and nothing else**, unless the hive's own
+change says otherwise. Three lines name it, and all three name the same commit: in the caller, the `uses:` line of
+`run.yml` and the `uses:` line of `next.yml`; in the project's judge check (`.github/workflows/judge-check.yml`), the
+`ref:` of its checkout of `Bee-ruche/hive`, which the reference's first step holds equal to both
+([common-judge.md](common-judge.md), "The project's judge check"). The doctor says WRONG while they differ
+(`next-run`, `judge-check`). A new pin brings the judge's own code, so it lands as a change of the judge does: between
+two runs, with no deal live ([common-judge.md](common-judge.md), "Changing the judge while deals run"). A
 newer commit reads the state an older one wrote; a file of the state that an older commit does not know (`tip.json`,
 for one) is neither read nor saved by it, and stays as it is. The proof at the tip ([cutter.md](cutter.md)) acts in a
 project from the first run whose caller names a commit that holds it; until then the project's cutter publishes a

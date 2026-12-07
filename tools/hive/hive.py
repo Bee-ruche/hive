@@ -9709,6 +9709,19 @@ WORKFLOW_BYTES = 256 << 10  # a workflow file larger than this is not read
 WORKFLOWS_MOST = 100  # the most workflow files the doctor reads
 JOB_LINES_MOST = 200  # how far from its « uses: » line the doctor looks for the « if: » of the same job, each way
 CALLERS_SHOWN = 10  # the most callers the doctor says one line each of (it says how many more there are)
+# The project's check of its judge (doctor_judge_check): a workflow step that checks out Bee-ruche/hive, the third line
+# that names the hive's commit; what it runs, read as text; and what the reference holds.
+HIVE_CHECKOUT = re.compile(r"""\s*repository:\s*["']?(?i:bee-ruche/hive)["']?\s*""")
+STEP_RUN = re.compile(r"(\s*)(-\s+)?run:\s*(.*)")
+STRICT_SET = re.compile(r"set\s+-([A-Za-z]*)o\s+pipefail\s*(?:;.*)?")
+LET_PASS = (("set +e", re.compile(r"\bset\s+\+[A-Za-z]*e")), ("|| true", re.compile(r"\|\|\s*true\b")),
+            ("|| :", re.compile(r"\|\|\s*:(?=\s|;|\)|$)")), ("continue-on-error", re.compile(r"^\s*(?:-\s+)?continue-on-error:\s*(?!false\s*$)\S")))
+KNOWN_FAILURE = "bee/judge/known-failure"
+KNOWN_WORDS = re.compile(r"(?i)known[- ]failure")
+JUDGE_CHECK_EXAMPLE = "examples/project/.github/workflows/judge-check.yml"
+JUDGE_CHECK_DOC = "docs/common-judge.md, \"The project's judge check\""
+CHANGING_JUDGE = "docs/common-judge.md, \"Changing the judge while deals run\""
+PIN_LINES = "docs/hosting.md, \"Which version of the hive a project runs\""
 LINE_MOST = 600  # the longest line the doctor prints (a longer one is cut, and says so); lists are wrapped below it
 GAIN = re.compile(r"gain(?:_[a-z0-9_]+)?\Z")  # how the hive names a gain: gain, or gain_<measure> (the common judge's report, the relay's gain_total_bytes)
 # What the hive cannot read of a project's repository without its owner's account: its settings on GitHub
@@ -10733,7 +10746,7 @@ def doctor(args, repository, repo, listed):
     seen.commit = seen.branches[seen.published]
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("tasks", doctor_tasks), ("goals-require", doctor_goals),
-                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
+                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians)):
         guarded(out, check, step, seen)
@@ -11047,6 +11060,124 @@ def lacks_next(registry, commit):
     if git(registry, "cat-file", "-e", f"{commit}^{{commit}}", check=False).returncode != 0:
         return False
     return git_raw(registry, "cat-file", "-e", f"{commit}:{NEXT_WORKFLOW}").returncode != 0
+
+
+def doctor_judge_check(out, seen):
+    """The project's check of its own judge (docs/common-judge.md, "The project's judge check"), on a line of its own
+    (judge-check): each workflow of the published branch that checks out Bee-ruche/hive (« repository: », read as
+    caller_of reads the run's) is one. The commit it checks out is the third line that names the hive's commit, beside
+    the caller's run.yml and next.yml (docs/hosting.md, "Which version of the hive a project runs"): WRONG when it names
+    none, the forty zeros, something else than a full commit id, or another commit than the caller's run; CANNOT for an
+    expression. Then a NOTE names what it lacks of the reference (examples/project): set -euo pipefail first in each
+    step, nothing that lets a failure pass, a step that compares its commit with the caller's, and a known failure
+    the published branch holds. None of it is run. A project with no such workflow has a NOTE that names the reference."""
+    files, unread = workflow_files(seen.repo, seen.commit)
+    calls, _ = caller_of(seen.repo, seen.commit)
+    pins = sorted({call[1] for call in calls if call[1] != NO_COMMIT and is_sha(call[1])})
+    checks = [(path, lines, index) for path, lines in files for index, line in enumerate(lines) if HIVE_CHECKOUT.fullmatch(without_comment(line))]
+    if not checks:
+        out.say("CANNOT" if unread else "NOTE", "judge-check",
+                f"no workflow of {seen.published} checks out Bee-ruche/hive, so nothing checks the project's judge on its pull requests"
+                + (f" ({unread} workflow file(s) not read: a link, a folder, or too large)" if unread else "")
+                + f": {JUDGE_CHECK_EXAMPLE} is the reference to copy ({JUDGE_CHECK_DOC}); its known failure adds files to the "
+                  f"judge's folder, a change of the judge ({CHANGING_JUDGE})")
+        return
+    for path, lines, index in checks[:CALLERS_SHOWN]:
+        ref = job_of(lines, index)[1].get("ref", (None, ""))[1].strip().strip("\"'").strip()
+        pinned = False
+        if not ref:
+            out.say("WRONG", "judge-check", f"it checks out Bee-ruche/hive with no ref, so it checks the hive's main as that moves, not the "
+                                            f"commit the run names: write that commit ({PIN_LINES}): {path}")
+        elif ref == NO_COMMIT:
+            out.say("WRONG", "judge-check", f"the forty zeros name no commit: write the commit that the caller's run.yml and next.yml "
+                                            f"lines name ({PIN_LINES}): {path}")
+        elif "${{" in ref:
+            out.say("CANNOT", "judge-check", f"it checks out Bee-ruche/hive at an expression this command does not read: {path}: {safe_text(ref, 80)}")
+        elif not is_sha(ref):
+            out.say("WRONG", "judge-check", f"it checks out Bee-ruche/hive at {safe_text(ref, 80)}, not a commit's full id ({PIN_LINES}): {path}")
+        elif pins and ref not in pins:
+            out.say("WRONG", "judge-check", f"it checks out Bee-ruche/hive at {ref}, and the caller runs the hive at {', '.join(pins)}: it "
+                                            f"checks another judge than the one the run uses. Three lines name the hive's commit, the "
+                                            f"caller's run.yml and next.yml and this one, and they move together ({PIN_LINES}): {path}")
+        else:
+            pinned = True
+        lacks = judge_check_lacks(seen, lines, calls)
+        if lacks:
+            out.say("NOTE", "judge-check", f"{path} lacks what the reference holds ({JUDGE_CHECK_EXAMPLE}, {JUDGE_CHECK_DOC}): "
+                                           + "; ".join(lacks) + f". Adopting the reference's known failure adds files to the judge's "
+                                           f"folder, a change of the judge ({CHANGING_JUDGE})")
+        elif pinned:
+            out.say("OK", "judge-check", f"{path} checks out Bee-ruche/hive at {ref}" + (", the commit the caller runs" if pins else "")
+                    + ", and holds what the reference holds: set -euo pipefail first in each step, no failure let pass, its commit "
+                      "compared with the caller's, a known failure")
+    if len(checks) > CALLERS_SHOWN:
+        out.say("NOTE", "judge-check", f"{len(checks) - CALLERS_SHOWN} more checkout(s) of Bee-ruche/hive, not shown here")
+
+
+def judge_check_lacks(seen, lines, calls):
+    """What a judge check (the lines of its workflow) lacks of the reference, each said in a few words, or []: read as
+    text, never run (doctor_judge_check)."""
+    lacks, code = [], [without_comment(line) for line in lines]
+    scripts = run_scripts(lines)
+    loose = [number for number, first, alone in scripts if not alone and not strict_shell(first)]
+    if not scripts:
+        lacks.append("no step runs a command")
+    elif loose:
+        lacks.append(f"set -euo pipefail is not the first line of the step at line(s) {', '.join(map(str, loose[:8]))}"
+                     + (f" and {len(loose) - 8} more" if len(loose) > 8 else "") + ", as the reference begins every step that runs more "
+                     "than one command: a failure there may not fail the job")
+    passed = [f"{name} (line {number})" for number, text in enumerate(code, 1) for name, pattern in LET_PASS if pattern.search(text)]
+    if passed:
+        lacks.append(f"a failure let pass: {', '.join(passed[:8])}" + (f" and {len(passed) - 8} more" if len(passed) > 8 else ""))
+    callers = sorted({call[0].rpartition("/")[2] for call in calls}) or ["hive.yml"]
+    if not any(name in text for text in code for name in callers):
+        lacks.append(f"no step compares the commit it checks out with the caller's ({', '.join(callers)}): a pin moved on one line "
+                     "alone goes unseen")
+    if not any(KNOWN_WORDS.search(text) for text in code):
+        lacks.append(f"no step names a known failure, which the judge must refuse (the reference's: {KNOWN_FAILURE}/, its reason in "
+                     f"{KNOWN_FAILURE}.reason): a judge that refuses nothing would pass")
+    elif any(KNOWN_FAILURE in text for text in code) and not known_failure_held(seen.repo, seen.commit):
+        lacks.append(f"{seen.published} holds no {KNOWN_FAILURE}/ folder, or no words in {KNOWN_FAILURE}.reason, which its "
+                     "known failure needs")
+    return lacks
+
+
+def run_scripts(lines):
+    """[(line number, the first line of its script, stripped, whether it is one command)] of each step's « run: » of a
+    workflow: a block's first line that is not blank, or the line itself, which is one command when it holds no « | »,
+    « ; » or « & » (it fails the step whenever it fails). A « run: » with nothing after it (defaults: run: shell:) is no
+    step."""
+    found = []
+    for index, line in enumerate(lines):
+        step = STEP_RUN.fullmatch(without_comment(line))
+        if not step or not step.group(3):
+            continue
+        value, depth = step.group(3), len(step.group(1)) + len(step.group(2) or "")
+        if value[0] in "|>":
+            body = [other for other in lines[index + 1:index + 1 + JOB_LINES_MOST] if other.strip()]
+            first = body[0].strip() if body and len(body[0]) - len(body[0].lstrip(" ")) > depth else ""
+        else:
+            first = value.strip().strip("\"'")
+        found.append((index + 1, first, value[0] not in "|>" and not re.search(r"[|;&]", first)))
+    return found
+
+
+def strict_shell(first):
+    """Whether a script's first line is set -euo pipefail (its letters in any order, e and u among them)."""
+    strict = STRICT_SET.fullmatch(first)
+    return bool(strict) and {"e", "u"} <= set(strict.group(1))
+
+
+def known_failure_held(repo, commit):
+    """Whether the commit holds the reference's known failure: the folder, and words in its reason file."""
+    folder = git_raw(repo, "--literal-pathspecs", "ls-tree", "-z", need_sha(commit), "--", KNOWN_FAILURE)
+    if folder.returncode != 0 or not folder.stdout.startswith(b"040000 tree "):
+        return False
+    try:
+        reason = blob_at(repo, commit, KNOWN_FAILURE + ".reason")
+    except HiveError:
+        return False
+    return bool(reason and reason.strip())
 
 
 def doctor_branch(out, seen):
