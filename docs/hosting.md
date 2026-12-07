@@ -121,7 +121,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   versions of the live deals, each with its live deals and the latest of their ends; a NOTE when two or more are live
   (each run rebuilds the older ones for their candidates), when `judge.retire` names a version no live deal holds (take
   it out), and when the current judge, measuring an acceptance under an older version again, finds it worse (work to
-  cut: the tally's `judges.regressions`). Nothing for a ledger whose deals name no version.
+  cut: the tally's `judges.regressions`), or could not measure it (the tally's `judges.unmeasured`: judge it by hand if it
+  matters). Nothing for a ledger whose deals name no version.
 - `branch`: the branch the hive writes exists.
 - `judge`: what the project's kind of judge needs, at the tip of the branch the hive writes, where the judge reads it:
   - the common judge: its plugin, read as a file and never loaded (the judge checks its contract when it loads it);

@@ -357,8 +357,8 @@ an AI cutter whose architect writes none starves. Write them before it does:
 **What an older judge let in.** Each deal is judged by the judge version it was dealt under
 ([common-judge.md](common-judge.md), "Changing the judge while deals run"), and an acceptance under an older version
 is measured again by the current judge at a later run. The tally lists in `judges.regressions` those the current judge
-refuses (`failing`), finds short of a requirement (`short` names them) or could not judge (`unknown`), each with its
-commit, its task and the current judge's figures. Nothing is undone: each is work for a task that wins back what the
+refuses (`failing`) or finds short of a requirement (`short` names them), each with its commit, its task and the current
+judge's figures; those it could not judge (`unknown`, three runs) are in `judges.unmeasured`, and say nothing either way. Nothing is undone: each is work for a task that wins back what the
 current judge finds lost, cut as any task is, its goal on the figure that fell.
 
 **A result that beats other cases.** Where the judge takes one result per case and the project keeps the best known

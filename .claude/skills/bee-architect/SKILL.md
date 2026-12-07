@@ -619,7 +619,8 @@ and so does opening a project to any account (the `open` preset). Say so to the 
   `hive doctor`. An older version retires by itself once its last deal ends (`deal_hours`, then `grace_hours`); the
   tally (`judges.live`) and the doctor (`judges`) name the versions live. Each acceptance under an older version is
   measured again by the current judge at the next run: what it finds worse is listed in the tally
-  (`judges.regressions`) and the doctor's NOTE `judges`, and is work to cut, never a refusal. **A change that closes a
+  (`judges.regressions`) and the doctor's NOTE `judges`, and is work to cut, never a refusal (what it could not measure is in
+  `judges.unmeasured`). **A change that closes a
   hole** (the older judge lets wrong work through): with the architect's yes, add the older version to `judge.retire`
   on `<published>` (`{"<version>": "<why, one line>"}`): its live deals are then judged by the current judge, a refusal
   at no cost to their members, and their feed and `hive next` say so. Rare and explicit; take the entry out once the

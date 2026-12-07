@@ -525,7 +525,8 @@ JUDGE_ID = re.compile(r"[0-9a-f]{12}\Z")
 OLDER_JUDGES_MOST = 3  # the most older versions one run rebuilds for its candidates (older_judges); a deal under another: judge_retired
 RETIRE_MOST = 16  # the most versions a project's file retires at once (judge.retire)
 REBASELINES_PER_RUN = 2  # the most acceptances under an older version a run measures again under the current judge (rebaselines_due)
-OLDER_IMAGE_SECONDS = 3600  # the longest the image step gives an older version's image (older_image)
+REBASELINE_TRIES = 3  # the most runs an acceptance is measured again while the current judge cannot judge it (« unknown »)
+OLDER_IMAGE_SECONDS = 3600  # the longest the image step gives the older versions' images, all of them together (older_image)
 HIVE_ADDRESS = "https://github.com/Bee-ruche/hive"  # where an older pin of the hive is fetched from (fetch_pin)
 ACCOUNT_AGE_MOST = 3650  # the oldest a project may ask an account to be (members.min_account_age_days): ten years
 MEMBERS_NAMED_MOST = 1000  # the most accounts a project's file names in members.only and members.banned together (members_named_refusal)
@@ -1511,7 +1512,7 @@ class Ledger:
       ruling    a guardian's ruling that did not end in an integration (void, or its commit refused again): once per ruling
       duty      the hive dealt a duty of a role to a trusted account       once per role and run
       duty-end  a duty ended: its time ran out, or its account gave it back  once per duty
-      rebaseline  an acceptance under an older judge version measured again by the current judge  once per commit
+      rebaseline  an acceptance under an older judge version measured again by the current judge  once per commit and run
 
     A ruling that ends in an integration is answered by a verdict like any other, which names the ruling too: either
     way a ruling has one answer, and the line that gives it is told from every other by the ruling's own id (mark).
@@ -1581,7 +1582,7 @@ class Ledger:
         if event.get("type") in ("deal", "expired"):
             return (event.get("type"), event.get("task"), event.get("run"))
         if event.get("type") == "rebaseline":
-            return ("rebaseline", event.get("commit"))
+            return ("rebaseline", event.get("commit"), event.get("run"))
         return (event.get("type"), event.get("sha"), event.get("commit"), event.get("run"), event.get("kind"))
 
     def digest(self, lines=None):
@@ -5707,7 +5708,8 @@ def rebaselines_due(repo, ledger, plan_):
     """The acceptances this run measures again under its own judge, REBASELINES_PER_RUN at most, the oldest first:
     commits the ledger says were accepted by an older version (a verdict's « judged_by » that is not the plan's version),
     on the branch the hive writes (an ancestor of the plan's tip), with one parent, that no « rebaseline » line answers
-    yet. [{« commit », « parent », « task », « from »: the version that accepted it}]. The judging step and the write step
+    yet, or only « unknown » ones, fewer than REBASELINE_TRIES. [{« commit », « parent », « task », « from »: the version that
+    accepted it}]. The judging step and the write step
     work them out alike, from the same plan and the same ledger, before this run answers anything; the write step takes
     the judging step's answers for these commits alone. An acceptance under an older version became the tip, and the
     current judge measures every later candidate against it: what it finds worse there is work to cut (a task), not a
@@ -5715,7 +5717,13 @@ def rebaselines_due(repo, ledger, plan_):
     current = plan_.get("judge")
     if current is None:
         return []
-    answered = {e.get("commit") for e in ledger.events if e.get("type") == "rebaseline"}
+    answered, tries = set(), {}
+    for e in ledger.events:
+        if e.get("type") == "rebaseline" and e.get("answer") in ("passing", "failing"):
+            answered.add(e.get("commit"))
+        elif e.get("type") == "rebaseline" and isinstance(e.get("commit"), str):
+            tries[e["commit"]] = tries.get(e["commit"], 0) + 1
+    answered |= {commit for commit, n in tries.items() if n >= REBASELINE_TRIES}  # (unknown that many times: measured no more)
     due = []
     for e in ledger.events:
         older = e.get("judged_by")
@@ -6312,7 +6320,7 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
     unused = [{"type": "unused", "at": iso(instant), "run": run, "task": o["task"], "deal": o["deal"],
                "member_id": o["member_id"], "repo_id": o["repo_id"], "sha": o["sha"],
                **({"ruling": o["admit"]["ruling"]} if o.get("admit") else {})} for o in outcomes[len(kept):]
-              if o is not unsure and (o["judged"] or o["result"] == "error")]
+              if o is not unsure and (o["judged"] or o.get("reason") == "judge_changed" or o["result"] == "error")]
     # The rulings the plan found void are answered here, by the step that has seen the project's tip where the plan
     # saw it: what the plan read of the promised pushes (landed or not, at that tip) is what holds now. One that lost
     # the draw on a commit is answered with the ruling that won it, and not before (void_lines): in the same write,
@@ -7578,12 +7586,17 @@ def cmd_image(args):
     if made_it.returncode != 0:
         raise HiveError(f"the judge's image could not be made ({config['judge']['kind']}, code {made_it.returncode}): nothing is judged")
     checked = read_plan(made, config)[1]
+    until = time.monotonic() + OLDER_IMAGE_SECONDS  # (one time for all of them: the judging comes after, in the same job)
     if args.state and checked.get("judge"):
         for version in older_judges(Ledger(args.state), checked, config):
-            older_image(args.registry, args.pins, args.repo, repository, version, checked["judge"])
+            left = until - time.monotonic()
+            if left < 60:
+                log(f"judge version {version['id']}: no time left for its image: its candidates end at no cost")
+                continue
+            older_image(args.registry, args.pins, args.repo, repository, version, checked["judge"], seconds=left)
 
 
-def older_image(registry, pins, repo, repository, version, current, address=HIVE_ADDRESS, allow_local=False):
+def older_image(registry, pins, repo, repository, version, current, address=HIVE_ADDRESS, allow_local=False, seconds=None):
     """The image of an older judge version this run rebuilds (older_judges), made in the image step: by the hive's code
     that version runs (the run's own, or its pin's tree, fetched here: fetch_pin) from the project's tree at the commit
     of the published branch the version names, as the image of the run's own judge is made from the published branch.
@@ -7603,7 +7616,7 @@ def older_image(registry, pins, repo, repository, version, current, address=HIVE
         module = hive_at(code, registry)
         materialize(repo, tree_of(repo, version["settings"]), work / "tree")
         made_it = subprocess.run(module.judge_image(str(code), read[0]["judge"]["kind"], work / "tree", module.judge_options(*read)),
-                                 stdin=subprocess.DEVNULL, timeout=OLDER_IMAGE_SECONDS)
+                                 stdin=subprocess.DEVNULL, timeout=seconds or OLDER_IMAGE_SECONDS)
         if made_it.returncode != 0:
             raise HiveError(f"code {made_it.returncode}")
         return True
@@ -7755,11 +7768,12 @@ def judges_tallied(ledger, config):
     measured = [e for e in ledger.events if e.get("type") == "rebaseline"]
     if set(live) <= {"none"} and not config["judge"].get("retire", {}) and not measured:
         return {}
-    kept = [rebaseline_entry(e) for e in measured]
-    kept = [e for e in kept if e is not None]
+    kept = [e for e in map(rebaseline_entry, measured) if e is not None]
+    settled = {e["commit"] for e in kept if e["answer"] != "unknown"}
+    unknown = {e["commit"]: e for e in kept if e["answer"] == "unknown" and e["commit"] not in settled}  # (the latest try of each)
     return {"judges": {"live": live, "retired": sorted(config["judge"].get("retire", {})),
                        "regressions": [e for e in kept if e["answer"] == "failing" or (e["answer"] == "passing" and e["short"])],
-                       "unmeasured": [e for e in kept if e["answer"] == "unknown"]}}
+                       "unmeasured": list(unknown.values())}}
 
 
 def rebaseline_entry(line):
@@ -9074,10 +9088,13 @@ def older_judges(ledger, plan_, config):
     """The older versions this run rebuilds (judged_under): those its candidates were dealt under, the latest deal's
     first, OLDER_JUDGES_MOST at most. The image step builds their images and the judging step judges with them; a
     candidate under any other is answered as one whose judge could not be rebuilt (judge_retired)."""
-    current, latest = plan_.get("judge"), {}
+    current, latest, done = plan_.get("judge"), {}, ledger.done()
     for entry in plan_.get("queue", ()):
-        if entry.get("long") or entry.get("heavy") or entry.get("large"):
-            continue  # (refused before the judge: it needs no judge rebuilt)
+        marks = ledger.ruling_marks(entry["admit"]["ruling"]) if entry.get("admit") else ledger.marks(entry["task"], entry["member_id"], entry["deal"])
+        strikes = sum(1 for kind, unproven in marks if kind in ("judge", "hive", "push") and not unproven)
+        if entry.get("long") or entry.get("heavy") or entry.get("large") or entry["task"] in done or strikes >= JUDGE_ATTEMPTS \
+                or len(marks) >= UNANSWERED_RUNS:
+            continue  # (refused before the judge, as process refuses it: it needs no judge rebuilt)
         version, _ = judged_under(ledger, plan_, entry, config)
         if version is not None and version["id"] != current["id"]:
             at, _ = latest.get(version["id"], ("", None))

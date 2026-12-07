@@ -424,7 +424,8 @@ A candidate is judged by its deal's version, never by a newer one:
 - its pin's code: the run's own when the pin is the same, else the hive's tree at that pin, which the judging job's
   image step fetches from the hive's main (taken only where that commit is on main, before the run's own pin) and whose
   own `judge_of` makes the judge. The judge's files are taken by the version's own `protected` patterns, those of its
-  settings. Its judgement's time is its own setting, within the judging's total time, which is the current one's.
+  settings. Its judgement's time is its own setting; the judging's total time is the current one's, which counts the
+  current judge's longest judgement when it decides whether one more fits.
 
 The verdict's line names the version that judged it (`judged_by`). New deals get the current version. A guardian's
 ruling, the questions about the tip and `hive measure` use the current judge; so does a deal whose line names no
@@ -455,8 +456,8 @@ version whose image is the current one's makes nothing new; one whose plug-in as
 the Dockerfile, makes a second image. On GitHub's hosted runners nothing is kept from one run to the next: the cost is one more image build in
 each run that judges a candidate of that version, and a judgement of the tip under it when one of its candidates fails
 to judge, for at most `deal_hours` plus `grace_hours`. A run rebuilds at most three older versions (`OLDER_JUDGES_MOST`),
-those of the latest deals first.
-
+those of the latest deals first. The older versions' images get one hour in all (`OLDER_IMAGE_SECONDS`); a version whose image is
+not made in it ends its candidates at no cost.
 **A version that cannot be rebuilt ends its deals at no cost.** Its settings that no longer read at their commit, its
 files that cannot be put in a tree, its pin's code that cannot be fetched or does not hold the calls the run makes of it
 (`OLDER_CALLS`), more older versions in one run than it rebuilds, or its judge failing on the tip against itself while
@@ -471,7 +472,8 @@ they left, in any run, the judging step judges each such commit against its pare
 files (`rebaselines_due`, two a run at most, the oldest first), and the write step records the answer on a line of its
 own (`rebaseline`: the commit, its parent, its task, `from` the version that accepted it, `judge` the current one,
 `answer` « passing », « failing » or « unknown », the current judge's figures, and `short`, the project's requirements a
-passing answer misses), once per commit. Nothing is undone: the candidate was judged fairly by its own judge. What the
+passing answer misses), once per commit once the current judge answers (« unknown » is tried again at a later run,
+three runs at most). Nothing is undone: the candidate was judged fairly by its own judge. What the
 current judge finds worse (« failing », or « passing » with `short`) is work: the tally lists it (`judges.regressions`),
 the doctor says so (`judges`, a NOTE), and the cutter cuts tasks that win it back. An « unknown » (the current judge
 could not judge it: its machine, a piece it does not know) says nothing either way: the tally lists it apart

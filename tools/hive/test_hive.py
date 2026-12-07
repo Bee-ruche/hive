@@ -20936,6 +20936,26 @@ class TestJudgeVersions(Base):
         self.assertEqual([(e["commit"], e["short"], e["report"]) for e in said["regressions"]],
                          [("c" * 40, ["gain"], {"gain": 0.1}), ("d" * 40, ["gain"], {"gain": 0.1})])
 
+    def test_an_acceptance_the_current_judge_cannot_judge_is_tried_again_three_runs_at_most(self):
+        first, second, result = self.accepted_under_version_one()
+        made = self.w.plan()
+        sh("git", "fetch", "--quiet", "origin", cwd=self.w.bench)
+        ledger = hive.Ledger(self.w.state)
+        unknown = {"type": "rebaseline", "at": NOW, "commit": result["commit"], "parent": result["tip"], "task": first["task"],
+                   "from": first["judge"]["id"], "judge": second["judge"]["id"], "answer": "unknown", "report": {}, "short": []}
+        for run in ("r1", "r2"):
+            ledger.append([{**unknown, "run": run}])
+            self.assertEqual([d["commit"] for d in hive.rebaselines_due(self.w.bench, ledger, made)], [result["commit"]], run)
+        ledger.append([{**unknown, "run": "r2"}])
+        self.assertEqual(len([e for e in ledger.events if e["type"] == "rebaseline"]), 2, "once per commit and run")
+        ledger.append([{**unknown, "run": "r3"}])
+        self.assertEqual(hive.rebaselines_due(self.w.bench, ledger, made), [], "three times unknown: measured no more")
+        said = hive.judges_tallied(ledger, self.w.load()[0])["judges"]
+        self.assertEqual(([e["commit"] for e in said["unmeasured"]], said["regressions"]), ([result["commit"]], []), "listed once, apart")
+        ledger.append([{**unknown, "run": "r4", "answer": "failing"}])
+        said = hive.judges_tallied(ledger, self.w.load()[0])["judges"]
+        self.assertEqual(([e["commit"] for e in said["regressions"]], said["unmeasured"]), ([result["commit"]], []), "an answer settles it")
+
     def test_the_calls_a_run_makes_of_an_older_pin_keep_their_signatures(self):
         """What a later run calls of this pin's hive.py when this pin is an older one (hive.OLDER_CALLS): their names and
         the parameters the calls give. Change them and runs under a later pin can no longer rebuild this pin's judge."""
