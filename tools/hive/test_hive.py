@@ -10433,7 +10433,7 @@ if (( pause > 0 )); then
   say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts at most every $MINUTES minutes"
   sleep "$pause"
 fi
-listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status) \(.head_branch) \(.created_at)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; exit 0; }
+listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status) \(.head_branch) \([.created_at, .run_started_at] | max)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; exit 0; }
 recent="$(date -u -d "6 hours ago" +%Y-%m-%dT%H:%M:%SZ)"  # a run older than that, not over, is a ghost: not counted
 soon="$(date -u -d "30 minutes ago" +%Y-%m-%dT%H:%M:%SZ)"  # one older than that, made before this run, with no job, is a ghost too
 [[ -n "$recent" && -n "$soon" ]] || { warn "the time six hours or 30 minutes ago could not be told: every run of $file on $branch that is not over counts, a ghost too"; recent=""; soon=""; }
@@ -10441,7 +10441,7 @@ made="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" '$1 == own && NF == 4 { p
 [[ "$made" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || made=""  # when this run was made, or no run is asked about its jobs
 ghost() { warn "$*"; [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || echo "next run: $*" >> "$GITHUB_STEP_SUMMARY"; }
 ghosts="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 < recent { print $1 " " $2 " since " $4 }')"
-[[ -z "$ghosts" ]] || ghost "a ghost run of $file on $branch is skipped, not counted: not over after more than 6 hours (${ghosts//$'\n'/, }); if it is stuck, cancel it by hand (gh run cancel <id>)"
+[[ -z "$ghosts" ]] || ghost "a ghost run of $file on $branch is skipped, not counted: not over after more than 6 hours (${ghosts//$'\n'/, }); if it is stuck, cancel it by hand (gh run cancel ID)"
 others="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" -v soon="$soon" -v made="$made" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 >= recent && !($1 ~ /^[1-9][0-9]*$/ && $4 < soon && $4 < made) { print $1 " " $2 }')"
 [[ -z "$others" ]] || { say "a run of $file already waits or runs (${others//$'\n'/, }): no run is asked"; exit 0; }
 older="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" -v soon="$soon" -v made="$made" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 >= recent && $1 ~ /^[1-9][0-9]*$/ && $4 < soon && $4 < made { print $1 " " $2 " since " $4 }')"
@@ -10483,7 +10483,7 @@ fi
                   "uses": "Bee-ruche/hive/.github/workflows/next.yml@" + "0" * 40, "with": {"next_minutes": 20}}
     JOBS = "api repos/Bee-ruche/toyBee/actions/runs/123/jobs?per_page=100 --jq [.jobs[].started_at | select(. != null)] | min // empty"
     RUNS = ('api repos/Bee-ruche/toyBee/actions/workflows/hive.yml/runs?per_page=50 --jq .workflow_runs[] | select(.status != "completed") | '
-            '"\\(.id) \\(.status) \\(.head_branch) \\(.created_at)"')
+            '"\\(.id) \\(.status) \\(.head_branch) \\([.created_at, .run_started_at] | max)"')
     DISPATCH = "api --method POST repos/Bee-ruche/toyBee/actions/workflows/hive.yml/dispatches -f ref=master"
 
     @staticmethod
@@ -10585,9 +10585,9 @@ fi
                           "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=1", "repos/$REPOSITORY/actions/workflows/$file/dispatches"])
         self.assertEqual(self.STEP.count("gh api"), 2, "the helper's two tries, and no other call of gh")
         self.assertEqual(len(re.findall(r"github\.token", self.uncommented)), 2, "the check's one question, and this step's")
-        self.assertEqual([self.STEP.count(word) for word in ("$4 < recent", "$4 < soon", "$4 < made", "<id>")], [1, 2, 2, 1])
-        self.assertIsNone(re.search(r"<(?!=)", re.sub(r"\$4 < (?:recent|soon|made)", "", self.STEP).replace("<id>", "")),
-                          "no file read in, no here-string, no process read: but awk's < (comparisons of times), the word <id> of a warning, "
+        self.assertEqual([self.STEP.count(word) for word in ("$4 < recent", "$4 < soon", "$4 < made", "<id>")], [1, 2, 2, 0])
+        self.assertIsNone(re.search(r"<(?!=)", re.sub(r"\$4 < (?:recent|soon|made)", "", self.STEP)),
+                          "no file read in, no here-string, no process read: but awk's < (comparisons of times), "
                           "and the shell's <= (comparisons of numbers), no <")
         for word in ("checkout", "./", "~/", "/tmp", "GITHUB_WORKSPACE", "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH"):
             self.assertNotIn(word, self.STEP, word)
@@ -10650,10 +10650,11 @@ data, text = json.loads(answer), lambda value: "null" if value is None else str(
 if jq == "[.jobs[].started_at | select(. != null)] | min // empty":
     found = [job["started_at"] for job in data["jobs"] if job["started_at"] is not None]
     print(min(found)) if found else None
-elif jq == '.workflow_runs[] | select(.status != "completed") | "\\(.id) \\(.status) \\(.head_branch) \\(.created_at)"':
-    for run in data["workflow_runs"]:
+elif jq == '.workflow_runs[] | select(.status != "completed") | "\\(.id) \\(.status) \\(.head_branch) \\([.created_at, .run_started_at] | max)"':
+    for run in data["workflow_runs"]:  # (jq's max: null below any string, and null when both are)
         if run["status"] != "completed":
-            print(" ".join(text(run[key]) for key in ("id", "status", "head_branch", "created_at")))
+            made = max((run[key] for key in ("created_at", "run_started_at") if run[key] is not None), default=None)
+            print(" ".join(text(value) for value in (run["id"], run["status"], run["head_branch"], made)))
 elif jq == ".total_count":
     print(data["total_count"])
 else:
@@ -10680,20 +10681,22 @@ else:
     @classmethod
     def runs_json(cls, runs):
         """The workflow's latest runs as GitHub lists them, newest first: each (id, status, head branch, made how many
-        seconds ago)."""
+        seconds ago[, re-run how many seconds ago])."""
         return json.dumps({"total_count": len(runs), "workflow_runs": [
-            {"id": run_id, "name": "Hive", "head_branch": branch, "head_sha": "ab" * 20, "path": ".github/workflows/hive.yml",
-             "event": "workflow_dispatch", "status": status, "conclusion": "success" if status == "completed" else None,
-             "workflow_id": 4242, "created_at": cls.at(ago), "updated_at": cls.at(ago), "run_started_at": cls.at(ago), "run_attempt": 1}
-            for run_id, status, branch, ago in runs]})
+            {"id": run[0], "name": "Hive", "head_branch": run[2], "head_sha": "ab" * 20, "path": ".github/workflows/hive.yml",
+             "event": "workflow_dispatch", "status": run[1], "conclusion": "success" if run[1] == "completed" else None,
+             "workflow_id": 4242, "created_at": cls.at(run[3]), "updated_at": cls.at(run[-1]), "run_started_at": cls.at(run[-1]),
+             "run_attempt": len(run) - 3}
+            for run in runs]})
 
     OWN = [(123, "in_progress", "master", 300), (99, "completed", "master", 1500)]
 
     def step(self, minutes="20", started_ago=300, runs=None, fails=None, ref=None, run_id=None, jq=False, hours_ago=True, language="C.UTF-8",
-             jobless=(), minutes_ago=True):
+             jobless=(), minutes_ago=True, jobs=None):
         """The step, run with bash -e as the runner runs it, gh and sleep replaced by stand-ins: gh answers this run's
         jobs (the first began `started_ago` seconds ago), the workflow's runs (`runs`: by default this one, in
-        progress, and an older one, over) and another run's jobs (none for a run in `jobless`, two for any other) in
+        progress, and an older one, over) and another run's jobs (none for a run in `jobless`, jobs[run] for a run in
+        `jobs`, two for any other) in
         GitHub's JSON, and fails the first fails[kind] times it is asked a kind of question (jobs, runs, ghost: another
         run's jobs, dispatch); date cannot tell the time six hours ago unless hours_ago, nor 30 minutes ago unless
         minutes_ago; the step's language is `language` (LANG and LC_ALL). (exit code, what it printed, the questions gh
@@ -10715,7 +10718,7 @@ else:
                        "RUN_ID": self.RUN_ID if run_id is None else run_id, "WORKFLOW_REF": self.REF if ref is None else ref, "GH_TOKEN": "t",
                        "JOBS_JSON": self.jobs_json(started_ago), "RUNS_JSON": self.runs_json(self.OWN if runs is None else runs),
                        "USE_JQ": "1" if jq else "0", "LANG": language, "LC_ALL": language, "GITHUB_STEP_SUMMARY": str(folder / "summary"),
-                       "GHOST_JOBS": json.dumps({str(run): 0 for run in jobless}),
+                       "GHOST_JOBS": json.dumps({**{str(run): held for run, held in (jobs or {}).items()}, **{str(run): 0 for run in jobless}}),
                        **{f"FAIL_{kind}": str(count) for kind, count in (fails or {}).items()}}
         ran = subprocess.run(["bash", "-e", "-c", self.STEP], env=environment, capture_output=True, text=True, timeout=60)
         asked = (folder / "gh.log").read_text().splitlines() if (folder / "gh.log").exists() else []
@@ -10782,7 +10785,7 @@ else:
         self.assertEqual((code, asked), (0, [self.JOBS, self.RUNS, self.DISPATCH]), said)
         self.assertRegex(said, r"::warning::next run: a ghost run of hive.yml on master is skipped, not counted: not over after more than 6 hours "
                                 r"\(124 queued since \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, 120 pending since \d{4}-")
-        self.assertIn("if it is stuck, cancel it by hand (gh run cancel <id>)", said)
+        self.assertIn("if it is stuck, cancel it by hand (gh run cancel ID)", said)
         self.assertRegex(self.summary, r"\Anext run: a ghost run of hive.yml on master is skipped, not counted: not over after more than 6 hours "
                                        r"\(124 queued since [^\n]*\n\Z", "the job's summary says it too")
         for branch in ("other", "master-2", None):
@@ -10807,10 +10810,18 @@ else:
                                        r"may refuse to cancel such a run: it is left, and each run skips it\)")
                 self.assertRegex(self.summary, rf"\Anext run: a ghost run of hive.yml on master is skipped, not counted: 124 {state} since [^\n]*\n\Z")
                 self.assertIn("next run: asked for the next run of hive.yml on master", said)
-        # The same run with jobs counts; so does one whose jobs cannot be read, with a warning.
-        code, said, asked, _ = self.step(runs=[own, (124, "queued", "master", 4000)])
-        self.assertEqual((code, asked, self.summary), (0, [self.JOBS, self.RUNS, self.ghost_jobs(124)], ""), said)
-        self.assertIn("next run: a run of hive.yml already waits or runs (124, 2 job(s)): no run is asked", said)
+        # The same run with jobs counts, one job or more; so does one whose jobs cannot be read, with a warning.
+        for held in (1, 2):
+            code, said, asked, _ = self.step(runs=[own, (124, "queued", "master", 4000)], jobs={124: held})
+            self.assertEqual((code, asked, self.summary), (0, [self.JOBS, self.RUNS, self.ghost_jobs(124)], ""), said)
+            self.assertIn(f"next run: a run of hive.yml already waits or runs (124, {held} job(s)): no run is asked", said)
+        # A run re-run since this one was made is as new as its re-run: waiting for the group, it counts, no question.
+        code, said, asked, _ = self.step(runs=[own, (124, "pending", "master", 9000, 600)], jobless={124})
+        self.assertEqual((code, asked), (0, [self.JOBS, self.RUNS]), said)
+        self.assertIn("a run of hive.yml already waits or runs (124 pending): no run is asked", said)
+        # This run re-run: its own time is its re-run's, and a run made since its first attempt, with no job, is a ghost.
+        code, said, asked, _ = self.step(runs=[(123, "in_progress", "master", 20000, 3600), (124, "queued", "master", 4000)], jobless={124})
+        self.assertEqual((code, asked), (0, [self.JOBS, self.RUNS, self.ghost_jobs(124), self.DISPATCH]), said)
         code, said, asked, slept = self.step(runs=[own, (124, "queued", "master", 4000)], jobless={124}, fails={"ghost": 2})
         self.assertEqual((code, asked, slept[-1]), (0, [self.JOBS, self.RUNS] + [self.ghost_jobs(124)] * 2, 30), said)
         self.assertIn("::warning::next run: the jobs of run 124 of hive.yml could not be read: it counts, no run is asked", said)

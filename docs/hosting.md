@@ -769,8 +769,10 @@ The second:
    When the start cannot be read, it waits `next_minutes` from now; it never waits longer.
 3. It lists the latest runs of the caller's workflow, and asks for nothing if a run other than its own, on the same
    branch and made in the last six hours, is not over (queued, waiting behind the concurrency group, in progress):
-   someone, the schedule or a script asked first. A ghost is not counted, so that it cannot stop the chain, and a
-   warning names it, in the run's log and in the job's summary (« a ghost run of ... is skipped, not counted »):
+   someone, the schedule or a script asked first. A run is made when GitHub makes it, or last re-runs it (the later
+   of its `created_at` and its `run_started_at`, which a re-run resets): a run re-run by hand is as new as the re-run.
+   A ghost is not counted, so that it cannot stop the chain, and a warning names it, in the run's log and in the
+   job's summary (« a ghost run of ... is skipped, not counted »):
    - a run older than six hours that is still not over (GitHub lost it, or it waits for a runner that never comes);
    - a run made before this one and more than 30 minutes ago that has no job, whatever its status (the jobs of each
      such run are asked of GitHub, `repos/<owner>/<name>/actions/runs/<id>/jobs`, three runs at most: a fourth

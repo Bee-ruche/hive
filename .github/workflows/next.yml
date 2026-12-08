@@ -7,12 +7,13 @@
 # and the page's jobs do (GitHub's answer is asked three times at most, and one that never comes is an error the job
 # says in its log and its summary). It waits until next_minutes have passed since this run began, then asks for a run of the caller's workflow, on the
 # branch this run ran on (a workflow_dispatch, which starts a run even when a run's own token makes it), unless a
-# run of that workflow on that branch, made in the last six hours, already waits or runs. A ghost is said, in the log
-# and the summary, and not counted: a run not over after six hours, or one made before this run and more than 30
-# minutes ago that has no job (GitHub lost it: it can wait for ever, and refuse to be cancelled; a run waiting for the
-# caller's concurrency group was made after this one, as GitHub cancels a waiting run when a newer one comes). A
-# failure is said and fails nothing: a run never turns red because of this job. next_minutes 0 (the default) asks for
-# nothing. tools/hive/test_hive.py (TestTheNextRunWorkflow) holds this file word for word: whoever changes a line
+# run of that workflow on that branch, made in the last six hours, already waits or runs (a run is made when GitHub
+# makes it, or last re-runs it: the later of created_at and run_started_at). A ghost is said, in the log and the
+# summary, and not counted: a run not over after six hours, or one made before this run and more than 30 minutes ago
+# that has no job (GitHub lost it: it can wait for ever, and refuse to be cancelled; a run waiting for the caller's
+# concurrency group was made after this one, as GitHub cancels a waiting run when a newer one comes). A failure is
+# said and fails nothing: a run never turns red because of this job. next_minutes 0 (the default) asks for nothing.
+# tools/hive/test_hive.py (TestTheNextRunWorkflow) holds this file word for word: whoever changes a line
 # here changes that test in the same commit, in sight of a reviewer.
 name: Hive next run
 on:
@@ -90,7 +91,7 @@ jobs:
             say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts at most every $MINUTES minutes"
             sleep "$pause"
           fi
-          listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status) \(.head_branch) \(.created_at)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; exit 0; }
+          listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status) \(.head_branch) \([.created_at, .run_started_at] | max)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; exit 0; }
           recent="$(date -u -d "6 hours ago" +%Y-%m-%dT%H:%M:%SZ)"  # a run older than that, not over, is a ghost: not counted
           soon="$(date -u -d "30 minutes ago" +%Y-%m-%dT%H:%M:%SZ)"  # one older than that, made before this run, with no job, is a ghost too
           [[ -n "$recent" && -n "$soon" ]] || { warn "the time six hours or 30 minutes ago could not be told: every run of $file on $branch that is not over counts, a ghost too"; recent=""; soon=""; }
@@ -98,7 +99,7 @@ jobs:
           [[ "$made" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || made=""  # when this run was made, or no run is asked about its jobs
           ghost() { warn "$*"; [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || echo "next run: $*" >> "$GITHUB_STEP_SUMMARY"; }
           ghosts="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 < recent { print $1 " " $2 " since " $4 }')"
-          [[ -z "$ghosts" ]] || ghost "a ghost run of $file on $branch is skipped, not counted: not over after more than 6 hours (${ghosts//$'\n'/, }); if it is stuck, cancel it by hand (gh run cancel <id>)"
+          [[ -z "$ghosts" ]] || ghost "a ghost run of $file on $branch is skipped, not counted: not over after more than 6 hours (${ghosts//$'\n'/, }); if it is stuck, cancel it by hand (gh run cancel ID)"
           others="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" -v soon="$soon" -v made="$made" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 >= recent && !($1 ~ /^[1-9][0-9]*$/ && $4 < soon && $4 < made) { print $1 " " $2 }')"
           [[ -z "$others" ]] || { say "a run of $file already waits or runs (${others//$'\n'/, }): no run is asked"; exit 0; }
           older="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" -v soon="$soon" -v made="$made" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 >= recent && $1 ~ /^[1-9][0-9]*$/ && $4 < soon && $4 < made { print $1 " " $2 " since " $4 }')"
