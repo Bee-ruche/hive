@@ -532,7 +532,10 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
   hive writes is a rule of the host's, and that rule is what holds if the settings' word were wrong:
   - on every branch but the hive's own (`branch`) and `hive-state`: "Restrict creations", "Restrict updates" and
     "Restrict deletions", with the maintainers in the bypass list and GitHub Actions not in it (the published branch
-    then moves by the maintainers alone);
+    then moves by the maintainers alone). The published branch's own rule is its architect's choice:
+    [architect.md](architect.md), "6. The repository's settings", recommends one under which publishing is a plain
+    merge, in place of "Restrict updates" there: updates only through a pull request whose check is green, with
+    "Restrict deletions" and "Block force pushes";
   - on the hive's own branch and on `hive-state`: "Block force pushes" and "Restrict deletions". The hive's pushes
     only add to them;
   - on tags: "Restrict creations".
@@ -766,14 +769,24 @@ The second:
    When the start cannot be read, it waits `next_minutes` from now; it never waits longer.
 3. It lists the latest runs of the caller's workflow, and asks for nothing if a run other than its own, on the same
    branch and made in the last six hours, is not over (queued, waiting behind the concurrency group, in progress):
-   someone, the schedule or a script asked first. An older run that is still not over is a ghost (GitHub lost it, or
-   it waits for a runner that never comes): it is not counted, so that it cannot stop the chain for ever, and a
-   warning names it, with how to cancel it by hand (below, "Is the chain alive?"). Should `date` not tell the time six
-   hours ago, a warning says so, and every run not over counts, a ghost too.
+   someone, the schedule or a script asked first. A ghost is not counted, so that it cannot stop the chain, and a
+   warning names it, in the run's log and in the job's summary (« a ghost run of ... is skipped, not counted »):
+   - a run older than six hours that is still not over (GitHub lost it, or it waits for a runner that never comes);
+   - a run made before this one and more than 30 minutes ago that has no job, whatever its status (the jobs of each
+     such run are asked of GitHub, `repos/<owner>/<name>/actions/runs/<id>/jobs`, three runs at most: a fourth
+     counts, and so does one whose jobs cannot be read). GitHub can lose a run that way: in Bee-ruche/sphereBee, a
+     run asked for by this job on 7 December 2026 stayed queued with no job, and GitHub refused to cancel it, so
+     that for six hours the schedule alone started runs, one in six hours. A run that waits for the caller's
+     concurrency group is never taken for one: GitHub cancels a waiting run when a newer one comes, so the run that
+     waits was made after this one, and counts. When this run's own time of making cannot be read among the runs
+     listed, no run is asked about its jobs, and each counts.
+
+   Should `date` not tell the time six hours or 30 minutes ago, a warning says so, and every run not over counts, a
+   ghost too.
 4. It asks for a run of the caller's workflow on the branch this run ran on (`POST
    repos/<owner>/<name>/actions/workflows/<file>/dispatches`).
 
-Each of those three questions to GitHub is asked once more, 30 seconds later, if it fails; a failure that remains is
+Each of those questions to GitHub is asked once more, 30 seconds later, if it fails; a failure that remains is
 said in a warning of the run's log, and the job then asks for nothing (the schedule, or a run by hand, starts the
 chain again). The step ends with 0 whatever happened, and the job has `continue-on-error`, so that a timeout, or the
 first step stopping the job, cannot turn the run red either: this job never fails a run.
@@ -787,11 +800,11 @@ What it can and cannot do:
   and remove their runs, logs and artifacts; disable and enable a workflow, which is the hive's stop switch
   ("Stopping the hive", above), so that a leaked token could stop the project's runs, or start them again after a
   lead stopped them, until the job ends; and remove the repository's Actions caches. Nothing of the repository's
-  contents, branches or settings. The two steps hand it to `gh` alone, which uses it for the first step's check and the three
+  contents, branches or settings. The two steps hand it to `gh` alone, which uses it for the first step's check and the
   questions above.
 - **It holds the concurrency group while it waits**: the run is not over until the job ends, so a run started by hand
   or by the schedule meanwhile waits behind it, and then the job sees that run waiting and asks for none. The wait
-  is at most `next_minutes`, which is why those stop at 180 (the job's own time is 200 minutes, under GitHub's six
+  is at most `next_minutes`, which is why those stop at 180 (the job's own time is 210 minutes, under GitHub's six
   hours). The minutes spent waiting are a public repository's free minutes of a hosted runner, but the job holds
   that runner meanwhile (about 17 minutes of every 20 for a run that finds nothing new), and it counts against the
   account's number of jobs that may run at once. A lead who wants a run at once, while the job waits, starts one by
@@ -816,7 +829,9 @@ What it can and cannot do:
    workflow GitHub disabled is enabled first ("Stopping the hive", above).
 3. A ghost run (queued or pending for hours, which no runner takes): `gh run list --workflow hive.yml --status
    queued` (and `--status pending`) lists them, and `gh run cancel <id>` cancels one. The job counts no run older
-   than six hours, and names those it leaves aside in a warning.
+   than six hours, nor one made before its own run and more than 30 minutes ago that has no job, and names those it
+   skips in a warning and in its summary. GitHub may refuse to cancel a ghost with no job (a cancel answered that the
+   run was completed, a `force-cancel` that it was not queued yet): it is then left, and each run skips it.
 
 ## The project's page, after each run
 

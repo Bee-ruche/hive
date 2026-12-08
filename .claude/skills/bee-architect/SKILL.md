@@ -484,11 +484,21 @@ The doctor cannot see GitHub's settings. Write the architect a list for this rep
   it holds `Bee-ruche/hive/.github/workflows/run.yml` and the three actions it names.
 - **"Workflow permissions"**: the default may stay at reading; **"Allow GitHub Actions to create and approve pull
   requests"** off.
-- **Rules, Rulesets**: on every branch but `<branch>` and `hive-state`, "Restrict creations", "Restrict updates" and
-  "Restrict deletions", the maintainers in the bypass list and GitHub Actions not in it; on `<branch>` and
-  `hive-state`, "Block force pushes" and "Restrict deletions"; on tags, "Restrict creations".
-- **On `<published>`**: a ruleset that requires a pull request and the code owners' review, which the `CODEOWNERS`
-  line asks for `.github/workflows/hive.yml`, so that nobody changes the pin alone.
+- **Rules, Rulesets**: on every branch but `<published>`, `<branch>` and `hive-state`, "Restrict creations",
+  "Restrict updates" and "Restrict deletions", the maintainers in the bypass list and GitHub Actions not in it; on
+  `<branch>` and `hive-state`, "Block force pushes" and "Restrict deletions", and nothing that restricts their
+  updates or asks for a pull request: the run writes them; on tags, "Restrict creations".
+- **On `<published>`**: its protection is the architect's choice. No one else decides the repository's rules, the
+  hive included. Recommend the rule that makes publication from `<branch>` a plain merge: `<published>` changes only
+  through a pull request whose check is green ("Require a pull request before merging", with the code owners' review
+  the `CODEOWNERS` line asks for `.github/workflows/hive.yml`, so that nobody changes the pin alone, and "Require
+  status checks to pass", naming the judge check), and it may be neither deleted nor force-pushed ("Restrict
+  deletions", "Block force pushes"). Prefer it to a rule that lets nothing update `<published>` but a bypass
+  ("Restrict updates", the maintainers in the bypass list): that one turns every publication into a bypass, which
+  skips the check as well. The code owners' review binds only a pull request that changes a file it names: with one
+  maintainer, who cannot approve their own pull request, a change of the pin is then the one merge that needs the
+  person's bypass. Under that rule, an open pull request whose check is green may be merged by anyone who may write
+  the repository, which may include a run's token while its job runs (not tried): say so to the architect.
 
 One decision goes with that last rule, and it is the architect's: **how the cutter publishes**. The cutter runs
 with the architect's account and publishes the tasks on `<published>` (`.claude/skills/bee-cutter/`, "Publish"):
@@ -604,7 +614,8 @@ and so does opening a project to any account (the `open` preset). Say so to the 
 
 - **Reading accepted work before publishing it.** What the judge accepts lands on `<branch>`, one commit per task,
   credited to its member; `<published>` moves only once a maintainer has read it, commit by commit, as a stranger's
-  work: the judge checks what it measures, not what else a change does. Where the project keeps private cases
+  work (under the rule "6." recommends, by a pull request from `<branch>`, merged once its check is green): the
+  judge checks what it measures, not what else a change does. Where the project keeps private cases
   (`docs/common-judge.md`, "Held-out cases"), the maintainer also runs the commit on them, by the charter's own
   procedure (the hive gives no tool for it): a commit that does worse there than the tip before it is not published.
   The maintainer reverts it on `<branch>` at once, by a pull request as any change of theirs, so that later work is

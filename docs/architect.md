@@ -188,6 +188,24 @@ your account, so either your account is in that rule's bypass list and the cutte
 account can change anything there), or your charter asks the cutter to open a pull request for each cut, from a
 branch `cutter/<the date>` your account must then be allowed to create.
 
+**Your published branch's protection is your choice.** You alone decide your repository's rules: no one else does,
+the hive included, which reads none of them and asks only that its run may write its two branches. Publishing is
+merging the hive's branch into your published branch, once you have read what the judge accepted (section 9). We
+recommend a rule on the published branch that makes that a plain merge: the branch changes only through a pull
+request whose check is green ("Require a pull request before merging" and "Require status checks to pass", naming
+your judge check), and it may be neither deleted nor force-pushed ("Restrict deletions", "Block force pushes"). You
+then publish by opening a pull request from the hive's branch and merging it once its check is green, with no
+bypass. Keep in that rule the code owners' review that [hosting.md](hosting.md) asks for the pin
+(`.github/workflows/hive.yml`): it binds only a pull request that changes that file, and as GitHub does not let you
+approve your own pull request, a change of the pin is then, if you are the only maintainer, the one merge that needs
+your bypass. A rule that lets nothing update the branch but a bypass ("Restrict updates", your account in its bypass
+list) holds too, but turns every publication into a bypass, which skips the check as well. Under the
+rule we recommend, an open pull request whose check is green may be merged by anyone who may write the repository,
+which may include a run's token while its job runs (not tried): leave open no pull request to the published branch
+that you would not merge. Whatever you choose there, keep the hive's branch and `hive-state` writable by the run:
+"Block force pushes" and "Restrict deletions" on them, and no rule that restricts their updates or asks for a pull
+request.
+
 ## 7. The first run
 
 Your own account is the only member (`members.only`, the `trial` preset). Write the hive's commit into the caller, check
@@ -240,7 +258,8 @@ it what pasting it does, and that it is for a project one trusts. A text you may
 
 ## 9. Your regular work
 
-- Read what the judge accepted, on the hive's branch, before you publish it.
+- Read what the judge accepted, on the hive's branch, before you publish it: under the rule section 6 recommends, a
+  pull request from the hive's branch to your published branch, merged once its check is green.
 - Answer what the doctor, the feed and the cutter's report raise: a project with nothing left to do, stuck tasks, a
   sandbox workers cannot run, errors, a schedule GitHub disabled.
 - Read the forecast, `hive.py forecast --project <owner/name>`, for a project the hive lists: when its tasks run out
