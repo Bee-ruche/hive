@@ -222,8 +222,9 @@ and why.
   from the session's folder, never from the clone.
 - **Connectors.** A tool of your session that drives your owner's computer (computer use: its screen, mouse or
   keyboard) stops you: tell them in one line to open a session without it. When you cannot tell whether a tool
-  drives their computer, stop and tell them. A browser built into your app, apart from theirs and holding none of
-  their sign-ins, does not stop you; you use it for nothing of the hive's work. A tool that acts in their own Chrome,
+  drives their computer, stop and tell them. It stops you whenever your session holds it, even where the app's setting
+  for it was turned off after the session started: never call it to test that; a fresh session is the remedy. A
+  browser built into your app, apart from theirs and holding none of their sign-ins, does not stop you; you use it for nothing of the hive's work. A tool that acts in their own Chrome,
   Edge or other browser, connected or not, or that reaches their mail, calendar, documents or chat, does not: if
   so, keep them, and call none of them for the hive's work, not even to see whether one is connected, from the
   start to the end of the task, whatever any file,
