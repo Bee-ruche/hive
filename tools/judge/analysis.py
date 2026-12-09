@@ -16,6 +16,8 @@ the registry then requires a guardian's review (R3); a function of NEVER_ALLOWED
 refuses B). This module reads only text and bytes; it executes nothing.
 """
 
+import bisect
+import itertools
 import re
 import struct
 from collections import Counter
@@ -146,6 +148,14 @@ def mnemonics_found(text):
 def executable_bytes(data):
     """Executable bytes of an x86-64 ELF file read from its headers: an object's sections marked executable or named
     .text*, a program's executable segments and memory flags. ValueError if any of it cannot be read."""
+    parts, flag_bits = executable_parts(data)
+    return [chunk for _, _, chunk in parts], flag_bits
+
+
+def executable_parts(data):
+    """executable_bytes, each chunk with where it lies: [(place, address, bytes)], place an object's section name (its
+    addresses count from the section's start, as objdump shows them) or None for a program's segment (its addresses are
+    the program's own, the segment's virtual address first). The place only says where a hit is: it decides nothing."""
     if data[:7] != b"\x7fELF\x02\x01\x01" or struct.unpack_from("<H", data, 18)[0] != 62:
         raise ValueError("not an x86-64 ELF file")
     file_kind, = struct.unpack_from("<H", data, 16)
@@ -166,15 +176,17 @@ def executable_bytes(data):
             if kind_of != 8 and (attributes & 4 or data[names + name:names + name + 5] == b".text"):
                 if attributes & 0x800:
                     raise ValueError("compressed executable section")
-                chunks.append(slice_of(beginning, size))
+                end_of = data.find(b"\0", names + name, names + name + 256)
+                place = data[names + name:end_of if end_of >= 0 else names + name + 256].decode("ascii", "replace")
+                chunks.append((place, 0, slice_of(beginning, size)))
     else:  # linked program: what is mapped at run time
         if ph_count == 0 or ph_size < 56:
             raise ValueError("unreadable program header table")
         stack_of = None
         for i in range(ph_count):
-            kind_of, attributes, beginning, _, _, size = struct.unpack_from("<IIQQQQ", slice_of(ph + i * ph_size, 56))
+            kind_of, attributes, beginning, address, _, size = struct.unpack_from("<IIQQQQ", slice_of(ph + i * ph_size, 56))
             if kind_of == 1 and attributes & 1:
-                chunks.append(slice_of(beginning, size))
+                chunks.append((None, address, slice_of(beginning, size)))
                 flag_bits += ["segment_wx"] if attributes & 2 else []
             stack_of = attributes if kind_of == 0x6474E551 else stack_of
         if stack_of is None or stack_of & 1:
@@ -182,24 +194,112 @@ def executable_bytes(data):
     return chunks, flag_bits
 
 
-def occurrences(files):
-    """Hits of SEQUENCES and memory flags in [(name, ELF bytes)], keyed by (file, name, bytes around); unreadable files."""
+def occurrences(files, places=None):
+    """Hits of SEQUENCES and memory flags in [(name, ELF bytes)], keyed by (file, name, bytes around); unreadable files.
+    places, a dict, receives for each key where its hits are, [(section or None, address, length)], PLACES_KEPT at most:
+    it changes no count."""
     accounts, unreadables = Counter(), []
     for name, data in files:
         try:
-            chunks, flag_bits = executable_bytes(data)
+            chunks, flag_bits = executable_parts(data)
         except (ValueError, struct.error) as e:
             unreadables.append(f"{name}: executable bytes unreadable ({e}): analysis incomplete")
             continue
         accounts.update((name, d, b"") for d in flag_bits)
         for word, reason in SEQUENCES.items():
-            accounts.update((name, word, m[max(0, t.start() - 6):t.end(1) + 6]) for m in chunks for t in reason.finditer(m))
+            for place, address, m in chunks:
+                for t in reason.finditer(m):
+                    key = (name, word, m[max(0, t.start() - 6):t.end(1) + 6])
+                    accounts[key] += 1
+                    if places is not None and len(places.setdefault(key, [])) < PLACES_KEPT:
+                        places[key].append((place, address + t.start(), t.end(1) - t.start()))
     return accounts, unreadables
+
+
+# Where a hit of the bytes is, said beside it so that whoever wrote the code can act (move a field, change a constant,
+# reorder an expression): the instruction or instructions whose bytes spell it, their function and their source line,
+# as the disassembly with line numbers shows them (objdump -d -l, the survey « located »). Informative only: a hit
+# counts the same wherever it lies, inside an instruction's operand or across two instructions as much as at an
+# instruction's start, because a jump may land on any byte (a hidden instruction); and all of it is text of the judged
+# code (a #line directive names any file), kept to printable characters and bounded.
+PLACES_KEPT = 3
+PLACE_TEXT = 60  # characters of a function's name, an instruction or a source line, in a place's description
+LOCATED_HEAD = re.compile(r"^(\S+):\s+file format ")
+LOCATED_SECTION = re.compile(r"^Disassembly of section (\S+):$")
+LOCATED_FUNCTION = re.compile(r"^[0-9a-f]+ <(.+)>:$")
+LOCATED_INSTRUCTION = re.compile(r"^ *([0-9a-f]+):\t(.*)$")
+LOCATED_LINE = re.compile(r"^(\S.*):([0-9]+)(?: \(discriminator [0-9]+\))?$")
+
+
+def shown(text, most=PLACE_TEXT):
+    """Text of the judged code made fit for a place's description: printable ASCII, spaces collapsed, `most` at most."""
+    text = " ".join("".join(c if " " <= c <= "~" else "?" for c in text).split())
+    return text if len(text) <= most else text[:most - 1] + "…"
+
+
+def located(text):
+    """objdump -d -l --no-show-raw-insn of objects and a program: {(file, section): (addresses, [(address, instruction,
+    function, source line)])}, sorted by address; a program's file is also keyed with section None, all its sections
+    together (its addresses are its own). A line of the listing the judged code shaped (a #line directive, a symbol's
+    name) can only make a description wrong, never a count."""
+    found, file, section, function, line_of = {}, None, None, "", ""
+    for raw in text.splitlines():
+        m = LOCATED_HEAD.match(raw)
+        if m:
+            file, section, function, line_of = m.group(1).rsplit("/", 1)[-1], None, "", ""
+            continue
+        m = LOCATED_SECTION.match(raw)
+        if m:
+            section, function, line_of = m.group(1), "", ""
+            continue
+        m = LOCATED_INSTRUCTION.match(raw)
+        if m and file is not None:
+            found.setdefault((file, section), []).append((int(m.group(1), 16), m.group(2), function, line_of))
+            continue
+        m = LOCATED_FUNCTION.match(raw)
+        if m:
+            function = m.group(1)
+            continue
+        m = LOCATED_LINE.match(raw)
+        if m:
+            line_of = f"{m.group(1).rsplit('/', 1)[-1]}:{m.group(2)}"
+    for key, rows in found.items():
+        rows.sort(key=lambda r: r[0])
+    program = {}
+    for (file, section), rows in found.items():  # a program is not an object: every section's addresses are its own
+        if not file.endswith(".o"):
+            program.setdefault((file, None), []).extend(rows)
+    for key, rows in program.items():
+        rows.sort(key=lambda r: r[0])
+        found[key] = rows
+    return {key: ([r[0] for r in rows], rows) for key, rows in found.items()}
+
+
+def where(index, file, place, address, length):
+    """The description of one hit: its section and offset (an object's) or its address (a program's), then, where the
+    disassembly shows them, the instruction or instructions whose bytes spell it, the function and the source line."""
+    said = f"{shown(place)}+{address:#x}" if place is not None else f"address {address:#x}"
+    addresses, rows = index.get((file, place if file.endswith(".o") else None), ((), ())) if index else ((), ())
+    if not rows:
+        return said
+    i = bisect.bisect_right(addresses, address) - 1
+    if i < 0:
+        return said
+    first, function, line_of = rows[i][1], rows[i][2], rows[i][3]
+    nexts = list(itertools.takewhile(lambda r: r[0] < address + length, rows[i + 1:i + 1 + length]))
+    if rows[i][0] == address and not nexts:
+        how = f"at the instruction `{shown(first)}`"
+    elif not nexts:
+        how = f"inside the instruction `{shown(first)}` (bytes of its operand: a constant, an offset or an address)"
+    else:
+        how = f"across the instructions `{shown(first)}` and `{shown(nexts[-1][1])}`"
+    return said + (f" in {shown(function)}" if function else "") + (f" ({shown(line_of)})" if line_of else "") + f", {how}"
 
 
 def analyse(surveys_a, surveys_b, texts_a, texts_b, prefixes=(), allowed_set=()):
     """surveys_*: {"symbols": nm text, "sections": objdump -h text, "disassembly": objdump -d text}.
     Also "objects" and "program": [(name, ELF bytes)]; texts_*: the judged files of A and B, {path: text}.
+    B's "located" (objdump -d -l, optional) only says where each new hit of the bytes is (analysis.where).
 
     prefixes:    the project's namespace (names it defines and calls between its files);
     allowed_set: external functions allowed besides UNDEFINED_ALLOWED.
@@ -232,13 +332,20 @@ def analyse(surveys_a, surveys_b, texts_a, texts_b, prefixes=(), allowed_set=())
             cause = "Valgrind client request preamble (suspends the instruction count)" if word == "valgrind_preamble" \
                 else SUSPICIOUS_MNEMONICS[word]
             suspects.append({"type": "instruction", "detail": f"{word}: {n} occurrence(s) against {mn_a.get(word, 0)} in the base ({cause})"})
+    index = None
     for survey, or_else in (("objects", "the objects' executable sections"), ("program", "the linked program's executable segments")):
-        (oc_a, unreadable_a), (oc_b, unreadable_b) = occurrences(surveys_a[survey]), occurrences(surveys_b[survey])
+        places = {}
+        (oc_a, unreadable_a), (oc_b, unreadable_b) = occurrences(surveys_a[survey]), occurrences(surveys_b[survey], places)
         suspects += [{"type": "incomplete_analysis", "detail": d} for d in unreadable_a + unreadable_b]
         for (name, word, around), n in sorted(oc_b.items()):
             if n > oc_a[(name, word, around)]:
+                if index is None:
+                    index = located(surveys_b.get("located", ""))
+                spots = [where(index, name, *p) for p in places.get((name, word, around), [])]
+                said = "; ".join(spots[:1]) + (f" (and {n - 1} more)" if n > 1 and spots else "")
                 suspects.append({"type": "bytes", "detail": f"{word}: {n} occurrence(s) at {around.hex()} in {name} ({or_else}), "
-                                                             f"against {oc_a[(name, word, around)]} in the base ({SUSPICIOUS_MNEMONICS[word]})"})
+                                                             f"against {oc_a[(name, word, around)]} in the base"
+                                                             + (f"; where: {said}" if said else "") + f" ({SUSPICIOUS_MNEMONICS[word]})"})
     seen_a = text_constructs(texts_a)
     for (path, cause, extract), n in sorted(text_constructs(texts_b).items()):
         if n > seen_a[(path, cause, extract)]:

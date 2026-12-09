@@ -65,7 +65,7 @@ import analysis  # noqa: E402
 import container  # noqa: E402
 import inputs as inputs_module  # noqa: E402
 import stats  # noqa: E402
-from reading import JudgeError, MachineFailure, Outputs, Refusal, clean, freeze, log, plain, require  # noqa: E402
+from reading import JudgeError, MachineFailure, Outputs, Refusal, clean, freeze, log, plain, read_output, require  # noqa: E402
 
 COMMON_VERSION = 5   # the tag judge-v5
 JUDGE_VERSION = 3      # verdict.json's numbering: 2 = minizBee's judge (miniz-0031), 3 = the common judge (its tag in « common »)
@@ -360,8 +360,11 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
     if not objects:
         raise failure(f"{label}: no object in obj/")
     surveys_folder = container.open_folder(os.path.join(workdir, f"surveys-{label}"))
+    # The fourth survey, located.txt, only says where a hit of the bytes is (analysis.where): a failure of it, or two
+    # minutes passed, empties it, and the hit is then said by its section and offset alone; it counts nothing.
     script = ('umask 000 && cd /build/obj && nm -P -A "$@" > /surveys/symbols.txt'
-              ' && objdump -h "$@" > /surveys/sections.txt && objdump -d --no-show-raw-insn "$@" > /surveys/disassembly.txt')
+              ' && objdump -h "$@" > /surveys/sections.txt && objdump -d --no-show-raw-insn "$@" > /surveys/disassembly.txt'
+              ' && { timeout 120 objdump -d -l --no-show-raw-insn "$@" ../execution > /surveys/located.txt 2>/dev/null || : > /surveys/located.txt; }')
     r = container.own_command(docker, ["sh", "-c", script, "surveys"] + objects,
                               [(output, "/build", True), (surveys_folder, "/surveys", False)], 64, 900, failure, f"{label}: analysis surveys", label)
     if r.returncode != 0:
@@ -374,6 +377,10 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
                 raise JudgeError(f"{label}: {o} missing from the analysis surveys: judge badly set up")
         surveys["objects"] = [(o, require(obj_folder, o)) for o in objects]
         surveys["program"] = [("execution", require(output, "execution"))]
+        try:  # (only says where: a listing missing or too large says nothing, and counts nothing)
+            surveys["located"] = (read_output(surveys_folder, "located.txt", 256 << 20) or b"").decode("utf-8", "replace")
+        except Refusal:
+            surveys["located"] = ""
     except Refusal as error:
         if failure is Refusal:
             raise

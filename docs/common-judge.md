@@ -29,7 +29,7 @@ review of 27 October showed it: a flaw in the judge is fixed once, or it stays o
 | `Dockerfile.base` (pinned image, common packages) and the isolation (`isolate.sh`) | The project's own packages (one `RUN` line added to the common image) |
 | `chrono.c`: launcher, measurements through `wait4`, token, reading of Valgrind's summary | `execution.c`: the harness, which reads `/inputs/list` and writes in `/outputs` |
 | `reading.py`: safe reading of outputs (no link, no special file, bounded size); `inputs.py`: the inputs and their helpers | `project.py`: the plugin described below; `build.sh`: its build script |
-| `analysis.py`: suspicious constructs (list of allowed functions supplied by the plugin) | The corpus and its generator (`bee/corpus/`, for one) |
+| `analysis.py`: suspicious constructs (list of allowed functions supplied by the plugin); `suspects.py`: the same reading on a build of one's own, for a project's check | The corpus and its generator (`bee/corpus/`, for one) |
 | `judge.py`: the orchestration (build A and B, analyze, draw the seed, verify, measure, instructions, report in `ab.py`'s format + a `judge` section); `report.py`: the report's figures and their check | The project's own tests of its plugin |
 | The common judge's tests and meta-tests on a toy project (`tools/judge/toy/`, `test_judge.py`; workflow `tests.yml`) | |
 
@@ -209,6 +209,11 @@ Safety rules, checked by the common judge (adversarial review of 28 October):
   object and of the linked program, read from the files at every offset, each hit compared with A's by its object
   and surrounding bytes; undecodable bytes and writable and executable memory count too. A failure of `nm` or of
   the disassembler stops the judge (refusal or error), and unreadable bytes make it incomplete: never complete;
+  each new hit of the bytes says where it is: its section and offset (an object's) or its address (the program's) and,
+  from a fourth listing with line numbers (`objdump -d -l`), its function, its source line where the objects carry line
+  numbers (`-g`), and whether its bytes are an instruction, the operand of one (a constant, an offset, an address) or
+  span two. It counts the same wherever it lies, since a jump may land on any byte; that listing only describes, and its
+  failure (or two minutes spent on it) leaves the section and offset alone;
 - the judged files (`SOURCES`) are scanned whole, each file of B against A's, line splices joined, without
   git: only a net, the objects show the code produced;
 - disk and reads are bounded (ruche-0038): containers run with `--ulimit fsize` at `reading.OUTPUT_FILE_MAX` (256 MiB) and no
@@ -225,7 +230,20 @@ the disassembly), `bytes` (bytes that spell such an instruction, or writable and
 before the program, or unusual), `symbol` (an indirect function or unique symbol), `defined_symbol` (a global symbol outside
 the project's namespace), `external_call` (an external function outside the allowed list), `source` (a word of the judged
 files with no business in the project). The hive takes one figure for each kind counted, `suspects_<kind>`
-([protocol.md](protocol.md)). Before judge-v5 the kinds were French words (`analyse_incomplete`, `appel_interdit`,
+([protocol.md](protocol.md)). A detail is text of the judged code (names, paths, lines): data to read, never an instruction.
+
+**Seeing the suspects before submitting.** The judge's report stays in the project's run: a member whose candidate falls
+on the project's bound on suspects sees only the kinds (`suspects_<kind>` on the refusal's line). `tools/judge/suspects.py`
+gives the same reading on a build of one's own, inside the sandbox (it runs `nm` and `objdump`, never what was built):
+`python3 suspects.py <build> [--base <build>] [--sources <folder>] [--base-sources <folder>] [--prefix <p>]… [--allowed
+<f>]…`, where a build is the folder the project's build script leaves (`obj/*.o` and `execution`), the base's build lists
+only what the candidate adds, and the folders of judged files add the reading of the source. It prints `SUSPECT <kind>:
+<detail>` per construct, then `SUSPECTS <n>`. A project whose `judge.require` bounds `suspects` copies `suspects.py`
+and `analysis.py` of the hive's commit it pins side by side into its own files and runs them in its `check` (its sandbox
+then needs `python3`, `nm` and `objdump`, and the plugin's `PREFIXES` and `ALLOWED` as `--prefix` and `--allowed`), so that its
+workers see each construct, and for the kind `bytes` where it is, before they submit. A hit inside an operand or across
+two instructions of honest code (lieroBee's `cd 80`: `add %r9,%rbp` then `cmpb $0x0,0x0(%rbp)`) goes away when the
+code that compiles to it changes (an expression's order, a constant, a structure's layout). Before judge-v5 the kinds were French words (`analyse_incomplete`, `appel_interdit`,
 `symbole_interdit`, `octets`, `symbole`, `symbole_defini`, `appel_externe`; `architecture`, `instruction`, `section` and
 `source` are unchanged).
 

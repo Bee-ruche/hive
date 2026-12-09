@@ -322,7 +322,10 @@ On `<published>`:
    ("7. The first run"). `repo` is `<PROJECT>`, `published` the default branch, `tasks`
    `hive/tasks.jsonl`, `branch` the branch the hive writes (`hive` in every preset); `judge.kind`, the figures the
    project keeps (`judge.metrics`), the proofs a goal holds (`judge.confirm`), what every candidate must meet
-   (`judge.require`); `check`, the project's quick check, run by a worker inside the sandbox; `protected`:
+   (`judge.require`); `check`, the project's quick check, run by a worker inside the sandbox (a common project that
+   bounds `suspects` runs in it the judge's own reading of the compiled code, `tools/judge/suspects.py` with
+   `analysis.py` of its pin, copied into its files: `docs/common-judge.md`, "Seeing the suspects before submitting");
+   `protected`:
    `hive/**`, the judge's and the sandbox's `bee/**`, the tests, anything a candidate must not change. Leave out what
    you would only guess: the doctor lists every setting left at its default.
 2. **`hive/charter.md`**, the architect's words for the project's cutter (`docs/cutter.md`, "The backlog and the

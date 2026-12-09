@@ -144,6 +144,11 @@ a score, a library the proof judge's image does not hold, the network, particula
 project needs a new kind of judge: that is the hive's own code, built on its founder's decision. Your AI can write the
 proposal with you.
 
+A common project that bounds the suspicious constructs of every candidate (`suspects` in `judge.require`) runs the
+judge's reading of the compiled code in its quick check too (`tools/judge/suspects.py`, copied with `analysis.py` of the
+hive's commit it pins): the judge's report stays in the run, and without it a worker refused on that bound sees only the
+kinds, never which construct or where ([common-judge.md](common-judge.md), "Seeing the suspects before submitting").
+
 ## 3. An open goal
 
 Make it checkable before anything is cut: one measured figure, a reference to match, a total to lower, or tests the
