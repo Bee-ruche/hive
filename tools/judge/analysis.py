@@ -16,8 +16,6 @@ the registry then requires a guardian's review (R3); a function of NEVER_ALLOWED
 refuses B). This module reads only text and bytes; it executes nothing.
 """
 
-import bisect
-import itertools
 import re
 import struct
 from collections import Counter
@@ -223,8 +221,9 @@ def occurrences(files, places=None):
 # instruction's start, because a jump may land on any byte (a hidden instruction); and all of it is text of the judged
 # code (a #line directive names any file), kept to printable characters and bounded.
 PLACES_KEPT = 3
+WHERE_MAX = 600  # characters of a hit's « where »: its places, each a section and offset, a function, a source line, instructions
 PLACE_TEXT = 60  # characters of a function's name, an instruction or a source line, in a place's description
-LOCATED_HEAD = re.compile(r"^(\S+):\s+file format ")
+LOCATED_HEAD = re.compile(r"^(\S+):\s+file format \S+$")
 LOCATED_SECTION = re.compile(r"^Disassembly of section (\S+):$")
 LOCATED_FUNCTION = re.compile(r"^[0-9a-f]+ <(.+)>:$")
 LOCATED_INSTRUCTION = re.compile(r"^ *([0-9a-f]+):\t(.*)$")
@@ -237,13 +236,18 @@ def shown(text, most=PLACE_TEXT):
     return text if len(text) <= most else text[:most - 1] + "…"
 
 
-def located(text):
-    """objdump -d -l --no-show-raw-insn of objects and a program: {(file, section): (addresses, [(address, instruction,
-    function, source line)])}, sorted by address; a program's file is also keyed with section None, all its sections
-    together (its addresses are its own). A line of the listing the judged code shaped (a #line directive, a symbol's
-    name) can only make a description wrong, never a count."""
-    found, file, section, function, line_of = {}, None, None, "", ""
-    for raw in text.splitlines():
+def located(text, wanted):
+    """The rows of objdump -d -l --no-show-raw-insn (objects and a program) around the hits `wanted`, {(file, section):
+    [(address, length)]}, a program's file keyed with section None (its addresses are its own, all sections together):
+    {(file, section, address): (the row at or before it, [the rows that start inside the hit])}, each row (address,
+    instruction, function, source line). Read line by line, only « \n » ending a line, and only those rows kept: what
+    it holds does not grow with the listing. A line the judged code shaped (a #line directive, a symbol's name) can
+    only make a description wrong, never a count."""
+    found, file, section, function, line_of, position = {}, None, None, "", "", 0
+    while position < len(text):
+        end = text.find("\n", position)
+        end = len(text) if end < 0 else end
+        raw, position = text[position:end], end + 1
         m = LOCATED_HEAD.match(raw)
         if m:
             file, section, function, line_of = m.group(1).rsplit("/", 1)[-1], None, "", ""
@@ -254,7 +258,13 @@ def located(text):
             continue
         m = LOCATED_INSTRUCTION.match(raw)
         if m and file is not None:
-            found.setdefault((file, section), []).append((int(m.group(1), 16), m.group(2), function, line_of))
+            address = int(m.group(1), 16)
+            for target, length in wanted.get((file, section if file.endswith(".o") else None), ()):
+                before, inside = found.setdefault((file, section if file.endswith(".o") else None, target), (None, []))
+                if address <= target and (before is None or address >= before[0]):
+                    found[(file, section if file.endswith(".o") else None, target)] = ((address, m.group(2), function, line_of), inside)
+                elif target < address < target + length and len(inside) < length:
+                    inside.append((address, m.group(2), function, line_of))
             continue
         m = LOCATED_FUNCTION.match(raw)
         if m:
@@ -263,47 +273,37 @@ def located(text):
         m = LOCATED_LINE.match(raw)
         if m:
             line_of = f"{m.group(1).rsplit('/', 1)[-1]}:{m.group(2)}"
-    for key, rows in found.items():
-        rows.sort(key=lambda r: r[0])
-    program = {}
-    for (file, section), rows in found.items():  # a program is not an object: every section's addresses are its own
-        if not file.endswith(".o"):
-            program.setdefault((file, None), []).extend(rows)
-    for key, rows in program.items():
-        rows.sort(key=lambda r: r[0])
-        found[key] = rows
-    return {key: ([r[0] for r in rows], rows) for key, rows in found.items()}
+    return found
 
 
-def where(index, file, place, address, length):
+def where(rows, file, place, address, length):
     """The description of one hit: its section and offset (an object's) or its address (a program's), then, where the
-    disassembly shows them, the instruction or instructions whose bytes spell it, the function and the source line."""
+    disassembly shows them (located), the function, the source line and the instruction or instructions whose bytes
+    spell it."""
     said = f"{shown(place)}+{address:#x}" if place is not None else f"address {address:#x}"
-    addresses, rows = index.get((file, place if file.endswith(".o") else None), ((), ())) if index else ((), ())
-    if not rows:
+    before, inside = (rows or {}).get((file, place if file.endswith(".o") else None, address), (None, []))
+    if before is None:
         return said
-    i = bisect.bisect_right(addresses, address) - 1
-    if i < 0:
-        return said
-    first, function, line_of = rows[i][1], rows[i][2], rows[i][3]
-    nexts = list(itertools.takewhile(lambda r: r[0] < address + length, rows[i + 1:i + 1 + length]))
-    if rows[i][0] == address and not nexts:
+    first, function, line_of = before[1], before[2], before[3]
+    if before[0] == address and not inside:
         how = f"at the instruction `{shown(first)}`"
-    elif not nexts:
+    elif not inside:
         how = f"inside the instruction `{shown(first)}` (bytes of its operand: a constant, an offset or an address)"
     else:
-        how = f"across the instructions `{shown(first)}` and `{shown(nexts[-1][1])}`"
+        how = f"across the instructions `{shown(first)}` and `{shown(max(inside)[1])}`"
     return said + (f" in {shown(function)}" if function else "") + (f" ({shown(line_of)})" if line_of else "") + f", {how}"
 
 
 def analyse(surveys_a, surveys_b, texts_a, texts_b, prefixes=(), allowed_set=()):
     """surveys_*: {"symbols": nm text, "sections": objdump -h text, "disassembly": objdump -d text}.
     Also "objects" and "program": [(name, ELF bytes)]; texts_*: the judged files of A and B, {path: text}.
-    B's "located" (objdump -d -l, optional) only says where each new hit of the bytes is (analysis.where).
+    B's "located" (objdump -d -l, optional) only says where each new hit of the bytes is (located, where): no count.
 
     prefixes:    the project's namespace (names it defines and calls between its files);
     allowed_set: external functions allowed besides UNDEFINED_ALLOWED.
-    Returns the list of suspicious constructs B adds compared with A (a list of dicts), each detail cut to DETAIL_MAX."""
+    Returns the list of suspicious constructs B adds compared with A (a list of dicts), each detail cut to DETAIL_MAX; a new
+    hit of the bytes also says « where » it is (up to PLACES_KEPT places of its context, the new one among them when the
+    base has that context too), cut to WHERE_MAX."""
     prefixes = tuple(prefixes)
     all_allowed = UNDEFINED_ALLOWED | frozenset(allowed_set)
     suspects = []
@@ -332,25 +332,33 @@ def analyse(surveys_a, surveys_b, texts_a, texts_b, prefixes=(), allowed_set=())
             cause = "Valgrind client request preamble (suspends the instruction count)" if word == "valgrind_preamble" \
                 else SUSPICIOUS_MNEMONICS[word]
             suspects.append({"type": "instruction", "detail": f"{word}: {n} occurrence(s) against {mn_a.get(word, 0)} in the base ({cause})"})
-    index = None
+    new_hits = []  # (the suspect, its file, its places): each new hit of the bytes, said where it is once all are known
     for survey, or_else in (("objects", "the objects' executable sections"), ("program", "the linked program's executable segments")):
         places = {}
         (oc_a, unreadable_a), (oc_b, unreadable_b) = occurrences(surveys_a[survey]), occurrences(surveys_b[survey], places)
         suspects += [{"type": "incomplete_analysis", "detail": d} for d in unreadable_a + unreadable_b]
         for (name, word, around), n in sorted(oc_b.items()):
             if n > oc_a[(name, word, around)]:
-                if index is None:
-                    index = located(surveys_b.get("located", ""))
-                spots = [where(index, name, *p) for p in places.get((name, word, around), [])]
-                said = "; ".join(spots[:1]) + (f" (and {n - 1} more)" if n > 1 and spots else "")
                 suspects.append({"type": "bytes", "detail": f"{word}: {n} occurrence(s) at {around.hex()} in {name} ({or_else}), "
-                                                             f"against {oc_a[(name, word, around)]} in the base"
-                                                             + (f"; where: {said}" if said else "") + f" ({SUSPICIOUS_MNEMONICS[word]})"})
+                                                             f"against {oc_a[(name, word, around)]} in the base ({SUSPICIOUS_MNEMONICS[word]})"})
+                new_hits.append((suspects[-1], name, places.get((name, word, around), [])))
+    wanted = {}
+    for _, name, spots in new_hits:
+        for place, address, length in spots:
+            wanted.setdefault((name, place if name.endswith(".o") else None), []).append((address, length))
+    rows = located(surveys_b.get("located", ""), wanted) if wanted else {}
+    for suspect, name, spots in new_hits:
+        if spots:  # (a memory flag has no place)
+            suspect["where"] = " | ".join(where(rows, name, *p) for p in spots)
     seen_a = text_constructs(texts_a)
     for (path, cause, extract), n in sorted(text_constructs(texts_b).items()):
         if n > seen_a[(path, cause, extract)]:
             suspects.append({"type": "source", "detail": f"{cause}: « {extract[:160]} » ({path})"})
-    return [dict(s, detail=s["detail"] if len(s["detail"]) <= DETAIL_MAX else s["detail"][:DETAIL_MAX - 1] + "…") for s in suspects]
+    return [dict(s, detail=cut(s["detail"], DETAIL_MAX), **({"where": cut(s["where"], WHERE_MAX)} if "where" in s else {})) for s in suspects]
+
+
+def cut(text, most):
+    return text if len(text) <= most else text[:most - 1] + "…"
 
 
 def text_constructs(texts_of):

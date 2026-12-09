@@ -414,9 +414,10 @@ Do the work:
 - **A refusal on the project's bound on suspects** (`requirement_not_met`, with `suspects_<kind>` figures on its line)
   names the judge's check, never the construct: the project's `CHECK`, where it runs the judge's reading
   (`docs/common-judge.md`, "Seeing the suspects before submitting"), prints each one, and for the kind `bytes` where it
-  is (function, source line, instruction). Bytes inside an instruction's operand or across two instructions are no
-  instruction of yours: change the code that compiles to them (an expression's order, a constant, a structure's
-  layout) and run the check again. Never hide a construct from the judge's reading: that is no fix.
+  is (function, source line, instruction): a guide, since only the judge's own build counts. Bytes inside an
+  instruction's operand or across two instructions are no instruction of yours: change the code that compiles to them
+  (an expression's order, a constant, a structure's layout) and run the check again. Never hide a construct from the
+  judge's reading: that is no fix.
 - **A project's command goes to the sandbox as one word, never bare into a shell.** Type it this way and no other:
   `bee/sandbox/sans-docker.sh sh -c '<command>'`. The command goes between the single quotes as it is, each `'` it
   holds written `'\''`, and nothing follows the closing quote. For the `CHECK` line, `<command>` is its text after

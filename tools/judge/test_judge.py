@@ -274,29 +274,31 @@ class TestExecutableBytes(unittest.TestCase):
                 self.assertEqual([s["detail"].split(":")[0] for s in analysis.analyse(a, b, {}, {})], ["syscall"])
 
     def test_hit_located(self):
-        """Each new hit says where it is, from the listing with line numbers (B's « located »); the listing, text of the
-        judged code, changes no count and no kind, and what it names is kept printable and bounded."""
+        """Each new hit says « where » it is, from the listing with line numbers (B's « located »); the listing, text of
+        the judged code, changes no detail, no count and no kind, and what it names is kept printable and bounded (a line
+        ends at « \n » alone: a name holding another line break forges no row)."""
         object_name = elf(1, [(".text", 6, b"\x90" * 4 + b"\x69\xf6\xcd\x80\x00\x00" + b"\x4c\x01\xcd\x80\x7d\x00\x00"
                                            + b"\x0f\x05\xc3")])
         listing = "\n".join([
             "rle.o:     file format elf64-x86-64", "", "Disassembly of section .text:", "",
             "0000000000000000 <rle_k>:", "rle_k():", "/src/sub/rle.c:12", "   0:\tnop", "   1:\tnop", "   2:\tnop", "   3:\tnop",
             "/src/sub/rle.c:13 (discriminator 2)", "   4:\timul   $0x80cd,%esi,%esi", "   a:\tadd    %r9,%rbp",
-            "x\x1b[31m" + "y" * 200 + ".c:7", "   d:\tcmpb   $0x0,0x0(%rbp)", "  11:\tsyscall", "  13:\tret"])
+            "x\x1b[31m" + "y" * 200 + ".c:7", "   d:\tcmpb   $0x0,0x0(%rbp)",
+            "z\x85  11:\tmov    forged\x85rle.o:     file format forged.c:9", "  11:\tsyscall", "  13:\tret"])
         b = surveys(objects_found=[("rle.o", object_name)])
         bare = analysis.analyse(surveys(), b, {}, {})
         b["located"] = listing
         said = analysis.analyse(surveys(), b, {}, {})
-        self.assertEqual([(s["type"], s["detail"].split(":")[0]) for s in said], [(s["type"], s["detail"].split(":")[0]) for s in bare])
-        details = sorted(s["detail"] for s in said)
-        self.assertEqual(len(details), 3, details)
-        self.assertIn("; where: .text+0x6 in rle_k (rle.c:13), inside the instruction `imul $0x80cd,%esi,%esi`", details[0])
-        self.assertIn("; where: .text+0xc in rle_k (rle.c:13), across the instructions `add %r9,%rbp` and `cmpb $0x0,0x0(%rbp)`",
-                      details[1])
-        self.assertTrue(details[2].startswith("syscall:") and "; where: .text+0x11 in rle_k (" in details[2], details[2])
-        self.assertIn(", at the instruction `syscall`", details[2])
-        self.assertTrue(all(len(d) <= analysis.DETAIL_MAX and d.isprintable() for d in details), details)
-        self.assertTrue(all("; where: .text+0x" in s["detail"] and " in rle_k" not in s["detail"] for s in bare), bare)
+        self.assertEqual([(s["type"], s["detail"]) for s in said], [(s["type"], s["detail"]) for s in bare], "the same details")
+        found = sorted((s["detail"], s["where"]) for s in said)
+        self.assertEqual(len(found), 3, found)
+        self.assertEqual(found[0][1], ".text+0x6 in rle_k (rle.c:13), inside the instruction `imul $0x80cd,%esi,%esi` (bytes of its operand: "
+                                      "a constant, an offset or an address)")
+        self.assertEqual(found[1][1], ".text+0xc in rle_k (rle.c:13), across the instructions `add %r9,%rbp` and `cmpb $0x0,0x0(%rbp)`")
+        self.assertTrue(found[2][0].startswith("syscall:"), found[2])
+        self.assertTrue(found[2][1].startswith(".text+0x11 in rle_k (") and found[2][1].endswith(", at the instruction `syscall`"), found[2])  # (no forged row)
+        self.assertTrue(all(len(w) <= analysis.WHERE_MAX and w.isprintable() for _, w in found), found)
+        self.assertEqual(sorted(s["where"] for s in bare), [".text+0x11", ".text+0x6", ".text+0xc"], "no listing: the section and offset")
 
     def test_compressed_executable_section(self):
         with self.assertRaises(ValueError):
@@ -2843,6 +2845,7 @@ class TestSeededObjects(unittest.TestCase):
         """A hit of the bytes says where it is (section and offset, function, source line, the instruction or
         instructions that spell it), and counts as before wherever it lies: inside an operand of compiled code (a
         constant that reads « cd 80 »), across two instructions, or at an instruction's start."""
+        self.assertEqual(self.a["located"], "", "A's listing would describe nothing: it is not made")
         for name, addition, word, how in (
                 ("operand", "int rle_k(int v) { return v * 0x80cd; }\n", "int", "inside the instruction `imul"),
                 ("across", asm_bytes("4c01cd807d0000"), "int", "across the instructions `add"),
@@ -2850,19 +2853,19 @@ class TestSeededObjects(unittest.TestCase):
             with self.subTest(case=name):
                 b, sources_b = build_toy(os.path.join(self.workdir, f"located-{name}"), "B", addition)
                 suspects = analysis.analyse(self.a, b, judge.texts_of(self.sources_a), judge.texts_of(sources_b), prefixes=("rle_",))
-                found = [s["detail"] for s in suspects if s["type"] == "bytes" and s["detail"].startswith(word + ":")]
-                in_object = [d for d in found if "objects'" in d]
-                in_program = [d for d in found if "program's" in d]
+                found = [s for s in suspects if s["type"] == "bytes" and s["detail"].startswith(word + ":")]
+                in_object = [s["where"] for s in found if "objects'" in s["detail"]]
+                in_program = [s["where"] for s in found if "program's" in s["detail"]]
                 self.assertTrue(in_object and in_program, found)
-                self.assertTrue(all("; where: " in d and how in d for d in found), found)
-                self.assertTrue(any("where: .text+0x" in d for d in in_object), in_object)
-                self.assertTrue(any("where: address 0x" in d for d in in_program), in_program)
+                self.assertTrue(all(how in s["where"] for s in found), found)
+                self.assertTrue(all(w.startswith(".text+0x") for w in in_object), in_object)
+                self.assertTrue(all(w.startswith("address 0x") for w in in_program), in_program)
                 if name == "operand":
-                    self.assertTrue(all(" in rle_k (rle.c:" in d for d in found), found)
+                    self.assertTrue(all(" in rle_k (rle.c:" in s["where"] for s in found), found)
                 b["located"] = ""  # the listing only says where: without it, the same suspects, said by section and offset
                 bare = analysis.analyse(self.a, b, judge.texts_of(self.sources_a), judge.texts_of(sources_b), prefixes=("rle_",))
-                self.assertEqual([s["type"] for s in bare], [s["type"] for s in suspects])
-                self.assertTrue(all("; where: " in s["detail"] and "the instruction" not in s["detail"] for s in bare if s["type"] == "bytes"), bare)
+                self.assertEqual([(s["type"], s["detail"]) for s in bare], [(s["type"], s["detail"]) for s in suspects])
+                self.assertTrue(all("the instruction" not in s["where"] for s in bare if s["type"] == "bytes"), bare)
 
     def test_suspects_script(self):
         """suspects.py, on a build of one's own, says what the judge's reading says: against the base's build, the same
@@ -2880,9 +2883,11 @@ class TestSeededObjects(unittest.TestCase):
                     suspects.main(argv)
                 lines = out.getvalue().splitlines()
                 if wanted is not None:
-                    self.assertEqual(lines, [f"SUSPECT {s['type']}: {s['detail']}" for s in wanted] + [f"SUSPECTS {len(wanted)}"])
+                    self.assertEqual(lines, [f"SUSPECT {s['type']}: {s['detail']}" + (f"; where: {s['where']}" if "where" in s else "")
+                                             for s in wanted] + [f"SUSPECTS {len(wanted)}"])
                 else:
-                    self.assertTrue(any(line.startswith("SUSPECT bytes: int:") and "in rle_k (rle.c:" in line for line in lines), lines)
+                    self.assertTrue(any(line.startswith("SUSPECT bytes: int:") and "; where: .text+0x" in line and " in rle_k (rle.c:" in line
+                                        for line in lines), lines)
                     self.assertEqual(lines[-1], f"SUSPECTS {sum(s['type'] == 'bytes' for s in expected)}")  # (the toy's base has none of its own)
 
     def test_unreadable_object(self):

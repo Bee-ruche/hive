@@ -360,11 +360,13 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
     if not objects:
         raise failure(f"{label}: no object in obj/")
     surveys_folder = container.open_folder(os.path.join(workdir, f"surveys-{label}"))
-    # The fourth survey, located.txt, only says where a hit of the bytes is (analysis.where): a failure of it, or two
-    # minutes passed, empties it, and the hit is then said by its section and offset alone; it counts nothing.
+    # B's fourth survey, located.txt, only says where a new hit of the bytes is (analysis.where): a failure of it, or two
+    # minutes passed, empties it, and the hit is then said by its section and offset alone; it counts nothing. A's
+    # would say nothing (only what B adds is described): it is not made.
     script = ('umask 000 && cd /build/obj && nm -P -A "$@" > /surveys/symbols.txt'
               ' && objdump -h "$@" > /surveys/sections.txt && objdump -d --no-show-raw-insn "$@" > /surveys/disassembly.txt'
-              ' && { timeout 120 objdump -d -l --no-show-raw-insn "$@" ../execution > /surveys/located.txt 2>/dev/null || : > /surveys/located.txt; }')
+              + (' && { timeout 120 objdump -d -l --no-show-raw-insn "$@" ../execution > /surveys/located.txt 2>/dev/null'
+                 ' || : > /surveys/located.txt; }' if label == "B" else ''))
     r = container.own_command(docker, ["sh", "-c", script, "surveys"] + objects,
                               [(output, "/build", True), (surveys_folder, "/surveys", False)], 64, 900, failure, f"{label}: analysis surveys", label)
     if r.returncode != 0:
@@ -378,7 +380,7 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
         surveys["objects"] = [(o, require(obj_folder, o)) for o in objects]
         surveys["program"] = [("execution", require(output, "execution"))]
         try:  # (only says where: a listing missing or too large says nothing, and counts nothing)
-            surveys["located"] = (read_output(surveys_folder, "located.txt", 256 << 20) or b"").decode("utf-8", "replace")
+            surveys["located"] = (read_output(surveys_folder, "located.txt", 256 << 20) or b"").decode("utf-8", "replace") if label == "B" else ""
         except Refusal:
             surveys["located"] = ""
     except Refusal as error:
@@ -783,7 +785,7 @@ def judged(args, parser, beginning):
         suspects.sort(key=lambda s: SEVERITY.index(s["type"]) if s["type"] in SEVERITY else len(SEVERITY))
         omitted, suspects = max(0, len(suspects) - SUSPICIOUS_MAX), suspects[:SUSPICIOUS_MAX]
         for s in suspects:
-            log(f"suspicious construct: {clean(s['detail'], 300)}")
+            log(f"suspicious construct: {clean(s['detail'], 300)}" + (f"; where: {clean(s['where'], 600)}" if "where" in s else ""))
 
         # The seed is drawn now, after compilation: nothing that was compiled knows it.
         seed = bytes.fromhex(args.seed) if args.seed else secrets.token_bytes(16)
