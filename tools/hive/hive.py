@@ -7707,7 +7707,15 @@ def cmd_apply(args):
     published, and the project's published branch still at the commit it read the settings at (pinned_settings)."""
     repository = repository_of(args)
     made = published_plan(args)
-    config, tasks = pinned_settings(args.repo, args.remote, made, repository)
+    try:
+        config, tasks = pinned_settings(args.repo, args.remote, made, repository)
+    except Moved as moved:
+        # The designed stop, unless the judging job said its judge failed on the project's own tip: that stays a failure
+        # a person sees, whatever else this run stopped for (nothing is written either way).
+        if verdicts_say_down(args.verdicts):
+            log(f"{moved}")
+            raise HiveError(JUDGE_DOWN) from None
+        raise
     if paused(config) or (isinstance(made, dict) and made.get("paused")):
         return
     instant, made = read_plan(made, config)
@@ -7732,6 +7740,15 @@ def cmd_apply(args):
         # Everything this run could decide is written. The run still ends as a failure, so that a person sees it: a
         # judge that fails on the project's own tip judges nothing, and nobody is refused for it.
         raise HiveError(JUDGE_DOWN)
+
+
+def verdicts_say_down(path):
+    """True if the judging job's answers (verdicts.json) say its judge failed on the project's own tip (« down »)."""
+    try:
+        handed = read_json(path)
+    except (OSError, ValueError, RecursionError):
+        return False
+    return isinstance(handed, dict) and handed.get("down") is True
 
 
 def cmd_feed(args):

@@ -644,8 +644,11 @@ it is.
   (`record`, `image`, `judge`, `apply`) says so on its one line, as before ("nothing is written, the next run plans
   again", "nothing is judged, the next run judges"), adds a notice to the run's summary on GitHub, and ends with exit
   code 0. A run is red for a real failure alone: a plan that names a commit the tip does not hold (not the hive's),
-  a judge that fails on the project's own tip, a push refused, an error of the hive's own. A run that stopped so wrote
-  nothing; the next run, about `next_minutes` later or at the schedule, plans on the branch as it is.
+  a judge that fails on the project's own tip (red even where the branch moved as well), a push refused, an error of
+  the hive's own. The step that stopped wrote nothing (a `record` that ran before the move has written its deals and
+  the feed); the next run, about `next_minutes` later or at the schedule, plans on the branch as it is. So a green
+  run may have judged and integrated nothing: its notice says so. A project that merges to its published branch
+  more often than a run lasts gets no run through; merge between runs.
 - **A cut merged during a run reaches the bees at the next run.** That run's plan read the tasks before the cut, so
   its feed lists none of the new tasks, and may say no task is left. The feed names the commit its run read
   (« settings »), and the worker's tool compares the project's tasks, read at the published branch's tip, with the

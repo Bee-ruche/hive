@@ -11154,6 +11154,12 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
                                            "--bundle", "taken/candidates/candidates.bundle", "--verdicts", "taken/verdicts/verdicts.json"),
                          (0, self.MOVED))
         self.assertEqual(self.written(), before, "nothing written: neither the state nor the project")
+        # A judge that failed on the project's own tip stays a failure a person sees, though the branch moved as well.
+        (write / "taken/verdicts/verdicts.json").write_text(json.dumps({**json.loads((before_the_move / "verdicts.json").read_text()), "down": True}))
+        self.assertEqual(self.failing_step(write, "apply", *self.COMMON, "--plan", "taken/plan/plan.json", "--plan-sha256", digest,
+                                           "--bundle", "taken/candidates/candidates.bundle", "--verdicts", "taken/verdicts/verdicts.json"),
+                         (2, self.MOVED[len("hive: "):] + f"hive: {hive.JUDGE_DOWN}\n"))
+        self.assertEqual(self.written(), before, "and still nothing written")
         # A clone at a commit that does not hold the plan's (the branch rewritten, not moved on) is no designed stop: an error.
         sh("git", "checkout", "--quiet", "--orphan", "elsewhere", cwd=judge / "project")
         sh("git", "commit", "--quiet", "--allow-empty", "-m", "another history", cwd=judge / "project")
