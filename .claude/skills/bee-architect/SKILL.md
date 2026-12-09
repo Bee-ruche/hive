@@ -353,7 +353,9 @@ On `<published>`:
 
 1. **`hive/project.json`**, every key described in `hive/settings.json`. Start from its `trial` preset: one
    account, the architect's own, in `members.only` from the very first commit (the `id` that
-   `https://api.github.com/users/<login>` gives), and no wait; a brief that asks other values: section 7, step 1.
+   `https://api.github.com/users/<login>` gives), no wait, and no age floor (`members.min_account_age_days` 0: the one
+   account listed is the architect's own, which a floor would shut out while it is younger); a brief that asks other
+   values: section 7, step 1.
    Without that list the project is open to any account
    old enough: never leave it so on `<published>`, not even for a commit. Write `"paused": true` until the first run
    ("7. The first run"). `repo` is `<PROJECT>`, `published` the default branch, `tasks`
@@ -578,7 +580,7 @@ the step that fails is the checkout of `Bee-ruche/hive` at the forty zeros (the 
 check judged nothing: the judge's files of that pull request are read as code, and the doctor run on its head, as
 section 4 says). A check that fails at any other step is a failure to mend first.
 
-One decision goes with that last rule, and it is the architect's: **how the cutter publishes**. The cutter runs
+One decision goes with the rule on `<published>`, and it is the architect's: **how the cutter publishes**. The cutter runs
 with the architect's account and publishes the tasks on `<published>` (`.claude/skills/bee-cutter/`, "Publish"):
 
 - **with the architect's account in the rule's bypass list**, it pushes its cut directly; the gate, the bound on each
@@ -596,12 +598,17 @@ otherwise, even where your tools could: a rule that guards the project is set by
 ## 7. The first run: the architect's account, the only bee
 
 1. **The settings** hold the `trial` preset since the first commit: `members.only` the architect's own account
-   number alone, `backoff_hours` 0, `members.deals_per_day` 50. Check them again before anything runs. The first run
+   number alone, `backoff_hours` 0, `members.deals_per_day` 50, `members.min_account_age_days` 0. Check them again
+   before anything runs, and run the doctor once with `--network`: it asks GitHub, with no account, whether each
+   listed account is a person's and old enough for the floor, and whether the one listed owns the repository
+   (`members-age`, `members-owner`; its `tasks` line is WRONG when no listed account can take a task). The first run
    uses `trial`, or values more restrictive than it, never laxer. The `invitation` preset is applied only after it,
    on the architect's word, once the founder's is given (section 8). If a brief asks for the invitation values, or
    others, from the first commit: keep, setting by setting, the more restrictive value of the two (the longer wait,
    the fewer deals, a bound on active members rather than none; where the two cannot be ordered, trial's), with
-   `members.only` the architect's account alone whatever is asked. Write the values asked in the charter as the next
+   `members.only` the architect's account alone whatever is asked. The age floor is no wait: with
+   `members.only` the architect's account alone, it guards nothing and shuts that account out while it is younger, so
+   keep trial's 0 whatever is asked (or a floor no higher than that account's age, if the architect says so). Write the values asked in the charter as the next
    step, and say so in your report.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in its two `uses`
    lines (a third with the page's job), and those of `.github/workflows/judge-check.yml`'s checkout of the hive,
@@ -678,7 +685,10 @@ and so does opening a project to any account (the `open` preset). Say so to the 
   guide, `.claude/skills/bee-cutter/`, under their account. Its prompt names the project, and says whether the
   commit the caller pins holds probes: the cutter publishes none until it is told so.
 - **The people**: the architect sends them `docs/join.md` and the project's name; you invite no one and write to no
-  one. A member's account is a person's, older than `members.min_account_age_days`.
+  one. A member's account is a person's, older than `members.min_account_age_days`. That floor is the architect's
+  setting, as every setting of the file is: the `invitation` preset says 90; an invited account younger than it is
+  read once the floor is at most its age, if the architect so chooses (`hive doctor --network` names each listed
+  account younger than the floor).
 - **The models**: the settings' `models` lists the model identifiers the project keeps statistics for, and the
   feed carries it to the bees. Add those of the invited bees, named as `docs/architect.md`, "8. Inviting", says.
 - **The warning beside the line**: pasting join.md's one line is the volunteer's consent to one task, and to nothing
@@ -789,7 +799,7 @@ with `git ls-remote failed`.
 
 | What | Tells | Mind |
 | --- | --- | --- |
-| `hive doctor` | Whether the project is well formed now: its settings, its tasks (`OK tasks: N listed, L left to do, O open, D dealable now, S stuck, M short of members`), its ledger's length (`hive-state`), its caller and pin (`hive-commit`), its caller's one run at a time (`concurrency`: a group, `cancel-in-progress` false), its judge's files, sandbox and members; `DECIDE`, the settings left to the hive's defaults. Exit 1 on a MISSING or a WRONG; a project with nothing left to do is `MISSING tasks`, and so is one whose tasks left are all probes (a newcomer is dealt none). | It reads the clone as its last fetch left it, and fetches nothing. Four CANNOT lines are always there, for the repository's settings, which it cannot see: hold them on GitHub's site to section 6; other CANNOT lines (`needs`, `needs-fetch`, `backlog-needs`, `backlog-dry`, `goals-tip`) say what it could not check here. `hive-commit` says how many commits behind the hive's main the pin is, and is a NOTE when the run it pins lacks what main's worker tool uses (the bees' signals, duties, publish-cut, the page), naming each. |
+| `hive doctor` | Whether the project is well formed now: its settings, its tasks (`OK tasks: N listed, L left to do, O open, D dealable now, S stuck, M short of members`), its ledger's length (`hive-state`), its caller and pin (`hive-commit`), its caller's one run at a time (`concurrency`: a group, `cancel-in-progress` false), its judge's files, sandbox and members; `DECIDE`, the settings left to the hive's defaults. Exit 1 on a MISSING or a WRONG; a project with nothing left to do is `MISSING tasks`, and so is one whose tasks left are all probes (a newcomer is dealt none). | It reads the clone as its last fetch left it, and fetches nothing. Four CANNOT lines are always there, for the repository's settings, which it cannot see: hold them on GitHub's site to section 6; other CANNOT lines (`needs`, `needs-fetch`, `members-age`, `backlog-needs`, `backlog-dry`, `goals-tip`) say what it could not check here (`needs-fetch` and `members-age` ask the network, given `--network`). `hive-commit` says how many commits behind the hive's main the pin is, and is a NOTE when the run it pins lacks what main's worker tool uses (the bees' signals, duties, publish-cut, the page), naming each. |
 | `hive tally` | Each task's `status` (`open`, `dealt`, `done`, `closed`), its deals, acceptances, refusals by reason, errors by kind, deals given back by code (`out_of_reach`, `cannot_run`); for the project, `left`, `open`, `dealable`, `starving` (nothing left to do), `stuck` (tasks that three members with an earlier acceptance failed), `short_of_members`, `tip` (the latest acceptance's report), and the members' signals: `alarms`, `headroom`, `disagreements`, `signalled` (`docs/cutter.md`, "Signals"). | It asks GitHub for the published tip at the moment it runs; the state is taken again each time. |
 | `hive cut` | What the cutter's rules would do now, with nothing pushed: `closed` (stuck tasks), `added`, `waiting` (backlog lines held back, and stuck tasks left open, with why), `for_the_cutter` (what the rules leave to the cutter). It writes the file `--out` names; when the rules' own proposal fails the gate, it prints `REFUSED` lines, writes no file and ends with 2. With `--plan <file>` in place of `--out`, a dry run on a backlog not published yet: nothing written, 2 when the file does not read (off Linux, `docs/architect.md`, "On Windows or macOS"); `hive doctor --plan <file>` reads the same file in place of the published backlog for every check that reads the backlog. Without `--plan` the doctor checks the backlog as merged alone. | A backlog line held back gives what holds it back of its own first (`gate`, `needs_closed`, `needs`, `parent`, `files`, `shown_passing`, `not_shown_failing`), and `enough_open` (the cut's own `left`, counted after its closings and additions, at `aim` or more) or `changes` only when nothing else does. |
 | The pin's log | The commits of the hive's main after the one the project pins, one line each. | A run at an old pin lacks what came after: read the list for what the project's workers and cutter already use. |

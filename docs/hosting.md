@@ -23,7 +23,8 @@ python3 tools/hive/hive.py doctor --project <owner/name> --repo <a full clone of
 
 It reads the clone's own branches (those under `refs/remotes/origin`), and, in the hive's tree it runs from
 (`--registry`), the list of settings (`hive/settings.json`), the judges' own checks of a manifest and the hive's
-history. It asks no address (but for the files of the project's needs, and only with `--network`) and runs no file
+history. It asks no address (but, only with `--network`, for the files of the project's needs and for GitHub's public answers
+about the accounts `members.only` lists and the repository's owner) and runs no file
 of the project. A clone whose git would fetch what it reads (a partial
 clone, or one with a promisor remote) is refused. It writes nothing to the clone and pushes nothing: the ledger is
 written to a folder of its own in the system's temporary folder, read there, and removed. It prints one line per
@@ -190,7 +191,16 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   gain left without one, beside others that have one, is a DECIDE line. `hive.py measure` proposes the floors.
 - `members`: `members.only` and `members.banned` as the rule that decides whose fork is read takes them: whose
   accounts, how old, how many banned; an empty `only` is a NOTE (no fork is read). A file that names an account any
-  other way (a login in `only`, digits written as text in `banned`) does not load: the `settings` line says why.
+  other way (a login in `only`, digits written as text in `banned`) does not load: the `settings` line says why. A NOTE
+  when `min_account_age_days` is 0 and the file lists more than one account, or none (the trial's value, for the
+  lead's own account alone).
+- `members-age`, for a project that lists its members: CANNOT unless the command is given `--network`. With it, each
+  listed account (20 at most) is asked of GitHub's public API, with no account: OK when each is a person's and as old
+  as the floor; a NOTE naming each that is younger, not a person's, or whose answer could not be read.
+- `members-owner`, with `--network`, when the repository's owner is a person listed in `members.only`: GitHub lets no
+  account fork its own repository, so that account takes no task; WRONG when it is the one account listed, a NOTE
+  beside others. When no listed account can take a task (each too young, not a person's, or the owner), the `tasks`
+  line is WRONG, not « N dealable now ».
 - `guardians`: what the file names (the settings' loader holds their rules).
 - `actions-permissions`, `workflow-permissions`, `pull-requests` and `rulesets`: CANNOT. They are settings of the
   repository on GitHub, which the hive reads with no account ("The repository's settings", below).

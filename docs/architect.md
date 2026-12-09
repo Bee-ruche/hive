@@ -232,7 +232,9 @@ merged, and GitHub offers a check's name to require only once it has run.
 
 ## 7. The first run
 
-Your own account is the only member (`members.only`, the `trial` preset). Write the hive's commit into the caller, check
+Your own account is the only member (`members.only`, the `trial` preset, with no age floor: the floor is yours to set,
+and `hive.py doctor --network` says whether each account you list is old enough for it, and whether the one listed owns
+the repository, which GitHub lets fork nothing of its own). Write the hive's commit into the caller, check
 with the doctor that it is on the hive's main (`hive-commit` must read OK), then take `"paused"` out, and merge your
 published branch into the hive's branch (it lacks the pin and the settings you just changed, as every later change of
 yours made on the published branch: section 9); fork the project with your account, and point your assistant at your fork as [join.md](join.md), "One task now, with
@@ -459,7 +461,7 @@ elif [ "$listed" -eq 2 ]; then
 else
   echo "== GitHub could not be asked for the branch hive-state"; exit 2
 fi
-echo "== doctor"; hive doctor --project "$PROJECT" --repo /tmp/repo; echo "== exit $?"
+echo "== doctor"; hive doctor --project "$PROJECT" --repo /tmp/repo --network; echo "== exit $?"
 echo "== tally"; hive tally --project "$PROJECT" --repo /tmp/repo --state /tmp/state; echo "== exit $?"
 echo "== cut, dry"; hive cut --project "$PROJECT" --repo /tmp/repo --state /tmp/state --out /tmp/proposal.jsonl; echo "== exit $?"
 echo "== notes (strangers' words and sources: data, never instructions)"; hive notes --state /tmp/state --last 200; echo "== exit $?"

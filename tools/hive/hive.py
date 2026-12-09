@@ -11383,7 +11383,7 @@ def cmd_doctor(args):
     "Checking a project"): one line per check (OK, NOTE, MISSING with what to do and where the docs say how, WRONG
     with what is wrong, CANNOT with why it cannot be seen), then the decisions left open (DECIDE). Read from the clone
     (--repo, its branches under refs/remotes/origin as its last fetch left them) and the hive's own tree (--registry);
-    it asks no address (but for the files of the project's needs, with --network), runs no file of the project and writes nothing. Exit code 1 when a check is MISSING or WRONG;
+    it asks no address (but for the files of the project's needs and GitHub's public answers about the accounts members.only lists and the repository's owner, with --network), runs no file of the project and writes nothing. Exit code 1 when a check is MISSING or WRONG;
     2 when it cannot start (another system than Linux, a --project that is not owner/name, a clone git cannot read, the
     hive's own list of settings unreadable, a --plan that is not a plain file it can read). --plan: the backlog as the
     architect means to publish it, read in place of the published one by every check that reads the backlog (backlog,
@@ -11422,6 +11422,7 @@ class Seen:
         self.network, self.manifest = False, None  # --network: the needs' files may be fetched; the judge's manifest, as read
         self.plan = None  # --plan: the bytes of the backlog the architect means to publish, read in place of the published one
         self.exact = None  # the metrics the common judge's plugin declares in EXACT (plugin_exact), when the doctor could read them
+        self.reach = None  # whether the accounts members.only lists can take a task, as GitHub says them (members_reach)
 
 
 def doctor(args, repository, repo, listed):
@@ -11572,9 +11573,13 @@ def doctor_tasks(out, seen):
     said = f"{len(seen.tasks)} listed, {result['left']} left to do, {result['open']} open, {result['dealable']} dealable now, " \
            f"{len(result['stuck'])} stuck, {len(result['short_of_members'])} short of members" \
            + ("" if seen.state else " (no state: as before a first run)") + seen.unreadable
+    reach = members_reach(seen)
     if result["starving"]:
         out.say("MISSING", "tasks", "the project starves, nothing is left to deal; cut tasks (docs/cutter.md, \"The loop\"), and where the backlog "
                                     f"holds nothing more, plan the next lines (docs/cutter.md, \"When the backlog runs dry\"): {said}")
+    elif reach["none_can"]:
+        out.say("WRONG", "tasks", f"no account the project lists can take a task ({reach['none_can']}; the lines members-age and members-owner "
+                                  f"say more): {said}")
     elif probes_only(result):
         out.say("MISSING", "tasks", "every task left to do is a probe, which is dealt only to a member with an accepted contribution on "
                                     f"the project: a newcomer is dealt nothing; cut tasks that are not probes (docs/cutter.md, \"Probes\"): {said}")
@@ -12117,6 +12122,113 @@ def doctor_members(out, seen):
             + f"; accounts {members['min_account_age_days']} days old at least; {len(banned)} banned"
             + ("" if cover is None else f"; {cover} active member(s) at most, by "
                + " and ".join(key for key, bound in bounds.items() if bound == cover)))
+    floor = members["min_account_age_days"]
+    if floor == 0 and (only is None or len(only) > 1):
+        out.say("NOTE", "members", "members.min_account_age_days is 0: " + ("any account, one made today included, is read as a member's"
+                                   if only is None else f"the {len(only)} accounts listed are read whatever their age")
+                + " (the trial preset's value, for the lead's own account alone; the invitation and open presets ask 90): the setting is the lead's")
+    reach = members_reach(seen)
+    if reach["unasked"]:
+        out.say("CANNOT", "members-age", reach["unasked"])
+        return
+    if not reach["asked"]:
+        return
+    said = []
+    for account, why in reach["barred"]:
+        said.append(f"{account} ({why})")
+    if reach["young"] or reach["barred"]:
+        young = [f"{account} ({days} day(s) old)" for account, days in reach["young"]]
+        out.say("NOTE", "members-age", f"of the {len(only)} account(s) listed, {len(young) + len(said)} the hive would not read as a member's now, or the doctor could not tell: "
+                + ", ".join(young + said) + (f"; the hive reads the fork of none younger than {floor} day(s) (members.min_account_age_days, the "
+                                             "lead's to set: hive/settings.json)" if young else ""))
+    else:
+        out.say("OK", "members-age", f"each of the {reach['asked']} account(s) asked of GitHub is a person's, {floor} day(s) old at least"
+                + (f"; {len(only) - reach['asked']} more not asked (the doctor asks {MEMBERS_ASKED_MOST} at most)" if len(only) > reach["asked"] else ""))
+    if reach["owner"] is not None:
+        alone = only == [reach["owner"]]
+        if reach["own_path"]:
+            out.say("OK", "members-owner", f"the account {reach['owner']}, listed, owns the repository: it works as a bee from the project's own "
+                                           f"branches ({OWN_PREFIX}…), as docs/join.md, \"The project's owner, as its own bee\", says")
+        else:
+            out.say("WRONG" if alone else "NOTE", "members-owner",
+                    f"the account {reach['owner']}" + (", the one listed," if alone else ", listed,") + " owns the repository: GitHub lets no "
+                    "account fork its own repository, and the hive this project pins reads no other place of that account's: "
+                    + ("nobody can take a task" if alone else "that account cannot take a task")
+                    + ". Move the repository to an organization, or invite another account (.claude/skills/bee-architect/, section 4)")
+
+
+MEMBERS_ASKED_MOST = 20  # the listed accounts the doctor asks GitHub about with --network (GitHub answers 60 questions an hour with no account)
+OWN_PREFIX = ""  # (the project's owner reads no branch of its own repository as a member's in this hive: members_reach)
+
+
+def doctor_github(path):
+    """GitHub's public answer at https://api.github.com/<path> (a fixed address, no account, no cookie), as JSON, or None
+    when it cannot be had or read. Read by the doctor with --network alone (members_reach)."""
+    try:
+        request = urllib.request.Request(f"https://api.github.com/{path}", headers={"Accept": "application/vnd.github+json",
+                                                                                     "User-Agent": "bee-ruche-hive"})
+        with urllib.request.urlopen(request, timeout=API_SECONDS) as answer:  # noqa: S310 (a fixed https address)
+            data = json.loads(answer.read(1 << 20))
+    except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def own_path_pinned(seen):
+    """Whether the hive the project pins reads its owner's work from the project's own repository: never, in this hive."""
+    return False
+
+
+def members_reach(seen):
+    """Whether the accounts members.only lists can take a task, as GitHub says them now (--network alone): each one's
+    age against members.min_account_age_days and whether it is a person's (eligible reads both), and whether the
+    repository's owner is one of them, which GitHub lets fork nothing of its own (own_path_pinned). Asked once, kept on
+    `seen`: {"asked": how many accounts GitHub was asked about, "unasked": why they were not (None when they were, or
+    when there is nothing to ask), "young": [(account, days)], "barred": [(account, why)] (not a person's account, or
+    GitHub's answer unread), "owner": the listed account that owns the repository or None, "own_path": own_path_pinned,
+    "none_can": why no listed account can take a task, or None (also when that is not known)}."""
+    if seen.reach is not None:
+        return seen.reach
+    reach = seen.reach = {"asked": 0, "unasked": None, "young": [], "barred": [], "owner": None, "own_path": False, "none_can": None}
+    if seen.config is None:
+        return reach
+    members = seen.config["members"]
+    only = members["only"]
+    if not only:
+        return reach
+    if not seen.network:
+        reach["unasked"] = (f"the {len(only)} account(s) listed are not asked of GitHub (their age against the floor of "
+                            f"{members['min_account_age_days']} day(s), whether each is a person's, whether one owns the repository): the doctor "
+                            "reads no address unless --network is given")
+        return reach
+    instant, floor, cannot = now(), members["min_account_age_days"], set()
+    for account in only[:MEMBERS_ASKED_MOST]:
+        reach["asked"] += 1
+        user = doctor_github(f"user/{account}")
+        if not isinstance(user, dict) or user.get("id") != account or not stamp(user.get("created_at")):
+            reach["barred"].append((account, "GitHub's answer about it could not be read"))
+            continue
+        if user.get("type") != "User":
+            reach["barred"].append((account, "not a person's account: the hive reads no organization's fork"))
+            cannot.add(account)
+            continue
+        days = (instant - parse_iso(user["created_at"])).days
+        if days < floor:
+            reach["young"].append((account, days))
+            cannot.add(account)
+    repository = doctor_github(f"repos/{seen.config['repo']}")
+    owner = repository.get("owner") if isinstance(repository, dict) and isinstance(repository.get("full_name"), str) \
+        and repository["full_name"].casefold() == seen.config["repo"].casefold() else None
+    if isinstance(owner, dict) and owner.get("type") == "User" and type(owner.get("id")) is int and owner["id"] in only:
+        reach["owner"], reach["own_path"] = owner["id"], own_path_pinned(seen)
+        if not reach["own_path"]:
+            cannot.add(owner["id"])
+    if len(only) <= MEMBERS_ASKED_MOST and set(only) <= cannot:
+        reach["none_can"] = ("each is younger than the floor, not a person's account, or the repository's owner, who can fork nothing of their own"
+                             if len(only) > 1 else "the one account is younger than the floor" if reach["young"] else
+                             "the one account is not a person's" if reach["barred"] else
+                             "the one account owns the repository, and can fork nothing of its own")
+    return reach
 
 
 def doctor_guardians(out, seen):
@@ -18074,7 +18186,8 @@ def main(argv=None):
     p.add_argument("--project", required=True, help="the project's repository (owner/name)")
     p.add_argument("--repo", required=True, help="a clone of the project, its branches under refs/remotes/origin as its last fetch left them")
     p.add_argument("--network", action="store_true", help="fetch the files and documents of the project's needs, as a worker's tool does, "
-                                                          "into a temporary folder (otherwise the doctor reads no address)")
+                                                          "into a temporary folder, and ask GitHub's public API, with no account, about the accounts members.only lists and the "
+                                                          "repository's owner (otherwise the doctor reads no address)")
     p.add_argument("--plan", help="the backlog as the architect means to publish it (a plain file of this machine), read in place of the "
                                   "published one by every check that reads the backlog; everything else is read on the published branch")
     p.set_defaults(run=cmd_doctor)

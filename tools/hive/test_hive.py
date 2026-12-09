@@ -26565,6 +26565,117 @@ class TestTheNeedsCommand(NeedsVolunteer):
                 hive.settings_from_github("Bee-ruche/toy", "c" * 40)
 
 
+class TestTheDoctorAndTheMembers(Base):
+    """Whether the accounts members.only lists can take a task (members_reach): with --network, each one's age against
+    members.min_account_age_days and whether it is a person's, and whether the repository's owner is one of them, as
+    GitHub's public API says (doctor_github, faked here); without it, CANNOT. A project none of whose listed accounts
+    can take a task is WRONG on its tasks line, not « N dealable now »."""
+
+    (hives_clone, published_file, caller, state_branch, healthy, tip_change, clone, said, word, text) = (
+        TestTheDoctor.hives_clone, TestTheDoctor.published_file, TestTheDoctor.caller, TestTheDoctor.state_branch,
+        TestTheDoctor.healthy, TestTheDoctor.tip_change, TestTheDoctor.clone, TestTheDoctor.said, TestTheDoctor.word, TestTheDoctor.text)
+    PLUGIN, CALLER, SANDBOX, WORDS = TestTheDoctor.PLUGIN, TestTheDoctor.CALLER, TestTheDoctor.SANDBOX, TestTheDoctor.WORDS
+
+    def setUp(self):
+        Base.setUp(self)
+        self.registry, self.hive_commit, self.off_main = self.hives_clone()
+        self.users, self.repository, self.asked = {}, {"full_name": "Bee-ruche/toy", "owner": {"id": 9, "login": "Bee-ruche", "type": "Organization"}}, []
+
+    def members(self, only, floor=90):
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "members": {**hive.DEFAULTS["members"], "only": only, "min_account_age_days": floor}})
+
+    def user(self, account, days, kind="User"):
+        self.users[account] = {"id": account, "type": kind, "created_at": hive.iso(hive.now() - hive.dt.timedelta(days=days, hours=1))}
+
+    def answer(self, path):
+        self.asked.append(path)
+        if path.startswith("user/"):
+            return self.users.get(int(path.split("/")[1]))
+        return self.repository if path == "repos/Bee-ruche/toy" else None
+
+    def run_doctor(self, *more):
+        with mock.patch.object(hive, "doctor_github", side_effect=self.answer):
+            return TestTheDoctorAndTheNeeds.doctor(self, *more)
+
+    def test_without_network_nothing_is_asked_and_the_doctor_says_so(self):
+        self.healthy()
+        self.members([101])
+        code, lines = self.run_doctor()
+        self.assertEqual((code, self.word(lines, "tasks"), self.asked), (0, "OK", []), lines)
+        self.assertEqual(self.said(lines, "members-age"), [("CANNOT", "the 1 account(s) listed are not asked of GitHub (their age against the floor of "
+                                                                      "90 day(s), whether each is a person's, whether one owns the repository): the doctor "
+                                                                      "reads no address unless --network is given")])
+        self.members(None)
+        code, lines = self.run_doctor()
+        self.assertEqual((self.said(lines, "members-age"), self.asked), ([], []), "an open project lists nobody to ask about")
+
+    def test_a_lone_account_younger_than_the_floor_takes_no_task(self):
+        self.healthy()
+        self.members([101])
+        self.user(101, 38)
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(code, 1, lines)
+        self.assertEqual(self.word(lines, "tasks"), "WRONG")
+        self.assertIn("no account the project lists can take a task (the one account is younger than the floor;", self.text(lines, "tasks"))
+        self.assertIn("4 dealable now", self.text(lines, "tasks"))
+        self.assertEqual(self.said(lines, "members-age"), [("NOTE", "of the 1 account(s) listed, 1 the hive would not read as a member's now, or the doctor "
+                                                                    "could not tell: 101 (38 day(s) old); the hive reads the fork of none younger than 90 "
+                                                                    "day(s) (members.min_account_age_days, the lead's to set: hive/settings.json)")])
+        self.assertEqual(self.said(lines, "members-owner"), [], "the repository is an organization's")
+        self.members([101], floor=30)
+        code, lines = self.run_doctor("--network")
+        self.assertEqual((code, self.word(lines, "tasks"), self.said(lines, "members-age")),
+                         (0, "OK", [("OK", "each of the 1 account(s) asked of GitHub is a person's, 30 day(s) old at least")]), lines)
+
+    def test_a_sole_member_who_owns_the_repository_is_said(self):
+        self.healthy()
+        self.members([101], floor=0)
+        self.user(101, 38)
+        self.repository = {"full_name": "Bee-ruche/toy", "owner": {"id": 101, "login": "lead", "type": "User"}}
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(code, 1, lines)
+        self.assertEqual(self.word(lines, "members-owner"), "WRONG")
+        self.assertIn("the account 101, the one listed, owns the repository: GitHub lets no account fork its own repository", self.text(lines, "members-owner"))
+        self.assertIn("nobody can take a task", self.text(lines, "members-owner"))
+        self.assertIn("the one account owns the repository, and can fork nothing of its own", self.text(lines, "tasks"))
+        self.assertEqual(self.word(lines, "tasks"), "WRONG")
+        # Another account listed beside the owner: that one works, and the owner's line is a note.
+        self.members([101, 202], floor=30)
+        self.user(202, 400)
+        code, lines = self.run_doctor("--network")
+        self.assertEqual((code, self.word(lines, "tasks"), self.word(lines, "members-owner")), (0, "OK", "NOTE"), lines)
+        self.assertIn("that account cannot take a task", self.text(lines, "members-owner"))
+        # A repository GitHub names otherwise (moved, renamed) says nothing of its owner here.
+        self.repository = {"full_name": "someone/else", "owner": {"id": 101, "login": "lead", "type": "User"}}
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.said(lines, "members-owner"), [])
+
+    def test_an_organization_listed_and_an_answer_unread(self):
+        self.healthy()
+        self.members([101, 202], floor=30)
+        self.user(101, 400, kind="Organization")
+        code, lines = self.run_doctor("--network")
+        self.assertEqual((code, self.word(lines, "tasks")), (0, "OK"), "202's answer unread: not known that it cannot work")
+        text = self.text(lines, "members-age")
+        self.assertIn("101 (not a person's account: the hive reads no organization's fork)", text)
+        self.assertIn("202 (GitHub's answer about it could not be read)", text)
+
+    def test_a_floor_of_nothing_beside_more_than_one_account_is_noted(self):
+        self.healthy()
+        self.members([101], floor=0)
+        self.assertEqual([w for w, _ in self.said(self.run_doctor()[1], "members")], ["OK"], "the trial's own value")
+        self.members([101, 202], floor=0)
+        self.assertEqual([w for w, _ in self.said(self.run_doctor()[1], "members")], ["OK", "NOTE"])
+        self.members(None, floor=0)
+        lines = self.run_doctor()[1]
+        self.assertIn("any account, one made today included, is read as a member's", self.text(lines, "members"))
+
+    def test_the_trial_preset_asks_no_age_and_the_others_keep_90(self):
+        entry = next(e for e in json.loads((REGISTRY / "hive/settings.json").read_text())["settings"] if e.get("key") == "members.min_account_age_days")
+        self.assertEqual((entry["presets"], entry["default"]), ({"trial": 0, "invitation": 90, "open": 90}, 90))
+        self.assertIn("The setting is the lead's", entry["what"])
+
+
 class TestTheDoctorAndTheNeeds(Base):
     """The doctor's checks of a project's needs (doctor_needs, doctor_needs_fetch), with the helpers of TestTheDoctor."""
 
