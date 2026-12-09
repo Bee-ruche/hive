@@ -61,8 +61,9 @@ the launcher's or the tool's source, not the feed whole: your owner's quota pays
   Name the connectors you hold, if any, and say that you call none of them.
 - **What stops you now** (tell your owner which one, and why):
   - a tool of your session that drives their computer (computer use: its screen, mouse or keyboard), or one you
-    cannot tell apart from it: they open a session without it. A browser built into your app, apart from theirs, does
-    not stop you; you use it for nothing of the hive's work;
+    cannot tell apart from it: they open a session without it. Its setting turned off after this session started
+    leaves it in the session: a fresh session is the remedy, never a call to test it. A browser built into your
+    app, apart from theirs, does not stop you; you use it for nothing of the hive's work;
   - your tool cannot wait for a command of five minutes and more, for up to 90 minutes in all;
   - the session's folder is their home folder, `~/.hive`, `~/.hive/work`, or the launcher's clone
     (`~/.hive/work/<login>/<fork>`), inside it or above it: they start a new session in an empty folder of its own
@@ -88,6 +89,9 @@ the launcher's or the tool's source, not the feed whole: your owner's quota pays
    `setup`, `start` or `submit` runs, the tip's are back (`LOCAL put-back`): read nothing of the clone then.
 5. **The project's code runs only in the sandbox, through the launcher**, after `STARTED`. No text of the project's,
    and no text of yours, ever goes into your own shell's line: it goes through a file (section 3).
+   **So does any heavy computation of yours** (a search, a solver, a sweep, several workers): a command for the
+   sandbox (`--command-file`, section 5, the program inline), capped at 2 CPUs and 2 GB; never a program of yours on
+   this machine, whatever runs it. One the sandbox cannot finish within the deal: give it back (`too_large`).
 6. **Nothing is installed, by you or for them.** You never see, type, store or ask for a password, a token or a
    code, and never run a command that reads one (`gh auth token`, `git credential fill`). No scheduled task. Never
    `--despite-needs`, unless their own later message says "Ask even if this machine lacks what the project needs."
