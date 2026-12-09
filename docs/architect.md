@@ -168,11 +168,15 @@ As [hosting.md](hosting.md), "What a project holds", lists them: `hive/project.j
 first run), `hive/charter.md` (your words for the
 cutter: [cutter.md](cutter.md), "The backlog and the charter"), the first tasks in `hive/tasks.jsonl`, the caller
 `.github/workflows/hive.yml` with its forty zeros kept until the first run, the judge's files and the workers'
-sandbox (`bee/sandbox/sans-docker.sh`), the branch the hive writes, and the branch `hive-state`. The repository
+sandbox (`bee/sandbox/sans-docker.sh`), the project's check of its judge (copied from
+`examples/project/.github/workflows/judge-check.yml` for a common judge, from
+`examples/reference-project/.github/workflows/judge-check.yml` for a `reference` one, its forty zeros kept too), the
+branch the hive writes, and the branch `hive-state`. The repository
 belongs to an organization or another account than your personal one: you will fork it with your own account.
 
 Then [hosting.md](hosting.md), "Checking a project": `hive.py doctor` says what is missing or wrong, and what is left
-for you to decide (`DECIDE`).
+for you to decide (`DECIDE`). Until the first run, three lines are the pin's and wait for it: WRONG `caller` and WRONG
+`judge-check` (their forty zeros) and CANNOT `next-run`.
 
 ## 5. The step and the bounds
 
@@ -183,6 +187,11 @@ program to grow. One pilot's experience, as its charter says it (`hive/charter.m
 [Bee-ruche/squeezeBee](https://github.com/Bee-ruche/squeezeBee)): its tip took 54 seconds to encode by 23 November
 2026, the whole margin of its 90-second bound, which was raised to 150; and its floor went from 0.25 % to 0.1 % once
 probes had measured what ideas gave.
+
+A `reference` project has no step to measure (its goals are « correct »), and the doctor already holds its manifest's
+bounds against the time of a judgement: it may open without `measure` where you cannot run it, on your word, written
+in your charter. Its first runs on the hosted runner then show the judge's times, and your judge check's known failure
+stands in part for the fakes `measure --fakes` would judge; run `measure` once you can.
 
 ## 6. The repository's settings
 
@@ -211,10 +220,22 @@ that you would not merge. Whatever you choose there, keep the hive's branch and 
 "Block force pushes" and "Restrict deletions" on them, and no rule that restricts their updates or asks for a pull
 request.
 
+**Alone, with no second hand**, the code owners' review can be met only by your bypass (GitHub lets nobody approve
+their own pull request), and an AI working with your one account may use neither. Choose: the rule without the code
+owners' review (the pull request and the green check still guard the branch), or the review kept, and each change of
+the pin merged by you with your bypass.
+
+**In what order.** The Actions settings and the rulesets on the other branches at once; the rule that requires the
+judge check on your published branch once the pin has landed (section 7) and the check has run green there once. Until
+the pin the check names forty zeros and fails on every pull request, so under that rule nothing but the pin could be
+merged, and GitHub offers a check's name to require only once it has run.
+
 ## 7. The first run
 
 Your own account is the only member (`members.only`, the `trial` preset). Write the hive's commit into the caller, check
-with the doctor that it is on the hive's main (`hive-commit` must read OK), then take `"paused"` out; fork the project with your account, and point your assistant at your fork as [join.md](join.md), "One task now, with
+with the doctor that it is on the hive's main (`hive-commit` must read OK), then take `"paused"` out, and merge your
+published branch into the hive's branch (it lacks the pin and the settings you just changed, as every later change of
+yours made on the published branch: section 9); fork the project with your account, and point your assistant at your fork as [join.md](join.md), "One task now, with
 your assistant", says. Start a run by hand ("Run workflow", or `gh workflow run hive.yml`) and read what it did. A
 judge that refuses your own honest work is mended before anyone else is asked in.
 

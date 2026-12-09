@@ -92,6 +92,9 @@ architect read so:
   merge that one: never by a bypass of a rule, nor on its own approval; where a rule would block it, the person
   merges. Making a branch this guide names (`<branch>` from `<published>`, `hive-state`) is a push, with the
   person's yes; a pull request's own branch (`cutter/<the date>`, `publish/<sha>`) is part of that pull request.
+  **An empty repository** has no `<published>` for a pull request to go to: its first commit is a push of the
+  person's, or one the session makes with their yes, of a README alone (GitHub's "Add a README file" when the
+  repository is made does the same); every file of section 4 then comes by pull request onto it.
 - **The person's yes** is needed for every setting of `hive/project.json`, for each public step (the pin, lifting the
   pause, the first run), for the architect's own container and `--plugin-runs-here` ("5. Measuring"), and for
   inviting anyone. A brief that names the step and its value is that yes. A step the brief does not name waits for
@@ -391,14 +394,20 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
    `COPY --from`, a mount's `from=`) that is not `scratch`, an earlier stage, or a registry's pinned by its digest
    (`name@sha256:<64 hex>`). Only the images are pinned: an `ADD` of an address or a git repository, and what a `RUN`
    step fetches, still come from the network, unpinned (the launcher does not refuse them).
-   **The project's check of its judge**, on each pull request: for a common judge, copy
-   `examples/project/.github/workflows/judge-check.yml` to `.github/workflows/judge-check.yml` and add the project's
-   own checks the way its steps are written (`docs/common-judge.md`, "The project's judge check"; another kind: the same
-   shape, with its judge's command line). To write in the copy: the pin in place of its forty zeros (the same commit as
-   `hive.yml`'s, moved together), `<published>` and `<branch>` under `push`, and a known failure, the files of a
-   candidate the judge must refuse under `bee/judge/known-failure/` with words of its refusal's reason in
-   `bee/judge/known-failure.reason`. Every check must fail the job: `set -euo pipefail` first in every step, never
-   `set +e` or `|| true`, a refusal expected by its exit code and its reason.
+   **The project's check of its judge**, on each pull request: copy the reference to `.github/workflows/judge-check.yml`
+   and add the project's own checks the way its steps are written. For a common judge, the reference is
+   `examples/project/.github/workflows/judge-check.yml` (`docs/common-judge.md`, "The project's judge check"); for a
+   `reference` judge, `examples/reference-project/.github/workflows/judge-check.yml` (`docs/reference-judge.md`, "The
+   project's judge check"), whose known failure is the files of one unit; for `relay` and `proof`, the same shape,
+   with the judge's command line as the run gives it (`tools/judge/relay.py`, `tools/judge/proof.py`). To write in the
+   copy: `<published>` and `<branch>` under `push`, and a known failure, the files of a candidate the judge must refuse
+   under `bee/judge/known-failure/` with words of its refusal's reason in `bee/judge/known-failure.reason` (the reason
+   the judge really gives: a `reference` answer longer than the reference's is `output too large`, not `its answers
+   are not the reference's`). **Its forty zeros stay**, as `hive.yml`'s do: the pin writes the same commit in all of
+   them at once ("7. The first run", step 2). Until then this check fails on every pull request and every push, which
+   is why the rule on `<published>` that requires it waits for the pin ("6. The repository's settings"). Every check
+   must fail the job: `set -euo pipefail` first in every step, never `set +e` or `|| true`, a refusal expected by its
+   exit code and its reason.
 
 And a branch of its own:
 
@@ -413,9 +422,10 @@ hive doctor --project <PROJECT> --repo <CLONE>
 ```
 
 It reads the clone as the last fetch left it, runs nothing of the project and writes nothing. Every MISSING and
-WRONG line is to mend with the architect, and the doctor run again, until the only WRONG left is the caller's
-forty zeros. CANNOT on `actions-permissions`, `workflow-permissions`, `pull-requests` and `rulesets` is expected:
-those are set on GitHub ("6. The repository's settings"). Then read its `DECIDE` lines with the architect, one by
+WRONG line is to mend with the architect, and the doctor run again, until the only lines left of those kinds are
+the pin's, which waits for section 7: WRONG `caller` and WRONG `judge-check` (each names forty zeros) and CANNOT
+`next-run` (the pin names no commit yet). CANNOT on `actions-permissions`, `workflow-permissions`, `pull-requests`
+and `rulesets` is expected: those are set on GitHub ("6. The repository's settings"). Then read its `DECIDE` lines with the architect, one by
 one: each names a setting, its default, its bounds, what the list recommends and what it changes. The architect
 decides each; you write the decision into `hive/project.json`, push with their yes, and run the doctor again.
 
@@ -501,6 +511,16 @@ what it costs:
 The architect decides each number. You write it where its line says (`hive/project.json`; a manifest on both
 branches), push with their yes, and run the doctor again.
 
+**A `reference` project may open without `measure`**, on the architect's word, where it cannot run (no Linux
+machine and no container of their own, "Off Linux"). Its goals are « correct »: there is no step to measure. Its
+bounds are the manifest's and `judge.timeout_seconds`, which the doctor's `judge` line already holds against each
+other (the manifest's worst case against the time a judgement is given). What is then not known before the first
+run: the judge's times on a real judge, which the first runs on the hosted runner show (refusals for time, or a
+judgement near its time, are the sign to raise a bound), and the fakes below, for which the project's judge check
+stands in part (its known failure refused on each pull request), with the architect's own wrong units judged in a
+container with no network if they wish. Write in the charter that it opened without `measure`, and why; run it once
+it can be run. `common` and `relay` projects need it: their step and bounds are measured figures.
+
 **The fakes** (`--fakes`, the bootstrap's trial with fake bees). Once the first tasks are written, `measure` judges two
 fake candidates for each task not closed (a task done too: `measure` reads no ledger), as a worker's candidate
 would be judged. The first has the task's first file
@@ -539,6 +559,21 @@ The doctor cannot see GitHub's settings. Write the architect a list for this rep
   maintainer, who cannot approve their own pull request, a change of the pin is then the one merge that needs the
   person's bypass. Under that rule, an open pull request whose check is green may be merged by anyone who may write
   the repository, which may include a run's token while its job runs (not tried): say so to the architect.
+- **One account alone, no second hand.** Where the project has one maintainer and nobody else to approve (a lone
+  architect, or an agent session working with the person's one account, which may neither approve its own pull
+  request nor use a bypass: "When the architect is an agent session"), the code owners' review can be met only by the
+  person's bypass. Tell the architect so; they choose: the rule without the code owners' review (a pull request and
+  the green check still guard `<published>`, and the `CODEOWNERS` line stays for the day a second maintainer comes),
+  or the review kept, each change of the pin then merged by the person themself with their bypass. Either is theirs
+  to take: the hive imposes neither.
+
+**In what order.** Apply the Actions settings and the rulesets on the other branches, `<branch>`, `hive-state` and
+tags at once. The rule on `<published>` that requires the judge check waits until the pin has landed ("7. The first
+run", step 2) and the check has run green on `<published>` once: until the pin, the check names forty zeros and fails
+on every pull request (section 4, item 6), so under that rule nothing could be merged but the pin itself, and GitHub
+offers a check's name to require only once it has run. Until the rule is set, every change goes by pull request
+still ("When the architect is an agent session"), merged once its own check is read (red before the pin, for the
+reason above, and for no other).
 
 One decision goes with that last rule, and it is the architect's: **how the cutter publishes**. The cutter runs
 with the architect's account and publishes the tasks on `<published>` (`.claude/skills/bee-cutter/`, "Publish"):
@@ -578,7 +613,11 @@ otherwise, even where your tools could: a rule that guards the project is set by
    clone knows it, or your clone lacks it) still ends with 0, and is a stop: take the hive afresh, run the doctor
    again, and if it still is not OK, tell the architect, and the project stays paused.
 3. **The pause lifted**: `"paused": true` taken out of `hive/project.json`, on `<published>`, with the architect's
-   yes, once the doctor ends with 0 and `hive-commit` reads OK.
+   yes, once the doctor ends with 0 and `hive-commit` reads OK. Then **bring `<published>` into `<branch>`**: the pin
+   and the settings landed on `<published>` alone, and `<branch>`, made from it before, lacks them (section 9, "What
+   the maintainers commit on `<published>` they bring to `<branch>`"). A merge of `<published>` into `<branch>`, never a
+   rewrite, with the architect's yes; by a pull request from a branch made for it, for an agent session. Every later
+   change of the architect's on `<published>` (the age floor, a manifest, the judge's files) is brought the same way.
 4. **The fork**: the architect forks the project under their own personal account, its default branch only
    (`docs/join.md`, "Set it up once", step 1).
 5. **The bee**: the architect points their assistant at that fork, in a session apart from this one, as

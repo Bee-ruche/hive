@@ -15,4 +15,6 @@
   holds it. It never runs here.
 - `reference-project/`: the settings and tasks of the second test project, `Bee-ruche/cjsonRustBee`, whose judge is
   of the second kind ([docs/reference-judge.md](../docs/reference-judge.md)). Its caller would be the first
-  project's, with its own default branch.
+  project's, with its own default branch. Beside it, `.github/workflows/judge-check.yml`: the reference for such a
+  project's own check of its judge ([docs/reference-judge.md](../docs/reference-judge.md), "The project's judge check");
+  `TestTheReferenceJudgeCheckExample` holds it.

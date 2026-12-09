@@ -76,7 +76,10 @@ For a task whose unit is U, the tip's tree and the candidate's tree written out 
    whether the tip holds it written, unwritten, or not yet (its folder is there).
 7. **The runs.** Each binary is run several times, each time on the cases in another order.
 8. **The comparison**, on the host: each file of answers is read through the safe reader, no further than the
-   expected length plus one byte, and must be exactly what the host built from the reference's answers.
+   expected length plus one byte, and must be exactly what the host built from the reference's answers. A file that
+   reaches that byte is refused there, its reason `output too large: /answers/answers`; a file of the right length or
+   shorter that differs is refused as `its answers are not the reference's`. A known failure's reason file (below,
+   "The project's judge check") names the one its candidate gets: one that answers too much gets the first.
 
 The verdict:
 
@@ -173,6 +176,24 @@ corpus again in that image and comparing it with the tip's. That image's recipe 
 
 A task of such a project names its unit (`options.unit`) and lists exactly that unit's files. The project's file
 says `"kind": "reference"` under `judge`, and lists in `judge.metrics` the figures it keeps (`cases_compared`).
+
+## The project's judge check
+
+A reference project checks its judge on each pull request as a common one does (`docs/common-judge.md`, "The
+project's judge check": the same rules, every step under `set -euo pipefail`, nothing that lets a failure pass, a
+refusal expected by its code and its reason). Its reference to copy is
+`examples/reference-project/.github/workflows/judge-check.yml` (`TestTheReferenceJudgeCheckExample` holds it): the
+judge at the commit the caller runs, each unit of the manifest asked of the tip with `--tip-itself` as the run asks it
+(the reference built, the control, the draw: does the machine work?), and a known failure refused. The judge is given
+what the run gives it: `judge.timeout_seconds` less the 120 seconds the hive keeps for its own copies and checks.
+
+The known failure is the files of one unit, exactly those the manifest lists for it, under `bee/judge/known-failure/`
+(laid over the tip), and in `bee/judge/known-failure.reason` words of the reason the judge refuses them for: the check
+finds the unit by those files, and stops when they are not exactly one unit's. A wrong answer is refused as `its
+answers are not the reference's`, an answer longer than the reference's as `output too large` ("One judgement", step
+8), a unit that does not build with the build's own reason: write the one the files get. Its forty zeros stay until
+the pin, which writes the same commit there and in the caller's lines at once (`.claude/skills/bee-architect/`, section
+7, step 2).
 
 ## The first project of this kind: `cjson`
 

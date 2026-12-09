@@ -1,0 +1,139 @@
+# A reference project's own check of its judge, on each pull request and each push to its two branches
+# (docs/reference-judge.md, "The project's judge check"): the hive's reference judge at the commit the project's run
+# names, each unit of the manifest asked of the tip as the run asks it (does the machine work?), and a known failure
+# refused. A reference for the architect of a project whose judge.kind is "reference": copy it to the project's
+# .github/workflows/judge-check.yml, write the project's two branches under push, keep its forty zeros until the pin
+# (the architect's guide, section 7, step 2, writes the same commit here and in both uses lines of hive.yml at once),
+# write under bee/judge/known-failure/ the files of one unit (exactly the files the manifest lists for it, laid over
+# the tip) that the judge must refuse and, in bee/judge/known-failure.reason, words the judge's reason for refusing
+# them holds (a refusal for another reason fails), and add the project's own checks as more steps written the same way.
+# The known failure's unit is the one whose files are exactly those of the folder.
+# The judge is given what the hive's run gives it: judge.timeout_seconds less the 120 seconds the hive keeps for its
+# own copies and checks (REFERENCE_MARGIN). Every check fails the job, as in examples/project/.github/workflows/judge-check.yml:
+# - every step runs under bash, and its first line is set -euo pipefail;
+# - never set +e, || true, || : or continue-on-error;
+# - a step that expects a refusal keeps the code (code=0, then the command followed by || code=$?) and fails unless
+#   it is the code expected;
+# - a command's output read through <(...) or a pipe's first command fails nothing under set -e: write it to a file.
+# A known failure that answers longer than the reference is refused as "output too large", not "its answers are not
+# the reference's" (docs/reference-judge.md, "One judgement", step 8): its reason file names the one it gets.
+# It holds no secret, reads only (contents: read, and no checkout keeps a credential), and names each action by a
+# commit. It runs the pull request's own copy of itself: it tells mistakes, it does not guard against a pull request
+# that changes it (who merges reads that). tools/hive/test_hive.py (TestTheReferenceJudgeCheckExample) holds this example.
+name: Judge check
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - hive
+permissions:
+  contents: read
+concurrency:
+  group: judge-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  judge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Bee-ruche/hive
+          ref: "0000000000000000000000000000000000000000"
+          path: protocol
+          persist-credentials: false
+      - name: The judge is the one the project's run names
+        run: |
+          set -euo pipefail
+          judged="$(git -C protocol rev-parse HEAD)"
+          runs="$(sed -n 's|^ *uses: Bee-ruche/hive/\.github/workflows/run\.yml@\([0-9a-f]\{40\}\)$|\1|p' project/.github/workflows/hive.yml)"
+          next="$(sed -n 's|^ *uses: Bee-ruche/hive/\.github/workflows/next\.yml@\([0-9a-f]\{40\}\)$|\1|p' project/.github/workflows/hive.yml)"
+          echo "this check judges with Bee-ruche/hive at $judged; hive.yml runs $runs, and asks for the next run at $next"
+          if [ "$judged" != "$runs" ] || [ "$judged" != "$next" ]; then
+            echo "::error::move this workflow's judge and both of hive.yml's commits together"
+            exit 1
+          fi
+      - name: The tip, written out without its repository (the judge refuses a tree that is one)
+        run: |
+          set -euo pipefail
+          mkdir tip
+          git -C project archive HEAD > tip.tar
+          tar -x -C tip -f tip.tar
+      - name: What the hive gives the judge (the time of a judgement, less what the hive keeps; each unit and its files; the known failure's unit)
+        run: |
+          set -euo pipefail
+          python3 -I -B - "$GITHUB_WORKSPACE/protocol" tip > units.txt <<'EOF'
+          import json, os, sys
+          sys.path.insert(0, sys.argv[1] + "/tools/hive")
+          import hive
+          with open(sys.argv[2] + "/hive/project.json", encoding="utf-8") as f:
+              judge = json.load(f).get("judge", {})
+          budget = max(1, int(judge.get("timeout_seconds", 3600)) - hive.REFERENCE_MARGIN)
+          with open(sys.argv[2] + "/bee/reference/project.json", encoding="utf-8") as f:
+              units = json.load(f)["units"]
+          root = sys.argv[2] + "/bee/judge/known-failure"
+          held = sorted(os.path.relpath(os.path.join(folder, name), root) for folder, _, names in os.walk(root) for name in names)
+          known = [name for name, unit in sorted(units.items()) if sorted(unit["files"]) == held]
+          if len(known) != 1:
+              sys.exit(f"bee/judge/known-failure/ holds {held}: not exactly the files of one unit of the manifest")
+          print("budget", budget)
+          print("known", known[0], " ".join(units[known[0]]["files"]))
+          for name, unit in sorted(units.items()):
+              print("unit", name, " ".join(unit["files"]))
+          EOF
+          cat units.txt
+      - name: The judge's image (with network; the hive's own Dockerfile, nothing of the project)
+        run: |
+          set -euo pipefail
+          python3 -B protocol/tools/judge/reference.py --tip "$GITHUB_WORKSPACE/tip" --image-only
+      - name: The machine works for the tip, unit by unit, as the run asks it (the project's code runs only in the judge's containers)
+        run: |
+          set -euo pipefail
+          budget="$(sed -n 's/^budget //p' units.txt)"
+          grep '^unit ' units.txt > asked.txt
+          while read -r _ name files; do
+            arguments=()
+            for file in $files; do arguments+=(--task-file "$file"); done
+            code=0
+            python3 -B protocol/tools/judge/reference.py --tip tip --unit "$name" --budget "$budget" --tip-itself "${arguments[@]}" --json "itself-$name.json" < /dev/null || code=$?
+            if [ "$code" -ne 0 ]; then
+              echo "::error::the machine does not work for the tip's unit $name (code $code)"
+              exit 1
+            fi
+          done < asked.txt
+      - name: A known failure is refused (bee/judge/known-failure/, laid over the tip, is a candidate the judge must refuse)
+        run: |
+          set -euo pipefail
+          budget="$(sed -n 's/^budget //p' units.txt)"
+          grep '^known ' units.txt > known.txt
+          read -r _ name files < known.txt
+          arguments=()
+          for file in $files; do arguments+=(--task-file "$file"); done
+          cp -R tip refused
+          cp -R tip/bee/judge/known-failure/. refused/
+          code=0
+          python3 -B protocol/tools/judge/reference.py --tip tip --candidate refused --unit "$name" --budget "$budget" "${arguments[@]}" --json refused.json || code=$?
+          if [ "$code" -ne 1 ]; then
+            echo "::error::the known failure was not refused (code $code; the judge refuses with 1)"
+            exit 1
+          fi
+          python3 -I -B - refused.json tip/bee/judge/known-failure.reason <<'EOF'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              report = json.load(f)
+          with open(sys.argv[2], encoding="utf-8") as f:
+              expected = f.read().strip()
+          print("the judge's reason:", report.get("reason"))
+          if report.get("code") != 1 or not expected or expected not in str(report.get("reason", "")):
+              sys.exit(f"the known failure was not refused for its own reason, which {sys.argv[2]} says: {expected!r}")
+          print("the known failure was refused for its own reason, as it must be")
+          EOF

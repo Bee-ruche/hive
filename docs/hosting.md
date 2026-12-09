@@ -698,6 +698,8 @@ that catches an honest mistake, nothing more:
 So the lead copies the id from the main branch of `Bee-ruche/hive` itself, and a change of that line is reviewed as
 code is: a `CODEOWNERS` line that names the project's maintainers for `.github/workflows/hive.yml`, with a ruleset on
 the published branch that requires a pull request and the code owners' review, so that no one changes the pin alone.
+A project with one maintainer and no second hand cannot meet that review without the maintainer's bypass: whether to
+keep it is the lead's choice (`.claude/skills/bee-architect/`, section 6, "One account alone, no second hand").
 
 **Taking a newer version is changing the lines that name that commit, and nothing else**, unless the hive's own
 change says otherwise. Three lines name it, and all three name the same commit: in the caller, the `uses:` line of

@@ -11102,6 +11102,103 @@ class TestTheJudgeCheckExample(unittest.TestCase):
         self.assertIn('if [ "$judged" != "$runs" ] || [ "$judged" != "$next" ]; then', pins)
 
 
+class TestTheReferenceJudgeCheckExample(unittest.TestCase):
+    """examples/reference-project/.github/workflows/judge-check.yml (docs/reference-judge.md, "The project's judge
+    check"): the same reference for a project whose judge is of the second kind. Every check fails the job, it reads
+    only and holds no secret, its judge is the one the caller runs, it asks reference.py what the run asks (each unit
+    of the manifest, the time of a judgement less REFERENCE_MARGIN), and its known failure is refused for its own reason;
+    and the doctor finds in it nothing the reference lacks."""
+    ROOT = TestTheRunWorkflow.ROOT
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = (cls.ROOT / "examples/reference-project/.github/workflows/judge-check.yml").read_text(encoding="utf-8")
+        cls.flow = read_workflow(cls.text)
+        (cls.job,) = cls.flow["jobs"].values()
+        cls.runs = [step["run"] for step in cls.job["steps"] if "run" in step]
+        cls.code = [line for line in cls.text.splitlines() if not line.lstrip().startswith("#")]
+
+    def test_every_check_fails_the_job(self):
+        self.assertEqual(self.job["defaults"], {"run": {"shell": "bash"}})
+        for step in self.job["steps"]:
+            with self.subTest(step=step.get("name", step.get("uses"))):
+                self.assertFalse(set(step) - {"name", "run", "uses", "with"}, "no shell of its own, no continue-on-error, no condition")
+                self.assertTrue("run" not in step or step["run"].startswith("set -euo pipefail\n"), step)
+        for ignored in ("set +", "|| true", "|| :", "continue-on-error", "<(", "shell:"):
+            self.assertFalse([line for line in self.code if ignored in line and line.strip() != "shell: bash"], ignored)
+        for line in self.code:
+            if "||" in line:
+                self.assertTrue(line.endswith(" || code=$?") or re.fullmatch(r' *if \[ [^]]* \] \|\| \[ [^]]* \]; then', line), line)
+        itself = next(run for run in self.runs if "--tip-itself" in run)
+        refused = next(run for run in self.runs if "--candidate refused " in run)
+        for run, expected in ((itself, 0), (refused, 1)):
+            self.assertIn(" || code=$?\n", run)
+            self.assertIn(f'if [ "$code" -ne {expected} ]; then\n', run)
+            self.assertEqual(run.count("--json"), 1)
+        self.assertIn("cp -R tip refused\ncp -R tip/bee/judge/known-failure/. refused/\n", refused)
+        self.assertIn('if report.get("code") != 1 or not expected or expected not in str(report.get("reason", "")):\n    sys.exit(', refused)
+        self.assertIn("< /dev/null || code=$?", itself, "the loop's input is never the judge's")
+        # The doctor's own reading of a judge check (judge_check_lacks): every step strict, nothing let pass, a known failure.
+        lines = self.text.splitlines()
+        scripts = hive.run_scripts(lines)
+        self.assertEqual(len(scripts), len(self.runs))
+        self.assertTrue(all(alone or hive.strict_shell(first) for _, first, alone in scripts))
+        self.assertFalse([line for line in lines for _, pattern in hive.LET_PASS if pattern.search(hive.without_comment(line))])
+        self.assertTrue(any(hive.KNOWN_WORDS.search(hive.without_comment(line)) for line in lines))
+        self.assertTrue(any("hive.yml" in hive.without_comment(line) for line in lines))
+
+    def test_it_asks_the_reference_judge_what_the_run_asks(self):
+        judge = (self.ROOT / "tools/judge/reference.py").read_text(encoding="utf-8")
+        given = set(re.findall(r'add_argument\("(--[a-z-]+)"', judge))
+        used = set(re.findall(r"(?<![\w-])(--[a-z][a-z-]+)", "\n".join(run for run in self.runs if "reference.py" in run)))
+        self.assertEqual(used - given, set(), "only options reference.py takes")
+        self.assertIn("budget = max(1, int(judge.get(\"timeout_seconds\", 3600)) - hive.REFERENCE_MARGIN)", self.runs[2])
+        self.assertEqual(hive.DEFAULTS.get("judge", {}).get("timeout_seconds", 3600), 3600)
+        self.assertIn('with open(sys.argv[2] + "/bee/reference/project.json", encoding="utf-8") as f:', self.runs[2])
+        self.assertIn("--image-only", self.runs[3])
+
+    def test_it_reads_only_holds_no_secret_and_names_each_action_by_a_commit(self):
+        self.assertEqual(self.flow["permissions"], {"contents": "read"})
+        self.assertNotIn("permissions", self.job)
+        for word in ("secrets", "GITHUB_TOKEN", "token", "github.event.pull_request.head"):
+            self.assertNotIn(word, "\n".join(self.code))
+        pinned = set(re.findall(r"uses: (actions/checkout@[0-9a-f]{40}) # v", (self.ROOT / ".github/workflows/run.yml").read_text(encoding="utf-8")))
+        uses = [step for step in self.job["steps"] if "uses" in step]
+        self.assertEqual(len(uses), 2)
+        for step in uses:
+            self.assertIn(step["uses"], pinned, "the commit the hive's own workflows name")
+            self.assertIs(step["with"]["persist-credentials"], False)
+        self.assertEqual({k: v for k, v in uses[1]["with"].items() if k != "persist-credentials"},
+                         {"repository": "Bee-ruche/hive", "ref": "0" * 40, "path": "protocol"})
+        self.assertIn('if [ "$judged" != "$runs" ] || [ "$judged" != "$next" ]; then', self.runs[0])
+
+    def test_the_known_failure_names_its_unit_by_its_files(self):
+        # The step that reads what the hive gives the judge, run on a tip of its own: the known failure's unit is the one
+        # whose files are exactly the folder's, and anything else stops the job.
+        script = self.runs[2].split("<<'EOF'\n", 1)[1].rsplit("\nEOF", 1)[0]
+        with tempfile.TemporaryDirectory() as place:
+            tip = Path(place, "tip")
+            (tip / "hive").mkdir(parents=True)
+            (tip / "hive/project.json").write_text(json.dumps({"judge": {"kind": "reference", "timeout_seconds": 1800}}), encoding="utf-8")
+            (tip / "bee/reference").mkdir(parents=True)
+            (tip / "bee/reference/project.json").write_text(json.dumps({"units": {"a": {"files": ["port/a.rs"]}, "b": {"files": ["port/b.rs", "port/c.rs"]}}}),
+                                                           encoding="utf-8")
+            (tip / "bee/judge/known-failure/port").mkdir(parents=True)
+            (tip / "bee/judge/known-failure/port/c.rs").write_text("x", encoding="utf-8")
+            (tip / "bee/judge/known-failure/port/b.rs").write_text("x", encoding="utf-8")
+
+            def asked():
+                return subprocess.run([sys.executable, "-I", "-B", "-", str(self.ROOT), str(tip)], input=script, capture_output=True, text=True,
+                                      timeout=120)
+            done = asked()
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(done.stdout, "budget 1680\nknown b port/b.rs port/c.rs\nunit a port/a.rs\nunit b port/b.rs port/c.rs\n")
+            (tip / "bee/judge/known-failure/port/b.rs").unlink()
+            done = asked()
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("not exactly the files of one unit of the manifest", done.stderr)
+
+
 class TestTheProjectHoldsItsSettingsAndItsState(Base):
     """A project holds its own settings and tasks (hive/project.json, hive/tasks.jsonl, on the branch it publishes, its
     repository's default branch) and its state (its branch hive-state), and calls the hive's run (run.yml) from its
