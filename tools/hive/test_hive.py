@@ -7371,6 +7371,40 @@ class TestVolunteerSide(Volunteer):
         self.assertEqual(self.submit("toy-0001", dealt, "--model", CONFIG["models"][0])[1].splitlines()[0], f"PUSHED {marker}", self.err)
         self.assertEqual(self.one(self.w.run())["result"], "accepted")
 
+    def test_sources_go_with_the_candidate_no_run_reads_them_and_notes_reads_them_back(self):
+        """--source: where the worker's knowledge came from beyond the project's files (SOURCES_LINE), public in its fork on
+        the candidate's commit. The run decides nothing from them and keeps none of them (the ledger, the feed, the
+        integrated commit, which names the candidate's id); « notes » reads them back from the fork for the architect."""
+        dealt = self.w.deal(self.alice, "toy-0001")
+        self.alice.write("lib.c", LIB + "int ok;\n").commit()
+        before = self.head()
+        for wrong in (("--source", " a space first"), ("--source", "two\nlines"), ("--source", "x" * 141), ("--source", "café"),
+                      ("--source", "a", "--source", "b", "--source", "c", "--source", "d", "--source", "e")):
+            with self.subTest(wrong=wrong[-1][:10]):
+                self.assertEqual(self.submit("toy-0001", dealt, "--model", CONFIG["models"][0], "--no-push", *wrong)[0], 2, self.err)
+        self.assertEqual((self.head(), self.fork_branches()), (before, ["refs/heads/main"]), "nothing made")
+        sources = ["OpenLiero-style physics, from my memory of it", "VGA timing: 70 Hz, a public reference (osdev wiki)"]
+        code, text = self.submit("toy-0001", dealt, "--model", CONFIG["models"][0], "--source", sources[0], "--source", sources[1], "--note", "fine")
+        self.assertEqual(code, 0, self.err)
+        marker = text.splitlines()[0].split()[1]
+        message = sh("git", "show", "-s", "--format=%B", marker, cwd=self.alice.work).stdout
+        self.assertTrue(message.endswith(f"Hive-Model: {CONFIG['models'][0]}\nHive-Sources: {sources[0]}\nHive-Sources: {sources[1]}\nHive-Note: fine\n"),
+                        message)
+        self.assertEqual(hive.read_sources(message), sources)
+        self.assertEqual(self.one(self.w.run())["result"], "accepted")
+        for name in ("ledger.jsonl", "feed.json"):
+            self.assertNotIn("OpenLiero", (self.w.state / name).read_text(), f"no run keeps a source: {name}")
+        history = sh("git", "log", "--all", "--format=%B", cwd=self.w.upstream).stdout
+        self.assertNotIn("OpenLiero", history, "the integrated commit keeps the candidate's id, never its words")
+        self.assertIn(f"Hive-Candidate: {marker}", history)
+        sh("git", "config", "uploadpack.allowFilter", "true", cwd=self.alice.bare)
+        with mock.patch.object(hive, "fork_name_of", return_value=self.alice.full_name), \
+                mock.patch.object(hive, "notes_fork_url", return_value=str(self.alice.bare)), mock.patch.object(hive, "NOTES_ALLOW_LOCAL", True):
+            code, text = self.run_cli("notes", "--state", str(self.w.state))
+        self.assertEqual(code, 0, self.err)
+        self.assertEqual([line.split(": ", 1)[1] for line in text.splitlines() if line.startswith("SOURCES toy-0001 candidate accepted at ")],
+                         sources, text)
+
     def test_setup_finds_the_project_and_fetches_its_tip(self):
         sh("git", "remote", "set-url", "origin", "https://github.com/alice/toy.git", cwd=self.alice.work)
         for _ in range(2):  # run again, on a machine that keeps its clone: the same answer
@@ -27675,6 +27709,29 @@ class TestSignals(unittest.TestCase):
             self.assertTrue(hive.made_here(a_commit(message, ["a" * 40] if action == "submit" else []), action, hive.read_marker(message)))
         self.assertFalse(hive.made_here(a_commit(submit + "Hive-Note: another\n", ["a" * 40]), "submit", hive.read_marker(submit)), "two notes")
         self.assertIsNone(hive.read_note(submit + "Hive-Note: another\n"), "a note is said once")
+        sources = ["OpenLiero-style physics, from memory", "DOSBox's VGA timing figures"]
+        with_sources = hive.submit_message("toy-0001", NOW, "alice", "claude-opus-5-5", [("unclear", None)], note, sources)
+        self.assertTrue(with_sources.endswith(f"Hive-Signal: unclear\nHive-Sources: {sources[0]}\nHive-Sources: {sources[1]}\nHive-Note: {note}\n"),
+                        "sources after the signals, the note last")
+        self.assertEqual(hive.read_marker(with_sources), hive.read_marker(submit), "a source is no key of the marker")
+        self.assertEqual((hive.read_sources(with_sources), hive.read_note(with_sources)), (sources, note))
+        self.assertTrue(hive.made_here(a_commit(with_sources, ["a" * 40]), "submit", hive.read_marker(with_sources)))
+        for odd, why in ((with_sources.replace("Hive-Sources: DOSBox", "Hive-Sources:  DOSBox"), "a line of another shape"),
+                         (with_sources.replace(f"Hive-Note: {note}\n", "".join(f"Hive-Sources: s{i}\n" for i in range(3)) + f"Hive-Note: {note}\n"),
+                          "more than SOURCES_MOST"),
+                         (release.replace(f"Hive-Note: {note}\n", f"Hive-Sources: x\nHive-Note: {note}\n"), "on a release")):
+            with self.subTest(why=why):
+                action = "release" if why == "on a release" else "submit"
+                self.assertFalse(hive.made_here(a_commit(odd, ["a" * 40] if action == "submit" else []), action, hive.read_marker(odd)), why)
+                self.assertEqual(hive.read_marker(odd), hive.read_marker(release if action == "release" else submit), "the marker as it is")
+        self.assertEqual(hive.read_sources("".join(f"Hive-Sources: s{i}\n" for i in range(5))), [], "more than SOURCES_MOST says none")
+        for text, held in (("a" * 140, True), ("a" * 141, False), (" a", False), ("-x", False), ("", False), ("x-y (z)", True)):
+            with self.subTest(source=text):
+                self.assertEqual(hive.read_sources(f"Hive-Sources: {text}\n") == [text], held)
+                if held:
+                    self.assertEqual(hive.sources_given(text), text)
+                else:
+                    self.assertRaises(argparse.ArgumentTypeError, hive.sources_given, text)
         self.assertEqual(hive.NOTE_CHARS, 140)
         for text, held in (("a" * 140, True), ("a" * 141, False), (" a", False), ("a ", False), ("a", True), ("", False),
                            ("café", False), ("tab\there", False), ("-x", False), ("x-", True), ("two  spaces inside, (and) quotes'\"", True)):

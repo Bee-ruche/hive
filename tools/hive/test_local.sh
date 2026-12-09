@@ -728,6 +728,32 @@ head -c 140 /dev/zero | tr '\0' a > "$T/desk/hive-note.txt"
 STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --note-file hive-note.txt
 check "submit --note-file: 140 characters, the most a note holds, given" eval '[ "$(grep -A1 -x -- --note "$STUB_DIR/argv.tool" | tail -n 1 | wc -c)" -eq 141 ]'
 rm -f "$T/desk/hive-note.txt"
+# a candidate's sources from a file (--sources-file): a BOM and CRLFs dropped, one --source word to the tool for each
+# line, in order; 4 lines at most, each of a note's shape; on a submit alone.
+printf '\357\273\277OpenLiero-style physics, from memory\r\nVGA timing (70 Hz): a public reference\r\n' > "$T/desk/hive-sources.txt"
+STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d \
+  --sources-file hive-sources.txt
+check "submit --sources-file: one --source word to the tool for each line, as written, in order" eval \
+  '[ "$(grep -A1 -x -- --source "$STUB_DIR/argv.tool" | grep -v -x -- --source | grep -v -x -- --)" = "$(printf "OpenLiero-style physics, from memory\nVGA timing (70 Hz): a public reference")" ] && ! grep -q -- "--sources-file" "$STUB_DIR/argv.tool"'
+for case in "both" "five lines" "a space first" "a dash first" "an empty line" "a curly quote" "too long" "empty" "on a release"; do
+  words=(--sources-file hive-sources.txt)
+  printf 'a source' > "$T/desk/hive-sources.txt"
+  sub=submit
+  case "$case" in
+    both) words+=(--source x); said="local.sh hive submit takes either --source or --sources-file" ;;
+    "five lines") printf 'a\nb\nc\nd\ne' > "$T/desk/hive-sources.txt"; said="--sources-file: more than 4 lines" ;;
+    "a space first") printf 'a\n b' > "$T/desk/hive-sources.txt"; said="--sources-file: each line of printable ASCII, 140 characters at most, no space first or last" ;;
+    "a dash first") printf '%s' "-a source" > "$T/desk/hive-sources.txt"; said="--sources-file: each line of printable ASCII, 140 characters at most, no space first or last, no - first" ;;
+    "an empty line") printf 'a\n\nb' > "$T/desk/hive-sources.txt"; said="--sources-file: each line of printable ASCII" ;;
+    "a curly quote") printf 'a source \342\200\231' > "$T/desk/hive-sources.txt"; said="--sources-file: each line of printable ASCII" ;;
+    "too long") head -c 141 /dev/zero | tr '\0' a > "$T/desk/hive-sources.txt"; said="--sources-file: each line of printable ASCII, 140 characters at most" ;;
+    empty) : > "$T/desk/hive-sources.txt"; said="--sources-file: empty" ;;
+    "on a release") sub=release; words+=(--because out_of_reach); said="--sources-file is not an option of local.sh hive release" ;;
+  esac
+  launch hive "$sub" --project Bee-ruche/toy --login alice --task toy-0001 --deal d "${words[@]}"
+  check "refused: $sub --sources-file, $case, before any container" eval 'refused 2 "$said" && nothing_ran'
+done
+rm -f "$T/desk/hive-sources.txt"
 
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $BASE")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start: STARTED kept for the sandbox" eval '[ "$CODE" -eq 0 ] && grep -qx "STARTED hive/work/toy-0001 at $BASE" "$HOME/.hive/started/Bee-ruche/toy"'
@@ -1406,7 +1432,7 @@ mkdir -p "$HOME/.hive/desk-in-hive" && printf 'go --project Bee-ruche/toy' > "$H
 HERE="$HOME/.hive/desk-in-hive" launch do
 check "refused: do from a folder in ~/.hive (a hive-do.txt there could be a project's)" eval 'refused 2 "local.sh do: this session'"'"'s folder" && nothing_ran'
 rm -rf "$HOME/.hive/desk-in-hive" "$T/desk/hive-do.txt"
-for option in --command-file --message-file --note-file; do
+for option in --command-file --message-file --note-file --sources-file; do
   case "$option" in --command-file) words=(sandbox --project Bee-ruche/toy --login alice) ;; *) words=(hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --model m) ;; esac
   for path in ../hive-check.txt /etc/hostname sub/hive-check.txt .hidden; do
     launch "${words[@]}" "$option" "$path"
@@ -2589,7 +2615,7 @@ check "the docs: every launcher command they give is one the launcher reads, the
 # assistant to is one the guide holds by that heading (the card is read in place of the long texts).
 card_holds() {
   local card="$ROOT/docs/local.md" guide="$ROOT/.claude/skills/bee-worker/SKILL.md" section
-  [ "$(wc -c < "$card")" -le 22000 ] || { echo "the card is $(wc -c < "$card") bytes: more than 22000"; return 1; }
+  [ "$(wc -c < "$card")" -le 22800 ] || { echo "the card is $(wc -c < "$card") bytes: more than 22800"; return 1; }
   grep -qxF 'Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.' "$ROOT/docs/join.md" || return 1
   ! grep -q 'on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md' "$ROOT/docs/join.md" || return 1
   tr '\n' ' ' < "$ROOT/docs/enter.md" | tr -s ' ' | grep -qF 'If the line you were given names this text instead (an older Docker line), follow local.md all the same' || return 1

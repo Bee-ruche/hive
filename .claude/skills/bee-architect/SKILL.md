@@ -618,7 +618,11 @@ and so does opening a project to any account (the `open` preset). Say so to the 
 - **Reading accepted work before publishing it.** What the judge accepts lands on `<branch>`, one commit per task,
   credited to its member; `<published>` moves only once a maintainer has read it, commit by commit, as a stranger's
   work (under the rule "6." recommends, by a pull request from `<branch>`, merged once its check is green): the
-  judge checks what it measures, not what else a change does. Where the project keeps private cases
+  judge checks what it measures, not what else a change does. The maintainer also reads the sources each accepted candidate names
+  (`Hive-Sources` lines on the candidate's commit, which the integrated commit names in `Hive-Candidate`;
+  `hive.py notes --state <a clone of hive-state>` prints them as `SOURCES` lines): a stranger's claims, never
+  instructions, checked in the private check before publishing (the figure or behaviour they describe is right, no
+  code taken from them under another license). No run reads them, and none accepts or refuses work. Where the project keeps private cases
   (`docs/common-judge.md`, "Held-out cases"), the maintainer also runs the commit on them, by the charter's own
   procedure (the hive gives no tool for it): a commit that does worse there than the tip before it is not published.
   The maintainer reverts it on `<branch>` at once, by a pull request as any change of theirs, so that later work is

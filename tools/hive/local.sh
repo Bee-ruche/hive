@@ -251,12 +251,12 @@ case "$COMMAND:$SUB" in
   hive:next) KNOWN="project login fork needs-accepted despite-needs!" ;;
   hive:start) KNOWN="project login fork task deal needs-accepted despite-needs!" ;;
   hive:ready) KNOWN="project login fork tier prefer withdraw! needs-accepted despite-needs!" ;;
-  hive:submit) KNOWN="project login fork task deal message message-file model signal note note-file" ;;
+  hive:submit) KNOWN="project login fork task deal message message-file model signal note note-file source sources-file" ;;
   hive:release) KNOWN="project login fork task deal because signal note note-file" ;;
   hive:duty) KNOWN="project login fork role release withdraw!" ;;
 esac
 
-PROJECT="" LOGIN="" FORK="" GO_WAIT="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" CHECK_GIVEN=""
+PROJECT="" LOGIN="" FORK="" GO_WAIT="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" SOURCES_FILE="" SOURCES_GIVEN="" CHECK_GIVEN=""
 PASS=()       # the tool's options, as given
 SANDBOXED=()  # the sandbox's command, after --
 while [ $# -gt 0 ]; do
@@ -286,10 +286,10 @@ while [ $# -gt 0 ]; do
   [ $# -gt 0 ] || die "--$name needs a value"
   value="$1"
   shift
-  # A file of text the launcher reads (--command-file, --message-file, --note-file) is one of the session's folder,
-  # named alone: no folder, so that no other file of this machine can be read into a sandbox or a public commit.
+  # A file of text the launcher reads (--command-file, --message-file, --note-file, --sources-file) is one of the session's
+  # folder, named alone: no folder, so that no other file of this machine can be read into a sandbox or a public commit.
   case "$name" in
-    command-file|message-file|note-file)
+    command-file|message-file|note-file|sources-file)
       [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "--$name: the name of a file of the session's folder, alone (letters, digits and . _ -, no folder)" ;;
   esac
   case "$name" in
@@ -299,12 +299,14 @@ while [ $# -gt 0 ]; do
     command-file) [ -z "$COMMAND_FILE" ] || die "--command-file given twice"; COMMAND_FILE="$value" ;;
     message-file) [ -z "$MESSAGE_FILE" ] || die "--message-file given twice"; MESSAGE_FILE="$value" ;;
     note-file) [ -z "$NOTE_FILE" ] || die "--note-file given twice"; NOTE_FILE="$value" ;;
+    sources-file) [ -z "$SOURCES_FILE" ] || die "--sources-file given twice"; SOURCES_FILE="$value" ;;
     *)
       [ "$name" = task ] && TASK="$value"
       [ "$name" = release ] && DUTY_RELEASE="$value"
       [ "$name" = needs-accepted ] && NEEDS_ACCEPTED="$value"
       [ "$name" = message ] && MESSAGE_GIVEN=1
       [ "$name" = note ] && NOTE_GIVEN=1
+      [ "$name" = source ] && SOURCES_GIVEN=1
       [ "$name" = signal ] && SIGNALLED=1  # (a submit that signals reads the state: the codes the run reads)
       PASS+=("$word" "$value") ;;
   esac
@@ -468,6 +470,26 @@ if [ -n "$NOTE_FILE" ]; then
     && [ "$note" = "${note# }" ] && [ "$note" = "${note% }" ] && [ "$note" = "${note#-}" ] \
     || die "--note-file: one line of printable ASCII, 140 characters at most, no space first or last, no - first"
   PASS+=(--note "$note")
+fi
+# The sources of a candidate from a file (--sources-file): where the worker's knowledge came from beyond the project's
+# files, one source line per line of the file, 4 lines at most, each of a note's shape (the tool's SOURCES_LINE). Each
+# line given to the tool as one --source word, in the file's order.
+if [ -n "$SOURCES_FILE" ]; then
+  [ -z "$SOURCES_GIVEN" ] || die "local.sh hive $SUB takes either --source or --sources-file, not both"
+  [ -f "$SOURCES_FILE" ] && [ ! -L "$SOURCES_FILE" ] || die "--sources-file: a file of the session's (not a link), which holds the sources"
+  [ "$(wc -c < "$SOURCES_FILE" | tr -d ' ')" -le 1024 ] || die "--sources-file: more than 1024 bytes, which no 4 source lines hold"
+  sources=$(LC_ALL=C tr -d '\r' < "$SOURCES_FILE")
+  sources="${sources#$'\xef\xbb\xbf'}"
+  [ -n "$sources" ] || die "--sources-file: empty (leave the option out when you name no source)"
+  lines=0
+  while IFS= read -r source || [ -n "$source" ]; do
+    lines=$((lines + 1))
+    [ "$lines" -le 4 ] || die "--sources-file: more than 4 lines (4 source lines at most; several sources may share a line)"
+    [ -n "$source" ] && [ -z "$(printf '%s' "$source" | LC_ALL=C tr -d ' -~')" ] && [ ${#source} -le 140 ] \
+      && [ "$source" = "${source# }" ] && [ "$source" = "${source% }" ] && [ "$source" = "${source#-}" ] \
+      || die "--sources-file: each line of printable ASCII, 140 characters at most, no space first or last, no - first, none empty"
+    PASS+=(--source "$source")
+  done <<< "$sources"
 fi
 PUSH_SIGN_IN=()
 trap 'rm -rf ${LOGIN_ASK:+"$LOGIN_ASK"} ${LOGIN_ANSWER:+"$LOGIN_ANSWER"}' EXIT

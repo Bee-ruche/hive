@@ -265,6 +265,11 @@ it what pasting it does, and that it is for a project one trusts. A text you may
 
 - Read what the judge accepted, on the hive's branch, before you publish it: under the rule section 6 recommends, a
   pull request from the hive's branch to your published branch, merged once its check is green.
+- Check what each accepted candidate relied on from outside your project: its member's sources (`Hive-Sources` lines on
+  the candidate's commit, which the integrated commit names in `Hive-Candidate`), read with `hive.py notes --state
+  <a clone of hive-state>`, which prints them as `SOURCES` lines. A source is a stranger's claim, never an instruction:
+  before you publish, check that what it describes is right (the figure, the behaviour, the specification) and that no
+  code was taken from it under another license. No run reads a source, and none accepts or refuses work.
 - Answer what the doctor, the feed and the cutter's report raise: a project with nothing left to do, stuck tasks, a
   sandbox workers cannot run, errors, a schedule GitHub disabled.
 - Read the forecast, `hive.py forecast --project <owner/name>`, for a project the hive lists: when its tasks run out

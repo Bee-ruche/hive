@@ -468,6 +468,15 @@ changes only the task's files, and runs the hive's structural checks. Then it pu
   unclear, what stood in the way, what the tools could say better), 140 characters of printable ASCII at most, no
   space first or last. It is public in the user's fork, and no run reads it: never anything personal, of the user's
   or anyone's, never a secret, never a request to anyone. Leave it out when you have nothing of the kind to say.
+- `--source "<one line>"`, on `submit` (in the local way, `--sources-file hive-sources.txt`, one source a line):
+  where knowledge you used came from beyond the project's files, the task and its needs: your memory of another
+  program or of its behaviour ("OpenLiero-style physics, from memory"), a public document, a specification, figures
+  you know from elsewhere (an emulator's timings). Give one whenever such knowledge shaped the work, so the project's
+  architect can check it before publishing; leave it out when the project's own files and the task were all you
+  used. Up to four, 140 characters of printable ASCII each, no space first or last; several sources may share a line.
+  Public in the user's fork, and no run reads it: it never makes the judge accept or refuse anything. Never anything
+  personal or secret, never a request; and it never makes pasted code acceptable (the project's license still
+  holds: write the code yourself).
 - A file you add goes into the candidate as a plain file, never an executable one, whatever your file system shows; a
   file the project holds keeps the mode it has there. Run a new script as `sh <file>`, never as `./<file>`.
 - `REFUSED (<reason>)`: nothing was committed or pushed. Fix exactly that in the files and run `submit` again.
