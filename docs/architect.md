@@ -329,8 +329,8 @@ and the candidates' code. Where your AI is the architect, it merges what follows
 3. **After an acceptance**: the private check of the hive's branch at one commit, `<sha>`: the held-out cases by the
    charter's procedure, in a container with no network, as the code is a stranger's; and the sources each candidate
    since your last publication names (`hive.py notes`, with `--last` covering them). A candidate whose commit
-   `notes` cannot read (its fork gone) is unchecked: publish nothing from it on, and revert it or leave it to the
-   person. Then a branch of your own at that very commit, `publish/<sha>`, and a pull request from it to your
+   `notes` cannot read is unchecked: try again in an hour (GitHub answers 60 questions an hour with no account),
+   and while it stays unread (its fork gone) publish nothing from it on, and revert it or leave it to the person. Then a branch of your own at that very commit, `publish/<sha>`, and a pull request from it to your
    published branch, merged plainly once its check is green (`gh pr merge <number> --merge --match-head-commit
    <sha> --delete-branch`). Never a pull request from the hive's branch itself: it moves with each acceptance, and an
    open pull request whose check is green may be merged by anyone who may write the repository (section 6). A pull

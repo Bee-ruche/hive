@@ -114,8 +114,9 @@ architect read so:
   work"); a green run may have judged nothing, and its notice says why (`docs/hosting.md`, "What a run reads, and
   when"). After an acceptance: the private check of `<branch>` at one commit, `<sha>` (held-out cases by the
   charter's procedure, in a container with no network; and the sources each candidate since the last publication
-  names, `hive.py notes` with `--last` covering them: one whose commit cannot be read is unchecked, and nothing from it
-  on is published until it is reverted or the person decides). Then a branch `publish/<sha>` at that very commit and
+  names, `hive.py notes` with `--last` covering them: one whose commit cannot be read is unchecked: read again an hour
+  later, as GitHub answers 60 questions an hour with no account, and while it stays unread nothing from it on is
+  published until it is reverted or the person decides). Then a branch `publish/<sha>` at that very commit and
   a pull request from it to `<published>`, merged plainly once its check is green (`gh pr merge <number> --merge
   --match-head-commit <sha> --delete-branch`), never by a bypass of `<published>`'s rule. Never a pull request from
   `<branch>` itself: it moves with each acceptance, and under the recommended rule anyone who may write the repository
