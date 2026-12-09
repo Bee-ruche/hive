@@ -111,7 +111,8 @@ architect read so:
   in its own notes, never in the repository; lost, it starts from the ledger's end and the pull requests already open,
   never from the first line); with no new line it stops there. After each new verdict it runs the doctor and the
   tally (`docs/architect.md`, "On Windows or macOS") and acts on what they raise ("9. What stays the architect's
-  work"). After an acceptance: the private check of `<branch>` at one commit, `<sha>` (held-out cases by the charter's
+  work"). A green run may have judged nothing: its notice says why (the published branch moved while it went;
+  `docs/hosting.md`, "What a run reads, and when"), and the session merges between runs, never while one goes. After an acceptance: the private check of `<branch>` at one commit, `<sha>` (held-out cases by the charter's
   procedure, in a container with no network; and the sources each candidate names, `hive.py notes`), then a branch
   `publish/<sha>` at that very commit and a pull request from it to `<published>`, merged plainly once its check is
   green (`gh pr merge <number> --merge --match-head-commit <sha>`), never by a bypass. Never a pull request from
@@ -123,7 +124,9 @@ architect read so:
   published until the revert lands. When the tally's open tasks and the backlog's lines left together fall below
   twice `cutter.open`, it writes the next backlog lines from the charter and the tip's figures, checked with `hive
   doctor --plan` and `hive cut --plan` and landed by pull request, merged as the brief says (the doctor's
-  `backlog-dry` comes later, once fewer are left and no line can follow). The account that pushes, opens and merges
+  `backlog-dry` comes later, once fewer are left and no line can follow). A line whose task writes a new file names it in `creates`, with
+  no stub on the tip (`docs/cutter.md`); after a change of the judge, the doctor's CANNOT says the tip's report is an
+  older judge's, and the session plans on `hive measure`'s figures. The account that pushes, opens and merges
   these pull requests is the architect's own, with write or maintain access to `<PROJECT>`: under the rule section 6
   recommends (pull request, green check, no deletion, no force-push) a publication needs no bypass; a cutter that
   publishes directly, and the pin, are as section 6 says.
