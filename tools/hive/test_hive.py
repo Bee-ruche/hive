@@ -21799,10 +21799,9 @@ class TestTheDoctor(Base):
         self.published_file(self.JUDGE_CHECK, self.reference_check(self.old_pin).replace("          set -euo pipefail\n          mkdir tip\n",
                                                                                           "          mkdir tip\n"))
         code, lines = self.doctor()
-        self.assertEqual(self.said(lines, "judge-check"), [("NOTE", f"{self.JUDGE_CHECK}: from a newer hive than the one the project pins "
-                         f"({self.old_pin}), which does not hold these rules of the reference: {strict}. Nothing is wrong with the project for its "
-                         "pin: take them when the pin moves; the reference's known failure adds files to the judge's folder, a change of the judge "
-                         f"({hive.CHANGING_JUDGE})")], lines)
+        self.assertEqual(self.said(lines, "judge-check"), [("NOTE", f"{self.JUDGE_CHECK}: rules of a newer hive than the one the project pins "
+                         f"({self.old_pin}), which does not read them: {strict}. Nothing is wrong for that pin: take them when it moves (the "
+                         "reference's known failure is a change of the judge)")], lines)
         self.published_file(self.JUDGE_CHECK, self.reference_check(self.old_pin))
         self.assertEqual(self.said(self.doctor()[1], "judge-check"),
                          [("OK", f"{self.JUDGE_CHECK} checks out Bee-ruche/hive at {self.old_pin}, the commit the caller runs, and holds what the "
@@ -21813,11 +21812,11 @@ class TestTheDoctor(Base):
         self.published_file(self.CALLER, self.caller(unknown))
         self.published_file(self.JUDGE_CHECK, loose.replace(self.hive_commit, unknown))
         said = self.said(self.doctor()[1], "judge-check")
-        self.assertEqual([word for word, _ in said], ["NOTE"], said)
-        self.assertTrue(said[0][1].endswith(f"Those rules are this doctor's own hive's; whether the hive the project pins ({unknown}) holds them, the "
-                                            "hive's clone here cannot tell (it does not hold that commit): one it lacks is newer than the pin, and "
-                                            "taken when the pin moves"), said)
+        self.assertEqual([word for word, _ in said], ["NOTE", "NOTE"], said)
         self.assertIn(strict, said[0][1])
+        self.assertEqual(said[1][1], f"{self.JUDGE_CHECK}: those rules are this doctor's own hive's; whether the hive the project pins ({unknown}) "
+                                     "reads them, the hive's clone here cannot tell (it does not hold that commit): a rule it lacks is newer than the "
+                                     "pin, and taken when the pin moves")
 
     def test_the_hives_commit_is_looked_for_in_the_hives_own_clone_and_the_doctors_own_is_said(self):
         """OK when the hive's clone here holds the commit on its main; CANNOT when it is no clone, or does not show the

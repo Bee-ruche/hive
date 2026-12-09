@@ -11764,15 +11764,15 @@ def doctor_judge_check(out, seen):
         if lacks:
             out.say("NOTE", "judge-check", f"{path} lacks what the reference holds ({JUDGE_CHECK_EXAMPLE}, {JUDGE_CHECK_DOC}): "
                                            + "; ".join(lacks) + f". Adopting the reference's known failure adds files to the judge's "
-                                           f"folder, a change of the judge ({CHANGING_JUDGE})"
-                                           + (f". Those rules are this doctor's own hive's; whether the hive the project pins ({against or 'no one commit'}) "
-                                              "holds them, the hive's clone here cannot tell (it does not hold that commit): one it lacks is newer than the "
-                                              "pin, and taken when the pin moves" if found["unknown"] else ""))
+                                           f"folder, a change of the judge ({CHANGING_JUDGE})")
+        if found["unknown"]:
+            out.say("NOTE", "judge-check", f"{path}: those rules are this doctor's own hive's; whether the hive the project pins "
+                                           f"({against or 'no one commit'}) reads them, the hive's clone here cannot tell (it does not hold that "
+                                           "commit): a rule it lacks is newer than the pin, and taken when the pin moves")
         if found["newer"]:
-            out.say("NOTE", "judge-check", f"{path}: from a newer hive than the one the project pins ({against}), which does not hold these rules "
-                                           f"of the reference: " + "; ".join(found["newer"]) + ". Nothing is wrong with the project for its pin: take "
-                                           f"them when the pin moves; the reference's known failure adds files to the judge's folder, a change of the "
-                                           f"judge ({CHANGING_JUDGE})")
+            out.say("NOTE", "judge-check", f"{path}: rules of a newer hive than the one the project pins ({against}), which does not read them: "
+                                           + "; ".join(found["newer"]) + ". Nothing is wrong for that pin: take them when it moves (the reference's "
+                                           "known failure is a change of the judge)")
         if not lacks and not found["newer"] and pinned:
             out.say("OK", "judge-check", f"{path} checks out Bee-ruche/hive at {ref}" + (", the commit the caller runs" if pins else "")
                     + ", and holds what the reference holds: set -euo pipefail first in each step, no failure let pass, its commit "
