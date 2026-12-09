@@ -1388,7 +1388,8 @@ def load_tasks(path):
 
 def tasks_of(lines, path):
     """The project's tasks (JSON lines, trusted, read beside its settings: hive/tasks.jsonl): id, title, files, and
-    optionally size, tier, goal, options, closed."""
+    optionally size, tier, goal, options, closed, and « creates »: those of its files the task is to create, which the
+    project's tip need not hold yet (created_files), each one of its own « files », a file and not a folder, once."""
     tasks = {}
     for number, line in enumerate(lines, 1):
         if line.strip():
@@ -1398,6 +1399,10 @@ def tasks_of(lines, path):
             files = task.get("files")
             if not (isinstance(files, list) and files and all(isinstance(x, str) and plain_path(x.rstrip("/")) for x in files)):
                 raise HiveError(f"{path}:{number}: files: a non-empty list of paths (a folder ends with /)")
+            made = task["creates"] if "creates" in task else None
+            if made is not None and not (isinstance(made, list) and made and len(set(map(str, made))) == len(made)
+                                         and all(isinstance(x, str) and x in files and not x.endswith("/") for x in made)):
+                raise HiveError(f"{path}:{number}: creates: a non-empty list of the task's own files that it creates, each once, none a folder")
             if task["id"] in tasks:
                 raise HiveError(f"{path}:{number}: task {task['id']} twice")
             tasks[task["id"]] = task
@@ -7838,7 +7843,7 @@ def rebaseline_entry(line):
 
 
 TITLE_CHARS = 200  # the longest title a new task may carry
-NEW_TASK_KEYS = ("id", "title", "files", "size", "tier", "goal", "options", "context", "parent", "needs", "kind", "answers")
+NEW_TASK_KEYS = ("id", "title", "files", "size", "tier", "goal", "options", "context", "parent", "needs", "kind", "answers", "creates")
 OPTION_CHARS = 200  # the longest value an option of a new task may give
 LINE_SLACK = 8192  # what a new task's line may weigh beyond its context
 
@@ -7861,6 +7866,21 @@ def options_known(config, published):
 def on_the_tip(path, paths):
     """True if a task's entry names files of the tip: the file itself, or a folder (« dir/ ») that holds one."""
     return any(p.startswith(path) for p in paths) if path.endswith("/") else path in paths
+
+
+def created_files(task):
+    """The files a task says it creates (« creates »: tasks_of holds each to be one of its own files, a file, once): the
+    tip need not hold them, since the task's work is to write them (a port's new unit, port/<unit>.rs). Every other
+    file of the task is one of the tip's, and none is protected, as before."""
+    made = task.get("creates")
+    return set(made) if isinstance(made, list) and all(isinstance(path, str) for path in made) else set()
+
+
+def files_wait(task, config, paths):
+    """True while a task's files keep it from being published (cut, planned_questions, the stuck task cut again): one
+    of them protected, or one the tip (`paths`) does not hold that the task does not say it creates (created_files)."""
+    made = created_files(task)
+    return any(protected(path.rstrip("/"), config["protected"]) or (path not in made and not on_the_tip(path, paths)) for path in task["files"])
 
 
 METRIC_FIGURES = ("value_", "base_", PROOF, "gain_", "worse_")  # the figures the common judge gives for one metric (judge_figures)
@@ -7965,7 +7985,7 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
     The rules: no published task is removed; a published line changes in one way only, by gaining « closed »: true,
     compared as JSON (task_json), and never while its task is dealt; a cut adds and closes at most cutter.changes
     lines. A new task is open and says nothing but what a task says (NEW_TASK_KEYS), within bounds: the project's id,
-    a title of printable characters, files of the project's tip that a contribution may change (none protected), a
+    a title of printable characters, files of the project's tip that a contribution may change (none protected; a file it says it creates, « creates », need not be on the tip), a
     context within cutter.context_chars, options only under names the project's judge or its published tasks already
     use, each a short plain value; every condition of its goal on a figure the project floors asks at least that floor
     with a « min » (cutter.floors: figures where more is better); what it needs is done; and, when it names a parent,
@@ -7995,8 +8015,8 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
         for path in task["files"]:
             if protected(path.rstrip("/"), config["protected"]):
                 refusals.append(f"{task_id}: {path}: a protected path, which no contribution may change")
-            elif not on_the_tip(path, paths):
-                refusals.append(f"{task_id}: {path}: not a file of the project's tip")
+            elif not on_the_tip(path, paths) and path not in created_files(task):
+                refusals.append(f"{task_id}: {path}: not a file of the project's tip, and not one the task says it creates (« creates »)")
         if goal.get("kind") != "metric" and task_id in passing:
             refusals.append(f"{task_id}: goal « correct »: a run of the judge showed the project's tip passes it already: the task is done, "
                             "or empty, and is not published")
@@ -8747,7 +8767,7 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
          « released_by_all »), open and untouched, at every cut while it stays open;
       2. the backlog's tasks that are not published yet are published in its order while fewer than the aim (`aim`:
          open_aim's, or cutter.open) are left to do, each once what it needs is done, its parent closed or done, its
-         files on the tip and none protected, and, for a goal « correct », once it is shown to fail; a line the gate would refuse
+         files on the tip (but those it says it creates) and none protected, and, for a goal « correct », once it is shown to fail; a line the gate would refuse
          (new_task_refusals) waits, « gate », for the architect to mend it; a line that needs a task closed and not
          done, directly or through other lines of the backlog (closed_needs), waits « needs_closed », with that task
          (`need`): it is never published as it is, and the architect writes it again, to need what was cut from
@@ -8782,7 +8802,7 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
             said["for_the_cutter"].append({"id": task_id, "because": "context_too_long"})
         elif any(other not in done for other in child.get("needs") or []):
             said["for_the_cutter"].append({"id": task_id, "because": "needs"})
-        elif any(protected(path.rstrip("/"), config["protected"]) or not on_the_tip(path, paths) for path in child["files"]):
+        elif files_wait(child, config, paths):
             said["for_the_cutter"].append({"id": task_id, "because": "files"})
         elif used >= cutter["changes"] or following > 9999:
             said["for_the_cutter"].append({"id": task_id, "because": "changes"})
@@ -8813,7 +8833,7 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
                "needs_closed" if task_id in stranded else
                "needs" if any(other not in done for other in task.get("needs") or []) else
                "parent" if parent is not None and parent not in done and (proposal.get(parent) or {}).get("closed") is not True else
-               "files" if any(protected(path.rstrip("/"), config["protected"]) or not on_the_tip(path, paths) for path in task["files"]) else
+               "files" if files_wait(task, config, paths) else
                "shown_passing" if goal.get("kind") != "metric" and task_id in passing else
                "not_shown_failing" if goal.get("kind") != "metric" and task_id not in failing else
                "enough_open" if left >= aim else
@@ -9399,7 +9419,7 @@ def planned_questions(config, published, backlog, done, paths):
     """{id: task}, in the backlog's order: the planned tasks the judge may be asked about, at a tip whose files are
     `paths`. Those the deterministic cutter would publish but for the proof (cut): not published yet, a goal
     « correct », held by the gate's rules for a new task's own line (new_task_refusals), what they need done, their
-    files on the tip and none protected. None at all when the project's judge cannot answer (TIP_KINDS)."""
+    files on the tip (but those it says it creates) and none protected. None at all when the project's judge cannot answer (TIP_KINDS)."""
     if config["judge"]["kind"] not in TIP_KINDS:
         return {}
     known_options = options_known(config, published)
@@ -9407,7 +9427,7 @@ def planned_questions(config, published, backlog, done, paths):
             if task_id not in published and (task.get("goal") or {"kind": "correct"}).get("kind") != "metric"
             and not new_task_refusals(config, task_id, task, known_options)
             and all(other in done for other in task.get("needs") or [])
-            and not any(protected(path.rstrip("/"), config["protected"]) or not on_the_tip(path, paths) for path in task["files"])}
+            and not files_wait(task, config, paths)}
 
 
 def tip_questions(repo, config, published, backlog, done, tip, answers, instant, judge):

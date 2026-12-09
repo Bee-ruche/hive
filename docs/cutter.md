@@ -298,6 +298,16 @@ for one thing, the proof at the tip (below):
   tasks are left to do than the cutter aims at ("How many tasks", below). A line stays in the backlog once
   published, and is skipped: the backlog is the plan, the tasks file what is offered now. The AI cutter writes there
   what it plans beyond this cycle.
+- **A line whose task writes a new file says so**, with `creates`: those of its `files` the task is to create, each
+  a file (not a folder), each once, for example a port's new unit, `{"files": ["port/dtp.rs"], "creates":
+  ["port/dtp.rs"]}`. Every other file of a task must be on the tip, so that a typo in a path keeps the line back;
+  a file the line says it creates need not be, and the cut publishes the line without a stub on the tip (before
+  this, a port's twelve lines all waited on `files`, and the architect wrote comment-only stubs to free them). The
+  other guards stand: no file of the task is protected, the gate holds the line as any other, and a goal « correct »
+  is still published only once shown to fail at the tip (the judge, judging the tip without the file, says so). A
+  file the tip holds by then is no fault: the task changes it. A run of the hive pinned before `creates` refuses a
+  trusted account's cut that adds such a line (an older gate does not know the key): move the pin first, or cut
+  with `hive cut` and publish with `hive.py publish-cut`, which hold the line to the hive's latest gate.
 
 **Changing the plan.** A line not published yet is the architect's to change, by a commit of their own on the
 published branch: rewritten in place under its id (a wider task, another goal), it is published as it then reads, and
@@ -395,7 +405,7 @@ within `cutter.changes` lines added or closed:
    A judge that measures the whole program is not split by function: a smaller part of a file is not a smaller
    task when the figure is the program's. Asking less of the same part is.
 2. **The backlog's tasks are published** as said above, each once its parent is closed or done, its files are on the
-   tip and none is protected, and, for a goal « correct », once a run of the judge showed it to fail at the tip: the
+   tip (but those it says it creates, `creates`) and none is protected, and, for a goal « correct », once a run of the judge showed it to fail at the tip: the
    project's own run asks the judge ("The proof at the tip", below), or, the manual way, the architect runs it and
    gives their word (`--failing <id>`). A line not shown to fail yet waits (`not_shown_failing`); one a run of the
    judge showed the tip passes already waits (`shown_passing`): the task is done, or empty, whatever word is given. A
@@ -614,8 +624,9 @@ prints every reason it finds to refuse it, and passes it only if there is none (
 - a published line is compared as JSON (`1`, `1.0` and `true` are three values), and a number that is none (NaN, an
   infinity) is refused;
 - a new task is open and says nothing but what a task says (`id`, `title`, `files`, `size`, `tier`, `goal`,
-  `options`, `context`, `parent`, `needs`, `kind`), within bounds: an id of the project's own
-  (`<project>-<four digits>`), a title of printable characters, files of the project's tip that are not protected, a
+  `options`, `context`, `parent`, `needs`, `kind`, `answers`, `creates`), within bounds: an id of the project's own
+  (`<project>-<four digits>`), a title of printable characters, files of the project's tip that are not protected
+  (a file it says it creates, `creates`, need not be on the tip; it is still not protected), a
   context within `cutter.context_chars`, and options only under names the project's judge or its published tasks
   already use, each a short plain value;
 - every condition of a new task's goal on a figure the project floors (`cutter.floors`, for figures where more is
@@ -677,8 +688,8 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   could end after the judging's time.
 - **What is asked.** Of the lines of the backlog at the plan's commit, those the deterministic cutter would publish
   but for the proof: not published yet, a goal « correct », held by the gate's rules for a new task's own line, what
-  they need done, their files on the tip and none protected; and among them, those whose latest answer does not hold
-  at the tip under this judge (below), or was given long enough ago: six hours for a `failing` said once (to be said
+  they need done, their files on the tip (but those a line says it creates) and none protected; and among them,
+  those whose latest answer does not hold at the tip under this judge (below), or was given long enough ago: six hours for a `failing` said once (to be said
   a second time or not), a day for an `unknown` or a `passing`. A `failing` said twice is not asked again. **At most
   two in a run**: those never asked first, then the one asked longest ago, in the backlog's order between equals. The
   rest wait for the next run. After an `unknown` nothing more is asked in that run: the judge could not say, and its

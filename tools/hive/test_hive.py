@@ -13228,6 +13228,26 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
         self.assertEqual(sh("git", "diff-tree", "-r", "--name-status", self.start, self.fork_branch("hive/submit/toy-0002"), cwd=self.alice.bare).stdout.split(),
                          ["D", "src/a.c", "A", "src/new.c"], "what git ignores (a build's leftover) is not the work")
 
+    def test_a_task_that_creates_its_file_is_worked_submitted_judged_and_integrated(self):
+        """A task whose file the tip does not hold yet, which its line says it creates (« creates »: docs/cutter.md, "The
+        backlog and the charter"): next deals it as any task, start puts the clone on the tip, the member writes the new
+        file, submit takes it (a file the task names that the commit does not hold, which the work tree holds), and the
+        hive judges and integrates it: no stub on the tip is needed."""
+        with self.w.tasks_file.open("a") as listed:
+            listed.write(json.dumps({"id": "toy-0006", "title": "Port the unit", "files": ["port/dtp.c"], "creates": ["port/dtp.c"]}) + "\n")
+        self.w.publish()
+        self.assertNotIn("port/dtp.c", sh("git", "ls-tree", "-r", "--name-only", self.start, cwd=self.alice.bare).stdout.split())
+        dealt = self.w.deal(self.alice, "toy-0006")
+        code, text = self.begin("toy-0006", dealt)
+        self.assertEqual(code, 0, self.err)
+        self.alice.write("port/dtp.c", "int dtp_parse(void) { return 0; }\n")
+        code, text = self.submit("toy-0006", dealt)
+        self.assertEqual((code, self.spoken(text)[0]), (0, f"PUSHED {self.fork_branch('hive/submit/toy-0006')}"), self.err)
+        self.assertEqual(sh("git", "diff-tree", "-r", "--name-status", self.start, self.fork_branch("hive/submit/toy-0006"), cwd=self.alice.bare).stdout.split(),
+                         ["A", "port/dtp.c"])
+        self.assertEqual(self.one(self.w.run())["result"], "accepted")
+        self.assertIn("port/dtp.c", sh("git", "ls-tree", "-r", "--name-only", self.w.tip(), cwd=self.w.upstream).stdout.split(), "integrated")
+
     def test_what_a_candidate_takes_is_the_tools_choice_and_no_list_outside_the_work_tree_has_a_say(self):
         """Which new files go into a candidate is not left to git's ignore rules at large. .git/info/exclude is a file
         of .git that no command resets: a line of it would leave a new file out of every candidate, or leave nothing
@@ -17328,6 +17348,40 @@ class TestTheCut(unittest.TestCase):
         self.assertEqual(said["added"], [])
         self.assertEqual({entry["id"]: entry["because"] for entry in said["waiting"]},
                          {"toy-0010": "needs", "toy-0011": "enough_open", "toy-0012": "not_shown_failing", "toy-0013": "files"})
+
+    def test_a_line_that_says_it_creates_a_file_does_not_wait_on_it(self):
+        """A port's unit is a file the task is to write: the tip does not hold it. A line that says so (« creates ») is
+        published without a stub on the tip (tcpdumpRustBee, 2026-12-07: twelve lines waited on « files »); every other
+        file of it is still one of the tip's, none protected, and a goal « correct » still waits to be shown to fail.
+        The gate holds the same, and the tip's proof asks about such a line."""
+        self.config["cutter"]["open"] = 9
+        task = lambda number, **more: {"id": f"toy-00{number}", "title": f"Task {number}", "files": ["lib.c"], "goal": PROVED_GAIN, **more}  # noqa: E731
+        backlog = [task(10, files=["port/dtp.rs"], creates=["port/dtp.rs"]),
+                   task(11, files=["port/udp.rs", "lib.c"], creates=["port/udp.rs"]),
+                   task(12, files=["port/cdp.rs", "nowhere.c"], creates=["port/cdp.rs"]),  # (another file the tip lacks: it waits)
+                   task(13, files=["tests/new.c"], creates=["tests/new.c"]),  # (a protected path: it waits, created or not)
+                   task(14, files=["port/arp.rs"], creates=["port/arp.rs"], goal={"kind": "correct"}),
+                   task(15, files=["port/ipx.rs"]),  # (no « creates »: it waits, as before)
+                   task(16, files=["lib.c"], creates=["lib.c"])]  # (a file the tip holds already: the task changes it)
+        proposal, said = self.cut(backlog=backlog)
+        self.assertEqual([entry["id"] for entry in said["added"]], ["toy-0010", "toy-0011", "toy-0016"])
+        self.assertEqual(proposal["toy-0010"], backlog[0], "published as it is, « creates » with it")
+        self.assertEqual({entry["id"]: entry["because"] for entry in said["waiting"]},
+                         {"toy-0012": "files", "toy-0013": "files", "toy-0014": "not_shown_failing", "toy-0015": "files"})
+        proposal, said = self.cut(backlog=backlog, failing=["toy-0014"])
+        self.assertIn({"id": "toy-0014", "from": "backlog"}, said["added"], "shown to fail: published")
+        self.assertEqual(hive.cut_check(self.config, self.published, proposal, set(), set(), self.PATHS, ["toy-0014"]), [], "the gate passes it")
+        self.config["judge"]["kind"] = "reference"
+        self.assertEqual(list(hive.planned_questions(self.config, self.published, dict((t["id"], t) for t in backlog), set(), self.PATHS)),
+                         ["toy-0014"], "the tip's proof asks about it")
+        self.config["judge"]["kind"] = "common"
+        for line, said in (({"creates": []}, "creates: a non-empty list"), ({"creates": ["port/x.rs"]}, "creates: a non-empty list"),
+                           ({"files": ["port/"], "creates": ["port/"]}, "creates: a non-empty list"),
+                           ({"files": ["a.rs"], "creates": ["a.rs", "a.rs"]}, "creates: a non-empty list"),
+                           ({"creates": "lib.c"}, "creates: a non-empty list"), ({"creates": [7]}, "creates: a non-empty list")):
+            with self.subTest(line=line):
+                with self.assertRaisesRegex(hive.HiveError, f"backlog:1: {said}"):
+                    hive.tasks_of([json.dumps({**task(20), **line})], "backlog")
 
     def test_the_backlog_is_published_as_what_it_needs_is_done(self):
         self.config["cutter"]["open"] = 6
