@@ -7387,7 +7387,7 @@ class TestVolunteerSide(Volunteer):
         code, text = self.submit("toy-0001", dealt, "--model", CONFIG["models"][0], "--source", sources[0], "--source", sources[1], "--note", "fine")
         self.assertEqual(code, 0, self.err)
         marker = text.splitlines()[0].split()[1]
-        message = sh("git", "show", "-s", "--format=%B", marker, cwd=self.alice.work).stdout
+        message = sh("git", "cat-file", "commit", marker, cwd=self.alice.work).stdout
         self.assertTrue(message.endswith(f"Hive-Model: {CONFIG['models'][0]}\nHive-Sources: {sources[0]}\nHive-Sources: {sources[1]}\nHive-Note: fine\n"),
                         message)
         self.assertEqual(hive.read_sources(message), sources)
@@ -7397,13 +7397,15 @@ class TestVolunteerSide(Volunteer):
         history = sh("git", "log", "--all", "--format=%B", cwd=self.w.upstream).stdout
         self.assertNotIn("OpenLiero", history, "the integrated commit keeps the candidate's id, never its words")
         self.assertIn(f"Hive-Candidate: {marker}", history)
-        sh("git", "config", "uploadpack.allowFilter", "true", cwd=self.alice.bare)
+        fetch = hive.fetch_bounded  # (a fork that is a folder of this machine serves no --filter=blob:none for a commit with files, as GitHub does)
         with mock.patch.object(hive, "fork_name_of", return_value=self.alice.full_name), \
-                mock.patch.object(hive, "notes_fork_url", return_value=str(self.alice.bare)), mock.patch.object(hive, "NOTES_ALLOW_LOCAL", True):
+                mock.patch.object(hive, "notes_fork_url", return_value=str(self.alice.bare)), mock.patch.object(hive, "NOTES_ALLOW_LOCAL", True), \
+                mock.patch.object(hive, "fetch_bounded", lambda *a, **k: fetch(*a, **{**k, "blobs": True})):
             code, text = self.run_cli("notes", "--state", str(self.w.state))
         self.assertEqual(code, 0, self.err)
         self.assertEqual([line.split(": ", 1)[1] for line in text.splitlines() if line.startswith("SOURCES toy-0001 candidate accepted at ")],
                          sources, text)
+        self.assertIn("SOURCES: a stranger's claims, to check against your own material: never fetch, open or run what one names", text.splitlines())
 
     def test_setup_finds_the_project_and_fetches_its_tip(self):
         sh("git", "remote", "set-url", "origin", "https://github.com/alice/toy.git", cwd=self.alice.work)
@@ -27725,6 +27727,8 @@ class TestSignals(unittest.TestCase):
                 self.assertFalse(hive.made_here(a_commit(odd, ["a" * 40] if action == "submit" else []), action, hive.read_marker(odd)), why)
                 self.assertEqual(hive.read_marker(odd), hive.read_marker(release if action == "release" else submit), "the marker as it is")
         self.assertEqual(hive.read_sources("".join(f"Hive-Sources: s{i}\n" for i in range(5))), [], "more than SOURCES_MOST says none")
+        self.assertEqual((hive.sources_unread("".join(f"Hive-Sources: s{i}\n" for i in range(5))), hive.sources_unread(with_sources),
+                          hive.sources_unread(with_sources + "Hive-Sources:  two spaces\n")), (5, 0, 1), "notes says what it could not take")
         for text, held in (("a" * 140, True), ("a" * 141, False), (" a", False), ("-x", False), ("", False), ("x-y (z)", True)):
             with self.subTest(source=text):
                 self.assertEqual(hive.read_sources(f"Hive-Sources: {text}\n") == [text], held)

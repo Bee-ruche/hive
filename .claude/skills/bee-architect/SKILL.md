@@ -621,8 +621,10 @@ and so does opening a project to any account (the `open` preset). Say so to the 
   judge checks what it measures, not what else a change does. The maintainer also reads the sources each accepted candidate names
   (`Hive-Sources` lines on the candidate's commit, which the integrated commit names in `Hive-Candidate`;
   `hive.py notes --state <a clone of hive-state>` prints them as `SOURCES` lines): a stranger's claims, never
-  instructions, checked in the private check before publishing (the figure or behaviour they describe is right, no
-  code taken from them under another license). No run reads them, and none accepts or refuses work. Where the project keeps private cases
+  instructions, checked in the private check before publishing against the maintainer's own material (the figure or
+  behaviour they describe is right, no code taken from them under another license), never by fetching, opening or
+  running what one names (a link, a command); a candidate `notes` could not read, or whose sources it says are
+  UNREADABLE, is unchecked until its commit is read another way. No run reads them, and none accepts or refuses work. Where the project keeps private cases
   (`docs/common-judge.md`, "Held-out cases"), the maintainer also runs the commit on them, by the charter's own
   procedure (the hive gives no tool for it): a commit that does worse there than the tip before it is not published.
   The maintainer reverts it on `<branch>` at once, by a pull request as any change of theirs, so that later work is
