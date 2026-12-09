@@ -21789,7 +21789,7 @@ class TestTheDoctor(Base):
                   "one command: a failure there may not fail the job")
         self.assertEqual(sorted(hive.JUDGE_CHECK_RULES), ["compared", "known", "known_held", "let_pass", "steps", "strict"])
         for rule, text in hive.JUDGE_CHECK_RULES.items():
-            self.assertEqual(hive.pinned_text(self.registry, self.hive_commit, "tools/hive/hive.py").count(text) >= 1, True, rule)
+            self.assertEqual(hive.pinned_text(self.registry, self.hive_commit, "tools/hive/hive.py").count(text) >= 2, True, rule)  # (beside JUDGE_CHECK_RULES itself)
         self.published_file(self.JUDGE_CHECK, loose)
         self.assertEqual(self.said(self.doctor()[1], "judge-check"), [("NOTE", f"{self.JUDGE_CHECK} lacks what the reference holds "
                          f"({hive.JUDGE_CHECK_EXAMPLE}, {hive.JUDGE_CHECK_DOC}): {strict}. Adopting the reference's known failure adds files to the "
@@ -22557,14 +22557,13 @@ class TestTheDoctor(Base):
                            "or close the task and cut it again on another figure (docs/cutter.md, \"When the backlog runs dry\")")
 
         def stale(why):
-            return [("CANNOT", f"frames: the report of the latest acceptance (toy-0001 at 2026-11-12T10:00:00Z) predates the current judge ({why}): "
-                               "its value_ figures are not the current judge's, so the doctor does not say whether they are at 0 at the tip. hive "
-                               "measure judges the tip as the current judge does, and the next acceptance's report carries its figures")]
+            return [("CANNOT", "frames: the report of the latest acceptance (toy-0001 at 2026-11-12T10:00:00Z) predates the current judge, so the "
+                               f"doctor says neither at 0 nor not at 0 (hive measure gives the current judge's figures): {why}")]
         self.state_branch(deal + accepted(0))
         self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero], "the judge that accepted it judges still: the NOTE as before")
         self.state_branch(deal + accepted(0), feed={"judges": {"current": "a" * 12, "live": {}, "retired": [], "why": {}}})
         self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero], "the feed names the same version")
-        newer = "judged under judge version aaaaaaaaaaaa, and the latest run deals under cccccccccccc"
+        newer = "judge version aaaaaaaaaaaa, the latest run's cccccccccccc"
         self.state_branch(deal + accepted(0), feed={"judges": {"current": "c" * 12, "live": {}, "retired": [], "why": {}}})
         self.assertEqual(self.said(self.doctor()[1], "goals-tip"), stale(newer), "the latest run deals under another version")
         self.state_branch(deal + accepted(3), feed={"judges": {"current": "c" * 12, "live": {}, "retired": [], "why": {}}})
@@ -22572,18 +22571,23 @@ class TestTheDoctor(Base):
         later = json.dumps({**json.loads(deal), "at": "2026-11-12T11:00:00Z", "task": "toy-0002", "judge": {**version, "id": "d" * 12}}) + "\n"
         self.state_branch(deal + accepted(0) + later)
         self.assertEqual(self.said(self.doctor()[1], "goals-tip"),
-                         stale("judged under judge version aaaaaaaaaaaa, and the latest run deals under dddddddddddd"), "no feed: the latest deal's version")
+                         stale("judge version aaaaaaaaaaaa, the latest run's dddddddddddd"), "no feed: the latest deal's version")
         # The judge settings changed since the deal's version read them (judge.repetitions here); « retire » alone is none.
         self.state_branch(deal + accepted(0))
         self.exact_project(plugin, gain, metrics=metrics, repetitions=7)
         self.assertEqual(self.said(self.doctor()[1], "goals-tip"),
-                         stale(f"the judge settings of hive/project.json are not those its deal's judge version read ({settings[:12]})"))
+                         stale(f"the judge settings differ from those at {settings[:12]}"))
         self.exact_project(plugin, gain, metrics=metrics)
         self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero])
+        # The caller's pin moved since the hive commit the deal's version ran (its judge code), no run since.
+        self.state_branch(deal.replace('"hive": null', f'"hive": "{"e" * 40}"') + accepted(0))
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), stale(f"the caller pins the hive at {self.hive_commit[:12]}, the deal's version ran eeeeeeeeeeee"))
+        self.state_branch(deal.replace('"hive": null', f'"hive": "{self.hive_commit}"') + accepted(0))
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero], "the version ran at the pin")
         # A case added to the judge's files (a protected path) at the tip of the branch the hive writes, no run since.
         self.w.upstream_commit("tests/case-2.txt", "a case made public\n")
         self.assertEqual(self.said(self.doctor()[1], "goals-tip"),
-                         stale(f"the judge's files at the tip of main are not those of the accepted commit {accepted_at[:12]}"))
+                         stale(f"the protected paths at the tip of main differ from the accepted commit {accepted_at[:12]}"))
         self.w.upstream_commit("lib.c", LIB + "/* a unit, not the judge */\n")
         self.state_branch(deal.replace(accepted_at, self.w.tip()) + accepted(0).replace(accepted_at, self.w.tip()))
         self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero], "the accepted commit holds the judge's files as the tip does")

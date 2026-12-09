@@ -12467,25 +12467,32 @@ def tip_report_stale(seen):
         current = next((e["judge"]["id"] for e in reversed(ledger.events) if e.get("type") == "deal" and version_ok(e.get("judge"))), None)
     judged = line.get("judged_by")
     if isinstance(judged, str) and JUDGE_ID.match(judged) and current is not None and judged != current:
-        why.append(f"judged under judge version {judged}, and the latest run deals under {current}")
+        why.append(f"judge version {judged}, the latest run's {current}")
     if is_sha(line.get("commit")) and is_sha(seen.tip):
         try:
             if judge_entries(seen.repo, line["commit"], config) != judge_entries(seen.repo, seen.tip, config):
-                why.append(f"the judge's files at the tip of {config['branch']} are not those of the accepted commit {line['commit'][:12]}")
+                why.append(f"the protected paths at the tip of {config['branch']} differ from the accepted commit {line['commit'][:12]}")
         except HiveError:
             pass  # (a commit the clone does not hold: nothing said of it)
     deal = ledger.deal_line(line.get("task"), line.get("member_id"), line.get("deal")) or {}
     version = deal.get("judge") if version_ok(deal.get("judge")) else None
-    if version is not None and isinstance(seen.raw, dict) and isinstance(seen.raw.get("judge"), dict):
+    now_judge = seen.raw.get("judge") if isinstance(seen.raw, dict) else None
+    if version is not None and isinstance(now_judge, dict):
         try:
             then = json.loads((blob_at(seen.repo, version["settings"], PROJECT_FILE) or b"null").decode("utf-8"))
         except (HiveError, ValueError, RecursionError):
             then = None
-        if isinstance(then, dict) and isinstance(then.get("judge"), dict):
-            def kept(judge):
-                return {key: value for key, value in judge.items() if key != "retire"}
-            if kept(then["judge"]) != kept(seen.raw["judge"]):
-                why.append(f"the judge settings of {PROJECT_FILE} are not those its deal's judge version read ({version['settings'][:12]})")
+        then_judge = then.get("judge") if isinstance(then, dict) else None
+        if isinstance(then_judge, dict):
+            def kept(section):
+                return {key: value for key, value in section.items() if key != "retire"}
+            if kept(then_judge) != kept(now_judge):
+                why.append(f"the judge settings differ from those at {version['settings'][:12]}")
+    if version is not None and is_sha(version["hive"]) and seen.commit is not None:
+        # The hive's own judge code moves with the caller's pin: a pin moved since the deal's version, no run since.
+        pins = sorted({call[1] for call in caller_of(seen.repo, seen.commit)[0] if is_sha(call[1]) and call[1] != NO_COMMIT})
+        if pins and version["hive"] not in pins:
+            why.append(f"the caller pins the hive at {pins[0][:12]}, the deal's version ran {version['hive'][:12]}")
     return why
 
 
@@ -12551,9 +12558,8 @@ def doctor_tip_goals(out, seen):
         # that it is not, and the doctor says neither (lieroBee, 2026-12-07: « at 0 » where the current judge measured 199).
         said = sorted(set(clear) | (zero & set(metrics)))
         out.say("CANNOT", "goals-tip", f"{', '.join(said[:8])}{f' and {len(said) - 8} more' if len(said) > 8 else ''}: the report of the latest "
-                                       f"acceptance ({tip['task']} at {tip['at']}) predates the current judge ({'; '.join(stale)}): its value_ "
-                                       "figures are not the current judge's, so the doctor does not say whether they are at 0 at the tip. hive "
-                                       "measure judges the tip as the current judge does, and the next acceptance's report carries its figures")
+                                       f"acceptance ({tip['task']} at {tip['at']}) predates the current judge, so the doctor says neither at 0 nor "
+                                       "not at 0 (hive measure gives the current judge's figures): " + "; ".join(stale))
         return
     if clear:
         out.say("OK", "goals-tip", f"{', '.join(clear[:8])}{f' and {len(clear) - 8} more' if len(clear) > 8 else ''}: not at 0 at the tip, by the "

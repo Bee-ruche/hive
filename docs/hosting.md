@@ -82,10 +82,12 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   A report older than the current judge says nothing of the tip under that judge: where the acceptance was judged
   under another judge version than the one the latest run deals under (the feed's `judges.current`), or the judge's
   files (the paths the project protects) at the tip of the branch the hive writes are not those of the accepted
-  commit, or the judge settings of `hive/project.json` (`retire` aside) are not those its deal's version read, the
-  doctor says neither the OK nor the NOTE for the metrics that report gives: one CANNOT names why, and `hive measure`
-  gives the current judge's figures. The second and third signs need no run since the change, which is when a
-  change of the judge is usually checked.
+  commit, or the judge settings of `hive/project.json` (`retire` aside) are not those its deal's version read, or
+  the caller pins another commit of the hive than the one that version ran, the doctor says neither the OK nor the
+  NOTE for the metrics that report gives: one CANNOT names why, and `hive measure` gives the current judge's figures.
+  The last three signs need no run since the change, which is when a change of the judge is usually checked. A
+  protected path that is no part of the judge (a README a project protects) counts as one of its files here; the
+  CANNOT stays until the next acceptance's report, which the current judge gives.
 - `caller`, for each workflow job of the published branch that calls `Bee-ruche/hive`'s `run.yml`:
   - the call names a commit's full id, not the forty zeros;
   - the job's own `if:` reads `github.ref == 'refs/heads/<the published branch>'`, as the example caller's does: a job
