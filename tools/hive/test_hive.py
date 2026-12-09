@@ -6849,7 +6849,10 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"WAIT: your ask of {INSTANT} is pushed and the hive has not answered it yet",
     r"FREE: the project has no task left to do: the hive deals nothing until its cutter writes more",
     r"FREE: [0-9]+ task\(s\) of tier 1, [0-9]+ of tier 2 and [0-9]+ of tier 3 look free in the feed(, and [0-9]+ probe\(s\) for members with an "
-    r"acceptance)?; [0-9]+ held by members; [0-9]+ left to do in all \(a member is dealt its own tier and below\)",
+    r"acceptance)?; [0-9]+ held by members; [0-9]+ left to do in all \(a member is dealt its own tier and below\)"
+    r"(; and [1-9][0-9]* task\(s\) published since the hive's last run read the tasks( \(at [0-9a-f]{40}\))?, which its next run deals)?",
+    r"FREE: (the feed lists no task left to do, and the project holds )?[1-9][0-9]* task\(s\) published since the hive's last run read the tasks"
+    r"( \(at [0-9a-f]{40}\))?, which its next run deals: your ask waits for that run",
     r"WAIT: the project's trusted base covers [1-9][0-9]* active member\(s\) and has them: the hive deals no task to a new member for now; "
     r"come back later",
     r"WAIT: your candidate is pushed and the hive has not answered it yet",
@@ -7811,6 +7814,31 @@ class TestVolunteerSide(Volunteer):
         self.assertIn("Hive ready (2026-11-12T12:00:07Z)", sh("git", "cat-file", "commit", ask, cwd=self.alice.bare).stdout)
         for line in ("git ", "push --force", "refs/heads"):
             self.assertNotIn(line, "".join(pattern.pattern for pattern in WORKER_LINES if pattern.pattern.startswith("NOT-PUSHED")))
+
+    def test_tasks_published_after_the_runs_plan_are_counted_beside_the_wait_and_dealt_by_the_next_run(self):
+        """A cut merged while a run went: that run's feed was built from the tasks before it, and names that commit
+        (« settings »). Beside the ask that waits, next counts the tasks the published branch lists that the feed does
+        not, which the next run deals: never « no task left » while there are any."""
+        self.w.set_config({"members": {"only": []}})  # by invitation, and alice is not invited: her ask waits
+        self.w.run()
+        read = self.w.feed_file()["settings"]
+        self.assertEqual(read, self.w.publish(), "the feed names the published commit its run read")
+        self.ready()
+        before = self.next()
+        self.assertNotIn("published since", before[1])
+        with self.w.tasks_file.open("a") as listed:
+            listed.write(json.dumps({"id": "toy-0099", "title": "A task cut while the run went", "files": ["tests/t.c"]}) + "\n")
+        moved = self.w.publish()
+        self.assertNotEqual(moved, read)
+        code, text = self.next()
+        self.assertEqual(code, 0, self.err)
+        self.spoken(text)
+        self.assertRegex(text, rf"\nFREE: .*; and 1 task\(s\) published since the hive's last run read the tasks \(at {read}\), which its next "
+                               r"run deals\n\Z")
+        self.w.run()
+        self.assertIn("toy-0099", [entry["id"] for entry in self.w.feed_file()["tasks"]], "the next run reads it")
+        self.assertEqual(self.w.feed_file()["settings"], moved)
+        self.assertNotIn("published since", self.next()[1])
 
     def test_an_ask_the_hive_does_not_answer_is_kept_and_after_six_hours_the_user_is_told(self):
         self.w.set_config({"members": {"only": []}})  # by invitation, and alice is not invited: the hive reads no fork of hers
@@ -11102,22 +11130,34 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
         self.assertNotEqual(moved, made["settings"])
         sh("git", "pull", "--quiet", "origin", "stable", cwd=judge / "project")  # the judging job's clone, made once the branch moved
         self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=judge / "project").stdout.strip(), moved)
-        stopped = (2, "hive: the project's published branch moved since the plan (this job's clone of the project is at another commit): nothing "
+        # The designed stop (hive.Moved): the step says it on its one line and ends with exit code 0, so that the run
+        # shows red for a real failure alone; on GitHub it adds a notice to the run's summary.
+        stopped = (0, "hive: the project's published branch moved since the plan (this job's clone of the project is at another commit): nothing "
                       "is judged, the next run judges\n")
         with mock.patch.object(hive, "judge_image", side_effect=AssertionError("no image")), \
                 mock.patch.object(hive, "judge_plan", side_effect=AssertionError("nothing judged")):
             self.assertEqual(self.failing_step(judge, "image", *self.COMMON[:6], "--plan", "taken/plan/plan.json", "--plan-sha256", digest), stopped)
             self.assertEqual(self.failing_step(judge, "judge", *self.COMMON, *judging), stopped)
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), mock.patch.object(hive, "print", create=True) as printed, \
+                    self.assertRaises(SystemExit) as ended:
+                self.step(judge, "judge", *self.COMMON, *judging)
+            self.assertEqual(ended.exception.code, 0)
+            self.assertEqual(printed.call_args_list[-1], mock.call("::notice title=Hive: the published branch moved since the plan::"
+                                                                   + stopped[1][len("hive: "):-1], flush=True), "a notice on the run's summary")
         self.assertFalse((judge / "verdicts.json").exists(), "and no answer, not even an empty one")
         (write / "taken/verdicts").mkdir()
         shutil.copy(before_the_move / "verdicts.json", write / "taken/verdicts/verdicts.json")
         before = self.written()
         self.assertEqual(self.failing_step(record, "record", *self.COMMON, "--plan", "taken/plan/plan.json", "--plan-sha256", digest),
-                         (2, self.MOVED))
+                         (0, self.MOVED))
         self.assertEqual(self.failing_step(write, "apply", *self.COMMON, "--plan", "taken/plan/plan.json", "--plan-sha256", digest,
                                            "--bundle", "taken/candidates/candidates.bundle", "--verdicts", "taken/verdicts/verdicts.json"),
-                         (2, self.MOVED))
+                         (0, self.MOVED))
         self.assertEqual(self.written(), before, "nothing written: neither the state nor the project")
+        # A clone at a commit that does not hold the plan's (the branch rewritten, not moved on) is no designed stop: an error.
+        sh("git", "checkout", "--quiet", "--orphan", "elsewhere", cwd=judge / "project")
+        sh("git", "commit", "--quiet", "--allow-empty", "-m", "another history", cwd=judge / "project")
+        self.assertEqual(self.failing_step(judge, "judge", *self.COMMON, *judging), (2, stopped[1]))
         again = self.job("plan-again")
         self.plan_step(again)
         self.assertEqual({key: json.loads((again / "plan.json").read_text())[key] for key in ("paused", "settings")}, {"paused": True, "settings": moved},
@@ -11139,19 +11179,23 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
         older = sh("git", "rev-parse", "stable^", cwd=self.w.upstream).stdout.strip()
         before = self.written()
         none = "hive: the plan names no commit of the project's settings: it is not the hive's, nothing is done\n"
-        for label, other, said in (("the hive's own branch", self.w.tip(), self.MOVED), ("an older commit of the published branch", older, self.MOVED),
-                                   ("a commit the project does not hold", "1" * 40, self.MOVED), ("none", None, none),
-                                   ("a commit's id cut short", made["settings"][:12], none), ("a list", [made["settings"]], none),
-                                   ("upper case", made["settings"].upper(), none)):
+        # (A commit the published branch's tip holds reads as the branch moved on since the plan, the designed stop, exit
+        # code 0; any other is an error, 2. Either way nothing is written. Here the hive's own branch is still the
+        # project's first commit, which the published branch holds.)
+        self.assertTrue(hive.ancestor(str(self.w.upstream), self.w.tip(), self.w.publish()))
+        for label, other, said, code in (("the hive's own branch", self.w.tip(), self.MOVED, 0), ("an older commit of the published branch", older, self.MOVED, 0),
+                                         ("a commit the project does not hold", "1" * 40, self.MOVED, 2), ("none", None, none, 2),
+                                         ("a commit's id cut short", made["settings"][:12], none, 2), ("a list", [made["settings"]], none, 2),
+                                         ("upper case", made["settings"].upper(), none, 2)):
             forged = {key: value for key, value in made.items() if key != "settings"} | ({} if other is None else {"settings": other})
             for job in (record, write):
                 (job / "taken/plan/plan.json").write_text(json.dumps(forged))
             digest = hashlib.sha256((record / "taken/plan/plan.json").read_bytes()).hexdigest()
             with self.subTest(label):
-                self.assertEqual(self.failing_step(record, "record", *self.COMMON, "--plan", "taken/plan/plan.json", "--plan-sha256", digest), (2, said))
+                self.assertEqual(self.failing_step(record, "record", *self.COMMON, "--plan", "taken/plan/plan.json", "--plan-sha256", digest), (code, said))
                 self.assertEqual(self.failing_step(write, "apply", *self.COMMON, "--plan", "taken/plan/plan.json", "--plan-sha256", digest,
                                                    "--bundle", "taken/candidates/candidates.bundle", "--verdicts", "taken/verdicts/verdicts.json"),
-                                 (2, said))
+                                 (code, said))
                 self.assertEqual(self.written(), before)
         self.carry(plan, record)
         digest = hashlib.sha256((record / "taken/plan/plan.json").read_bytes()).hexdigest()
@@ -11378,7 +11422,7 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
             moved = self.w.publish()
             sh("git", "pull", "--quiet", "origin", "stable", cwd=judge / "project")
             self.assertEqual(self.failing_step(judge, *image(digest)),
-                             (2, "hive: the project's published branch moved since the plan (this job's clone of the project is at another commit): "
+                             (0, "hive: the project's published branch moved since the plan (this job's clone of the project is at another commit): "
                                  "nothing is judged, the next run judges\n"))
             self.assertEqual(made, [])
             # The next run's plan reads the settings at the new commit: its judging job makes the image of the kind they name.
@@ -28115,6 +28159,38 @@ class TestPracticesAtTheDeal(unittest.TestCase):
         self.assertIsNone(hive.feed_room(wide), "past the most paths: no line")
         family = hive.feed_family({"tasks": many["tasks"] + [self.entry("toy-9999", parent="toy-0001")]}, "toy-9999")
         self.assertEqual(family["family"]["parent"]["id"], "toy-0001", "a family is read whatever the feed's size: it is linear")
+
+    def test_a_cut_merged_while_the_run_went_is_never_said_as_no_task_left(self):
+        """The run's plan read the tasks before a cut landed: its feed lists none of the new tasks, and says nothing is
+        left. The worker's tool reads the tasks at the published branch's tip: the tasks it lists, not closed, that the
+        feed does not list are counted on the FREE line, which the next run deals, and « no task left » is not said
+        while there are any. The feed's « settings », the commit its run read, is named where it is not the tip's; a
+        feed that names none (a run at an older commit) is compared all the same."""
+        read, tip = "a" * 40, "b" * 40
+        feed = {"settings": read, "tasks": [self.entry("toy-0001", "done"), self.entry("toy-0002", "closed")]}
+        tasks = {"toy-0001": {"id": "toy-0001"}, "toy-0002": {"id": "toy-0002", "closed": True}}
+        self.assertIsNone(hive.feed_lag(feed, tasks, tip), "the tip lists no task the feed lacks: nothing to say")
+        self.assertEqual(hive.room_line(hive.feed_room(feed), hive.feed_lag(feed, tasks, tip)),
+                         "the project has no task left to do: the hive deals nothing until its cutter writes more", "the sentence as before")
+        cut = {**tasks, "toy-0003": {"id": "toy-0003"}, "toy-0004": {"id": "toy-0004"}, "toy-0005": {"id": "toy-0005", "closed": True}}
+        lag = hive.feed_lag(feed, cut, tip)
+        self.assertEqual(lag, {"fresh": 2, "read": read}, "two published since, the closed one aside")
+        self.assertEqual(hive.room_line(hive.feed_room(feed), lag),
+                         f"the feed lists no task left to do, and the project holds 2 task(s) published since the hive's last run read the tasks "
+                         f"(at {read}), which its next run deals: your ask waits for that run")
+        self.assertEqual(hive.feed_lag(feed, cut, read), {"fresh": 2, "read": None}, "the feed's own commit is no news")
+        older = {key: value for key, value in feed.items() if key != "settings"}
+        self.assertEqual(hive.feed_lag(older, cut, tip), {"fresh": 2, "read": None}, "a feed that names no commit is compared all the same")
+        self.assertEqual(hive.feed_lag({**feed, "settings": "x"}, cut, tip), {"fresh": 2, "read": None}, "no commit's id: not named")
+        busy = {"settings": read, "tasks": [self.entry("toy-0001"), self.entry("toy-0002", "closed")]}
+        self.assertEqual(hive.room_line(hive.feed_room(busy), hive.feed_lag(busy, cut, tip)),
+                         "1 task(s) of tier 1, 0 of tier 2 and 0 of tier 3 look free in the feed; 0 held by members; 1 left to do in all (a member "
+                         f"is dealt its own tier and below); and 2 task(s) published since the hive's last run read the tasks (at {read}), which "
+                         "its next run deals")
+        self.assertEqual(hive.room_line(hive.feed_room({"tasks": []}), hive.feed_lag({"tasks": []}, cut, tip)),
+                         "3 task(s) published since the hive's last run read the tasks, which its next run deals: your ask waits for that run",
+                         "a feed that lists no task yet")
+        self.assertIsNone(hive.room_line(hive.feed_room({"tasks": []}), None))
 
     def test_an_entry_that_does_not_hold_is_left_out(self):
         bad = [{"id": "toy-0001\nASK", "status": "open", "tier": 1, "files": ["a"]}, {"id": "toy-0002", "status": "free", "tier": 1, "files": ["a"]},

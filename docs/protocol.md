@@ -487,8 +487,10 @@ the hive runs those git commands with an empty attribute source.
   branch it read the settings and the tasks at; the judging job reads them there, and judges nothing when its own clone
   of the project is at another commit (the branch moved since the plan); the jobs that write read them
   there too, once they have asked the project's repository themselves and found the published branch still at that
-  commit: otherwise they write nothing, and the next run plans on the settings as they are then. A plan that names
-  any other commit is not the hive's. The judging and the write job go through the same candidates, with the same
+  commit: otherwise they write nothing, and the next run plans on the settings as they are then. That stop, where the
+  branch's tip holds the plan's commit, is a designed one: the step says it, adds a notice, and ends without failing
+  the run ([hosting.md](hosting.md), "What a run reads, and when"). A plan that names any other commit is not the
+  hive's, and that is an error. The judging and the write job go through the same candidates, with the same
   ledger, settings, tasks and instant (the plan's): they derive the same commits. A plan from the future, or more
   than a day old, is not applied; nor is anything if the project's tip moved since the plan.
 - **Of a guardian's ruling, the jobs that write take from the plan what the plan job read in the guardian's fork**
@@ -1176,7 +1178,11 @@ The hive's files there:
   run at an older commit lists none, and a worker's tool then refuses `--signal`): never a count of them, for the same
   reason. `duties` holds, under the same hash, the live duty of each account that
   holds one (its role, since when and until when), and `duty_wait` until when an account that was dealt a duty is
-  dealt none: a run at an older commit writes neither, and the tool's `duty` command then asks for none.
+  dealt none: a run at an older commit writes neither, and the tool's `duty` command then asks for none. `settings`
+  is the commit of the published branch whose tasks the feed was built from (the plan's): a cut merged while a run
+  went is not in that run's feed, and the worker's tool, which reads the tasks at the branch's tip, counts the tasks
+  published since on its `FREE:` line, which the next run deals, rather than say no task is left (a run at an older
+  commit writes no `settings`, and the tool still compares the two lists of tasks).
 - `stats.json`: candidates judged and accepted by declared model, and, for each account with accepted work, how many were accepted (what was refused is added up for a model, not for a member). A probe's answer is counted apart, under `answered` (where there is one), and not under `judged`: accepted over judged stays the share of candidates meant to be accepted that were. The project's page counts the same, and the hive's `health` gives each kind of task its answers apart and an acceptance share that leaves them out.
 - `ignored.json`: fork by fork, the branch tips the hive does not read again (no marker, a marker for another
   member, an ask that was used, a submit that is not a candidate, a release once read, a commit shaped like a

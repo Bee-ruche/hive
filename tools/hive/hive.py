@@ -6387,7 +6387,7 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
 # Feed: what the workers read
 
 
-def build_feed(config, tasks, ledger, tip, plan_=None):
+def build_feed(config, tasks, ledger, tip, plan_=None, settings=None):
     """What a worker reads: the project's tasks and their state, and for each member that holds a deal (under a hash
     of its login, which the worker computes for its own) its task and until when. It holds counts and the tasks' own
     (trusted) texts: nothing a contributor wrote. « members » says where the project's trusted base stands
@@ -6406,8 +6406,13 @@ def build_feed(config, tasks, ledger, tip, plan_=None):
     a run at a commit before duties writes neither key, and a trusted account's tool then asks for none (cmd_duty).
     « models » lists the model identifiers the project keeps statistics for (its settings' models), from which a worker
     reads whether its own is counted: it gives its own with --model whatever the list holds, and one not listed is
-    counted as undeclared."""
+    counted as undeclared.
+    « settings » is the commit of the project's published branch whose settings and tasks this feed was built from (the
+    plan's, or the one cmd_feed read): a worker's tool that finds that branch at another commit knows the feed may lag
+    behind tasks published since (a cut merged while the run went), and says so rather than « nothing left » (room_line).
+    A run at a commit before this key writes none, and the tool then reads the feed as before."""
     instant = now()
+    settings = settings if is_sha(settings) else (plan_ or {}).get("settings") if is_sha((plan_ or {}).get("settings")) else None
     done, refusals, deals, proven = ledger.done(), {}, ledger.deals(), ledger.accepted_members()
     refused_members, answers = {}, {}
     for event in ledger.events:
@@ -6476,7 +6481,7 @@ def build_feed(config, tasks, ledger, tip, plan_=None):
             "min_account_age_days": config["members"]["min_account_age_days"],
             "deals_per_day": config["members"]["deals_per_day"], "deals": held, "wait": waits, "tasks": listed,
             "members": base, "releases": list(RELEASES), "signals": sorted(SIGNALS), "duties": duties, "duty_wait": duty_waits,
-            "models": list(config["models"]), **judges_in_feed(config, ledger, plan_)}
+            "models": list(config["models"]), **judges_in_feed(config, ledger, plan_), **({"settings": settings} if settings else {})}
 
 
 def deal_judge_of(ledger, deal):
@@ -7408,13 +7413,25 @@ def pinned_settings(repo, remote, plan_, repository, allow_local=False):
     step has asked the project's repository itself (published_tip) and found its published branch still at that very
     commit. Otherwise nothing is written: the settings may have changed since the plan (a task closed, an account
     banned, the project paused), and the next run plans again on them. A plan that names any other commit than the
-    published branch's tip (an older one, another branch's) is not the hive's, and nothing of it is used."""
+    published branch's tip (an older one, another branch's) is not the hive's, and nothing of it is used. Where that
+    tip holds the plan's commit (the branch moved on: a cut or a publication merged while the run went), the stop is
+    the designed one (Moved), which ends the step without a failure; any other commit stays an error."""
     commit = planned_settings(plan_)
     branch, tip = published_tip(repo, remote, allow_local)
     if tip != commit:
-        raise HiveError("the project's published branch is not at the commit the plan read its settings at (it moved since, or the plan "
-                        "is not the hive's): nothing is written, the next run plans again")
+        raise (Moved if ancestor(repo, commit, tip) else HiveError)(
+            "the project's published branch is not at the commit the plan read its settings at (it moved since, or the plan "
+            "is not the hive's): nothing is written, the next run plans again")
     return settings_on(repo, commit, branch, repository)
+
+
+class Moved(HiveError):
+    """The designed stop of a step of a run (record, image, judge, apply) once the project's published branch moved on
+    since the plan: its tip holds the commit the plan read the settings at, and is another. Nothing is judged or
+    written, and the next run plans on the branch as it is then. It is no failure: the step says why on its one line,
+    as an error does, adds a notice to the run's summary on GitHub, and ends with exit code 0, so that a run shows red
+    for a real failure alone (docs/hosting.md, "What a run reads, and when"). A plan that names a commit the tip does
+    not hold is no such stop: it is not the hive's, and stays an error (exit code 2)."""
 
 
 def tip_of(repo, config):
@@ -7521,14 +7538,16 @@ def judging_plan(args):
     before anything of it is read) and naming the commit of the project's settings, the commit this job's clone of the
     project must be at (its HEAD: the published branch's tip when the job cloned it). The image is made from that
     clone's work tree and the settings are read at that commit: a clone at any other commit means the published branch
-    moved since the plan, and nothing is judged; the next run judges, on the settings as they are then. Returns
-    (the plan, the commit)."""
+    moved since the plan, and nothing is judged; the next run judges, on the settings as they are then. A clone whose
+    HEAD holds the plan's commit is that designed stop (Moved: no failure); one at a commit that does not hold it stays
+    an error. Returns (the plan, the commit)."""
     made = published_plan(args)
     commit = planned_settings(made)
     head = git(args.repo, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", check=False).stdout.strip()
     if head != commit:
-        raise HiveError("the project's published branch moved since the plan (this job's clone of the project is at another commit): "
-                        "nothing is judged, the next run judges")
+        raise (Moved if is_sha(head) and ancestor(args.repo, commit, head) else HiveError)(
+            "the project's published branch moved since the plan (this job's clone of the project is at another commit): "
+            "nothing is judged, the next run judges")
     return made, commit
 
 
@@ -7723,7 +7742,7 @@ def cmd_feed(args):
     config, tasks = settings_on(args.repo, commit, branch, repository)
     state = Path(args.state)
     ledger = Ledger(state)
-    write_state(state, "feed.json", build_feed(config, tasks, ledger, args.tip or ""))
+    write_state(state, "feed.json", build_feed(config, tasks, ledger, args.tip or "", settings=commit))
     write_state(state, "stats.json", build_stats(ledger))
 
 
@@ -16456,17 +16475,40 @@ def feed_room(feed):
             "left": sum(1 for entry in tasks.values() if entry["status"] in ("open", "dealt"))}
 
 
-def room_line(room):
-    """What follows « FREE: » on the line next prints while a member holds no task: what can be dealt now, as the
-    feed it just read says (feed_room). The tool's own words around numbers."""
-    if room is None:
+def feed_lag(feed, tasks, commit):
+    """What the feed lacks of the project's tasks as the worker's tool just read them, at the commit its published
+    branch is at (`commit`): {« fresh »: how many tasks the project lists, not closed, that the feed does not list,
+    « read »: the published commit the feed was built from (its « settings »), or None for a feed that names none}; None
+    when the feed lists every such task. A cut merged while a run went is published after that run's plan read the
+    tasks: its feed says nothing of the new tasks, and the next run deals them. Ids and a commit the tool compares and
+    counts: no text of the feed."""
+    listed = feed.get("tasks")
+    known = {entry["id"] for entry in listed if isinstance(entry, dict) and isinstance(entry.get("id"), str)} if isinstance(listed, list) else set()
+    fresh = sum(1 for task_id, task in tasks.items() if task_id not in known and not task.get("closed"))
+    if not fresh:
         return None
+    read = feed.get("settings")
+    return {"fresh": fresh, "read": read if is_sha(read) and read != commit else None}
+
+
+def room_line(room, lag=None):
+    """What follows « FREE: » on the line next prints while a member holds no task: what can be dealt now, as the
+    feed it just read says (feed_room). The tool's own words around numbers. With `lag` (feed_lag), the tasks the
+    project published since the run that wrote the feed read them are said beside it, and never « no task left »: the
+    next run deals them."""
+    since = None if lag is None else (f"{lag['fresh']} task(s) published since the hive's last run read the tasks"
+                                      + (f" (at {lag['read']})" if lag["read"] else "") + ", which its next run deals")
+    if room is None:
+        return None if since is None else f"{since}: your ask waits for that run"
     if not room["left"]:
+        if since is not None:
+            return f"the feed lists no task left to do, and the project holds {since}: your ask waits for that run"
         return "the project has no task left to do: the hive deals nothing until its cutter writes more"
     one, two, three = room["tiers"]
     probes = f", and {room['probes']} probe(s) for members with an acceptance" if room["probes"] else ""
     return (f"{one} task(s) of tier 1, {two} of tier 2 and {three} of tier 3 look free in the feed{probes}; "
-            f"{room['held']} held by members; {room['left']} left to do in all (a member is dealt its own tier and below)")
+            f"{room['held']} held by members; {room['left']} left to do in all (a member is dealt its own tier and below)"
+            + (f"; and {since}" if since is not None else ""))
 
 
 def feed_family(feed, task_id):
@@ -16679,8 +16721,9 @@ def cmd_next(args):
             print(f"WAIT: your ask of {iso(asked)} is pushed and the hive has not answered it yet")
         if asked is not None and not wait and covered is None:
             # While an ask waits, what can be dealt now, as the feed just read says (docs/practices.md, P07): numbers
-            # alone, asking nothing.
-            room = room_line(feed_room(feed))
+            # alone, asking nothing. Tasks the project published since the run that wrote the feed (a cut merged while it
+            # went) are said beside them, never « no task left »: the next run deals them (feed_lag).
+            room = room_line(feed_room(feed), feed_lag(feed, tasks, commit))
             if room:
                 print(f"FREE: {room}")
         return
@@ -18050,6 +18093,11 @@ def main(argv=None):
         args.run(args)
     except HiveError as error:
         print(f"hive: {safe_text(error, 400)}", file=sys.stderr)
+        if isinstance(error, Moved):
+            # The designed stop of a run's step (Moved): said on its line, a notice on the run's summary on GitHub, no failure.
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                print(f"::notice title=Hive: the published branch moved since the plan::{safe_text(error, 400)}", flush=True)
+            sys.exit(0)
         sys.exit(3 if isinstance(error, NotPlain) else 2)
     except Exception as error:
         if not VOLUNTEER_SIDE:  # (the hive's own runs end as they are: their log is read by its maintainers)

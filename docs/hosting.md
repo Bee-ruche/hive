@@ -639,6 +639,18 @@ it is.
   account banned, the project paused) acts from the run that plans after it, and a run in flight when it lands writes
   nothing more. Any commit to the published branch does the same to the run in flight, whether or not it changes
   `hive/`: maintainers who publish while the hive judges cost that run its answers, which the next run gives again.
+- **That stop is no failure, and the run stays green.** Where the published branch's tip holds the plan's commit (it
+  moved on: a cut, a publication or a settings change merged while the run went), each step that stops for it
+  (`record`, `image`, `judge`, `apply`) says so on its one line, as before ("nothing is written, the next run plans
+  again", "nothing is judged, the next run judges"), adds a notice to the run's summary on GitHub, and ends with exit
+  code 0. A run is red for a real failure alone: a plan that names a commit the tip does not hold (not the hive's),
+  a judge that fails on the project's own tip, a push refused, an error of the hive's own. A run that stopped so wrote
+  nothing; the next run, about `next_minutes` later or at the schedule, plans on the branch as it is.
+- **A cut merged during a run reaches the bees at the next run.** That run's plan read the tasks before the cut, so
+  its feed lists none of the new tasks, and may say no task is left. The feed names the commit its run read
+  (« settings »), and the worker's tool compares the project's tasks, read at the published branch's tip, with the
+  feed's: beside an ask that waits, its `FREE:` line counts the tasks published since, which the next run deals,
+  and never says « no task left » while there are any. The bee's ask waits for that run; nothing is lost.
 - **The judge's image** is made by `hive.py image`, before any candidate's code is on the machine, for the kind of
   judge the settings name, from the project's tree as the judging job cloned it: the plan's commit (above). The same
   step makes the image of each older judge version the plan's candidates were dealt under ([common-judge.md](common-judge.md),
