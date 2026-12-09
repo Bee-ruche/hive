@@ -17362,15 +17362,26 @@ class TestTheCut(unittest.TestCase):
                    task(13, files=["tests/new.c"], creates=["tests/new.c"]),  # (a protected path: it waits, created or not)
                    task(14, files=["port/arp.rs"], creates=["port/arp.rs"], goal={"kind": "correct"}),
                    task(15, files=["port/ipx.rs"]),  # (no « creates »: it waits, as before)
-                   task(16, files=["lib.c"], creates=["lib.c"])]  # (a file the tip holds already: the task changes it)
+                   task(16, files=["lib.c"], creates=["lib.c"]),  # (a file the tip holds already: the task changes it)
+                   task(17, files=["src"], creates=["src"]),  # (the tip holds a folder of that name: it waits)
+                   task(18, files=["lib.c/x.rs"], creates=["lib.c/x.rs"])]  # (a file of the tip stands where its folder would be)
         proposal, said = self.cut(backlog=backlog)
         self.assertEqual([entry["id"] for entry in said["added"]], ["toy-0010", "toy-0011", "toy-0016"])
         self.assertEqual(proposal["toy-0010"], backlog[0], "published as it is, « creates » with it")
         self.assertEqual({entry["id"]: entry["because"] for entry in said["waiting"]},
-                         {"toy-0012": "files", "toy-0013": "files", "toy-0014": "not_shown_failing", "toy-0015": "files"})
+                         {"toy-0012": "files", "toy-0013": "files", "toy-0014": "not_shown_failing", "toy-0015": "files", "toy-0017": "files",
+                          "toy-0018": "files"})
         proposal, said = self.cut(backlog=backlog, failing=["toy-0014"])
         self.assertIn({"id": "toy-0014", "from": "backlog"}, said["added"], "shown to fail: published")
         self.assertEqual(hive.cut_check(self.config, self.published, proposal, set(), set(), self.PATHS, ["toy-0014"]), [], "the gate passes it")
+        for line, words in ((backlog[3], "tests/new.c: a protected path"), (backlog[7], "src: a file the task creates where the tip holds a folder"),
+                            (backlog[8], "lib.c/x.rs: a file the task creates where the tip holds a folder of that name, or a file in its way"),
+                            (backlog[5], "port/ipx.rs: not a file of the project's tip, and not one the task says it creates")):
+            with self.subTest(gate=line["id"]):
+                refusals = hive.cut_check(self.config, self.published, {**self.published, line["id"]: line}, set(), set(), self.PATHS)
+                self.assertTrue(any(words in refusal for refusal in refusals), refusals)
+        self.assertEqual(hive.planned_questions(self.config, self.published, dict((t["id"], t) for t in backlog), set(), self.PATHS), {},
+                         "a common judge is asked nothing: the architect's word alone")
         self.config["judge"]["kind"] = "reference"
         self.assertEqual(list(hive.planned_questions(self.config, self.published, dict((t["id"], t) for t in backlog), set(), self.PATHS)),
                          ["toy-0014"], "the tip's proof asks about it")
@@ -17378,7 +17389,7 @@ class TestTheCut(unittest.TestCase):
         for line, said in (({"creates": []}, "creates: a non-empty list"), ({"creates": ["port/x.rs"]}, "creates: a non-empty list"),
                            ({"files": ["port/"], "creates": ["port/"]}, "creates: a non-empty list"),
                            ({"files": ["a.rs"], "creates": ["a.rs", "a.rs"]}, "creates: a non-empty list"),
-                           ({"creates": "lib.c"}, "creates: a non-empty list"), ({"creates": [7]}, "creates: a non-empty list")):
+                           ({"creates": "lib.c"}, "creates: a non-empty list"), ({"creates": [7]}, "creates: a non-empty list"), ({"creates": None}, "creates: a non-empty list")):
             with self.subTest(line=line):
                 with self.assertRaisesRegex(hive.HiveError, f"backlog:1: {said}"):
                     hive.tasks_of([json.dumps({**task(20), **line})], "backlog")

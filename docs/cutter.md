@@ -304,8 +304,13 @@ for one thing, the proof at the tip (below):
   a file the line says it creates need not be, and the cut publishes the line without a stub on the tip (before
   this, a port's twelve lines all waited on `files`, and the architect wrote comment-only stubs to free them). The
   other guards stand: no file of the task is protected, the gate holds the line as any other, and a goal « correct »
-  is still published only once shown to fail at the tip (the judge, judging the tip without the file, says so). A
-  file the tip holds by then is no fault: the task changes it. A run of the hive pinned before `creates` refuses a
+  is still published only once shown to fail at the tip (a reference or proof judge judges the tip without the file,
+  which may fail for that alone, so the proof says little more than that the file is missing; under the common judge
+  the architect's word alone, as for any line). A created file where the tip holds a folder of that name, or a file
+  where one of its folders would be, keeps the line back (`files`): the work would remove files no task names. A
+  file the tip holds by then is no fault: the task changes it. A line with `"creates": null`, an empty list, a
+  folder or a path not among its `files` does not read, and the run stops on it as on any malformed line: write the
+  key only where it means something. A run of the hive pinned before `creates` refuses a
   trusted account's cut that adds such a line (an older gate does not know the key): move the pin first, or cut
   with `hive cut` and publish with `hive.py publish-cut`, which hold the line to the hive's latest gate.
 

@@ -1399,9 +1399,9 @@ def tasks_of(lines, path):
             files = task.get("files")
             if not (isinstance(files, list) and files and all(isinstance(x, str) and plain_path(x.rstrip("/")) for x in files)):
                 raise HiveError(f"{path}:{number}: files: a non-empty list of paths (a folder ends with /)")
-            made = task["creates"] if "creates" in task else None
-            if made is not None and not (isinstance(made, list) and made and len(set(map(str, made))) == len(made)
-                                         and all(isinstance(x, str) and x in files and not x.endswith("/") for x in made)):
+            made = task.get("creates")
+            if "creates" in task and not (isinstance(made, list) and made and len(set(map(str, made))) == len(made)
+                                          and all(isinstance(x, str) and x in files and not x.endswith("/") for x in made)):
                 raise HiveError(f"{path}:{number}: creates: a non-empty list of the task's own files that it creates, each once, none a folder")
             if task["id"] in tasks:
                 raise HiveError(f"{path}:{number}: task {task['id']} twice")
@@ -7876,11 +7876,20 @@ def created_files(task):
     return set(made) if isinstance(made, list) and all(isinstance(path, str) for path in made) else set()
 
 
+def clashes_on_the_tip(path, paths):
+    """True if a file a task creates cannot be one on the tip (`paths`): the tip holds a folder of that name, or a file
+    where one of its folders would be. A candidate that wrote it would remove files of the tip, which no task names."""
+    folders = path.split("/")[:-1]
+    return any(p.startswith(path + "/") for p in paths) or any("/".join(folders[:end]) in paths for end in range(1, len(folders) + 1))
+
+
 def files_wait(task, config, paths):
     """True while a task's files keep it from being published (cut, planned_questions, the stuck task cut again): one
-    of them protected, or one the tip (`paths`) does not hold that the task does not say it creates (created_files)."""
+    of them protected, one the tip (`paths`) does not hold that the task does not say it creates (created_files), or
+    one it creates that clashes with the tip's tree (clashes_on_the_tip)."""
     made = created_files(task)
-    return any(protected(path.rstrip("/"), config["protected"]) or (path not in made and not on_the_tip(path, paths)) for path in task["files"])
+    return any(protected(path.rstrip("/"), config["protected"]) or (path in made and clashes_on_the_tip(path, paths))
+               or (path not in made and not on_the_tip(path, paths)) for path in task["files"])
 
 
 METRIC_FIGURES = ("value_", "base_", PROOF, "gain_", "worse_")  # the figures the common judge gives for one metric (judge_figures)
@@ -8015,6 +8024,8 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
         for path in task["files"]:
             if protected(path.rstrip("/"), config["protected"]):
                 refusals.append(f"{task_id}: {path}: a protected path, which no contribution may change")
+            elif path in created_files(task) and clashes_on_the_tip(path, paths):
+                refusals.append(f"{task_id}: {path}: a file the task creates where the tip holds a folder of that name, or a file in its way")
             elif not on_the_tip(path, paths) and path not in created_files(task):
                 refusals.append(f"{task_id}: {path}: not a file of the project's tip, and not one the task says it creates (« creates »)")
         if goal.get("kind") != "metric" and task_id in passing:
