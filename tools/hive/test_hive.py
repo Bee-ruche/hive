@@ -21317,13 +21317,16 @@ class TestTheDoctor(Base):
         return (f"name: Hive\non:\n  workflow_dispatch:\npermissions: {{}}\nconcurrency:\n  group: hive\n  cancel-in-progress: false\njobs:\n  hive:\n{guard}"
                 f"    uses: Bee-ruche/hive/.github/workflows/run.yml@{ref or self.hive_commit}\n")
 
-    def state_branch(self, ledger=None):
-        """The project's branch hive-state, made by its lead: a history of its own, a README, and a ledger if given."""
+    def state_branch(self, ledger=None, feed=None):
+        """The project's branch hive-state, made by its lead: a history of its own, a README, and a ledger and a feed if
+        given."""
         lead = Path(self.tmp.name) / f"state-lead-{len(os.listdir(self.tmp.name))}"
         sh("git", "init", "--quiet", "-b", hive.STATE_BRANCH, str(lead), cwd=self.tmp.name)
         (lead / "README.md").write_text("The hive's state.\n")
         if ledger is not None:
             (lead / "ledger.jsonl").write_text(ledger)
+        if feed is not None:
+            (lead / "feed.json").write_text(json.dumps(feed))
         sh("git", "add", "-A", cwd=lead)
         sh("git", "commit", "--quiet", "-m", "the state", cwd=lead)
         sh("git", "push", "--quiet", "--force", str(self.w.upstream), f"{hive.STATE_BRANCH}:{hive.STATE_BRANCH}", cwd=lead)
@@ -21769,6 +21772,52 @@ class TestTheDoctor(Base):
         said = self.said(self.doctor()[1], "judge-check")
         self.assertEqual([word for word, _ in said], ["OK"] * hive.CALLERS_SHOWN + ["NOTE"], said)
         self.assertEqual(said[-1][1], "1 more checkout(s) of Bee-ruche/hive, not shown here")
+
+    def test_the_judge_check_is_held_to_the_rules_of_the_hive_the_project_pins(self):
+        """The rules the doctor reads a judge check by are its own hive's. A project pinned at an older hive, whose
+        doctor did not read them (its tools/hive/hive.py does not hold the rule's text: JUDGE_CHECK_RULES), is told so
+        apart, as news from a newer hive, nothing wrong with it for its pin (lieroBee, 2026-12-07: set -euo pipefail
+        missing in steps written before that rule). A pin the hive's clone here does not hold: the NOTE says it cannot
+        tell. A pin that holds the rules: the NOTE as before."""
+        self.healthy()
+        self.published_file("bee/judge/known-failure/lib.c", "int broken(void) { return 1; }\n")
+        self.published_file("bee/judge/known-failure.reason", "the build fails\n")
+        reference = self.reference_check()
+        loose = reference.replace("          set -euo pipefail\n          mkdir tip\n", "          mkdir tip\n")
+        at = loose.split("\n").index("          mkdir tip")
+        strict = (f"set -euo pipefail is not the first line of the step at line(s) {at}, as the reference begins every step that runs more than "
+                  "one command: a failure there may not fail the job")
+        self.assertEqual(sorted(hive.JUDGE_CHECK_RULES), ["compared", "known", "known_held", "let_pass", "steps", "strict"])
+        for rule, text in hive.JUDGE_CHECK_RULES.items():
+            self.assertEqual(hive.pinned_text(self.registry, self.hive_commit, "tools/hive/hive.py").count(text) >= 1, True, rule)
+        self.published_file(self.JUDGE_CHECK, loose)
+        self.assertEqual(self.said(self.doctor()[1], "judge-check"), [("NOTE", f"{self.JUDGE_CHECK} lacks what the reference holds "
+                         f"({hive.JUDGE_CHECK_EXAMPLE}, {hive.JUDGE_CHECK_DOC}): {strict}. Adopting the reference's known failure adds files to the "
+                         f"judge's folder, a change of the judge ({hive.CHANGING_JUDGE})")], "pinned at a hive that reads the rule: as before")
+        # The project pinned at an older hive, whose tools/hive/hive.py reads none of these rules.
+        self.published_file(self.CALLER, self.caller(self.old_pin))
+        self.published_file(self.JUDGE_CHECK, self.reference_check(self.old_pin).replace("          set -euo pipefail\n          mkdir tip\n",
+                                                                                          "          mkdir tip\n"))
+        code, lines = self.doctor()
+        self.assertEqual(self.said(lines, "judge-check"), [("NOTE", f"{self.JUDGE_CHECK}: from a newer hive than the one the project pins "
+                         f"({self.old_pin}), which does not hold these rules of the reference: {strict}. Nothing is wrong with the project for its "
+                         "pin: take them when the pin moves; the reference's known failure adds files to the judge's folder, a change of the judge "
+                         f"({hive.CHANGING_JUDGE})")], lines)
+        self.published_file(self.JUDGE_CHECK, self.reference_check(self.old_pin))
+        self.assertEqual(self.said(self.doctor()[1], "judge-check"),
+                         [("OK", f"{self.JUDGE_CHECK} checks out Bee-ruche/hive at {self.old_pin}, the commit the caller runs, and holds what the "
+                                 "reference holds: set -euo pipefail first in each step, no failure let pass, its commit compared with the caller's, "
+                                 "a known failure")])
+        # A pin the hive's clone here does not hold: whether it reads the rules cannot be told.
+        unknown = "2" * 40
+        self.published_file(self.CALLER, self.caller(unknown))
+        self.published_file(self.JUDGE_CHECK, loose.replace(self.hive_commit, unknown))
+        said = self.said(self.doctor()[1], "judge-check")
+        self.assertEqual([word for word, _ in said], ["NOTE"], said)
+        self.assertTrue(said[0][1].endswith(f"Those rules are this doctor's own hive's; whether the hive the project pins ({unknown}) holds them, the "
+                                            "hive's clone here cannot tell (it does not hold that commit): one it lacks is newer than the pin, and "
+                                            "taken when the pin moves"), said)
+        self.assertIn(strict, said[0][1])
 
     def test_the_hives_commit_is_looked_for_in_the_hives_own_clone_and_the_doctors_own_is_said(self):
         """OK when the hive's clone here holds the commit on its main; CANNOT when it is no clone, or does not show the
@@ -22481,6 +22530,64 @@ class TestTheDoctor(Base):
         self.w.tasks_file.write_text("not json\n")
         self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [(
             "CANNOT", "the settings or the tasks did not load: the goals still to do are read on them")], "tasks that do not load")
+
+    def test_goals_tip_says_when_the_latest_acceptances_report_predates_the_current_judge(self):
+        """The tip's figures are those of the latest acceptance's report, as the judge that accepted it measured them. Once
+        the judge changed, that report says nothing of the tip under the judge that judges now, and the doctor says
+        neither « at 0 » nor « not at 0 » of its metrics but one CANNOT that names the change (lieroBee, 2026-12-07: « at
+        0 » where the current judge measured 199): another judge version than the one the latest run deals under (the
+        feed's judges.current, else the latest deal's version), the judge's files (the paths the project protects) at
+        the tip of the branch the hive writes other than at the accepted commit, or judge settings other than those the
+        deal's version read. Each is read from the project's clone and state, not from a version the doctor works out."""
+        plugin = "class Project:\n    METRICS = [('Frames', 'lower', 'frames')]\n    EXACT = ('Frames',)\n"
+        metrics = ("value_frames", "base_frames", "sure_frames", "gain_frames")
+        gain = {"kind": "metric", "name": "gain_frames", "min": 0.05, "and": [{"name": "sure_frames", "min": 1}]}
+        self.exact_project(plugin, gain, metrics=metrics)
+        accepted_at, settings = self.w.tip(), self.w.publish()
+        version = {"id": "a" * 12, "tip": accepted_at, "settings": settings, "hive": None}
+        deal = json.dumps({"type": "deal", "at": "2026-11-12T09:00:00Z", "until": "2026-11-12T15:00:00Z", "run": "r1", "task": "toy-0001",
+                           "member": "alice", "member_id": 101, "repo_id": 1101, "judge": version}) + "\n"
+
+        def accepted(value, judged="a" * 12):
+            return json.dumps({"type": "verdict", "at": "2026-11-12T10:00:00Z", "task": "toy-0001", "deal": "2026-11-12T09:00:00Z",
+                               "member_id": 101, "repo_id": 1101, "sha": "a" * 40, "result": "accepted", "judged": True, "model": None,
+                               "member": "alice", "commit": accepted_at, "figures": {}, "report": {"value_frames": value, "base_frames": 7},
+                               "judged_by": judged, "hive": HIVE_COMMIT}) + "\n"
+        at_zero = ("NOTE", "task toy-0005: gain_frames: the metric is at 0 at the tip (value_ in the report of the latest acceptance, toy-0001 at "
+                           "2026-11-12T10:00:00Z), and the judge gives no gain from 0, so no candidate meets this goal: mend the line of the backlog, "
+                           "or close the task and cut it again on another figure (docs/cutter.md, \"When the backlog runs dry\")")
+
+        def stale(why):
+            return [("CANNOT", f"frames: the report of the latest acceptance (toy-0001 at 2026-11-12T10:00:00Z) predates the current judge ({why}): "
+                               "its value_ figures are not the current judge's, so the doctor does not say whether they are at 0 at the tip. hive "
+                               "measure judges the tip as the current judge does, and the next acceptance's report carries its figures")]
+        self.state_branch(deal + accepted(0))
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero], "the judge that accepted it judges still: the NOTE as before")
+        self.state_branch(deal + accepted(0), feed={"judges": {"current": "a" * 12, "live": {}, "retired": [], "why": {}}})
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero], "the feed names the same version")
+        newer = "judged under judge version aaaaaaaaaaaa, and the latest run deals under cccccccccccc"
+        self.state_branch(deal + accepted(0), feed={"judges": {"current": "c" * 12, "live": {}, "retired": [], "why": {}}})
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), stale(newer), "the latest run deals under another version")
+        self.state_branch(deal + accepted(3), feed={"judges": {"current": "c" * 12, "live": {}, "retired": [], "why": {}}})
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), stale(newer), "nor « not at 0 »")
+        later = json.dumps({**json.loads(deal), "at": "2026-11-12T11:00:00Z", "task": "toy-0002", "judge": {**version, "id": "d" * 12}}) + "\n"
+        self.state_branch(deal + accepted(0) + later)
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"),
+                         stale("judged under judge version aaaaaaaaaaaa, and the latest run deals under dddddddddddd"), "no feed: the latest deal's version")
+        # The judge settings changed since the deal's version read them (judge.repetitions here); « retire » alone is none.
+        self.state_branch(deal + accepted(0))
+        self.exact_project(plugin, gain, metrics=metrics, repetitions=7)
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"),
+                         stale(f"the judge settings of hive/project.json are not those its deal's judge version read ({settings[:12]})"))
+        self.exact_project(plugin, gain, metrics=metrics)
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero])
+        # A case added to the judge's files (a protected path) at the tip of the branch the hive writes, no run since.
+        self.w.upstream_commit("tests/case-2.txt", "a case made public\n")
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"),
+                         stale(f"the judge's files at the tip of main are not those of the accepted commit {accepted_at[:12]}"))
+        self.w.upstream_commit("lib.c", LIB + "/* a unit, not the judge */\n")
+        self.state_branch(deal.replace(accepted_at, self.w.tip()) + accepted(0).replace(accepted_at, self.w.tip()))
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero], "the accepted commit holds the judge's files as the tip does")
         self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in TASKS))
 
     def test_the_doctor_reads_a_plan_in_place_of_the_published_backlog(self):

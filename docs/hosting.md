@@ -79,6 +79,13 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   a metric the plug-in does not declare exact is measured and has none, and an OK says so instead, since the check is
   for exact figures, the ones that reach 0 (where the doctor cannot read the plug-in's EXACT, it stays CANNOT). A report carries `value_<metric>` only where `judge.metrics` lists it: the
   CANNOT line names a metric the plug-in declares exact while `judge.metrics` lists no `value_` of it, to be listed.
+  A report older than the current judge says nothing of the tip under that judge: where the acceptance was judged
+  under another judge version than the one the latest run deals under (the feed's `judges.current`), or the judge's
+  files (the paths the project protects) at the tip of the branch the hive writes are not those of the accepted
+  commit, or the judge settings of `hive/project.json` (`retire` aside) are not those its deal's version read, the
+  doctor says neither the OK nor the NOTE for the metrics that report gives: one CANNOT names why, and `hive measure`
+  gives the current judge's figures. The second and third signs need no run since the change, which is when a
+  change of the judge is usually checked.
 - `caller`, for each workflow job of the published branch that calls `Bee-ruche/hive`'s `run.yml`:
   - the call names a commit's full id, not the forty zeros;
   - the job's own `if:` reads `github.ref == 'refs/heads/<the published branch>'`, as the example caller's does: a job
@@ -111,6 +118,11 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   `set -euo pipefail` (or `set -e -u -o pipefail`); `set +e`, `|| true`, `|| :` or `continue-on-error`; no line that names the
   caller's file (the step that compares the commits); no line that names a known failure, or the reference's
   `bee/judge/known-failure/` named but missing from the published branch, or its `.reason` empty. OK when none of it.
+  Those rules are the doctor's own hive's, and a project is held to those of the hive it pins: each rule is looked
+  for in the pinned commit's `tools/hive/hive.py`, in the hive's clone the doctor runs from. What the pinned hive's
+  doctor reads too stays in that NOTE; a rule it does not read is a NOTE of its own, from a newer hive than the
+  pin, nothing wrong with the project, taken when the pin moves (a change of the judge check, and of the judge where
+  it adds the known failure); where that clone does not hold the pinned commit, the NOTE says it cannot tell.
   With no such workflow, a NOTE names the reference to adopt (CANNOT when some workflow files could not be read).
 - `hive-commit`: the commit the caller names is on the hive's main, as the clone the command runs from knows it. The
   line also names that clone's own commit: the run uses the pinned one, whatever the doctor runs at. It is CANNOT when

@@ -11756,12 +11756,24 @@ def doctor_judge_check(out, seen):
                                             f"caller's run.yml and next.yml and this one, and they move together ({PIN_LINES}): {path}")
         else:
             pinned = True
-        lacks = judge_check_lacks(seen, lines, calls)
+        # Each rule is the doctor's own hive's; a project is held to those the hive it pins holds too (judge_check_rules):
+        # a rule newer than its pin is said apart, as news, and one the doctor cannot tell of is said with that caveat.
+        against = ref if is_sha(ref) and ref != NO_COMMIT else pins[0] if len(pins) == 1 else None
+        found = judge_check_rules(seen.registry, against, judge_check_lacks(seen, lines, calls))
+        lacks = found["held"] + found["unknown"]
         if lacks:
             out.say("NOTE", "judge-check", f"{path} lacks what the reference holds ({JUDGE_CHECK_EXAMPLE}, {JUDGE_CHECK_DOC}): "
                                            + "; ".join(lacks) + f". Adopting the reference's known failure adds files to the judge's "
-                                           f"folder, a change of the judge ({CHANGING_JUDGE})")
-        elif pinned:
+                                           f"folder, a change of the judge ({CHANGING_JUDGE})"
+                                           + (f". Those rules are this doctor's own hive's; whether the hive the project pins ({against or 'no one commit'}) "
+                                              "holds them, the hive's clone here cannot tell (it does not hold that commit): one it lacks is newer than the "
+                                              "pin, and taken when the pin moves" if found["unknown"] else ""))
+        if found["newer"]:
+            out.say("NOTE", "judge-check", f"{path}: from a newer hive than the one the project pins ({against}), which does not hold these rules "
+                                           f"of the reference: " + "; ".join(found["newer"]) + ". Nothing is wrong with the project for its pin: take "
+                                           f"them when the pin moves; the reference's known failure adds files to the judge's folder, a change of the "
+                                           f"judge ({CHANGING_JUDGE})")
+        if not lacks and not found["newer"] and pinned:
             out.say("OK", "judge-check", f"{path} checks out Bee-ruche/hive at {ref}" + (", the commit the caller runs" if pins else "")
                     + ", and holds what the reference holds: set -euo pipefail first in each step, no failure let pass, its commit "
                       "compared with the caller's, a known failure")
@@ -11769,31 +11781,58 @@ def doctor_judge_check(out, seen):
         out.say("NOTE", "judge-check", f"{len(checks) - CALLERS_SHOWN} more checkout(s) of Bee-ruche/hive, not shown here")
 
 
+# Each rule of the judge check's reading (judge_check_lacks): a text that tools/hive/hive.py holds at a commit of the hive
+# once that commit's doctor reads the rule. A project is held to the rules of the hive it pins (judge_check_rules); a
+# rule added later names its own text here, so that a project pinned before it is told it is news, not a fault.
+JUDGE_CHECK_RULES = {
+    "steps": "def run_scripts(",  # a step that runs a command at all (07b5d87, 36d2c23)
+    "strict": "def strict_shell(",  # set -euo pipefail first in a step of more than one command (07b5d87)
+    "let_pass": "LET_PASS = ",  # nothing that lets a failure pass (07b5d87)
+    "compared": "no step compares the commit it checks out with the caller's",  # its commit compared with the caller's (07b5d87)
+    "known": "KNOWN_WORDS = ",  # a known failure named (07b5d87)
+    "known_held": "def known_failure_held(",  # the known failure's folder and reason on the published branch (07b5d87)
+}
+
+
+def judge_check_rules(registry, commit, lacks):
+    """The lacks of a judge check (judge_check_lacks: [(sentence, rule)]) parted by the hive the project pins
+    (`commit`, read in the hive's own clone here: pinned_text): {« held »: those whose rule that commit's doctor reads
+    too, « newer »: those whose rule it does not (a newer hive's: news for the project, taken when its pin moves),
+    « unknown »: those of a commit the clone here does not hold, or of no one commit}. Sentences alone."""
+    held = (is_sha(commit) and git(registry, "rev-parse", "--git-dir", check=False).returncode == 0
+            and git(registry, "cat-file", "-e", f"{commit}^{{commit}}", check=False).returncode == 0)
+    text = pinned_text(registry, commit, "tools/hive/hive.py") if held else ""  # ("" for a commit that holds no such file: an older hive)
+    found = {"held": [], "newer": [], "unknown": []}
+    for sentence, rule in lacks:
+        found["unknown" if not held else "held" if JUDGE_CHECK_RULES[rule] in text else "newer"].append(sentence)
+    return found
+
+
 def judge_check_lacks(seen, lines, calls):
-    """What a judge check (the lines of its workflow) lacks of the reference, each said in a few words, or []: read as
-    text, never run (doctor_judge_check)."""
+    """What a judge check (the lines of its workflow) lacks of the reference, each said in a few words with the rule it
+    breaks (JUDGE_CHECK_RULES), or []: read as text, never run (doctor_judge_check)."""
     lacks, code = [], [without_comment(line) for line in lines]
     scripts = run_scripts(lines)
     loose = [number for number, first, alone in scripts if not alone and not strict_shell(first)]
     if not scripts:
-        lacks.append("no step runs a command")
+        lacks.append(("no step runs a command", "steps"))
     elif loose:
-        lacks.append(f"set -euo pipefail is not the first line of the step at line(s) {', '.join(map(str, loose[:8]))}"
-                     + (f" and {len(loose) - 8} more" if len(loose) > 8 else "") + ", as the reference begins every step that runs more "
-                     "than one command: a failure there may not fail the job")
+        lacks.append((f"set -euo pipefail is not the first line of the step at line(s) {', '.join(map(str, loose[:8]))}"
+                      + (f" and {len(loose) - 8} more" if len(loose) > 8 else "") + ", as the reference begins every step that runs more "
+                      "than one command: a failure there may not fail the job", "strict"))
     passed = [f"{name} (line {number})" for number, text in enumerate(code, 1) for name, pattern in LET_PASS if pattern.search(text)]
     if passed:
-        lacks.append(f"a failure let pass: {', '.join(passed[:8])}" + (f" and {len(passed) - 8} more" if len(passed) > 8 else ""))
+        lacks.append((f"a failure let pass: {', '.join(passed[:8])}" + (f" and {len(passed) - 8} more" if len(passed) > 8 else ""), "let_pass"))
     callers = sorted({call[0].rpartition("/")[2] for call in calls}) or ["hive.yml"]
     if not any(name in text for text in code for name in callers):
-        lacks.append(f"no step compares the commit it checks out with the caller's ({', '.join(callers)}): a pin moved on one line "
-                     "alone goes unseen")
+        lacks.append((f"no step compares the commit it checks out with the caller's ({', '.join(callers)}): a pin moved on one line "
+                      "alone goes unseen", "compared"))
     if not any(KNOWN_WORDS.search(text) for text in code):
-        lacks.append(f"no step names a known failure, which the judge must refuse (the reference's: {KNOWN_FAILURE}/, its reason in "
-                     f"{KNOWN_FAILURE}.reason): a judge that refuses nothing would pass")
+        lacks.append((f"no step names a known failure, which the judge must refuse (the reference's: {KNOWN_FAILURE}/, its reason in "
+                      f"{KNOWN_FAILURE}.reason): a judge that refuses nothing would pass", "known"))
     elif any(KNOWN_FAILURE in text for text in code) and not known_failure_held(seen.repo, seen.commit):
-        lacks.append(f"{seen.published} holds no {KNOWN_FAILURE}/ folder, or no words in {KNOWN_FAILURE}.reason, which its "
-                     "known failure needs")
+        lacks.append((f"{seen.published} holds no {KNOWN_FAILURE}/ folder, or no words in {KNOWN_FAILURE}.reason, which its "
+                      "known failure needs", "known_held"))
     return lacks
 
 
@@ -12394,6 +12433,62 @@ def doctor_goals(out, seen):
         out.say("OK", "goals-require", "each goal still to do asks at least what judge.require asks on the figures it names")
 
 
+def tip_report_stale(seen):
+    """Why the report of the latest acceptance on the ledger (the line the tally's « tip » is read from) may not hold the
+    current judge's figures, each in a few words; [] where nothing shows that the judge changed since it. Each sign is
+    read from the project's clone and its state alone, never from a judge version this command works out: the hive's
+    tree it runs from need not be the commit the project pins, and a version named there would match no line.
+      - the judge version that judged it (the verdict's « judged_by ») is not the one the latest run deals under (the
+        feed's « judges.current », else the version of the ledger's latest deal that names one);
+      - the judge's files (judge_files: the paths the project protects) at the accepted commit are not those at the tip
+        of the branch the hive writes: a case added or a scenario made public since, which no run may have read yet;
+      - the judge settings of the published branch (« judge » of hive/project.json, « retire » aside, which changes no
+        judge) are not those at the commit of the published branch that the deal's version names."""
+    ledger, config = seen.ledger, seen.config
+    if ledger is None or config is None:
+        return []
+    until, line = iso(now()), None
+    for event in ledger.events:  # (the tally's own choice of the tip: the last acceptance it reads, up to now)
+        read = tally_line(event)
+        if read is not None and read["type"] == "verdict" and read["result"] == "accepted" and read["at"] <= until:
+            line = event
+    if line is None:
+        return []
+    why = []
+    current = None
+    try:
+        feed = json.loads((blob_at(seen.repo, seen.state, "feed.json", most=STATE_BYTES) or b"null").decode("utf-8")) if is_sha(seen.state) else None
+    except (HiveError, ValueError, RecursionError):
+        feed = None
+    judges = feed.get("judges") if isinstance(feed, dict) else None
+    if isinstance(judges, dict) and isinstance(judges.get("current"), str) and JUDGE_ID.match(judges["current"]):
+        current = judges["current"]
+    else:
+        current = next((e["judge"]["id"] for e in reversed(ledger.events) if e.get("type") == "deal" and version_ok(e.get("judge"))), None)
+    judged = line.get("judged_by")
+    if isinstance(judged, str) and JUDGE_ID.match(judged) and current is not None and judged != current:
+        why.append(f"judged under judge version {judged}, and the latest run deals under {current}")
+    if is_sha(line.get("commit")) and is_sha(seen.tip):
+        try:
+            if judge_entries(seen.repo, line["commit"], config) != judge_entries(seen.repo, seen.tip, config):
+                why.append(f"the judge's files at the tip of {config['branch']} are not those of the accepted commit {line['commit'][:12]}")
+        except HiveError:
+            pass  # (a commit the clone does not hold: nothing said of it)
+    deal = ledger.deal_line(line.get("task"), line.get("member_id"), line.get("deal")) or {}
+    version = deal.get("judge") if version_ok(deal.get("judge")) else None
+    if version is not None and isinstance(seen.raw, dict) and isinstance(seen.raw.get("judge"), dict):
+        try:
+            then = json.loads((blob_at(seen.repo, version["settings"], PROJECT_FILE) or b"null").decode("utf-8"))
+        except (HiveError, ValueError, RecursionError):
+            then = None
+        if isinstance(then, dict) and isinstance(then.get("judge"), dict):
+            def kept(judge):
+                return {key: value for key, value in judge.items() if key != "retire"}
+            if kept(then["judge"]) != kept(seen.raw["judge"]):
+                why.append(f"the judge settings of {PROJECT_FILE} are not those its deal's judge version read ({version['settings'][:12]})")
+    return why
+
+
 def doctor_tip_goals(out, seen):
     """The goals still to do that ask a gain of a metric the tip already has at 0 (« goals-tip »): a gain is measured
     against the tip's value, and from 0 the common judge gives none (no gain_<metric>), so no candidate meets a
@@ -12406,7 +12501,10 @@ def doctor_tip_goals(out, seen):
     value_ of that is a number, and for the backlog's goals when the backlog does not read (the OK then says the
     published tasks alone). A metric the plugin declares exact (EXACT, as the judge's check read it: seen.exact) while
     judge.metrics lists no value_ of it is named in that CANNOT line: no report carries its value until it is listed. One the
-    plugin does not declare exact is measured, never in a report: an OK says so once, since a CANNOT would stand for ever."""
+    plugin does not declare exact is measured, never in a report: an OK says so once, since a CANNOT would stand for ever.
+    A report that predates the current judge (tip_report_stale: another judge version, the judge's files or its
+    settings changed since) says nothing of the tip under that judge: its metrics are one CANNOT that says why, neither
+    the OK nor the NOTE."""
     if seen.config is None or seen.tasks is None:
         out.say("CANNOT", "goals-tip", "the settings or the tasks did not load: the goals still to do are read on them")
         return
@@ -12446,6 +12544,16 @@ def doctor_tip_goals(out, seen):
             + (f"; {', '.join(blind[:8])}{' and more' if len(blind) > 8 else ''} exact by the plugin, and judge.metrics lists no value_ of them, "
                "which each acceptance's report would then carry: list it, to see a case at 0 (docs/common-judge.md, \"Exact figures\")" if blind else ""))
     if tip is None:
+        return
+    stale = tip_report_stale(seen)
+    if stale and (clear or zero & set(metrics)):
+        # The report is of an older judge than the one that judges now: its value_ say neither that a metric is at 0 nor
+        # that it is not, and the doctor says neither (lieroBee, 2026-12-07: « at 0 » where the current judge measured 199).
+        said = sorted(set(clear) | (zero & set(metrics)))
+        out.say("CANNOT", "goals-tip", f"{', '.join(said[:8])}{f' and {len(said) - 8} more' if len(said) > 8 else ''}: the report of the latest "
+                                       f"acceptance ({tip['task']} at {tip['at']}) predates the current judge ({'; '.join(stale)}): its value_ "
+                                       "figures are not the current judge's, so the doctor does not say whether they are at 0 at the tip. hive "
+                                       "measure judges the tip as the current judge does, and the next acceptance's report carries its figures")
         return
     if clear:
         out.say("OK", "goals-tip", f"{', '.join(clear[:8])}{f' and {len(clear) - 8} more' if len(clear) > 8 else ''}: not at 0 at the tip, by the "

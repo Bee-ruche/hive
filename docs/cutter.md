@@ -347,7 +347,9 @@ an AI cutter whose architect writes none starves. Write them before it does:
   0 is the best there is (no candidate is better, so its `sure_` is never 1). Plan on the cases left; a case done
   is kept from going back by `judge.require` (its `worse_` at `max` 0), not by a task. The doctor says `goals-tip`
   (a NOTE) for a goal still to do that asks the gain of a metric the tip has at 0: an earlier task went further than
-  planned.
+  planned. It reads the tip's figures in the report of the latest acceptance; after a change of the judge that report
+  is an older judge's, and the doctor says so (a CANNOT that names the change) rather than « at 0 » or « not at 0 »:
+  `hive measure` then gives the current judge's figures to plan on.
 - **With which checks**: before the commit lands, `hive doctor --plan <file>` (each check of the doctor on the
   backlog: goals that ask what `judge.require` asks, goals on cases, figures at 0, exact figures) and `hive cut --plan
   <file>` (what the cut would publish); after it lands, `hive doctor` again, and that no new id is in the tasks file
