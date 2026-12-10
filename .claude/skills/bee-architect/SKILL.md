@@ -603,9 +603,10 @@ otherwise, even where your tools could: a rule that guards the project is set by
 ## 7. The first run: the architect's account, the only bee
 
 1. **The settings** hold the `trial` preset since the first commit: `members.only` the architect's own account
-   number alone, `backoff_hours` 0, `members.deals_per_day` 50, `members.min_account_age_days` 0, `members.all_trusted` true
-   (with that account alone listed, it lifts the guards meant for unknown accounts from nobody else: `docs/architect.md`,
-   "Three levels of trust"; set it once the pin reads it, as the doctor's `members-trusted` says). Check them again
+   number alone, `backoff_hours` 0, `members.deals_per_day` 50, `members.min_account_age_days` 0. It
+   also sets `members.all_trusted` true: with that account alone listed, it lifts the guards meant for unknown accounts
+   from nobody else (`docs/architect.md`, "Three levels of trust"; set it once the pin reads it, as the doctor's
+   `members-trusted` says). Check them again
    before anything runs, and run the doctor once with `--network`: it asks GitHub, with no account, whether each
    listed account is a person's and old enough for the floor, and whether the one listed owns the repository
    (`members-age`, `members-owner`; its `tasks` line is WRONG when no listed account can take a task). The first run

@@ -16435,8 +16435,9 @@ class TestTheBootstrap(unittest.TestCase):
                "limits": {"files": 3}, "judge": {"kind": "reference"}}
         lines = hive.bootstrap_lines(listed, panel, how, "build", "reference", "trial", [], raw)
         differs = sorted(line.split(" ")[1].rstrip(":") for line in lines if line.startswith("DIFFERS "))
-        self.assertEqual(differs, ["cutter.open", "limits.file_bytes", "limits.files", "members.min_account_age_days"],
-                         "a setting left at a default that is the value recommended agrees (the trial asks no age: 0, not the default 90)")
+        self.assertEqual(differs, ["cutter.open", "limits.file_bytes", "limits.files", "members.all_trusted", "members.min_account_age_days"],
+                         "a setting left at a default that is the value recommended agrees (the trial asks no age: 0, not the default 90; "
+                         "it trusts its one account: true, not the default false)")
         self.assertTrue(any(line.startswith("DIFFERS limits.files: the file gives 3, recommended 1:") for line in lines))
         self.assertTrue(any(line.startswith("DIFFERS cutter.open: the file gives nothing, so the default 10, recommended 6:") for line in lines))
         self.assertFalse([line for line in lines if line.startswith("SETTING ")])
@@ -19327,6 +19328,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
                           settings["members.min_account_age_days"]["presets"]["trial"]), (0, 50, "one", 10, 0))
         self.assertIn("`members.only` the architect's own account number alone, `backoff_hours` 0, `members.deals_per_day` 50, "
                       "`members.min_account_age_days` 0.", guide)
+        self.assertIn("also sets `members.all_trusted` true", guide)
+        self.assertEqual((settings["members.all_trusted"]["presets"]["trial"], settings["members.all_trusted"]["presets"]["invitation"]), (True, True))
         self.assertIn("The first run uses `trial`, or values more restrictive than it, never laxer.", guide)
         self.assertIn("with `members.only` the architect's account alone whatever is asked.", guide)
         self.assertIn("(10 in the preset", guide)
