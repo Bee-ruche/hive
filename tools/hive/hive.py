@@ -2989,20 +2989,24 @@ def listed_heads(repo, url, allow_local=False, branches=None, seconds=LIST_SECON
 
 def owners_ref(ref):
     """True for a reference of the hive's clone that is a branch the project's owner works on as a member (OWN_PREFIX,
-    of origin or of the clone itself): what it holds is a member's asks and candidates, never the project's own history."""
+    of origin or of the clone itself)."""
     return ref.startswith((f"refs/remotes/origin/{OWN_PREFIX}", f"refs/heads/{OWN_PREFIX}"))
 
 
-def upstream_tips(repo):
-    """The tips of the project's own branches: a fork carries them all, and they are nobody's candidates. Not the
-    branches its owner works on as a member (owners_ref)."""
+def upstream_tips(repo, owners=True):
+    """The tips of the project's own branches: a fork carries them all, and they are nobody's candidates. owners=False:
+    not those of the branches its owner works on as a member (owners_ref), which the project's own repository, read as
+    its owner's fork, reads (discover); for every other fork they are the project's, as any branch of it."""
     listed = git(repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin", "refs/heads").stdout
-    return {sha for sha, _, ref in (line.partition(" ") for line in listed.splitlines()) if is_sha(sha) and not owners_ref(ref)}
+    return {sha for sha, _, ref in (line.partition(" ") for line in listed.splitlines()) if is_sha(sha) and (owners or not owners_ref(ref))}
 
 
-def in_upstream(repo, sha, timeout=300):
-    """True if the commit, already in the hive's clone, is part of the project's own history. (One question per commit:
-    discover asks it only where upstream_history could not be had, within what the fork has left to be read.)"""
+def in_upstream(repo, sha, timeout=300, owners=True):
+    """True if the commit, already in the hive's clone, is part of the project's own history (owners=False: without its
+    owner's branches, as upstream_tips). (One question per commit: discover asks it only where upstream_history could
+    not be had, within what the fork has left to be read.)"""
+    if owners:
+        return bool(git(repo, "for-each-ref", "--count=1", "--contains", sha, "refs/remotes/origin", "refs/heads", timeout=timeout).stdout.strip())
     listed = git(repo, "for-each-ref", "--format=%(refname)", "--contains", sha, "refs/remotes/origin", "refs/heads", timeout=timeout).stdout
     return any(not owners_ref(ref) for ref in listed.split())
 
@@ -3010,14 +3014,14 @@ def in_upstream(repo, sha, timeout=300):
 UPSTREAM_SECONDS = 120  # how long git may take to list the project's own history once, for a run's discovery (and no longer than it has left)
 
 
-def upstream_history(repo, seconds=UPSTREAM_SECONDS):
-    """Every commit of the project's own history as the hive's clone holds it (its branches, and origin's, but those its
-    owner works on as a member: owners_ref), as a set of ids: one walk, once in a run, whatever the forks hold, so that what a fork's tips cost to tell from the project's
-    own commits does not grow with the number of its tips. None when git cannot give it within `seconds`
-    (UPSTREAM_SECONDS at most: discover gives what its own time has left)."""
+def upstream_history(repo, seconds=UPSTREAM_SECONDS, owners=True):
+    """Every commit of the project's own history as the hive's clone holds it (its branches, and origin's; owners=False:
+    without its owner's branches, as upstream_tips), as a set of ids: one walk, once in a run, whatever the forks hold,
+    so that what a fork's tips cost to tell from the project's own commits does not grow with the number of its tips.
+    None when git cannot give it within `seconds` (UPSTREAM_SECONDS at most: discover gives what its own time has left)."""
+    left_out = () if owners else (f"--exclude=origin/{OWN_PREFIX}*", "--remotes=origin", f"--exclude={OWN_PREFIX}*", "--branches")
     try:
-        listed = git(repo, "rev-list", f"--exclude=origin/{OWN_PREFIX}*", "--remotes=origin", f"--exclude={OWN_PREFIX}*", "--branches",
-                     timeout=max(1, min(UPSTREAM_SECONDS, seconds)))
+        listed = git(repo, "rev-list", *(left_out or ("--remotes=origin", "--branches")), timeout=max(1, min(UPSTREAM_SECONDS, seconds)))
     except HiveError:
         return None
     return {line for line in listed.stdout.split() if is_sha(line)}
@@ -3298,7 +3302,7 @@ def read_forks(folder):
 
 
 def discover(repo, config, api, skip, instant, allow_local=False, known=None, accounts=None, parts=(), duty_reads=None, listed=None,
-             forks_state=None, first=None, dealt_in=(), deadline=None, asked=None):
+             forks_state=None, first=None, dealt_in=(), deadline=None, asked=None, own_skip=None):
     """Lists the project's forks and returns (entries, ignored, reads): one entry per marked commit at the tip of a
     branch of an eligible member's fork, for commits the hive has not answered yet; what need not be read again
     (`known`, the list so far, brought up to date for each fork that was listed: see read_ignored); and, for each
@@ -3407,6 +3411,9 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     started, limits, entries, slot = time.monotonic(), config["limits"], [], 0
     until = started + limits["discovery_seconds"] if deadline is None else min(started + limits["discovery_seconds"], deadline)
     skip, known, accounts = set(skip), known or {}, {} if accounts is None else accounts
+    # (The project's own repository, read as its owner's fork, skips what `own_skip` names: `skip` without the tips of its
+    # owner's branches, which are the project's own history for every other fork, and a member's work there: owners_ref.)
+    own_skip = skip if own_skip is None else set(own_skip)
     guardians, waive, roles = guardian_accounts(config), waivable(config), trusted_roles(config)
     state = empty_forks() if forks_state is None else forks_state
     for part, empty in empty_forks().items():
@@ -3483,6 +3490,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             state["read"].pop(str(number), None)
             continue
         fork = known_fork(answer, number, config["repo"])
+        if fork is not None and fork.get("own") and fork["id"] not in (config["members"]["only"] or ()):
+            fork = None  # (the project's own repository is its owner's place only while the file lists that owner)
         if fork is not None:
             numbers.add(number)
             listing.append(fork)
@@ -3565,8 +3574,14 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     window, spent, account_spent, passed, bound, troubled_spent, first_struggled, first_plain = until - started, {}, {}, set(), None, 0.0, 0.0, 0.0
     struggling_first = any(levels[fork["repo_id"]] == 0 and struggled(costly.get(str(fork["repo_id"]))) for fork in forks)
 
+    own_accounts = {str(fork["id"]) for fork in listing if fork.get("own")}  # (the project's owner, read in its own repository)
+
     def strike(account, why):
-        # A fork found costly is counted for its account too (owner_struck), whichever of the account's forks it is.
+        # A fork found costly is counted for its account too (owner_struck), whichever of the account's forks it is. Not the
+        # project's own repository: anyone who may write it may push its branches hive-own/…, and what they push is never
+        # held against its owner (it is costly_entry's alone, and read again once its branches change).
+        if account in own_accounts:
+            return
         owned[account] = owner_struck(owned.get(account), why, instant)
 
     def remember_read(fork, found):
@@ -3678,7 +3693,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             begun = time.monotonic()  # (fetch_seconds: what this fork's listing and fetch may take together)
             try:
                 branches = {}  # which commit each branch is at, in the same listing: a ruling counts at one branch, by its name
-                heads = listed_heads(repo, url, allow_local, branches, seconds=within(LIST_SECONDS), under=OWN_PREFIX if fork.get("own") else None)
+                heads = listed_heads(repo, url, allow_local, branches, seconds=within(LIST_SECONDS), **({"under": OWN_PREFIX} if fork.get("own") else {}))
             except HiveError:
                 continue
             listed_well.add(key)  # (GitHub and the network served this listing: healthy, below)
@@ -3700,7 +3715,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 if entry["why"] in ("heavy", "many"):
                     read_as(fork, member, holds, True)
                 continue
-            fresh = [(sha, ref) for sha, ref in heads.items() if sha not in skip and sha not in mine]
+            fresh = [(sha, ref) for sha, ref in heads.items() if sha not in (own_skip if fork.get("own") else skip) and sha not in mine]
             if len(fresh) > limits["heads_per_fork"]:
                 # All of a fork's new branch tips are read, or none: nothing can be pushed and kept out of the hive's
                 # sight behind the others.
@@ -3760,7 +3775,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 # fail, and every branch seem to move.
                 changed = None
                 try:
-                    changed = listed_heads(repo, url, allow_local, seconds=within(LIST_SECONDS), under=OWN_PREFIX if fork.get("own") else None) != heads
+                    changed = listed_heads(repo, url, allow_local, seconds=within(LIST_SECONDS), **({"under": OWN_PREFIX} if fork.get("own") else {})) != heads
                 except HiveError:
                     pass
                 fetched_badly.add(key)
@@ -3778,12 +3793,13 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             fetched += bool(missing)  # (a fetch that ended well: GitHub, the machine and the network served this run)
             if missing:
                 fetched_well.add(key)
-            if "commits" not in upstream and any(pair not in missing for pair in fresh):
+            history = "own" if fork.get("own") else "commits"  # (the owner's fork: the history without its owner's branches, owners_ref)
+            if history not in upstream and any(pair not in missing for pair in fresh):
                 # The project's own history, walked once for the run, within the time the reading of forks has left
                 # (upstream_history), when a tip first needs it: the run's time, never this fork's nor its tier's. Where
                 # git could not give it in time, one question per commit, within the fork's reading time.
                 walk = time.monotonic()
-                upstream["commits"] = upstream_history(repo, until - walk)
+                upstream[history] = upstream_history(repo, until - walk, owners=history == "commits")
                 walked = time.monotonic() - walk
             # Its new tips are read within FORK_READ_SECONDS; in tiers 0 to 2, no later than its tier's bound, and
             # READ_LEAST at least. Each question to git keeps to that time: one that does not end in it leaves the
@@ -3802,7 +3818,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                     if (sha, _) in missing:
                         if sha not in got:
                             continue
-                    elif sha in upstream["commits"] if upstream.get("commits") is not None else in_upstream(repo, sha, timeout=max(1, left)):
+                    elif sha in upstream[history] if upstream.get(history) is not None else in_upstream(repo, sha, timeout=max(1, left), owners=history == "commits"):
                         mine.append(sha)
                         continue
                     if fork.get("own"):
@@ -3932,8 +3948,9 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             oldest, rest = sorted(waiting["at"])[0], sorted(waiting["at"])[1:]  # (one strike for one run: the oldest finding)
             if key in costly:
                 costly[key] = strike_at(costly[key], [oldest])
-            theirs = owned.get(str(waiting["id"])) or {"strikes": []}
-            owned[str(waiting["id"])] = {**strike_at(theirs, [] if oldest in theirs["strikes"] else [oldest]), "why": waiting["why"]}
+            if str(waiting["id"]) not in own_accounts:  # (never against the project's owner for its own repository: strike)
+                theirs = owned.get(str(waiting["id"])) or {"strikes": []}
+                owned[str(waiting["id"])] = {**strike_at(theirs, [] if oldest in theirs["strikes"] else [oldest]), "why": waiting["why"]}
             if rest:
                 state["pending"][key] = {**waiting, "at": rest}
             else:
@@ -4455,7 +4472,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     entries, ignored, reads = discover(repo, config, api, ledger.seen() | ledger.ruled() | upstream_tips(repo), instant, allow_local,
                                        read_ignored(state_folder), accounts, project_parts(tasks), duty_reads=duty_reads, listed=listed,
                                        forks_state=forks_state, first=first, dealt_in={held["repo_id"] for held in held_now}, asked=asked,
-                                       deadline=deadline - FORK_MOST - WEIGH_ONE - WRITE_SECONDS)
+                                       deadline=deadline - FORK_MOST - WEIGH_ONE - WRITE_SECONDS,
+                                       own_skip=ledger.seen() | ledger.ruled() | upstream_tips(repo, owners=False))
     key = secrets.token_hex(16)
     deals, done, models, rivals = ledger.deals(), ledger.done(), set(config["models"]), rivals_of(tasks)
 
@@ -16359,7 +16377,8 @@ def read_hand_over(folder):
     action, task = said["action"], said.get("task")
     branches = {"ready": (READY_BRANCH,), "duty": (DUTY_BRANCH,), "duty-release": (DUTY_BRANCH,), "withdraw": (READY_BRANCH, DUTY_BRANCH),
                 "release": (RELEASE_BRANCH.format(task=task),), "submit": (SUBMIT_BRANCH.format(task=task),)}[action]
-    branches = tuple(fork_branch(name) for name in branches)  # (the project's owner: its branches under OWN_PREFIX)
+    # (The project's owner: its branches under OWN_PREFIX, and no duty's, which the hive reads from a fork alone.)
+    branches = tuple(fork_branch(name) for name in branches if not (OWN_BRANCHES["prefix"] and name == DUTY_BRANCH))
     if said["branch"] not in branches:
         raise HiveError(NOT_A_HAND_OVER.format(what=f"its branch is not the one {action} pushes to"))
     if names != sorted([HAND_OVER_FILE] + ([] if more is None else [HAND_OVER_BUNDLE])) \

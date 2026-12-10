@@ -11837,7 +11837,8 @@ class TestTwoProjectsInOneHive(Base):
 
     def test_a_fork_is_no_project_of_the_hive_the_one_named_or_another(self):
         """The fork a worker reads and pushes to is never the project's own repository, the one its command names, as
-        the clone's origin or as the address the login and the fork's name give, in any letter case. Another
+        the clone's origin or as the address the login and the fork's name give, in any letter case. (But for the project's
+        owner, in a clone of the project itself: its own repository is its place, under hive-own/.) Another
         project's repository is not the user's fork either: a clone whose origin names it stops as any clone whose
         origin is not the fork. (Before the projects held their own settings, a worker read every project's file of
         the registry, and refused another project's repository as « the project itself »; no list of the hive's
@@ -11849,9 +11850,13 @@ class TestTwoProjectsInOneHive(Base):
         self.assertEqual(fork_of("https://github.com/alice/port", "alice", "port"), "https://github.com/alice/port", "a fork renamed, under its own name")
         self.assertEqual(fork_of("https://github.com/alice/port", "alice", project="Bee-ruche/port"), "https://github.com/alice/port",
                          "a fork of the other one, for the other one")
-        for origin, login, name, project, said in (("https://github.com/Bee-ruche/port", "Bee-ruche", None, "Bee-ruche/port", "origin"),
-                                                   ("https://github.com/bee-ruche/PORT.git", "BEE-RUCHE", None, "Bee-ruche/port", "origin"),
-                                                   ("https://github.com/alice/port", "bee-ruche", "Port", "Bee-ruche/port", "https://github.com/bee-ruche/Port"),
+        # The project's owner, in a clone of the project itself: its own place, under hive-own/ (docs/join.md, "The project's
+        # owner, as its own bee"); for anyone else, and for the owner from another clone, the project itself.
+        for origin, login in (("https://github.com/Bee-ruche/port", "Bee-ruche"), ("https://github.com/bee-ruche/PORT.git", "BEE-RUCHE")):
+            with self.subTest(origin=origin, owner=True):
+                self.assertEqual((fork_of(origin, login, None, "Bee-ruche/port"), hive.OWN_BRANCHES["prefix"]), (f"https://github.com/{login}/port", "hive-own/"))
+                hive.OWN_BRANCHES["prefix"] = ""
+        for origin, login, name, project, said in (("https://github.com/alice/port", "bee-ruche", "Port", "Bee-ruche/port", "https://github.com/bee-ruche/Port"),
                                                    ("https://github.com/Bee-ruche/toy", "alice", None, "Bee-ruche/toy", "origin"),
                                                    ("https://github.com/alice/toy", "BEE-ruche", None, "Bee-ruche/toy", "https://github.com/BEE-ruche/toy")):
             with self.subTest(origin=origin, login=login, name=name):
@@ -26683,6 +26688,11 @@ class TestTheOwnerAsItsOwnBee(Base):
 
     def test_nothing_is_read_there_where_the_file_lists_no_members_or_not_the_owner_or_the_owner_is_no_person(self):
         self.ask()
+        # A live deal of the owner's in the project's repository (known by its number, asked of GitHub when its list leaves
+        # it out): read there only while the file lists that owner.
+        at = hive.now() - hive.dt.timedelta(hours=1)
+        hive.Ledger(self.w.state).append([{"type": "deal", "at": hive.iso(at), "until": hive.iso(at + hive.dt.timedelta(hours=3)), "run": "test1",
+                                           "task": "toy-0001", "member": "Bee-ruche", "member_id": 300, "repo_id": 7}])
         for name, members, owner in (("open", None, self.OWNER), ("not listed", [101], self.OWNER),
                                      ("an organization", [300, 101], {**self.OWNER, "type": "Organization"})):
             with self.subTest(name):
@@ -26705,14 +26715,43 @@ class TestTheOwnerAsItsOwnBee(Base):
         result = self.one(self.w.run())
         self.assertEqual((result["result"], result["sha"], result["login"], result["member_id"]), ("accepted", candidate, "Bee-ruche", 300))
 
-    def test_the_owners_branches_are_never_the_projects_own_history(self):
+    def test_the_owners_branches_are_its_work_in_its_repository_and_the_projects_for_every_other_fork(self):
+        """Read as the owner's fork, the project's repository takes its owner's branches as a member's work, not as the
+        project's own history; for every other fork (one made with every branch carries them) they stay the project's,
+        skipped as before, so that they cost no other fork its bounds (heads_per_fork)."""
         asked = self.ask()
         sh("git", "fetch", "--quiet", "origin", cwd=self.w.harvest)
-        self.assertNotIn(asked, hive.upstream_tips(self.w.harvest))
-        self.assertNotIn(asked, hive.upstream_history(self.w.harvest))
-        self.assertFalse(hive.in_upstream(self.w.harvest, asked))
-        self.assertIn(self.w.tip(), hive.upstream_tips(self.w.harvest))
-        self.assertTrue(hive.in_upstream(self.w.harvest, self.w.tip()))
+        self.assertIn(asked, hive.upstream_tips(self.w.harvest))
+        self.assertIn(asked, hive.upstream_history(self.w.harvest))
+        self.assertTrue(hive.in_upstream(self.w.harvest, asked))
+        self.assertNotIn(asked, hive.upstream_tips(self.w.harvest, owners=False))
+        self.assertNotIn(asked, hive.upstream_history(self.w.harvest, owners=False))
+        self.assertFalse(hive.in_upstream(self.w.harvest, asked, owners=False))
+        self.assertIn(self.w.tip(), hive.upstream_tips(self.w.harvest, owners=False))
+        self.assertTrue(hive.in_upstream(self.w.harvest, self.w.tip(), owners=False))
+        # A fork that carries more of the owner's branches than a fork's bound is read as before: they are skipped there.
+        self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": [300, 101]}, "limits": {"heads_per_fork": 2}})
+        for number in range(3):
+            self.push(f"Hive release {number}\n\nHive-Action: ready\nHive-Member: Bee-ruche\n", f"hive-own/hive/x{number}", pusher=555)
+        sh("git", "fetch", "--quiet", str(self.w.upstream), "+refs/heads/hive-own/*:refs/heads/hive-own/*", cwd=self.alice.bare)
+        self.alice.ready()
+        made = self.w.plan()
+        self.assertEqual([d["member"] for d in made["deals"]], ["alice"], "the fork that carries them is read, its ask dealt")
+
+    def test_what_another_account_pushes_there_is_never_held_against_the_owner(self):
+        """More branches than a fork's bound, pushed by another account: the project's repository holds nothing for the
+        hive while they stand, and its owner's account is struck for none of it."""
+        self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": [300, 101]}, "limits": {"heads_per_fork": 2}})
+        for number in range(3):
+            self.push(f"junk {number}", f"hive-own/junk{number}", pusher=555)
+        real = hive.owner_struck
+
+        def struck(entry, why, instant):
+            raise AssertionError("an account struck")
+        with mock.patch.object(hive, "owner_struck", side_effect=struck):
+            made = self.w.plan()
+        self.assertEqual(self.owners_deals(made), [])
+        self.assertIs(hive.owner_struck, real)
 
     def test_a_deal_in_the_projects_own_repository_is_known_by_its_number_and_gone_once_no_longer_the_owners(self):
         answer = {"full_name": "Bee-ruche/toy", "login": "Bee-ruche", "id": 300, "type": "User", "parent": None}
@@ -26781,6 +26820,10 @@ class TestTheOwnersWorkerTool(unittest.TestCase):
             hive.OWN_BRANCHES["prefix"] = ""
             with self.assertRaises(hive.HiveError):
                 hive.read_hand_over(folder)  # (not the branch a member's own fork is pushed at)
+            hive.OWN_BRANCHES["prefix"] = hive.OWN_PREFIX
+            Path(folder, hive.HAND_OVER_FILE).write_bytes(b"hive-handover 1\naction withdraw\nbranch hive-own/hive/duty\n")
+            with self.assertRaises(hive.HiveError):
+                hive.read_hand_over(folder)  # (no duty is read in the project's own repository)
 
     def test_duties_rulings_and_a_project_open_to_all_are_refused_there(self):
         hive.OWN_BRANCHES["prefix"] = hive.OWN_PREFIX
@@ -27766,8 +27809,13 @@ class TestAForkThatCopiedTheProjectsBranches(Volunteer):
         code, text = self.names("--login", "alice", "--fork-url", str(self.w.root / "no-such-fork.git"))
         self.assertEqual((code, text.split(" ")[0]), (0, "NAMES-HELD"), "a fork that cannot be read is the push's to say")
         self.one_line(self.names("--login", "not-a-login-", "--fork-url", str(self.alice.bare)), "--login: the user's GitHub login")
+        # The project's owner: the project's own repository, whose own branches (its hive branch among them) leave its
+        # owner's under hive-own/ free; a branch named hive-own leaves them no room.
+        code, text = self.names("--login", "bee-ruche", "--fork", "Toy", "--fork-url", str(self.alice.bare))
+        self.assertEqual((code, text.split(" ")[0]), (0, "NAMES-HELD"), "the project's own branches are not its owner's")
+        self.fork_holds("hive-own")
         self.one_line(self.names("--login", "bee-ruche", "--fork", "Toy", "--fork-url", str(self.alice.bare)),
-                      "the fork named is the project itself (Bee-ruche/toy), not a fork of it", begins=True)
+                      "the project's repository holds a branch named hive-own", begins=True)
 
 
 CAFE_NFC, CAFE_NFD = "café.md", "café.md"

@@ -191,8 +191,10 @@ rule of a fork holds there, and one more: anyone who may write the repository ma
 counts only at a branch GitHub's public activity of the repository says that very account last left at that very
 commit. One another account left counts for nothing; one the activity does not say yet waits, at no cost. Nothing
 else of the repository is read so: no other branch, no other account, no ruling, duty or proposal. The deal and the
-ledger name the owner's account number and, as the fork, the repository's own number. Those branches are never the
-project's own history (a fork that carries them carries a member's commits). A project open to any account, or one
+ledger name the owner's account number and, as the fork, the repository's own number. Read so, those branches are
+the owner's work, not the project's history; for every other fork they are the project's, as any branch of it. What
+another account pushes there is never held against the owner (no strike), though while more branches stand there than
+a fork's bound the repository holds nothing for the hive, as a fork would not. A project open to any account, or one
 whose owner is an organization, reads no such branch.
 
 **A fork is read whole or not at all**: one with more new branch tips than the hive reads at once (30), or whose
