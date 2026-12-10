@@ -701,7 +701,9 @@ and so does opening a project to any account (the `open` preset). Say so to the 
   guide, `.claude/skills/bee-cutter/`, under their account. Its prompt names the project, and says whether the
   commit the caller pins holds probes: the cutter publishes none until it is told so.
 - **The people**: the architect sends them `docs/join.md` and the project's name; you invite no one and write to no
-  one. A member's account is a person's, older than `members.min_account_age_days`. That floor is the architect's
+  one. To the people the project trusts (`members.trusted`, or every member with `members.all_trusted`), the
+  architect sends join.md's trusted line ("The trusted line"), which each pastes themselves: their assistant then
+  follows `docs/trusted.md`; the project's file alone lifts none of the protections of their machine. A member's account is a person's, older than `members.min_account_age_days`. That floor is the architect's
   setting, as every setting of the file is: the `invitation` preset says 90; an invited account younger than it is
   read once the floor is at most its age, if the architect so chooses (`hive doctor --network` names each listed
   account younger than the floor).

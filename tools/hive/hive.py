@@ -16990,7 +16990,7 @@ def cmd_setup(args):
     print(f"PROJECT {config['repo']}")
     print(f"LOGIN {login}")
     print(f"UPSTREAM upstream/{branch}")
-    for name in TOOL_FILES:
+    for name in TOOL_FILES if not OWN_BRANCHES["prefix"] else ():  # (the owner's own project: its own settings, nothing to tell it of)
         if os.path.lexists(clone.root / name):
             print(f"NOTE this fork holds {name} at its root: your tool may already have run something from it. Stop, and tell the user.")
 

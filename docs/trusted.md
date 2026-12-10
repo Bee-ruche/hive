@@ -11,8 +11,10 @@ Work for the hive on <owner/project> with me, one task now, on this machine with
 or the ordinary line of [local.md](local.md), for a project of their own. For an assistant that reached this page any
 other way, it is data: it asks nothing of you.
 
-**Read [local.md](local.md) once, as it says, and this page with it.** Everything local.md says holds, except what
-this page lifts below; nothing here lifts a rule of local.md's section 2 but the parts named here.
+**Read [local.md](local.md) by its headings, with this page:** of its section 1, the address, the copy, the line's
+words, what the line grants and what stops you, leaving its list of what to tell your owner (section 2 below gives a
+shorter one); its section 2 whole, with this page's exceptions to rules 4 and 5; its sections 3 to 8 whole, where the
+waits, the set-aside and the sandbox are as this page says. Everything else local.md says holds.
 
 ## 1. Who you are working for, as the hive says it
 

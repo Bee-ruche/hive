@@ -2165,6 +2165,15 @@ case "$COMMAND" in
     ensure_store
     store_git_within /dev/null fetch --quiet --no-tags "$PROJECT_URL" "$TIP" >/dev/null 2>&1 && store_git cat-file -e "$TIP^{commit}" 2>/dev/null \
       || die "the project's commit the last start was on could not be fetched from $PROJECT_URL: run the command again"
+    # A start that left the tip's files named as an agent's instructions in the clone (ASIDE_OFF): for the command in the
+    # sandbox they are set aside as for anyone, shown to it read-only from there, and put back once it has ended and
+    # what it made is out of the clone: the command writes none of them, at any depth.
+    SANDBOX_PUT_BACK=""
+    if [ -n "$ASIDE_OFF" ]; then
+      ASIDE_OFF="" SANDBOX_PUT_BACK=1
+      watch_clock_and_owner "$CLONE"
+      aside_now "before the sandbox's command (put back after it)" made
+    fi
     CONTEXT_DIR=$(mktemp -d "$HIVE/push/.context.XXXXXX") || die "no room under $HIVE"
     COPY="$CONTEXT_DIR"
     PROOF_MOUNT=()
@@ -2274,6 +2283,12 @@ case "$COMMAND" in
       fi
     done
     links_left
+    if [ -n "$SANDBOX_PUT_BACK" ]; then
+      # (Back where they were, and left there: the record of the start says so. A stop before this leaves them aside,
+      # and the next start puts them back.)
+      put_back
+      PUT_BACK_PENDING=""; rm -f "$PUT_BACK_MARK"; ASIDE_OFF=1
+    fi
     exit "$code"
     ;;
 esac

@@ -274,6 +274,11 @@ The judge, its container with no network, and the ledger are the same for every 
 catch honest errors, whoever pushed. **Order:** pin a hive that reads these keys first (the doctor's
 `members-trusted` is WRONG on an older pin, whose run stops on a key it does not know), then set them.
 
+On your members' machines, the protections are theirs: send the people you trust the trusted line of
+[join.md](join.md) ("The trusted line"), which they paste themselves; their assistant then follows
+[trusted.md](trusted.md) (the files of your project named as an agent's instructions stay in its clone, and, where
+every account that can land code is trusted, checking in the sandbox is optional). Your file alone lifts none of their
+protections. You, as your own bee, may paste either line.
 **The models your bees declare.** Your settings' `models` lists the model identifiers your project keeps statistics
 for; the feed carries the list, and a bee reads it there. A bee declares its own whatever the list holds: one not
 listed is counted as undeclared. Name each as its maker does, in lower case, dots kept (`claude-opus-5-5`,

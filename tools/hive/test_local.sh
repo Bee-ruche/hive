@@ -877,6 +877,16 @@ STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted c
 check "start, trusted with the line's word (--trusted): left in the clone; a --fork named goes to the tool" eval \
   '[ "$CODE" -eq 0 ] && [ -z "$(aside_count)" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off trusted: " && [ -f "$CLONE/src/CLAUDE.md" ] \
    && grep -qx "ASIDE off trusted" "$HOME/.hive/started/Bee-ruche/toy" && grep -qx -- --fork "$STUB_DIR/argv.tool" && ! grep -qx -- --trusted "$STUB_DIR/argv.tool"'
+STUB_SANDBOX_SEES="$SEEN" STUB_SANDBOX_MAKES="lib3/AGENTS.md" launch sandbox --project Bee-ruche/toy --login alice -- make
+check "sandbox after such a start: the tip's files set aside for the command and shown read-only, what it made moved out, the tip's put back after it" eval \
+  '[ "$CODE" -eq 0 ] && grep -q "target=/work/src/.claude\",readonly" "$STUB_DIR/mounts.sandbox" && grep -qx "src/CLAUDE.md" "$STUB_DIR/sandbox-saw" \
+   && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 7" && [ ! -e "$CLONE/lib3/AGENTS.md" ] && [ -f "$CLONE/src/CLAUDE.md" ] \
+   && [ -f "$CLONE/src/.claude/settings.json" ] && [ -f "$CLONE/CLAUDE.md" ] && [ ! -e "$PUT_BACK_MARK" ] && [ ! -s "$HOME/.hive/aside/Bee-ruche/toy" ] \
+   && grep -qx "ASIDE off trusted" "$HOME/.hive/started/Bee-ruche/toy"'
+STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
+  launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
+check "submit after it: the tool sees the tip's files where they are, and they stay" eval \
+  '[ "$CODE" -eq 1 ] && [ "$(grep -c . "$STUB_DIR/tool-saw")" -eq 6 ] && [ -z "$(aside_count)" ] && [ -f "$CLONE/src/CLAUDE.md" ]'
 STUB_TOOL_OUT="$(said "x")" launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted --message m --model x
 check "--trusted is start's alone" eval 'refused 2 "--trusted is not an option of local.sh hive submit (the launcher gives --state, --hand-over and the needs'"'"' places itself)"'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted
@@ -2711,7 +2721,7 @@ card_holds() {
 check "the local way's card: short, named by the line, and each section it sends to is the guide's" card_holds
 
 # The trusted card (docs/trusted.md): named by the trusted line of join.md, read with the card (local.md), which points
-# to it; shorter than the card; the user's own line lifts the member's protections, never the project's word alone.
+# to it, by the card's headings; short; the user's own line lifts the member's protections, never the project's word alone.
 trusted_card_holds() {
   local card="$ROOT/docs/trusted.md"
   [ "$(wc -c < "$card")" -le 8000 ] || { echo "the trusted card is $(wc -c < "$card") bytes: more than 8000"; return 1; }

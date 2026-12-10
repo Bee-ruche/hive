@@ -7491,6 +7491,25 @@ class TestVolunteerSide(Volunteer):
                 self.assertIn(f"NOTE this fork holds {noted} at its root: your tool may already have run something from it. Stop, and tell "
                               "the user.", notes)
 
+    def test_setup_notes_nothing_to_the_owner_of_its_own_projects_settings(self):
+        """The project's owner, in a clone of its own project (OWN_BRANCHES): the settings at its root are its own, and
+        setup notes none of them (go would stop on the NOTE, and the owner could never work as its own bee)."""
+        self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": [101]}})
+        sh("git", "remote", "set-url", "origin", "https://github.com/alice/toy.git", cwd=self.alice.work)
+        self.alice.write(".mcp.json", "{}").write(".claude/skills/x.md", "x")
+        real = hive.own_fork
+
+        def as_owner(*args, **options):
+            address = real(*args, **options)
+            hive.OWN_BRANCHES["prefix"] = hive.OWN_PREFIX
+            return address
+        try:
+            with mock.patch.object(hive, "own_fork", side_effect=as_owner):
+                code, text = self.setup()
+        finally:
+            hive.OWN_BRANCHES["prefix"] = ""
+        self.assertEqual((code, [line for line in self.spoken(text) if line.startswith("NOTE ")]), (0, []), text)
+
     def test_setup_takes_only_a_clone_of_the_users_own_fork_over_https(self):
         """The proof that setup trusted origin: a clone of the project itself was taken, and its owner named as LOGIN."""
         for origin in ("https://github.com/Bee-ruche/toy.git", "https://github.com/bee-ruche/TOY", "git@github.com:alice/toy.git",

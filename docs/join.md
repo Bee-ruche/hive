@@ -234,7 +234,8 @@ line in place of the one above:
 Work for the hive on <owner/project> with me, one task now, on this machine with Docker, as a member it trusts: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/trusted.md.
 ```
 
-Your assistant follows [trusted.md](trusted.md) with local.md: shorter, so less of your quota goes into reading.
+Your assistant follows [trusted.md](trusted.md) with local.md: it leaves out what guards you against a project you do
+not know (a longer warning, the set-aside, the waits), so less of your quota goes into reading and waiting.
 With it, the files of the project named as an agent's instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`) stay in
 its clone instead of being set aside unread, and where every account that can land code in the project is trusted,
 checking in the sandbox becomes optional (the judge checks anyway). The line is yours to paste: the project's word
