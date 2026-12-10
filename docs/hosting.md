@@ -203,6 +203,11 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   before the pin, when the doctor's own hive reads them; otherwise that account takes no task: WRONG when it is the
   one account listed, a NOTE beside others. When no listed account can take a task (each too young, not a person's, or the owner), the `tasks`
   line is WRONG, not « N dealable now ».
+- `members-trusted`, when the file sets `members.trusted` or `members.all_trusted` ([protocol.md](protocol.md), "Three
+  levels of trust"): a NOTE that says whom it lifts the guards for, every time, louder for `members.all_trusted` on a
+  project open to every account (any GitHub account then works with none of them); WRONG when the hive the project pins
+  does not read those keys (its run stops on the settings), CANNOT when the doctor cannot tell. With `--network`, the
+  owner and a trusted account younger than the floor are not said in `members-age`, where the pin reads them.
 - `guardians`: what the file names (the settings' loader holds their rules).
 - `actions-permissions`, `workflow-permissions`, `pull-requests` and `rulesets`: CANNOT. They are settings of the
   repository on GitHub, which the hive reads with no account ("The repository's settings", below).

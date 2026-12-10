@@ -603,7 +603,9 @@ otherwise, even where your tools could: a rule that guards the project is set by
 ## 7. The first run: the architect's account, the only bee
 
 1. **The settings** hold the `trial` preset since the first commit: `members.only` the architect's own account
-   number alone, `backoff_hours` 0, `members.deals_per_day` 50, `members.min_account_age_days` 0. Check them again
+   number alone, `backoff_hours` 0, `members.deals_per_day` 50, `members.min_account_age_days` 0, `members.all_trusted` true
+   (with that account alone listed, it lifts the guards meant for unknown accounts from nobody else: `docs/architect.md`,
+   "Three levels of trust"; set it once the pin reads it, as the doctor's `members-trusted` says). Check them again
    before anything runs, and run the doctor once with `--network`: it asks GitHub, with no account, whether each
    listed account is a person's and old enough for the floor, and whether the one listed owns the repository
    (`members-age`, `members-owner`; its `tasks` line is WRONG when no listed account can take a task). The first run
@@ -691,6 +693,9 @@ and so does opening a project to any account (the `open` preset). Say so to the 
   bounding the active members (10 in the preset, guardians or not; the smaller bound binds, so with guardians set it
   above what they cover, or null); guardians where the judge gives a figure they may waive (`docs/guardians.md`), with
   `members.per_guardian`. The bound counts members active at once, not every account served over time.
+  The preset trusts every invited account (`members.all_trusted` true: people the architect knows, whom no guard meant
+  for unknown accounts holds back); where some invited accounts are not known to the architect, set it false and name
+  the known ones in `members.trusted` (`docs/architect.md`, "Three levels of trust"). The judge holds for all of them.
 - **The cutter**: once tasks exist and the charter is written, the architect schedules it once a day, with its own
   guide, `.claude/skills/bee-cutter/`, under their account. Its prompt names the project, and says whether the
   commit the caller pins holds probes: the cutter publishes none until it is told so.

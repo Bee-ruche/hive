@@ -438,8 +438,10 @@ DEFAULTS = {
     # per_guardian: how many active members one guardian of the project covers; none: the project sets no such bound
     # most_active: the most active members the project takes, guardians or not; none: the project sets no such bound
     # active_days: for how many days after a candidate of its own was accepted a member stays active (active_members)
+    # trusted: the members the project's lead knows, by their numbers, whose work no guard meant for unknown accounts
+    # holds back (unguarded); all_trusted: every member is so
     "members": {"min_account_age_days": 90, "deals_per_day": 5, "banned": [], "only": None, "preferences": True,
-                "per_guardian": None, "most_active": None, "active_days": 30},
+                "per_guardian": None, "most_active": None, "active_days": 30, "trusted": [], "all_trusted": False},
     "models": [],  # the model identifiers the project keeps statistics for; any other is recorded as undeclared
     "judge": {},
     # guardians: the accounts the project trusts to admit a refused commit, and the figures they may waive (guardians_of);
@@ -913,6 +915,9 @@ def config_of(raw, path, repository=None):
     refusal = members_named_refusal(config["members"])
     if refusal:
         raise HiveError(f"{path}: {refusal}")
+    refusal = members_trusted_refusal(config["members"])
+    if refusal:
+        raise HiveError(f"{path}: {refusal}")
     if type(config.get("paused", False)) is not bool:
         raise HiveError(f"{path}: paused: true or false")
     if type(raw.get("in_service", False)) is not bool:  # a mark the registry's own test reads (REGISTRY_MARKS)
@@ -1038,6 +1043,54 @@ def members_named_refusal(members):
             return (f"members.banned: {safe_text(json.dumps(entry), 60)}: neither an account's number (a whole number, 1 or more) nor a "
                     "GitHub login")
     return None
+
+
+def members_trusted_refusal(members):
+    """Why the members a project's file trusts (members.trusted, members.all_trusted) are not what unguarded() reads, or
+    None. « trusted »: a list of account numbers, each once, MEMBERS_NAMED_MOST at most, none of them an account the
+    file bans by its number (it would say two things of one account), and, where the file lists its members
+    (members.only), each one of them: trusting an account the file does not invite reads nothing more of it, and is
+    an honest slip the file then refuses rather than passes over. « all_trusted »: true or false. An account banned by
+    a login and trusted by its number is never read: the ban wins (barred)."""
+    trusted, everyone, only = members["trusted"], members["all_trusted"], members["only"]
+    if type(everyone) is not bool:
+        return "members.all_trusted: true or false"
+    if not isinstance(trusted, list) or len(trusted) > MEMBERS_NAMED_MOST:
+        return f"members.trusted: a list of account numbers, {MEMBERS_NAMED_MOST} at most"
+    for entry in trusted:
+        if not account_number(entry):
+            return (f"members.trusted: {safe_text(json.dumps(entry), 60)}: not an account's number (a whole number, 1 or more; a trusted member "
+                    "is named by its number, never by its login)")
+    if len(set(trusted)) != len(trusted):
+        return "members.trusted: each account once"
+    banned = [entry for entry in members["banned"] if type(entry) is int]
+    for entry in trusted:
+        if entry in banned:
+            return f"members.trusted: {entry}: an account the file bans by its number is never trusted"
+        if isinstance(only, list) and entry not in only:
+            return f"members.trusted: {entry}: an account members.only does not name (the file trusts its members alone)"
+    return None
+
+
+def unguarded(config, member_id, owner=None):
+    """True if the project's file lifts, for this account, the guards meant for unknown accounts: the account owns the
+    project's repository and works from its branches (`owner`: that account's number, as the run read it, or None),
+    the file trusts every member (members.all_trusted), or names this one (members.trusted). Such an account is still
+    a member as the file says (barred), of a person's account; its work is judged, and integrated, as anyone's; it
+    holds one deal at a time, as anyone. What is lifted, and nothing else: the age floor (eligible), the wait after a
+    deal that ended without an acceptance and the day's count of deals (Ledger.standing's, as the plan, the steps that
+    write and the feed read them), and the bound on active members (cover_of), which neither holds it back nor counts
+    it (guarded_active). The guards are there against accounts nobody knows; these are known (docs/protocol.md,
+    "Three levels of trust")."""
+    if type(member_id) is not int:
+        return False
+    return member_id == owner or config["members"].get("all_trusted") is True or member_id in (config["members"].get("trusted") or ())
+
+
+def guarded_active(active, config, owner=None):
+    """Of the active members (active_members), those the bound on active members counts: the members the file lifts no
+    guard for (unguarded). A member it trusts holds no place among those the trusted base covers."""
+    return {member_id for member_id in active if not unguarded(config, member_id, owner)}
 
 
 def one_account_alone(config):
@@ -2738,6 +2791,10 @@ def eligible(fork, api, config, instant, accounts, lookups=None, ask=True):
         accounts[key] = created if user.get("type") == "User" and stamp(created) else ""
     if not accounts[key]:
         return False
+    # The age floor keeps out accounts made for the occasion, which nobody knows: never the project's owner, read in its
+    # own repository, nor a member the file trusts (unguarded). A person's account all the same.
+    if unguarded(config, fork["id"], fork["id"] if fork.get("own") else None):
+        return True
     return (instant - parse_iso(accounts[key])).days >= config["members"]["min_account_age_days"]
 
 
@@ -3302,7 +3359,7 @@ def read_forks(folder):
 
 
 def discover(repo, config, api, skip, instant, allow_local=False, known=None, accounts=None, parts=(), duty_reads=None, listed=None,
-             forks_state=None, first=None, dealt_in=(), deadline=None, asked=None, own_skip=None):
+             forks_state=None, first=None, dealt_in=(), deadline=None, asked=None, own_skip=None, owner=None):
     """Lists the project's forks and returns (entries, ignored, reads): one entry per marked commit at the tip of a
     branch of an eligible member's fork, for commits the hive has not answered yet; what need not be read again
     (`known`, the list so far, brought up to date for each fork that was listed: see read_ignored); and, for each
@@ -3510,6 +3567,9 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         log(f"discovery: {len(both)} account(s) the project's file names guardian or trusted and bans by login: read for nothing")
         duty_reads.update({fork["id"]: True for fork in both if fork["id"] in roles})
     readable = [fork for fork in listing if fork not in both and (not barred(fork, config) or (not fork.get("own") and (fork["id"] in guardians or fork["id"] in roles)))]
+    if owner is not None:  # (the project's owner, read in its own repository where the file lists it: the account the guards meant for
+        # unknown accounts never hold back, unguarded; None where the run reads no such place)
+        owner["id"] = next((fork["id"] for fork in readable if fork.get("own")), None)
     ignored = {str(fork["repo_id"]): list(known.get(str(fork["repo_id"]), ())) for fork in readable}  # forks that are gone drop out
     if cut_short:  # (... but a list cut short says nothing of the forks it left out: what is known of them is kept)
         ignored = {**{fork: list(tips) for fork, tips in known.items()}, **ignored}
@@ -4269,8 +4329,9 @@ def check_cover(plan_, config, tasks, read, counted):
         still_open = task is not None and not task.get("closed") and expiry["task"] not in done
         if still_open and "released" not in expiry and instant <= parse_iso(deal["until"]) + dt.timedelta(hours=config["grace_hours"]):
             raise HiveError("the plan says a deal is over whose time is not up, on a task that is open: nothing is written")
-    active = active_members(counted, instant, config)
-    new = {deal["member_id"] for deal in (*plan_["deals"], *plan_["conditional"])} - active
+    owner = plan_.get("owner")  # (held to the file by read_plan; a member the file trusts, and the owner, hold no place: unguarded)
+    active = guarded_active(active_members(counted, instant, config), config, owner)
+    new = {deal["member_id"] for deal in (*plan_["deals"], *plan_["conditional"]) if not unguarded(config, deal["member_id"], owner)} - active
     if new and len(active) + len(new) > cover:
         raise HiveError("the plan deals to more new members than the project takes: nothing is written")
 
@@ -4459,6 +4520,7 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     landed = landings(repo, tip, ledger, instant)
     ledger.append(settle(ledger, instant, landed), write=False)
     accounts = read_accounts(state_folder)
+    owner_read = {"id": None}  # (the project's owner, as discover read it in its own repository: unguarded)
     duty_reads, listed, asked = {}, set(), {}  # (whether each trusted account's fork was read in this run; the accounts GitHub listed a fork of;
     # what GitHub answered of the forks asked by their number: discover)
     # Who is read first (fork_tier): the accounts that hold a live deal or duty, then the active ones (an acceptance within
@@ -4473,7 +4535,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
                                        read_ignored(state_folder), accounts, project_parts(tasks), duty_reads=duty_reads, listed=listed,
                                        forks_state=forks_state, first=first, dealt_in={held["repo_id"] for held in held_now}, asked=asked,
                                        deadline=deadline - FORK_MOST - WEIGH_ONE - WRITE_SECONDS,
-                                       own_skip=ledger.seen() | ledger.ruled() | upstream_tips(repo, owners=False))
+                                       own_skip=ledger.seen() | ledger.ruled() | upstream_tips(repo, owners=False), owner=owner_read)
+    owner = owner_read["id"]
     key = secrets.token_hex(16)
     deals, done, models, rivals = ledger.deals(), ledger.done(), set(config["models"]), rivals_of(tasks)
 
@@ -4656,7 +4719,9 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
         klass, wait, today = ledger.standing(member_id, instant, config)
         held = [d for d in deals.values() if d["member_id"] == member_id and d["state"] == "live"]
         conditional = bool(held) and all((member_id, d["task"]) in waiting for d in held)
-        if (held and not conditional) or wait or today >= config["members"]["deals_per_day"]:
+        # One deal at a time, for every account. The wait and the day's count are guards against accounts nobody knows:
+        # a member the file trusts, and the project's owner, have neither (unguarded).
+        if (held and not conditional) or (not unguarded(config, member_id, owner) and (wait or today >= config["members"]["deals_per_day"])):
             continue
         tier = min(e["tier"] for e in asks[member_id])
         askers.append((klass, draw(key, member_id), member_id, tier, conditional))
@@ -4687,10 +4752,12 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     # where it is, for the plan that finds room (a deal ends without an acceptance, a member's last acceptance
     # leaves the window, the project turns an account away, names one more guardian or raises its bound). The askers
     # come in the order above, which reads none of this: the bound holds an asker back, and moves nobody ahead.
-    cover, active, admitted = cover_of(config), active_members(ledger, instant, config), set()
+    # A member the file trusts, and the project's owner, hold no place in what the base covers and are never held back
+    # by it (unguarded, guarded_active): the bound keeps pace with the accounts nobody knows.
+    cover, active, admitted = cover_of(config), guarded_active(active_members(ledger, instant, config), config, owner), set()
     established = ledger.accepted_members()  # (before this plan: what a probe's answer needs to count, Ledger.done)
     for klass, _, member_id, tier, conditional in askers:
-        if cover is not None and member_id not in active and len(active) + len(admitted) >= cover:
+        if cover is not None and not unguarded(config, member_id, owner) and member_id not in active and len(active) + len(admitted) >= cover:
             continue
         # A probe is dealt only to a member with an acceptance of its own on the project already: only its answer
         # completes the probe (Ledger.done), and a member who answered is never dealt it again, whatever else is left
@@ -4718,7 +4785,7 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             said = {"prefer": {"file": part, "kept": False, "because": because} if because else {"file": part, "kept": True}}
         task_id = min(among, key=lambda t: draw(key, member_id, t))
         dealable -= {task_id} | rivals[task_id]
-        if member_id not in active:
+        if member_id not in active and not unguarded(config, member_id, owner):
             admitted.add(member_id)  # a new member of this plan: it counts for the askers that come after it
         fork = asks[member_id][0]
         line = {"task": task_id, "member": fork["login"], "member_id": member_id, "repo_id": fork["repo_id"], **said}
@@ -4807,6 +4874,7 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     return {"protocol": PROTOCOL, "project": config["project"], "settings": settings, "tip": tip, "at": iso(instant), "key": key,
             "ledger": {"lines": lines, "sha256": digest}, "landed": landed, "expiries": expiries, "deals": dealt, "conditional": conditional_deals,
             "queue": queue, "ignored": ignored, "accounts": accounts, "bundle_sha256": "", **({"judge": judge} if judge else {}),
+            **({"owner": owner} if owner is not None else {}),  # (the project's owner as discover read it: a plan whose run read none says nothing of it)
             **({"forks": forks_state} if forks_state != nothing or old_forks != nothing else {}),
             **({"rulings": voids} if voids else {}),  # (a plan that answers no ruling is, key for key, a plan of a project without guardians)
             **({"duties": dealt_duties} if dealt_duties else {}), **({"duty_ends": duty_ends} if duty_ends else {})}  # (and so for duties)
@@ -5288,6 +5356,10 @@ def read_plan(plan_, config):
           and isinstance(plan_.get("rulings", []), list) and all(void_ok(c) for c in plan_.get("rulings", []))
           and isinstance(plan_.get("duties", []), list) and all(duty_ok(c) for c in plan_.get("duties", []))
           and isinstance(plan_.get("duty_ends", []), list) and all(duty_end_ok(c) for c in plan_.get("duty_ends", []))
+          # The owner the plan read in the project's own repository (GitHub's word on whose it is, which no fork can change) is one
+          # the file lists, as the run reads such a place only then (discover): its guards lifted are the file's to allow (unguarded).
+          and ("owner" not in plan_ or (type(plan_["owner"]) is int and isinstance(config["members"]["only"], list)
+                                        and plan_["owner"] in config["members"]["only"]))
           and ("judge" not in plan_ or (version_ok(plan_["judge"]) and plan_["judge"]["tip"] == plan_["tip"]
                                         and plan_["judge"]["settings"] == plan_["settings"])))
     if not ok:
@@ -6505,7 +6577,8 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
     ledger.append(expired_lines(plan_))
     accepted, kept_deals = {e.get("sha") for e in ledger.events if e.get("type") == "verdict" and e.get("result") == "accepted"}, []
     probe_answers = {e.get("sha") for e in ledger.events if probe_answer(e) is not None}
-    cover, active, admitted = cover_of(config), active_members(ledger, instant, config), set()
+    owner = plan_.get("owner")  # (a member the file trusts, and the owner, have no wait, no day's count, no place in the cover: unguarded)
+    cover, active, admitted = cover_of(config), guarded_active(active_members(ledger, instant, config), config, owner), set()
     written = {(e.get("task"), e.get("member_id")) for e in ledger.events if e.get("type") == "deal" and e.get("run") == run}
     for deal in plan_["conditional"]:
         # The task the plan kept for a member is dealt when its candidate is accepted, or is a probe's answer
@@ -6525,8 +6598,9 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
             kept_deals.append(deal)
             continue
         _, wait, today = ledger.standing(deal["member_id"], instant, config)
-        new = cover is not None and deal["member_id"] not in active
-        if (all(sha in accepted or sha in probe_answers for sha in deal["after"]) and not wait and today < config["members"]["deals_per_day"]
+        free = unguarded(config, deal["member_id"], owner)
+        new = cover is not None and not free and deal["member_id"] not in active
+        if (all(sha in accepted or sha in probe_answers for sha in deal["after"]) and (free or (not wait and today < config["members"]["deals_per_day"]))
                 and deal["task"] not in ledger.answered(deal["member_id"]) | ledger.released_out_of_reach(deal["member_id"])
                 and not (new and len(active) + len(admitted) >= cover)):
             kept_deals.append(deal)
@@ -6619,8 +6693,9 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None):
     for event in ledger.events:
         if event.get("type") == "deal":
             members[event["member_id"]] = event["member"]
+    owner = (plan_ or {}).get("owner")  # (the project's owner as the run read it; a feed built without a plan knows none)
     for member_id, login in members.items():
-        wait = ledger.standing(member_id, instant, config)[1]
+        wait = None if unguarded(config, member_id, owner) else ledger.standing(member_id, instant, config)[1]  # (no wait: unguarded)
         if wait:
             waits[member_mark(login)] = wait
     # Duties, under the same hash of the account's login: the live one of each role, and the wait of each account that
@@ -6640,9 +6715,12 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None):
     # accepted candidate keeps its member active, how many the project's bound takes (none: the project sets no
     # such bound), whether a new member is dealt a task now, and the active members themselves, each under the
     # hash of its login, by which a worker finds whether it is one.
+    # A member the file trusts, and the owner, are listed among the active ones (active_marks) but hold no place in what the
+    # base covers (guarded_active): « active » counts, and « takes_new » is said of, the others.
     cover, active = cover_of(config), active_members(ledger, instant, config)
-    base = {"active": len(active), "active_days": config["members"]["active_days"], "cover": cover,
-            "takes_new": cover is None or len(active) < cover,
+    counted = guarded_active(active, config, owner)
+    base = {"active": len(counted), "active_days": config["members"]["active_days"], "cover": cover,
+            "takes_new": cover is None or len(counted) < cover,
             "active_marks": sorted(member_mark(members[member_id]) for member_id in active if member_id in members)}
     return {"protocol": PROTOCOL, "project": config["project"], "repo": config["repo"], "branch": config["branch"],
             "generated_at": iso(instant), "tip": tip, "check": config.get("check", ""),
@@ -12255,8 +12333,29 @@ def doctor_members(out, seen):
             + f"; accounts {members['min_account_age_days']} days old at least; {len(banned)} banned"
             + ("" if cover is None else f"; {cover} active member(s) at most, by "
                + " and ".join(key for key, bound in bounds.items() if bound == cover)))
-    floor = members["min_account_age_days"]
-    if floor == 0 and (only is None or len(only) > 1):
+    floor, trusted, everyone = members["min_account_age_days"], members["trusted"], members["all_trusted"]
+    if everyone or trusted:
+        # The switch, said whenever it is on, so that it is not forgotten if the project's address goes further than meant.
+        held = trust_pinned(seen)
+        lifted = ("no age floor, no wait after a deal that ended without an acceptance, no day's count of deals, no place in the bound on "
+                  "active members; one deal at a time and the judge, as for anyone")
+        if held in ("older", None):
+            out.say("WRONG" if held == "older" else "CANNOT", "members-trusted",
+                    ("the hive this project pins" if held == "older" else "the doctor cannot tell whether the hive this project pins")
+                    + " reads members.trusted and members.all_trusted: a run of an older hive stops on the settings (a key it does not know). "
+                    "Pin a hive that reads them first, then set them (docs/architect.md, \"Three levels of trust\")")
+        elif everyone and only is None:
+            out.say("NOTE", "members-trusted", "members.all_trusted is true and the project is open to every account: ANY GitHub account, one "
+                    f"made today included, works with none of the guards meant for unknown accounts ({lifted}). Meant for an address shared "
+                    "among friends alone; the repository is public. Set it back to false, or list the members (members.only), once that no "
+                    "longer holds")
+        elif everyone:
+            out.say("NOTE", "members-trusted", f"members.all_trusted is true: each of the {len(only)} account(s) listed works with none of the "
+                    f"guards meant for unknown accounts ({lifted})")
+        else:
+            out.say("NOTE", "members-trusted", f"members.trusted names {len(trusted)} account(s), each working with none of the guards meant "
+                    f"for unknown accounts ({lifted}); every other member keeps them")
+    if floor == 0 and (only is None or len(only) > 1) and not everyone:
         out.say("WRONG" if only is None else "NOTE", "members", "members.min_account_age_days is 0: " + ("any account, one made today included, is read as a member's"
                                    if only is None else f"the {len(only)} accounts listed are read whatever their age")
                 + " (the trial preset's value, for the lead's own account alone; the invitation and open presets ask 90): the setting is the lead's")
@@ -12283,7 +12382,9 @@ def doctor_members(out, seen):
         where = f"from {branches}"
         if reach["own_path"] == "pinned":
             out.say("OK", "members-owner", f"the account {reach['owner']}, listed, owns the repository: GitHub lets it fork nothing of its own, "
-                                           f"and the hive the project pins reads its work {where}")
+                                           f"and the hive the project pins reads its work {where}"
+                                           + ("; the owner works with none of the guards meant for unknown accounts (no age floor, wait, day's count "
+                                              "or place in the bound on active members)" if trust_pinned(seen) == "pinned" else ""))
         elif reach["own_path"] == "to-pin":
             out.say("NOTE", "members-owner", f"the account {reach['owner']}, listed, owns the repository: GitHub lets it fork nothing of its own; "
                                              f"once the pin names a hive that reads its work {where} (this doctor's own does), it works so")
@@ -12313,6 +12414,23 @@ def doctor_github(path):
 
 
 OWN_PATH_MARKER = "def owner_pushed("  # in the hive's hive.py from the commit on that reads the owner's own branches (OWN_PREFIX)
+TRUST_MARKER = "def unguarded("  # in the hive's hive.py from the commit on that reads members.trusted and members.all_trusted
+
+
+def pinned_holds(seen, marker):
+    """Whether the hive the project pins holds `marker` in its tools/hive/hive.py: "pinned" when the one commit the caller
+    names holds it, as the hive's clone here shows that commit; "older" when that commit does not; "to-pin" when the
+    caller names no commit yet and this doctor's own hive holds it (the pin to come may be such a commit); None
+    otherwise (several pins, or one this clone does not hold: the doctor cannot tell)."""
+    calls = caller_of(seen.repo, seen.commit)[0]
+    pins = sorted({call[1] for call in calls if is_sha(call[1]) and call[1] != NO_COMMIT})
+    held = git(seen.registry, "rev-parse", "--git-dir", check=False).returncode == 0
+    if not pins and calls and held:
+        own = git(seen.registry, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", check=False).stdout.strip()
+        return "to-pin" if is_sha(own) and marker in pinned_text(seen.registry, own, "tools/hive/hive.py") else None
+    if len(pins) != 1 or not held or git(seen.registry, "cat-file", "-e", f"{pins[0]}^{{commit}}", check=False).returncode != 0:
+        return None
+    return "pinned" if marker in pinned_text(seen.registry, pins[0], "tools/hive/hive.py") else "older"
 
 
 def own_path_pinned(seen):
@@ -12320,15 +12438,16 @@ def own_path_pinned(seen):
     when the one commit the caller names holds it, as the hive's clone here shows that commit; "to-pin" when the caller
     names no commit yet and this doctor's own hive holds it (the pin to come may be such a commit); None otherwise (an
     older pin, several pins, or one this clone does not hold)."""
-    calls = caller_of(seen.repo, seen.commit)[0]
-    pins = sorted({call[1] for call in calls if is_sha(call[1]) and call[1] != NO_COMMIT})
-    held = git(seen.registry, "rev-parse", "--git-dir", check=False).returncode == 0
-    if not pins and calls and held:
-        own = git(seen.registry, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", check=False).stdout.strip()
-        return "to-pin" if is_sha(own) and OWN_PATH_MARKER in pinned_text(seen.registry, own, "tools/hive/hive.py") else None
-    if len(pins) != 1 or not held or git(seen.registry, "cat-file", "-e", f"{pins[0]}^{{commit}}", check=False).returncode != 0:
-        return None
-    return "pinned" if OWN_PATH_MARKER in pinned_text(seen.registry, pins[0], "tools/hive/hive.py") else None
+    held = pinned_holds(seen, OWN_PATH_MARKER)
+    return held if held in ("pinned", "to-pin") else None
+
+
+def trust_pinned(seen):
+    """Whether the hive the project pins reads members.trusted and members.all_trusted (pinned_holds: "pinned", "older",
+    "to-pin" or None), asked once and kept on `seen`."""
+    if getattr(seen, "trust_pin", False) is False:
+        seen.trust_pin = pinned_holds(seen, TRUST_MARKER)
+    return seen.trust_pin
 
 
 def members_reach(seen):
@@ -12354,6 +12473,12 @@ def members_reach(seen):
                             "reads no address unless --network is given")
         return reach
     instant, floor, cannot = now(), members["min_account_age_days"], set()
+    # The repository's owner first: listed, it is read with no age floor, as a member the file trusts is (unguarded).
+    repository = doctor_github(f"repos/{seen.config['repo']}")
+    owner = repository.get("owner") if isinstance(repository, dict) and isinstance(repository.get("full_name"), str) \
+        and repository["full_name"].casefold() == seen.config["repo"].casefold() else None
+    listed_owner = owner["id"] if isinstance(owner, dict) and owner.get("type") == "User" and type(owner.get("id")) is int \
+        and owner["id"] in only else None
     for account in only[:MEMBERS_ASKED_MOST]:
         reach["asked"] += 1
         user = doctor_github(f"user/{account}")
@@ -12365,14 +12490,13 @@ def members_reach(seen):
             cannot.add(account)
             continue
         days = (instant - parse_iso(user["created_at"])).days
-        if floor and days < floor:  # (a floor of 0 takes every age: no clock of this machine's, a little behind GitHub's, says otherwise)
+        # (A floor of 0 takes every age: no clock of this machine's, a little behind GitHub's, says otherwise. The owner and a
+        # trusted member are read whatever their age, where the pin's hive knows them: trust_pinned.)
+        if floor and days < floor and not (unguarded(seen.config, account, listed_owner) and trust_pinned(seen) in ("pinned", "to-pin")):
             reach["young"].append((account, days))
             cannot.add(account)
-    repository = doctor_github(f"repos/{seen.config['repo']}")
-    owner = repository.get("owner") if isinstance(repository, dict) and isinstance(repository.get("full_name"), str) \
-        and repository["full_name"].casefold() == seen.config["repo"].casefold() else None
-    if isinstance(owner, dict) and owner.get("type") == "User" and type(owner.get("id")) is int and owner["id"] in only:
-        reach["owner"], reach["own_path"] = owner["id"], own_path_pinned(seen)
+    if listed_owner is not None:
+        reach["owner"], reach["own_path"] = listed_owner, own_path_pinned(seen)
         if not reach["own_path"]:
             cannot.add(owner["id"])
     if len(only) <= MEMBERS_ASKED_MOST and set(only) <= cannot:

@@ -171,7 +171,7 @@ draw) and the others are ignored.
 ## Whose forks are read
 
 Only the forks owned by **a person's GitHub account, older than the project's minimum (90 days by default) and
-not banned**. The forks of other accounts (organizations, bots, young or banned accounts) are not read at all:
+not banned** (the age floor holds neither the repository's owner nor a member the file trusts: "Three levels of trust"). The forks of other accounts (organizations, bots, young or banned accounts) are not read at all:
 nothing is fetched from them and nothing is answered, so they cost the hive nothing. A ban names the account's
 numeric id: it survives a change of login. A login is taken too, as GitHub writes one; digits written as text are
 neither a number nor a login, and a file that bans them, or names an account in any other way, does not load (an
@@ -294,6 +294,47 @@ trusts with a role, and bans by the login GitHub gives with its fork, is one the
 guardian it bans by number, which does not load), and the ban wins: its fork is read for nothing, and holds nothing
 for the hive.
 
+## Three levels of trust
+
+The guards a project holds its members to are there against accounts nobody knows: an account made for the
+occasion, one that takes tasks and leaves them, a flood of newcomers the project's trusted base cannot follow. A
+project's lead may know some of its members, or all of them; and the repository's owner works as its own bee. So the
+hive reads three levels, from the project's file and nothing else:
+
+- **The owner**: the repository's owner, a person listed in `members.only`, working from the project's own branches
+  (above, "Whose forks are read").
+- **Trusted members**: the accounts the file names in `members.trusted`, by their numbers (each one listed in
+  `members.only` where the file lists its members), or every member where `members.all_trusted` is true. Not to be
+  confused with `trusted.accounts`, which gives an account a role ("Trusted accounts and their duties") and lifts
+  nothing here.
+- **Every other account**, held to every rule of this text.
+
+For the first two, and for them alone, the hive lifts:
+
+| Guard | Whom it protects, and against what | Owner and trusted members |
+| --- | --- | --- |
+| the age floor (`members.min_account_age_days`) | the project and its members, against accounts made for the occasion (a ban dodged, many accounts for one person) | none |
+| the wait after a deal that ended without an acceptance (`backoff_hours`) | the other members and the project's judging time, against an account that takes tasks and leaves them, or pushes what fails | none |
+| the day's count of deals (`members.deals_per_day`) | the same, bounded by the day | none |
+| the bound on active members (`members.most_active`, `members.per_guardian`) | the trusted base, against more newcomers than it can follow | neither held back nor counted |
+
+What holds for every level, whoever pushes: a person's account; `members.only` and `members.banned` (a ban by a
+login wins over a trust by number); one task at a time, dealt by the hive (the deal is cheap and keeps two members
+from doing the same work); the order of the askers and the draws; the limits, the protected paths and every
+structural rule; the judge, in its container with no network, and its verdict, the same for the same candidate; the
+ledger; and what a run counts against a fork found costly, except the owner's own repository, as above. A trusted
+member's refusals and releases are written in the ledger as anyone's; the ledger says the wait it would have, and the
+run deals to it all the same. The plan names the owner it read (`owner`, an account the file lists), and the steps
+that write hold the plan to the same rules with it.
+
+On the member's side, the guards that protect a member's own machine from the project's files and code (the sandbox,
+and what an assistant sets aside unread) are the member's to keep: never lifted by the project's file alone.
+
+A project sets these keys only once its pin reads them: an older hive's run stops on a file that names a key it does
+not know (`hive.py doctor` says it: WRONG `members-trusted`). The doctor says the trust set whenever it is, louder for
+`members.all_trusted` on a project open to every account: then any GitHub account, one made today included, works
+with none of these guards, which is meant for an address shared among friends alone.
+
 ## How tasks are dealt
 
 Each run, after the forks were read, in this order:
@@ -309,7 +350,8 @@ Each run, after the forks were read, in this order:
 2. **Candidates.** A submit is a candidate if its member holds the task's live deal and it names that deal. An
    expired deal is over: what its member pushes for it afterwards is not a candidate.
 3. **Askers.** Members with an ask at a branch tip, except those who hold a deal without a candidate, are waiting
-   after a deal that ended badly, or have had their deals for the day. In this order: those whose last deal was
+   after a deal that ended badly, or have had their deals for the day (the last two never hold the owner nor a
+   trusted member: "Three levels of trust"). In this order: those whose last deal was
    accepted, then those who never had one, then the others; within each group, a draw.
 4. **The deal.** Each asker gets one task, drawn among the open tasks that nobody holds and that it takes by its
    tier. While two at least of those tasks are ones the member never held in vain (a candidate of its own
@@ -330,7 +372,7 @@ Each run, after the forks were read, in this order:
    drawn *after* the forks were read: nobody can push something that steers them. An ask is used once.
 
 **A project's trusted base keeps pace with its members.** A project may say how many active members it takes at
-most (`members.most_active` in its file), and a project that names guardians ("Guardians") may say how many one
+most (`members.most_active` in its file) (a member the file trusts, and the owner, are neither held back nor counted: "Three levels of trust"), and a project that names guardians ("Guardians") may say how many one
 guardian covers (`members.per_guardian`): the project's lead sets them, and the hive counts. A project needs no
 guardian to bound its members: `most_active` alone is a bound. A member is *active* when it holds a live deal (a
 task is in its hands now, however long ago it was dealt), or when a candidate of its own was **accepted** within

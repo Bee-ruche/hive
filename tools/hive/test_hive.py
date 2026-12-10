@@ -26971,6 +26971,224 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertEqual((entry["presets"], entry["default"]), ({"trial": 0, "invitation": 90, "open": 90}, 90))
         self.assertIn("The setting is the lead's", entry["what"])
 
+    def trusted(self, only, trusted=(), everyone=False, floor=90):
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "members": {**hive.DEFAULTS["members"], "only": only, "min_account_age_days": floor,
+                                                                            "trusted": list(trusted), "all_trusted": everyone}})
+
+    def test_the_switch_and_the_trusted_list_are_said_plainly(self):
+        """members.all_trusted and members.trusted lift the guards meant for unknown accounts: the doctor says so whenever
+        either is set, louder for a project open to every account, so that the switch is not forgotten if the address
+        goes further than meant. With no trust set, no such line."""
+        self.healthy()
+        self.trusted([101, 202])
+        code, lines = self.run_doctor()
+        self.assertEqual((code, self.said(lines, "members-trusted")), (0, []), lines)
+        self.trusted([101, 202], trusted=[202])
+        code, lines = self.run_doctor()
+        self.assertEqual((code, self.word(lines, "members-trusted")), (0, "NOTE"), lines)
+        self.assertIn("members.trusted names 1 account(s), each working with none of the guards meant for unknown accounts", self.text(lines, "members-trusted"))
+        self.assertIn("every other member keeps them", self.text(lines, "members-trusted"))
+        self.trusted([101, 202], everyone=True, floor=0)
+        code, lines = self.run_doctor()
+        self.assertEqual((code, self.word(lines, "members-trusted")), (0, "NOTE"), lines)
+        self.assertIn("members.all_trusted is true: each of the 2 account(s) listed works with none of the guards", self.text(lines, "members-trusted"))
+        self.assertEqual([word for word, text in self.said(lines, "members") if "min_account_age_days is 0" in text], [],
+                         "a floor that binds nobody is not said again")
+        self.trusted(None, everyone=True)
+        code, lines = self.run_doctor()
+        self.assertEqual((code, self.word(lines, "members-trusted")), (0, "NOTE"), lines)
+        self.assertIn("ANY GitHub account, one made today included, works with none of the guards", self.text(lines, "members-trusted"))
+        self.assertIn("Meant for an address shared among friends alone", self.text(lines, "members-trusted"))
+
+    def test_a_pin_that_does_not_read_the_trust_settings_is_wrong(self):
+        """An older hive's run stops on a file that names a key it does not know: trust is set after the pin, never before."""
+        self.healthy()
+        self.trusted([101], trusted=[101])
+        self.published_file(self.CALLER, self.caller(ref=self.old_pin))
+        code, lines = self.run_doctor()
+        self.assertEqual((code, self.word(lines, "members-trusted")), (1, "WRONG"), lines)
+        self.assertIn("a run of an older hive stops on the settings (a key it does not know). Pin a hive that reads them first, then set them",
+                      self.text(lines, "members-trusted"))
+        self.published_file(self.CALLER, self.caller(ref="0" * 40))
+        code, lines = self.run_doctor()
+        self.assertEqual(self.word(lines, "members-trusted"), "NOTE", "before the pin, this doctor's own hive reads them")
+
+    def test_a_trusted_member_or_the_owner_younger_than_the_floor_is_read(self):
+        self.healthy()
+        self.trusted([101, 202], trusted=[202])
+        self.user(101, 38)
+        self.user(202, 38)
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.said(lines, "members-age"), [("NOTE", "of the 2 account(s) asked of GitHub, 1 the hive would not read as a member's now, or the doctor "
+                                                                    "could not tell: 101 (38 day(s) old); the hive reads the fork of none younger than 90 "
+                                                                    "day(s) (members.min_account_age_days, the lead's to set: hive/settings.json)")], lines)
+        # The repository's owner, listed: read whatever its age, and said to work with none of the guards.
+        self.repository = {"full_name": "Bee-ruche/toy", "owner": {"id": 101, "login": "lead", "type": "User"}}
+        code, lines = self.run_doctor("--network")
+        self.assertEqual((code, self.word(lines, "members-age"), self.word(lines, "members-owner")), (0, "OK", "OK"), lines)
+        self.assertIn("the owner works with none of the guards meant for unknown accounts", self.text(lines, "members-owner"))
+        # Pinned to an older hive, which knows no trust: the floor holds them as before.
+        self.published_file(self.CALLER, self.caller(ref=self.old_pin))
+        code, lines = self.run_doctor("--network")
+        self.assertIn("202 (38 day(s) old)", self.text(lines, "members-age"))
+
+    def test_the_trust_presets_map_the_invitation_onto_the_trusted_level(self):
+        entry = next(e for e in json.loads((REGISTRY / "hive/settings.json").read_text())["settings"] if e.get("key") == "members.all_trusted")
+        self.assertEqual((entry["presets"], entry["default"]), ({"trial": True, "invitation": True, "open": False}, False))
+        presets = json.loads((REGISTRY / "hive/settings.json").read_text())["presets"]
+        self.assertIn("trusted (members.all_trusted)", presets["invitation"])
+
+
+class TestThreeLevelsOfTrust(Base):
+    """Three levels of trust (docs/protocol.md): the repository's owner working from its own branches, the members the
+    project's file trusts (members.trusted, members.all_trusted), and every other account. The guards meant for accounts
+    nobody knows (the age floor, the wait after a deal that ended without an acceptance, the day's count of deals, the
+    bound on active members) hold the third alone (unguarded). For every level the same: one deal at a time, a person's
+    account, the bans, and the judge, whose verdict on a candidate is the same whoever pushed it."""
+
+    at = staticmethod(TestDealing.at)
+
+    def world(self, members):
+        world = World(tempfile.mkdtemp(dir=self.tmp.name))
+        world.set_config({"members": {**hive.DEFAULTS["members"], **members}})
+        return world, world.fork("alice", 101)
+
+    @staticmethod
+    def dealt(world):
+        return [e for e in world.load()[2].events if e["type"] == "deal" and not str(e.get("run", "")).startswith("test")]
+
+    def test_a_trusted_member_has_no_wait_and_no_days_count_and_an_unknown_one_keeps_both(self):
+        for name, members, free in (("named", {"trusted": [101]}, True), ("every member", {"all_trusted": True}, True),
+                                    ("named, by invitation", {"only": [101, 102], "trusted": [101]}, True),
+                                    ("another one named", {"trusted": [102]}, False), ("nobody named", {}, False)):
+            with self.subTest(name):
+                world, alice = self.world({**members, "deals_per_day": 1})
+                alice.ready()
+                self.assertEqual(world.run(), [])
+                first = self.one(self.dealt(world))
+                with self.at("12:30:00"):
+                    alice.attempt(first["task"], first["at"])
+                    alice.ready()
+                    verdict = self.one(world.run(lambda *a: {"code": 1}))
+                    self.assertEqual((verdict["result"], verdict["reason"]), ("refused", "judge_refused"), "the judge's word, whoever pushed")
+                    world.run()
+                    config, _, ledger = world.load()
+                    standing = ledger.standing(101, hive.now(), config)
+                    self.assertEqual(standing[1], "2026-11-12T14:30:00Z", "the ledger says the wait it would have")
+                    self.assertEqual(len(self.dealt(world)), 2 if free else 1, "dealt again at once, beyond the day's one deal" if free else "it waits")
+                    self.assertEqual(world.feed_file()["wait"], {} if free else {hive.member_mark("alice"): "2026-11-12T14:30:00Z"})
+                if not free:
+                    with self.at("14:30:00"):
+                        world.run()
+                        self.assertEqual(len(self.dealt(world)), 1, "its wait is over, its day's one deal is used")
+                    with self.at("00:00:00", "13"):
+                        world.run()
+                        self.assertEqual(len(self.dealt(world)), 2, "the next day it is dealt again")
+
+    def test_one_deal_at_a_time_holds_for_a_trusted_member_too(self):
+        world, alice = self.world({"all_trusted": True})
+        alice.ready()
+        world.run()
+        with self.at("12:10:00"):
+            alice.ready()
+            world.run()
+            self.assertEqual(len(self.dealt(world)), 1, "it holds a task with no candidate: nothing more")
+
+    def test_a_trusted_members_candidate_is_judged_as_anyones(self):
+        """The judge stays for every level: what it refuses of an unknown member it refuses of a trusted one, a
+        protected path and a path outside the task alike, and what it accepts it integrates the same way."""
+        for path, reason in ((".github/workflows/ci.yml", "protected_path"), ("AGENTS.md", "protected_path"), ("src/a.c", "path_outside_task")):
+            for members in ({}, {"all_trusted": True}, {"trusted": [101]}):
+                with self.subTest(path=path, members=members):
+                    world, alice = self.world(members)
+                    alice.write(path, "changed\n").commit().marker("toy-0001" if reason == "path_outside_task" else "toy-0005").push()
+                    result = self.one(world.run())
+                    self.assertEqual((result["result"], result.get("reason")), ("refused", reason))
+        tips = []
+        for members in ({}, {"all_trusted": True}):
+            world, alice = self.world(members)
+            alice.submit("toy-0001", content=LIB + "/* FAST */\n")
+            self.assertEqual(self.one(world.run())["result"], "accepted")
+            tips.append(sh("git", "show", "--format=", "--stat", world.tip(), cwd=world.upstream).stdout)
+        self.assertEqual(tips[0], tips[1], "integrated the same way")
+
+    def test_a_trusted_member_is_read_whatever_its_accounts_age_and_an_unknown_one_waits(self):
+        instant = hive.parse_iso(NOW)
+
+        class Api:
+            def __init__(self, kind="User"):
+                self.kind = kind
+
+            def user(self, login):
+                return {"id": {"alice": 101, "bob": 102, "lead": 300}[login], "type": self.kind, "created_at": "2026-11-11T00:00:00Z"}
+        members = {**hive.DEFAULTS["members"], "trusted": [101]}
+        config = {"members": members}
+        self.assertTrue(hive.eligible({"id": 101, "login": "alice"}, Api(), config, instant, {}))
+        self.assertFalse(hive.eligible({"id": 102, "login": "bob"}, Api(), config, instant, {}), "a day old, unknown: it waits")
+        self.assertTrue(hive.eligible({"id": 102, "login": "bob"}, Api(), {"members": {**members, "all_trusted": True}}, instant, {}))
+        self.assertTrue(hive.eligible({"id": 300, "login": "lead", "own": True}, Api(), {"members": {**members, "only": [300]}}, instant, {}),
+                        "the owner, read in its own repository")
+        self.assertFalse(hive.eligible({"id": 101, "login": "alice"}, Api("Organization"), config, instant, {}), "a person's account all the same")
+        self.assertFalse(hive.eligible({"id": 101, "login": "alice"}, Api(), {"members": {**members, "banned": ["alice"]}}, instant, {}),
+                         "banned by its login: the ban wins")
+
+    def test_the_bound_on_active_members_neither_holds_back_nor_counts_a_trusted_member(self):
+        world, alice = self.world({"most_active": 1, "trusted": [101]})
+        bob, carol = world.fork("bob", 102), world.fork("carol", 103)
+        world.deal(bob, "toy-0002", fresh=True)  # an unknown member, active: the base has the one it covers
+        alice.ready()
+        carol.ready()
+        self.assertEqual(world.run(), [], "and the steps that write take such a plan")
+        self.assertEqual([d["member"] for d in self.dealt(world)], ["alice"], "the trusted member is dealt; the unknown newcomer waits")
+        feed = world.feed_file()["members"]
+        self.assertEqual((feed["active"], feed["cover"], feed["takes_new"]), (1, 1, False), "alice holds no place")
+        self.assertIn(hive.member_mark("alice"), feed["active_marks"])
+        # A trusted member that holds a task holds no place: an unknown newcomer is dealt beside it.
+        world, alice = self.world({"most_active": 1, "trusted": [101]})
+        carol = world.fork("carol", 103)
+        world.deal(alice, "toy-0002", fresh=True)
+        carol.ready()
+        self.assertEqual(world.run(), [])
+        self.assertEqual([d["member"] for d in self.dealt(world)], ["carol"])
+
+    def test_the_steps_that_write_hold_the_cover_with_the_same_rule(self):
+        world, alice = self.world({"most_active": 1, "only": [101, 102, 300], "trusted": [101]})
+        bob = world.fork("bob", 102)
+        world.deal(bob, "toy-0002", fresh=True)
+        config, tasks, ledger = world.load()
+        plan_ = {"at": NOW, "queue": [], "ignored": {}, "expiries": [], "conditional": [], "deals": [{"task": "toy-0001", "member": "alice", "member_id": 101, "repo_id": 1101}]}
+        hive.check_cover(plan_, config, tasks, ledger, ledger)  # a trusted member: no place taken
+        owner = {"task": "toy-0001", "member": "lead", "member_id": 300, "repo_id": 7}
+        with self.assertRaises(hive.HiveError):
+            hive.check_cover({**plan_, "deals": [owner]}, config, tasks, ledger, ledger)
+        hive.check_cover({**plan_, "deals": [owner], "owner": 300}, config, tasks, ledger, ledger)
+
+    def test_a_plan_names_as_owner_only_an_account_the_file_lists(self):
+        world, _ = self.world({"only": [101, 300]})
+        config = world.load()[0]
+        made = world.plan()
+        self.assertNotIn("owner", made, "a run that read no owner says nothing of it")
+        hive.read_plan({**made, "owner": 300}, config)
+        for owner in (102, "300", None):
+            with self.subTest(owner=owner), self.assertRaises(hive.HiveError):
+                hive.read_plan({**made, "owner": owner}, config)
+        world.set_config({"members": {**hive.DEFAULTS["members"], "only": None}})
+        with self.assertRaises(hive.HiveError):
+            hive.read_plan({**made, "owner": 300}, world.load()[0])
+
+    def test_the_file_refuses_trust_it_cannot_read(self):
+        world, _ = self.world({})
+        for members in ({"trusted": ["alice"]}, {"trusted": ["101"]}, {"trusted": [101, 101]}, {"trusted": [0]}, {"trusted": 101},
+                        {"trusted": [101], "banned": [101]}, {"trusted": [102], "only": [101]}, {"all_trusted": "yes"}, {"all_trusted": 1},
+                        {"trusted": list(range(1, 1002))}):
+            with self.subTest(members=members), self.assertRaises(hive.HiveError):
+                world.set_config({"members": {**hive.DEFAULTS["members"], **members}})
+                hive.load_config(world.config_file)
+        for members in ({"trusted": [101], "only": [101, 102]}, {"trusted": [101], "banned": ["alice"]}, {"all_trusted": True, "only": None}):
+            with self.subTest(members=members):
+                world.set_config({"members": {**hive.DEFAULTS["members"], **members}})
+                self.assertEqual(hive.load_config(world.config_file)["members"]["trusted"], members.get("trusted", []))
+
 
 class TestTheDoctorAndTheNeeds(Base):
     """The doctor's checks of a project's needs (doctor_needs, doctor_needs_fetch), with the helpers of TestTheDoctor."""

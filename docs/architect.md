@@ -247,12 +247,32 @@ judge that refuses your own honest work is mended before anyone else is asked in
 
 ## 8. Inviting
 
-On the founder's word: the `invitation` preset, the invited accounts' numbers in `members.only`, the most active members
+On the founder's word: the `invitation` preset (people you know, trusted: "Three levels of trust", below), the invited accounts' numbers in `members.only`, the most active members
 your project takes (`members.most_active`: the preset says 10; the smaller of it and what your guardians cover binds, so with
 guardians set it above their cover, or null), guardians where your judge gives a figure they may
 waive ([guardians.md](guardians.md)), your cutter scheduled once a day
 ([cutter.md](cutter.md), "Where the cutter runs"; its prompt says whether your pinned commit holds probes), and
 [join.md](join.md), which you send to the people you invite.
+
+### Three levels of trust
+
+The guards the hive holds members to (the age floor, the wait after a deal that ended without an acceptance, the
+day's count of deals, the bound on active members) are there against accounts nobody knows
+([protocol.md](protocol.md), "Three levels of trust"). Where you know your members, lift them:
+
+- **You, as your own bee** (a repository of your personal account, listed in `members.only`): none of them holds
+  you, with nothing to set.
+- **People you know**: name their account numbers in `members.trusted` (each one also in `members.only`, where you
+  list members), or set `members.all_trusted: true` for every member. The `trial` and `invitation` presets do: an
+  invitation is for people you know. Its pace settings (`deals_per_day`, `backoff_hours`, `most_active`) then bind
+  nobody, and bind again if you turn the switch off.
+- **Everyone else** keeps every guard. A project open to any account (`members.only` null) may set
+  `members.all_trusted` too, for an address shared among friends alone; the repository stays public, and the doctor
+  says it plainly at each check: set it back once the address goes further.
+
+The judge, its container with no network, and the ledger are the same for every level: they measure progress and
+catch honest errors, whoever pushed. **Order:** pin a hive that reads these keys first (the doctor's
+`members-trusted` is WRONG on an older pin, whose run stops on a key it does not know), then set them.
 
 **The models your bees declare.** Your settings' `models` lists the model identifiers your project keeps statistics
 for; the feed carries the list, and a bee reads it there. A bee declares its own whatever the list holds: one not
