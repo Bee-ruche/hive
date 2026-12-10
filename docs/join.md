@@ -176,7 +176,12 @@ One limit today:
 
    Docker Desktop's licence terms are yours to check.
 2. **Fork the project** under your own personal account, with its default branch only ("Set it up once", step 1).
+   The project's owner forks nothing: the launcher clones the project itself and pushes to its branches `hive-own/…`
+   ("The project's owner, as its own bee", below).
 3. **Have a GitHub account connected to this machine's git.** If your git has pushed to GitHub before, it is.
+   The launcher works for the account your git pushes as, and reads no `GIT_*` variable: on a machine whose git holds
+   another GitHub account's credential, each login works from a home folder (or a machine account) of its own, whose
+   git holds that login's credential (on Windows, a home other than your profile: `HOME` set for that session).
    Otherwise your assistant helps you connect it when it gets there: GitHub's own page opens in your browser, and
    you sign in there. With Git Credential Manager (Git for Windows brings it) you type nothing in a terminal; with
    GitHub CLI alone, you run its sign-in yourself, in a terminal of your own, as your assistant tells you. You give
@@ -216,6 +221,25 @@ Never open your assistant in `~/.hive`, run git in `~/.hive/work`, or copy a clo
 owns that folder. On Windows, Docker Desktop reads files from the Windows disk more slowly than Linux does, and an
 antivirus that scans `~/.hive` slows it further. A large project may be too slow for the tool's bounds this way: it
 then says the project is larger than it reads.
+
+## The trusted line
+
+A project's lead may trust some members, or all of them ([protocol.md](protocol.md), "Three levels of trust"): no
+guard meant for accounts nobody knows holds those back (no age floor, no wait after a task refused or given back, no
+day's count of tasks), and the judge holds for them as for anyone. If the project's lead told you that the project
+trusts your account, and you trust the project in return (its files and its code, written by its members), paste this
+line in place of the one above:
+
+```text
+Work for the hive on <owner/project> with me, one task now, on this machine with Docker, as a member it trusts: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/trusted.md.
+```
+
+Your assistant follows [trusted.md](trusted.md) with local.md: shorter, so less of your quota goes into reading.
+With it, the files of the project named as an agent's instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`) stay in
+its clone instead of being set aside unread, and where every account that can land code in the project is trusted,
+checking in the sandbox becomes optional (the judge checks anyway). The line is yours to paste: the project's word
+alone lifts none of the protections of your machine, and with a project that does not trust your account, your
+assistant follows local.md as it stands. The project's owner, working on their own project, may paste either line.
 
 ## Set it up once (the pilot's target is fifteen minutes; nobody has timed it yet)
 

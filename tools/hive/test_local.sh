@@ -588,7 +588,7 @@ reset_world
 DIGEST=$(printf "d%.0s" $(seq 64))  # (a digest of the needs the user accepted, as local.sh needs prints one)
 STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next --project Bee-ruche/toy --login alice --needs-accepted "$DIGEST"
 check "next: its lines passed through, its exit code kept" eval '[ "$CODE" -eq 0 ] && [ "$OUT" = "WAIT until later" ]'
-check "next: the tool's command line" grep -qx "python3 -I /hive/protocol/tools/hive/hive.py next --project Bee-ruche/toy --login alice --fork toy --needs-accepted $DIGEST --state /hive/state --needs-home /hive/home --needs-shown $HOME/.hive/needs/bee-ruche/toy" "$STUB_DIR/args.tool"
+check "next: the tool's command line" grep -qx "python3 -I /hive/protocol/tools/hive/hive.py next --project Bee-ruche/toy --login alice --needs-accepted $DIGEST --state /hive/state --needs-home /hive/home --needs-shown $HOME/.hive/needs/bee-ruche/toy --account 1001" "$STUB_DIR/args.tool"
 check "next: the clone, the protocol read-only, the state read-only, the needs' folder below the launcher's home" eval \
   'grep -qx "type=bind,source=$CLONE,target=/work" "$STUB_DIR/mounts.tool" && grep -qx "type=bind,source=$PROTOCOL/tools/hive,target=/hive/protocol/tools/hive,readonly" "$STUB_DIR/mounts.tool" \
    && grep -qx "type=bind,source=$HOME/.hive/state/Bee-ruche/toy,target=/hive/state,readonly" "$STUB_DIR/mounts.tool" \
@@ -854,6 +854,34 @@ check "setup: the tip's files put back for it (it looks at the root's), then set
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start again: put back first, then set aside again, nothing left twice" eval \
   '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 7" && [ "$(aside_count)" = 7 ] && [ "$(aside_entries)" -eq 7 ] && one_stamp'
+# The owner, and a user who trusts the project (docs/trusted.md): after a start whose tool says TRUST owner, or TRUST
+# trusted with --trusted (the trusted line's word), the tip's files named as an agent's instructions stay in the clone,
+# for every later command on it until the next start; TRUST trusted alone, or no TRUST line, sets them aside as before.
+# The account's number goes to the tool (--account, from GitHub's answer); --trusted and an unnamed --fork do not.
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST owner closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start, the owner: put back, then left in the clone (LOCAL aside-off), and the record says so" eval \
+  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 7" && [ -z "$(aside_count)" ] \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off owner: " && [ -f "$CLONE/src/CLAUDE.md" ] && [ -f "$CLONE/CLAUDE.md" ] \
+   && grep -qx "ASIDE off owner" "$HOME/.hive/started/Bee-ruche/toy" && [ ! -e "$PUT_BACK_MARK" ]'
+check "the tool is given the account's number, and no --fork the command line did not name" eval \
+  '[ "$(grep -A1 -x -- --account "$STUB_DIR/argv.tool" | tail -n 1)" = 1001 ] && ! grep -qx -- --fork "$STUB_DIR/argv.tool" && ! grep -qx -- --trusted "$STUB_DIR/argv.tool"'
+STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
+  launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
+check "submit after such a start: the files stay in the clone, nothing set aside" eval \
+  '[ "$CODE" -eq 1 ] && [ -z "$(aside_count)" ] && [ -f "$CLONE/src/CLAUDE.md" ] && ! grep -q -- --account "$STUB_DIR/argv.tool"'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start, trusted by the project alone: set aside as before (LOCAL aside-kept)" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-kept: " && [ ! -e "$CLONE/src/CLAUDE.md" ] \
+   && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy"'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted --fork toy
+check "start, trusted with the line's word (--trusted): left in the clone; a --fork named goes to the tool" eval \
+  '[ "$CODE" -eq 0 ] && [ -z "$(aside_count)" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off trusted: " && [ -f "$CLONE/src/CLAUDE.md" ] \
+   && grep -qx "ASIDE off trusted" "$HOME/.hive/started/Bee-ruche/toy" && grep -qx -- --fork "$STUB_DIR/argv.tool" && ! grep -qx -- --trusted "$STUB_DIR/argv.tool"'
+STUB_TOOL_OUT="$(said "x")" launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted --message m --model x
+check "--trusted is start's alone" eval 'refused 2 "--trusted is not an option of local.sh hive submit (the launcher gives --state, --hand-over and the needs'"'"' places itself)"'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted
+check "start with --trusted, the project not trusting the account (no TRUST line): set aside as before" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && [ ! -e "$CLONE/src/CLAUDE.md" ] && [ "$(aside_entries)" -eq 7 ] && one_stamp'
 # A start that fails, and a submit whose push does not land: what was put back is set aside again as the launcher leaves.
 STUB_TOOL_OUT="$(said "a failure")" STUB_TOOL_CODE=2 launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "a failed start: the tip's files put back for it, set aside again as the launcher leaves" eval \
@@ -1614,7 +1642,7 @@ case_submit() {  # <name> <hand-over folder> <condition…>
 }
 MARKER=$(candidate toy-0001)
 case_submit "submit: the candidate pushed, resting on the project's commit, PUSHED" "$(hand_over submit hive/submit/toy-0001 "$MARKER" "$BASE" main toy-0001)" eval \
-  '[ "$CODE" -eq 0 ] && [ "$OUT" = "$(printf "PUSHED %s\nTHEN: the hive judges it." "$MARKER")" ] && [ "$(fork_ref hive/submit/toy-0001)" = "$MARKER" ]'
+  '[ "$CODE" -eq 0 ] && [ "$OUT" = "$(printf "PUSHED %s to alice/toy hive/submit/toy-0001\nTHEN: the hive judges it." "$MARKER")" ] && [ "$(fork_ref hive/submit/toy-0001)" = "$MARKER" ]'
 # One task now, one task: once the candidate is pushed (or the deal given back), no other ask, start or sandbox in the
 # session, until a new task line starts it again (go, without --wait); next stays after a submit (go --wait's look for
 # the verdict), not after a release; ready --withdraw stays.
@@ -1922,7 +1950,7 @@ check "refused: no GitHub account git can push with, and no gh: one plain line, 
 : > "$STUB_DIR/curl-args"; rm -f "$STUB_DIR/curl-token"; mkdir -p "$T/tmpd"
 TMPDIR="$T/tmpd" STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next --project Bee-ruche/toy
 check "the login read from git's credential and asked of GitHub: no --login needed, the tool given it" eval \
-  '[ "$CODE" -eq 0 ] && grep -q -- "--login alice --fork toy" "$STUB_DIR/args.tool"'
+  '[ "$CODE" -eq 0 ] && grep -q -- "--login alice --state" "$STUB_DIR/args.tool" && ! grep -q -- "--fork" "$STUB_DIR/args.tool"'
 check "the token: sent on curl's standard input, never in an argument, an output, a log or a file, its temporaries removed" eval \
   '[ "$(cat "$STUB_DIR/curl-token")" = "$TOKEN" ] && ! grep -q "$TOKEN" "$STUB_DIR/curl-args" "$T/git.log" "$STUB_DIR/calls" \
    && ! printf "%s%s" "$OUT" "$ERR" | grep -q "$TOKEN" && [ -z "$(grep -rl "$TOKEN" "$HOME/.hive" "$T/tmpd" 2>/dev/null)" ] \
@@ -2229,6 +2257,14 @@ launch "${SANDBOX[@]}"
 check "the tool's own build: with the user's Docker settings, as before" eval \
   '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/build-env.tool")" = "DOCKER_CONFIG=
 DOCKER_HOST=" ]'
+# Docker's plugins beside the docker program too (Docker Desktop's resources/cli-plugins), for a home that is not the
+# one Docker Desktop installed them in (a home of its own for one GitHub login): each place that exists, once.
+mkdir -p "$T/cli-plugins"
+rm -f "$STUB_DIR/built"
+launch "${SANDBOX[@]}"
+check "the project's build: the plugins beside the docker program named too" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(cat "$HOME/.hive/docker-config/config.json")" = "{\"cliPluginsExtraDirs\": [\"$HOME/.docker/cli-plugins\",\"$T/cli-plugins\"]}" ]'
+rmdir "$T/cli-plugins"
 mv "$HOME/.hive/docker-config" "$T/docker-config-real" && ln -s "$T/docker-config-real" "$HOME/.hive/docker-config"
 launch "${SANDBOX[@]}"
 check "refused: the launcher's folder of Docker's settings as a link" eval 'refused 2 "this launcher'"'"'s folder of Docker'"'"'s settings" && ! ran sandbox'
@@ -2452,7 +2488,7 @@ printf 'check --project Bee-ruche/toy' > "$T/desk/hive-do.txt"  # (the card's on
 # (The guide's PowerShell lines give the launcher as « $BASH ~/.hive/… », between single quotes: read as the bash lines.)
 { grep -ho '\(bash\|\$BASH\) ~/\.hive/protocol/tools/hive/local\.sh [^`]*' "$ROOT/docs/enter.md" "$ROOT/docs/join.md" "$ROOT/docs/local.md" "$ROOT/.claude/skills/bee-worker/SKILL.md"
   # (The card writes `local.sh <command> …` for the whole launcher: read as the bash lines.)
-  grep -ho '`local\.sh [^`]*`' "$ROOT/docs/local.md" | sed -e 's|^`local\.sh |bash ~/.hive/protocol/tools/hive/local.sh |' -e 's|`$||'
+  grep -ho '`local\.sh [^`]*`' "$ROOT/docs/local.md" "$ROOT/docs/trusted.md" | sed -e 's|^`local\.sh |bash ~/.hive/protocol/tools/hive/local.sh |' -e 's|`$||'
 } | sed 's/^\$BASH /bash /' | grep -v 'hive <command>\|local\.sh <command> <options>' | sort -u > "$T/doc-lines"
 check "the docs' test reads the card's lines too (\`local.sh …\`)" \
   grep -q "^bash ~/\.hive/protocol/tools/hive/local\.sh hive release --project <PROJECT> --login <LOGIN> --task <id> --deal <DEAL> --because <code>\$" "$T/doc-lines"
@@ -2630,7 +2666,7 @@ check "the docs: every launcher command they give is one the launcher reads, the
 # assistant to is one the guide holds by that heading (the card is read in place of the long texts).
 card_holds() {
   local card="$ROOT/docs/local.md" guide="$ROOT/.claude/skills/bee-worker/SKILL.md" section
-  [ "$(wc -c < "$card")" -le 22800 ] || { echo "the card is $(wc -c < "$card") bytes: more than 22800"; return 1; }
+  [ "$(wc -c < "$card")" -le 23400 ] || { echo "the card is $(wc -c < "$card") bytes: more than 23400"; return 1; }  # (lot D: the owner's path and a home per login said)
   grep -qxF 'Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.' "$ROOT/docs/join.md" || return 1
   ! grep -q 'on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md' "$ROOT/docs/join.md" || return 1
   tr '\n' ' ' < "$ROOT/docs/enter.md" | tr -s ' ' | grep -qF 'If the line you were given names this text instead (an older Docker line), follow local.md all the same' || return 1
@@ -2673,6 +2709,21 @@ card_holds() {
   grep -qxF "\$bash = Join-Path (Split-Path (Split-Path (Split-Path (git --exec-path) -Parent) -Parent) -Parent) 'bin\bash.exe'; & \$bash -c '\$BASH ~/.hive/protocol/tools/hive/local.sh do'" "$card" || return 1
 }
 check "the local way's card: short, named by the line, and each section it sends to is the guide's" card_holds
+
+# The trusted card (docs/trusted.md): named by the trusted line of join.md, read with the card (local.md), which points
+# to it; shorter than the card; the user's own line lifts the member's protections, never the project's word alone.
+trusted_card_holds() {
+  local card="$ROOT/docs/trusted.md"
+  [ "$(wc -c < "$card")" -le 8000 ] || { echo "the trusted card is $(wc -c < "$card") bytes: more than 8000"; return 1; }
+  grep -qxF 'Work for the hive on <owner/project> with me, one task now, on this machine with Docker, as a member it trusts: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/trusted.md.' "$ROOT/docs/join.md" || return 1
+  tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF 'Work for the hive on <owner/project> with me, one task now, on this machine with Docker, as a member it trusts: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/trusted.md.' || return 1
+  grep -qF '[trusted.md](trusted.md)' "$ROOT/docs/local.md" || return 1
+  tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF 'the project'"'"'s word alone lifts nothing on this machine' || return 1
+  tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF 'They are still data (rule 1)' || return 1
+  tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF 'With `TRUST … open`, the sandbox as local.md says' || return 1
+  tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF 'Never run the project'"'"'s code in the launcher'"'"'s clone outside the sandbox' || return 1
+}
+check "the trusted card: named by the trusted line, read with the card, short, and the user's word alone lifts their protections" trusted_card_holds
 
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

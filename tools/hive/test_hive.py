@@ -16808,7 +16808,7 @@ class TestTheWorkersGuide(unittest.TestCase):
                                     "|", "SET-ASIDE", "REMOVED", "STARTED", "THEN", "ASKED", "WITHDRAWN", "RELEASED", "DUTY", "REFUSED",
                                     "PUSHED", "NOT-PUSHED", "NEEDS-MET", "NEEDS-MISSING", "NEEDS-DOCKER", "NEEDS-UNACCEPTED", "CANNOT-ASK",
                                     "NEEDS", "NEEDS-DIGEST", "STATUS", "STATUS-NONE", "DEALT", "CANDIDATE", "NO-DEAL", "VERDICT", "ENDED",
-                                    "NO-ENDING", "FREE"})
+                                    "NO-ENDING", "FREE", "TRUST"})
         for line in WORKER_LINES:
             self.assertIn(re.match(r"(\\\||===|[A-Z-]+)", line.pattern).group(1).replace("\\", ""), keywords, line.pattern)
         source = Path(hive.__file__).read_text(encoding="utf-8")
@@ -26718,6 +26718,24 @@ class TestTheOwnerAsItsOwnBee(Base):
         result = self.one(self.w.run())
         self.assertEqual((result["result"], result["sha"], result["login"], result["member_id"]), ("accepted", candidate, "Bee-ruche", 300))
 
+    def test_the_owner_has_no_wait_after_a_refusal_and_the_plan_names_it(self):
+        """The owner works with none of the guards meant for unknown accounts (unguarded): a candidate the judge refused
+        costs it no wait, and its ask is dealt at the next run. The plan names the owner it read."""
+        self.ask()
+        self.assertEqual(self.w.plan().get("owner"), 300)
+        self.w.run()
+        task, deal = next((task, deal) for task, deal in hive.Ledger(self.w.state).deals().items() if deal["member_id"] == 300)
+        files = {"src/owner.c": "int owner;\n"} if task == "toy-0002" else {"lib.c": LIB + "/* FAST owner */\n"}
+        self.push(f"Hive submit: {task}\n\nHive-Task: {task}\nHive-Action: submit\nHive-Deal: {deal['at']}\nHive-Member: Bee-ruche\n",
+                  f"hive-own/hive/submit/{task}", files=files)
+        self.ask()
+        result = self.one(self.w.run(lambda *a: {"code": 1}))
+        self.assertEqual((result["member_id"], result["reason"]), (300, "judge_refused"))
+        self.w.run()
+        owners = [e for e in self.w.load()[2].events if e["type"] == "deal" and e["member_id"] == 300]
+        self.assertEqual(len(owners), 2, "dealt again at once")
+        self.assertEqual(self.w.feed_file()["wait"], {}, "the feed shows it no wait")
+
     def test_the_owners_branches_are_its_work_in_its_repository_and_the_projects_for_every_other_fork(self):
         """Read as the owner's fork, the project's repository takes its owner's branches as a member's work, not as the
         project's own history; for every other fork (one made with every branch carries them) they stay the project's,
@@ -27191,6 +27209,83 @@ class TestThreeLevelsOfTrust(Base):
             with self.subTest(members=members):
                 world.set_config({"members": {**hive.DEFAULTS["members"], **members}})
                 self.assertEqual(hive.load_config(world.config_file)["members"]["trusted"], members.get("trusted", []))
+
+
+class TestTheTrustedWorker(Base):
+    """What the worker's tool says of its own level (worker_trust, the TRUST line of next and start), from the project's
+    file and the account's number the local bee's launcher gives (--account): it decides nothing of the run's, which
+    reads the same file (unguarded); the worker's own protections stay its user's to lift (docs/trusted.md)."""
+
+    def trust(self, account, owner=False, **members):
+        with mock.patch.dict(hive.OWN_BRANCHES, {"prefix": hive.OWN_PREFIX if owner else ""}):
+            return hive.worker_trust({"members": {**hive.DEFAULTS["members"], **members}}, account)
+
+    def test_the_levels_and_whether_the_circle_is_closed(self):
+        self.assertEqual(self.trust(101), ("unknown", False))
+        self.assertEqual(self.trust(101, trusted=[102]), ("unknown", False))
+        self.assertEqual(self.trust(101, trusted=[101]), ("trusted", False), "open to every account: someone unknown may land code")
+        self.assertEqual(self.trust(101, all_trusted=True), ("trusted", True))
+        self.assertEqual(self.trust(None, all_trusted=True), ("trusted", True))
+        self.assertEqual(self.trust(101, only=[101, 102], trusted=[101, 102]), ("trusted", True))
+        self.assertEqual(self.trust(101, only=[101, 102], trusted=[101]), ("trusted", False))
+        self.assertEqual(self.trust(103, only=[101, 102], all_trusted=True), ("unknown", False), "not a member at all")
+        self.assertEqual(self.trust(300, owner=True, only=[300]), ("owner", True))
+        self.assertEqual(self.trust(300, owner=True, only=[300, 101], trusted=[101]), ("owner", True))
+        self.assertEqual(self.trust(300, owner=True, only=[300, 101]), ("owner", False))
+        self.assertEqual(self.trust(None, owner=True, only=[300]), ("owner", False), "its own number unknown: not said closed")
+
+    def next_for(self, login, *more):
+        self.w.publish()
+        here = os.getcwd()
+        os.chdir(self.w.forks[login].work)
+        try:
+            with mock.patch("sys.stdout") as out, mock.patch.object(hive, "LOCAL_REMOTES", True):
+                hive.main(["next", "--project", self.w.repository, "--upstream-url", str(self.w.upstream), "--state", str(self.w.state),
+                           "--login", login, *more])
+        finally:
+            os.chdir(here)
+        return "".join(c.args[0] for c in out.write.call_args_list).splitlines()
+
+    def test_next_says_trust_and_asks_a_trusted_member_whatever_the_bound(self):
+        self.w.set_config({"members": {**hive.DEFAULTS["members"], "most_active": 1, "trusted": [101]}})
+        bob = self.w.fork("bob", 102)
+        self.w.deal(bob, "toy-0002", fresh=True)
+        self.w.run()
+        unknown = self.next_for("alice")
+        self.assertFalse([line for line in unknown if line.startswith("TRUST")], unknown)
+        self.assertTrue(any(line.startswith("WAIT: the project's trusted base covers 1 active member(s)") for line in unknown), unknown)
+        trusted = self.next_for("alice", "--account", "101")
+        self.assertEqual(trusted[0], "TRUST trusted open", trusted)
+        self.assertTrue(any(line.startswith("ASK: ") for line in trusted), trusted)
+        for word in ("0101", "-1", "x", ""):
+            with self.subTest(word=word), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr"):
+                    self.next_for("alice", "--account", word)
+
+    def test_a_reference_projects_check_names_the_tasks_unit(self):
+        config = {"check": "sh bee/check.sh {unit}", "judge": {"kind": "reference"}}
+        self.assertEqual(hive.check_of(config, {"options": {"unit": "read_line"}}), "sh bee/check.sh read_line")
+        for task in ({}, {"options": {}}, {"options": {"unit": "a;b"}}, {"options": {"unit": 7}}, {"options": {"unit": "x" * 41}}):
+            with self.subTest(task=task):
+                self.assertEqual(hive.check_of(config, task), "", "no unit of a unit's name: no CHECK line")
+        self.assertEqual(hive.check_of({"check": "make check"}, {"options": {"unit": "read_line"}}), "make check")
+        example = json.loads((REGISTRY / "examples/reference-project/hive/project.json").read_text())
+        self.assertEqual(example["check"], "sh bee/check.sh {unit}")
+
+    def test_the_launchers_set_aside_names_agents_files_and_not_gits_nor_the_cis(self):
+        """What the local bee's launcher sets aside is what agents read as instructions or settings; git's own files and
+        the CI's are not, and stay protected from every candidate all the same (the judge's list is unchanged)."""
+        for name in (".gitattributes", ".gitmodules"):
+            self.assertNotIn(name, hive.SET_ASIDE_NAMES)
+            self.assertIn(name, hive.PROTECTED_NAMES)
+        self.assertNotIn(".github", hive.SET_ASIDE_DIRS)
+        self.assertIn(".github", hive.PROTECTED_DIRS)
+        for name in ("claude.md", "agents.md", "skill.md", "copilot-instructions.md", ".mcp.json", ".envrc"):
+            self.assertIn(name, hive.SET_ASIDE_NAMES)
+        for name in (".claude", ".cursor", ".vscode", ".devcontainer"):
+            self.assertIn(name, hive.SET_ASIDE_DIRS)
+        self.assertEqual(hive.SET_ASIDE_UNDER_GITHUB, {"instructions", "prompts", "chatmodes", "agents"})
+        self.assertTrue(hive.protected(".github/workflows/ci.yml", []) and hive.protected("src/.gitattributes", []))
 
 
 class TestTheDoctorAndTheNeeds(Base):

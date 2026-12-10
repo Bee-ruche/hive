@@ -75,6 +75,10 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
   LOGIN <login>                   setup: the member the hive credits: the login given, which the origin agrees with
   UPSTREAM <ref>                  setup: the project's branch as this clone fetched it (no command decides on it)
   NOTE <sentence>                 setup: the fork holds settings your tool may have run: stop, tell the user
+  TRUST <owner|trusted> <closed|open>
+                                  next, start: the project's file lifts, for this account, the guards meant for
+                                  unknown accounts (docs/protocol.md, "Three levels of trust"); closed: every account
+                                  that can land code is trusted (said only for the owner and trusted members)
   ASK: <sentence>                 next: no task held, no ask waiting: ask for one (ready)
   ASK-UNANSWERED since <instant>: <sentence>
                                   next: your ask has waited six hours: stop, do not ask again, tell the user
@@ -415,6 +419,14 @@ PROTECTED_DIRS = frozenset((
     ".github", ".claude", ".cursor", ".codex", ".gemini", ".windsurf", ".roo", ".kiro", ".junie", ".vscode",
     ".devcontainer", ".continue", ".amazonq", ".clinerules", ".aider", ".zed", ".idea", ".opencode", ".kilocode", ".trae",
     ".agents", ".augment", ".aiassistant", ".qwen", ".crush", ".warp", ".openhands", ".idx", ".roo"))
+# What the local bee's launcher sets aside out of a clone before an assistant may read it (tools/hive/local.sh, LINKS_PY):
+# what coding agents read as their instructions or settings, and editors as theirs, at any depth. Not git's own files nor
+# the CI's (.gitattributes, .gitmodules, .github), which no agent reads as instructions and which stay protected from
+# candidates all the same (PROTECTED_NAMES, PROTECTED_DIRS); but the folders of .github a coding agent reads
+# (SET_ASIDE_UNDER_GITHUB), and copilot-instructions.md by its name, wherever they lie.
+SET_ASIDE_NAMES = PROTECTED_NAMES - {".gitattributes", ".gitmodules"}
+SET_ASIDE_DIRS = PROTECTED_DIRS - {".github"}
+SET_ASIDE_UNDER_GITHUB = frozenset(("instructions", "prompts", "chatmodes", "agents"))
 ALWAYS_PROTECTED = ("hive/**",)  # at the root: the hive's own files in a project
 # A project holds its own settings and tasks, in its own repository, on the branch it publishes (its default branch):
 # the hive reads them there, at one commit for a whole run (settings_at), and a worker reads them there too
@@ -13989,8 +14001,14 @@ def check_of(config, task):
     """The command of the CHECK line « next » and « start » give: the project's own (« check »); or, for a project whose
     judge is of the proof kind and that names none, the hive's check of the task's proof file (PROOF_CHECK <statement>:
     tools/hive/proof_check.sh, which the local bee's launcher runs in the hive's proof checker, docs/local.md); "" where
-    there is none."""
+    there is none. A project's check that names « {unit} » is the check of one unit, the task's (its options' « unit »,
+    a unit's name as UNIT_NAME holds it: letters, digits, « _ » and « - »), written in its place: for a reference
+    project, whose check takes the unit it builds (« sh bee/check.sh {unit} »); a task that names no such unit has no
+    CHECK line."""
     check = config.get("check", "")
+    if "{unit}" in check:
+        unit = (task.get("options") or {}).get("unit")
+        return check.replace("{unit}", unit) if isinstance(unit, str) and UNIT_NAME.match(unit) else ""
     if check or (config.get("judge") or {}).get("kind", "common") != "proof":
         return check
     files = task.get("files") or []
@@ -17062,6 +17080,31 @@ def base_full(feed, login):
     return cover
 
 
+def account_given(value):
+    """--account: a GitHub account's number, a whole number written in digits, as GitHub answers it."""
+    if not re.fullmatch(r"[1-9][0-9]{0,11}", value or ""):
+        raise argparse.ArgumentTypeError("a GitHub account's number (digits)")
+    return int(value)
+
+
+def worker_trust(config, account):
+    """(level, closed) for this worker, from the project's file (docs/protocol.md, "Three levels of trust"): level
+    « owner » when it works as the repository's owner from the project's own branches (OWN_BRANCHES), « trusted » when
+    the file trusts its account (members.all_trusted, or its number in members.trusted, the launcher giving that number:
+    --account), « unknown » otherwise; closed: every account that can land code is trusted (members.all_trusted, or
+    each account members.only lists named in members.trusted, the owner's own number standing for itself). It decides
+    nothing of the run's: the run reads the same file (unguarded). The worker's own protections are its owner's to
+    lift (docs/trusted.md): this only says whether the project's file allows it."""
+    members = config["members"]
+    only, named, everyone = members["only"], members.get("trusted") or [], members.get("all_trusted") is True
+    owner = bool(OWN_BRANCHES["prefix"])
+    member = only is None or account in only if account is not None else True
+    level = "owner" if owner else "trusted" if member and (everyone or (account is not None and account in named)) else "unknown"
+    closed = everyone or (isinstance(only, list) and bool(only)
+                          and all(a in named or (owner and account is not None and a == account) for a in only))
+    return level, closed and level != "unknown"
+
+
 def probe_in_feed(feed, task_id):
     """True if the project's own run, as its feed shows, knows this task for a probe: its entry says « probe » and how
     many answers it asks, a whole number within the bound, which a run at a commit before probes never writes. The
@@ -17335,6 +17378,9 @@ def cmd_next(args):
     fork = own_fork(clone, args.project, args.login, args.fork)
     config, tasks, commit = hive_project(clone, args.project, args.upstream_url, with_commit=True)
     paused_now = "WAIT: the project is paused: the hive deals nothing and judges nothing for now"
+    level, closed = worker_trust(config, getattr(args, "account", None))
+    if level != "unknown":
+        print(f"TRUST {level} {'closed' if closed else 'open'}")
     if config.get("paused"):
         print(paused_now)
         return
@@ -17357,7 +17403,7 @@ def cmd_next(args):
     again = max(1, config["deal_hours"] - WORK_MARGIN_HOURS)
     deal, wait = my_deal(feed, args.login)
     if deal is None:
-        covered = None if wait else base_full(feed, args.login)
+        covered = None if wait or level != "unknown" else base_full(feed, args.login)  # (the bound holds back no trusted account: unguarded)
         asked = None if wait or covered is not None else waiting_ask(clone, fork, args.login, state)
         if wait:
             print(f"WAIT until {wait}: your last deal ended without an accepted candidate; the hive deals you nothing before then")
@@ -17832,6 +17878,9 @@ def cmd_start(args):
     if removed:
         print(f"REMOVED {removed} leftover file(s) or folder(s) of an earlier run")
     print(f"STARTED {branch} at {tip}")
+    level, closed = worker_trust(config, getattr(args, "account", None))
+    if level != "unknown":  # (the local bee's launcher keeps it with STARTED: docs/trusted.md)
+        print(f"TRUST {level} {'closed' if closed else 'open'}")
     # The project's check again, as « next » gave it: the local bee's launcher keeps this line with STARTED, and runs it
     # in the sandbox itself (local.sh sandbox --check), so that no assistant copies a project's text into a command.
     check = check_of(config, task)
@@ -18128,16 +18177,18 @@ def cmd_release(args):
             push(store, fork, commit, RELEASE_BRANCH.format(task=task["id"]))
     if slot is None:
         print(f"RELEASED {commit}")
+    trusted = worker_trust(config, getattr(args, "account", None))[0] != "unknown"  # (no wait: unguarded)
+    waits = "and deals you again at its next run (the project trusts you: no wait)" if trusted else f"then deals you nothing for {config['backoff_hours']} hour(s)"
     if args.because == "cannot_run":
         print("THEN: stop here, and ask for no task: this machine cannot run the project's sandbox. The hive ends the deal at its next "
               "run (about an hour). Tell the user, and ask again only from a machine that runs it")
     elif args.because == "assistant_refused":
         print(f"THEN: stop here, and tell the user which task your assistant would not do. The hive ends the deal at its next run (about an "
-              f"hour), then deals you nothing for {config['backoff_hours']} hour(s); this makes no task stuck. Once that wait is over, "
+              f"hour), {waits}; this makes no task stuck. Once that wait is over, "
               "the next run of this worker asks again (next says ASK): another task may suit your assistant")
     else:
-        print(f"THEN: stop here. The hive ends the deal at its next run (about an hour), then deals you nothing for {config['backoff_hours']} "
-              "hour(s), as after a refused candidate. Once that wait is over, the next run of this worker asks again (next says ASK)")
+        print(f"THEN: stop here. The hive ends the deal at its next run (about an hour), {waits}"
+              ", as after a refused candidate. Once that wait is over, the next run of this worker asks again (next says ASK)")
 
 
 # Trusted account's side: duty, at the root of the clone of the account's own fork. A trusted account is one the project's
@@ -18602,6 +18653,10 @@ def main(argv=None):
         if pushes:
             p.add_argument("--no-push", action="store_true", help="make the commit without pushing it")
 
+    def account_flag(p):
+        p.add_argument("--account", type=account_given, help="the local bee's launcher only: the number of the GitHub account this machine pushes as, "
+                                                             "as GitHub answered it: whether the project's file trusts it (TRUST)")
+
     def hands_over(p):
         p.add_argument("--hand-over", help="the local bee's launcher only: write what would be pushed into this empty folder, for the "
                                            "launcher to push, in place of the push")
@@ -18645,12 +18700,14 @@ def main(argv=None):
     p.set_defaults(run=cmd_setup)
     p = sub.add_parser("next", help="volunteer: what to do now (the task the hive dealt you, ask for one, or wait)")
     worker_side(p)
+    account_flag(p)
     needs_flags(p)
     p.add_argument("--state", required=True, help="a clone of the project's branch hive-state (the hive's state for it)")
     p.set_defaults(run=cmd_next)
     p = sub.add_parser("start", help="volunteer: set aside what an earlier run left, put the clone on the task's branch at the "
                                      "project's tip, and show that its work tree holds that tip's files and nothing else (before the work)")
     worker_side(p)
+    account_flag(p)
     needs_flags(p)
     p.add_argument("--task", required=True)
     p.add_argument("--deal", required=True, help="the deal's instant, as « next » printed it")
@@ -18683,6 +18740,7 @@ def main(argv=None):
     p = sub.add_parser("release", help="volunteer: give back the deal you hold, when the task is out of your reach or this machine cannot "
                                        "run the project's sandbox (pushes the release to your fork)")
     worker_side(p, pushes=True)
+    account_flag(p)
     hands_over(p)
     p.add_argument("--state", required=True, help="a clone of the project's branch hive-state (the hive's state for it)")
     p.add_argument("--task", required=True)

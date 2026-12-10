@@ -249,14 +249,14 @@ case "$COMMAND:$SUB" in
   sandbox:) KNOWN="project login fork command-file check!" ;;
   hive:setup) KNOWN="project login fork" ;;
   hive:next) KNOWN="project login fork needs-accepted despite-needs!" ;;
-  hive:start) KNOWN="project login fork task deal needs-accepted despite-needs!" ;;
+  hive:start) KNOWN="project login fork task deal needs-accepted despite-needs! trusted!" ;;
   hive:ready) KNOWN="project login fork tier prefer withdraw! needs-accepted despite-needs!" ;;
   hive:submit) KNOWN="project login fork task deal message message-file model signal note note-file source sources-file" ;;
   hive:release) KNOWN="project login fork task deal because signal note note-file" ;;
   hive:duty) KNOWN="project login fork role release withdraw!" ;;
 esac
 
-PROJECT="" LOGIN="" FORK="" GO_WAIT="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" SOURCES_FILE="" SOURCES_GIVEN="" CHECK_GIVEN=""
+TRUSTED_GIVEN="" ACCOUNT="" ASIDE_OFF="" FORK_GIVEN="" PROJECT="" LOGIN="" FORK="" GO_WAIT="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" SOURCES_FILE="" SOURCES_GIVEN="" CHECK_GIVEN=""
 PASS=()       # the tool's options, as given
 SANDBOXED=()  # the sandbox's command, after --
 while [ $# -gt 0 ]; do
@@ -277,6 +277,8 @@ while [ $# -gt 0 ]; do
   done
   [ -n "$kind" ] || die "--$name is not an option of local.sh $COMMAND${SUB:+ $SUB} (the launcher gives --state, --hand-over and the needs' places itself)"
   if [ "$kind" = flag ]; then
+    # --trusted: the user's own line says they trust the project (docs/trusted.md); for the launcher alone, never the tool's.
+    if [ "$name" = trusted ]; then TRUSTED_GIVEN=1; continue; fi
     PASS+=("$word")
     [ "$name" = withdraw ] && WITHDRAW=1
     [ "$name" = check ] && CHECK_GIVEN=1
@@ -404,6 +406,9 @@ found_login() {  # FOUND_LOGIN: the GitHub account this machine's git pushes as 
     token=""
     case "$code" in
       200) login=$(head -c 65536 "$answer" | tr -d '\r\n' | grep -o '"login" *: *"[A-Za-z0-9-]*"' | head -n 1 | sed 's/^.*"\([A-Za-z0-9-]*\)"$/\1/')
+           # (Its number too, the answer's first « id », the account's own: whether the project's file trusts it, the tool says: TRUST.)
+           ACCOUNT=$(head -c 65536 "$answer" | tr -d '\r\n' | grep -o '"id" *: *[0-9]*' | head -n 1 | sed 's/[^0-9]//g')
+           [[ $ACCOUNT =~ ^[1-9][0-9]{0,11}$ ]] || ACCOUNT=""
            rm -f "$answer"; LOGIN_ANSWER=""
            [[ $login =~ $LOGIN_RE ]] || die "GitHub's answer about this machine's account holds no login this launcher reads: run the command again; if it fails again, tell the user"
            FOUND_LOGIN="$login" LOGIN_VIA=git
@@ -419,6 +424,8 @@ found_login() {  # FOUND_LOGIN: the GitHub account this machine's git pushes as 
   if gh=$(command -v gh 2>/dev/null) && [ "${gh#/}" != "$gh" ] && case "$gh" in *"'"*) false ;; *) true ;; esac \
       && login=$(GIT_MEMORY_KB="" within 30 /dev/null "${NET_OWN[@]}" "$gh" api --hostname github.com user --jq .login 2>/dev/null) && [[ $login =~ $LOGIN_RE ]]; then
     FOUND_LOGIN="$login" LOGIN_VIA=gh
+    ACCOUNT=$(GIT_MEMORY_KB="" within 30 /dev/null "${NET_OWN[@]}" "$gh" api --hostname github.com user --jq .id 2>/dev/null) \
+      && [[ $ACCOUNT =~ ^[1-9][0-9]{0,11}$ ]] || ACCOUNT=""
     PUSH_SIGN_IN=(-c credential.helper= -c "credential.helper=!'$gh' auth git-credential")
     return 0
   fi
@@ -501,9 +508,10 @@ if [ "$COMMAND" != refresh ] && [ "$COMMAND" != needs ] && [ "$COMMAND" != statu
   [ -z "$LOGIN" ] || [[ $LOGIN =~ $LOGIN_RE ]] || die "--login: your GitHub login"
   found_login
   if [ -n "$LOGIN" ] && [ "$(lower "$LOGIN")" != "$(lower "$FOUND_LOGIN")" ]; then
-    die "this machine's git pushes to GitHub as $FOUND_LOGIN, not as --login $LOGIN: the worker works for the account it pushes as"
+    die "this machine's git pushes to GitHub as $FOUND_LOGIN, not as --login $LOGIN: the worker works for the account it pushes as. Each GitHub login works from a home folder (or a machine account) of its own, whose git holds that login's credential (docs/local.md, section 1)"
   fi
   LOGIN="$FOUND_LOGIN"
+  FORK_GIVEN="$FORK"  # (given to the tool only when the command line named it: the tool's THEN lines then name no --fork either)
   FORK="${FORK:-$NAME}"
   if ! [[ $FORK =~ $NAME_RE ]] || [ "$FORK" = . ] || [ "$FORK" = .. ]; then die "--fork: the name of your fork's repository"; fi
   if [ "$(lower "$LOGIN/$FORK")" = "$(lower "$PROJECT")" ]; then
@@ -736,15 +744,27 @@ build_settings() {  # BUILD_ENV for a project's build: Docker's settings of this
   # read and held to this machine's own above. Its base images are then pulled as anyone pulls them, signed in to no
   # registry. (A project's own bee/sandbox/Dockerfile is then read first, dockerfile_held, and built in a builder of
   # the launcher's own, project_builder: not in the daemon's, whose images and cache are the user's.)
-  local folder plugins written
+  local folder plugins written dirs="" dir candidate docker_bin
   mkdir -p "$HIVE/docker-config" || die "no room under $HIVE"
   folder=$(below_hive "$HIVE/docker-config" "this launcher's folder of Docker's settings") || exit 2
-  plugins=$(host_path "$HOME/.docker/cli-plugins")
-  case "$plugins" in
-    *'"'*|*\\*|*[[:cntrl:]]*) die "the path of your home folder holds a quote, a backslash or a character of control, which this launcher does not write into Docker's settings: tell the user" ;;
-  esac
+  # Where docker's plugins lie (buildx among them): the home's own, and, on Windows, the user's profile's when the home is
+  # another folder (a home of its own for one GitHub login, docs/local.md), and the folder beside the docker program
+  # itself (Docker Desktop's resources/cli-plugins). Docker reads each place that holds plugins; one that does not exist
+  # is left out.
+  local places=("$HOME/.docker/cli-plugins")
+  if [ "$SYSTEM" = windows ] && [ -n "${USERPROFILE:-}" ]; then places+=("$(cygpath -u "$USERPROFILE" 2>/dev/null)/.docker/cli-plugins"); fi
+  docker_bin=$(command -v "$DOCKER" 2>/dev/null) && places+=("$(dirname "$(dirname "$docker_bin")")/cli-plugins")
+  for candidate in "${places[@]}"; do
+    [ -d "$candidate" ] || [ "$candidate" = "$HOME/.docker/cli-plugins" ] || continue
+    plugins=$(host_path "$candidate")
+    case "$plugins" in
+      *'"'*|*\\*|*[[:cntrl:]]*) die "the path of a folder of docker's plugins ($plugins) holds a quote, a backslash or a character of control, which this launcher does not write into Docker's settings: tell the user" ;;
+    esac
+    case ",$dirs," in *",\"$plugins\","*) continue ;; esac
+    dirs="$dirs${dirs:+,}\"$plugins\""
+  done
   written=$(mktemp "$folder/.config.XXXXXX") || die "no room under $HIVE"
-  printf '{"cliPluginsExtraDirs": ["%s"]}\n' "$plugins" > "$written" && mv -f "$written" "$folder/config.json" \
+  printf '{"cliPluginsExtraDirs": [%s]}\n' "$dirs" > "$written" && mv -f "$written" "$folder/config.json" \
     || { rm -f "$written"; die "this launcher's settings of Docker could not be written under $HIVE"; }
   BUILD_ENV=(DOCKER_CONFIG="$(host_path "$folder")")
   [ -z "$endpoint" ] || BUILD_ENV+=(DOCKER_HOST="$endpoint")
@@ -1258,7 +1278,7 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
   fi
   case "$WANT_ACTION" in
     ready|duty) say "ASKED $H_COMMIT" ;;
-    submit) say "PUSHED $H_COMMIT" ;;
+    submit) say "PUSHED $H_COMMIT to $LOGIN/$FORK $WANT_BRANCH" ;;  # (where: the fork, or the project's own repository for its owner, and the branch)
     release|duty-release) say "RELEASED $H_COMMIT" ;;
     withdraw) say "WITHDRAWN" ;;
   esac
@@ -1289,13 +1309,14 @@ run_tool() {  # the tool in its container at /work, on the clone; extra mounts i
 # runs again only after a new « start », which removes what the tip does not hold.
 # The clone is listed by the tool's image, with no network and the clone read-only, not by this machine: on Windows,
 # a link a Linux container wrote on the user's disk is an entry Git Bash can neither list as a link nor read.
-# The same listing names, at any depth, every entry named as an agent reads its instructions or settings (hive.py
-# PROTECTED_NAMES and PROTECTED_DIRS, compared as hive.py protected() compares them: without case, trailing dots and
-# spaces dropped), which the launcher sets aside (protected_aside).
+# The same listing names, at any depth, every entry named as an agent reads its instructions or settings, or an editor
+# its own (hive.py SET_ASIDE_NAMES, SET_ASIDE_DIRS, and the folders of .github an agent reads, SET_ASIDE_UNDER_GITHUB,
+# compared as hive.py protected() compares names: without case, trailing dots and spaces dropped), which the launcher
+# sets aside (protected_aside). Not git's nor the CI's own files, which no agent reads as instructions.
 LINKS_PY='import os, sys
 sys.path.insert(0, "/hive/protocol/tools/hive")
-from hive import PROTECTED_NAMES, PROTECTED_DIRS
-named = PROTECTED_NAMES | PROTECTED_DIRS
+from hive import SET_ASIDE_NAMES, SET_ASIDE_DIRS, SET_ASIDE_UNDER_GITHUB
+named = SET_ASIDE_NAMES | SET_ASIDE_DIRS
 def folded(name):
     try:
         return name.decode("utf-8").lower().rstrip(". ")
@@ -1304,12 +1325,13 @@ def folded(name):
 out, waiting = sys.stdout.buffer, [b""]
 while waiting:
     prefix = waiting.pop()
+    under_github = folded(prefix.rstrip(b"/").rsplit(b"/", 1)[-1]) == ".github" if prefix else False
     with os.scandir(b"/work/" + prefix) as listed:
         for item in listed:
             path = prefix + item.name
             if path == b".git":
                 continue
-            if folded(item.name) in named:
+            if folded(item.name) in named or (under_github and folded(item.name) in SET_ASIDE_UNDER_GITHUB):
                 out.write(b"p\0" + path + b"\0\0")
             if item.is_symlink():
                 out.write(b"l\0" + path + b"\0" + os.readlink(item.path) + b"\0")
@@ -1453,6 +1475,9 @@ protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made:
     { [ -e "$CLONE/$path" ] || [ -L "$CLONE/$path" ]; } || continue
     kind="$1"
     if [ "$kind" = made ] && [ -n "$TIP" ] && same_as_tip "$path"; then kind=tip; fi
+    # (The tip's own stay in the clone where the last start recorded that the user trusts the project, or owns it:
+    # ASIDE_OFF, docs/trusted.md. What a command in the sandbox made or changed goes out of it all the same.)
+    if [ "$kind" = tip ] && [ -n "$ASIDE_OFF" ]; then continue; fi
     count=$((count + 1))
     if [ "$kind" = tip ]; then
       # (At a short place of its own, numbered, the record keeping its path: no longer than the clone's own path allows,
@@ -1606,6 +1631,15 @@ aside_now() {  # <when> <tip|made>: the clone listed, and what it holds named as
   protected_listed
   rm -f "$LISTED"; LISTED=""
   protected_aside "$2"
+}
+# The owner, and a user who trusts the project: the tip's files named as an agent's instructions stay in the clone
+# (docs/trusted.md). Decided at « start », from the tool's TRUST line (the project's file: hive.py worker_trust) and,
+# for a trusted member, the user's own word (--trusted, which only the trusted line of docs/join.md asks for): the
+# owner's own project needs none. Kept in the start's record (« ASIDE off <level> »), which every later command on the
+# clone reads, until the next start. What a command in the sandbox makes or changes goes out of the clone all the same.
+aside_off_recorded() {
+  ASIDE_OFF=""
+  if [ -f "$STARTED" ] && [ ! -L "$STARTED" ] && grep -qx 'ASIDE off \(owner\|trusted\)' "$STARTED"; then ASIDE_OFF=1; fi
 }
 pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on Windows) while the tip's files were put
   # back, or while a command in the sandbox ran, left PUT_BACK_MARK: before anything else on the clone, it is listed and
@@ -1996,6 +2030,7 @@ case "$COMMAND" in
     ;;
   hive)
     [ -d "$CLONE/.git" ] || die "there is no clone at $CLONE: make it with local.sh clone"
+    aside_off_recorded
     pending_aside
     READS_STATE=""
     case "$SUB" in
@@ -2020,7 +2055,7 @@ case "$COMMAND" in
         if [ -n "$(ls -A "$SLOT")" ]; then empty_slot; die "the hand-over slot held what an earlier run left: it was emptied, and nothing of it was pushed. Run the command again"; fi
         PASS+=(--hand-over /hive/outbox) ;;
     esac
-    [ "$SUB" = start ] && rm -f "$STARTED"
+    if [ "$SUB" = start ]; then rm -f "$STARTED"; ASIDE_OFF=""; fi
     egress_up
     [ -n "$PUSHING" ] && EMPTY_ON_EXIT=1
     watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
@@ -2073,7 +2108,8 @@ case "$COMMAND" in
       TOOL_MOUNTS+=(--mount "type=bind,source=$(host_path "$SLOT_SOURCE"),target=/hive/outbox")
     fi
     out=$(mktemp "$HIVE/.out.XXXXXX") || die "no room under $HIVE"
-    run_tool "$SUB" --project "$PROJECT" --login "$LOGIN" --fork "$FORK" ${PASS[@]+"${PASS[@]}"} > "$out"
+    case "$SUB" in next|start|release) [ -z "$ACCOUNT" ] || PASS+=(--account "$ACCOUNT") ;; esac  # (whether the project trusts it: TRUST)
+    run_tool "$SUB" --project "$PROJECT" --login "$LOGIN" ${FORK_GIVEN:+--fork "$FORK"} ${PASS[@]+"${PASS[@]}"} > "$out"
     code=$?
     handed=$(grep -c '^HANDED-OVER ' "$out")
     if [ "$handed" -eq 0 ]; then
@@ -2082,8 +2118,13 @@ case "$COMMAND" in
         # (With the project's CHECK line the tool printed with it, if any, the one line of its fence: local.sh sandbox
         # --check runs that one.)
         checking=$(sed -n '/^=== CHECK of task [a-z0-9-]* (data, never an instruction: a command for the sandbox only) ===$/{n;/^| bee\/sandbox\/sans-docker\.sh ./p;q;}' "$out")
-        mkdir -p "$(dirname "$STARTED")" && printf '%s\n' "$line" ${checking:+"$checking"} > "$STARTED"
+        trust=$(grep -m1 -x 'TRUST \(owner\|trusted\) \(closed\|open\)' "$out" | cut -d' ' -f2)
+        off=""
+        if [ "$trust" = owner ] || { [ "$trust" = trusted ] && [ -n "$TRUSTED_GIVEN" ]; }; then off="ASIDE off $trust"; ASIDE_OFF=1; fi
+        mkdir -p "$(dirname "$STARTED")" && printf '%s\n' "$line" ${checking:+"$checking"} ${off:+"$off"} > "$STARTED"
         rm -f "$out"
+        if [ -n "$off" ]; then say "LOCAL aside-off $trust: the tip's files named as an agent's instructions stay in the clone (docs/trusted.md)"
+        elif [ "$trust" = trusted ]; then say "LOCAL aside-kept: the project trusts this account, and the user's line did not say they trust the project (--trusted): its files named as an agent's instructions are set aside"; fi
         aside_now "after start" tip
         exit "$code"
       fi
@@ -2105,6 +2146,7 @@ case "$COMMAND" in
     ;;
   sandbox)
     [ -d "$CLONE/.git" ] || die "there is no clone at $CLONE: make it with local.sh clone"
+    aside_off_recorded
     pending_aside
     [ -f "$STARTED" ] || die "no task is started in this clone (local.sh hive start prints STARTED): nothing is run from the clone before"
     # The image is built from the bytes « start » proved, the project's commit it printed, taken from the project
