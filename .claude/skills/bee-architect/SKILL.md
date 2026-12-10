@@ -606,10 +606,11 @@ otherwise, even where your tools could: a rule that guards the project is set by
    on the architect's word, once the founder's is given (section 8). If a brief asks for the invitation values, or
    others, from the first commit: keep, setting by setting, the more restrictive value of the two (the longer wait,
    the fewer deals, a bound on active members rather than none; where the two cannot be ordered, trial's), with
-   `members.only` the architect's account alone whatever is asked. The age floor is no wait: with
-   `members.only` the architect's account alone, it guards nothing and shuts that account out while it is younger, so
-   keep trial's 0 whatever is asked (or a floor no higher than that account's age, if the architect says so). Write the values asked in the charter as the next
-   step, and say so in your report.
+   `members.only` the architect's account alone whatever is asked. "More restrictive" binds the wait, the deals and
+   the bound on active members; **the age floor is the one exception**: with the architect's account alone listed,
+   it guards nothing and shuts that account out while it is younger, so trial's 0 is kept even where a brief asks
+   more. A floor at or below that account's age is the architect's call, never a floor above it. Write the values
+   asked in the charter as the next step, and say so in your report.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in its two `uses`
    lines (a third with the page's job), and those of `.github/workflows/judge-check.yml`'s checkout of the hive,
    replaced by the commit you took (on the hive's main): three lines (four with the page's job), one commit, on

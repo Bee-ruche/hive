@@ -26620,7 +26620,7 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertEqual(self.word(lines, "tasks"), "WRONG")
         self.assertIn("no account the project lists can take a task (the one account is younger than the floor;", self.text(lines, "tasks"))
         self.assertIn("4 dealable now", self.text(lines, "tasks"))
-        self.assertEqual(self.said(lines, "members-age"), [("NOTE", "of the 1 account(s) listed, 1 the hive would not read as a member's now, or the doctor "
+        self.assertEqual(self.said(lines, "members-age"), [("NOTE", "of the 1 account(s) asked of GitHub, 1 the hive would not read as a member's now, or the doctor "
                                                                     "could not tell: 101 (38 day(s) old); the hive reads the fork of none younger than 90 "
                                                                     "day(s) (members.min_account_age_days, the lead's to set: hive/settings.json)")])
         self.assertEqual(self.said(lines, "members-owner"), [], "the repository is an organization's")
@@ -26671,6 +26671,12 @@ class TestTheDoctorAndTheMembers(Base):
         self.members(None, floor=0)
         lines = self.run_doctor()[1]
         self.assertIn("any account, one made today included, is read as a member's", self.text(lines, "members"))
+        self.assertEqual([w for w, _ in self.said(lines, "members")], ["OK", "WRONG"], "a project open to every account keeps a floor")
+        # A floor of 0 takes an account made a moment ago, whatever this machine's clock says.
+        self.members([101], floor=0)
+        self.users[101] = {"id": 101, "type": "User", "created_at": hive.iso(hive.now() + hive.dt.timedelta(minutes=5))}
+        code, lines = self.run_doctor("--network")
+        self.assertEqual((code, self.word(lines, "members-age")), (0, "OK"), lines)
 
     def test_the_trial_preset_asks_no_age_and_the_others_keep_90(self):
         entry = next(e for e in json.loads((REGISTRY / "hive/settings.json").read_text())["settings"] if e.get("key") == "members.min_account_age_days")

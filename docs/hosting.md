@@ -191,9 +191,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   gain left without one, beside others that have one, is a DECIDE line. `hive.py measure` proposes the floors.
 - `members`: `members.only` and `members.banned` as the rule that decides whose fork is read takes them: whose
   accounts, how old, how many banned; an empty `only` is a NOTE (no fork is read). A file that names an account any
-  other way (a login in `only`, digits written as text in `banned`) does not load: the `settings` line says why. A NOTE
-  when `min_account_age_days` is 0 and the file lists more than one account, or none (the trial's value, for the
-  lead's own account alone).
+  other way (a login in `only`, digits written as text in `banned`) does not load: the `settings` line says why. When
+  `min_account_age_days` is 0: a NOTE for a file that lists more than one account, WRONG for one open to every account
+  (0 is the trial's value, for the lead's own account alone).
 - `members-age`, for a project that lists its members: CANNOT unless the command is given `--network`. With it, each
   listed account (20 at most) is asked of GitHub's public API, with no account: OK when each is a person's and as old
   as the floor; a NOTE naming each that is younger, not a person's, or whose answer could not be read.

@@ -12124,7 +12124,7 @@ def doctor_members(out, seen):
                + " and ".join(key for key, bound in bounds.items() if bound == cover)))
     floor = members["min_account_age_days"]
     if floor == 0 and (only is None or len(only) > 1):
-        out.say("NOTE", "members", "members.min_account_age_days is 0: " + ("any account, one made today included, is read as a member's"
+        out.say("WRONG" if only is None else "NOTE", "members", "members.min_account_age_days is 0: " + ("any account, one made today included, is read as a member's"
                                    if only is None else f"the {len(only)} accounts listed are read whatever their age")
                 + " (the trial preset's value, for the lead's own account alone; the invitation and open presets ask 90): the setting is the lead's")
     reach = members_reach(seen)
@@ -12138,7 +12138,7 @@ def doctor_members(out, seen):
         said.append(f"{account} ({why})")
     if reach["young"] or reach["barred"]:
         young = [f"{account} ({days} day(s) old)" for account, days in reach["young"]]
-        out.say("NOTE", "members-age", f"of the {len(only)} account(s) listed, {len(young) + len(said)} the hive would not read as a member's now, or the doctor could not tell: "
+        out.say("NOTE", "members-age", f"of the {reach['asked']} account(s) asked of GitHub, {len(young) + len(said)} the hive would not read as a member's now, or the doctor could not tell: "
                 + ", ".join(young + said) + (f"; the hive reads the fork of none younger than {floor} day(s) (members.min_account_age_days, the "
                                              "lead's to set: hive/settings.json)" if young else ""))
     else:
@@ -12146,19 +12146,14 @@ def doctor_members(out, seen):
                 + (f"; {len(only) - reach['asked']} more not asked (the doctor asks {MEMBERS_ASKED_MOST} at most)" if len(only) > reach["asked"] else ""))
     if reach["owner"] is not None:
         alone = only == [reach["owner"]]
-        if reach["own_path"]:
-            out.say("OK", "members-owner", f"the account {reach['owner']}, listed, owns the repository: it works as a bee from the project's own "
-                                           f"branches ({OWN_PREFIX}…), as docs/join.md, \"The project's owner, as its own bee\", says")
-        else:
-            out.say("WRONG" if alone else "NOTE", "members-owner",
-                    f"the account {reach['owner']}" + (", the one listed," if alone else ", listed,") + " owns the repository: GitHub lets no "
-                    "account fork its own repository, and the hive this project pins reads no other place of that account's: "
-                    + ("nobody can take a task" if alone else "that account cannot take a task")
-                    + ". Move the repository to an organization, or invite another account (.claude/skills/bee-architect/, section 4)")
+        out.say("WRONG" if alone else "NOTE", "members-owner",
+                f"the account {reach['owner']}" + (", the one listed," if alone else ", listed,") + " owns the repository: GitHub lets no "
+                "account fork its own repository, and the hive this project pins reads no other place of that account's: "
+                + ("nobody can take a task" if alone else "that account cannot take a task")
+                + ". Move the repository to an organization, or invite another account (.claude/skills/bee-architect/, section 4)")
 
 
 MEMBERS_ASKED_MOST = 20  # the listed accounts the doctor asks GitHub about with --network (GitHub answers 60 questions an hour with no account)
-OWN_PREFIX = ""  # (the project's owner reads no branch of its own repository as a member's in this hive: members_reach)
 
 
 def doctor_github(path):
@@ -12213,7 +12208,7 @@ def members_reach(seen):
             cannot.add(account)
             continue
         days = (instant - parse_iso(user["created_at"])).days
-        if days < floor:
+        if floor and days < floor:  # (a floor of 0 takes every age: no clock of this machine's, a little behind GitHub's, says otherwise)
             reach["young"].append((account, days))
             cannot.add(account)
     repository = doctor_github(f"repos/{seen.config['repo']}")
