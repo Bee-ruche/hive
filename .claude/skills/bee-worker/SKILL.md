@@ -100,8 +100,8 @@ UPSTREAM <ref>                  setup: the project's branch as this clone fetche
 NOTE <sentence>                 setup: the fork holds settings your tool may have run: stop, tell the user
 TRUST <owner|trusted> <closed|open>
                                 next, start: the project's file lifts, for this account, the guards meant for
-                                unknown accounts (docs/protocol.md, "Three levels of trust"); closed: every account
-                                that can land code is trusted (said only for the owner and trusted members)
+                                unknown accounts (docs/protocol.md, "Three levels of trust"); closed: the file lists its
+                                members and each is trusted or the owner (said only for the owner and trusted members)
 ASK: <sentence>                 next: no task held, no ask waiting: ask for one (ready)
 ASK-UNANSWERED since <instant>: <sentence>
                                 next: your ask has waited six hours: stop, do not ask again, tell the user

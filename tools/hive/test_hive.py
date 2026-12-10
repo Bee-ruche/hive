@@ -27182,9 +27182,31 @@ class TestThreeLevelsOfTrust(Base):
         self.assertTrue(hive.eligible({"id": 102, "login": "bob"}, Api(), {"members": {**members, "all_trusted": True}}, instant, {}))
         self.assertTrue(hive.eligible({"id": 300, "login": "lead", "own": True}, Api(), {"members": {**members, "only": [300]}}, instant, {}),
                         "the owner, read in its own repository")
+        self.assertFalse(hive.eligible({"id": 102, "login": "bob", "own": True}, Api(), {"members": {**members, "only": [300]}}, instant, {}),
+                         "an own repository whose owner the file does not list: nothing")
+        self.assertFalse(hive.unguarded({"members": {**members, "only": [300]}}, 102, 300), "only the owner the run read")
         self.assertFalse(hive.eligible({"id": 101, "login": "alice"}, Api("Organization"), config, instant, {}), "a person's account all the same")
         self.assertFalse(hive.eligible({"id": 101, "login": "alice"}, Api(), {"members": {**members, "banned": ["alice"]}}, instant, {}),
                          "banned by its login: the ban wins")
+
+    def test_the_next_deal_after_an_acceptance_holds_the_days_count_for_an_unknown_member_alone(self):
+        """A candidate and an ask pushed together: the task kept for after the judging is dealt once the candidate is
+        accepted, held to the same rules by the plan and by the step that writes (apply). With one deal a day, an
+        unknown member's day is used by the deal it answered, and it waits for the next run; a trusted one is dealt in
+        the same run."""
+        for members, dealt in (({}, 1), ({"trusted": [101]}, 2), ({"all_trusted": True}, 2)):
+            with self.subTest(members=members):
+                world, alice = self.world({**members, "deals_per_day": 1})
+                alice.ready()
+                world.run()
+                first = self.one(self.dealt(world))
+                with self.at("12:30:00"):
+                    alice.attempt(first["task"], first["at"])
+                    alice.ready()
+                    self.assertEqual(self.one(world.run())["result"], "accepted")
+                    self.assertEqual(len(self.dealt(world)), dealt)
+                    world.run()
+                    self.assertEqual(len(self.dealt(world)), 2, "at the next run, the accepted deal left out of the day's count")
 
     def test_the_bound_on_active_members_neither_holds_back_nor_counts_a_trusted_member(self):
         world, alice = self.world({"most_active": 1, "trusted": [101]})
@@ -27257,15 +27279,20 @@ class TestTheTrustedWorker(Base):
         self.assertEqual(self.trust(101), ("unknown", False))
         self.assertEqual(self.trust(101, trusted=[102]), ("unknown", False))
         self.assertEqual(self.trust(101, trusted=[101]), ("trusted", False), "open to every account: someone unknown may land code")
-        self.assertEqual(self.trust(101, all_trusted=True), ("trusted", True))
-        self.assertEqual(self.trust(None, all_trusted=True), ("trusted", True))
+        self.assertEqual(self.trust(101, all_trusted=True), ("trusted", False), "open to every account: never closed, whatever it trusts")
+        self.assertEqual(self.trust(None, all_trusted=True), ("unknown", False), "no number: fail closed")
+        self.assertEqual(self.trust(None, trusted=[101], only=[101]), ("unknown", False))
+        self.assertEqual(self.trust(101, only=[101, 102], all_trusted=True), ("trusted", True))
+        self.assertEqual(self.trust(101, only=[101, 300], all_trusted=True, owner=False), ("trusted", True))
         self.assertEqual(self.trust(101, only=[101, 102], trusted=[101, 102]), ("trusted", True))
         self.assertEqual(self.trust(101, only=[101, 102], trusted=[101]), ("trusted", False))
         self.assertEqual(self.trust(103, only=[101, 102], all_trusted=True), ("unknown", False), "not a member at all")
         self.assertEqual(self.trust(300, owner=True, only=[300]), ("owner", True))
         self.assertEqual(self.trust(300, owner=True, only=[300, 101], trusted=[101]), ("owner", True))
         self.assertEqual(self.trust(300, owner=True, only=[300, 101]), ("owner", False))
-        self.assertEqual(self.trust(None, owner=True, only=[300]), ("owner", False), "its own number unknown: not said closed")
+        self.assertEqual(self.trust(None, owner=True, only=[300]), ("unknown", False), "its own number unknown: fail closed")
+        self.assertEqual(self.trust(301, owner=True, only=[300]), ("unknown", False), "the owner's number not listed: no owner level")
+        self.assertEqual(self.trust(300, owner=True, only=None), ("unknown", False), "a project open to every account reads no owner's branch")
 
     def next_for(self, login, *more):
         self.w.publish()
@@ -27305,19 +27332,18 @@ class TestTheTrustedWorker(Base):
         example = json.loads((REGISTRY / "examples/reference-project/hive/project.json").read_text())
         self.assertEqual(example["check"], "sh bee/check.sh {unit}")
 
-    def test_the_launchers_set_aside_names_agents_files_and_not_gits_nor_the_cis(self):
-        """What the local bee's launcher sets aside is what agents read as instructions or settings; git's own files and
-        the CI's are not, and stay protected from every candidate all the same (the judge's list is unchanged)."""
-        for name in (".gitattributes", ".gitmodules"):
-            self.assertNotIn(name, hive.SET_ASIDE_NAMES)
-            self.assertIn(name, hive.PROTECTED_NAMES)
-        self.assertNotIn(".github", hive.SET_ASIDE_DIRS)
-        self.assertIn(".github", hive.PROTECTED_DIRS)
-        for name in ("claude.md", "agents.md", "skill.md", "copilot-instructions.md", ".mcp.json", ".envrc"):
+    def test_the_launchers_set_aside_names_agents_files_and_the_cis_folder_not_gitattributes(self):
+        """What the local bee's launcher sets aside is what agents read as instructions or settings, editors' settings
+        and the CI's folder; .gitattributes alone is left in the clone, which only git reads, and stays protected from
+        every candidate all the same (the judge's list is unchanged)."""
+        self.assertNotIn(".gitattributes", hive.SET_ASIDE_NAMES)
+        self.assertIn(".gitattributes", hive.PROTECTED_NAMES)
+        self.assertEqual(hive.SET_ASIDE_NAMES, hive.PROTECTED_NAMES - {".gitattributes"})
+        self.assertEqual(hive.SET_ASIDE_DIRS, hive.PROTECTED_DIRS)
+        for name in ("claude.md", "agents.md", "skill.md", "copilot-instructions.md", ".mcp.json", ".envrc", ".gitmodules"):
             self.assertIn(name, hive.SET_ASIDE_NAMES)
-        for name in (".claude", ".cursor", ".vscode", ".devcontainer"):
+        for name in (".github", ".claude", ".cursor", ".vscode", ".devcontainer"):
             self.assertIn(name, hive.SET_ASIDE_DIRS)
-        self.assertEqual(hive.SET_ASIDE_UNDER_GITHUB, {"instructions", "prompts", "chatmodes", "agents"})
         self.assertTrue(hive.protected(".github/workflows/ci.yml", []) and hive.protected("src/.gitattributes", []))
 
 

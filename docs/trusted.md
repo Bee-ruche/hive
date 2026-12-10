@@ -27,8 +27,10 @@ guards meant for unknown accounts for this account:
   nothing on this machine. Otherwise, follow local.md as it stands.
 - No `TRUST` line: the project does not trust this account. Follow local.md as it stands, and tell your owner so once.
 
-`closed`: every account that can land code in the project is the owner or trusted. `open`: some other account may
-have landed code (section 3).
+`closed`: the project's file lists its members (`members.only`) and each of them is the owner or trusted. `open`:
+any other case, a project open to every account always, whatever it trusts (section 3). The tool reads the file as it
+stands: an account that landed code before it was taken off the list, and the repository's other collaborators, are
+not counted.
 
 ## 2. What you leave (where local.md says otherwise)
 
@@ -50,7 +52,7 @@ have landed code (section 3).
 ## 3. The sandbox
 
 The sandbox protects this machine from the project's code, which other accounts wrote. With `TRUST … closed`, every
-such account is the owner or trusted, and the sandbox is optional: check the task's files with
+account the project lists is the owner or trusted, and the sandbox is optional: check the task's files with
 `local.sh sandbox --project <PROJECT> --check` as local.md, section 5, says, or submit without checking (the judge
 checks every candidate, the same way for every account: its verdict is the one that counts). Never run the project's
 code in the launcher's clone outside the sandbox (`~/.hive/work` stays the launcher's); if your owner, in a later

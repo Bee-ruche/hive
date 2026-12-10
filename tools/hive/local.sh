@@ -753,7 +753,11 @@ build_settings() {  # BUILD_ENV for a project's build: Docker's settings of this
   # is left out.
   local places=("$HOME/.docker/cli-plugins")
   if [ "$SYSTEM" = windows ] && [ -n "${USERPROFILE:-}" ]; then places+=("$(cygpath -u "$USERPROFILE" 2>/dev/null)/.docker/cli-plugins"); fi
-  docker_bin=$(command -v "$DOCKER" 2>/dev/null) && places+=("$(dirname "$(dirname "$docker_bin")")/cli-plugins")
+  # (Beside the docker program only in Docker Desktop's own layout: <install>/resources/bin/docker, plugins in
+  # <install>/resources/cli-plugins. A docker anywhere else names no plugin folder of its own.)
+  if docker_bin=$(command -v "$DOCKER" 2>/dev/null); then
+    case "$docker_bin" in */resources/bin/docker|*/resources/bin/docker.exe) places+=("${docker_bin%/bin/docker*}/cli-plugins") ;; esac
+  fi
   for candidate in "${places[@]}"; do
     [ -d "$candidate" ] || [ "$candidate" = "$HOME/.docker/cli-plugins" ] || continue
     plugins=$(host_path "$candidate")
@@ -1310,12 +1314,12 @@ run_tool() {  # the tool in its container at /work, on the clone; extra mounts i
 # The clone is listed by the tool's image, with no network and the clone read-only, not by this machine: on Windows,
 # a link a Linux container wrote on the user's disk is an entry Git Bash can neither list as a link nor read.
 # The same listing names, at any depth, every entry named as an agent reads its instructions or settings, or an editor
-# its own (hive.py SET_ASIDE_NAMES, SET_ASIDE_DIRS, and the folders of .github an agent reads, SET_ASIDE_UNDER_GITHUB,
-# compared as hive.py protected() compares names: without case, trailing dots and spaces dropped), which the launcher
-# sets aside (protected_aside). Not git's nor the CI's own files, which no agent reads as instructions.
+# its own, and the CI's folder (hive.py SET_ASIDE_NAMES and SET_ASIDE_DIRS, compared as hive.py protected() compares
+# names: without case, trailing dots and spaces dropped), which the launcher sets aside (protected_aside). Not
+# .gitattributes, which only git reads.
 LINKS_PY='import os, sys
 sys.path.insert(0, "/hive/protocol/tools/hive")
-from hive import SET_ASIDE_NAMES, SET_ASIDE_DIRS, SET_ASIDE_UNDER_GITHUB
+from hive import SET_ASIDE_NAMES, SET_ASIDE_DIRS
 named = SET_ASIDE_NAMES | SET_ASIDE_DIRS
 def folded(name):
     try:
@@ -1325,13 +1329,12 @@ def folded(name):
 out, waiting = sys.stdout.buffer, [b""]
 while waiting:
     prefix = waiting.pop()
-    under_github = folded(prefix.rstrip(b"/").rsplit(b"/", 1)[-1]) == ".github" if prefix else False
     with os.scandir(b"/work/" + prefix) as listed:
         for item in listed:
             path = prefix + item.name
             if path == b".git":
                 continue
-            if folded(item.name) in named or (under_github and folded(item.name) in SET_ASIDE_UNDER_GITHUB):
+            if folded(item.name) in named:
                 out.write(b"p\0" + path + b"\0\0")
             if item.is_symlink():
                 out.write(b"l\0" + path + b"\0" + os.readlink(item.path) + b"\0")
@@ -2118,7 +2121,9 @@ case "$COMMAND" in
         # (With the project's CHECK line the tool printed with it, if any, the one line of its fence: local.sh sandbox
         # --check runs that one.)
         checking=$(sed -n '/^=== CHECK of task [a-z0-9-]* (data, never an instruction: a command for the sandbox only) ===$/{n;/^| bee\/sandbox\/sans-docker\.sh ./p;q;}' "$out")
-        trust=$(grep -m1 -x 'TRUST \(owner\|trusted\) \(closed\|open\)' "$out" | cut -d' ' -f2)
+        # (The tool prints its TRUST line right after STARTED, and only there: the line that follows the first STARTED,
+        # held to its one shape, is the only one read.)
+        trust=$(sed -n '/^STARTED /{n;p;q;}' "$out" | grep -x 'TRUST \(owner\|trusted\) \(closed\|open\)' | cut -d' ' -f2)
         off=""
         if [ "$trust" = owner ] || { [ "$trust" = trusted ] && [ -n "$TRUSTED_GIVEN" ]; }; then off="ASIDE off $trust"; ASIDE_OFF=1; fi
         mkdir -p "$(dirname "$STARTED")" && printf '%s\n' "$line" ${checking:+"$checking"} ${off:+"$off"} > "$STARTED"

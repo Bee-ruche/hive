@@ -892,6 +892,12 @@ check "--trusted is start's alone" eval 'refused 2 "--trusted is not an option o
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted
 check "start with --trusted, the project not trusting the account (no TRUST line): set aside as before" eval \
   '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && [ ! -e "$CLONE/src/CLAUDE.md" ] && [ "$(aside_entries)" -eq 7 ] && one_stamp'
+STUB_TOOL_OUT="$(said "TRUST owner closed" "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start: a TRUST line anywhere but right after STARTED is not read (set aside as before)" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off" && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy"'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "REMOVED 1 x" "TRUST owner closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start: nor one a line after it" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off" && [ "$(aside_entries)" -eq 7 ] && one_stamp'
 # A start that fails, and a submit whose push does not land: what was put back is set aside again as the launcher leaves.
 STUB_TOOL_OUT="$(said "a failure")" STUB_TOOL_CODE=2 launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "a failed start: the tip's files put back for it, set aside again as the launcher leaves" eval \
@@ -2267,14 +2273,22 @@ launch "${SANDBOX[@]}"
 check "the tool's own build: with the user's Docker settings, as before" eval \
   '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/build-env.tool")" = "DOCKER_CONFIG=
 DOCKER_HOST=" ]'
-# Docker's plugins beside the docker program too (Docker Desktop's resources/cli-plugins), for a home that is not the
-# one Docker Desktop installed them in (a home of its own for one GitHub login): each place that exists, once.
+# Docker's plugins beside the docker program too, in Docker Desktop's own layout alone (<install>/resources/bin/docker,
+# plugins in <install>/resources/cli-plugins), for a home that is not the one Docker Desktop installed them in (a home
+# of its own for one GitHub login): each place that exists, once. A docker elsewhere names no plugin folder.
 mkdir -p "$T/cli-plugins"
 rm -f "$STUB_DIR/built"
 launch "${SANDBOX[@]}"
-check "the project's build: the plugins beside the docker program named too" eval \
-  '[ "$CODE" -eq 0 ] && [ "$(cat "$HOME/.hive/docker-config/config.json")" = "{\"cliPluginsExtraDirs\": [\"$HOME/.docker/cli-plugins\",\"$T/cli-plugins\"]}" ]'
+check "the project's build: no plugin folder beside a docker outside Docker Desktop's layout" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(cat "$HOME/.hive/docker-config/config.json")" = "{\"cliPluginsExtraDirs\": [\"$HOME/.docker/cli-plugins\"]}" ]'
 rmdir "$T/cli-plugins"
+mkdir -p "$T/dd/resources/bin" "$T/dd/resources/cli-plugins"
+printf '#!/bin/sh\nexec "%s/bin/docker" "$@"\n' "$T" > "$T/dd/resources/bin/docker" && chmod +x "$T/dd/resources/bin/docker"
+rm -f "$STUB_DIR/built"
+CASE_PATH="$T/dd/resources/bin:$BASE_PATH" launch "${SANDBOX[@]}"
+check "the project's build: Docker Desktop's resources/cli-plugins named beside its docker" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(cat "$HOME/.hive/docker-config/config.json")" = "{\"cliPluginsExtraDirs\": [\"$HOME/.docker/cli-plugins\",\"$T/dd/resources/cli-plugins\"]}" ]'
+rm -r "${T:?}/dd"
 mv "$HOME/.hive/docker-config" "$T/docker-config-real" && ln -s "$T/docker-config-real" "$HOME/.hive/docker-config"
 launch "${SANDBOX[@]}"
 check "refused: the launcher's folder of Docker's settings as a link" eval 'refused 2 "this launcher'"'"'s folder of Docker'"'"'s settings" && ! ran sandbox'

@@ -77,8 +77,8 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
   NOTE <sentence>                 setup: the fork holds settings your tool may have run: stop, tell the user
   TRUST <owner|trusted> <closed|open>
                                   next, start: the project's file lifts, for this account, the guards meant for
-                                  unknown accounts (docs/protocol.md, "Three levels of trust"); closed: every account
-                                  that can land code is trusted (said only for the owner and trusted members)
+                                  unknown accounts (docs/protocol.md, "Three levels of trust"); closed: the file lists its
+                                  members and each is trusted or the owner (said only for the owner and trusted members)
   ASK: <sentence>                 next: no task held, no ask waiting: ask for one (ready)
   ASK-UNANSWERED since <instant>: <sentence>
                                   next: your ask has waited six hours: stop, do not ask again, tell the user
@@ -420,13 +420,11 @@ PROTECTED_DIRS = frozenset((
     ".devcontainer", ".continue", ".amazonq", ".clinerules", ".aider", ".zed", ".idea", ".opencode", ".kilocode", ".trae",
     ".agents", ".augment", ".aiassistant", ".qwen", ".crush", ".warp", ".openhands", ".idx", ".roo"))
 # What the local bee's launcher sets aside out of a clone before an assistant may read it (tools/hive/local.sh, LINKS_PY):
-# what coding agents read as their instructions or settings, and editors as theirs, at any depth. Not git's own files nor
-# the CI's (.gitattributes, .gitmodules, .github), which no agent reads as instructions and which stay protected from
-# candidates all the same (PROTECTED_NAMES, PROTECTED_DIRS); but the folders of .github a coding agent reads
-# (SET_ASIDE_UNDER_GITHUB), and copilot-instructions.md by its name, wherever they lie.
-SET_ASIDE_NAMES = PROTECTED_NAMES - {".gitattributes", ".gitmodules"}
-SET_ASIDE_DIRS = PROTECTED_DIRS - {".github"}
-SET_ASIDE_UNDER_GITHUB = frozenset(("instructions", "prompts", "chatmodes", "agents"))
+# what coding agents read as their instructions or settings, editors as theirs, and the CI's folder (.github, where some
+# agents read theirs), at any depth. Not .gitattributes, which only git reads (and which stays protected from candidates
+# all the same: PROTECTED_NAMES).
+SET_ASIDE_NAMES = PROTECTED_NAMES - {".gitattributes"}
+SET_ASIDE_DIRS = PROTECTED_DIRS
 ALWAYS_PROTECTED = ("hive/**",)  # at the root: the hive's own files in a project
 # A project holds its own settings and tasks, in its own repository, on the branch it publishes (its default branch):
 # the hive reads them there, at one commit for a whole run (settings_at), and a worker reads them there too
@@ -17088,20 +17086,27 @@ def account_given(value):
 
 
 def worker_trust(config, account):
-    """(level, closed) for this worker, from the project's file (docs/protocol.md, "Three levels of trust"): level
-    « owner » when it works as the repository's owner from the project's own branches (OWN_BRANCHES), « trusted » when
-    the file trusts its account (members.all_trusted, or its number in members.trusted, the launcher giving that number:
-    --account), « unknown » otherwise; closed: every account that can land code is trusted (members.all_trusted, or
-    each account members.only lists named in members.trusted, the owner's own number standing for itself). It decides
+    """(level, closed) for this worker, from the project's file (docs/protocol.md, "Three levels of trust") and its
+    account's number, which the launcher gives (--account): level « owner » when it works as the repository's owner from
+    the project's own branches (OWN_BRANCHES) and the file lists its number (members.only), « trusted » when the file
+    trusts that number (members.all_trusted with that number a member, or the number in members.trusted), « unknown »
+    otherwise, and always without a number (fail closed). closed: the file lists its members (members.only) and every
+    one of them is trusted (members.all_trusted, or named in members.trusted) or is this owner. A project open to every
+    account is never closed, whatever it trusts: anyone may have landed code. Neither the ledger's history (an account
+    that landed code and was taken off the list since) nor the repository's other collaborators are counted. It decides
     nothing of the run's: the run reads the same file (unguarded). The worker's own protections are its owner's to
     lift (docs/trusted.md): this only says whether the project's file allows it."""
     members = config["members"]
     only, named, everyone = members["only"], members.get("trusted") or [], members.get("all_trusted") is True
-    owner = bool(OWN_BRANCHES["prefix"])
-    member = only is None or account in only if account is not None else True
-    level = "owner" if owner else "trusted" if member and (everyone or (account is not None and account in named)) else "unknown"
-    closed = everyone or (isinstance(only, list) and bool(only)
-                          and all(a in named or (owner and account is not None and a == account) for a in only))
+    if type(account) is not int:
+        return "unknown", False
+    listed = isinstance(only, list)
+    member = not listed or account in only
+    if OWN_BRANCHES["prefix"]:
+        level = "owner" if listed and account in only else "unknown"
+    else:
+        level = "trusted" if member and (everyone or account in named) else "unknown"
+    closed = listed and bool(only) and all(everyone or a in named or (level == "owner" and a == account) for a in only)
     return level, closed and level != "unknown"
 
 
