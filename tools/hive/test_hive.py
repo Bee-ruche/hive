@@ -16131,7 +16131,7 @@ class TestTheSettingsList(unittest.TestCase):
                             file = self.laid(file, key, value)
                         config = self.load(file)
                         self.assertEqual((config["branch"], config["deal_hours"], config["members"]["min_account_age_days"], config["guardians"]),
-                                         ("hive", 3, 90, None))
+                                         ("hive", 3, 0 if way == "trial" else 90, None), "the trial's one account is the lead's own: no age asked")
                         if way == "trial":
                             self.assertEqual((hive.one_account_alone(config), config["members"]["only"], config["backoff_hours"], config["members"]["deals_per_day"]),
                                              (True, [7], 0, 50), "one account alone, the lead's own: no wait")
@@ -16404,7 +16404,8 @@ class TestTheBootstrap(unittest.TestCase):
                "limits": {"files": 3}, "judge": {"kind": "reference"}}
         lines = hive.bootstrap_lines(listed, panel, how, "build", "reference", "trial", [], raw)
         differs = sorted(line.split(" ")[1].rstrip(":") for line in lines if line.startswith("DIFFERS "))
-        self.assertEqual(differs, ["cutter.open", "limits.file_bytes", "limits.files"], "a setting left at a default that is the value recommended agrees")
+        self.assertEqual(differs, ["cutter.open", "limits.file_bytes", "limits.files", "members.min_account_age_days"],
+                         "a setting left at a default that is the value recommended agrees (the trial asks no age: 0, not the default 90)")
         self.assertTrue(any(line.startswith("DIFFERS limits.files: the file gives 3, recommended 1:") for line in lines))
         self.assertTrue(any(line.startswith("DIFFERS cutter.open: the file gives nothing, so the default 10, recommended 6:") for line in lines))
         self.assertFalse([line for line in lines if line.startswith("SETTING ")])
@@ -19291,9 +19292,10 @@ class TestTheArchitectsGuide(unittest.TestCase):
         settings = {entry["key"]: entry for entry in listed["settings"]}
         guide, practices = self.flat(".claude/skills/bee-architect/SKILL.md"), self.flat("docs/practices.md")
         self.assertEqual((settings["backoff_hours"]["presets"]["trial"], settings["members.deals_per_day"]["presets"]["trial"],
-                          settings["members.only"]["presets"]["trial"]["accounts"], settings["members.most_active"]["presets"]["invitation"]),
-                         (0, 50, "one", 10))
-        self.assertIn("`members.only` the architect's own account number alone, `backoff_hours` 0, `members.deals_per_day` 50.", guide)
+                          settings["members.only"]["presets"]["trial"]["accounts"], settings["members.most_active"]["presets"]["invitation"],
+                          settings["members.min_account_age_days"]["presets"]["trial"]), (0, 50, "one", 10, 0))
+        self.assertIn("`members.only` the architect's own account number alone, `backoff_hours` 0, `members.deals_per_day` 50, "
+                      "`members.min_account_age_days` 0.", guide)
         self.assertIn("The first run uses `trial`, or values more restrictive than it, never laxer.", guide)
         self.assertIn("with `members.only` the architect's account alone whatever is asked.", guide)
         self.assertIn("(10 in the preset", guide)
@@ -19484,7 +19486,7 @@ class TestTheCuttersGuide(unittest.TestCase):
                       "Each rung's goal is on a figure its own part of the work moves", "so a second release is another member's",
                       "cuts it again with its goal halved on the same figures", "still stretches apart from moving ones",
                       "waits for ever (the doctor's NOTE `backlog-needs` names it)",
-                      "`needs`, `needs-fetch`, `backlog-needs`, `backlog-dry`, `goals-tip`) say what it could not check here"):
+                      "`needs`, `needs-fetch`, `members-age`, `backlog-needs`, `backlog-dry`, `goals-tip`) say what it could not check here"):
             self.assertIn(words, architect)
         for words in ("**A task given back as out of reach**", "one release from one member is no reason to close it",
                       "Each task you cut from it is a rung whose goal is on a figure its own part of the work moves",
