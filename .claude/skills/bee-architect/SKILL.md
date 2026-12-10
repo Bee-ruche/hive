@@ -345,9 +345,13 @@ the cutter turns a guess into a probe from there (`.claude/skills/bee-cutter/`, 
 ## 4. Writing the files
 
 All in the project's own repository: `docs/hosting.md`, "What a project holds", says each, and `examples/project/`
-holds a whole project's copy. The repository must belong to an organization, or to another account than the
-architect's personal one: GitHub lets no account fork its own repository, and the first bee is the architect's own
-fork ("7. The first run").
+holds a whole project's copy. **Where the repository lives, ask first.** GitHub lets no account fork its own
+repository, and the first bee is the architect's own account ("7. The first run"). Either works, and the architect
+chooses: the repository in **their personal account**, where they work as the project's owner from branches
+`hive-own/hive/...` of the repository itself (`docs/join.md`, "The project's owner, as its own bee": `members.only`
+names their account, and the pin is a commit of the hive that reads those branches, as `hive doctor --network` says,
+`members-owner`); or in **an organization** (made on GitHub's site, by a person), from which their personal account
+forks as any member does. Moving a repository later is GitHub's transfer, which the architect makes on its site.
 
 On `<published>`:
 
@@ -549,7 +553,8 @@ The doctor cannot see GitHub's settings. Write the architect a list for this rep
   updates or asks for a pull request: the run writes them; on tags, "Restrict creations". An architect that works alone
   ("When the architect is an agent session") publishes from branches `publish/<sha>`: its account must be allowed to
   create and delete them (in the bypass list, or `publish/*` left out of "Restrict creations" and "Restrict
-  deletions", as `cutter/*` may be).
+  deletions", as `cutter/*` may be). The project's owner as its own bee pushes, updates and deletes
+  `hive-own/*`: its account in the bypass list, as the maintainers are; GitHub Actions never.
 - **On `<published>`**: its protection is the architect's choice. No one else decides the repository's rules, the
   hive included. Recommend the rule that makes publication from `<branch>` a plain merge: `<published>` changes only
   through a pull request whose check is green ("Require a pull request before merging", with the code owners' review
@@ -630,7 +635,11 @@ otherwise, even where your tools could: a rule that guards the project is set by
    rewrite, with the architect's yes; by a pull request from a branch made for it, for an agent session. Every later
    change of the architect's on `<published>` (the age floor, a manifest, the judge's files) is brought the same way.
 4. **The fork**: the architect forks the project under their own personal account, its default branch only
-   (`docs/join.md`, "Set it up once", step 1).
+   (`docs/join.md`, "Set it up once", step 1). **The project's owner forks nothing**: GitHub refuses (« A single user
+   account cannot own both a parent and fork »), and its API answers 202 with the repository itself (`"fork": false`),
+   which is no fork; their bee works in a clone of the project, from its branches `hive-own/hive/...` (`docs/join.md`,
+   "The project's owner, as its own bee"). The rest of this section is the same for them, "that fork" read as the
+   project.
 5. **The bee**: the architect points their assistant at that fork, in a session apart from this one, as
    `docs/join.md`, "One task now, with your assistant", says. You are not that bee: this conversation can write the
    project; a worker holds a fork and nothing else. One account, one worker at a time: no second bee on the same

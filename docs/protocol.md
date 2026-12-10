@@ -182,6 +182,19 @@ A project can be **open by invitation**: its file lists the numeric ids of the a
 holds anything else does not load. The two lists name 1000 accounts at most together. This is how a project starts,
 among people who are known.
 
+**The project's owner, as its own bee.** GitHub lets no account fork its own repository, so the lead of a project in
+their personal account has no fork. Where `members.only` names the repository's owner, a person's account (old enough,
+not banned, as any member), the run reads that account's asks, candidates and releases on branches of the project's
+own repository instead: its usual branches under `hive-own/` (`hive-own/hive/ready`, `hive-own/hive/submit/<task>`,
+`hive-own/hive/release/<task>`; a repository that holds the hive's branch `hive` can hold no branch `hive/…`). Every
+rule of a fork holds there, and one more: anyone who may write the repository may push such a branch, so a commit
+counts only at a branch GitHub's public activity of the repository says that very account last left at that very
+commit. One another account left counts for nothing; one the activity does not say yet waits, at no cost. Nothing
+else of the repository is read so: no other branch, no other account, no ruling, duty or proposal. The deal and the
+ledger name the owner's account number and, as the fork, the repository's own number. Those branches are never the
+project's own history (a fork that carries them carries a member's commits). A project open to any account, or one
+whose owner is an organization, reads no such branch.
+
 **A fork is read whole or not at all**: one with more new branch tips than the hive reads at once (30), or whose
 new branches hold more bytes than one fetch may write (four times what the project takes from one candidate: 128 MiB
 unless the project says otherwise), is not read until it holds less, and for the hive it then holds nothing. A fetch

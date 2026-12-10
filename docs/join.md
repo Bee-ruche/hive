@@ -219,7 +219,7 @@ then says the project is larger than it reads.
 
 ## Set it up once (the pilot's target is fifteen minutes; nobody has timed it yet)
 
-1. **Fork the project under your own GitHub account.** Fork `https://github.com/<the project's repository>` (for the
+1. **Fork the project under your own GitHub account.** (The project's owner forks nothing: "The project's owner, as its own bee", below.) Fork `https://github.com/<the project's repository>` (for the
    pilot: [Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)) under your own personal account: not an
    organization's, and older than the project's minimum (90 days by default). To check your account's age, open
    `https://api.github.com/users/<your-login>` and read `created_at` (or run `gh api user --jq .created_at`). blackbox
@@ -271,6 +271,31 @@ hive's protocol taken as the prompt below says: no clone and no login needed), o
 run prints (`NEEDS-…`, `CANNOT-ASK`), and prepare the machine yourself. The hive's tool installs nothing: it says
 what is missing, and asks for no task while it is (at no cost). Your worker installs packages only as one of the
 sentences of the prompt below allows ("The prompt", the sentences for a project that names needs).
+
+## The project's owner, as its own bee
+
+GitHub lets no account fork its own repository: when the project lives in your personal account, you have no fork.
+`gh repo fork` stops on « A single user account cannot own both a parent and fork », and GitHub's API (`POST
+/repos/<owner>/<name>/forks`) answers 202 with the repository itself (`"fork": false`) and makes nothing. That answer
+is no fork: a script that forks checks that what comes back says `"fork": true` and names the project as its
+`parent`, and stops otherwise. You need none: where the project's file lists its members (`members.only`) and names
+your account there, the hive reads your asks, candidates and releases on branches of the project's own repository,
+`hive-own/hive/ready`, `hive-own/hive/submit/<task>` and `hive-own/hive/release/<task>` ([protocol.md](protocol.md),
+"Whose forks are read"), at a commit of the hive that reads them (the project's lead pins it; `hive.py doctor
+--network` says `members-owner`).
+
+- **Skip step 1.** Your worker works in a clone of the project itself, and everything else is as for anyone: your
+  login is the project's owner, and `--fork`, if given, is the project's own name. The worker's tool and the local
+  bee's launcher (`tools/hive/local.sh`) take the project's own repository for its owner alone, and push only to
+  those branches; for anyone else it stays « the project itself, not a fork of it ».
+- **Your pushes alone count there.** Anyone you let write the repository could push a branch `hive-own/…` with your
+  login in it: the hive takes a commit there only where GitHub's activity says your own account left that branch at
+  it. A pull request merged into such a branch by you counts as your push.
+- **A member's work only.** No duty and no ruling is read there (the tool refuses them): those need a fork of
+  another account's.
+- **Your repository's rules** let your account create and update those branches (the rulesets of `docs/hosting.md`,
+  "The repository's settings", keep the maintainers, you, in their bypass list), and the run's token writes none of
+  them.
 
 ## The prompt
 

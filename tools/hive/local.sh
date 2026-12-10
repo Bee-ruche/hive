@@ -315,6 +315,7 @@ done
 [ -n "$PROJECT" ] || die "--project: the project's repository, owner/name, as the user's prompt names it"
 OWNER="${PROJECT%%/*}"
 NAME="${PROJECT#*/}"
+OWN_PREFIX=""  # "hive-own/" for the project's owner, who works from the project's own repository (below)
 if [ "$OWNER/$NAME" != "$PROJECT" ] || ! [[ $OWNER =~ $LOGIN_RE ]] || ! [[ $NAME =~ $NAME_RE ]] || [ "$NAME" = . ] || [ "$NAME" = .. ]; then
   die "--project: the project's repository on GitHub, owner/name"
 fi
@@ -505,7 +506,14 @@ if [ "$COMMAND" != refresh ] && [ "$COMMAND" != needs ] && [ "$COMMAND" != statu
   LOGIN="$FOUND_LOGIN"
   FORK="${FORK:-$NAME}"
   if ! [[ $FORK =~ $NAME_RE ]] || [ "$FORK" = . ] || [ "$FORK" = .. ]; then die "--fork: the name of your fork's repository"; fi
-  [ "$(lower "$LOGIN/$FORK")" != "$(lower "$PROJECT")" ] || die "the fork named is the project's own repository: the worker pushes to their own fork only"
+  if [ "$(lower "$LOGIN/$FORK")" = "$(lower "$PROJECT")" ]; then
+    # The project's owner: GitHub lets that account fork nothing of its own, and it works from branches of the project's
+    # own repository, under hive-own/ (docs/join.md, "The project's owner, as its own bee"). The login is the owner's
+    # name itself (GitHub's logins and organizations' names are one space); the tool holds the rest (the project's
+    # settings list their members), and the hive's run reads those branches for that account alone.
+    [ "$(lower "$LOGIN")" = "$(lower "$OWNER")" ] || die "the fork named is the project's own repository: the worker pushes to their own fork only"
+    OWN_PREFIX="hive-own/"
+  fi
 fi
 if [ "$COMMAND" = sandbox ] && [ -n "$CHECK_GIVEN" ] && { [ ${#SANDBOXED[@]} -gt 0 ] || [ -n "$COMMAND_FILE" ]; }; then
   die "local.sh sandbox --check runs the task's CHECK line alone: no command after --, and no --command-file"
@@ -1063,6 +1071,7 @@ wanted_hand_over() {  # the action and the branch, from the command line alone
     submit) WANT_ACTION=submit; WANT_BRANCH="hive/submit/$TASK" ;;
     release) WANT_ACTION=release; WANT_BRANCH="hive/release/$TASK" ;;
   esac
+  WANT_BRANCH="$OWN_PREFIX$WANT_BRANCH"  # (the project's owner: its branches of the project's own repository)
 }
 
 H_COMMIT="" H_BASE="" H_PROJECT_BRANCH="" H_TASK=""

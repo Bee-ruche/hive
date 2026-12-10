@@ -477,8 +477,8 @@ launch hive next --project Bee-ruche/toy --login "al ice"
 check "refused: a login of another form" eval 'refused 2 "--login:" && nothing_ran'
 launch hive next --project Bee-ruche/toy --login alice --fork ..
 check "refused: a fork named .." eval 'refused 2 "--fork:" && nothing_ran'
-STUB_API_LOGIN=bee-ruche launch hive next --project Bee-ruche/toy --login bee-ruche
-check "refused: the project's own repository as the fork" eval 'refused 2 "the fork named is the project" && nothing_ran'
+STUB_API_LOGIN=bee-ruche STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next --project Bee-ruche/toy --login bee-ruche
+check "the project's owner: its own repository is its place, not refused" eval '! grep -q "the fork named is the project" "$T/err"'
 launch hive submit --project Bee-ruche/toy --login alice --task Toy-1 --deal x
 check "refused: a task of another form" eval 'refused 2 "--task:" && nothing_ran'
 launch sandbox --project Bee-ruche/toy --login alice
@@ -1552,6 +1552,21 @@ mv "$FORK" "$T/fork-aside"
 STUB_HANDOVER="$GOOD" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/ready")" launch "${READY[@]}"
 check "refused: a push that does not land" eval 'refused 2 "the push to your fork did not land" && slot_empty'
 mv "$T/fork-aside" "$FORK"
+
+# The project's owner, as its own bee: its branches of the project's own repository, under hive-own/, and no other.
+reset_world
+OWNERS="$T/github/Bee-ruche/toy"
+mkdir -p "$HOME/.hive/work/Bee-ruche/toy" && git -C "$HOME/.hive/work/Bee-ruche/toy" init -q
+git -C "$OWNERS" update-ref refs/heads/hive-own/hive/ready "$BASE"
+STUB_API_LOGIN=Bee-ruche STUB_HANDOVER="$(hand_over withdraw hive/ready "")" STUB_TOOL_OUT="$(said "HANDED-OVER delete hive/ready")" \
+  launch hive ready --project Bee-ruche/toy --login Bee-ruche --withdraw
+check "refused: the project's owner handing over a member's own branch name" eval \
+  'refused 2 "the hand-over'"'"'s branch is not the one" && [ -n "$(git -C "$OWNERS" rev-parse --verify --quiet refs/heads/hive-own/hive/ready)" ] && slot_empty'
+STUB_API_LOGIN=Bee-ruche STUB_HANDOVER="$(hand_over withdraw hive-own/hive/ready "")" STUB_TOOL_OUT="$(said "HANDED-OVER delete hive-own/hive/ready")" \
+  launch hive ready --project Bee-ruche/toy --login Bee-ruche --withdraw
+check "the project's owner: its branch of the project's own repository deleted, WITHDRAWN" eval \
+  '[ "$CODE" -eq 0 ] && [ "$OUT" = WITHDRAWN ] && [ -z "$(git -C "$OWNERS" rev-parse --verify --quiet refs/heads/hive-own/hive/ready)" ] && slot_empty'
+rm -rf "$HOME/.hive/work/Bee-ruche"
 
 # The withdrawal, a release, a duty and its release, a candidate.
 reset_world

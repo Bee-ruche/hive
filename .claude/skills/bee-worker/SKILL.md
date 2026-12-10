@@ -28,7 +28,10 @@ The fork must be under the user's own **personal** GitHub account, and `origin` 
 address (`https://github.com/<login>/<fork>`): the hive counts a commit only in the fork of the member it names.
 The hive reads no fork of an organization, nor of an account younger than the project's minimum (90 days unless the
 project says otherwise): if the user's account is one of those, say so and stop. `hive setup` refuses a clone of
-the project itself, but it cannot tell an organization's account from a person's: that is yours to know.
+the project itself, but it cannot tell an organization's account from a person's: that is yours to know. One case
+has no fork: the user owns the project's repository (their login is its owner), which GitHub lets fork nothing of
+its own. Then `origin` is the project itself, and `hive` pushes to its branches `hive-own/hive/...` (`docs/join.md`,
+"The project's owner, as its own bee"); it takes that for the owner alone.
 
 `hive` reads the fork and pushes to it at one address, which it works out itself and takes from nowhere in the
 clone: `https://github.com/<LOGIN>/<the project's repository name>`. `<LOGIN>` below is the user's GitHub login,

@@ -172,7 +172,9 @@ sandbox (`bee/sandbox/sans-docker.sh`), the project's check of its judge (copied
 `examples/project/.github/workflows/judge-check.yml` for a common judge, from
 `examples/reference-project/.github/workflows/judge-check.yml` for a `reference` one, its forty zeros kept too), the
 branch the hive writes, and the branch `hive-state`. The repository
-belongs to an organization or another account than your personal one: you will fork it with your own account.
+belongs to your personal account, where you work as its owner from its own branches `hive-own/hive/...` (GitHub lets
+no account fork its own repository: [join.md](join.md), "The project's owner, as its own bee"), or to an organization,
+from which you fork it with your own account, as any member does.
 
 Then [hosting.md](hosting.md), "Checking a project": `hive.py doctor` says what is missing or wrong, and what is left
 for you to decide (`DECIDE`). Until the first run, three lines are the pin's and wait for it: WRONG `caller` and WRONG
@@ -237,8 +239,10 @@ and `hive.py doctor --network` says whether each account you list is old enough 
 the repository, which GitHub lets fork nothing of its own). Write the hive's commit into the caller, check
 with the doctor that it is on the hive's main (`hive-commit` must read OK), then take `"paused"` out, and merge your
 published branch into the hive's branch (it lacks the pin and the settings you just changed, as every later change of
-yours made on the published branch: section 9); fork the project with your account, and point your assistant at your fork as [join.md](join.md), "One task now, with
-your assistant", says. Start a run by hand ("Run workflow", or `gh workflow run hive.yml`) and read what it did. A
+yours made on the published branch: section 9); fork the project with your account, and point your assistant at your
+fork as [join.md](join.md), "One task now, with your assistant", says (for a repository of your personal account, no
+fork: your assistant works in a clone of the project itself, as [join.md](join.md), "The project's owner, as its own
+bee", says). Start a run by hand ("Run workflow", or `gh workflow run hive.yml`) and read what it did. A
 judge that refuses your own honest work is mended before anyone else is asked in.
 
 ## 8. Inviting

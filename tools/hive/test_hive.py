@@ -143,20 +143,43 @@ def judge_that_flags(base, candidate, task, tip, commit):
 class FakeApi:
     def __init__(self, world):
         self.world, self.users = world, {}
+        self.asked = []  # (what the run asked of the project's own repository: project, pushed_by)
+
+    def project(self, repo):
+        self.asked.append(("project", repo))
+        own = self.world.own
+        if own is None:
+            return {"full_name": self.world.repository, "repo_id": 7, "login": "Bee-ruche", "id": 9, "type": "Organization", "parent": None}
+        return {"full_name": self.world.repository, "repo_id": own["repo_id"], "login": own["login"], "id": own["id"], "type": own["type"], "parent": None}
+
+    def pushed_by(self, repo, ref):
+        self.asked.append(("pushed_by", ref))
+        answer = self.world.pushers.get(ref)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     def forks(self, repo):
         return [{"full_name": f.full_name, "repo_id": f.id + 1000, "login": f.login, "id": f.id, "type": f.type}
                 for f in self.world.forks.values()]
 
     def user(self, login):
+        own = self.world.own
+        if own is not None and login == own["login"] and login not in self.world.forks:
+            return self.users.get(login, {"id": own["id"], "created_at": own.get("created", "2020-01-01T00:00:00Z"), "type": own["type"]})
         f = self.world.forks[login]
         return self.users.get(login, {"id": f.id, "created_at": f.created, "type": f.type})
 
     def repository(self, repo_id):
+        own = self.world.own
+        if own is not None and repo_id == own["repo_id"]:
+            return {"full_name": self.world.repository, "login": own["login"], "id": own["id"], "type": own["type"], "parent": None}
         f = next((f for f in self.world.forks.values() if f.id + 1000 == repo_id), None)
         return None if f is None else {"full_name": f.full_name, "login": f.login, "id": f.id, "type": f.type, "parent": self.world.repository}
 
     def local_url(self, full_name):
+        if full_name == self.world.repository:
+            return str(self.world.upstream)
         return str(next(f for f in self.world.forks.values() if f.full_name == full_name).bare)
 
 
@@ -299,6 +322,9 @@ class World:
         self.state, self.work = self.root / "state", self.root / "work"
         self.work.mkdir()
         self.forks, self.api, self.dealt = {}, FakeApi(self), 0
+        # The project's repository as GitHub says it (FakeApi.project): an organization's, unless a test makes it its owner's
+        # (own: {"login", "id", "type", "repo_id"}); and who last left each of its branches at which commit (pushers: {ref: answer}).
+        self.own, self.pushers = None, {}
         # Judge versions (hive.judge_version): off unless a test turns them on, as a run given no version deals (its deals' lines
         # then say nothing of their judge); `hive_commit` is the pin a version names.
         self.versions, self.hive_commit, self.notes = False, None, {}
@@ -26567,6 +26593,214 @@ class TestTheNeedsCommand(NeedsVolunteer):
                 hive.settings_from_github("Bee-ruche/toy", "c" * 40)
 
 
+class TestTheOwnerAsItsOwnBee(Base):
+    """The project's owner, as its own bee (OWN_PREFIX): GitHub lets no account fork its own repository, so where the
+    project's file lists its members and names the repository's owner, a person, the run reads that account's asks,
+    candidates and releases on branches hive-own/hive/... of the project's own repository; a commit there counts only at a
+    branch GitHub's activity says that account last left at it (owner_pushed). Nothing else of the repository is read so,
+    for no other account, and nothing changes where the file lists no members or the owner is an organization."""
+
+    OWNER = {"login": "Bee-ruche", "id": 300, "type": "User", "repo_id": 7}
+
+    def setUp(self):
+        super().setUp()
+        self.w.own = dict(self.OWNER)
+        self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": [300, 101]}})
+        self.place = self.w.root / "owner"
+        sh("git", "clone", "--quiet", str(self.w.upstream), str(self.place), cwd=self.w.root)
+        self.asks = 0
+
+    def push(self, message, branch, parent=True, pusher=300, files=None):
+        """A commit of the owner's clone pushed to a branch of the project's repository, and GitHub's activity saying
+        `pusher` left that branch there (None: the activity says nothing yet)."""
+        sh("git", "fetch", "--quiet", "origin", cwd=self.place)
+        if files:
+            sh("git", "checkout", "--quiet", "-B", "work", "origin/main", cwd=self.place)
+            for path, content in files.items():
+                (self.place / path).write_text(content)
+            sh("git", "add", "-A", cwd=self.place)
+            sh("git", "commit", "--quiet", "-m", "work", cwd=self.place)
+            base = "HEAD"
+        else:
+            base = "origin/main"
+        tree = sh("git", "rev-parse", f"{base}^{{tree}}", cwd=self.place).stdout.strip()
+        commit = sh("git", "commit-tree", tree, *(("-p", base) if parent else ()), "-m", message, cwd=self.place).stdout.strip()
+        sh("git", "push", "--quiet", "--force", "origin", f"{commit}:refs/heads/{branch}", cwd=self.place)
+        if pusher is not None:
+            self.w.pushers[f"refs/heads/{branch}"] = {"after": commit, "ref": f"refs/heads/{branch}", "actor": pusher}
+        return commit
+
+    def ask(self, member="Bee-ruche", pusher=300, branch="hive-own/hive/ready"):
+        self.asks += 1
+        return self.push(f"Hive ready {self.asks}\n\nHive-Action: ready\nHive-Member: {member}\n", branch, pusher=pusher)
+
+    def owners_deals(self, made):
+        return [(d["member"], d["member_id"], d["repo_id"]) for d in made["deals"] if d["member_id"] == 300]
+
+    def test_the_owners_ask_on_its_own_branch_is_dealt_a_task_in_its_name(self):
+        asked = self.ask()
+        made = self.w.plan()
+        self.assertEqual(self.owners_deals(made), [("Bee-ruche", 300, 7)])
+        self.assertIn(("pushed_by", "refs/heads/hive-own/hive/ready"), self.w.api.asked)
+        self.assertIn(asked, made["ignored"]["7"], "an ask is used once")
+
+    def test_a_branch_another_account_pushed_counts_for_nothing(self):
+        """Anyone who may write the repository may push such a branch, with the owner's login in its marker: it counts
+        only where GitHub's activity says the owner left it there."""
+        asked = self.ask(pusher=555)
+        made = self.w.plan()
+        self.assertEqual(self.owners_deals(made), [])
+        self.assertIn(asked, made["ignored"]["7"], "nothing, for good")
+        # The same commit, pushed by the owner to another branch of its own, counts there.
+        self.w.pushers["refs/heads/hive-own/hive/other"] = None
+        sh("git", "push", "--quiet", "origin", f"{asked}:refs/heads/hive-own/hive/other", cwd=self.place)
+        self.w.pushers["refs/heads/hive-own/hive/other"] = {"after": asked, "ref": "refs/heads/hive-own/hive/other", "actor": 300}
+        self.w.record()
+        fresh = self.ask(pusher=555)
+        self.w.pushers["refs/heads/hive-own/hive/other"] = {"after": asked, "ref": "refs/heads/hive-own/hive/other", "actor": 300}
+        made = self.w.plan()
+        self.assertEqual(self.owners_deals(made), [], "a commit already found nothing stays nothing while it stands")
+        self.assertIn(fresh, made["ignored"]["7"])
+
+    def test_an_activity_that_says_nothing_yet_waits_at_no_cost(self):
+        asked = self.ask(pusher=None)
+        made = self.w.plan()
+        self.assertEqual(self.owners_deals(made), [])
+        self.assertNotIn(asked, made["ignored"].get("7", []), "read again at the next run")
+        self.w.pushers["refs/heads/hive-own/hive/ready"] = {"after": "f" * 40, "ref": "refs/heads/hive-own/hive/ready", "actor": 300}
+        self.assertEqual(self.owners_deals(self.w.plan()), [], "an entry for another commit: behind, or moved")
+        self.w.pushers["refs/heads/hive-own/hive/ready"] = hive.HiveError("gh api failed")
+        self.assertEqual(self.owners_deals(self.w.plan()), [], "no answer")
+        self.w.pushers["refs/heads/hive-own/hive/ready"] = {"after": asked, "ref": "refs/heads/hive-own/hive/ready", "actor": 300}
+        self.assertEqual(self.owners_deals(self.w.plan()), [("Bee-ruche", 300, 7)])
+
+    def test_only_the_branches_under_the_prefix_and_only_the_owners_markers_are_read(self):
+        self.push("Hive ready\n\nHive-Action: ready\nHive-Member: Bee-ruche\n", "elsewhere/ready")  # a branch of the project's own
+        self.ask(member="alice", pusher=300)  # another member's name on the owner's branch: nothing
+        made = self.w.plan()
+        self.assertEqual(([d["member"] for d in made["deals"]], self.owners_deals(made)), ([], []))
+        self.assertNotIn(("pushed_by", "refs/heads/elsewhere/ready"), self.w.api.asked)
+
+    def test_nothing_is_read_there_where_the_file_lists_no_members_or_not_the_owner_or_the_owner_is_no_person(self):
+        self.ask()
+        for name, members, owner in (("open", None, self.OWNER), ("not listed", [101], self.OWNER),
+                                     ("an organization", [300, 101], {**self.OWNER, "type": "Organization"})):
+            with self.subTest(name):
+                self.w.own, self.w.api.asked = owner, []
+                self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": members}})
+                made = self.w.plan()
+                self.assertEqual(self.owners_deals(made), [])
+                self.assertFalse([a for a in self.w.api.asked if a[0] == "pushed_by"], "no branch of the project's repository read")
+                if members is None:
+                    self.assertFalse(self.w.api.asked, "the project's repository is not even asked about")
+
+    def test_the_owners_candidate_is_judged_and_integrated_in_its_name(self):
+        self.ask()
+        self.w.run()
+        task, deal = next((task, deal) for task, deal in hive.Ledger(self.w.state).deals().items() if deal["member_id"] == 300)
+        self.assertEqual((deal["member"], deal["repo_id"], deal["state"]), ("Bee-ruche", 7, "live"))
+        files = {"src/owner.c": "int owner;\n"} if task == "toy-0002" else {"lib.c": LIB + "/* FAST owner */\n"}
+        candidate = self.push(f"Hive submit: {task}\n\nHive-Task: {task}\nHive-Action: submit\nHive-Deal: {deal['at']}\nHive-Member: Bee-ruche\n",
+                              f"hive-own/hive/submit/{task}", files=files)
+        result = self.one(self.w.run())
+        self.assertEqual((result["result"], result["sha"], result["login"], result["member_id"]), ("accepted", candidate, "Bee-ruche", 300))
+
+    def test_the_owners_branches_are_never_the_projects_own_history(self):
+        asked = self.ask()
+        sh("git", "fetch", "--quiet", "origin", cwd=self.w.harvest)
+        self.assertNotIn(asked, hive.upstream_tips(self.w.harvest))
+        self.assertNotIn(asked, hive.upstream_history(self.w.harvest))
+        self.assertFalse(hive.in_upstream(self.w.harvest, asked))
+        self.assertIn(self.w.tip(), hive.upstream_tips(self.w.harvest))
+        self.assertTrue(hive.in_upstream(self.w.harvest, self.w.tip()))
+
+    def test_a_deal_in_the_projects_own_repository_is_known_by_its_number_and_gone_once_no_longer_the_owners(self):
+        answer = {"full_name": "Bee-ruche/toy", "login": "Bee-ruche", "id": 300, "type": "User", "parent": None}
+        self.assertEqual(hive.known_fork(answer, 7, "Bee-ruche/toy"),
+                         {"full_name": "Bee-ruche/toy", "repo_id": 7, "login": "Bee-ruche", "id": 300, "type": "User", "own": True})
+        self.assertIsNone(hive.known_fork({**answer, "full_name": "Bee-ruche/moved"}, 7, "Bee-ruche/toy"))
+        self.assertIsNone(hive.known_fork({**answer, "type": "Organization"}, 7, "Bee-ruche/toy"))
+        self.assertFalse(hive.fork_gone(None, 7, 300, "Bee-ruche/toy", {7: answer}))
+        self.assertTrue(hive.fork_gone(None, 7, 300, "Bee-ruche/toy", {7: {**answer, "id": 301}}))
+        self.assertTrue(hive.fork_gone(None, 7, 300, "Bee-ruche/toy", {7: None}))
+
+    def test_owner_pushed_reads_every_branch_at_the_commit(self):
+        api, sha = mock.Mock(), "a" * 40
+        answers = {"refs/heads/hive-own/x": {"after": sha, "ref": "refs/heads/hive-own/x", "actor": 555},
+                   "refs/heads/hive-own/y": {"after": sha, "ref": "refs/heads/hive-own/y", "actor": 300}}
+        api.pushed_by.side_effect = lambda repo, ref: answers.get(ref)
+        branches = {"refs/heads/hive-own/x": sha, "refs/heads/hive-own/y": sha, "refs/heads/hive-own/z": "b" * 40}
+        self.assertIs(hive.owner_pushed(api, "o/p", sha, branches, 300), True)
+        answers["refs/heads/hive-own/y"]["actor"] = 556
+        self.assertIs(hive.owner_pushed(api, "o/p", sha, branches, 300), False)
+        answers["refs/heads/hive-own/y"] = None
+        self.assertIsNone(hive.owner_pushed(api, "o/p", sha, branches, 300))
+        answers["refs/heads/hive-own/y"] = {"after": sha, "ref": "refs/heads/hive-own/other", "actor": 300}
+        self.assertIsNone(hive.owner_pushed(api, "o/p", sha, branches, 300), "an entry for another branch says nothing")
+        self.assertIsNone(hive.owner_pushed(api, "o/p", sha, {}, 300))
+
+
+class TestTheOwnersWorkerTool(unittest.TestCase):
+    """The worker's tool for the project's owner: own_fork, fork_address and hand-over-check take the project's own
+    repository for its owner alone, every branch it pushes or reads then goes under OWN_PREFIX, the project's settings
+    must list its members, and duties and rulings are refused there."""
+
+    def setUp(self):
+        hive.OWN_BRANCHES["prefix"] = ""
+        self.addCleanup(hive.OWN_BRANCHES.update, {"prefix": ""})
+
+    def clone(self, origin):
+        return mock.Mock(settings={"remote.origin.url": origin})
+
+    def test_own_fork_takes_the_projects_repository_for_its_owner_alone(self):
+        self.assertEqual(hive.own_fork(self.clone("https://github.com/lead/proj"), "lead/proj", "Lead"), "https://github.com/Lead/proj")
+        self.assertEqual((hive.OWN_BRANCHES["prefix"], hive.fork_branch(hive.READY_BRANCH)), ("hive-own/", "hive-own/hive/ready"))
+        self.assertEqual(hive.own_fork(self.clone("https://github.com/lead/proj"), "lead/proj", "lead", "proj"), "https://github.com/lead/proj")
+        for login, fork in (("helper", None), ("lead", "other")):
+            with self.subTest(login=login, fork=fork), self.assertRaises(hive.HiveError) as said:
+                hive.own_fork(self.clone("https://github.com/lead/proj"), "lead/proj", login, fork)
+            self.assertIn("the project itself", str(said.exception))
+        self.assertEqual(hive.own_fork(self.clone("https://github.com/helper/proj"), "lead/proj", "helper"), "https://github.com/helper/proj")
+        self.assertEqual(hive.OWN_BRANCHES["prefix"], "", "a member's own fork: the branches' own names")
+
+    def test_fork_address_does_the_same(self):
+        args = argparse.Namespace(project="lead/proj", login="lead", fork="proj", fork_url=None)
+        self.assertEqual((hive.fork_address(args), hive.OWN_BRANCHES["prefix"]), ("https://github.com/lead/proj", "hive-own/"))
+        self.assertEqual((hive.fork_address(argparse.Namespace(project="lead/proj", login="lea", fork="proj", fork_url=None)), hive.OWN_BRANCHES["prefix"]),
+                         ("https://github.com/lea/proj", ""), "another account: its own fork")
+        self.assertFalse(hive.owns_project("lead/proj", "lea"))
+
+    def test_every_push_and_hand_over_names_the_owners_branch(self):
+        hive.OWN_BRANCHES["prefix"] = hive.OWN_PREFIX
+        clone = mock.Mock()
+        hive.push(clone, "https://github.com/lead/proj", "c" * 40, hive.SUBMIT_BRANCH.format(task="p-0001"))
+        self.assertIn(f"{'c' * 40}:refs/heads/hive-own/hive/submit/p-0001", clone.git.call_args.args)
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, hive.HAND_OVER_FILE).write_bytes(b"hive-handover 1\naction withdraw\nbranch hive-own/hive/ready\n")
+            self.assertEqual(hive.read_hand_over(folder)[0]["branch"], "hive-own/hive/ready")
+            hive.OWN_BRANCHES["prefix"] = ""
+            with self.assertRaises(hive.HiveError):
+                hive.read_hand_over(folder)  # (not the branch a member's own fork is pushed at)
+
+    def test_duties_rulings_and_a_project_open_to_all_are_refused_there(self):
+        hive.OWN_BRANCHES["prefix"] = hive.OWN_PREFIX
+        for command in ("duty", "admit"):
+            with self.assertRaises(hive.HiveError):
+                hive.member_actions_only(command)
+        with self.assertRaises(hive.HiveError):
+            hive.own_branches_listed({"members": {"only": None}})
+        hive.own_branches_listed({"members": {"only": [300]}})
+        hive.OWN_BRANCHES["prefix"] = ""
+        hive.member_actions_only("duty")
+        hive.own_branches_listed({"members": {"only": None}})
+
+    def test_main_starts_each_command_with_the_branches_own_names(self):
+        hive.OWN_BRANCHES["prefix"] = hive.OWN_PREFIX
+        with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+            hive.main(["no-such-command"])
+        self.assertEqual(hive.OWN_BRANCHES["prefix"], "")
+
+
 class TestTheDoctorAndTheMembers(Base):
     """Whether the accounts members.only lists can take a task (members_reach): with --network, each one's age against
     members.min_account_age_days and whether it is a person's, and whether the repository's owner is one of them, as
@@ -26634,6 +26868,17 @@ class TestTheDoctorAndTheMembers(Base):
         self.members([101], floor=0)
         self.user(101, 38)
         self.repository = {"full_name": "Bee-ruche/toy", "owner": {"id": 101, "login": "lead", "type": "User"}}
+        # Pinned to a hive that reads the owner's own branches (OWN_PREFIX): it works as a bee from there.
+        code, lines = self.run_doctor("--network")
+        self.assertEqual((code, self.word(lines, "members-owner"), self.word(lines, "tasks")), (0, "OK", "OK"), lines)
+        self.assertIn("the hive the project pins reads its work from the project's own branches (hive-own/hive/...)", self.text(lines, "members-owner"))
+        # Before the pin, with this doctor's own hive reading them: a note.
+        self.published_file(self.CALLER, self.caller(ref="0" * 40))
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.word(lines, "members-owner"), "NOTE", lines)
+        self.assertIn("once the pin names a hive that reads its work", self.text(lines, "members-owner"))
+        # Pinned to an older hive, which reads no such branch:
+        self.published_file(self.CALLER, self.caller(ref=self.old_pin))
         code, lines = self.run_doctor("--network")
         self.assertEqual(code, 1, lines)
         self.assertEqual(self.word(lines, "members-owner"), "WRONG")

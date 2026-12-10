@@ -198,8 +198,10 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   listed account (20 at most) is asked of GitHub's public API, with no account: OK when each is a person's and as old
   as the floor; a NOTE naming each that is younger, not a person's, or whose answer could not be read.
 - `members-owner`, with `--network`, when the repository's owner is a person listed in `members.only`: GitHub lets no
-  account fork its own repository, so that account takes no task; WRONG when it is the one account listed, a NOTE
-  beside others. When no listed account can take a task (each too young, not a person's, or the owner), the `tasks`
+  account fork its own repository, and that account works from branches `hive-own/hive/...` of the repository itself
+  ([join.md](join.md), "The project's owner, as its own bee"): OK when the hive the project pins reads them; a NOTE
+  before the pin, when the doctor's own hive reads them; otherwise that account takes no task: WRONG when it is the
+  one account listed, a NOTE beside others. When no listed account can take a task (each too young, not a person's, or the owner), the `tasks`
   line is WRONG, not « N dealable now ».
 - `guardians`: what the file names (the settings' loader holds their rules).
 - `actions-permissions`, `workflow-permissions`, `pull-requests` and `rulesets`: CANNOT. They are settings of the
@@ -556,7 +558,8 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
   hive writes is a rule of the host's, and that rule is what holds if the settings' word were wrong:
   - on every branch but the hive's own (`branch`) and `hive-state`: "Restrict creations", "Restrict updates" and
     "Restrict deletions", with the maintainers in the bypass list and GitHub Actions not in it (the published branch
-    then moves by the maintainers alone). The published branch's own rule is its architect's choice:
+    then moves by the maintainers alone, and so do the branches `hive-own/*` a project's owner works on as its own bee:
+    [join.md](join.md), "The project's owner, as its own bee"). The published branch's own rule is its architect's choice:
     [architect.md](architect.md), "6. The repository's settings", recommends one under which publishing is a plain
     merge, in place of "Restrict updates" there: updates only through a pull request whose check is green, with
     "Restrict deletions" and "Block force pushes";

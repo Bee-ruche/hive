@@ -288,6 +288,15 @@ PROBE_ANSWERS_MOST = 5  # the most answers a probe may ask (its « answers », 1
 RELEASES = ("out_of_reach", "cannot_run", "assistant_refused")
 RELEASE_BRANCH = "hive/release/{task}"
 ACTIONS = ("ready", "submit", "release")
+# THE PROJECT'S OWNER, AS ITS OWN BEE. GitHub lets no account fork its own repository: a lead whose project lives in
+# their personal account has no fork to work from. When members.only names the repository's owner, a person's account,
+# the run reads that account's asks, candidates and releases on branches of the project's own repository, each the
+# member's usual branch under OWN_PREFIX (hive-own/hive/ready, hive-own/hive/submit/<task>, hive-own/hive/release/<task>:
+# a repository that holds the hive's branch « hive » holds no branch « hive/… »). Every rule of a fork holds there, and
+# one more: a commit counts only at a branch GitHub's activity of the repository says that very account last left at
+# that very commit (pushed_by), since anyone who may write the repository may push such a branch. Nothing else of the
+# repository is read so: no ruling, no duty, no proposal, and no account but its owner (own_fork_of, discover).
+OWN_PREFIX = "hive-own/"
 # SIGNALS: what a member may say of a deal, beside its candidate or its release: codes of this file's own, each with at
 # most one value of a fixed kind, never text (docs/protocol.md, "What a worker pushes"). The worker's tool writes them,
 # « Hive-Signal: <code> » or « Hive-Signal: <code> <value> », one code a line, each code once, SIGNALS_MOST at most, in
@@ -2032,6 +2041,27 @@ class GhApi:
                                   "{full_name, login: .owner.login, id: .owner.id, type: .owner.type, parent: .parent.full_name, pushed_at}", absent=True)
         return answer[0] if answer else None
 
+    def project(self, repo):
+        """The project's own repository as GitHub says it now, by its name, in the shape repository() gives (its number
+        as « repo_id »): the run reads its owner's work there when members.only names that owner (own_fork_of). None
+        when GitHub holds no such repository."""
+        if not REPO_NAME.match(repo):
+            raise HiveError("a repository's name unreadable")
+        answer = self._json_lines(f"repos/{repo}", "--jq",
+                                  "{full_name, repo_id: .id, login: .owner.login, id: .owner.id, type: .owner.type, parent: .parent.full_name, pushed_at}",
+                                  absent=True)
+        return answer[0] if answer else None
+
+    def pushed_by(self, repo, ref):
+        """Who last changed a branch of the project's own repository, as GitHub's activity of that repository says:
+        {"after": the commit the branch was left at, "actor": the account's number}, from the newest entry for that
+        exact reference; None when GitHub lists none."""
+        if not REPO_NAME.match(repo) or not HEAD_REF.match(ref):
+            raise HiveError("a repository's name or a branch unreadable")
+        answer = self._json_lines(f"repos/{repo}/activity?ref={urllib.parse.quote(ref, safe='')}&per_page=1", "--jq",
+                                  ".[0] | select(. != null) | {after, ref, actor: .actor.id}")
+        return answer[0] if answer else None
+
     def url(self, full_name):
         return f"https://github.com/{full_name}.git"
 
@@ -2714,11 +2744,52 @@ def eligible(fork, api, config, instant, accounts, lookups=None, ask=True):
 def known_fork(answer, repo_id, repository):
     """A fork as GitHub's list gives one (fork_shape), from GitHub's answer about a repository by its number
     (api.repository): None unless that answer says a person's fork of the project (`repository`)."""
-    if not isinstance(answer, dict) or not isinstance(answer.get("parent"), str) or answer["parent"].casefold() != repository.casefold():
+    if not isinstance(answer, dict):
+        return None
+    if answer.get("parent") is None and isinstance(answer.get("full_name"), str) and answer["full_name"].casefold() == repository.casefold():
+        return own_fork_of({**answer, "repo_id": repo_id}, repository)  # (the project's own repository, where its owner works: a deal dealt there is known by its number)
+    if not isinstance(answer.get("parent"), str) or answer["parent"].casefold() != repository.casefold():
         return None
     fork = {"full_name": answer.get("full_name"), "repo_id": repo_id, "login": answer.get("login"), "id": answer.get("id"), "type": answer.get("type"),
             **({"pushed_at": answer["pushed_at"]} if stamp(answer.get("pushed_at")) else {})}
     return fork if fork_shape(fork) else None
+
+
+def own_fork_of(answer, repository):
+    """The project's own repository read as its owner's fork (OWN_PREFIX), from GitHub's answer about it (api.project,
+    or api.repository by its number): a fork as GitHub's list gives one (fork_shape), marked « own », when the answer
+    names the project's repository itself (no other name: one moved or renamed is not read so), is no fork of another,
+    and its owner is a person's account; None otherwise. Whether its owner is a member is the project's file's to say
+    (barred, eligible), as for any fork."""
+    if not isinstance(answer, dict) or answer.get("parent") is not None or not isinstance(answer.get("full_name"), str) \
+            or answer["full_name"].casefold() != repository.casefold():
+        return None
+    fork = {"full_name": answer["full_name"], "repo_id": answer.get("repo_id"), "login": answer.get("login"), "id": answer.get("id"),
+            "type": answer.get("type"), "own": True, **({"pushed_at": answer["pushed_at"]} if stamp(answer.get("pushed_at")) else {})}
+    return fork if fork_shape(fork) else None
+
+
+def owner_pushed(api, repository, sha, branches, owner, until=None):
+    """Whether the project's owner (`owner`, its account's number) left a branch of the project's own repository at
+    this commit, as GitHub's activity of the repository says (api.pushed_by), for each of its branches the listing found
+    at it (`branches`, {branch: commit}): True when the newest entry of one of them says that commit and that account;
+    None when one cannot say yet (no answer, or an entry for another commit: the activity behind the branch, or the
+    branch moved since it was listed) and none says True; False when every one names that commit and another account
+    (anyone who may write the repository may push such a branch: the owner's word is the owner's push alone)."""
+    said = []
+    for ref in sorted(ref for ref, at in branches.items() if at == sha):
+        api.until = until
+        try:
+            answer = api.pushed_by(repository, ref)
+        except HiveError:
+            answer = None
+        finally:
+            api.until = None
+        if not isinstance(answer, dict) or answer.get("after") != sha or (answer.get("ref") is not None and answer["ref"] != ref):
+            said.append(None)
+        else:
+            said.append(type(answer.get("actor")) is int and answer["actor"] == owner)
+    return True if True in said else None if None in said or not said else False
 
 
 def fork_gone(api, repo_id, member_id, repository, asked=None):
@@ -2742,6 +2813,8 @@ def fork_gone(api, repo_id, member_id, repository, asked=None):
     if not (isinstance(fork, dict) and type(fork.get("id")) is int and (fork.get("parent") is None or isinstance(fork.get("parent"), str))):
         return False  # an answer the hive cannot read is none
     parent = fork.get("parent")
+    if parent is None and isinstance(fork.get("full_name"), str) and fork["full_name"].casefold() == repository.casefold():
+        return fork["id"] != member_id  # (the project's own repository, its owner's place: gone once it is no longer that account's)
     return not (fork["id"] == member_id and parent is not None and parent.casefold() == repository.casefold())
 
 
@@ -2888,7 +2961,7 @@ def fetch_heads(repo, url, heads, slot, allow_local=False, most=FETCH_WEIGHTS * 
     return got
 
 
-def listed_heads(repo, url, allow_local=False, branches=None, seconds=LIST_SECONDS):
+def listed_heads(repo, url, allow_local=False, branches=None, seconds=LIST_SECONDS, under=None):
     """The branches of a fork, as it lists them now: {commit id: branch} (one commit on several branches is one
     commit), or None for a fork with more branches than the hive lists. The list is read no further than a list of
     the most branches the hive lists can be long. Raises HiveError when the fork cannot be listed, or not within `seconds`
@@ -2896,43 +2969,55 @@ def listed_heads(repo, url, allow_local=False, branches=None, seconds=LIST_SECON
 
     branches: a dictionary the caller gives to be told, beside that, which commit each branch is at: it is filled
     with {branch: commit id} for every branch of the same listing. A member's marker counts at whatever branch
-    carries it, and needs none of it; a guardian's ruling counts at one branch, by its name (discover)."""
-    listed = git_capped(repo, "ls-remote", "--heads", url, limit=HEADS_PER_FORK_MAX * HEAD_LINE_BYTES,
+    carries it, and needs none of it; a guardian's ruling counts at one branch, by its name (discover).
+
+    under: the branches below this folder alone (OWN_PREFIX: the project's own repository, read as its owner's fork),
+    asked of the remote so and kept so: no other branch of it is listed, counted or read."""
+    listed = git_capped(repo, "ls-remote", "--heads", url, *((f"refs/heads/{under}*",) if under else ()), limit=HEADS_PER_FORK_MAX * HEAD_LINE_BYTES,
                         timeout=max(1, min(LIST_SECONDS, seconds)), env=transport(allow_local))
     if listed is None:
         return None
     heads = {}
     for line in listed.decode("utf-8", errors="replace").splitlines():
         sha, _, ref = line.partition("\t")
-        if is_sha(sha) and HEAD_REF.match(ref):
+        if is_sha(sha) and HEAD_REF.match(ref) and (under is None or ref.startswith(f"refs/heads/{under}")):
             heads.setdefault(sha, ref)
             if branches is not None:
                 branches.setdefault(ref, sha)
     return heads if len(heads) <= HEADS_PER_FORK_MAX else None
 
 
+def owners_ref(ref):
+    """True for a reference of the hive's clone that is a branch the project's owner works on as a member (OWN_PREFIX,
+    of origin or of the clone itself): what it holds is a member's asks and candidates, never the project's own history."""
+    return ref.startswith((f"refs/remotes/origin/{OWN_PREFIX}", f"refs/heads/{OWN_PREFIX}"))
+
+
 def upstream_tips(repo):
-    """The tips of the project's own branches: a fork carries them all, and they are nobody's candidates."""
-    listed = git(repo, "for-each-ref", "--format=%(objectname)", "refs/remotes/origin", "refs/heads").stdout
-    return {line for line in listed.split() if is_sha(line)}
+    """The tips of the project's own branches: a fork carries them all, and they are nobody's candidates. Not the
+    branches its owner works on as a member (owners_ref)."""
+    listed = git(repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin", "refs/heads").stdout
+    return {sha for sha, _, ref in (line.partition(" ") for line in listed.splitlines()) if is_sha(sha) and not owners_ref(ref)}
 
 
 def in_upstream(repo, sha, timeout=300):
     """True if the commit, already in the hive's clone, is part of the project's own history. (One question per commit:
     discover asks it only where upstream_history could not be had, within what the fork has left to be read.)"""
-    return bool(git(repo, "for-each-ref", "--count=1", "--contains", sha, "refs/remotes/origin", "refs/heads", timeout=timeout).stdout.strip())
+    listed = git(repo, "for-each-ref", "--format=%(refname)", "--contains", sha, "refs/remotes/origin", "refs/heads", timeout=timeout).stdout
+    return any(not owners_ref(ref) for ref in listed.split())
 
 
 UPSTREAM_SECONDS = 120  # how long git may take to list the project's own history once, for a run's discovery (and no longer than it has left)
 
 
 def upstream_history(repo, seconds=UPSTREAM_SECONDS):
-    """Every commit of the project's own history as the hive's clone holds it (its branches, and origin's), as a set of
-    ids: one walk, once in a run, whatever the forks hold, so that what a fork's tips cost to tell from the project's
+    """Every commit of the project's own history as the hive's clone holds it (its branches, and origin's, but those its
+    owner works on as a member: owners_ref), as a set of ids: one walk, once in a run, whatever the forks hold, so that what a fork's tips cost to tell from the project's
     own commits does not grow with the number of its tips. None when git cannot give it within `seconds`
     (UPSTREAM_SECONDS at most: discover gives what its own time has left)."""
     try:
-        listed = git(repo, "rev-list", "--remotes=origin", "--branches", timeout=max(1, min(UPSTREAM_SECONDS, seconds)))
+        listed = git(repo, "rev-list", f"--exclude=origin/{OWN_PREFIX}*", "--remotes=origin", f"--exclude={OWN_PREFIX}*", "--branches",
+                     timeout=max(1, min(UPSTREAM_SECONDS, seconds)))
     except HiveError:
         return None
     return {line for line in listed.stdout.split() if is_sha(line)}
@@ -3355,6 +3440,20 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     # about (eligible); the forks of live deals and duties are asked whatever is left, the others only while
     # ACCOUNT_LOOKUPS_MOST questions are left for the accounts.
     budget = API_CALLS_MOST - (-(-len(given) // FORKS_PAGE) + 1)  # (the pages read, and the one that ended the list or failed)
+    # The project's own repository, read as its owner's fork where the file lists its members and names that owner, a
+    # person (own_fork_of, OWN_PREFIX): one question to GitHub, at each run, before the forks known by their number.
+    if config["members"]["only"]:
+        budget -= 1
+        try:
+            answer = api.project(config["repo"])
+        except HiveError:
+            answer = None
+        own = own_fork_of(answer, config["repo"])
+        if own is not None and own["id"] in config["members"]["only"] and own["repo_id"] not in numbers:
+            numbers.add(own["repo_id"])
+            listing.append(own)
+            if asked is not None:
+                asked[own["repo_id"]] = answer
     dealt = [number for number in sorted(dealt_in) if type(number) is int]
     wanted = list(dealt)
     if cut_short:
@@ -3397,11 +3496,11 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     # it with the fork): the file says two things of it, as when it bans that account's number, which does not load.
     # The ban wins: its fork is read for nothing, and for the hive it holds nothing (a login is known with the fork alone).
     banned_logins = {entry.lower() for entry in config["members"]["banned"] if isinstance(entry, str)}
-    both = [fork for fork in listing if fork["login"].lower() in banned_logins and (fork["id"] in guardians or fork["id"] in roles)]
+    both = [fork for fork in listing if not fork.get("own") and fork["login"].lower() in banned_logins and (fork["id"] in guardians or fork["id"] in roles)]
     if both:
         log(f"discovery: {len(both)} account(s) the project's file names guardian or trusted and bans by login: read for nothing")
         duty_reads.update({fork["id"]: True for fork in both if fork["id"] in roles})
-    readable = [fork for fork in listing if fork not in both and (not barred(fork, config) or fork["id"] in guardians or fork["id"] in roles)]
+    readable = [fork for fork in listing if fork not in both and (not barred(fork, config) or (not fork.get("own") and (fork["id"] in guardians or fork["id"] in roles)))]
     ignored = {str(fork["repo_id"]): list(known.get(str(fork["repo_id"]), ())) for fork in readable}  # forks that are gone drop out
     if cut_short:  # (... but a list cut short says nothing of the forks it left out: what is known of them is kept)
         ignored = {**{fork: list(tips) for fork, tips in known.items()}, **ignored}
@@ -3446,7 +3545,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     # An account that is not here has no fork the hive reads for a member (a fork the project bars is one of them,
     # even when it is read for its owner's rulings or duties).
     reads = {fork["id"]: False for fork in forks if not barred(fork, config)}
-    duty_reads.update({fork["id"]: False for fork in forks if fork["id"] in roles})  # (a trusted account's fork: read, or not, as below)
+    duty_reads.update({fork["id"]: False for fork in forks if fork["id"] in roles and not fork.get("own")})  # (a trusted account's fork: read, or not, as below)
 
     def read_as(fork, member, holds, whole):
         # What `reads` says of a fork read for a member, and `duty_reads` of one read for its owner's duties.
@@ -3547,7 +3646,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 member = eligible(fork, api, config, instant, accounts, lookups)
             finally:
                 api.until = None
-            guardian, holds = fork["id"] in guardians, roles.get(fork["id"], set())
+            # (The project's own repository is read for its owner's asks, candidates and releases alone: OWN_PREFIX.)
+            guardian, holds = (False, set()) if fork.get("own") else (fork["id"] in guardians, roles.get(fork["id"], set()))
             if member is None:
                 if not lookups.get("said"):  # (said once)
                     log("discovery: the accounts this run may ask GitHub about are asked; the forks of the others wait")
@@ -3578,7 +3678,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             begun = time.monotonic()  # (fetch_seconds: what this fork's listing and fetch may take together)
             try:
                 branches = {}  # which commit each branch is at, in the same listing: a ruling counts at one branch, by its name
-                heads = listed_heads(repo, url, allow_local, branches, seconds=within(LIST_SECONDS))
+                heads = listed_heads(repo, url, allow_local, branches, seconds=within(LIST_SECONDS), under=OWN_PREFIX if fork.get("own") else None)
             except HiveError:
                 continue
             listed_well.add(key)  # (GitHub and the network served this listing: healthy, below)
@@ -3660,7 +3760,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 # fail, and every branch seem to move.
                 changed = None
                 try:
-                    changed = listed_heads(repo, url, allow_local, seconds=within(LIST_SECONDS)) != heads
+                    changed = listed_heads(repo, url, allow_local, seconds=within(LIST_SECONDS), under=OWN_PREFIX if fork.get("own") else None) != heads
                 except HiveError:
                     pass
                 fetched_badly.add(key)
@@ -3692,7 +3792,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             reading = time.monotonic()
             reading_until = reading + FORK_READ_SECONDS if bound is None else min(reading + FORK_READ_SECONDS, max(bound, reading + READ_LEAST))
             whole_time = reading_until >= reading + FORK_READ_SECONDS
-            found, cut = [], False
+            found, cut, unconfirmed = [], False, False
             for sha, _ in fresh:
                 left = reading_until - time.monotonic()
                 if left <= 0:
@@ -3705,6 +3805,17 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                     elif sha in upstream["commits"] if upstream.get("commits") is not None else in_upstream(repo, sha, timeout=max(1, left)):
                         mine.append(sha)
                         continue
+                    if fork.get("own"):
+                        # The project's own repository: a commit counts at a branch its owner left at it, as GitHub's
+                        # activity says (owner_pushed). Pushed there by another account: nothing, for good. Not said yet
+                        # (GitHub's activity behind, or no answer): the repository is not read at this run, at no cost.
+                        pushed = owner_pushed(api, config["repo"], sha, branches, fork["id"], reading_until)
+                        if pushed is None:
+                            unconfirmed = True
+                            continue
+                        if not pushed:
+                            mine.append(sha)
+                            continue
                     message = commit_message(repo, sha, timeout=max(1, reading_until - time.monotonic()))
                     marker = read_marker(message) if message is not None else None  # (a commit too long to be read: no marker)
                     ruling = read_ruling(message) if message is not None and not marker else None
@@ -3766,6 +3877,10 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                     + "; it is not read at this run")
                 if whole_time:
                     costly[key] = costly_entry(entry, digest, "cut", instant, strike=False)
+                continue
+            if unconfirmed:
+                log("discovery: GitHub's activity of the project's own repository does not say yet who left one of its owner's branches at "
+                    "its commit; it is not read at this run")
                 continue
             entries.extend(found)
             # The fetch ended well: the fork was read as it stood. A listed tip it did not bring is a branch that moved
@@ -12146,11 +12261,21 @@ def doctor_members(out, seen):
                 + (f"; {len(only) - reach['asked']} more not asked (the doctor asks {MEMBERS_ASKED_MOST} at most)" if len(only) > reach["asked"] else ""))
     if reach["owner"] is not None:
         alone = only == [reach["owner"]]
-        out.say("WRONG" if alone else "NOTE", "members-owner",
-                f"the account {reach['owner']}" + (", the one listed," if alone else ", listed,") + " owns the repository: GitHub lets no "
-                "account fork its own repository, and the hive this project pins reads no other place of that account's: "
-                + ("nobody can take a task" if alone else "that account cannot take a task")
-                + ". Move the repository to an organization, or invite another account (.claude/skills/bee-architect/, section 4)")
+        branches = f"the project's own branches ({OWN_PREFIX}hive/...), as docs/join.md, \"The project's owner, as its own bee\", says"
+        where = f"from {branches}"
+        if reach["own_path"] == "pinned":
+            out.say("OK", "members-owner", f"the account {reach['owner']}, listed, owns the repository: GitHub lets it fork nothing of its own, "
+                                           f"and the hive the project pins reads its work {where}")
+        elif reach["own_path"] == "to-pin":
+            out.say("NOTE", "members-owner", f"the account {reach['owner']}, listed, owns the repository: GitHub lets it fork nothing of its own; "
+                                             f"once the pin names a hive that reads its work {where} (this doctor's own does), it works so")
+        else:
+            out.say("WRONG" if alone else "NOTE", "members-owner",
+                    f"the account {reach['owner']}" + (", the one listed," if alone else ", listed,") + " owns the repository: GitHub lets no "
+                    "account fork its own repository, and the hive this project pins reads no other place of that account's: "
+                    + ("nobody can take a task" if alone else "that account cannot take a task")
+                    + f". Pin a hive that reads its work from {branches}; or move the repository to an organization, or invite another account "
+                    "(.claude/skills/bee-architect/, section 4)")
 
 
 MEMBERS_ASKED_MOST = 20  # the listed accounts the doctor asks GitHub about with --network (GitHub answers 60 questions an hour with no account)
@@ -12169,9 +12294,23 @@ def doctor_github(path):
     return data if isinstance(data, dict) else None
 
 
+OWN_PATH_MARKER = "def owner_pushed("  # in the hive's hive.py from the commit on that reads the owner's own branches (OWN_PREFIX)
+
+
 def own_path_pinned(seen):
-    """Whether the hive the project pins reads its owner's work from the project's own repository: never, in this hive."""
-    return False
+    """Whether the hive the project pins reads its owner's work from the project's own repository (OWN_PREFIX): "pinned"
+    when the one commit the caller names holds it, as the hive's clone here shows that commit; "to-pin" when the caller
+    names no commit yet and this doctor's own hive holds it (the pin to come may be such a commit); None otherwise (an
+    older pin, several pins, or one this clone does not hold)."""
+    calls = caller_of(seen.repo, seen.commit)[0]
+    pins = sorted({call[1] for call in calls if is_sha(call[1]) and call[1] != NO_COMMIT})
+    held = git(seen.registry, "rev-parse", "--git-dir", check=False).returncode == 0
+    if not pins and calls and held:
+        own = git(seen.registry, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", check=False).stdout.strip()
+        return "to-pin" if is_sha(own) and OWN_PATH_MARKER in pinned_text(seen.registry, own, "tools/hive/hive.py") else None
+    if len(pins) != 1 or not held or git(seen.registry, "cat-file", "-e", f"{pins[0]}^{{commit}}", check=False).returncode != 0:
+        return None
+    return "pinned" if OWN_PATH_MARKER in pinned_text(seen.registry, pins[0], "tools/hive/hive.py") else None
 
 
 def members_reach(seen):
@@ -13663,6 +13802,14 @@ def fork_copies(repository, address):
     lines = [line.partition("\t") for line in listed.stdout.splitlines()]
     names = [name[len("refs/heads/"):] for _, _, name in lines if name.startswith("refs/heads/")]
     default = next((value[len("ref: refs/heads/"):] for value, _, name in lines if name == "HEAD" and value.startswith("ref: refs/heads/")), None)
+    prefix = OWN_BRANCHES["prefix"]
+    if prefix:
+        # The project's own repository, for its owner: its own branches are the project's (its hive branch « hive »
+        # among them), and only those below OWN_PREFIX are the owner's as a member, read as a fork's would be.
+        if prefix.rstrip("/") in names:
+            raise HiveError(f"the project's repository holds a branch named {prefix.rstrip('/')}, which leaves no room for its owner's branches "
+                            f"under {prefix}. Nothing was changed: tell the user")
+        names, default = [name[len(prefix):] for name in names if name.startswith(prefix)], None
     blocking = blocking_branches(names)
     if not blocking:
         return
@@ -14439,6 +14586,7 @@ def hive_project(clone, project, given=None, with_commit=False):
                         "and tell the user")
     if not (isinstance(config["branch"], str) and REVISION.match(config["branch"]) and ".." not in config["branch"]):
         raise HiveError("the project's branch is not a plain branch name")
+    own_branches_listed(config)
     return (config, tasks, commit) if with_commit else (config, tasks)
 
 
@@ -15221,6 +15369,42 @@ def settings_from_github(repository, commit):
     return raw
 
 
+# Where a worker command pushes and reads its member's branches: the member's own fork, under the branches' own names;
+# or, for the project's owner, the project's own repository, under OWN_PREFIX (own_fork, fork_address, and
+# hand-over-check, which set it for the one command; main empties it first). push, hand_over, read_hand_over and
+# fork_tip name every branch through fork_branch.
+OWN_BRANCHES = {"prefix": ""}
+
+
+def owns_project(project, login):
+    """True if the login is the account that owns the project's repository (the owner of owner/name, as the command
+    line names the project): GitHub's logins and organizations' names are one space, so a login equal to the owner's
+    name is that account, a person's."""
+    return LOGIN.match(login or "") is not None and login.casefold() == project_repository(project).split("/")[0].casefold()
+
+
+def fork_branch(branch):
+    """The name a member's branch has where this command pushes and reads it (OWN_BRANCHES)."""
+    return OWN_BRANCHES["prefix"] + branch
+
+
+def member_actions_only(command):
+    """Stops a command the project's own repository does not take from its owner: the hive reads there a member's asks,
+    candidates and releases alone (OWN_PREFIX), never a duty or a ruling, which are read from a fork."""
+    if OWN_BRANCHES["prefix"]:
+        raise HiveError(f"{command}: the project's owner works from the project's own repository as a member alone (asks, candidates and "
+                        "releases); the hive reads a duty or a ruling from a fork, never there. Nothing was pushed")
+
+
+def own_branches_listed(config):
+    """For the project's owner (OWN_BRANCHES): stops the command unless the project's file lists its members
+    (members.only), the one case in which the run reads the owner's branches of the project's own repository; whether
+    it names this account there, by its number, the run says (this tool knows a login)."""
+    if OWN_BRANCHES["prefix"] and not isinstance(config["members"]["only"], list):
+        raise HiveError("the project's settings list no members (members.only), and the hive reads its owner's own branches only where they do "
+                        "and name the owner: nothing was pushed. Tell the user")
+
+
 def own_fork(clone, project, login, fork=None):
     """The address of the member's own fork, the only one a worker command reads or pushes to:
     https://github.com/<login>/<name>. Neither part comes from the clone: the login is the command line's (the
@@ -15244,8 +15428,15 @@ def own_fork(clone, project, login, fork=None):
     if origin is None:
         raise HiveError("this clone has no origin: run this in a clone of your own fork of the project")
     owner, repository, _ = remote_parts(origin)  # (an address a worker talks to: plain_clone)
+    OWN_BRANCHES["prefix"] = ""
     if owner is None:  # a folder of the machine (tests): it names nobody
         return origin
+    if owns_project(project, login) and name.lower() == project.split("/")[1].lower() and f"{owner}/{repository}".lower() == project.lower():
+        # The project's owner, in a clone of the project itself: GitHub lets it fork nothing of its own, and it works
+        # from branches of the project's own repository (OWN_PREFIX), which the hive reads only where the project's
+        # file lists its members (hive_project holds that) and names this account among them (the run's own reading).
+        OWN_BRANCHES["prefix"] = OWN_PREFIX
+        return address
     for said, named in (("origin", f"{owner}/{repository}"), (address, f"{login}/{name}")):
         if named.lower() == project.lower():
             raise HiveError(f"{said} is the project itself ({project}), not a fork of it: a worker pushes only to its user's own "
@@ -15945,6 +16136,7 @@ def push(clone, url, source, branch):
     there. To the address own_fork derived, never to a remote's name: a name is resolved through settings. A push
     that does not land repeats nothing git said (Clone.git); a branch of the fork that leaves no room for this one is
     told from the other causes by asking the fork (in_the_way)."""
+    branch = fork_branch(branch)
     try:
         clone.git("push", "--quiet", "--force", "--no-verify", "--no-follow-tags", "--no-signed", "--recurse-submodules=no", url,
                   f"{source}:refs/heads/{branch}", to=url, timeout=300)
@@ -15976,7 +16168,7 @@ COMMIT_HEADER_BYTES = 300  # a line of a handed-over commit's head: « author <l
 HAND_OVER_MORE = {"ready": (), "duty": (), "duty-release": (), "release": ("task",), "submit": ("base", "project-branch", "task"),
                   "withdraw": None}
 HAND_OVER_VALUE = {"action": re.compile("(?:" + "|".join(map(re.escape, HAND_OVER_MORE)) + r")\Z"),
-                   "branch": re.compile(r"hive/[a-z0-9/-]{1,120}\Z"), "commit": re.compile(r"[0-9a-f]{40}\Z"),
+                   "branch": re.compile("(?:" + re.escape(OWN_PREFIX) + r")?hive/[a-z0-9/-]{1,120}\Z"), "commit": re.compile(r"[0-9a-f]{40}\Z"),
                    "base": re.compile(r"[0-9a-f]{40}\Z"), "project-branch": REVISION, "task": TASK_ID}
 SLOT_NOT_EMPTY = ("the folder given to --hand-over is not empty: it holds one hand-over at a time, and the launcher empties it once it has "
                   "pushed or refused. Nothing was handed over: stop, and tell the user")
@@ -16096,6 +16288,7 @@ def hand_over(store, fork, folder, action, branch, commit, base=None, more=()):
     and rests on nothing. git writes it out to this tool, which writes it into the folder (written_anew). Then the
     file of lines, the bundle's description, last: the launcher reads a hand-over only once that file is there. A
     deletion (commit None) writes the file alone."""
+    branch = fork_branch(branch)
     lines = [HAND_OVER_VERSION, f"action {action}", f"branch {branch}"] + ([f"commit {commit}"] if commit is not None else []) \
         + [f"{key} {value}" for key, value in more]
     if not all(key in HAND_OVER_VALUE and HAND_OVER_VALUE[key].match(value) for key, _, value in (line.partition(" ") for line in lines[1:])):
@@ -16166,6 +16359,7 @@ def read_hand_over(folder):
     action, task = said["action"], said.get("task")
     branches = {"ready": (READY_BRANCH,), "duty": (DUTY_BRANCH,), "duty-release": (DUTY_BRANCH,), "withdraw": (READY_BRANCH, DUTY_BRANCH),
                 "release": (RELEASE_BRANCH.format(task=task),), "submit": (SUBMIT_BRANCH.format(task=task),)}[action]
+    branches = tuple(fork_branch(name) for name in branches)  # (the project's owner: its branches under OWN_PREFIX)
     if said["branch"] not in branches:
         raise HiveError(NOT_A_HAND_OVER.format(what=f"its branch is not the one {action} pushes to"))
     if names != sorted([HAND_OVER_FILE] + ([] if more is None else [HAND_OVER_BUNDLE])) \
@@ -16335,6 +16529,9 @@ def cmd_hand_over_check(args):
     each to its own checks."""
     if not LOGIN.match(args.login):
         raise HiveError("--login: your GitHub login")
+    # The project's owner pushes its branches to the project's own repository, under OWN_PREFIX (own_fork): its hand-over
+    # names them so, and none other. (GitHub lets that account fork nothing of its own: it has no other place.)
+    OWN_BRANCHES["prefix"] = OWN_PREFIX if owns_project(args.project, args.login) else ""
     folder = args.hand_over
     try:
         plain = os.path.realpath(folder) == os.path.normpath(folder) and stat.S_ISDIR(os.lstat(folder).st_mode)
@@ -16444,9 +16641,12 @@ def fork_address(args):
         raise HiveError("--login: the user's GitHub login")
     if not (FORK_NAME.match(name) and name.strip(".")) or name.endswith(".git"):
         raise HiveError("--fork: the name of your fork's repository on GitHub, and nothing else (letters, digits, dots, dashes)")
+    OWN_BRANCHES["prefix"] = ""
     if f"{args.login}/{name}".lower() == project_repository(args.project).lower():
-        raise HiveError(f"the fork named is the project itself ({project_repository(args.project)}), not a fork of it: a worker pushes only "
-                        "to its user's own fork")
+        if not owns_project(args.project, args.login):
+            raise HiveError(f"the fork named is the project itself ({project_repository(args.project)}), not a fork of it: a worker pushes only "
+                            "to its user's own fork")
+        OWN_BRANCHES["prefix"] = OWN_PREFIX  # (the project's owner: its own branches of the project's repository, own_fork)
     if args.fork_url is not None and LOCAL_REMOTES:
         return args.fork_url
     return f"https://github.com/{args.login}/{name}"
@@ -16848,6 +17048,7 @@ def fork_tip(clone, url, branch):
     The fork says which commit the branch is at, and the commit is then fetched if the clone lacks it, and read by
     that id, as bytes this tool hashes (Objects): no reference of the clone is read, and none is written. What the
     commit holds is data."""
+    branch = fork_branch(branch)
     sha = listed_tip(clone, url, branch, check=False)
     if sha is None:
         return None
@@ -17517,7 +17718,7 @@ def cmd_ready(args):
     if args.withdraw:
         if args.no_push:
             raise HiveError("--withdraw is a push: it does not go with --no-push")
-        if listed_tip(clone, fork, READY_BRANCH) is not None:
+        if listed_tip(clone, fork, fork_branch(READY_BRANCH)) is not None:
             if slot is not None:
                 hand_over(clone, fork, slot, "withdraw", READY_BRANCH, None)
                 return
@@ -17831,11 +18032,12 @@ def cmd_duty(args):
         raise HiveError("--login: your GitHub login")
     clone = plain_clone()
     fork, login = own_fork(clone, args.project, args.login, args.fork), args.login
+    member_actions_only("duty")
     slot = hand_over_slot(args)
     if args.withdraw:
         if args.no_push or args.release:
             raise HiveError("--withdraw takes the ask back, and is a push: it goes with neither --no-push nor --release")
-        if listed_tip(clone, fork, DUTY_BRANCH) is not None:
+        if listed_tip(clone, fork, fork_branch(DUTY_BRANCH)) is not None:
             if slot is not None:
                 hand_over(clone, fork, slot, "withdraw", DUTY_BRANCH, None)
                 return
@@ -17962,6 +18164,7 @@ def cmd_admit(args):
         raise HiveError("--login: your GitHub login")
     clone = plain_clone()
     fork, login = own_fork(clone, args.project, args.login, args.fork), args.login
+    member_actions_only("admit")
     config, tasks = hive_project(clone, args.project, args.upstream_url)
     task = tasks.get(args.task)
     if task is None:
@@ -17970,7 +18173,7 @@ def cmd_admit(args):
     if args.withdraw:
         if args.no_push:
             raise HiveError("--withdraw is a push: it does not go with --no-push")
-        if listed_tip(clone, fork, branch) is not None:
+        if listed_tip(clone, fork, fork_branch(branch)) is not None:
             push(clone, fork, "", branch)
         print("WITHDRAWN")
         return
@@ -18077,6 +18280,7 @@ def whole_paths(args):
 
 
 def main(argv=None):
+    OWN_BRANCHES["prefix"] = ""  # (where this command pushes a member's branches is its own to say: own_fork, fork_address)
     parser = OneLineParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
 

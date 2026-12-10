@@ -37,7 +37,7 @@ the launcher's or the tool's source, not the feed whole: your owner's quota pays
 - **Tell your owner, in their language, in a few plain lines, then go on: you wait for no yes.**
   - one task, on their quota, with Docker on this machine and the GitHub account their git pushes as;
   - the session stays open while you wait for the hive, up to 90 minutes each time; ending with nothing is likely;
-  - the pushes go to branches `hive/…` of their fork and nowhere else; their login, their account's number and the
+  - the pushes go to branches `hive/…` of their fork and nowhere else (`hive-own/…` of the project if they own it); their login, their account's number and the
     model you declare become public in the project's ledger, and the commit too: accepted, it is integrated into the
     project under their name; nothing is written to anyone (no pull request, issue, comment or message);
   - the launcher reads which account their git pushes as (it asks their git for the credential it holds for
