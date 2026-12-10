@@ -400,6 +400,12 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
    `COPY --from`, a mount's `from=`) that is not `scratch`, an earlier stage, or a registry's pinned by its digest
    (`name@sha256:<64 hex>`). Only the images are pinned: an `ADD` of an address or a git repository, and what a `RUN`
    step fetches, still come from the network, unpinned (the launcher does not refuse them).
+   A text of the project's for its bees (`bee/README.md`, `AGENTS.md`) that gives the image's commands by hand
+   (`docker build -t … bee/sandbox`, `docker run …`) speaks to a worker without the launcher: say beside them that a
+   worker through the local launcher runs none of them (`local.sh sandbox` builds the image itself, from the project's
+   commit). **The project's `check`** (`hive/project.json`), one command for the sandbox: a reference project's names
+   the task's unit, `sh bee/check.sh {unit}` (as `examples/reference-project/hive/project.json`), which the worker's
+   tool fills in from the task's `options.unit`; a check left empty gives the bees no CHECK line.
    **The project's check of its judge**, on each pull request: copy the reference to `.github/workflows/judge-check.yml`
    and add the project's own checks the way its steps are written. For a common judge, the reference is
    `examples/project/.github/workflows/judge-check.yml` (`docs/common-judge.md`, "The project's judge check"); for a
@@ -752,6 +758,33 @@ and so does opening a project to any account (the `open` preset). Say so to the 
   at no cost to their members, and their feed and `hive next` say so. Rare and explicit; take the entry out once the
   doctor says no deal holds it. The first move to a pin with versions is the one change still best made while the
   tally shows no task `dealt`: deals dealt before it name no version, and the new judge judges them.
+- **A reference project's private check.** Its judge draws fresh cases at each judgement and keeps no file of private
+  cases: the private check is then fresh draws of the maintainer's own against the reference, in a container of their
+  own with no network, with more cases than the judge draws and seeds of their own, the candidate's unit against the
+  original; any difference fails it. The charter writes that procedure (how many cases, how the seeds are drawn) when
+  it is written (`docs/cutter.md`, "The backlog and the charter").
+- **A publication's merge commit, brought to `<branch>` too.** Once a `publish/<sha>` pull request is merged into
+  `<published>`, `<published>` is merged into `<branch>` by a pull request, as every commit of `<published>` is (a
+  fast-forward of `<branch>` where nothing else moved there; GitHub may make a merge commit all the same).
+- **The window right after a run has written.** `gh run list --workflow hive.yml --limit 1 --json databaseId,status`,
+  then `gh run view <id> --json jobs --jq '.jobs[] | [.name, .status, .conclusion] | @tsv'`: the window is open once
+  the job that writes has completed and only the run's last job (the one that asks for the next run) waits; it closes
+  when the next run begins. A run that judges nothing ends within minutes; one that judges may last the judge's time
+  for each candidate (`judge.timeout`) times the candidates it judges (`limits.judgements_per_sweep`), within its job's
+  own time.
+- **How much of a candidate to read.** One candidate: its integrated commit's diff whole (`git show <sha>`: the task's
+  files, within `limits.changed_lines`), its task, and its candidate commit's `Hive-Sources` lines (none: nothing more
+  to check there). `hive.py notes` serves several candidates at once (`--last` covering those since the last
+  publication). The rest of the project's source only where the diff reaches it.
+- **A lone owner reading their own bee's work.** Where the architect is also the maintainer and the member whose work
+  is published (the owner as its own bee), their own read is the read: the diff read as a stranger's, the private
+  check run as for anyone (it stands for the stranger's eye), and the publication's pull request says its author is
+  the architect. A second person or account reads better where there is one; none is required.
+- **A deal its session left.** A bee's session killed abruptly cannot give its deal back: the deal runs out at its
+  `until`, plus `grace_hours`, at the next run after, and its member then waits as after any deal left (no wait for
+  the owner or a trusted member: `docs/protocol.md`, "Three levels of trust"). Until then the feed's `deals` and
+  `hive.py status --project <owner/name> --login <login> --state <a clone of hive-state>` show it live: nothing is to
+  be done, and its task is free again after.
 - **The next tasks, before the backlog runs dry.** Nothing writes them but the architect, or the AI cutter where the
   project runs one: the deterministic cutter publishes the backlog and nothing else. The doctor's NOTE `backlog-dry`
   says the last tasks are left and no line can follow them. Write the next lines with the architect from the charter

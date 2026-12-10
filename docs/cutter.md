@@ -291,7 +291,10 @@ Two files of the project's repository, under `hive/` on the branch it publishes,
 for one thing, the proof at the tip (below):
 
 - `hive/charter.md`: **the architect's charter**, in the architect's own words: the project's goal, what counts as
-  progress, its directions and priorities, what it asks of volunteers, and what the cutter must never propose. The
+  progress, its directions and priorities, what it asks of volunteers, and what the cutter must never propose. It
+  also writes the maintainers' private check of accepted work: the held-out cases and how they are run, or, for a
+  judge that draws fresh cases (a reference project), how many fresh cases the maintainer draws, and how the seeds are
+  drawn. The
   AI cutter reads it at each cycle; it is the only text it takes directions from, beside its guide.
 - `hive/backlog.jsonl`: **the tasks the architect plans**, one per line, as lines of `hive/tasks.jsonl`, with their
   `needs`. The deterministic cutter publishes them in the file's order, each once what it needs is done, while fewer

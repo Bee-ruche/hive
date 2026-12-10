@@ -379,7 +379,9 @@ and the candidates' code. Where your AI is the architect, it merges what follows
    with a dry cut, in a container) and acts on what they raise, as above. A green run may have judged nothing: its
    notice on GitHub says why (a branch moved while it went, [hosting.md](hosting.md), "What a run reads, and when").
 3. **After an acceptance**: the private check of the hive's branch at one commit, `<sha>`: the held-out cases by the
-   charter's procedure, in a container with no network, as the code is a stranger's; and the sources each candidate
+   charter's procedure, in a container with no network, as the code is a stranger's (for a `reference` project, whose judge draws
+   fresh cases and keeps none, fresh draws of your own against the reference, more than the judge draws: the
+   architect's guide, section 9); and the sources each candidate
    since your last publication names (`hive.py notes`, with `--last` covering them). A candidate whose commit
    `notes` cannot read is unchecked: try again in an hour (GitHub answers 60 questions an hour with no account),
    and while it stays unread (its fork gone) publish nothing from it on, and revert it or leave it to the person. Then a branch of your own at that very commit, `publish/<sha>`, and a pull request from it to your
@@ -402,7 +404,15 @@ and the candidates' code. Where your AI is the architect, it merges what follows
 **Every merge between runs.** A merge to the published branch while a run goes stops that run green, judging nothing,
 and one to the hive's branch while the run writes it makes its push fail. Merge right after a run has written (its
 last job only waits for the next), never while one plans, judges or writes, and slow down if runs keep ending on such
-a notice: merges more often than a run lasts let none through.
+a notice: merges more often than a run lasts let none through. To see that window: `gh run list --workflow hive.yml --limit 1`,
+then `gh run view <id> --json jobs --jq '.jobs[] | [.name, .status, .conclusion] | @tsv'`: open once the job that writes has
+completed and only the last job waits. A publication's own merge commit on your published branch is brought into the
+hive's branch as every other commit of it is, by a pull request.
+
+**Alone as architect, maintainer and bee.** Where you publish your own bee's work (the owner as its own bee), your
+read is the read: the diff of each candidate whole, read as a stranger's, its sources, and the private check as for
+anyone; the publication's pull request says you wrote it. A deal a bee's session left when it was killed runs out at its
+`until` and grace (`hive.py status` shows it live until then): nothing to do.
 
 **Who pushes and merges.** Your own account, with write (or maintain) access to the repository: it pushes the
 branches of its pull requests, opens them and merges them. Under the rule section 6 recommends (a pull request whose

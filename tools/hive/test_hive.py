@@ -19335,6 +19335,20 @@ class TestTheArchitectsGuide(unittest.TestCase):
                       + unattended + "\n   ```\n", guide)
         self.assertIn("it does not start the bee's session itself", " ".join(guide.split()))
 
+    def test_the_guide_answers_the_lone_owners_questions(self):
+        """What the owner, alone as architect, asked in the autonomy test of 10 December 2026: the private check of a
+        reference project, the publication's merge commit, the window after a run, how much to read, reading one's own
+        bee's work, a deal its session left; and a reference project's check by its unit."""
+        guide, architect, cutter = self.flat(".claude/skills/bee-architect/SKILL.md"), self.flat("docs/architect.md"), self.flat("docs/cutter.md")
+        for words in ("**A reference project's private check.**", "**A publication's merge commit, brought to `<branch>` too.**",
+                      "**The window right after a run has written.**", "**How much of a candidate to read.**",
+                      "**A lone owner reading their own bee's work.**", "**A deal its session left.**",
+                      "`sh bee/check.sh {unit}` (as `examples/reference-project/hive/project.json`)",
+                      "a worker through the local launcher runs none of them"):
+            self.assertIn(words, guide)
+        self.assertIn("**Alone as architect, maintainer and bee.**", architect)
+        self.assertIn("for a judge that draws fresh cases (a reference project), how many fresh cases the maintainer draws", cutter)
+
     def test_the_presets_and_kinds_the_guide_quotes_are_the_settings_lists(self):
         """The trial preset's numbers the guide quotes, the invitation's bound on active members, and the kind and
         judge it names for a port judged by a figure are those of hive/settings.json; the flag it gives off Linux is
