@@ -1003,22 +1003,10 @@ or the issues page), and start its reasoning only when it is open.
 **Optional, off unless the caller adds it.** It needs a right the run never had: its job's token writes the
 repository's issues. That is a change of the guard, so it is the project's choice, made in the caller, which a person
 reviews as any change of `.github/`: one more job, after the hive's run, at the same commit as the run, given
-`issues: write` and nothing else:
-
-```yaml
-  signal:
-    # The issue « Hive: action due », kept after each run whatever it did, unless a person cancelled it (docs/hosting.md
-    # in Bee-ruche/hive, "The signal: one issue, kept by the run"). It alone may write the repository's issues.
-    needs: hive
-    if: ${{ !cancelled() && github.ref == 'refs/heads/<the published branch>' }}
-    permissions:
-      issues: write
-    uses: Bee-ruche/hive/.github/workflows/signal.yml@<the same commit as the run's uses line>
-```
-
-The example caller does not have it, and a project pinned before it runs as before. Its `uses:` line names the hive's
-commit too: a new pin changes it with the others ("Which version of the hive a project runs"), and the doctor says
-WRONG while it differs (`signal`).
+`issues: write` and nothing else (its lines: [architect.md](architect.md), "Working alone"). The example caller
+does not have it, and a project pinned before it runs as before. Its `uses:` line names the hive's commit too: a new pin
+changes it with the others ("Which version of the hive a project runs"), and the doctor says WRONG while it differs
+(`signal`).
 
 **What it may do, and what it reads.** `.github/workflows/signal.yml` is one job, in a workflow of its own: its first
 step stops it unless the workflow is `Bee-ruche/hive`'s, at a commit of its main, as the run's jobs do. Its token

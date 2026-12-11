@@ -10473,13 +10473,14 @@ class TestTheRunWorkflow(unittest.TestCase):
         when the project calls it, the page, which a project may call after the run (tools/hive/test_page.py,
         TestThePageWorkflow), the next run's, which a project may call after the run too (TestTheNextRunWorkflow):
         that one names the caller's own workflow, which it reads from github.workflow_ref, in the two addresses it asks
-        GitHub about; and the hive's own home page (tools/hive/test_home.py, TestTheHomeWorkflow). None names a
+        GitHub about; the signal's, which a project may call after the run (TestTheSignalWorkflow); and the hive's own home page
+        (tools/hive/test_home.py, TestTheHomeWorkflow). None names a
         secret, and none calls another repository's workflow: a workflow that is called runs with its caller's rights,
         and its text would not be here for a test or a reviewer to read. None names an environment but the two pages'
         deploying jobs, each of which names the one GitHub Pages deploys to, once. And the
         document that explains the run does not repeat it: the file is its only text."""
         workflows = sorted((self.ROOT / ".github/workflows").iterdir())
-        self.assertEqual([path.name for path in workflows], ["home.yml", "next.yml", "page.yml", "run.yml", "tests.yml"])
+        self.assertEqual([path.name for path in workflows], ["home.yml", "next.yml", "page.yml", "run.yml", "signal.yml", "tests.yml"])
         for path in workflows:
             with self.subTest(workflow=path.name):
                 text = re.sub(r"(?m)#.*$", "", path.read_text(encoding="utf-8"))

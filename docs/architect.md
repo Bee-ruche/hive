@@ -387,6 +387,19 @@ Three tools carry it:
   into the hive's by a pull request. A pull request that changes `.github/` or `hive/project.json` is left to you.
 - **The signal**, optional ([hosting.md](hosting.md), "The signal: one issue, kept by the run"): the issue « Hive:
   action due », which the run opens, comments on or closes, so that GitHub notifies you only when something new is due.
+  Off unless your caller has one more job, which you review as any change of `.github/` (its token writes the
+  repository's issues, and nothing else):
+
+```yaml
+  signal:
+    # The issue « Hive: action due », kept after each run whatever it did, unless a person cancelled it (docs/hosting.md
+    # in Bee-ruche/hive, "The signal: one issue, kept by the run"). It alone may write the repository's issues.
+    needs: hive
+    if: ${{ !cancelled() && github.ref == 'refs/heads/<the published branch>' }}
+    permissions:
+      issues: write
+    uses: Bee-ruche/hive/.github/workflows/signal.yml@<the same commit as the run's uses line>
+```
 
 **The tick**, saved once as `~/.hive/due-tick.sh` (a bash script: Git Bash on Windows, Terminal on macOS, Linux; Docker
 and git, as for the block "On Windows or macOS" below). It takes the hive afresh, runs `due` in the hive's tool image
