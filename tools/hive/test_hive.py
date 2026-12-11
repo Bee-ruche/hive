@@ -29797,5 +29797,258 @@ class TestWhatIsDue(Base):
         self.assertIn("due runs on Linux only", err.getvalue())
 
 
+@unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
+class TestThePublishStep(unittest.TestCase):
+    """tools/hive/publish.sh (docs/architect.md, "Working alone"): the architect's one step of a publication, run with bash
+    as an architect runs it, gh replaced by a stand-in that answers from a world of GitHub's answers (in GitHub's JSON,
+    read by jq as gh's own jq reads it) and logs every question, and date by one that gives the tests' instant. Each
+    call does the next step and ends: opens the branch publish/<sha> and its pull request, merges it plainly at that
+    commit with --merge once green, mergeable and the window open, then brings the published branch to the hive's."""
+
+    SCRIPT = REGISTRY / "tools/hive/publish.sh"
+    P, S, PT, HT = "Bee-ruche/toy", "3" * 40, "1" * 40, "2" * 40
+    GH = r'''#!/usr/bin/env python3
+import json, os, subprocess, sys
+fake = os.environ["FAKE"]
+with open(os.path.join(fake, "world.json")) as f:
+    world = json.load(f)
+args = sys.argv[1:]
+with open(os.path.join(fake, "gh.log"), "a") as log:
+    log.write(json.dumps(args) + "\n")
+if args[:1] != ["api"]:
+    sys.exit(4)
+method, path, jq, fields, i = "GET", None, None, {}, 1
+while i < len(args):
+    if args[i] == "--method":
+        method, i = args[i + 1], i + 2
+    elif args[i] == "-H":
+        i += 2
+    elif args[i] == "--jq":
+        jq, i = args[i + 1], i + 2
+    elif args[i] == "-f":
+        name, _, value = args[i + 1].partition("=")
+        fields[name], i = value, i + 2
+    elif path is None:
+        path, i = args[i], i + 1
+    else:
+        sys.exit(5)
+answer = world.get(f"{method} {path}")
+if answer is None and method == "POST" and path.endswith("/pulls"):
+    answer = {"number": 40}
+elif answer is None and method == "POST" and path.endswith("/git/refs"):
+    answer = {"ref": fields.get("ref")}
+elif answer is None and method == "PUT":
+    answer = {"merged": True}
+elif answer is None and method == "DELETE":
+    answer = {}
+if answer is None or (isinstance(answer, dict) and "__fail__" in answer):
+    sys.stderr.write("gh: Not Found (HTTP 404)\n")
+    sys.exit(1)
+text = json.dumps(answer)
+if jq is None:
+    print(text)
+    sys.exit(0)
+done = subprocess.run(["jq", "-r", jq], input=text, capture_output=True, text=True)
+sys.stderr.write(done.stderr)
+sys.stdout.write(done.stdout)
+sys.exit(done.returncode)
+'''
+
+    def world(self, **more):
+        """GitHub's answers for a project whose hive's branch (main, at HT) holds S, not yet published (stable, at PT), with
+        no pull request, no branch publish/S, and a run over: `more` changes or adds answers ({"GET <path>": answer})."""
+        P, S, PT, HT = self.P, self.S, self.PT, self.HT
+        base = {f"GET repos/{P}": {"default_branch": "stable"}, f"GET repos/{P}/contents/hive/project.json?ref=stable": {"branch": "main"},
+                f"GET repos/{P}/branches/stable": {"commit": {"sha": PT}}, f"GET repos/{P}/branches/main": {"commit": {"sha": HT}},
+                f"GET repos/{P}/compare/{S}...{HT}": {"status": "ahead"}, f"GET repos/{P}/compare/{PT}...{S}": {"status": "ahead"},
+                f"GET repos/{P}/compare/{PT}...{HT}": {"status": "diverged"},
+                f"GET repos/{P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
+                f"GET repos/{P}/pulls?state=closed&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
+                f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:stable&per_page=100": [],
+                f"GET repos/{P}/actions/workflows/hive.yml/runs?per_page=20": {"workflow_runs": [
+                    {"id": 7, "status": "completed", "created_at": "2026-11-12T11:40:00Z", "run_started_at": "2026-11-12T11:40:00Z"}]}}
+        base.update(more)
+        return base
+
+    def pull(self, number=12, head=None, ref=None, repo=None, merged_at=None):
+        return {"number": number, "merged_at": merged_at, "head": {"ref": ref or f"publish/{self.S}", "sha": head or self.S,
+                                                                   "repo": {"full_name": repo or self.P}}}
+
+    def open_pull(self, number=12, head=None, files=("lib.c",), changed=None, mergeable=True, merge="clean", checks=None, created="2026-11-12T11:50:00Z",
+                  draft=False):
+        """The answers about one pull request open: its state, its files and its head's checks (green by default)."""
+        head = head or self.S
+        return {f"GET repos/{self.P}/pulls/{number}": {"state": "open", "draft": draft, "mergeable": mergeable, "mergeable_state": merge,
+                                                       "head": {"sha": head}, "changed_files": len(files) if changed is None else changed,
+                                                       "created_at": created},
+                f"GET repos/{self.P}/pulls/{number}/files?per_page=100": [{"filename": name} for name in files],
+                f"GET repos/{self.P}/commits/{head}/check-runs?per_page=100": checks if checks is not None else {
+                    "total_count": 1, "check_runs": [{"status": "completed", "conclusion": "success"}]}}
+
+    def publish(self, world, *argv, gh=True, trace=False):
+        """(exit code, what it printed, the questions gh was asked) of one call."""
+        folder = Path(tempfile.mkdtemp(prefix="publish-step-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "bin").mkdir()
+        if gh:
+            (folder / "bin/gh").write_text(self.GH)
+            os.chmod(folder / "bin/gh", 0o755)
+        (folder / "bin/date").write_text(f"#!/bin/sh\necho {int(hive.parse_iso(NOW).timestamp())}\n")
+        os.chmod(folder / "bin/date", 0o755)
+        (folder / "world.json").write_text(json.dumps(world))
+        # Its PATH holds the stand-ins and the few programs it and they run, and nothing else: a real gh (GitHub's runners have
+        # one) is never reached.
+        for name, found in (("tr", shutil.which("tr")), ("grep", shutil.which("grep")), ("jq", shutil.which("jq")), ("python3", sys.executable)):
+            os.symlink(found, folder / "bin" / name)
+        env = {"PATH": str(folder / "bin"), "FAKE": str(folder), "HOME": str(folder), "GH_TOKEN": "ghp_SECRETSECRET"}
+        ran = subprocess.run([shutil.which("bash"), *(["-x"] if trace else []), str(self.SCRIPT), *argv], env=env, capture_output=True, text=True,
+                             timeout=120)
+        log = folder / "gh.log"
+        asked = [json.loads(entry) for entry in log.read_text().splitlines()] if log.exists() else []
+        if trace:
+            self.assertNotIn("SECRET", ran.stderr + ran.stdout, "traced, it says no token: it reads none")
+        else:
+            self.assertEqual(ran.stderr, "", "nothing on its standard error")
+        self.assertEqual(len(ran.stdout.splitlines()), 1, ran.stdout)
+        self.assertTrue(all(" " <= c <= "~" for c in ran.stdout.strip()), ran.stdout)
+        return ran.returncode, ran.stdout.strip(), asked
+
+    @staticmethod
+    def writes(asked):
+        """The questions that change something on GitHub: [(method, path, fields)]."""
+        found = []
+        for args in asked:
+            method = args[args.index("--method") + 1] if "--method" in args else "GET"
+            if method != "GET":
+                path = next(a for a in args[1:] if not a.startswith("-") and a != method and "=" not in a)
+                found.append((method, path, sorted(args[i + 1] for i, a in enumerate(args) if a == "-f")))
+        return found
+
+    def test_it_opens_the_branch_and_the_pull_request_at_the_commit_given(self):
+        code, said, asked = self.publish(self.world(), "--project", self.P, "--sha", self.S)
+        self.assertEqual((code, said), (0, f"OPENED publish pr=40 commit={self.S}: call again at the next tick: it merges once the checks are green"))
+        writes = self.writes(asked)
+        self.assertEqual([(m, p) for m, p, _ in writes], [("POST", f"repos/{self.P}/git/refs"), ("POST", f"repos/{self.P}/pulls")])
+        self.assertEqual(writes[0][2], [f"ref=refs/heads/publish/{self.S}", f"sha={self.S}"])
+        self.assertIn(f"head=publish/{self.S}", writes[1][2])
+        self.assertIn("base=stable", writes[1][2])
+        branch = {f"GET repos/{self.P}/git/ref/heads/publish/{self.S}": {"object": {"sha": self.S}}}
+        code, said, asked = self.publish(self.world(**branch), "--project", self.P, "--sha", self.S)
+        self.assertEqual(([(m, p) for m, p, _ in self.writes(asked)], code), ([("POST", f"repos/{self.P}/pulls")], 0),
+                         "a branch already made (a call stopped halfway): its pull request alone")
+        elsewhere = {f"GET repos/{self.P}/git/ref/heads/publish/{self.S}": {"object": {"sha": "9" * 40}}}
+        code, said, asked = self.publish(self.world(**elsewhere), "--project", self.P, "--sha", self.S)
+        self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"PERSON publish commit={self.S} state=branch", []))
+
+    def test_it_merges_plainly_at_that_commit_with_merge_alone_once_green_mergeable_and_between_runs(self):
+        listed = {f"GET repos/{self.P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{self.S}&per_page=100": [self.pull()]}
+        world = self.world(**listed, **self.open_pull())
+        code, said, asked = self.publish(world, "--project", self.P, "--sha", self.S)
+        self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"READY publish pr=12 commit={self.S}", []), "no --merge: no merge")
+        code, said, asked = self.publish(world, "--project", self.P, "--sha", self.S, "--merge")
+        self.assertEqual((code, said.split(":")[0]), (0, f"MERGED publish pr=12 commit={self.S}"))
+        self.assertEqual(self.writes(asked), [("PUT", f"repos/{self.P}/pulls/12/merge", ["merge_method=merge", f"sha={self.S}"]),
+                                              ("DELETE", f"repos/{self.P}/git/refs/heads/publish/{self.S}", [])])
+        judging = {f"GET repos/{self.P}/actions/workflows/hive.yml/runs?per_page=20": {"workflow_runs": [
+                       {"id": 8, "status": "in_progress", "created_at": "2026-11-12T11:55:00Z", "run_started_at": "2026-11-12T11:55:00Z"}]},
+                   f"GET repos/{self.P}/actions/runs/8/jobs?per_page=100": {"jobs": [{"name": "hive / plan", "status": "completed"},
+                                                                                    {"name": "hive / judge", "status": "in_progress"}]}}
+        written = {**judging, f"GET repos/{self.P}/actions/runs/8/jobs?per_page=100": {"jobs": [
+            {"name": "hive / apply", "status": "completed"}, {"name": "next / next", "status": "in_progress"}]}}
+        ghost = {f"GET repos/{self.P}/actions/workflows/hive.yml/runs?per_page=20": {"workflow_runs": [
+            {"id": 8, "status": "in_progress", "created_at": "2026-11-12T04:00:00Z", "run_started_at": None}]}}
+        for case, more, expected in (("a run judges", judging, (11, "WAIT", "window")), ("a run has written, only asks for the next", written, (0, "MERGED", None)),
+                                     ("a ghost", ghost, (0, "MERGED", None)),
+                                     ("checks running", self.open_pull(checks={"total_count": 1, "check_runs": [{"status": "queued", "conclusion": None}]}),
+                                      (11, "WAIT", "checks")),
+                                     ("no check yet", self.open_pull(checks={"total_count": 0, "check_runs": []}), (11, "WAIT", "checks")),
+                                     ("no check after an hour", self.open_pull(checks={"total_count": 0, "check_runs": []}, created="2026-11-12T10:00:00Z"),
+                                      (10, "PERSON", "no-check")),
+                                     ("a check failed", self.open_pull(checks={"total_count": 1, "check_runs": [{"status": "completed", "conclusion": "failure"}]}),
+                                      (10, "PERSON", "check-failed")),
+                                     ("not computed", self.open_pull(mergeable=None, merge="unknown"), (11, "WAIT", "mergeable")),
+                                     ("a conflict", self.open_pull(mergeable=False, merge="dirty"), (10, "PERSON", "conflict")),
+                                     ("blocked", self.open_pull(merge="blocked"), (10, "PERSON", "blocked")),
+                                     ("a draft", self.open_pull(draft=True), (10, "PERSON", "draft")),
+                                     ("a change of .github/", self.open_pull(files=("lib.c", ".github/workflows/hive.yml")), (10, "PERSON", "person")),
+                                     ("a change of the settings", self.open_pull(files=("hive/project.json",)), (10, "PERSON", "person")),
+                                     ("files not all listed", self.open_pull(changed=150), (10, "PERSON", "person")),
+                                     ("its head moved", self.open_pull(head="8" * 40), (11, "WAIT", "moved"))):
+            with self.subTest(case):
+                state = {**self.open_pull(), **more}
+                if case == "its head moved":
+                    state[f"GET repos/{self.P}/pulls/12"] = {**state[f"GET repos/{self.P}/pulls/12"], "head": {"sha": "8" * 40}}
+                code, said, asked = self.publish(self.world(**listed, **state), "--project", self.P, "--sha", self.S, "--merge")
+                self.assertEqual((code, said.split(" ")[0]), expected[:2], said)
+                if expected[2]:
+                    self.assertIn(f"state={expected[2]}:", said)
+                self.assertEqual(bool(self.writes(asked)), expected[1] == "MERGED", "a merge only when the step says MERGED")
+        refused = self.world(**listed, **self.open_pull(), **{f"PUT repos/{self.P}/pulls/12/merge": {"merged": False}})
+        self.assertEqual(self.publish(refused, "--project", self.P, "--sha", self.S, "--merge")[:2][0], 2, "a merge GitHub refused is said, not believed")
+
+    def test_only_the_projects_own_pull_request_of_that_branch_and_commit_counts(self):
+        for case, other in (("a fork's branch of the same name", self.pull(repo="mallory/toy")), ("another commit", self.pull(head="8" * 40)),
+                            ("another branch", self.pull(ref="publish/other"))):
+            with self.subTest(case):
+                world = self.world(**{f"GET repos/{self.P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{self.S}&per_page=100": [other]},
+                                   **self.open_pull())
+                code, said, asked = self.publish(world, "--project", self.P, "--sha", self.S, "--merge")
+                self.assertEqual((code, said.split(" ")[0]), (0, "OPENED"), said)
+                self.assertNotIn("PUT", [m for m, _, _ in self.writes(asked)])
+        closed = self.world(**{f"GET repos/{self.P}/pulls?state=closed&base=stable&head=Bee-ruche:publish/{self.S}&per_page=100": [self.pull(number=9)]})
+        code, said, asked = self.publish(closed, "--project", self.P, "--sha", self.S)
+        self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"PERSON publish pr=9 commit={self.S} state=closed", []),
+                         "a person closed it: none other is opened")
+        merged = self.world(**{f"GET repos/{self.P}/pulls?state=closed&base=stable&head=Bee-ruche:publish/{self.S}&per_page=100": [
+            self.pull(number=9, merged_at="2026-11-12T11:00:00Z")]})
+        self.assertEqual(self.publish(merged, "--project", self.P, "--sha", self.S)[0], 0, "one merged before (and the branch moved on) is no refusal")
+
+    def test_a_commit_the_hives_branch_does_not_hold_is_refused(self):
+        world = self.world(**{f"GET repos/{self.P}/compare/{self.S}...{self.HT}": {"status": "diverged"}})
+        code, said, asked = self.publish(world, "--project", self.P, "--sha", self.S, "--merge")
+        self.assertEqual((code, said.split(":")[0], self.writes(asked)), (2, "REFUSED publish", []))
+
+    def test_once_published_it_brings_the_published_branch_to_the_hives(self):
+        published = {f"GET repos/{self.P}/compare/{self.PT}...{self.S}": {"status": "behind"}}
+        code, said, asked = self.publish(self.world(**published), "--project", self.P, "--sha", self.S)
+        self.assertEqual((code, said.split(":")[0]), (0, f"OPENED sync pr=40 commit={self.PT}"))
+        self.assertEqual([(m, p) for m, p, _ in self.writes(asked)], [("POST", f"repos/{self.P}/pulls")])
+        self.assertIn("head=stable", self.writes(asked)[0][2])
+        self.assertIn("base=main", self.writes(asked)[0][2])
+        syncing = {**published, f"GET repos/{self.P}/pulls?state=open&base=main&head=Bee-ruche:stable&per_page=100": [
+            self.pull(number=5, head=self.PT, ref="stable")], **self.open_pull(number=5, head=self.PT)}
+        code, said, asked = self.publish(self.world(**syncing), "--project", self.P, "--sha", self.S, "--merge")
+        self.assertEqual((code, said.split(":")[0]), (0, f"MERGED sync pr=5 commit={self.PT}"))
+        self.assertEqual(self.writes(asked), [("PUT", f"repos/{self.P}/pulls/5/merge", ["merge_method=merge", f"sha={self.PT}"])], "the published "
+                                                                                                                                  "branch is never deleted")
+        self.assertEqual(self.publish(self.world(**syncing), "--project", self.P, "--merge")[1].split(":")[0], f"MERGED sync pr=5 commit={self.PT}",
+                         "with no --sha: the published branch brought alone")
+        pinned = {**syncing, **self.open_pull(number=5, head=self.PT, files=(".github/workflows/hive.yml",))}
+        self.assertEqual(self.publish(self.world(**pinned), "--project", self.P, "--merge")[:2], (10, f"PERSON sync pr=5 commit={self.PT} state=person: it "
+                         "changes .github/ or hive/project.json (or its files could not all be listed): the person merges it"))
+        done = {**published, f"GET repos/{self.P}/compare/{self.PT}...{self.HT}": {"status": "ahead"}}
+        self.assertEqual(self.publish(self.world(**done), "--project", self.P, "--sha", self.S)[:2], (0, f"DONE sync commit={self.PT}: the hive's branch "
+                                                                                                          "holds the published one: nothing left to do"))
+
+    def test_what_it_cannot_read_or_cannot_take_is_said_on_one_line_with_two(self):
+        for case, argv in (("no project", ["--sha", self.S]), ("a project of another shape", ["--project", "a/b/c"]),
+                           ("a short commit", ["--project", self.P, "--sha", self.S[:12]]), ("a word it does not know", ["--project", self.P, "--force"]),
+                           ("a workflow of another shape", ["--project", self.P, "--workflow", "../x.yml"]), ("an option without its value", ["--project"])):
+            with self.subTest(case):
+                code, said, asked = self.publish(self.world(), *argv)
+                self.assertEqual((code, said.split(" ")[0], asked), (2, "REFUSED", []), said)
+        code, said, asked = self.publish(self.world(**{f"GET repos/{self.P}": {"__fail__": 404}}), "--project", self.P, "--sha", self.S)
+        self.assertEqual((code, said), (2, "CANNOT github asked=repository: GitHub's API did not answer: call again at the next tick"))
+        code, said, _ = self.publish(self.world(**{f"GET repos/{self.P}/contents/hive/project.json?ref=stable": {"branch": "a b"}}), "--project", self.P)
+        self.assertEqual((code, said.split(":")[0]), (2, "CANNOT github asked=settings"))
+        code, said, _ = self.publish(self.world(), "--project", self.P, gh=False)
+        self.assertEqual((code, said.split(":")[0]), (2, "CANNOT publish"))
+
+    def test_it_says_no_secret_even_traced(self):
+        code, said, _ = self.publish(self.world(), "--project", self.P, "--sha", self.S, trace=True)
+        self.assertEqual(code, 0)
+        self.assertNotIn("SECRET", said)
+
+
 if __name__ == "__main__":
     unittest.main()

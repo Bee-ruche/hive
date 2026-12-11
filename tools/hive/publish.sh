@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# The architect's one step of a publication (docs/architect.md, "Working alone"): each call does the next step that is
+# due, then ends, and the next call (the routine's next tick) does the one after. It never waits.
+#
+#   publish.sh --project <owner/name> --sha <commit> [--merge] [--workflow <file>]
+#   publish.sh --project <owner/name> [--merge] [--workflow <file>]    (the published branch brought to the hive's alone)
+#
+# With --sha, the commit of the hive's branch the architect's private check passed (never one this script picks):
+#   1. no pull request yet: it makes the branch publish/<sha> at that commit, and opens its pull request to the
+#      published branch;
+#   2. its pull request open: with --merge alone, it merges it plainly (a merge commit) at that very commit, once its
+#      checks are green, it is mergeable, and no run of the caller's workflow plans, records, judges or writes (the
+#      window, read again right before the merge), then deletes the branch; else it says what it waits for, or why a
+#      person looks;
+#   3. the commit published: the published branch brought into the hive's, by a pull request from the published branch
+#      itself, opened, then merged as in 2 (with --merge);
+#   4. both done: DONE.
+# A pull request whose files include .github/ or hive/project.json is never merged here: the person merges it. Nor is
+# one a person closed: no other is opened for the same commit.
+#
+# It needs bash (3.2 or later: Git Bash on Windows, macOS, Linux), and gh signed in as the architect's account (gh reads
+# its own token: this script reads none, prints none, and passes none to anything). It asks GitHub's API alone: no
+# clone, nothing checked out. Every value it puts in a question, or prints, is checked first (commit ids, numbers,
+# branch names of a fixed shape); no pull request's title or text is read.
+#
+# One line on its standard output, « <WORD> <publish|sync> name=value…: what next », and its exit code:
+#   0  OPENED, MERGED (a step done), DONE (nothing left);
+#   10 READY (green, mergeable, the window open: call again with --merge), PERSON (a person decides: why in state=);
+#   11 WAIT (checks running, mergeability not computed, the window closed: call again at the next tick);
+#   2  REFUSED (a --sha the hive's branch does not hold, a command line it does not read) or CANNOT (a question failed).
+# tools/hive/test_hive.py (TestThePublishStep) runs it with a stand-in for gh.
+# Nothing of the caller's shell traces, exports or stands in for a program here (as tools/hive/local.sh): no xtrace or
+# verbose, no allexport, no function brought in from the environment under a program's name.
+{ builtin set +x +v +a; } 2>/dev/null
+builtin unset BASH_ENV ENV CDPATH  # (not BASH_XTRACEFD: unsetting it closes the descriptor it names, stdout itself if 1)
+for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
+set -u
+export LC_ALL=C
+
+line() {  # line WORD ITEM "name=value…" "hint" CODE: the one line, then the exit code
+  printf '%s %s%s: %s\n' "$1" "$2" "${3:+ $3}" "$4"
+  exit "$5"
+}
+refused() { line REFUSED publish "" "$1" 2; }
+
+project="" sha="" merge=0 workflow="hive.yml"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --project) [ $# -ge 2 ] || refused "--project needs owner/name"; project="$2"; shift 2 ;;
+    --sha) [ $# -ge 2 ] || refused "--sha needs the commit the private check passed"; sha="$2"; shift 2 ;;
+    --merge) merge=1; shift ;;
+    --workflow) [ $# -ge 2 ] || refused "--workflow needs the caller's file name"; workflow="$2"; shift 2 ;;
+    *) refused "a word this script does not read (publish.sh --project <owner/name> [--sha <commit>] [--merge] [--workflow <file>])" ;;
+  esac
+done
+[[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.git$ ]] \
+  || refused "--project: the project's repository on GitHub, owner/name"
+[ -z "$sha" ] || [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refused "--sha: a commit's full id, forty lower-case hexadecimal digits"
+[[ "$workflow" =~ ^[A-Za-z0-9._-]{1,100}\.ya?ml$ ]] || refused "--workflow: the caller's file name, as hive.yml"
+owner="${project%%/*}"
+lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
+gh="$(command -v gh)" || line CANNOT publish "" "gh is not on this PATH: install GitHub's gh and sign it in as the architect's account" 2
+case "$gh" in /*|[A-Za-z]:*) ;; *) line CANNOT publish "" "gh is not found at a whole path on this PATH" 2 ;; esac
+now="$(date -u +%s)"
+[[ "$now" =~ ^[0-9]{9,11}$ ]] || line CANNOT publish "" "this machine's date does not give the time" 2
+
+# Each helper below sets a variable (printf -v) rather than printing: a helper's line and exit then end the script itself,
+# never a $(…) of it alone.
+ask() {  # ask VAR WHAT PATH [JQ]: one question to GitHub's API by gh (GET); its answer in VAR, or the line CANNOT
+  local got_
+  if [ $# -ge 4 ]; then
+    got_="$("$gh" api --method GET "$3" --jq "$4" 2>/dev/null)" || line CANNOT github "asked=$2" "GitHub's API did not answer: call again at the next tick" 2
+  else
+    got_="$("$gh" api --method GET "$3" 2>/dev/null)" || line CANNOT github "asked=$2" "GitHub's API did not answer: call again at the next tick" 2
+  fi
+  printf -v "$1" '%s' "$got_"
+}
+branch_name() {  # a branch's name of the shape the hive reads (no two dots, no space, no leading dash or slash)
+  [[ "$1" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && "$1" != *..* && "$1" != */ && "$1" != *//* ]]
+}
+compare() {  # compare VAR BASE HEAD: identical, ahead (HEAD holds BASE), behind (BASE holds HEAD) or diverged
+  ask "$1" compare "repos/$project/compare/$2...$3" .status
+  case "${!1}" in identical|ahead|behind|diverged) ;; *) line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2 ;; esac
+}
+
+ask published repository "repos/$project" .default_branch
+branch_name "$published" || line CANNOT github "asked=repository" "the published branch's name is not of a shape this script reads" 2
+hive="$("$gh" api --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq .branch 2>/dev/null)" \
+  || line CANNOT github "asked=settings" "hive/project.json on the published branch could not be read" 2
+branch_name "$hive" || line CANNOT github "asked=settings" "the settings' branch is not of a shape this script reads" 2
+[ "$hive" != "$published" ] || line DONE sync "" "the project publishes the hive's own branch: there is nothing to publish" 0
+ask published_tip branch "repos/$project/branches/$published" .commit.sha
+ask hive_tip branch "repos/$project/branches/$hive" .commit.sha
+[[ "$published_tip" =~ ^[0-9a-f]{40}$ && "$hive_tip" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=branch" "a branch's commit of a shape this script does not read" 2
+
+window() {  # status 0 when no run of the caller's workflow plans, records, judges or writes (a run not over after six
+  # hours is a ghost, a run waiting for its turn has read nothing, a run whose job apply is over writes nothing more)
+  local runs id status jobs
+  ask runs runs "repos/$project/actions/workflows/$workflow/runs?per_page=20" \
+    ".workflow_runs[] | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) < 21600) | \"\(.id) \(.status)\""
+  while read -r id status; do
+    [ -n "${id:-}" ] || continue
+    [[ "$id" =~ ^[1-9][0-9]{0,19}$ ]] || return 1
+    case "$status" in
+      queued|waiting|requested|pending) continue ;;
+      in_progress) ;;
+      *) return 1 ;;
+    esac
+    ask jobs jobs "repos/$project/actions/runs/$id/jobs?per_page=100" \
+      '[.jobs[] | select(.name == "apply" or (.name | endswith(" / apply"))) | .status] | first // "none"'
+    [ "$jobs" = completed ] || return 1
+  done <<EOF
+$runs
+EOF
+  return 0
+}
+
+state_of() {  # state_of PR HEAD: sets state: ready, or what it waits for (checks, mergeable, window, moved), or why a person looks
+  local pr="$1" head="$2" detail open draft mergeable merge at changed old files count protected checks total listed going failed
+  ask detail pull "repos/$project/pulls/$pr" \
+    "[.state, (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, (.changed_files | tostring), (if (($now - (.created_at | fromdateiso8601)) > 3600) then \"old\" else \"young\" end)] | @tsv"
+  IFS=$'\t' read -r open draft mergeable merge at changed old <<EOF
+$detail
+EOF
+  if [ "${open:-}" != open ] || [ "${at:-}" != "$head" ]; then state=moved; return; fi
+  if [ "$draft" = true ]; then state=draft; return; fi
+  if ! [[ "$changed" =~ ^[0-9]{1,6}$ ]]; then state=person; return; fi
+  ask files files "repos/$project/pulls/$pr/files?per_page=100" '.[].filename'
+  count="$(printf '%s\n' "$files" | grep -c . || true)"
+  protected="$(printf '%s\n' "$files" | grep -c -E '^(\.github/|hive/project\.json$)' || true)"
+  if [ "$count" != "$changed" ] || [ "$protected" != 0 ]; then state=person; return; fi  # (a list cut short, or a person's files)
+  ask checks checks "repos/$project/commits/$head/check-runs?per_page=100" \
+    '[.total_count, (.check_runs | length), ([.check_runs[] | select(.status != "completed")] | length), ([.check_runs[] | select(.status == "completed" and ((.conclusion // "") as $c | ["success", "neutral", "skipped"] | index($c) | not))] | length)] | @tsv'
+  IFS=$'\t' read -r total listed going failed <<EOF
+$checks
+EOF
+  if ! [[ "${total:-}" =~ ^[0-9]+$ && "${listed:-}" =~ ^[0-9]+$ && "${going:-}" =~ ^[0-9]+$ && "${failed:-}" =~ ^[0-9]+$ ]]; then
+    line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
+  fi
+  if [ "$total" -gt "$listed" ]; then state=checks-many; return; fi
+  if [ "$listed" = 0 ]; then
+    if [ "$old" = old ]; then state=no-check; else state=checks; fi
+    return
+  fi
+  if [ "$going" != 0 ]; then state=checks; return; fi
+  if [ "$failed" != 0 ]; then state=check-failed; return; fi
+  case "$mergeable:$merge" in
+    true:clean|true:has_hooks) ;;
+    null:*|*:unknown) state=mergeable; return ;;
+    *:dirty) state=conflict; return ;;
+    *:behind) state=behind; return ;;
+    *:unstable) state=check-failed; return ;;
+    *) state=blocked; return ;;
+  esac
+  if window; then state=ready; else state=window; fi
+}
+
+step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine's own pull requests (BRANCH: deleted once merged)
+  local item="$1" pr="$2" head="$3" after="$4" gone="$5" merged
+  state_of "$pr" "$head"
+  case "$state" in
+    ready)
+      [ "$merge" = 1 ] || line READY "$item" "pr=$pr commit=$head" "green, mergeable, the window open: call again with --merge to merge it" 10
+      window || line WAIT "$item" "pr=$pr commit=$head state=window" "a run began: call again at the next tick" 11  # (read again right before the merge)
+      merged="$("$gh" api --method PUT "repos/$project/pulls/$pr/merge" -f merge_method=merge -f "sha=$head" --jq .merged 2>/dev/null)" || merged=""
+      [ "$merged" = true ] || line CANNOT "$item" "pr=$pr commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick" 2
+      if [ -n "$gone" ]; then "$gh" api --method DELETE "repos/$project/git/refs/heads/$gone" > /dev/null 2>&1 || true; fi
+      line MERGED "$item" "pr=$pr commit=$head" "$after" 0 ;;
+    checks|mergeable|window|moved)
+      line WAIT "$item" "pr=$pr commit=$head state=$state" "call again at the next tick" 11 ;;
+    person)
+      line PERSON "$item" "pr=$pr commit=$head state=person" "it changes .github/ or hive/project.json (or its files could not all be listed): the person merges it" 10 ;;
+    *)
+      line PERSON "$item" "pr=$pr commit=$head state=$state" "a person looks: the pull request's page says why" 10 ;;
+  esac
+}
+
+open_pull() {  # open_pull VAR ITEM HEAD_BRANCH BASE HEAD_SHA TITLE BODY: a pull request opened, its number in VAR
+  local opened_
+  opened_="$("$gh" api --method POST "repos/$project/pulls" -f "title=$6" -f "head=$3" -f "base=$4" -f "body=$7" --jq .number 2>/dev/null)" \
+    || line CANNOT "$2" "commit=$5" "GitHub did not open the pull request: call again at the next tick" 2
+  [[ "$opened_" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT "$2" "commit=$5" "GitHub's answer named no pull request" 2
+  printf -v "$1" '%s' "$opened_"
+}
+
+own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <merged_at>" of the project's own pull requests of that head (no fork's)
+  ask "$1" pulls "repos/$project/pulls?state=$2&base=$3&head=$owner:$4&per_page=100" \
+    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"$4\"${5:+ and .head.sha == \"$5\"}) | \"\(.number) \(.merged_at // \"\")\""
+}
+
+if [ -n "$sha" ]; then
+  compare held "$sha" "$hive_tip"
+  case "$held" in identical|ahead) ;; *) refused "--sha: the hive's branch ($hive) does not hold $sha: give the commit of that branch the private check passed" ;; esac
+  compare done_ "$published_tip" "$sha"
+  case "$done_" in
+    identical|behind) ;;  # (published already: the step after is to bring the published branch to the hive's)
+    *)
+      own_pulls listed open "$published" "publish/$sha" "$sha"
+      pull="${listed%%$'\n'*}"
+      pull="${pull%% *}"
+      if [ -n "$pull" ]; then
+        [[ "$pull" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT github "asked=pulls" "an answer of a shape this script does not read" 2
+        step publish "$pull" "$sha" "published: the next call brings the published branch to the hive's" "publish/$sha"
+      fi
+      own_pulls listed closed "$published" "publish/$sha" "$sha"
+      while read -r number merged; do
+        [ -n "${number:-}" ] || continue
+        [ -n "${merged:-}" ] || line PERSON publish "pr=$number commit=$sha state=closed" "a person closed its pull request: no other is opened for this commit" 10
+      done <<EOF
+$listed
+EOF
+      made="$("$gh" api --method GET "repos/$project/git/ref/heads/publish/$sha" --jq .object.sha 2>/dev/null)" || made=""
+      if [ -z "$made" ]; then
+        "$gh" api --method POST "repos/$project/git/refs" -f "ref=refs/heads/publish/$sha" -f "sha=$sha" > /dev/null 2>&1 \
+          || line CANNOT publish "commit=$sha" "GitHub did not make the branch publish/$sha (a ruleset may restrict its creation: docs/architect.md, \"Who pushes and merges\")" 2
+      elif [ "$made" != "$sha" ]; then
+        line PERSON publish "commit=$sha state=branch" "a branch publish/$sha is at another commit: a person looks" 10
+      fi
+      body="Publication of the hive's branch ($hive) at $sha, after the architect's private check of that commit (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly at that commit once its checks are green and no run of the hive goes; a change of .github/ or hive/project.json is merged by a person."
+      open_pull number publish "publish/$sha" "$published" "$sha" "Publish the hive's branch at ${sha:0:12}" "$body"
+      line OPENED publish "pr=$number commit=$sha" "call again at the next tick: it merges once the checks are green" 0 ;;
+  esac
+fi
+
+# The published branch brought into the hive's branch, by a pull request from the published branch itself.
+compare held "$published_tip" "$hive_tip"
+case "$held" in identical|ahead) line DONE sync "commit=$published_tip" "the hive's branch holds the published one: nothing left to do" 0 ;; esac
+own_pulls listed open "$hive" "$published"
+pull="${listed%%$'\n'*}"
+pull="${pull%% *}"
+if [ -z "$pull" ]; then
+  body="The published branch ($published) brought into the hive's branch ($hive), as every commit of it is (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly once its checks are green and no run of the hive goes; a change of .github/ or hive/project.json is merged by a person."
+  open_pull number sync "$published" "$hive" "$published_tip" "Bring $published into $hive" "$body"
+  line OPENED sync "pr=$number commit=$published_tip" "call again at the next tick: it merges once the checks are green" 0
+fi
+[[ "$pull" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT github "asked=pulls" "an answer of a shape this script does not read" 2
+ask head pull "repos/$project/pulls/$pull" .head.sha
+[[ "$head" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=pull" "an answer of a shape this script does not read" 2
+step sync "$pull" "$head" "the hive's branch holds the published one: done" ""

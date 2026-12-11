@@ -298,6 +298,39 @@ It ends with 10 when a DUE line is printed (HELD lines do not count), else with 
 when a WAIT line is, else with 0. Any other code is a failure of the command itself (2 with one line `hive: …` for a
 command line it cannot read, or another system than Linux).
 
+## The publication, one step at a time
+
+`tools/hive/publish.sh` does the next step of a publication, then ends; the routine's next tick calls it again for
+the step after, so nobody waits on a check. It needs bash (3.2 or later: Git Bash on Windows, macOS, Linux) and `gh`
+signed in as the architect's account; it asks GitHub's API alone (no clone, nothing checked out), and reads, prints
+and hands no token (gh reads its own).
+
+```bash
+bash tools/hive/publish.sh --project <owner/name> --sha <the commit the private check passed> [--merge] [--workflow hive.yml]
+bash tools/hive/publish.sh --project <owner/name> [--merge]     # the published branch brought to the hive's alone
+```
+
+`--sha` is a commit of the hive's branch that the architect's private check passed: the script never picks one, and
+refuses a commit that branch does not hold. Each call:
+1. with no pull request yet, makes the branch `publish/<sha>` at that commit and opens its pull request to the
+   published branch (never from the hive's branch itself, which moves with each acceptance);
+2. with its pull request open, merges it plainly (a merge commit, never a squash: `due` follows acceptances by
+   ancestry) at that very commit, only with `--merge`, and only once its checks are all green (at least one, none
+   failed), GitHub says it is mergeable, and no run of the caller's workflow plans, records, judges or writes (the
+   window, read again right before the merge; `--workflow` names the caller's file); then deletes `publish/<sha>`;
+3. once the commit is published, brings the published branch into the hive's by a pull request from the published
+   branch itself, opened, then merged as in 2;
+4. says `DONE` once the hive's branch holds the published one.
+
+A pull request whose files include `.github/` or `hive/project.json`, or whose files cannot all be listed, is never
+merged here: `PERSON … state=person`. Nor one a person closed: no other is opened for the same commit. Only the
+project's own pull request counts: from its own repository (a fork may name a branch `publish/<sha>` too), of that
+branch and at that commit. It prints one line, `<WORD> <publish|sync> name=value…: what next`, and ends with 0
+(`OPENED`, `MERGED`, `DONE`), 10 (`READY`: call again with `--merge`; `PERSON`: why in `state=`), 11 (`WAIT`: checks
+running, mergeability not computed, the window closed) or 2 (`REFUSED`, `CANNOT`). The branches it makes and deletes
+need the rulesets to let the architect's account create and delete `publish/*` ([architect.md](architect.md), "Who
+pushes and merges").
+
 ## Measuring a project
 
 `hive.py measure` judges the project's tip with the project's own kind of judge, a few times, on the architect's own
