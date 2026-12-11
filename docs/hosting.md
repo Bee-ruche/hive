@@ -327,9 +327,11 @@ refuses a commit that branch does not hold. Each call:
 
 A pull request whose files include `.github/` or `hive/project.json` (by its name or its name before a rename), or
 whose files cannot all be listed (more than 100: a first large publication is a person's), is never merged here:
-`PERSON … state=person`. « Green » is every check run on its head commit over and none failed, at least one: it is the
-project's required check only where the published branch's ruleset requires it (section 6 of the architect's guide), as
-it should; a pull request into the hive's branch that no check ever runs on becomes `no-check` after an hour, a person's.
+`PERSON … state=person`. « Green » is: every workflow run a pull request started on its head commit (event
+`pull_request`, the latest of each workflow; never the hive's own runs, which name the published tip too) is over and
+none failed, at least one; GitHub's « mergeable » then holds the published branch's required checks, where its ruleset
+requires them (section 6 of the architect's guide), as it should. The published branch brought to the hive's asks no
+check: its commits already passed the published branch's rules.
 A person who merges one of these pull requests by hand merges it plainly too (a merge commit): a squash or a rebase
 leaves the acceptances due for ever, as `due` follows them by ancestry. Nor one a person closed: no other is opened for the same commit. Only the
 project's own pull request counts: from its own repository (a fork may name a branch `publish/<sha>` too), of that

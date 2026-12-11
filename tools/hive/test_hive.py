@@ -29901,8 +29901,8 @@ sys.exit(done.returncode)
                                                        "created_at": created},
                 f"GET repos/{self.P}/pulls/{number}/files?per_page=100": [{"filename": name} if isinstance(name, str) else
                                                                         {"filename": name[0], "previous_filename": name[1]} for name in files],
-                f"GET repos/{self.P}/commits/{head}/check-runs?per_page=100": checks if checks is not None else {
-                    "total_count": 1, "check_runs": [{"status": "completed", "conclusion": "success"}]}}
+                f"GET repos/{self.P}/actions/runs?head_sha={head}&event=pull_request&per_page=100": checks if checks is not None else {
+                    "total_count": 1, "workflow_runs": [{"status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 1}]}}
 
     def publish(self, world, *argv, gh=True, trace=False):
         """(exit code, what it printed, the questions gh was asked) of one call."""
@@ -29978,13 +29978,16 @@ sys.exit(done.returncode)
             {"id": 8, "status": "in_progress", "created_at": "2026-11-12T04:00:00Z", "run_started_at": None}]}}
         for case, more, expected in (("a run judges", judging, (11, "WAIT", "window")), ("a run has written, only asks for the next", written, (0, "MERGED", None)),
                                      ("a ghost", ghost, (0, "MERGED", None)),
-                                     ("checks running", self.open_pull(checks={"total_count": 1, "check_runs": [{"status": "queued", "conclusion": None}]}),
+                                     ("checks running", self.open_pull(checks={"total_count": 1, "workflow_runs": [{"status": "queued", "conclusion": None}]}),
                                       (11, "WAIT", "checks")),
-                                     ("no check yet", self.open_pull(checks={"total_count": 0, "check_runs": []}), (11, "WAIT", "checks")),
-                                     ("no check after an hour", self.open_pull(checks={"total_count": 0, "check_runs": []}, created="2026-11-12T10:00:00Z"),
+                                     ("no check yet", self.open_pull(checks={"total_count": 0, "workflow_runs": []}), (11, "WAIT", "checks")),
+                                     ("no check after an hour", self.open_pull(checks={"total_count": 0, "workflow_runs": []}, created="2026-11-12T10:00:00Z"),
                                       (10, "PERSON", "no-check")),
-                                     ("a check failed", self.open_pull(checks={"total_count": 1, "check_runs": [{"status": "completed", "conclusion": "failure"}]}),
+                                     ("a check failed", self.open_pull(checks={"total_count": 1, "workflow_runs": [{"status": "completed", "conclusion": "failure"}]}),
                                       (10, "PERSON", "check-failed")),
+                                     ("reopened: the latest run of each workflow", self.open_pull(checks={"total_count": 2, "workflow_runs": [
+                                         {"status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 1},
+                                         {"status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 2}]}), (0, "MERGED", None)),
                                      ("not computed", self.open_pull(mergeable=None, merge="unknown"), (11, "WAIT", "mergeable")),
                                      ("a conflict", self.open_pull(mergeable=False, merge="dirty"), (10, "PERSON", "conflict")),
                                      ("blocked", self.open_pull(merge="blocked"), (10, "PERSON", "blocked")),
@@ -30047,6 +30050,9 @@ sys.exit(done.returncode)
                                                                                                                                   "branch is never deleted")
         self.assertEqual(self.publish(self.world(**syncing), "--project", self.P, "--merge")[1].split(":")[0], f"MERGED sync pr=5 commit={self.PT}",
                          "with no --sha: the published branch brought alone")
+        unchecked = {**syncing, f"GET repos/{self.P}/actions/runs?head_sha={self.PT}&event=pull_request&per_page=100": {"__fail__": 404}}
+        self.assertEqual(self.publish(self.world(**unchecked), "--project", self.P, "--merge")[:2][0], 0,
+                         "the published branch brought to the hive's asks no check: its commits passed the published branch's rules")
         pinned = {**syncing, **self.open_pull(number=5, head=self.PT, files=(".github/workflows/hive.yml",))}
         self.assertEqual(self.publish(self.world(**pinned), "--project", self.P, "--merge")[:2], (10, f"PERSON sync pr=5 commit={self.PT} state=person: it "
                          "changes .github/ or hive/project.json (or its files could not all be listed): the person merges it"))
