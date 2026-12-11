@@ -112,6 +112,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   written otherwise is CANNOT. A caller without such a job is no fault: a NOTE says the runs then come only when
   GitHub's schedule or a person starts one. Where no job calls the run at all, `caller` says MISSING and this line
   says nothing.
+- `pin`, beside `hive-commit`: what `hive.py due` says of the pin ("What the hive advises", below): a NOTE where due says
+  DUE (the hive advises a newer pin, or its main changed the judges or the workflows the project calls, or the pin is 14
+  days behind), OK otherwise, CANNOT when git or `hive/pins.json` cannot tell.
 - `plan-complete`, where the file gives `cutter.plan_complete`: WRONG when the hive the project pins does not know the key
   (its run refuses a file with a key it does not know), CANNOT when the doctor cannot tell, OK otherwise. With it
   true, `backlog-dry` says OK, and a project with nothing left says a NOTE rather than MISSING `tasks`: its plan is
@@ -295,9 +298,10 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run of the same branch
   waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
-  with the workflow's state), `pin` (the hive's main moved past the pin and changed the judges or the workflows the project
-  calls, `why=judge`, or the pin is 14 days or more behind, `why=old`; a NOTE otherwise, and offline; the key names the
-  pin and why; a re-pin stays a reviewed change of the judge), `lost` (an accepted commit neither branch holds). A field longer than 120 characters (a long task id) is printed as its start and its digest, as a key too long
+  with the workflow's state), `pin` (the hive advises a newer pin, `why=advised` or `why=hole` from `hive/pins.json` on its main; or
+  its main changed the judges or the workflows the project calls since the pin, `why=judge`; or the pin is 14 days or
+  more behind, by the clock of the machine due runs on, `why=old`; a NOTE otherwise, and offline; the key names why and
+  what, so that it moves only when that does; a re-pin stays a reviewed change of the judge), `lost` (an accepted commit neither branch holds). A field longer than 120 characters (a long task id) is printed as its start and its digest, as a key too long
   is. Eight lines of one item at most (`lost`, `trouble`, the
   publications opened), then a NOTE says how many more.
 - `HELD <item> key=<key> …`: a DUE line whose key the routine gave with `--told`: it acted on it, and it now waits on
@@ -844,6 +848,13 @@ code is: a `CODEOWNERS` line that names the project's maintainers for `.github/w
 the published branch that requires a pull request and the code owners' review, so that no one changes the pin alone.
 A project with one maintainer and no second hand cannot meet that review without the maintainer's bypass: whether to
 keep it is the lead's choice (`.claude/skills/bee-architect/`, section 6, "One account alone, no second hand").
+
+**What the hive advises: `hive/pins.json`.** On the hive's main, `advised` names the oldest commit of main the hive still
+advises a project to pin: it moves forward when a change of main matters to projects that run (their run, their judge,
+their safety), and not for each commit. `holes` may list pins the hive advises against. `hive.py due` reads the file
+at the hive's main and says `DUE pin why=advised` (or `why=hole`) while the project's pin is older than `advised` (or
+listed), keyed on what the file says, so it wakes the architect once each time the hive moves it; the doctor says the
+same on its line `pin`. A new pin stays the person's change of the judge, reviewed as below.
 
 **Taking a newer version is changing the lines that name that commit, and nothing else**, unless the hive's own
 change says otherwise. Three lines name it, and all three name the same commit: in the caller, the `uses:` line of

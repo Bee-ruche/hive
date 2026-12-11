@@ -11984,6 +11984,12 @@ def doctor_caller(out, seen):
             out.say("OK", "caller", f"{path} calls the hive's run at {ref}, guarded on {seen.published}")
             word, said = on_the_hives_main(seen.registry, ref)
             out.say(word, "hive-commit", said)
+            main = due_hive_main(Path(seen.registry)) if word in ("OK", "NOTE") else None
+            reading = pin_reading(Path(seen.registry), ref, main, now()) if is_sha(main) else None
+            if reading:  # (due's own reading of the pin: worth the person's look, or not)
+                if reading.get("unread"):
+                    out.say("CANNOT", "pin", f"{reading['unread']}: what the hive advises of pins is not read")
+                out.say({"due": "NOTE", "note": "OK", "cannot": "CANNOT"}[reading["level"]], "pin", reading["hint"])
         out.say(alone, "concurrency", f"{how}: {path}")
     if len(calls) > CALLERS_SHOWN:
         out.say("NOTE", "caller", f"{len(calls) - CALLERS_SHOWN} more workflow job(s) call the hive's run, not shown here")
@@ -14241,6 +14247,74 @@ def due_hive_main(registry):
     return None
 
 
+PINS_FILE = "hive/pins.json"  # on the hive's main: the oldest pin it still advises (advised), and pins it advises against (holes)
+
+
+def pins_advice(registry, main):
+    """(advised, holes, unread) from hive/pins.json at the hive's main as its clone here holds it: the oldest pin the hive
+    still advises (a commit id, or None), the pins it advises against (a set of commit ids), and why the file does not
+    read (None when it reads, or when the hive's main holds none)."""
+    shown = git_raw(registry, "show", f"{need_sha(main)}:{PINS_FILE}")
+    if shown.returncode != 0:
+        return None, set(), None
+    try:
+        data = json.loads(shown.stdout[:1 << 16].decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None, set(), f"{PINS_FILE} is not JSON"
+    advised, holes = (data.get("advised"), data.get("holes", [])) if isinstance(data, dict) else (None, None)
+    if not (advised is None or is_sha(advised)) or not (isinstance(holes, list) and all(is_sha(hole) for hole in holes)):
+        return None, set(), f"{PINS_FILE}: « advised » a commit's full id, « holes » a list of them"
+    return advised, set(holes), None
+
+
+def pin_reading(registry, pin, main, at):
+    """What the hive's main says of a project's pin, for due and the doctor alike: None when the pin is main itself, or a
+    dict {"level": "due" (worth the person's look), "note" or "cannot", "fields", "hint", "key"}. Due when the pin is one
+    hive/pins.json advises against (why=hole), or older than the pin it advises (why=advised: it moves only when the hive
+    moves it), or when main changed the judges or the workflows a caller calls since the pin (why=judge, keyed on those
+    files at main, so that a later change of them is due again), or when the pin is DUE_PIN_DAYS behind (why=old, from
+    the oldest commit after it, by this machine's clock; a date to come is not counted). A NOTE otherwise: tools and docs
+    move often. CANNOT when git cannot tell."""
+    def cannot(why):
+        return {"level": "cannot", "fields": [("pin", pin)], "hint": why, "key": None}
+
+    if git(registry, "merge-base", "--is-ancestor", pin, main, check=False).returncode != 0:
+        return {"level": "note", "fields": [("pin", pin), ("main", main)], "hint": "the pin is not on the hive's main as its clone here knows "
+                                                                                     "it: run the doctor", "key": None}
+    behind = git(registry, "rev-list", "--count", f"{pin}..{main}", check=False).stdout.strip()
+    if not behind.isdigit():
+        return cannot("git could not count the commits of the hive's main past the pin")
+    advised, holes, unread = pins_advice(registry, main)
+    if int(behind) == 0 and pin not in holes:
+        return None
+    listed = git_raw(registry, "diff", "--name-only", "-z", "--no-renames", pin, main, "--")
+    dated = git_raw(registry, "log", "--format=%ct", f"{pin}..{main}")
+    if listed.returncode != 0 or dated.returncode != 0:
+        return cannot("git could not list what the hive's main changed since the pin")
+    paths = [name.decode("utf-8", "replace") for name in listed.stdout.split(b"\0") if name]
+    judged = any(path.startswith(DUE_PIN_PATHS) for path in paths)
+    times = [int(moment) for moment in dated.stdout.split() if moment.isdigit() and int(moment) <= at.timestamp()]
+    days = int((at.timestamp() - min(times)) // 86400) if times else 0
+    trees = []
+    for path in DUE_PIN_PATHS:
+        tree = git(registry, "rev-parse", "--verify", "--quiet", f"{main}:{path.rstrip('/')}", check=False).stdout.strip()
+        trees.append(tree if is_sha(tree) else "none")
+    digest = hashlib.sha256(" ".join(trees).encode()).hexdigest()[:12]
+    fields = [("behind", int(behind)), ("days", days), ("pin", pin), ("main", main)]
+    advised_held = advised is None or git(registry, "merge-base", "--is-ancestor", advised, pin, check=False).returncode == 0
+    for why, holds, key, said in (
+            ("hole", pin in holes, f"pin:hole:{pin[:12]}", f"the hive advises against this pin ({PINS_FILE})"),
+            ("advised", not advised_held, f"pin:advised:{(advised or '')[:12]}", f"the pin is older than the oldest the hive still advises "
+                                                                                 f"({PINS_FILE}: {advised})"),
+            ("judge", judged, f"pin:judge:{digest}", "the hive's main changed the judges or the workflows the project calls"),
+            ("old", days >= DUE_PIN_DAYS, f"pin:old:{pin[:12]}", f"the pin is {DUE_PIN_DAYS} days or more behind the hive's main")):
+        if holds:
+            return {"level": "due", "fields": fields + [("why", why)], "key": key, "unread": unread,
+                    "hint": said + ": tell the person, who may let it lie until a review; a new pin is a change of the judge, reviewed and merged by them"}
+    return {"level": "note", "fields": fields, "key": None, "unread": unread,
+            "hint": "the hive's main moved past the pin (tools or docs alone, and not long ago): nothing to do before a review"}
+
+
 def cmd_due(args):
     """What is due now on a project, for its architect's routine (docs/architect.md, "Working alone"): one line each, in a
     fixed shape (DueOut), then the arguments for the next call (NEXT). Read from a fresh full clone of the project (--repo:
@@ -14528,27 +14602,13 @@ def due(out, args, project, repo):
     registry = Path(args.registry)
     main = due_hive_main(registry)
     if len(pins) == 1 and is_sha(main):
-        if git(registry, "merge-base", "--is-ancestor", pins[0], main, check=False).returncode != 0:
-            out.say("NOTE", "pin", [("pin", pins[0]), ("main", main)], "the pin is not on the hive's main as its clone here knows it: run the doctor")
-        else:
-            behind = git(registry, "rev-list", "--count", f"{pins[0]}..{main}", check=False).stdout.strip()
-            if behind.isdigit() and behind != "0":
-                # Worth the person's look only when main changed what the project's run and judge are (the judges, the workflows a
-                # caller calls), or when the pin is DUE_PIN_DAYS behind; the key names the pin and why, so that each new commit of
-                # main does not wake anyone again (a NOTE otherwise: tools and docs move often).
-                listed = git(registry, "diff", "--name-only", pins[0], main, "--", check=False).stdout.split()
-                judged = any(path.startswith(DUE_PIN_PATHS) for path in listed)
-                first = git(registry, "log", "--reverse", "--format=%ct", f"{pins[0]}..{main}", check=False).stdout.split()
-                days = int((at.timestamp() - int(first[0])) // 86400) if first and first[0].isdigit() else 0
-                why = "judge" if judged else "old" if days >= DUE_PIN_DAYS else None
-                fields = [("behind", int(behind)), ("days", max(days, 0)), ("pin", pins[0]), ("main", main)]
-                if why and not args.offline:
-                    out.say("DUE", "pin", fields + [("why", why)], ("the hive's main changed the judges or the workflows the project calls"
-                            if why == "judge" else f"the pin is {DUE_PIN_DAYS} days or more behind the hive's main") + ": tell the person, who may let "
-                            "it lie until a review; a new pin is a change of the judge, reviewed and merged by them", key=f"pin:{pins[0][:12]}:{why}")
-                else:
-                    out.say("NOTE", "pin", fields, "the hive's main moved past the pin (tools or docs alone, and not long ago): nothing to do "
-                            "before a review")
+        reading = pin_reading(registry, pins[0], main, at)
+        if reading and reading.get("unread"):
+            out.say("CANNOT", "pin", hint=f"{reading['unread']}: what the hive advises of pins is not read")
+        if reading and reading["level"] == "due" and not args.offline:
+            out.say("DUE", "pin", reading["fields"], reading["hint"], key=reading["key"])
+        elif reading:
+            out.say("CANNOT" if reading["level"] == "cannot" else "NOTE", "pin", reading["fields"], reading["hint"])
     elif pins:
         out.say("NOTE", "pin", hint="the hive's own clone here cannot tell how far the pin is behind its main (fetch Bee-ruche/hive's main)")
     if asked:

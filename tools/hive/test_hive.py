@@ -29468,6 +29468,7 @@ class TestWhatIsDue(Base):
     hives_clone, published_file, state_branch, clone = (TestTheDoctor.hives_clone, TestTheDoctor.published_file, TestTheDoctor.state_branch,
                                                         TestTheDoctor.clone)
     LEVELS = ("DUE", "HELD", "WAIT", "NOTE", "CANNOT", "NEXT")
+    WORDS = TestTheDoctor.WORDS
     # signal.sh's own pattern of a line of due's (TestTheSignal holds it there, word for word), read as Python reads it: in a bracket,
     # bash's ERE takes the backslash as itself.
     SIGNAL_SHAPE = r"\A(DUE|HELD|WAIT|NOTE|CANNOT) [a-z][a-z-]{0,23}( [a-z_]{1,24}=[A-Za-z0-9._:+-]{1,200}){0,8}(: [^\\`@#]{0,600})?\Z"
@@ -29781,18 +29782,26 @@ class TestWhatIsDue(Base):
                          "main moved past the pin by a commit of tools or docs alone, 11 days ago: a notice, which wakes nobody")
         with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-20T12:00:00Z"}):
             pin = [e for e in self.items(self.due()[1], "DUE") if e[1] == "pin"]
-        self.assertEqual(pin, [("DUE", "pin", {"key": f"pin:{self.hive_commit[:12]}:old", "behind": "1", "days": "19", "pin": self.hive_commit,
+        self.assertEqual(pin, [("DUE", "pin", {"key": f"pin:old:{self.hive_commit[:12]}", "behind": "1", "days": "19", "pin": self.hive_commit,
                                                "main": self.main, "why": "old"})], "fourteen days behind or more: due a look")
         (self.registry / "tools/judge/a_judge_change.py").write_text("# the judge changes\n")
         sh("git", "add", "-A", cwd=self.registry)
         sh("git", "commit", "--quiet", "-m", "the judge changes", cwd=self.registry)
+        keys = []
         for more in range(2):
             main = sh("git", "rev-parse", "main", cwd=self.registry).stdout.strip()
             pin = [e for e in self.items(self.due()[1], "DUE") if e[1] == "pin"]
-            self.assertEqual(pin, [("DUE", "pin", {"key": f"pin:{self.hive_commit[:12]}:judge", "behind": str(2 + more), "days": "11",
-                                                   "pin": self.hive_commit, "main": main, "why": "judge"})], "main changed the judges")
-            self.assertEqual(self.due("--told", f"pin:{self.hive_commit[:12]}:judge")[0], 0, "told once, then held")
+            self.assertEqual([(e[2]["why"], e[2]["behind"], e[2]["key"].startswith("pin:judge:")) for e in pin], [("judge", str(2 + more), True)],
+                             "main changed the judges")
+            keys.append(pin[0][2]["key"])
+            self.assertEqual(self.due("--told", keys[-1])[0], 0, "told once, then held")
             sh("git", "commit", "--quiet", "--allow-empty", "-m", "the hive moves on", cwd=self.registry)
+        self.assertEqual(keys[0], keys[1], "the same judges: the same key, whatever else main does")
+        (self.registry / "tools/judge/a_judge_change.py").write_text("# the judge changes again, for the worse\n")
+        sh("git", "commit", "--quiet", "-am", "the judge changes again", cwd=self.registry)
+        code, lines = self.due("--told", keys[0])
+        self.assertEqual((code, [e[2]["key"] != keys[0] for e in self.items(lines, "DUE") if e[1] == "pin"]), (10, [True]),
+                         "a later change of the judges is due again, though the first was told")
         code, lines = self.due(offline=True)
         self.assertEqual((code, [(e[0], e[1]) for e in self.items(lines) if e[1] == "pin"]), (0, [("NOTE", "pin")]),
                          "offline (the signal's view, which keeps no --told), the pin is a notice")
@@ -29845,6 +29854,35 @@ class TestWhatIsDue(Base):
         self.synced()
         self.assertIn(("DUE", "plan-complete"), [(e[0], e[1]) for e in self.items(self.due()[1])],
                       "on a pin that does not know the key, the project's run refuses the whole file: due says so too")
+
+    def test_what_the_hive_advises_of_pins(self):
+        """hive/pins.json on the hive's main: a pin older than « advised », or one listed in « holes », is due (keyed on what
+        the file says, so that it moves only when the hive moves it); a file that does not read is CANNOT, and the rest of
+        the reading goes on. A commit dated in the future is not counted. The doctor gives the same reading."""
+        self.quiet_project(ref=self.hive_commit)
+
+        def advise(text):
+            (self.registry / "hive/pins.json").write_text(text)
+            sh("git", "add", "-A", cwd=self.registry)
+            sh("git", "commit", "--quiet", "-m", "what the hive advises", cwd=self.registry)
+            return sh("git", "rev-parse", "main", cwd=self.registry).stdout.strip()
+        main = advise(json.dumps({"advised": self.main, "holes": []}))
+        pin = [e for e in self.items(self.due()[1]) if e[1] == "pin"]
+        self.assertEqual(pin, [("DUE", "pin", {"key": f"pin:advised:{self.main[:12]}", "behind": "2", "days": "11", "pin": self.hive_commit, "main": main,
+                                               "why": "advised"})])
+        self.assertEqual(self.due("--told", f"pin:advised:{self.main[:12]}")[0], 0)
+        advise(json.dumps({"advised": self.hive_commit, "holes": [self.hive_commit]}))
+        self.assertEqual([(e[2]["why"], e[2]["key"]) for e in self.items(self.due()[1], "DUE") if e[1] == "pin"], [("hole", f"pin:hole:{self.hive_commit[:12]}")])
+        advise(json.dumps({"advised": self.hive_commit, "holes": []}))
+        self.assertEqual([e[0] for e in self.items(self.due()[1]) if e[1] == "pin"], ["NOTE"], "the pin advised, nothing else: a notice")
+        code, lines = TestTheDoctor.doctor(self, registry=self.registry)
+        self.assertEqual([line.split(":")[0] for line in lines if line.startswith(("OK pin", "NOTE pin"))], ["OK pin"], "the doctor reads the same")
+        advise("not json")
+        self.assertEqual([(e[0], e[1]) for e in self.items(self.due()[1]) if e[1] == "pin"], [("CANNOT", "pin"), ("NOTE", "pin")])
+        advise(json.dumps({"advised": "abc"}))
+        self.assertIn(("CANNOT", "pin"), [(e[0], e[1]) for e in self.items(self.due()[1])])
+        sh("env", "GIT_COMMITTER_DATE=2030-01-01T00:00:00Z", "git", "commit", "--quiet", "--allow-empty", "-m", "a date to come", cwd=self.registry)
+        self.assertEqual([e[2]["days"] for e in self.items(self.due()[1]) if e[1] == "pin" and e[0] == "NOTE"], ["11"], "a date to come is not counted")
 
     def test_a_feed_whose_time_stops_moving_while_no_run_goes(self):
         workflow = f"repos/{self.PROJECT}/actions/workflows/hive.yml"

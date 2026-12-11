@@ -39,6 +39,8 @@ publishes the cut that passes the gate ([docs/protocol.md](docs/protocol.md), "T
 - `tools/judge/`: the judges the hive calls, the common judge and the reference judge, with their containers, their
   toy projects and their tests.
 - `hive/settings.json`: every setting of a project's file, described, with its bounds and recommended values.
+- `hive/pins.json`: the oldest pin the hive still advises projects to run (`advised`), which `hive.py due` and the doctor
+  read ([docs/hosting.md](docs/hosting.md), "What the hive advises").
 - `hive/projects.json`: the projects that run the hive, whose public state `hive.py health` reads; with
   `hive.py report` and the issue templates of `.github/ISSUE_TEMPLATE/`, how projects tell the hive what goes wrong
   ([docs/cutter.md](docs/cutter.md), "Feedback from projects to the hive"). A weakness is reported privately:

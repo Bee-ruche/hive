@@ -61,6 +61,9 @@ refresh_lock() {  # refresh_lock LOCK: the lock's time made now, if it is still 
 
 take_lock() {  # take_lock LOCK TOKEN: 0 once LOCK is ours (its owner file says TOKEN); 1 after STALE_MINUTES + 1 of waiting
   local lock="$1" token="$2" waited=0 aside seen
+  for aside in "$lock".stale.* "$lock".give.*; do  # (folders an earlier tick set aside and could not remove, a day old: removed)
+    [ -d "$aside" ] && [ -n "$(find "$aside" -maxdepth 0 -mmin +1440 2>/dev/null)" ] && remove "$aside"
+  done
   while :; do
     if mkdir "$lock" 2>/dev/null; then
       printf '%s\n' "$token" > "$lock/owner" && return 0
