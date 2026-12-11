@@ -213,8 +213,9 @@ Safety rules, checked by the common judge (adversarial review of 28 October):
   characters): its section and offset (an object's) or its address (the program's) and, from a fourth listing of B's
   with line numbers (`objdump -d -l`), its function, its source line where the objects carry line numbers (`-g`), and
   whether its bytes are an instruction, the operand of one (a constant, an offset, an address) or span two. It counts
-  the same wherever it lies, since a jump may land on any byte; that listing only describes, and its failure (or two
-  minutes spent on it) leaves the section and offset alone;
+  the same wherever it lies, since a jump may land on any byte; that listing only describes, and only the first new
+  hits, as many as `judge.json` lists (100); its failure, two minutes spent on it or thirty seconds spent reading it
+  (one pass over its lines) leave the section and offset alone;
 - the judged files (`SOURCES`) are scanned whole, each file of B against A's, line splices joined, without
   git: only a net, the objects show the code produced;
 - disk and reads are bounded (ruche-0038): containers run with `--ulimit fsize` at `reading.OUTPUT_FILE_MAX` (256 MiB) and no

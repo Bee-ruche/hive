@@ -16,8 +16,10 @@ the registry then requires a guardian's review (R3); a function of NEVER_ALLOWED
 refuses B). This module reads only text and bytes; it executes nothing.
 """
 
+import bisect
 import re
 import struct
+import time
 from collections import Counter
 
 # Functions that serve to deceive the measurement (clock, processes, environment, signals, system calls), not to
@@ -228,6 +230,12 @@ LOCATED_SECTION = re.compile(r"^Disassembly of section (\S+):$")
 LOCATED_FUNCTION = re.compile(r"^[0-9a-f]+ <(.+)>:$")
 LOCATED_INSTRUCTION = re.compile(r"^ *([0-9a-f]+):\t(.*)$")
 LOCATED_LINE = re.compile(r"^(\S.*):([0-9]+)(?: \(discriminator [0-9]+\))?$")
+# The located pass is bounded: it describes the first LOCATED_MOST new hits only (the judge lists no more suspicious
+# constructs than that, judge.SUSPICIOUS_MAX, and passes its own number), walks the listing once, each instruction row
+# placed among the sorted hits by bisection, and stops after LOCATED_SECONDS: past it, every hit is said by its section
+# and offset alone, and the judgement goes on (the pass counts nothing).
+LOCATED_MOST = 100
+LOCATED_SECONDS = 30
 
 
 def shown(text, most=PLACE_TEXT):
@@ -236,15 +244,31 @@ def shown(text, most=PLACE_TEXT):
     return text if len(text) <= most else text[:most - 1] + "…"
 
 
-def located(text, wanted):
+def located(text, wanted, seconds=None, clock=None):
     """The rows of objdump -d -l --no-show-raw-insn (objects and a program) around the hits `wanted`, {(file, section):
     [(address, length)]}, a program's file keyed with section None (its addresses are its own, all sections together):
     {(file, section, address): (the row at or before it, [the rows that start inside the hit])}, each row (address,
     instruction, function, source line). Read line by line, only « \n » ending a line, and only those rows kept: what
     it holds does not grow with the listing. A line the judged code shaped (a #line directive, a symbol's name) can
-    only make a description wrong, never a count."""
-    found, file, section, function, line_of, position = {}, None, None, "", "", 0
+    only make a description wrong, never a count.
+    Linear in the listing's lines and the hits: each key's hits sorted once, and each instruction row, in whatever order
+    the rows come, placed among them by bisection; the row at or before a hit is the highest one at or below it (the
+    later of two at the same address). Past `seconds` (LOCATED_SECONDS) by `clock` (time.monotonic): {}, every hit then
+    said by its section and offset alone (where), and the judgement goes on."""
+    clock = clock or time.monotonic
+    deadline = clock() + (LOCATED_SECONDS if seconds is None else seconds)
+    targets = {}  # (file, section): (its hits' addresses, sorted, each once; {address: its longest hit}; the longest)
+    for key, spots in wanted.items():
+        longest = {}
+        for address, length in spots:
+            longest[address] = max(length, longest.get(address, 0))
+        targets[key] = (sorted(longest), longest, max(longest.values(), default=0))
+    best = {key: {} for key in targets}    # {i: the highest row whose address lies in (addresses[i - 1], addresses[i]]}
+    inside = {key: {} for key in targets}  # {address: [the rows that start inside the hit at that address]}
+    file, section, function, line_of, position = None, None, "", "", 0
     while position < len(text):
+        if clock() > deadline:
+            return {}
         end = text.find("\n", position)
         end = len(text) if end < 0 else end
         raw, position = text[position:end], end + 1
@@ -258,13 +282,22 @@ def located(text, wanted):
             continue
         m = LOCATED_INSTRUCTION.match(raw)
         if m and file is not None:
+            key = (file, section if file.endswith(".o") else None)
+            if key not in targets:
+                continue
+            addresses, longest, most = targets[key]
             address = int(m.group(1), 16)
-            for target, length in wanted.get((file, section if file.endswith(".o") else None), ()):
-                before, inside = found.setdefault((file, section if file.endswith(".o") else None, target), (None, []))
-                if address <= target and (before is None or address >= before[0]):
-                    found[(file, section if file.endswith(".o") else None, target)] = ((address, m.group(2), function, line_of), inside)
-                elif target < address < target + length and len(inside) < length:
-                    inside.append((address, m.group(2), function, line_of))
+            row = (address, m.group(2), function, line_of)
+            i = bisect.bisect_left(addresses, address)
+            if i < len(addresses) and (i not in best[key] or address >= best[key][i][0]):
+                best[key][i] = row
+            k = i - 1  # the hits below the row by less than the longest hit: those it may start inside
+            while k >= 0 and addresses[k] > address - most:
+                target = addresses[k]
+                rows_in = inside[key].setdefault(target, [])
+                if address < target + longest[target] and len(rows_in) < longest[target]:
+                    rows_in.append(row)
+                k -= 1
             continue
         m = LOCATED_FUNCTION.match(raw)
         if m:
@@ -273,6 +306,12 @@ def located(text, wanted):
         m = LOCATED_LINE.match(raw)
         if m:
             line_of = f"{m.group(1).rsplit('/', 1)[-1]}:{m.group(2)}"
+    found = {}
+    for key, (addresses, _, _) in targets.items():
+        before = None
+        for i, target in enumerate(addresses):
+            before = best[key].get(i, before)
+            found[key + (target,)] = (before, inside[key].get(target, []))
     return found
 
 
@@ -294,13 +333,16 @@ def where(rows, file, place, address, length):
     return said + (f" in {shown(function)}" if function else "") + (f" ({shown(line_of)})" if line_of else "") + f", {how}"
 
 
-def analyse(surveys_a, surveys_b, texts_a, texts_b, prefixes=(), allowed_set=()):
+def analyse(surveys_a, surveys_b, texts_a, texts_b, prefixes=(), allowed_set=(), located_most=LOCATED_MOST):
     """surveys_*: {"symbols": nm text, "sections": objdump -h text, "disassembly": objdump -d text}.
     Also "objects" and "program": [(name, ELF bytes)]; texts_*: the judged files of A and B, {path: text}.
     B's "located" (objdump -d -l, optional) only says where each new hit of the bytes is (located, where): no count.
 
-    prefixes:    the project's namespace (names it defines and calls between its files);
-    allowed_set: external functions allowed besides UNDEFINED_ALLOWED.
+    prefixes:     the project's namespace (names it defines and calls between its files);
+    allowed_set:  external functions allowed besides UNDEFINED_ALLOWED;
+    located_most: how many new hits of the bytes, the first ones, the listing describes; the others are said by their
+                  section and offset alone. The judge gives SUSPICIOUS_MAX: it lists no more, and sorts by kind alone,
+                  so the hits it lists are among these; None, every hit (suspects.py, which prints them all).
     Returns the list of suspicious constructs B adds compared with A (a list of dicts), each detail cut to DETAIL_MAX; a new
     hit of the bytes also says « where » it is (up to PLACES_KEPT places of its context, the new one among them when the
     base has that context too), cut to WHERE_MAX."""
@@ -343,7 +385,7 @@ def analyse(surveys_a, surveys_b, texts_a, texts_b, prefixes=(), allowed_set=())
                                                              f"against {oc_a[(name, word, around)]} in the base ({SUSPICIOUS_MNEMONICS[word]})"})
                 new_hits.append((suspects[-1], name, places.get((name, word, around), [])))
     wanted = {}
-    for _, name, spots in new_hits:
+    for _, name, spots in new_hits[:located_most]:  # (the first ones: the judge lists no more, in this order)
         for place, address, length in spots:
             wanted.setdefault((name, place if name.endswith(".o") else None), []).append((address, length))
     rows = located(surveys_b.get("located", ""), wanted) if wanted else {}
@@ -367,8 +409,14 @@ def text_constructs(texts_of):
     accounts = Counter()
     for path, text in texts_of.items():
         text = re.sub(r"\\[ \t\f\v\0]*(?:\r\n?|\n)", "", text)
+        # The line breaks once, found by bisect; matches counted by their lines' span first, and each span's extract made
+        # and counted once: a long line holding many matches, or many equal long lines, cost their length once, not once
+        # per match.
+        breaks, spans = [m.start() for m in re.finditer("\n", text)], Counter()
         for reason, cause in SOURCE_WORDS:
             for m in reason.finditer(text):
-                beginning, end = text.rfind("\n", 0, m.start()) + 1, text.find("\n", m.end())
-                accounts[(path, cause, " ".join(text[beginning:end if end >= 0 else None].split()))] += 1
+                before, after = bisect.bisect_left(breaks, m.start()), bisect.bisect_left(breaks, m.end())
+                spans[(cause, breaks[before - 1] + 1 if before else 0, breaks[after] if after < len(breaks) else -1)] += 1
+        for (cause, beginning, end), n in spans.items():
+            accounts[(path, cause, " ".join(text[beginning:end if end >= 0 else None].split()))] += n
     return accounts

@@ -854,9 +854,10 @@ check "setup: the tip's files put back for it (it looks at the root's), then set
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start again: put back first, then set aside again, nothing left twice" eval \
   '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 7" && [ "$(aside_count)" = 7 ] && [ "$(aside_entries)" -eq 7 ] && one_stamp'
-# The owner, and a user who trusts the project (docs/trusted.md): after a start whose tool says TRUST owner, or TRUST
-# trusted with --trusted (the trusted line's word), the tip's files named as an agent's instructions stay in the clone,
-# for every later command on it until the next start; TRUST trusted alone, or no TRUST line, sets them aside as before.
+# The owner, and a user who trusts the project (docs/trusted.md): after a start whose tool says TRUST owner (open or
+# closed), or TRUST trusted closed with --trusted <owner/name> (the trusted line's word, naming the project), the tip's
+# files named as an agent's instructions stay in the clone, for every later command on it until the next start; TRUST
+# trusted alone, TRUST trusted open whatever is given, or no TRUST line, sets them aside as before.
 # The account's number goes to the tool (--account, from GitHub's answer); --trusted and an unnamed --fork do not.
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST owner closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start, the owner: put back, then left in the clone (LOCAL aside-off), and the record says so" eval \
@@ -865,6 +866,10 @@ check "start, the owner: put back, then left in the clone (LOCAL aside-off), and
    && grep -qx "ASIDE off owner" "$HOME/.hive/started/Bee-ruche/toy" && [ ! -e "$PUT_BACK_MARK" ]'
 check "the tool is given the account's number, and no --fork the command line did not name" eval \
   '[ "$(grep -A1 -x -- --account "$STUB_DIR/argv.tool" | tail -n 1)" = 1001 ] && ! grep -qx -- --fork "$STUB_DIR/argv.tool" && ! grep -qx -- --trusted "$STUB_DIR/argv.tool"'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST owner open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start, the owner of a project open to every account: left in the clone as before, with no word of the user's" eval \
+  '[ "$CODE" -eq 0 ] && [ -z "$(aside_count)" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off owner: " && [ -f "$CLONE/src/CLAUDE.md" ] \
+   && grep -qx "ASIDE off owner" "$HOME/.hive/started/Bee-ruche/toy"'
 STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
   launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
 check "submit after such a start: the files stay in the clone, nothing set aside" eval \
@@ -873,7 +878,15 @@ STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted o
 check "start, trusted by the project alone: set aside as before (LOCAL aside-kept)" eval \
   '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-kept: " && [ ! -e "$CLONE/src/CLAUDE.md" ] \
    && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy"'
-STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted --fork toy
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted Bee-ruche/toy
+check "start, trusted with the line's word, the project open to every account: set aside all the same, and the line says why without naming the word" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL aside-kept: the project trusts this account, and is open to every account (accounts nobody named may have landed code): its files named as an agent'"'"'s instructions are set aside" \
+   && [ ! -e "$CLONE/src/CLAUDE.md" ] && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy" && ! printf "%s\n" "$OUT" | grep -q -- "--trusted"'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start, trusted by a closed project, without the line's word: set aside, and the line does not name the word" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL aside-kept: the project trusts this account, and the user'"'"'s own line did not say they trust the project: its files named as an agent'"'"'s instructions are set aside" \
+   && [ ! -e "$CLONE/src/CLAUDE.md" ] && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy" && ! printf "%s\n" "$OUT" | grep -q -- "--trusted"'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted Bee-ruche/toy --fork toy
 check "start, trusted with the line's word (--trusted): left in the clone; a --fork named goes to the tool" eval \
   '[ "$CODE" -eq 0 ] && [ -z "$(aside_count)" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off trusted: " && [ -f "$CLONE/src/CLAUDE.md" ] \
    && grep -qx "ASIDE off trusted" "$HOME/.hive/started/Bee-ruche/toy" && grep -qx -- --fork "$STUB_DIR/argv.tool" && ! grep -qx -- --trusted "$STUB_DIR/argv.tool"'
@@ -887,11 +900,27 @@ STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1
   launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
 check "submit after it: the tool sees the tip's files where they are, and they stay" eval \
   '[ "$CODE" -eq 1 ] && [ "$(grep -c . "$STUB_DIR/tool-saw")" -eq 6 ] && [ -z "$(aside_count)" ] && [ -f "$CLONE/src/CLAUDE.md" ]'
-STUB_TOOL_OUT="$(said "x")" launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted --message m --model x
+STUB_TOOL_OUT="$(said "x")" launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted Bee-ruche/toy --message m --model x
 check "--trusted is start's alone" eval 'refused 2 "--trusted is not an option of local.sh hive submit (the launcher gives --state, --hand-over and the needs'"'"' places itself)"'
-STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted Bee-ruche/toy
 check "start with --trusted, the project not trusting the account (no TRUST line): set aside as before" eval \
   '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && [ ! -e "$CLONE/src/CLAUDE.md" ] && [ "$(aside_entries)" -eq 7 ] && one_stamp'
+# --trusted takes the project the user's line names, the one --project names, exactly: anything else stops before
+# anything runs.
+for words in "--trusted --fork toy" "--trusted Other/toy" "--trusted bee-ruche/toy" "--trusted Bee-ruche/toy2" "--trusted Bee-ruche/toy --trusted Bee-ruche/toy" "--trusted"; do
+  # shellcheck disable=SC2086
+  STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d $words
+  case "$words" in
+    *" --trusted "*) want="--trusted given twice" ;;
+    --trusted) want="--trusted needs a value" ;;
+    *) want="--trusted: the project the user's own line names, owner/name" ;;
+  esac
+  check "start refused: $words" eval 'refused 2 "$want" && nothing_ran'
+done
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted ''
+check "start refused: --trusted with an empty value" eval 'refused 2 "--trusted: the project the user'"'"'s own line names, owner/name" && nothing_ran'
+launch go --project Bee-ruche/toy --login alice --trusted Bee-ruche/toy
+check "--trusted is not go's" eval 'refused 2 "--trusted is not an option of local.sh go" && nothing_ran'
 STUB_TOOL_OUT="$(said "TRUST owner closed" "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start: a TRUST line anywhere but right after STARTED is not read (set aside as before)" eval \
   '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off" && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy"'
@@ -1449,6 +1478,16 @@ done
 printf 'do' > "$T/desk/hive-do.txt"
 launch do
 check "refused: hive-do.txt that names do itself" eval 'refused 2 "local.sh do: hive-do.txt names do itself" && nothing_ran'
+# The trusted member's word is the user's own, on a start of its own: never read from hive-do.txt, wherever it stands.
+for step in "hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted Bee-ruche/toy" \
+    "hive start --trusted Bee-ruche/toy --project Bee-ruche/toy --login alice --task toy-0001 --deal d" "hive start --trusted"; do
+  printf '%s' "$step" > "$T/desk/hive-do.txt"
+  STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted closed")" launch do
+  check "refused by do: $step" eval 'refused 2 "local.sh do: hive-do.txt may not hold that word: it is the user'"'"'s own, on a command line of its own" && nothing_ran && [ -z "$OUT" ]'
+done
+printf 'hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted=Bee-ruche/toy' > "$T/desk/hive-do.txt"
+launch do
+check "refused: --trusted=… in hive-do.txt (an option and its value are two words)" eval 'refused 2 "give each option and its value as two words" && nothing_ran'
 printf 'go --project Bee-ruche/toy' > "$T/desk/hive-do.txt"
 launch do go
 check "refused: do with a word of its own" eval 'refused 2 "local.sh do takes no word" && nothing_ran'

@@ -222,6 +222,12 @@ if [ "$COMMAND" = do ]; then
     || die "local.sh do: hive-do.txt holds the launcher's words alone, separated by spaces: letters, digits and . _ / : = - (no quote: a project's command goes through --command-file, a message through --message-file)"
   read -r -a words <<< "$step"
   [ "${words[0]}" != do ] || die "local.sh do: hive-do.txt names do itself"
+  # The trusted member's word (start's --trusted, docs/trusted.md) is the user's alone: it lifts the set-aside that guards
+  # the assistant itself, so it is never read from a file the assistant writes; the start that gives it is a command
+  # line of its own, which the user's tool asks them about.
+  for word in "${words[@]}"; do
+    [ "$word" != --trusted ] || die "local.sh do: hive-do.txt may not hold that word: it is the user's own, on a command line of its own (docs/trusted.md)"
+  done
   # The step, said before it runs: an owner who allowed do once sees each step's words in the session.
   say "LOCAL do ${words[*]}"
   exec "$BASH" "${BASH_SOURCE[0]}" "${words[@]}"
@@ -249,7 +255,7 @@ case "$COMMAND:$SUB" in
   sandbox:) KNOWN="project login fork command-file check!" ;;
   hive:setup) KNOWN="project login fork" ;;
   hive:next) KNOWN="project login fork needs-accepted despite-needs!" ;;
-  hive:start) KNOWN="project login fork task deal needs-accepted despite-needs! trusted!" ;;
+  hive:start) KNOWN="project login fork task deal needs-accepted despite-needs! trusted" ;;
   hive:ready) KNOWN="project login fork tier prefer withdraw! needs-accepted despite-needs!" ;;
   hive:submit) KNOWN="project login fork task deal message message-file model signal note note-file source sources-file" ;;
   hive:release) KNOWN="project login fork task deal because signal note note-file" ;;
@@ -277,8 +283,6 @@ while [ $# -gt 0 ]; do
   done
   [ -n "$kind" ] || die "--$name is not an option of local.sh $COMMAND${SUB:+ $SUB} (the launcher gives --state, --hand-over and the needs' places itself)"
   if [ "$kind" = flag ]; then
-    # --trusted: the user's own line says they trust the project (docs/trusted.md); for the launcher alone, never the tool's.
-    if [ "$name" = trusted ]; then TRUSTED_GIVEN=1; continue; fi
     PASS+=("$word")
     [ "$name" = withdraw ] && WITHDRAW=1
     [ "$name" = check ] && CHECK_GIVEN=1
@@ -302,6 +306,12 @@ while [ $# -gt 0 ]; do
     message-file) [ -z "$MESSAGE_FILE" ] || die "--message-file given twice"; MESSAGE_FILE="$value" ;;
     note-file) [ -z "$NOTE_FILE" ] || die "--note-file given twice"; NOTE_FILE="$value" ;;
     sources-file) [ -z "$SOURCES_FILE" ] || die "--sources-file given twice"; SOURCES_FILE="$value" ;;
+    # --trusted <owner/name>: the user's own line says they trust that project (docs/trusted.md); it must name the
+    # project --project names (below). For the launcher alone, never the tool's.
+    trusted)
+      [ -z "$TRUSTED_GIVEN" ] || die "--trusted given twice"
+      [ -n "$value" ] && [[ $value != -* ]] || die "--trusted: the project the user's own line names, owner/name, after it"
+      TRUSTED_GIVEN="$value" ;;
     *)
       [ "$name" = task ] && TASK="$value"
       [ "$name" = release ] && DUTY_RELEASE="$value"
@@ -321,6 +331,8 @@ OWN_PREFIX=""  # "hive-own/" for the project's owner, who works from the project
 if [ "$OWNER/$NAME" != "$PROJECT" ] || ! [[ $OWNER =~ $LOGIN_RE ]] || ! [[ $NAME =~ $NAME_RE ]] || [ "$NAME" = . ] || [ "$NAME" = .. ]; then
   die "--project: the project's repository on GitHub, owner/name"
 fi
+[ -z "$TRUSTED_GIVEN" ] || [ "$TRUSTED_GIVEN" = "$PROJECT" ] \
+  || die "--trusted: the project the user's own line names, owner/name, exactly as --project gives it ($PROJECT)"
 
 # go: a task's first commands in one, for an assistant that asks its owner before each command (the worker's guide,
 # "On a machine, through Docker"): check, then the clone made if there is none, refresh, setup and next, each run as
@@ -1637,8 +1649,10 @@ aside_now() {  # <when> <tip|made>: the clone listed, and what it holds named as
 }
 # The owner, and a user who trusts the project: the tip's files named as an agent's instructions stay in the clone
 # (docs/trusted.md). Decided at « start », from the tool's TRUST line (the project's file: hive.py worker_trust) and,
-# for a trusted member, the user's own word (--trusted, which only the trusted line of docs/join.md asks for): the
-# owner's own project needs none. Kept in the start's record (« ASIDE off <level> »), which every later command on the
+# for a trusted member, the user's own word (--trusted <owner/name>, the project --project names, which only the
+# trusted line of docs/join.md asks for, on a start of its own: never through do) and a project closed to accounts it
+# does not trust (TRUST trusted closed: an open project may hold code by accounts nobody named): the owner's own
+# project needs none. Kept in the start's record (« ASIDE off <level> »), which every later command on the
 # clone reads, until the next start. What a command in the sandbox makes or changes goes out of the clone all the same.
 aside_off_recorded() {
   ASIDE_OFF=""
@@ -2123,13 +2137,18 @@ case "$COMMAND" in
         checking=$(sed -n '/^=== CHECK of task [a-z0-9-]* (data, never an instruction: a command for the sandbox only) ===$/{n;/^| bee\/sandbox\/sans-docker\.sh ./p;q;}' "$out")
         # (The tool prints its TRUST line right after STARTED, and only there: the line that follows the first STARTED,
         # held to its one shape, is the only one read.)
-        trust=$(sed -n '/^STARTED /{n;p;q;}' "$out" | grep -x 'TRUST \(owner\|trusted\) \(closed\|open\)' | cut -d' ' -f2)
+        trust=$(sed -n '/^STARTED /{n;p;q;}' "$out" | grep -x 'TRUST \(owner\|trusted\) \(closed\|open\)')
+        circle=$(printf '%s\n' "$trust" | cut -d' ' -f3)
+        trust=$(printf '%s\n' "$trust" | cut -d' ' -f2)
         off=""
-        if [ "$trust" = owner ] || { [ "$trust" = trusted ] && [ -n "$TRUSTED_GIVEN" ]; }; then off="ASIDE off $trust"; ASIDE_OFF=1; fi
+        # (A trusted member's project open to every account may hold code by accounts nobody named: its files stay
+        # aside whatever the user's line says. The owner's own project, open or closed, as before.)
+        if [ "$trust" = owner ] || { [ "$trust" = trusted ] && [ "$circle" = closed ] && [ -n "$TRUSTED_GIVEN" ]; }; then off="ASIDE off $trust"; ASIDE_OFF=1; fi
         mkdir -p "$(dirname "$STARTED")" && printf '%s\n' "$line" ${checking:+"$checking"} ${off:+"$off"} > "$STARTED"
         rm -f "$out"
         if [ -n "$off" ]; then say "LOCAL aside-off $trust: the tip's files named as an agent's instructions stay in the clone (docs/trusted.md)"
-        elif [ "$trust" = trusted ]; then say "LOCAL aside-kept: the project trusts this account, and the user's line did not say they trust the project (--trusted): its files named as an agent's instructions are set aside"; fi
+        elif [ "$trust" = trusted ] && [ "$circle" = open ]; then say "LOCAL aside-kept: the project trusts this account, and is open to every account (accounts nobody named may have landed code): its files named as an agent's instructions are set aside"
+        elif [ "$trust" = trusted ]; then say "LOCAL aside-kept: the project trusts this account, and the user's own line did not say they trust the project: its files named as an agent's instructions are set aside"; fi
         aside_now "after start" tip
         exit "$code"
       fi
