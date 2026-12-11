@@ -409,14 +409,14 @@ def text_constructs(texts_of):
     accounts = Counter()
     for path, text in texts_of.items():
         text = re.sub(r"\\[ \t\f\v\0]*(?:\r\n?|\n)", "", text)
-        # The line breaks once, found by bisect, and each line's extract once: a long line holding many matches costs
-        # its length once, not once per match.
-        breaks, extracts = [m.start() for m in re.finditer("\n", text)], {}
+        # The line breaks once, found by bisect; matches counted by their lines' span first, and each span's extract made
+        # and counted once: a long line holding many matches, or many equal long lines, cost their length once, not once
+        # per match.
+        breaks, spans = [m.start() for m in re.finditer("\n", text)], Counter()
         for reason, cause in SOURCE_WORDS:
             for m in reason.finditer(text):
                 before, after = bisect.bisect_left(breaks, m.start()), bisect.bisect_left(breaks, m.end())
-                beginning, end = breaks[before - 1] + 1 if before else 0, breaks[after] if after < len(breaks) else -1
-                if (beginning, end) not in extracts:
-                    extracts[(beginning, end)] = " ".join(text[beginning:end if end >= 0 else None].split())
-                accounts[(path, cause, extracts[(beginning, end)])] += 1
+                spans[(cause, breaks[before - 1] + 1 if before else 0, breaks[after] if after < len(breaks) else -1)] += 1
+        for (cause, beginning, end), n in spans.items():
+            accounts[(path, cause, " ".join(text[beginning:end if end >= 0 else None].split()))] += n
     return accounts

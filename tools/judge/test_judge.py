@@ -190,20 +190,23 @@ class TestAnalyse(unittest.TestCase):
 
     def test_text_constructs_as_match_by_match(self):
         pieces = ["asm", "__asm__ (", "##", "getenv(", "\n", "\\\n", " ", "x", "__attribute__((\nconstructor))", "#include <time.h>",
-                  "\n\n", "%:import x", "__rdtsc"]
+                  "\n\n", "%:import x", "__rdtsc", "\r", "\\\r\n", "\nasm ## asm\n"]
         draw = random.Random(11)
         for _ in range(300):
             texts = {f"f{i}.c": "".join(draw.choice(pieces) for _ in range(draw.randrange(0, 40))) for i in range(2)}
-            self.assertEqual(analysis.text_constructs(texts), self.text_constructs_match_by_match(texts))
+            self.assertEqual(list(analysis.text_constructs(texts).items()), list(self.text_constructs_match_by_match(texts).items()))
 
     def test_text_constructs_long_line(self):
-        """Half a million token pastes on one line of two megabytes: the line is collapsed once, not once per match."""
-        line = "int x; /* " + "##" * 500000 + " */ int y = getenv(0) != 0;"
-        beginning = time.process_time()
-        found = analysis.text_constructs({"rle.c": line + "\n" + line})
-        self.assertLess(time.process_time() - beginning, 20)
-        self.assertEqual(sum(found.values()), 2 * sum(len(list(r.finditer(line))) for r, _ in analysis.SOURCE_WORDS))
-        self.assertGreater(sum(found.values()), 1000000)
+        """A million token pastes on eight equal lines of a quarter megabyte, then on eight different ones: each line is
+        collapsed and counted once, not once per match (match by match, as many take minutes)."""
+        line = "int x; /* " + "##" * 125000 + " */ int y = getenv(0) != 0;"
+        for lines in ([line] * 8, [line + f" /* {i} */" for i in range(8)]):
+            beginning = time.process_time()
+            found = analysis.text_constructs({"rle.c": "\n".join(lines)})
+            self.assertLess(time.process_time() - beginning, 10)
+            self.assertEqual(sum(found.values()), 8 * sum(len(list(r.finditer(line))) for r, _ in analysis.SOURCE_WORDS))
+            self.assertGreater(sum(found.values()), 1000000)
+            self.assertEqual(len(found), 2 * len(set(lines)))
 
     def test_constructor_and_instructions(self):
         b = surveys(sections=SECTIONS_A + "  1 .init_array   00000008  0000000000000000  0000000000000000  00001140  2**3\n",
