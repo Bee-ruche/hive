@@ -774,7 +774,7 @@ def judged(args, parser, beginning):
         log("A and B compiled in the container")
 
         suspects = analysis.analyse(surveys["A"], surveys["B"], texts_of(source_a), texts_of(source_b),
-                                    prefixes=plugin.PREFIXES, allowed_set=getattr(plugin, "ALLOWED", ()))
+                                    prefixes=plugin.PREFIXES, allowed_set=getattr(plugin, "ALLOWED", ()), located_most=SUSPICIOUS_MAX)
         architecture = platform.machine().lower()
         if architecture not in ANALYSED_ARCHITECTURES:
             # analysis.py knows only x86-64 instructions: elsewhere, the disassembly is not analyzed.

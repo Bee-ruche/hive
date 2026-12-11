@@ -300,6 +300,118 @@ class TestExecutableBytes(unittest.TestCase):
         self.assertTrue(all(len(w) <= analysis.WHERE_MAX and w.isprintable() for _, w in found), found)
         self.assertEqual(sorted(s["where"] for s in bare), [".text+0x11", ".text+0x6", ".text+0xc"], "no listing: the section and offset")
 
+    @staticmethod
+    def located_row_by_hit(text, wanted):
+        """The located pass read row by hit, each row against each hit of its file and section: the reference the
+        bounded pass must agree with, on small listings."""
+        found, file, section, function, line_of = {}, None, None, "", ""
+        for raw in text.split("\n"):
+            m = analysis.LOCATED_HEAD.match(raw)
+            if m:
+                file, section, function, line_of = m.group(1).rsplit("/", 1)[-1], None, "", ""
+                continue
+            m = analysis.LOCATED_SECTION.match(raw)
+            if m:
+                section, function, line_of = m.group(1), "", ""
+                continue
+            m = analysis.LOCATED_INSTRUCTION.match(raw)
+            if m and file is not None:
+                address, key = int(m.group(1), 16), (file, section if file.endswith(".o") else None)
+                for target, length in wanted.get(key, ()):
+                    before, inside = found.setdefault(key + (target,), (None, []))
+                    if address <= target and (before is None or address >= before[0]):
+                        found[key + (target,)] = ((address, m.group(2), function, line_of), inside)
+                    elif target < address < target + length and len(inside) < length:
+                        inside.append((address, m.group(2), function, line_of))
+                continue
+            m = analysis.LOCATED_FUNCTION.match(raw)
+            if m:
+                function = m.group(1)
+                continue
+            m = analysis.LOCATED_LINE.match(raw)
+            if m:
+                line_of = f"{m.group(1).rsplit('/', 1)[-1]}:{m.group(2)}"
+        return found
+
+    def test_located_as_row_by_hit(self):
+        """The located pass says of each hit what the row-by-hit reading says: rows in any order or twice at one
+        address, hits that overlap, lie before the first row or past the last, in objects' sections and in a program."""
+        rng = random.Random(7)
+        for case in range(300):
+            lines, wanted = [], {}
+            for file in ("rle.o", "execution"):
+                lines += [f"/s/obj/{file}:     file format elf64-x86-64", ""]
+                for section in ((".text", ".text.rle_e") if file.endswith(".o") else (".init", ".text")):
+                    lines += [f"Disassembly of section {section}:", "", f"0000000000000000 <f{section}>:"]
+                    addresses = sorted(rng.sample(range(64), rng.randint(0, 30)))
+                    if rng.random() < 0.3:
+                        rng.shuffle(addresses)
+                    if addresses and rng.random() < 0.3:
+                        addresses.append(rng.choice(addresses))
+                    for a in addresses:
+                        if rng.random() < 0.3:
+                            lines.append(f"/s/sub/rle.c:{rng.randint(1, 99)}")
+                        lines.append(f"  {a:x}:\top{a}_{rng.randint(0, 9)}")
+                    key = (file, section if file.endswith(".o") else None)
+                    taken = {a for a, _ in wanted.get(key, ())}
+                    wanted.setdefault(key, []).extend((a, rng.randint(1, 5)) for a in rng.sample(range(70), rng.randint(0, 8)) if a not in taken)
+            text = "\n".join(lines)
+            rows, reference = analysis.located(text, wanted), self.located_row_by_hit(text, wanted)
+            for (file, section), spots in wanted.items():
+                for address, length in spots:
+                    with self.subTest(case=case, file=file, section=section, address=address):
+                        self.assertEqual(analysis.where(rows, file, section, address, length),
+                                         analysis.where(reference, file, section, address, length))
+
+    def test_located_linear(self):
+        """Twenty thousand hits in a listing of forty thousand instructions: one pass, linear in the rows and the hits
+        (row by hit, as many take minutes)."""
+        text = "\n".join(["rle.o:     file format elf64-x86-64", "", "Disassembly of section .text:", "", "0000000000000000 <rle_k>:"]
+                         + [f"/s/rle.c:{i}\n  {10 * i:x}:\tmovabs $0x50f,%rdx" for i in range(40000)])
+        wanted = {("rle.o", ".text"): [(10 * i + 3, 2) for i in range(0, 40000, 2)]}
+        beginning = time.process_time()
+        found = analysis.located(text, wanted)
+        self.assertLess(time.process_time() - beginning, 10)
+        self.assertEqual(len(found), 20000)
+        self.assertTrue(analysis.where(found, "rle.o", ".text", 10 * 39998 + 3, 2).startswith(
+            ".text+0x61a6f in rle_k (rle.c:39998), inside the instruction `movabs $0x50f,%rdx`"))
+
+    def test_located_time_boxed(self):
+        """Past its time the located pass gives up, and nothing else changes: each hit is said by its section and offset
+        alone, with the same details, counts and kinds."""
+        text = "\n".join(["rle.o:     file format elf64-x86-64", "Disassembly of section .text:"] + [f"  {i:x}:\tnop" for i in range(20)])
+        ticks = itertools.count()
+        self.assertEqual(analysis.located(text, {("rle.o", ".text"): [(5, 2)]}, seconds=10, clock=lambda: next(ticks)), {})
+        self.assertNotEqual(analysis.located(text, {("rle.o", ".text"): [(5, 2)]}, seconds=10 ** 6, clock=lambda: next(ticks)), {})
+        object_name = elf(1, [(".text", 6, b"\x90" * 4 + b"\x0f\x05\xc3")])
+        b = surveys(objects_found=[("rle.o", object_name)])
+        b["located"] = "\n".join(["rle.o:     file format elf64-x86-64", "Disassembly of section .text:",
+                                  "   0:\tnop", "   1:\tnop", "   2:\tnop", "   3:\tnop", "   4:\tsyscall", "   6:\tret"])
+        said = analysis.analyse(surveys(), b, {}, {})
+        self.assertEqual([s["where"] for s in said], [".text+0x4, at the instruction `syscall`"])
+        with mock.patch.object(analysis, "LOCATED_SECONDS", -1):
+            late = analysis.analyse(surveys(), b, {}, {})
+        self.assertEqual([(s["type"], s["detail"], s["where"]) for s in late], [(said[0]["type"], said[0]["detail"], ".text+0x4")])
+
+    def test_located_first_hits_only(self):
+        """The listing describes the first new hits alone, as many as the judge lists (SUSPICIOUS_MAX): every hit it
+        lists is described, the others are said by their section and offset, and details and counts are the same."""
+        chunks = [bytes([0x90, 0x10 + i, 0x90, 0x90, 0x90, 0x90]) + b"\x0f\x05" + b"\x90" * 6 for i in range(150)]
+        b = surveys(objects_found=[("rle.o", elf(1, [(".text", 6, b"".join(chunks))]))])
+        bare = analysis.analyse(surveys(), b, {}, {}, located_most=judge.SUSPICIOUS_MAX)
+        b["located"] = "\n".join(["rle.o:     file format elf64-x86-64", "Disassembly of section .text:"]
+                                 + [f"  {14 * i + k:x}:\t{'syscall' if k == 6 else 'nop'}" for i in range(150) for k in (0, 6)])
+        said = analysis.analyse(surveys(), b, {}, {}, located_most=judge.SUSPICIOUS_MAX)
+        self.assertEqual(len(said), 150)
+        self.assertEqual([(s["type"], s["detail"]) for s in said], [(s["type"], s["detail"]) for s in bare])
+        described = [s for s in said if s["where"].endswith(", at the instruction `syscall`")]
+        self.assertEqual(len(described), judge.SUSPICIOUS_MAX)
+        self.assertTrue(all(re.fullmatch(r"\.text\+0x[0-9a-f]+", s["where"]) for s in said if s not in described))
+        listed = sorted(said + [{"type": "source", "detail": "x"}],
+                        key=lambda s: judge.SEVERITY.index(s["type"]) if s["type"] in judge.SEVERITY else len(judge.SEVERITY))
+        self.assertTrue(all(s in described for s in listed[:judge.SUSPICIOUS_MAX]), "as the judge sorts and cuts them")
+        self.assertEqual(analysis.LOCATED_MOST, judge.SUSPICIOUS_MAX, "suspects.py describes what the judge lists")
+
     def test_compressed_executable_section(self):
         with self.assertRaises(ValueError):
             analysis.executable_bytes(elf(1, [(".text.z", 0x806, b"\x0f\x05")]))
