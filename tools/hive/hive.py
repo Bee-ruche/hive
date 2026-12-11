@@ -10618,6 +10618,9 @@ CALLER_IF = re.compile(r"""\s*if:\s*(?:["']\s*)?github\.ref\s*==\s*'([^']*)'(?:\
 CALLER_NEXT = re.compile(r"""\s*uses:\s*["']?(?i:bee-ruche/hive)/\.github/workflows/next\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
 NEXT_IF = re.compile(r"""\s*if:\s*(?:["']\s*)?\$\{\{\s*!\s*cancelled\(\)\s*&&\s*github\.ref\s*==\s*'([^']*)'\s*\}\}(?:\s*["'])?\s*(?:#.*)?""")
 NEXT_WORKFLOW = ".github/workflows/next.yml"  # in the hive's own tree, at the commit the caller names
+CALLER_SIGNAL = re.compile(r"""\s*uses:\s*["']?(?i:bee-ruche/hive)/\.github/workflows/signal\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
+SIGNAL_WORKFLOW = ".github/workflows/signal.yml"  # in the hive's own tree, at the commit the caller names
+SIGNAL = "docs/hosting.md, \"The signal: one issue, kept by the run\""
 NEXT_RUN = "docs/hosting.md, \"The next run, asked for by the run\""
 NO_COMMIT = "0" * 40  # what the example caller names until a project writes the commit it runs (examples/project)
 WORKFLOW_BYTES = 256 << 10  # a workflow file larger than this is not read
@@ -10871,20 +10874,22 @@ def caller_of(repo, commit):
     return found, unread
 
 
-def next_jobs_of(repo, commit):
+def next_jobs_of(repo, commit, uses=None):
     """The jobs that ask for the project's next run after each run (docs/hosting.md, "The next run, asked for by the
     run"), read as caller_of reads the run's, each a dict: path (its workflow), ref (the commit it calls the hive's
     next.yml at), guard (the ref its « if: » names, or None), after_all (whether that « if: » runs it after a run that
     failed: !cancelled()), written (that « if: » as written when it is one this command does not read, or None),
     needs (the jobs its « needs: » names), may_start (whether its « permissions: » give actions: write), minutes
     (what its « with: » gives next_minutes, as written, or None), runs (the names of the jobs of the same workflow
-    that call the hive's run)."""
+    that call the hive's run), writes (the permissions its « permissions: » gives « write », by name: write-all for
+    all). `uses`: the line of the hive's workflow the job calls (CALLER_NEXT unless given: CALLER_SIGNAL for the signal's
+    job, read the same way)."""
     files, _ = workflow_files(repo, commit)
     found = []
     for path, lines in files:
         runs = [job_of(lines, index)[0] for index, line in enumerate(lines) if CALLER_USES.fullmatch(line)]
         for index, line in enumerate(lines):
-            used = CALLER_NEXT.fullmatch(line)
+            used = (uses or CALLER_NEXT).fullmatch(line)
             if not used:
                 continue
             written, _ = job_keys(lines, index)
@@ -10897,12 +10902,15 @@ def next_jobs_of(repo, commit):
             granted = keys.get("permissions", (None, ""))
             may_start = granted[1] == "write-all" or (granted[0] is not None and not granted[1] and
                                                       any(re.fullmatch(r"actions:\s*[\"']?write[\"']?", item) for item in children(lines, granted[0])))
+            writes = ["write-all"] if granted[1] == "write-all" else sorted(
+                item.partition(":")[0].strip() for item in (children(lines, granted[0]) if granted[0] is not None and not granted[1] else [])
+                if re.fullmatch(r"[a-z-]+:\s*[\"']?write[\"']?", item))
             given = keys.get("with", (None, ""))
             minutes = next((item.partition(":")[2].strip() for item in (children(lines, given[0]) if given[0] is not None else [])
                             if item.partition(":")[0].strip() == "next_minutes"), None)
             found.append({"path": path, "ref": used.group(1), "guard": guard, "after_all": bool(after_all),
                           "written": written if written and guard is None else None, "needs": needs, "may_start": may_start,
-                          "minutes": minutes, "runs": runs})
+                          "minutes": minutes, "runs": runs, "writes": writes})
     return found
 
 
@@ -11949,6 +11957,7 @@ def doctor_caller(out, seen):
     if len(calls) > CALLERS_SHOWN:
         out.say("NOTE", "caller", f"{len(calls) - CALLERS_SHOWN} more workflow job(s) call the hive's run, not shown here")
     doctor_next(out, seen, calls)
+    doctor_signal(out, seen, calls)
 
 
 def doctor_next(out, seen, calls):
@@ -12016,12 +12025,63 @@ def doctor_next(out, seen, calls):
             out.say("OK", "next-run", f"{path} asks for the next run after each run, every {minutes} minutes, at {ref}, guarded on {guard}")
 
 
-def lacks_next(registry, commit):
-    """True if the hive's clone here holds the commit and it holds no next.yml; False when it holds it, or when this
-    tree cannot tell (no clone, or a clone without that commit: hive-commit says so)."""
+def lacks_next(registry, commit, path=NEXT_WORKFLOW):
+    """True if the hive's clone here holds the commit and it holds no next.yml (or the workflow `path` names); False when
+    it holds it, or when this tree cannot tell (no clone, or a clone without that commit: hive-commit says so)."""
     if git(registry, "cat-file", "-e", f"{commit}^{{commit}}", check=False).returncode != 0:
         return False
-    return git_raw(registry, "cat-file", "-e", f"{commit}:{NEXT_WORKFLOW}").returncode != 0
+    return git_raw(registry, "cat-file", "-e", f"{commit}:{path}").returncode != 0
+
+
+def doctor_signal(out, seen, calls):
+    """The job that keeps the issue « Hive: action due » after each run (SIGNAL), on a line of its own (signal), read as
+    next_jobs_of reads the next run's: in the workflow whose job calls the run, at the very commit that job names (a
+    commit without signal.yml makes GitHub refuse the whole workflow), guarded on the run's branch and run after a run
+    that failed (« if: ${{ !cancelled() && github.ref == ... }} »), after the run's job (needs), and given issues: write
+    and no other right to write (its token writes the repository's issues and nothing else). It is optional: a caller
+    without it says a NOTE, and its routine reads what is due with hive.py due. With no job that calls the run, the
+    caller's own line says so, and nothing more is said here."""
+    if not calls:
+        return
+    jobs = next_jobs_of(seen.repo, seen.commit, uses=CALLER_SIGNAL)
+    if not jobs:
+        out.say("NOTE", "signal", "no job of the caller keeps the issue \"Hive: action due\" after each run: it is optional, and its routine "
+                                  f"reads what is due with hive.py due ({SIGNAL})")
+        return
+    runs = {}
+    for path, ref, guard, _, _ in calls:
+        runs.setdefault(path, (ref, guard))
+    asked = f"if: ${{{{ !cancelled() && github.ref == 'refs/heads/{seen.published}' }}}}"
+    for job in jobs[:CALLERS_SHOWN]:
+        path, ref, guard = job["path"], job["ref"], job["guard"]
+        run_ref, run_guard = runs.get(path, (None, None))
+        branch = run_guard or f"refs/heads/{seen.published}"
+        if run_ref is None:
+            out.say("WRONG", "signal", f"its job keeps the issue, but no job of the same workflow calls the hive's run ({SIGNAL}): {path}")
+        elif ref != run_ref:
+            out.say("WRONG", "signal", f"signal.yml is called at {ref}, and the run at {run_ref}: both uses lines name the same commit ({SIGNAL}): "
+                                       f"{path}")
+        elif job["written"] is not None:
+            out.say("CANNOT", "signal", f"its job's guard is not one this command reads ({SIGNAL}, asks {asked}): {path}: {job['written']}")
+        elif guard is None or guard != branch:
+            out.say("WRONG", "signal", f"its job's guard names {guard or 'no branch'}, and the run's job {branch}: give it {asked} ({SIGNAL}): {path}")
+        elif not job["after_all"]:
+            out.say("WRONG", "signal", f"its job's guard lacks !cancelled(): after a run that failed the issue is not kept ({SIGNAL}, asks "
+                                       f"{asked}): {path}")
+        elif not set(job["needs"]) & set(job["runs"]):
+            out.say("WRONG", "signal", f"its job's needs name {', '.join(job['needs']) or 'no job'}, not the job that calls the run: it would read "
+                                       f"the state while the run writes it ({SIGNAL}, needs: hive): {path}")
+        elif job["writes"] != ["issues"]:
+            out.say("WRONG", "signal", f"its job is given {', '.join(job['writes']) + ': write' if job['writes'] else 'no right to write'} "
+                                       f"(permissions): give it issues: write, and nothing else ({SIGNAL}): {path}")
+        elif ref == NO_COMMIT or not is_sha(ref):
+            out.say("CANNOT", "signal", f"signal.yml is called at {ref}, the run's own pin, which names no commit yet: {path}")
+        elif lacks_next(seen.registry, ref, SIGNAL_WORKFLOW):
+            out.say("WRONG", "signal", f"the commit {ref} holds no {SIGNAL_WORKFLOW}: GitHub refuses the whole workflow, and no run starts at "
+                                       f"all; take the job out, or move the uses lines to a commit of the hive's main that holds it ({SIGNAL}): "
+                                       f"{path}")
+        else:
+            out.say("OK", "signal", f"{path} keeps the issue \"Hive: action due\" after each run, at {ref}, with issues: write alone")
 
 
 def doctor_judge_check(out, seen):

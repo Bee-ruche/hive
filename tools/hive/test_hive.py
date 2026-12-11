@@ -21557,6 +21557,7 @@ class TestTheDoctor(Base):
         shutil.copy(REGISTRY / "tools/hive/hive.py", folder / "tools/hive/hive.py")
         shutil.copy(REGISTRY / ".github/workflows/page.yml", folder / ".github/workflows/page.yml")
         shutil.copy(REGISTRY / ".github/workflows/next.yml", folder / ".github/workflows/next.yml")
+        shutil.copy(REGISTRY / ".github/workflows/signal.yml", folder / ".github/workflows/signal.yml")
         sh("git", "add", "-A", cwd=folder)
         sh("git", "commit", "--quiet", "-m", "the hive", cwd=folder)
         pinned = sh("git", "rev-parse", "HEAD", cwd=folder).stdout.strip()
@@ -21861,6 +21862,40 @@ class TestTheDoctor(Base):
     def next_job(self, ref=None, guard=NEXT_GUARD, needs="    needs: hive\n", permissions="    permissions:\n      actions: write\n",
                  given="    with:\n      next_minutes: 20\n"):
         return f"  next:\n{needs}{guard}{permissions}    uses: Bee-ruche/hive/.github/workflows/next.yml@{ref or self.hive_commit}\n{given}"
+
+    def signal_job(self, ref=None, guard=NEXT_GUARD, needs="    needs: hive\n", permissions="    permissions:\n      issues: write\n"):
+        return f"  signal:\n{needs}{guard}{permissions}    uses: Bee-ruche/hive/.github/workflows/signal.yml@{ref or self.hive_commit}\n"
+
+    def test_the_job_that_keeps_the_issue_is_checked_beside_the_run(self):
+        """signal (docs/hosting.md, "The signal: one issue, kept by the run"): optional, so a caller without the job says a
+        NOTE. With it: OK when it names the run's own commit, which holds signal.yml, is guarded on the run's branch with
+        !cancelled(), runs after the run's job, and is given issues: write and no other right to write; WRONG otherwise;
+        CANNOT for a guard it does not read."""
+        self.healthy()
+        self.assertEqual(self.said(self.doctor()[1], "signal"), [("NOTE", "no job of the caller keeps the issue \"Hive: action due\" after each run: "
+                                                                          "it is optional, and its routine reads what is due with hive.py due "
+                                                                          "(docs/hosting.md, \"The signal: one issue, kept by the run\")")])
+        for job, word, words in ((self.signal_job(), "OK", "keeps the issue \"Hive: action due\" after each run"),
+                                 (self.signal_job(ref=self.off_main), "WRONG", f"signal.yml is called at {self.off_main}, and the run at {self.hive_commit}"),
+                                 (self.signal_job(guard=self.NEXT_GUARD.replace("stable", "main")), "WRONG", "its job's guard names refs/heads/main"),
+                                 (self.signal_job(guard="    if: github.ref == 'refs/heads/stable'\n"), "WRONG", "lacks !cancelled()"),
+                                 (self.signal_job(guard=""), "WRONG", "its job's guard names no branch"),
+                                 (self.signal_job(guard="    if: always()\n"), "CANNOT", "not one this command reads"),
+                                 (self.signal_job(needs=""), "WRONG", "its job's needs name no job"),
+                                 (self.signal_job(permissions=""), "WRONG", "is given no right to write"),
+                                 (self.signal_job(permissions="    permissions:\n      issues: read\n"), "WRONG", "is given no right to write"),
+                                 (self.signal_job(permissions="    permissions:\n      issues: write\n      contents: write\n"), "WRONG",
+                                  "is given contents, issues: write"),
+                                 (self.signal_job(permissions="    permissions: write-all\n"), "WRONG", "is given write-all: write")):
+            with self.subTest(job=job):
+                self.published_file(self.CALLER, self.caller() + job)
+                said = self.said(self.doctor()[1], "signal")
+                self.assertEqual((len(said), said[0][0]), (1, word), said)
+                self.assertIn(words, said[0][1])
+        self.published_file(self.CALLER, self.caller(ref=self.old_pin) + self.signal_job(ref=self.old_pin))
+        said = self.said(self.doctor()[1], "signal")
+        self.assertEqual(said[0][0], "WRONG", said)
+        self.assertIn(f"the commit {self.old_pin} holds no .github/workflows/signal.yml", said[0][1])
 
     def test_the_job_that_asks_for_the_next_run_is_checked_beside_the_run(self):
         """next-run (docs/hosting.md, "The next run, asked for by the run"): a caller without the job is no fault, and
@@ -30057,10 +30092,189 @@ sys.exit(done.returncode)
         code, said, _ = self.publish(self.world(), "--project", self.P, gh=False)
         self.assertEqual((code, said.split(":")[0]), (2, "CANNOT publish"))
 
+    def test_own_says_the_architect_wrote_the_work_it_publishes(self):
+        for argv, said in (((), False), (("--own",), True)):
+            asked = self.publish(self.world(), "--project", self.P, "--sha", self.S, *argv)[2]
+            body = next(f for m, p, fields in self.writes(asked) if p.endswith("/pulls") for f in fields if f.startswith("body="))
+            self.assertEqual("(the owner as its own bee)" in body, said, body)
+
     def test_it_says_no_secret_even_traced(self):
         code, said, _ = self.publish(self.world(), "--project", self.P, "--sha", self.S, trace=True)
         self.assertEqual(code, 0)
         self.assertNotIn("SECRET", said)
+
+
+@unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
+class TestTheSignal(unittest.TestCase):
+    """tools/hive/signal.sh (docs/hosting.md, "The signal: one issue, kept by the run"): one issue, « Hive: action due »,
+    kept in step with due's lines after each run, run with bash and a stand-in for gh (TestThePublishStep's). Opened,
+    reopened or commented on only when an item is due that it did not list (what GitHub notifies watchers of), its text
+    alone brought up to date otherwise, closed when nothing is due. It reads due's own lines and nothing else, and
+    fails no run."""
+
+    SCRIPT, GH, P = REGISTRY / "tools/hive/signal.sh", TestThePublishStep.GH, "Bee-ruche/toy"
+    ISSUES = f"GET repos/{P}/issues?state=all&creator=github-actions%5Bbot%5D&sort=created&direction=asc&per_page=100"
+    RECENT = f"GET repos/{P}/issues?state=all&sort=created&direction=desc&per_page=30"
+    BOT = {"login": "github-actions[bot]"}
+    A, B = "a" * 40, "b" * 40
+    DUE = (f"NOTE read published={A} branch={B} state={A} lines=12 since=10\n"
+           f"DUE accept key=accept:{A[:12]} task=toy-0001 commit={A} line=11: the private check of the hive's branch at the newest accepted commit, "
+           "then publish.sh --sha <that commit>\n"
+           f"DUE pin key=pin:{B[:12]} behind=2 pin={A} main={B}: the hive's main moved past the pin: tell the person\n"
+           f"WAIT publish commit={B}: a publish/<sha> branch is open; its pull request is not read here\nNEXT --since 12\n")
+
+    def issue(self, number=3, state="open", keys=None, lines=10, title="Hive: action due"):
+        found = {self.ISSUES: [{"number": 2, "state": "open", "title": "Something else", "user": self.BOT},
+                               {"number": 5, "state": "open", "title": title, "user": {"login": "mallory"}},
+                               {"number": number, "state": state, "title": title, "user": self.BOT},
+                               {"number": 9, "state": "open", "title": title, "pull_request": {}, "user": self.BOT}]}
+        if keys is not None:
+            found[f"GET repos/{self.P}/issues/{number}"] = {"body": f"Text.\n\n<!-- hive-due lines={lines} keys={keys} -->"}
+        return found
+
+    def signal(self, world, *argv, due=None, trace=False):
+        """(exit code, what it printed, the writes it asked of GitHub [(method, path, {field: value})], the folder)."""
+        folder = Path(tempfile.mkdtemp(prefix="signal-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "bin").mkdir()
+        (folder / "bin/gh").write_text(self.GH)
+        os.chmod(folder / "bin/gh", 0o755)
+        (folder / "bin/date").write_text(f"#!/bin/sh\necho {NOW}\n")
+        os.chmod(folder / "bin/date", 0o755)
+        for name, found in (("grep", shutil.which("grep")), ("head", shutil.which("head")), ("jq", shutil.which("jq")), ("python3", sys.executable)):
+            os.symlink(found, folder / "bin" / name)
+        (folder / "world.json").write_text(json.dumps({self.RECENT: [], f"POST repos/{self.P}/issues": {"number": 41}, f"PATCH repos/{self.P}/issues/3": {},
+                                                       f"POST repos/{self.P}/issues/3/comments": {}, **world}))
+        (folder / "due.txt").write_text(self.DUE if due is None else due)
+        env = {"PATH": str(folder / "bin"), "FAKE": str(folder), "HOME": str(folder), "REPOSITORY": self.P, "GH_TOKEN": "ghp_SECRETSECRET"}
+        ran = subprocess.run([shutil.which("bash"), *(["-x"] if trace else []), str(self.SCRIPT), *argv], env=env, capture_output=True, text=True,
+                             timeout=120, cwd=folder)
+        self.assertEqual(ran.returncode, 0, "it fails no run")
+        if trace:
+            self.assertNotIn("SECRET", ran.stderr + ran.stdout)
+        else:
+            self.assertEqual(ran.stderr, "")
+        log = folder / "gh.log"
+        writes = []
+        for args in ([json.loads(entry) for entry in log.read_text().splitlines()] if log.exists() else []):
+            method = args[args.index("--method") + 1]
+            if method != "GET":
+                path = args[args.index("--method") + 2]
+                writes.append((method, path, dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "-f")))
+        return ran.returncode, ran.stdout.strip(), writes, folder
+
+    def test_with_no_issue_it_opens_one_with_the_lines_due_in_a_block_of_code(self):
+        _, said, writes, _ = self.signal({self.ISSUES: []}, "write", "due.txt", "10")
+        self.assertEqual((said, [(m, p) for m, p, _ in writes]), ("signal: issue 41 opened", [("POST", f"repos/{self.P}/issues")]))
+        fields = writes[0][2]
+        self.assertEqual(fields["title"], "Hive: action due")
+        block = fields["body"].split("```\n")[1]
+        self.assertEqual(block.splitlines(), [line for line in self.DUE.splitlines() if line.startswith(("DUE", "WAIT"))])
+        self.assertTrue(fields["body"].endswith(f"<!-- hive-due lines=12 keys=accept:{self.A[:12]} pin:{self.B[:12]} -->"))
+
+    def test_it_speaks_only_when_something_is_newly_due(self):
+        both = f"accept:{self.A[:12]} pin:{self.B[:12]}"
+        _, said, writes, _ = self.signal(self.issue(keys=both), "write", "due.txt", "10")
+        self.assertEqual([(m, sorted(f)) for m, _, f in writes], [("PATCH", ["body"])], "the same items: its text alone, nobody notified")
+        self.assertIn("nobody notified", said)
+        _, said, writes, _ = self.signal(self.issue(state="closed", keys=both), "write", "due.txt", "10")
+        self.assertEqual([(m, sorted(f)) for m, _, f in writes], [("PATCH", ["body"])], "closed by a person while the same items are due: left closed")
+        _, said, writes, _ = self.signal(self.issue(keys=f"pin:{self.B[:12]}"), "write", "due.txt", "10")
+        self.assertEqual([(m, p) for m, p, _ in writes], [("PATCH", f"repos/{self.P}/issues/3"), ("POST", f"repos/{self.P}/issues/3/comments")])
+        self.assertEqual(writes[0][2]["state"], "open")
+        comment = writes[1][2]["body"].split("```\n")[1].split("```")[0].splitlines()
+        self.assertEqual(comment, [self.DUE.splitlines()[1]], "the comment names what is newly due, alone")
+        _, said, writes, _ = self.signal(self.issue(state="closed", keys=""), "write", "due.txt", "10")
+        self.assertEqual(([m for m, _, _ in writes], writes[0][2]["state"]), (["PATCH", "POST"], "open"))
+        self.assertIn("reopened and commented on", said)
+
+    def test_nothing_due_closes_the_issue_or_says_nothing(self):
+        quiet = f"NOTE read published={self.A} branch={self.B} state={self.A} lines=12 since=12\nNEXT --since 12\n"
+        _, said, writes, _ = self.signal(self.issue(keys=f"pin:{self.B[:12]}"), "write", "due.txt", "0", due=quiet)
+        self.assertEqual([(m, f.get("state")) for m, _, f in writes], [("PATCH", "closed")])
+        self.assertTrue(writes[0][2]["body"].endswith("<!-- hive-due lines=12 keys= -->"))
+        for world in ({self.ISSUES: []}, self.issue(state="closed", keys="")):
+            self.assertEqual(self.signal(world, "write", "due.txt", "0", due=quiet)[2], [])
+
+    def test_lines_of_another_shape_never_reach_the_issue(self):
+        hostile = (f"NOTE read published={self.A} branch={self.B} state={self.A} lines=12 since=10\n"
+                   "DUE accept key=accept:aaaaaaaaaaaa task=toy-0001: ping @someone\n"
+                   "DUE accept key=accept:bbbbbbbbbbbb task=toy-0001: see #12\n"
+                   "DUE accept key=accept:cccccccccccc task=toy-0001: a `code`\n"
+                   "DUE accept key=accept:dddddddddddd task=toy-0001: café\n"
+                   "DUE accept key=accept:eeeeeeeeeeee task=<b>x</b>: angle brackets in a field\n"
+                   "MERGE accept key=accept:ffffffffffff: another level\n"
+                   "DUE accept key=accept:111111111111 task=toy-0002: plain\n")
+        _, _, writes, _ = self.signal({self.ISSUES: []}, "write", "due.txt", "10", due=hostile)
+        self.assertEqual(writes[0][2]["body"].split("```\n")[1].splitlines(), ["DUE accept key=accept:111111111111 task=toy-0002: plain"])
+
+    def test_what_it_cannot_read_leaves_the_issue_as_it_is(self):
+        for case, world, argv, due in (("due failed", {self.ISSUES: []}, ("write", "due.txt", "2"), None),
+                                       ("no due output", {self.ISSUES: []}, ("write", "missing.txt", "10"), None),
+                                       ("no count of the ledger", {self.ISSUES: []}, ("write", "due.txt", "10"), "DUE pin key=pin:x\n"),
+                                       ("GitHub does not answer", {self.ISSUES: {"__fail__": 404}}, ("write", "due.txt", "10"), None),
+                                       ("an answer of another shape", {self.ISSUES: [{"number": "x", "state": "open", "title": "Hive: action due", "user": self.BOT}]},
+                                        ("write", "due.txt", "10"), None),
+                                       ("no mode", {self.ISSUES: []}, (), None)):
+            with self.subTest(case):
+                code, said, writes, _ = self.signal(world, *argv, due=due)
+                self.assertEqual(writes, [])
+                self.assertTrue(said.startswith("::warning::signal: "), said)
+
+    def test_a_filter_that_misses_the_issue_never_makes_a_second(self):
+        recent = {self.ISSUES: [], self.RECENT: [{"number": 4, "state": "open", "title": "Hive: action due", "user": self.BOT},
+                                                 {"number": 3, "state": "open", "title": "Hive: action due", "user": self.BOT}],
+                  f"GET repos/{self.P}/issues/3": {"body": f"<!-- hive-due lines=10 keys=accept:{self.A[:12]} pin:{self.B[:12]} -->"}}
+        _, said, writes, _ = self.signal(recent, "write", "due.txt", "10")
+        self.assertEqual(([(m, p) for m, p, _ in writes], said), ([("PATCH", f"repos/{self.P}/issues/3")], "signal: issue 3 brought up to date, "
+                                                                  "nothing newly due: nobody notified"), "the oldest of its own, found among the newest")
+
+    def test_since_reads_the_issues_own_count(self):
+        for case, world, expected in (("its count", self.issue(keys="pin:x", lines=37), "37\n"), ("no issue", {self.ISSUES: []}, ""),
+                                      ("a text without the line", {**self.issue(), f"GET repos/{self.P}/issues/3": {"body": "lines=5"}}, "")):
+            with self.subTest(case):
+                _, _, writes, folder = self.signal(world, "since", "since.txt")
+                self.assertEqual(((folder / "since.txt").read_text(), writes), (expected, []))
+
+    def test_it_says_no_secret_even_traced(self):
+        self.signal({self.ISSUES: []}, "write", "due.txt", "10", trace=True)
+
+
+class TestTheSignalWorkflow(unittest.TestCase):
+    """.github/workflows/signal.yml (docs/hosting.md, "The signal: one issue, kept by the run"): a reusable workflow a
+    project's caller may call after the run. One job, given issues: write and nothing else, that fails no run; its first
+    step stops it unless it is Bee-ruche/hive's at a commit of its main; the token reaches two steps alone, which run
+    nothing but tools/hive/signal.sh; the step that reads the project and runs due is handed none, and due runs offline.
+    The file is held by its SHA-256: whoever changes a line changes this test in the same commit."""
+
+    PATH = REGISTRY / ".github/workflows/signal.yml"
+    SHA256 = "f2d1b3bd5ac386639dea2e4df46a439b387e4e82710a7f4facf173103b37ce1f"
+
+    def test_the_file_is_this_one(self):
+        self.assertEqual(hashlib.sha256(self.PATH.read_bytes()).hexdigest(), self.SHA256)
+
+    def test_its_job_its_rights_and_where_the_token_goes(self):
+        text = self.PATH.read_text(encoding="utf-8")
+        body = [line for line in text.splitlines() if not line.startswith("#")]
+        self.assertEqual(body[:4], ["name: Hive signal", "on:", "  workflow_call:", "permissions: {}"])
+        self.assertEqual(text.count("permissions:"), 2)
+        self.assertIn("    continue-on-error: true\n    permissions:\n      issues: write\n    steps:\n", text)
+        steps = text.split("      - name: ")[1:]
+        self.assertEqual(len(steps), 5)
+        self.assertIn("this workflow is not Bee-ruche/hive's at a full commit: nothing is done", steps[0])
+        self.assertIn('gh api "repos/Bee-ruche/hive/compare/main...$COMMIT"', steps[0])
+        holding = [step for step in steps if "GH_TOKEN" in step]
+        self.assertEqual(len(holding), 3)
+        for step in holding[1:]:
+            run = step.split("        run: |\n")[1].strip().splitlines()
+            self.assertEqual(len(run), 1)
+            self.assertTrue(run[0].startswith("bash protocol/tools/hive/signal.sh "), run)
+        due = [step for step in steps if "hive.py due" in step]
+        self.assertEqual(len(due), 1)
+        self.assertNotIn("GH_TOKEN", due[0])
+        self.assertNotIn("github.token", due[0])
+        self.assertIn("due --offline", due[0])
+        self.assertNotIn("uses:", text, "no action: git and gh alone")
 
 
 if __name__ == "__main__":

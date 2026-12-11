@@ -25,11 +25,15 @@ publishes the cut that passes the gate ([docs/protocol.md](docs/protocol.md), "T
   a project that calls it after the run ([docs/hosting.md](docs/hosting.md), "The project's page, after each run").
 - `.github/workflows/next.yml`: the project's next run, asked for after each run by the run itself, for a project that
   calls it after the run ([docs/hosting.md](docs/hosting.md), "The next run, asked for by the run").
+- `.github/workflows/signal.yml`: the issue « Hive: action due », kept after each run with what is due, for a project
+  that calls it after the run, optional ([docs/hosting.md](docs/hosting.md), "The signal: one issue, kept by the run").
 - `.github/workflows/home.yml`: the hive's own home page, built once a day and deployed to this repository's GitHub
   Pages once a maintainer enables them ("The hive's home page", below).
 - `tools/hive/`: the hive's tool (`hive.py`: the steps of a run and the volunteer's commands), the project's page
   (`page.py`), the hive's home page and its listing (`home.py`, `listing.py`), how a job of a run takes an earlier
-  job's files (`artifact.py`), and their tests; and the local bee: the volunteer's worker on Windows, macOS or Linux
+  job's files (`artifact.py`), and their tests; the architect's routine: what is due (`hive.py due`), one step of a
+  publication at a time (`publish.sh`) and the signal's issue (`signal.sh`) ([docs/architect.md](docs/architect.md),
+  "Working alone"); and the local bee: the volunteer's worker on Windows, macOS or Linux
   through Docker (`local.sh`; a PowerShell shim, `local.ps1`, not yet used by the guides; the image's `Dockerfile`; the
   network gate `egress.py`; [docs/join.md](docs/join.md), "On a machine of yours, through Docker").
 - `tools/judge/`: the judges the hive calls, the common judge and the reference judge, with their containers, their

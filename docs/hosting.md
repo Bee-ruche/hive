@@ -112,6 +112,10 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   written otherwise is CANNOT. A caller without such a job is no fault: a NOTE says the runs then come only when
   GitHub's schedule or a person starts one. Where no job calls the run at all, `caller` says MISSING and this line
   says nothing.
+- `signal`, for each job of those workflows that calls `Bee-ruche/hive`'s `signal.yml` (below, "The signal: one issue,
+  kept by the run"): the same commit as the run's job, one that holds `signal.yml`, the same guard as `next-run` asks,
+  `needs:` naming the run's job, and `permissions:` giving `issues: write` and no other right to write. Anything else
+  is WRONG (a guard written otherwise, CANNOT). It is optional: a caller without it says a NOTE.
 - `judge-check`, for each workflow of the published branch that checks out `Bee-ruche/hive` (`repository:`): the
   project's check of its judge ([common-judge.md](common-judge.md), "The project's judge check"). Its `ref:` is the
   third line that names the hive's commit: none, the forty zeros, something other than a full commit id, or another
@@ -306,7 +310,7 @@ signed in as the architect's account; it asks GitHub's API alone (no clone, noth
 and hands no token (gh reads its own).
 
 ```bash
-bash tools/hive/publish.sh --project <owner/name> --sha <the commit the private check passed> [--merge] [--workflow hive.yml]
+bash tools/hive/publish.sh --project <owner/name> --sha <the commit the private check passed> [--merge] [--own] [--workflow hive.yml]
 bash tools/hive/publish.sh --project <owner/name> [--merge]     # the published branch brought to the hive's alone
 ```
 
@@ -322,15 +326,18 @@ refuses a commit that branch does not hold. Each call:
    branch itself, opened, then merged as in 2;
 4. says `DONE` once the hive's branch holds the published one.
 
+`--own` adds to the publication's pull request that the architect is also the member whose work it publishes (the
+owner as its own bee, [architect.md](architect.md), "Alone as architect, maintainer and bee").
+
 A pull request whose files include `.github/` or `hive/project.json` (by its name or its name before a rename), or
 whose files cannot all be listed (more than 100: a first large publication is a person's), is never merged here:
 `PERSON … state=person`. « Green » is every check run on its head commit over and none failed, at least one: it is the
 project's required check only where the published branch's ruleset requires it (section 6 of the architect's guide), as
 it should; a pull request into the hive's branch that no check ever runs on becomes `no-check` after an hour, a person's.
 A person who merges one of these pull requests by hand merges it plainly too (a merge commit): a squash or a rebase
-leaves the acceptances due for ever, as `due` follows them by ancestry. Nor one a person closed: no other is opened for the same commit. Only the
-project's own pull request counts: from its own repository (a fork may name a branch `publish/<sha>` too), of that
-branch and at that commit. It prints one line, `<WORD> <publish|sync> name=value…: what next`, and ends with 0
+leaves the acceptances due for ever, as `due` follows them by ancestry. Nor is one a person closed merged: no other is
+opened for the same commit. Only the project's own pull request counts: from its own repository (a fork may name a
+branch `publish/<sha>` too), of that branch and at that commit. It prints one line, `<WORD> <publish|sync> name=value…: what next`, and ends with 0
 (`OPENED`, `MERGED`, `DONE`), 10 (`READY`: call again with `--merge`; `PERSON`: why in `state=`), 11 (`WAIT`: checks
 running, mergeability not computed, the window closed) or 2 (`REFUSED`, `CANNOT`). The branches it makes and deletes
 need the rulesets to let the architect's account create and delete `publish/*` ([architect.md](architect.md), "Who
@@ -819,7 +826,8 @@ keep it is the lead's choice (`.claude/skills/bee-architect/`, section 6, "One a
 **Taking a newer version is changing the lines that name that commit, and nothing else**, unless the hive's own
 change says otherwise. Three lines name it, and all three name the same commit: in the caller, the `uses:` line of
 `run.yml` and the `uses:` line of `next.yml` (and, in a caller with the page's job, a fourth, its `page.yml` line,
-which the doctor does not compare); in the project's judge check (`.github/workflows/judge-check.yml`), the
+which the doctor does not compare; in a caller with the signal's job, its `signal.yml` line, which the doctor compares:
+`signal`); in the project's judge check (`.github/workflows/judge-check.yml`), the
 `ref:` of its checkout of `Bee-ruche/hive`, which the reference's first step holds equal to both
 ([common-judge.md](common-judge.md), "The project's judge check"). The doctor says WRONG while they differ
 (`next-run`, `judge-check`). A new pin brings the judge's own code, so it lands as a change of the judge does: the deals
@@ -980,6 +988,58 @@ What it can and cannot do:
    than six hours, nor one made before its own run and more than 30 minutes ago that has no job, and names those it
    skips in a warning and in its summary. GitHub may refuse to cancel a ghost with no job (a cancel answered that the
    run was completed, a `force-cancel` that it was not queued yet): it is then left, and each run skips it.
+
+## The signal: one issue, kept by the run
+
+An architect alone notices what is due by a routine ([architect.md](architect.md), "Working alone"), which runs
+`hive.py due` ("What is due", above). The signal lets GitHub itself say it: one issue of the project's own repository,
+**« Hive: action due »**, kept in step with what `due` says after each run. GitHub notifies whoever watches the
+repository (its owner, by default, and anyone who chose "All activity", or "Custom" with Issues) when an issue is
+opened, reopened or commented on, by e-mail, on the web and in its mobile app; the signal does one of those only when an
+item is due that the issue did not list. A person can then wait for GitHub's notice, and a routine can read the issue's
+state with one question and no account (`gh api repos/<owner>/<name>/issues?state=open&creator=github-actions%5Bbot%5D`,
+or the issues page), and start its reasoning only when it is open.
+
+**Optional, off unless the caller adds it.** It needs a right the run never had: its job's token writes the
+repository's issues. That is a change of the guard, so it is the project's choice, made in the caller, which a person
+reviews as any change of `.github/`: one more job, after the hive's run, at the same commit as the run, given
+`issues: write` and nothing else:
+
+```yaml
+  signal:
+    # The issue « Hive: action due », kept after each run whatever it did, unless a person cancelled it (docs/hosting.md
+    # in Bee-ruche/hive, "The signal: one issue, kept by the run"). It alone may write the repository's issues.
+    needs: hive
+    if: ${{ !cancelled() && github.ref == 'refs/heads/<the published branch>' }}
+    permissions:
+      issues: write
+    uses: Bee-ruche/hive/.github/workflows/signal.yml@<the same commit as the run's uses line>
+```
+
+The example caller does not have it, and a project pinned before it runs as before. Its `uses:` line names the hive's
+commit too: a new pin changes it with the others ("Which version of the hive a project runs"), and the doctor says
+WRONG while it differs (`signal`).
+
+**What it may do, and what it reads.** `.github/workflows/signal.yml` is one job, in a workflow of its own: its first
+step stops it unless the workflow is `Bee-ruche/hive`'s, at a commit of its main, as the run's jobs do. Its token
+writes issues and nothing else: no content, no branch, no workflow. Two steps are handed it, and each runs
+`tools/hive/signal.sh` of that commit with `gh` alone: one reads the issue's own count of the ledger's lines already
+read, the other writes the issue. The step between them is handed no token: it takes the hive's code at that commit and
+the project, with no account, and runs `hive.py due --offline`, which asks GitHub nothing. The issue's text is due's
+lines and nothing else, in a block of code (shown as written: nothing in it mentions an account or links an issue): a
+line enters it only in due's own shape (a level, an item, `name=value` fields of the hive's characters, a hint in
+printable ASCII with no backquote, `@` or `#`), so no word a member, a candidate or a pull request wrote reaches it.
+What it keeps from one run to the next is on one line of the issue it wrote and reads back (`<!-- hive-due lines=<n>
+keys=… -->`): the ledger's lines already read, and the keys of the items listed. Offline, `due` reads no window, no pull
+request, no run and no stale feed: the issue lists acceptances not published, the published branch to bring to the
+hive's, the backlog, stuck tasks, the hive's troubles since the last count, the pin behind, and the publications
+already opened (WAIT).
+
+**When it speaks.** An item newly due (a key the issue did not list): the issue is opened, or reopened, with a comment
+that names the new lines alone. The same items as before: its text alone is brought up to date, which notifies nobody,
+and a person who closed it while they are still due is not overruled. Nothing due: it is closed. A failure (due could
+not read, GitHub did not answer) is a warning in the job's log, and the issue stays as it was: the job never turns the
+run red (`continue-on-error`). A project whose repository has its issues turned off gets that warning at each run.
 
 ## The project's page, after each run
 
@@ -1175,3 +1235,20 @@ on GitHub yet.
     concurrency group, so that the run the job asks for waits behind it until a person cancels it.
 
   Its first trial is a test project's first run after its lead adds the job.
+
+- **The architect's routine, on GitHub** (written 11 December 2026): `hive.py due` ran in the tests, on local
+  repositories with GitHub's answers stood in for, and on fresh clones of the four projects then live with answers
+  GitHub's API had given about them minutes before, replayed in a container with no network; `publish.sh` and
+  `signal.sh` ran in the tests only, with bash, a stand-in for `gh` and jq reading GitHub's JSON. Not yet seen for real:
+  - `due` asking GitHub itself, with no account and with `--gh`, and `mergeable_state` as GitHub gives it with no
+    account;
+  - `publish.sh` against GitHub: the branch made by the API under each project's rulesets, the merge by
+    `PUT …/pulls/<n>/merge` with the head's sha, the branch deleted after; gh's own jq (gojq) on its filters, where the
+    tests ran jq;
+  - the signal's job on a runner: that a caller that gives it `issues: write` starts, that its token opens, comments on,
+    reopens and closes the issue, that `creator=github-actions[bot]` finds the issue the job opened, and that GitHub
+    notifies the repository's watchers of an issue opened or commented on by `github-actions[bot]`;
+  - the tick script of [architect.md](architect.md), "Working alone", end to end (its pieces ran apart: the image's
+    `due`, the notes' line).
+
+  Their first trial is a test project's first ticks after its architect adopts the routine.

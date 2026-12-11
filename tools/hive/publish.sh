@@ -2,7 +2,7 @@
 # The architect's one step of a publication (docs/architect.md, "Working alone"): each call does the next step that is
 # due, then ends, and the next call (the routine's next tick) does the one after. It never waits.
 #
-#   publish.sh --project <owner/name> --sha <commit> [--merge] [--workflow <file>]
+#   publish.sh --project <owner/name> --sha <commit> [--merge] [--own] [--workflow <file>]
 #   publish.sh --project <owner/name> [--merge] [--workflow <file>]    (the published branch brought to the hive's alone)
 #
 # With --sha, the commit of the hive's branch the architect's private check passed (never one this script picks):
@@ -15,6 +15,8 @@
 #   3. the commit published: the published branch brought into the hive's, by a pull request from the published branch
 #      itself, opened, then merged as in 2 (with --merge);
 #   4. both done: DONE.
+# --own: the publication's pull request says the architect is also the member whose work it publishes (the owner as its
+# own bee).
 # A pull request whose files include .github/ or hive/project.json is never merged here: the person merges it. Nor is
 # one a person closed: no other is opened for the same commit.
 #
@@ -45,14 +47,15 @@ line() {  # line WORD ITEM "name=value…" "hint" CODE: the one line, then the e
 }
 refused() { line REFUSED publish "" "$1" 2; }
 
-project="" sha="" merge=0 workflow="hive.yml"
+project="" sha="" merge=0 own=0 workflow="hive.yml"
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) [ $# -ge 2 ] || refused "--project needs owner/name"; project="$2"; shift 2 ;;
     --sha) [ $# -ge 2 ] || refused "--sha needs the commit the private check passed"; sha="$2"; shift 2 ;;
     --merge) merge=1; shift ;;
+    --own) own=1; shift ;;
     --workflow) [ $# -ge 2 ] || refused "--workflow needs the caller's file name"; workflow="$2"; shift 2 ;;
-    *) refused "a word this script does not read (publish.sh --project <owner/name> [--sha <commit>] [--merge] [--workflow <file>])" ;;
+    *) refused "a word this script does not read (publish.sh --project <owner/name> [--sha <commit>] [--merge] [--own] [--workflow <file>])" ;;
   esac
 done
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.git$ ]] \
@@ -219,6 +222,7 @@ EOF
         line PERSON publish "commit=$sha state=branch" "a branch publish/$sha is at another commit: a person looks" 10
       fi
       body="Publication of the hive's branch ($hive) at $sha, after the architect's private check of that commit (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly at that commit once its checks are green and no run of the hive goes; a change of .github/ or hive/project.json is merged by a person."
+      [ "$own" = 0 ] || body="$body The architect is also the member whose work this publishes (the owner as its own bee): the architect's own read and private check stood for a stranger's."
       open_pull number publish "publish/$sha" "$published" "$sha" "Publish the hive's branch at ${sha:0:12}" "$body"
       line OPENED publish "pr=$number commit=$sha" "call again at the next tick: it merges once the checks are green" 0 ;;
   esac
