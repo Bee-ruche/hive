@@ -295,8 +295,9 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run of the same branch
   waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
-  with the workflow's state), `pin` (the hive's main moved past the pin: a re-pin stays a reviewed change of the
-  judge; offline, a NOTE), `lost` (an accepted commit neither branch holds). A field longer than 120 characters (a long task id) is printed as its start and its digest, as a key too long
+  with the workflow's state), `pin` (the hive's main moved past the pin and changed the judges or the workflows the project
+  calls, `why=judge`, or the pin is 14 days or more behind, `why=old`; a NOTE otherwise, and offline; the key names the
+  pin and why; a re-pin stays a reviewed change of the judge), `lost` (an accepted commit neither branch holds). A field longer than 120 characters (a long task id) is printed as its start and its digest, as a key too long
   is. Eight lines of one item at most (`lost`, `trouble`, the
   publications opened), then a NOTE says how many more.
 - `HELD <item> key=<key> …`: a DUE line whose key the routine gave with `--told`: it acted on it, and it now waits on

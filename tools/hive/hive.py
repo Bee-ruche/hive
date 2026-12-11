@@ -13973,6 +13973,9 @@ DUE_STALE_MOST = 360  # with no job that asks for the next run, a feed older tha
 DUE_ANSWER_BYTES = 8 << 20  # the most one of GitHub's answers may weigh
 DUE_TOLD_MOST = 64  # the most --told keys due takes
 DUE_SAME_MOST = 8  # the most DUE lines of one item due prints (lost, trouble, publications opened): a NOTE says how many more
+DUE_PIN_DAYS = 14  # a pin this many days behind the hive's main is due a look, whatever main changed
+DUE_PIN_PATHS = ("tools/judge/", ".github/workflows/run.yml", ".github/workflows/next.yml", ".github/workflows/signal.yml",
+                 ".github/workflows/page.yml")  # what a project's run and judge are, beside hive.py itself (the days count for it)
 DUE_FIELD_MOST = 120  # the longest value of a field due prints whole
 DUE_RUN_PAGES = 5  # the pages of a pull request's workflow runs due reads (100 each, by its branch), its own picked out of them
 DUE_TROUBLE = ("judge_failed", "push_refused", "not_answered")  # refusals that end in the hive's or the judge's trouble, not the member's
@@ -14479,7 +14482,7 @@ def due(out, args, project, repo):
         elif left + len(coming) < floor:
             out.say("DUE", "backlog", [("left", left), ("lines", len(coming)), ("floor", floor)], "tasks left and backlog lines a cut can "
                     "publish fall below twice cutter.open: write the next lines (doctor --plan, cut --plan), by pull request; or, with nothing "
-                    "more worth writing, cutter.plan_complete true", key=f"backlog:{left}:{len(coming)}")
+                    "more worth writing, cutter.plan_complete true, once the pin knows the key (the doctor's plan-complete)", key=f"backlog:{left}:{len(coming)}")
     # The tally's own words (docs/cutter.md, "Deals given back"): « stuck », three members with an acceptance failed on it;
     # « released_by_all », every member active now with an acceptance gave it back as out of reach (the doctor's « stuck »
     # counts the first alone).
@@ -14530,9 +14533,22 @@ def due(out, args, project, repo):
         else:
             behind = git(registry, "rev-list", "--count", f"{pins[0]}..{main}", check=False).stdout.strip()
             if behind.isdigit() and behind != "0":
-                out.say("NOTE" if args.offline else "DUE", "pin", [("behind", int(behind)), ("pin", pins[0]), ("main", main)], "the hive's main "
-                        "moved past the pin: tell the person; a new pin is a change of the judge, reviewed and merged by them",
-                        key=None if args.offline else f"pin:{main[:12]}")
+                # Worth the person's look only when main changed what the project's run and judge are (the judges, the workflows a
+                # caller calls), or when the pin is DUE_PIN_DAYS behind; the key names the pin and why, so that each new commit of
+                # main does not wake anyone again (a NOTE otherwise: tools and docs move often).
+                listed = git(registry, "diff", "--name-only", pins[0], main, "--", check=False).stdout.split()
+                judged = any(path.startswith(DUE_PIN_PATHS) for path in listed)
+                first = git(registry, "log", "--reverse", "--format=%ct", f"{pins[0]}..{main}", check=False).stdout.split()
+                days = int((at.timestamp() - int(first[0])) // 86400) if first and first[0].isdigit() else 0
+                why = "judge" if judged else "old" if days >= DUE_PIN_DAYS else None
+                fields = [("behind", int(behind)), ("days", max(days, 0)), ("pin", pins[0]), ("main", main)]
+                if why and not args.offline:
+                    out.say("DUE", "pin", fields + [("why", why)], ("the hive's main changed the judges or the workflows the project calls"
+                            if why == "judge" else f"the pin is {DUE_PIN_DAYS} days or more behind the hive's main") + ": tell the person, who may let "
+                            "it lie until a review; a new pin is a change of the judge, reviewed and merged by them", key=f"pin:{pins[0][:12]}:{why}")
+                else:
+                    out.say("NOTE", "pin", fields, "the hive's main moved past the pin (tools or docs alone, and not long ago): nothing to do "
+                            "before a review")
     elif pins:
         out.say("NOTE", "pin", hint="the hive's own clone here cannot tell how far the pin is behind its main (fetch Bee-ruche/hive's main)")
     if asked:

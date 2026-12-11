@@ -29776,12 +29776,27 @@ class TestWhatIsDue(Base):
     def test_the_backlog_the_stuck_tasks_the_failed_run_and_the_pin(self):
         self.quiet_project(ref=self.hive_commit)
         code, lines = self.due()
-        self.assertEqual(self.items(lines, "DUE"), [("DUE", "pin", {"key": f"pin:{self.main[:12]}", "behind": "1", "pin": self.hive_commit,
-                                                                    "main": self.main})])
-        self.assertEqual(self.due("--told", f"pin:{self.main[:12]}")[0], 0, "told once, then held")
+        self.assertEqual((code, self.items(lines, "DUE"), [e[2] for e in self.items(lines, "NOTE") if e[1] == "pin"]),
+                         (0, [], [{"behind": "1", "days": "11", "pin": self.hive_commit, "main": self.main}]),
+                         "main moved past the pin by a commit of tools or docs alone, 11 days ago: a notice, which wakes nobody")
+        with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-20T12:00:00Z"}):
+            pin = [e for e in self.items(self.due()[1], "DUE") if e[1] == "pin"]
+        self.assertEqual(pin, [("DUE", "pin", {"key": f"pin:{self.hive_commit[:12]}:old", "behind": "1", "days": "19", "pin": self.hive_commit,
+                                               "main": self.main, "why": "old"})], "fourteen days behind or more: due a look")
+        (self.registry / "tools/judge/a_judge_change.py").write_text("# the judge changes\n")
+        sh("git", "add", "-A", cwd=self.registry)
+        sh("git", "commit", "--quiet", "-m", "the judge changes", cwd=self.registry)
+        for more in range(2):
+            main = sh("git", "rev-parse", "main", cwd=self.registry).stdout.strip()
+            pin = [e for e in self.items(self.due()[1], "DUE") if e[1] == "pin"]
+            self.assertEqual(pin, [("DUE", "pin", {"key": f"pin:{self.hive_commit[:12]}:judge", "behind": str(2 + more), "days": "11",
+                                                   "pin": self.hive_commit, "main": main, "why": "judge"})], "main changed the judges")
+            self.assertEqual(self.due("--told", f"pin:{self.hive_commit[:12]}:judge")[0], 0, "told once, then held")
+            sh("git", "commit", "--quiet", "--allow-empty", "-m", "the hive moves on", cwd=self.registry)
         code, lines = self.due(offline=True)
         self.assertEqual((code, [(e[0], e[1]) for e in self.items(lines) if e[1] == "pin"]), (0, [("NOTE", "pin")]),
                          "offline (the signal's view, which keeps no --told), the pin is a notice")
+        self.main = sh("git", "rev-parse", "main", cwd=self.registry).stdout.strip()  # (the project pinned to the hive's main again)
         self.quiet_project()
         self.w.set_config({"protected": ["tests/**", "bee/**"]})
         self.w.publish()
