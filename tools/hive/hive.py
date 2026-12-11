@@ -10618,6 +10618,9 @@ CALLER_IF = re.compile(r"""\s*if:\s*(?:["']\s*)?github\.ref\s*==\s*'([^']*)'(?:\
 CALLER_NEXT = re.compile(r"""\s*uses:\s*["']?(?i:bee-ruche/hive)/\.github/workflows/next\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
 NEXT_IF = re.compile(r"""\s*if:\s*(?:["']\s*)?\$\{\{\s*!\s*cancelled\(\)\s*&&\s*github\.ref\s*==\s*'([^']*)'\s*\}\}(?:\s*["'])?\s*(?:#.*)?""")
 NEXT_WORKFLOW = ".github/workflows/next.yml"  # in the hive's own tree, at the commit the caller names
+CALLER_SIGNAL = re.compile(r"""\s*uses:\s*["']?(?i:bee-ruche/hive)/\.github/workflows/signal\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
+SIGNAL_WORKFLOW = ".github/workflows/signal.yml"  # in the hive's own tree, at the commit the caller names
+SIGNAL = "docs/hosting.md, \"The signal: one issue, kept by the run\""
 NEXT_RUN = "docs/hosting.md, \"The next run, asked for by the run\""
 NO_COMMIT = "0" * 40  # what the example caller names until a project writes the commit it runs (examples/project)
 WORKFLOW_BYTES = 256 << 10  # a workflow file larger than this is not read
@@ -10871,20 +10874,22 @@ def caller_of(repo, commit):
     return found, unread
 
 
-def next_jobs_of(repo, commit):
+def next_jobs_of(repo, commit, uses=None):
     """The jobs that ask for the project's next run after each run (docs/hosting.md, "The next run, asked for by the
     run"), read as caller_of reads the run's, each a dict: path (its workflow), ref (the commit it calls the hive's
     next.yml at), guard (the ref its « if: » names, or None), after_all (whether that « if: » runs it after a run that
     failed: !cancelled()), written (that « if: » as written when it is one this command does not read, or None),
     needs (the jobs its « needs: » names), may_start (whether its « permissions: » give actions: write), minutes
     (what its « with: » gives next_minutes, as written, or None), runs (the names of the jobs of the same workflow
-    that call the hive's run)."""
+    that call the hive's run), writes (the permissions its « permissions: » gives « write », by name: write-all for
+    all). `uses`: the line of the hive's workflow the job calls (CALLER_NEXT unless given: CALLER_SIGNAL for the signal's
+    job, read the same way)."""
     files, _ = workflow_files(repo, commit)
     found = []
     for path, lines in files:
         runs = [job_of(lines, index)[0] for index, line in enumerate(lines) if CALLER_USES.fullmatch(line)]
         for index, line in enumerate(lines):
-            used = CALLER_NEXT.fullmatch(line)
+            used = (uses or CALLER_NEXT).fullmatch(line)
             if not used:
                 continue
             written, _ = job_keys(lines, index)
@@ -10897,12 +10902,15 @@ def next_jobs_of(repo, commit):
             granted = keys.get("permissions", (None, ""))
             may_start = granted[1] == "write-all" or (granted[0] is not None and not granted[1] and
                                                       any(re.fullmatch(r"actions:\s*[\"']?write[\"']?", item) for item in children(lines, granted[0])))
+            writes = ["write-all"] if granted[1] == "write-all" else sorted(
+                item.partition(":")[0].strip() for item in (children(lines, granted[0]) if granted[0] is not None and not granted[1] else [])
+                if re.fullmatch(r"[a-z-]+:\s*[\"']?write[\"']?", item))
             given = keys.get("with", (None, ""))
             minutes = next((item.partition(":")[2].strip() for item in (children(lines, given[0]) if given[0] is not None else [])
                             if item.partition(":")[0].strip() == "next_minutes"), None)
             found.append({"path": path, "ref": used.group(1), "guard": guard, "after_all": bool(after_all),
                           "written": written if written and guard is None else None, "needs": needs, "may_start": may_start,
-                          "minutes": minutes, "runs": runs})
+                          "minutes": minutes, "runs": runs, "writes": writes})
     return found
 
 
@@ -11883,11 +11891,7 @@ def dry_backlog(out, seen, result):
         out.say("OK", "backlog-dry", f"{left} task(s) left to do, dealable or not (the line tasks says how many are dealable now), at least the "
                                      f"{aim} the cutter keeps open (cutter.open): the next lines are not needed yet")
         return
-    planned, done, closed = planned_lines(seen, result)
-    stranded = closed_needs(planned, closed, done)
-    known = options_known(seen.config, seen.tasks)
-    refused = [task_id for task_id, line in planned.items() if task_id not in stranded and new_task_refusals(seen.config, task_id, line, known)]
-    coming = [task_id for task_id in planned if task_id not in stranded and task_id not in refused]
+    planned, done, closed, stranded, refused, coming = backlog_coming(seen, result)
     orphans = sum(1 for task_id in coming if planned[task_id].get("parent") in seen.tasks
                   and planned[task_id]["parent"] not in done | closed)
     lines = (f"{len(coming)} line(s) of the backlog not published yet that neither wait for ever on a task closed without being done nor are "
@@ -11905,6 +11909,19 @@ def dry_backlog(out, seen, result):
     out.say("NOTE", "backlog-dry", f"{left} task(s) left to do, fewer than the {aim} the cutter keeps open (cutter.open), and the backlog holds "
                                    "no line a cut could publish after them" + (f" (of its lines not published, {' and '.join(why)})" if why else "")
                                    + ": plan the next lines before the project starves (docs/cutter.md, \"When the backlog runs dry\")")
+
+
+def backlog_coming(seen, result):
+    """(planned, done, closed, stranded, refused, coming) of the backlog read against the published tasks and the tally
+    (result): its lines not published yet (planned_lines), those that wait for ever on a task closed without being done
+    (closed_needs), those the gate refuses (new_task_refusals), and the rest, in the backlog's order: the lines a cut can
+    still publish. Read by the doctor (dry_backlog) and by « due » alike, so that both count the same lines."""
+    planned, done, closed = planned_lines(seen, result)
+    stranded = closed_needs(planned, closed, done)
+    known = options_known(seen.config, seen.tasks)
+    refused = [task_id for task_id, line in planned.items() if task_id not in stranded and new_task_refusals(seen.config, task_id, line, known)]
+    coming = [task_id for task_id in planned if task_id not in stranded and task_id not in refused]
+    return planned, done, closed, stranded, refused, coming
 
 
 def doctor_caller(out, seen):
@@ -11940,6 +11957,7 @@ def doctor_caller(out, seen):
     if len(calls) > CALLERS_SHOWN:
         out.say("NOTE", "caller", f"{len(calls) - CALLERS_SHOWN} more workflow job(s) call the hive's run, not shown here")
     doctor_next(out, seen, calls)
+    doctor_signal(out, seen, calls)
 
 
 def doctor_next(out, seen, calls):
@@ -12007,12 +12025,63 @@ def doctor_next(out, seen, calls):
             out.say("OK", "next-run", f"{path} asks for the next run after each run, every {minutes} minutes, at {ref}, guarded on {guard}")
 
 
-def lacks_next(registry, commit):
-    """True if the hive's clone here holds the commit and it holds no next.yml; False when it holds it, or when this
-    tree cannot tell (no clone, or a clone without that commit: hive-commit says so)."""
+def lacks_next(registry, commit, path=NEXT_WORKFLOW):
+    """True if the hive's clone here holds the commit and it holds no next.yml (or the workflow `path` names); False when
+    it holds it, or when this tree cannot tell (no clone, or a clone without that commit: hive-commit says so)."""
     if git(registry, "cat-file", "-e", f"{commit}^{{commit}}", check=False).returncode != 0:
         return False
-    return git_raw(registry, "cat-file", "-e", f"{commit}:{NEXT_WORKFLOW}").returncode != 0
+    return git_raw(registry, "cat-file", "-e", f"{commit}:{path}").returncode != 0
+
+
+def doctor_signal(out, seen, calls):
+    """The job that keeps the issue « Hive: action due » after each run (SIGNAL), on a line of its own (signal), read as
+    next_jobs_of reads the next run's: in the workflow whose job calls the run, at the very commit that job names (a
+    commit without signal.yml makes GitHub refuse the whole workflow), guarded on the run's branch and run after a run
+    that failed (« if: ${{ !cancelled() && github.ref == ... }} »), after the run's job (needs), and given issues: write
+    and no other right to write (its token writes the repository's issues and nothing else). It is optional: a caller
+    without it says a NOTE, and its routine reads what is due with hive.py due. With no job that calls the run, the
+    caller's own line says so, and nothing more is said here."""
+    if not calls:
+        return
+    jobs = next_jobs_of(seen.repo, seen.commit, uses=CALLER_SIGNAL)
+    if not jobs:
+        out.say("NOTE", "signal", "no job of the caller keeps the issue \"Hive: action due\" after each run: it is optional, and its routine "
+                                  f"reads what is due with hive.py due ({SIGNAL})")
+        return
+    runs = {}
+    for path, ref, guard, _, _ in calls:
+        runs.setdefault(path, (ref, guard))
+    asked = f"if: ${{{{ !cancelled() && github.ref == 'refs/heads/{seen.published}' }}}}"
+    for job in jobs[:CALLERS_SHOWN]:
+        path, ref, guard = job["path"], job["ref"], job["guard"]
+        run_ref, run_guard = runs.get(path, (None, None))
+        branch = run_guard or f"refs/heads/{seen.published}"
+        if run_ref is None:
+            out.say("WRONG", "signal", f"its job keeps the issue, but no job of the same workflow calls the hive's run ({SIGNAL}): {path}")
+        elif ref != run_ref:
+            out.say("WRONG", "signal", f"signal.yml is called at {ref}, and the run at {run_ref}: both uses lines name the same commit ({SIGNAL}): "
+                                       f"{path}")
+        elif job["written"] is not None:
+            out.say("CANNOT", "signal", f"its job's guard is not one this command reads ({SIGNAL}, asks {asked}): {path}: {job['written']}")
+        elif guard is None or guard != branch:
+            out.say("WRONG", "signal", f"its job's guard names {guard or 'no branch'}, and the run's job {branch}: give it {asked} ({SIGNAL}): {path}")
+        elif not job["after_all"]:
+            out.say("WRONG", "signal", f"its job's guard lacks !cancelled(): after a run that failed the issue is not kept ({SIGNAL}, asks "
+                                       f"{asked}): {path}")
+        elif not set(job["needs"]) & set(job["runs"]):
+            out.say("WRONG", "signal", f"its job's needs name {', '.join(job['needs']) or 'no job'}, not the job that calls the run: it would read "
+                                       f"the state while the run writes it ({SIGNAL}, needs: hive): {path}")
+        elif job["writes"] != ["issues"]:
+            out.say("WRONG", "signal", f"its job is given {', '.join(job['writes']) + ': write' if job['writes'] else 'no right to write'} "
+                                       f"(permissions): give it issues: write, and nothing else ({SIGNAL}): {path}")
+        elif ref == NO_COMMIT or not is_sha(ref):
+            out.say("CANNOT", "signal", f"signal.yml is called at {ref}, the run's own pin, which names no commit yet: {path}")
+        elif lacks_next(seen.registry, ref, SIGNAL_WORKFLOW):
+            out.say("WRONG", "signal", f"the commit {ref} holds no {SIGNAL_WORKFLOW}: GitHub refuses the whole workflow, and no run starts at "
+                                       f"all; take the job out, or move the uses lines to a commit of the hive's main that holds it ({SIGNAL}): "
+                                       f"{path}")
+        else:
+            out.say("OK", "signal", f"{path} keeps the issue \"Hive: action due\" after each run, at {ref}, with issues: write alone")
 
 
 def doctor_judge_check(out, seen):
@@ -13860,6 +13929,521 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
     for line in lines:
         print(bounded_line(f"DECIDE {line}"))
     return out.failed
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# What is due: the first thing an architect's routine runs (docs/architect.md, "Working alone")
+
+DUE_ACT, DUE_WAIT = 10, 11  # due's exit codes: something to do now; nothing to do but wait (0: nothing at all; 2: it could not read)
+DUE_RUNS = 20  # the latest runs of the caller's workflow due asks GitHub for (one question)
+DUE_GHOST_HOURS = 6  # a run not over after this long is a ghost, counted for nothing (as next.yml counts it)
+DUE_NO_CHECK_MINUTES = 60  # a pull request on which no check ran for this long waits on a person
+DUE_STALE_MOST = 360  # with no job that asks for the next run, a feed older than this, while no run goes, is stale
+DUE_ANSWER_BYTES = 8 << 20  # the most one of GitHub's answers may weigh
+DUE_TOLD_MOST = 64  # the most --told keys due takes
+DUE_SAME_MOST = 8  # the most DUE lines of one item due prints (lost, trouble, publications opened): a NOTE says how many more
+DUE_PULL_PAGES = 5  # the pages of open pull requests due reads (100 each): beyond, it says it cannot tell
+DUE_TROUBLE = ("judge_failed", "push_refused", "not_answered")  # refusals that end in the hive's or the judge's trouble, not the member's
+DUE_PERSON_PATHS = (".github/", PROJECT_FILE)  # a pull request whose files include these is merged by a person (docs/architect.md)
+DUE_KEY = re.compile(r"[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}\Z")
+DUE_WORKFLOW = re.compile(r"[A-Za-z0-9._-]{1,100}\.ya?ml\Z")
+DUE_JOBS = ("plan", "record", "judge", "apply")  # the run's four jobs, in their order (.github/workflows/run.yml)
+DUE_FAILED = ("failure", "timed_out", "startup_failure", "cancelled", "action_required")  # a run's conclusions to look at
+DUE_GREEN = ("success", "neutral", "skipped")  # a check's conclusions that let a pull request through
+
+
+def due_since(value):
+    """--since: the number of ledger lines the routine handled (counted as the hive reads the ledger), a whole number."""
+    if not re.fullmatch(r"[0-9]{1,9}", value or ""):
+        raise argparse.ArgumentTypeError("the number of ledger lines already handled, a whole number")
+    return int(value)
+
+
+def due_key(value):
+    """--told: the key of a DUE line the routine has acted on and that waits on nobody but a person or time (due's own
+    words: <item>:<what>)."""
+    if not DUE_KEY.match(value or ""):
+        raise argparse.ArgumentTypeError("a key as a DUE line prints it (key=<item>:<what>)")
+    return value
+
+
+def due_github(path, use_gh=False):
+    """(how, data) for GitHub's answer at https://api.github.com/<path>: ("ok", the JSON), ("bound", None) for its bound
+    on questions (60 an hour with no account), ("absent", None) for a 404, ("error", None) for anything else. With no
+    account by default; with use_gh, the caller's own gh (its account, read by gh from its own configuration: due
+    reads no token and hands none to anything). Replaced in the tests."""
+    if use_gh:
+        found = shutil.which("gh")
+        if not found or not os.path.isabs(found):
+            return "error", None
+        try:
+            done = subprocess.run([found, "api", "--method", "GET", path], capture_output=True, timeout=API_SECONDS,
+                                  stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired):
+            return "error", None
+        if done.returncode != 0:
+            said = done.stderr.decode("utf-8", "replace").lower()
+            return ("bound" if "rate limit" in said else "absent" if "http 404" in said else "error"), None
+        raw = done.stdout[:DUE_ANSWER_BYTES + 1]
+    else:
+        try:
+            request = urllib.request.Request(f"https://api.github.com/{path}", headers={"Accept": "application/vnd.github+json",
+                                                                                         "User-Agent": "bee-ruche-hive"})
+            with urllib.request.urlopen(request, timeout=API_SECONDS) as answer:  # noqa: S310 (a fixed https address)
+                raw = answer.read(DUE_ANSWER_BYTES + 1)
+        except urllib.error.HTTPError as error:
+            return ("bound" if error.code in (403, 429) else "absent" if error.code == 404 else "error"), None
+        except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException):
+            return "error", None
+    if len(raw) > DUE_ANSWER_BYTES:
+        return "error", None
+    try:
+        return "ok", json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return "error", None
+
+
+class DueOut:
+    """due's lines, each of a fixed shape: a level (DUE, HELD, WAIT, NOTE, CANNOT), an item, fields as key=value whose
+    values the hive checked (commit ids, task ids, numbers, instants, its own words), then, after « : », a hint in the
+    hive's own words. No text from a candidate, a member, a pull request's title or a branch GitHub names is printed."""
+
+    def __init__(self, told):
+        self.told, self.lines, self.keys, self.levels = set(told), [], [], set()
+
+    def say(self, level, item, fields=(), hint="", key=None):
+        if key is not None and not DUE_KEY.match(key):  # (a value too long for a key, such as a long task id: its digest)
+            key = f"{key.partition(':')[0]}:{hashlib.sha256(key.encode()).hexdigest()[:16]}"
+        if key is not None:
+            self.keys.append(key)
+            if level == "DUE" and key in self.told:
+                level = "HELD"
+        self.levels.add(level)
+        words = [f"{level} {item}"] + ([f"key={key}"] if key is not None else []) + [f"{name}={value}" for name, value in fields]
+        print(bounded_line(" ".join(words) + (f": {hint}" if hint else "")))
+
+
+class DueQuiet(Doctor):
+    """The doctor's own readings (settings, state, tasks), made without a word printed: due reads what they found."""
+
+    def __init__(self):
+        super().__init__()
+        self.said = []
+
+    def say(self, word, check, text=""):
+        self.said.append((word, check))
+
+
+def due_api(asked, path, use_gh):
+    """One question to GitHub, counted in `asked` (a list of the paths asked); its (how, data)."""
+    asked.append(path)
+    return due_github(path, use_gh)
+
+
+def due_window(out, project, workflow, runs, asked, use_gh, at):
+    """(open, newest): whether the window for a merge is open (no run of the caller's workflow plans, records, judges or
+    writes: each run that goes has its job « apply » over, and only what comes after it goes), and the newest run that
+    is over, or None. A run not over after DUE_GHOST_HOURS is a ghost and counts for nothing; a run that waits for its
+    turn (queued) holds no write yet. A run whose jobs cannot be read, or read in a shape due does not know, closes the
+    window. Says WAIT window for a run that holds it, NOTE window for a ghost, CANNOT github for jobs it could not read."""
+    blocking, newest_over, known = [], None, ("queued", "waiting", "requested", "pending", "in_progress", "completed")
+    for run in runs:
+        if not isinstance(run, dict) or type(run.get("id")) is not int or run["id"] <= 0 or run.get("status") not in known:
+            out.say("CANNOT", "window", [("workflow", workflow)], "a run of the caller's workflow in a shape due does not read: the window "
+                                                                  "is taken as closed")
+            return False, newest_over
+        made = [instant(run.get(name)) for name in ("created_at", "run_started_at")]
+        made = max([moment for moment in made if moment is not None], default=None)
+        if run["status"] == "completed":
+            if newest_over is None:
+                newest_over = run
+            continue
+        if made is None or (at - made).total_seconds() > DUE_GHOST_HOURS * 3600:
+            out.say("NOTE", "window", [("run", run["id"]), ("status", run["status"])], f"a run not over after {DUE_GHOST_HOURS} hours (or "
+                    "with no instant), a ghost: counted for nothing (cancel it on its page if GitHub lets you)")
+            continue
+        if run["status"] != "in_progress":
+            continue  # (it waits for its turn: it has read nothing yet, and plans once the run before it is over)
+        how, data = due_api(asked, f"repos/{project}/actions/runs/{run['id']}/jobs?per_page=100", use_gh)
+        jobs = data.get("jobs") if how == "ok" and isinstance(data, dict) else None
+        if not isinstance(jobs, list) or not all(isinstance(job, dict) and isinstance(job.get("name"), str) for job in jobs):
+            out.say("CANNOT", "github", [("asked", "jobs"), ("run", run["id"]), ("answer", how)], "the run's jobs could not be read: the window "
+                                                                                                 "is taken as closed")
+            return False, newest_over
+        named = {}
+        for job in jobs:
+            for name in DUE_JOBS:
+                if job["name"] == name or job["name"].endswith(f" / {name}"):
+                    named.setdefault(name, job)
+        if named.get("apply", {}).get("status") == "completed":
+            continue  # (its writing is over: only the job after it, which asks for the next run, may still go)
+        at_job = next((name for name in DUE_JOBS if named.get(name, {}).get("status") != "completed"), "starting")
+        if at_job not in named:
+            at_job = "starting"
+        blocking.append((run["id"], at_job))
+    for run_id, at_job in blocking:
+        out.say("WAIT", "window", [("run", run_id), ("job", at_job)], "a run plans, records, judges or writes: no merge now, come back at the "
+                                                                    "next tick")
+    return not blocking, newest_over
+
+
+def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at, checked=True, ref=None):
+    """(level, state) of one of the routine's own pull requests (a publication, or the published branch brought into the
+    hive's branch): DUE ready (green, mergeable, window open), WAIT (checks running, mergeability not computed yet,
+    window closed), DUE stuck with why (a person's: a .github/ or hive/project.json file, a check failed, a conflict, a
+    rule or review that blocks it, no check at all after DUE_NO_CHECK_MINUTES, a draft), or None when it cannot be read.
+    Its checks are the workflow runs this pull request started on its head commit (event pull_request, from the project's own
+    repository and branch `ref`, naming this pull request), the latest of each workflow: never the hive's own runs, which
+    name the published branch's tip too, nor a run another pull request (a stranger's, from a fork, at the same public
+    commit) started. `checked` False (the published
+    branch brought to the hive's, whose commits already passed the published branch's rules): no check is asked."""
+    how, detail = due_api(asked, f"repos/{project}/pulls/{pr}", use_gh)
+    if how != "ok" or not isinstance(detail, dict):
+        out.say("CANNOT", "github", [("asked", "pull"), ("pr", pr), ("answer", how)], "its state could not be read: come back at the next tick")
+        return None
+    if detail.get("state") != "open" or (detail.get("head") or {}).get("sha") != head:
+        return "WAIT", "moved"
+    if detail.get("draft") is True:
+        return "DUE", "draft"
+    if protected:
+        return "DUE", "person"
+    runs = []
+    if checked:
+        how, checks = due_api(asked, f"repos/{project}/actions/runs?head_sha={head}&event=pull_request&per_page=100", use_gh)
+        listed = checks.get("workflow_runs") if how == "ok" and isinstance(checks, dict) else None
+        if not isinstance(listed, list) or not all(isinstance(run, dict) for run in listed) or type(checks.get("total_count")) is not int:
+            out.say("CANNOT", "github", [("asked", "checks"), ("pr", pr), ("answer", how)], "its checks could not be read: come back at the next tick")
+            return None
+        if checks["total_count"] > len(listed):
+            return "DUE", "checks-many"
+        listed = [run for run in listed if isinstance(run.get("head_repository"), dict)
+                  and str(run["head_repository"].get("full_name", "")).casefold() == project.casefold() and run.get("head_branch") == ref
+                  and any(isinstance(item, dict) and item.get("number") == pr for item in (run.get("pull_requests") or []))]
+        latest = {}
+        for run in listed:  # (the latest run of each workflow: a pull request reopened runs its checks again on the same commit)
+            workflow, number = run.get("workflow_id"), run.get("run_number")
+            if type(number) is int and (workflow not in latest or number > latest[workflow].get("run_number", -1)):
+                latest[workflow] = run
+        runs = list(latest.values()) if len(latest) == len({run.get("workflow_id") for run in listed}) else listed
+    if checked and not runs:
+        made = instant(detail.get("created_at"))
+        return ("DUE", "no-check") if made is not None and (at - made).total_seconds() > DUE_NO_CHECK_MINUTES * 60 else ("WAIT", "checks")
+    if any(run.get("status") != "completed" for run in runs):
+        return "WAIT", "checks"
+    if any(run.get("conclusion") not in DUE_GREEN for run in runs):
+        return "DUE", "check-failed"
+    merge = detail.get("mergeable_state")
+    if detail.get("mergeable") is None or merge in (None, "unknown"):
+        return "WAIT", "mergeable"
+    if merge in ("clean", "has_hooks") and detail.get("mergeable") is True:
+        return ("DUE", "ready") if window else ("WAIT", "window")
+    return "DUE", {"dirty": "conflict", "behind": "behind", "blocked": "blocked", "unstable": "check-failed", "draft": "draft"}.get(merge, "blocked")
+
+
+def due_touches(repo, base, head):
+    """True when the change from base's history to head (what a pull request from head to base would merge: git diff
+    base...head) touches a file a person merges (DUE_PERSON_PATHS); None when the clone cannot tell."""
+    listed = git_raw(repo, "diff", "--name-only", "-z", "--no-renames", f"{need_sha(base)}...{need_sha(head)}", "--")
+    if listed.returncode != 0:
+        return None
+    names = [name.decode("utf-8", "replace") for name in listed.stdout.split(b"\0") if name]
+    return any(name.startswith(DUE_PERSON_PATHS[0]) or name == DUE_PERSON_PATHS[1] for name in names)
+
+
+def due_rev_set(repo, *revisions):
+    """The commits git rev-list gives for these revisions, as a set, or None when git cannot list them (the caller says
+    CANNOT: an empty set would read as nothing on the branch)."""
+    listed = git(repo, "rev-list", *revisions, "--", check=False, timeout=120)
+    return set(listed.stdout.split()) if listed.returncode == 0 else None
+
+
+def due_hive_main(registry):
+    """The commit of the hive's main as its own clone here knows it (refs/remotes/origin/main, else refs/heads/main), or
+    None when this tree is no clone or holds neither."""
+    if git(registry, "rev-parse", "--git-dir", check=False).returncode != 0:
+        return None
+    for ref in ("refs/remotes/origin/main", "refs/heads/main"):
+        found = git(registry, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False).stdout.strip()
+        if is_sha(found):
+            return found
+    return None
+
+
+def cmd_due(args):
+    """What is due now on a project, for its architect's routine (docs/architect.md, "Working alone"): one line each, in a
+    fixed shape (DueOut), then the arguments for the next call (NEXT). Read from a fresh full clone of the project (--repo:
+    its settings, tasks and backlog on its published branch, its hive's branch, its branch hive-state with the ledger and
+    the feed, its publish/<sha> branches), the hive's own clone (--registry: whether the pin is behind its main), and,
+    unless --offline, a few of GitHub's public answers (the caller's latest runs and the jobs of one that goes, the open
+    pull requests, the state of the routine's own pull requests and their checks, the workflow's state when the feed is
+    stale): with no account, or the caller's gh with --gh. It acts on nothing and writes nothing.
+    Exit code 10 when a DUE line is printed whose key the routine has not told it about (--told); 11 when nothing is to
+    be done but wait (a WAIT line, a window closed); 2 when it could not read what it needs (a CANNOT line, or the
+    command's own error); 0 otherwise. An acceptance stays due until the published branch holds its commit, whatever
+    the routine noted (--since counts only the ledger's lines read for the other items): a lost note loses nothing."""
+    if not sys.platform.startswith("linux"):
+        raise HiveError(ONLY_ON_LINUX_DOCTOR.replace("the doctor runs", "due runs", 1))
+    project, repo = repository_of(args), args.repo
+    if len(args.told) > DUE_TOLD_MOST:
+        raise HiveError(f"--told: {DUE_TOLD_MOST} keys at most")
+    saved = os.environ.get("GIT_NO_LAZY_FETCH")
+    os.environ["GIT_NO_LAZY_FETCH"] = "1"  # (as the doctor: no object is fetched as it is read)
+    try:
+        out = DueOut(args.told)
+        since = due(out, args, project, repo)
+    finally:
+        if saved is None:
+            os.environ.pop("GIT_NO_LAZY_FETCH", None)
+        else:
+            os.environ["GIT_NO_LAZY_FETCH"] = saved
+    # (a reading that failed printed less than it would have: every key given is kept, so that nothing handled wakes again)
+    kept = [key for key in dict.fromkeys(args.told) if key in out.keys or "CANNOT" in out.levels]
+    print("NEXT" + (f" --since {since}" if since is not None else "") + "".join(f" --told {key}" for key in kept))
+    if any(level == "DUE" for level in out.levels):
+        sys.exit(DUE_ACT)
+    if "CANNOT" in out.levels:
+        sys.exit(2)
+    sys.exit(DUE_WAIT if "WAIT" in out.levels else 0)
+
+
+def due(out, args, project, repo):
+    """The readings of cmd_due, printed through `out`; returns the --since of the next call (None when the ledger could
+    not be read)."""
+    if fetches_what_it_reads(repo):
+        out.say("CANNOT", "clone", hint="a partial clone, whose git would fetch what it reads: take a full clone")
+        return args.since
+    at, quiet, seen = now(), DueQuiet(), Seen(repo, project, args.registry)
+    seen.branches, seen.published = remote_branches(repo)
+    if seen.published is None:
+        out.say("CANNOT", "clone", hint="the clone does not name the branch its origin publishes (refs/remotes/origin/HEAD): take a fresh clone")
+        return args.since
+    seen.commit = seen.branches[seen.published]
+    doctor_settings(quiet, seen)
+    if seen.config is None or seen.tasks is None:
+        out.say("CANNOT", "settings", [("published", seen.commit)], "the settings or the tasks do not load: run the doctor")
+        return args.since
+    doctor_state(quiet, seen)
+    branch = seen.config["branch"]
+    hive_tip = seen.branches.get(branch)
+    if seen.unreadable or seen.ledger is None:
+        out.say("CANNOT", "ledger", [("state", seen.state or "none")], "the ledger cannot be read or counted: run the doctor")
+        return args.since
+    events, count = seen.ledger.events, len(seen.ledger.events)
+    since = count if args.since is None else args.since
+    if since > count:
+        out.say("NOTE", "ledger", [("since", since), ("lines", count)], "--since is beyond the ledger's end: not this ledger's number; read from "
+                                                                         "its end")
+        since = count
+    out.say("NOTE", "read", [("published", seen.commit), ("branch", hive_tip or "none"), ("state", seen.state or "none"), ("lines", count),
+                             ("since", since)])
+    if not is_sha(hive_tip):
+        out.say("CANNOT", "branch", hint="the clone holds no branch of the hive's own (the settings' branch): take a fresh clone")
+        return since
+
+    # The acceptances the published branch does not hold yet, by git alone: the ledger's verdicts, the hive's branch and
+    # the published one, and the publish/<sha> branches already opened for them.
+    unpublished = due_rev_set(repo, hive_tip, f"^{seen.commit}")
+    reachable = due_rev_set(repo, hive_tip, seen.commit)
+    published = due_rev_set(repo, seen.commit)
+    in_hive = due_rev_set(repo, hive_tip)
+    if None in (unpublished, reachable, published, in_hive):
+        out.say("CANNOT", "branch", hint="git could not list the commits of the hive's branch or the published one: take a fresh full clone")
+        return since
+    opened = {}
+    for name, tip in seen.branches.items():
+        sha = name[len("publish/"):] if name.startswith("publish/") else None
+        if is_sha(sha) and tip == sha and sha in unpublished:
+            opened[sha] = due_rev_set(repo, sha, f"^{seen.commit}") or {sha}
+    waiting, trouble, refused, errors, accepted, lost = [], [], 0, 0, 0, []
+    for line, event in enumerate(events, start=1):
+        if not isinstance(event, dict):
+            continue
+        if line > since and event.get("type") == "error":
+            errors += 1
+        if event.get("type") != "verdict" or not (isinstance(event.get("task"), str) and TASK_ID.match(event["task"])):
+            continue
+        if event.get("result") == "refused":
+            refused += line > since
+            if line > since and event.get("reason") in DUE_TROUBLE:
+                trouble.append((line, event["task"], event["reason"]))
+            continue
+        if event.get("result") != "accepted" or not is_sha(event.get("commit")):
+            continue
+        accepted += line > since
+        commit = event["commit"]
+        if commit in unpublished:
+            waiting.append((line, event["task"], commit))
+        elif commit not in reachable:
+            lost.append((line, event["task"], commit))
+    for line, task, commit in lost[:DUE_SAME_MOST]:
+        out.say("DUE", "lost", [("task", task), ("commit", commit), ("line", line)], "an accepted commit neither branch holds (the hive's "
+                "branch was rewritten?): tell the person", key=f"lost:{commit[:12]}")
+    out.say("NOTE", "verdicts", [("new", accepted + refused), ("accepted", accepted), ("refused", refused), ("errors", errors)])
+    if len(lost) > DUE_SAME_MOST:
+        out.say("NOTE", "lost", [("more", len(lost) - DUE_SAME_MOST)], "more accepted commits neither branch holds")
+    for line, task, reason in trouble[:DUE_SAME_MOST]:
+        out.say("DUE", "trouble", [("task", task), ("line", line), ("reason", reason)], "a refusal of the hive's or the judge's trouble, not the "
+                "member's: read the tally and the run's log, and tell the person if it is not the project's to mend", key=f"trouble:{line}")
+    if len(trouble) > DUE_SAME_MOST:
+        out.say("NOTE", "trouble", [("more", len(trouble) - DUE_SAME_MOST)], "more such refusals after these: each comes once those before it are "
+                "told")
+
+    online = not args.offline
+    calls = [call for call in caller_of(repo, seen.commit)[0] if is_sha(call[1]) and call[1] != NO_COMMIT]
+    workflow = Path(calls[0][0]).name if calls else None
+    window, newest, pulls, asked = None, None, [], []
+    if online and not (workflow and DUE_WORKFLOW.match(workflow)):
+        out.say("CANNOT", "window", hint="no workflow of the published branch calls the hive's run at a commit: run the doctor")
+        online = False
+    if online:
+        how, data = due_api(asked, f"repos/{project}/actions/workflows/{workflow}/runs?branch={seen.published}&per_page={DUE_RUNS}", args.gh)
+        runs = data.get("workflow_runs") if how == "ok" and isinstance(data, dict) else None
+        if isinstance(runs, list):
+            window, newest = due_window(out, project, workflow, runs, asked, args.gh, at)
+        else:
+            out.say("CANNOT", "github", [("asked", "runs"), ("answer", how)], "the latest runs could not be read: come back at the next tick "
+                    "(with no account GitHub answers 60 questions an hour; --gh asks with your own)")
+            window = False
+        pulls, how = [], "ok"
+        for page in range(1, DUE_PULL_PAGES + 1):  # (100 a page; a list still full after the last page cannot be told whole)
+            how, listed = due_api(asked, f"repos/{project}/pulls?state=open&per_page=100&page={page}", args.gh)
+            if how != "ok" or not isinstance(listed, list):
+                break
+            pulls += listed
+            if len(listed) < 100:
+                break
+        else:
+            how = "too-many"
+        if how != "ok" or not isinstance(pulls, list):
+            out.say("CANNOT", "github", [("asked", "pulls"), ("answer", how)], "the open pull requests could not be read: come back at the next tick")
+            pulls, online = [], None
+
+    def own(pull, base):
+        """The head commit of one of the routine's own pull requests to `base`: from the project's own repository, not a
+        fork (whose branch may bear any name)."""
+        head, into = (pull.get("head") or {}), (pull.get("base") or {})
+        repository = (head.get("repo") or {}).get("full_name")
+        if not (isinstance(repository, str) and repository.casefold() == project.casefold() and into.get("ref") == base
+                and type(pull.get("number")) is int and pull["number"] > 0 and is_sha(head.get("sha"))):
+            return None
+        return head
+
+    # Each publication already opened: its pull request's state, or the branch alone.
+    shown = set()
+    for sha in sorted(opened, key=lambda s: -max((line for line, _, commit in waiting if commit in opened[s]), default=0))[:DUE_SAME_MOST]:
+        pull = next((pull for pull in pulls if isinstance(pull, dict) and (own(pull, seen.published) or {}).get("ref") == f"publish/{sha}"
+                     and own(pull, seen.published)["sha"] == sha), None)
+        shown |= opened[sha]
+        if online is False:  # (offline: the publication stays due until it is published, as nothing here reads its pull request)
+            out.say("DUE", "publish", [("commit", sha), ("state", "open")], "a publication is open, its pull request not read here: the routine "
+                    "follows it (publish.sh --sha <commit>), or the person merges it", key=f"publish:{sha[:12]}:open")
+            continue
+        if online is None:
+            continue  # (the open pull requests could not be read: said once, CANNOT github)
+        if pull is None:
+            out.say("DUE", "publish", [("commit", sha), ("state", "no-pr")], "its branch has no open pull request: publish.sh --sha opens it",
+                    key=f"publish:{sha[:12]}")
+            continue
+        protected = due_touches(repo, seen.commit, sha)
+        state = due_pull_state(out, project, pull["number"], sha, protected is not False, window, asked, args.gh, at, ref=f"publish/{sha}")
+        if state is None:
+            continue
+        level, what = state
+        hint = {"ready": "green and mergeable, the window open: publish.sh --sha <commit> --merge merges it",
+                "person": "it changes .github/ or hive/project.json: the person merges it"}.get(what, "the person looks: publish.sh says the same"
+                                                                                                 if level == "DUE" else "come back at the next tick")
+        out.say(level, "publish", [("pr", pull["number"]), ("commit", sha), ("state", what)], hint,
+                key=f"publish:{pull['number']}:{what}" if level == "DUE" else None)
+    pending = [(line, task, commit) for line, task, commit in waiting if commit not in shown]
+    if pending:  # (the newest alone: its commit holds the older ones, and the private check is of that commit)
+        line, task, commit = pending[-1]
+        out.say("DUE", "accept", [("task", task), ("commit", commit), ("line", line), ("pending", len(pending))], "the private check of the "
+                "hive's branch at this commit (it holds the pending acceptances before it), then publish.sh --sha <this commit>",
+                key=f"accept:{commit[:12]}")
+
+    # The published branch brought into the hive's branch (a publication's merge, a cut, a change of the settings).
+    if seen.commit not in in_hive:
+        pull = None
+        for candidate in pulls:
+            head = own(candidate, branch) if isinstance(candidate, dict) else None
+            if head and head.get("ref") == seen.published and head["sha"] in published and head["sha"] not in in_hive:
+                pull = (candidate["number"], head["sha"])
+                break
+        if pull is None and online is not None:
+            out.say("DUE", "sync", [("commit", seen.commit)], "the published branch holds commits the hive's branch lacks: publish.sh brings "
+                    "them by a pull request", key=f"sync:{seen.commit[:12]}")
+        elif pull is not None and online:
+            protected = due_touches(repo, hive_tip, pull[1])
+            state = due_pull_state(out, project, pull[0], pull[1], protected is not False, window, asked, args.gh, at, checked=False, ref=seen.published)
+            if state is not None:
+                level, what = state
+                out.say(level, "sync", [("pr", pull[0]), ("commit", pull[1]), ("state", what)],
+                        "publish.sh --merge merges it" if what == "ready" else "the person merges it" if what == "person" else
+                        "the person looks" if level == "DUE" else "come back at the next tick",
+                        key=f"sync:{pull[0]}:{what}" if level == "DUE" else None)
+
+    # The backlog, counted as the doctor counts it.
+    result = tally_of(seen)
+    seen.backlog, unread = backlog_at(repo, seen.commit, seen.config, seen.tasks)
+    if unread:
+        out.say("CANNOT", "backlog", hint="the backlog does not read: run the doctor")
+    else:
+        coming = backlog_coming(seen, result)[5]
+        left, floor = result["left"], 2 * seen.config["cutter"]["open"]
+        if left + len(coming) < floor:
+            out.say("DUE", "backlog", [("left", left), ("lines", len(coming)), ("floor", floor)], "tasks left and backlog lines a cut can "
+                    "publish fall below twice cutter.open: write the next lines (doctor --plan, cut --plan), by pull request",
+                    key=f"backlog:{left}:{len(coming)}")
+    marked = [(task, "failed") for task in result["stuck"]] + [(task, "released") for task in result["released_by_all"]
+                                                              if task not in result["stuck"]]
+    for task, why in marked[:8]:
+        if isinstance(task, str) and TASK_ID.match(task):
+            out.say("DUE", "stuck", [("task", task), ("why", why)], "members with an acceptance failed on it, or all gave it back: cut it "
+                    "again smaller, or close it (docs/cutter.md, \"Deals given back\")", key=f"stuck:{task}")
+
+    # The runs: the newest over that failed, and a feed whose time stops moving while no run goes.
+    if newest is not None and newest.get("conclusion") in DUE_FAILED:
+        out.say("DUE", "run-failed", [("run", newest["id"]), ("conclusion", newest["conclusion"])], "the newest run that is over failed: "
+                "read its log on GitHub", key=f"run:{newest['id']}")
+    raw = blob_at(repo, seen.state, "feed.json", most=STATE_BYTES) if seen.state else None
+    try:
+        made = instant(json.loads(raw.decode("utf-8")).get("generated_at")) if raw else None
+    except (ValueError, RecursionError, AttributeError):
+        made = None
+    if online and window and made is not None:
+        nexts = [job for job in next_jobs_of(repo, seen.commit) if job["path"] == calls[0][0]]
+        minutes = nexts[0]["minutes"] if nexts and isinstance(nexts[0]["minutes"], str) and nexts[0]["minutes"].isdigit() else None
+        most = max(60, 2 * int(minutes) + 30) if minutes and 10 <= int(minutes) <= 180 else DUE_STALE_MOST
+        age = int((at - made).total_seconds() // 60)
+        if age > most:
+            how, data = due_api(asked, f"repos/{project}/actions/workflows/{workflow}", args.gh)
+            state = data.get("state") if how == "ok" and isinstance(data, dict) and data.get("state") in (
+                "active", "deleted", "disabled_fork", "disabled_inactivity", "disabled_manually") else "unknown"
+            out.say("DUE", "stale", [("generated_at", iso(made)), ("minutes", age), ("workflow", state)], "no run wrote the feed for longer than "
+                    "the runs' pace allows: a disabled workflow is enabled on its page (gh workflow enable), a chain of runs broken is "
+                    "started again by hand (gh workflow run)", key=f"stale:{iso(made)}")
+    elif made is None and seen.state:
+        out.say("NOTE", "feed", hint="the state holds no feed this command reads (before a first run, or a feed cut short)")
+
+    # The hive's main past the pin: a notice; a new pin is a change of the judge, reviewed (the person).
+    pins = sorted({call[1] for call in calls})
+    registry = Path(args.registry)
+    main = due_hive_main(registry)
+    if len(pins) == 1 and is_sha(main):
+        if git(registry, "merge-base", "--is-ancestor", pins[0], main, check=False).returncode != 0:
+            out.say("NOTE", "pin", [("pin", pins[0]), ("main", main)], "the pin is not on the hive's main as its clone here knows it: run the doctor")
+        else:
+            behind = git(registry, "rev-list", "--count", f"{pins[0]}..{main}", check=False).stdout.strip()
+            if behind.isdigit() and behind != "0":
+                out.say("NOTE" if args.offline else "DUE", "pin", [("behind", int(behind)), ("pin", pins[0]), ("main", main)], "the hive's main "
+                        "moved past the pin: tell the person; a new pin is a change of the judge, reviewed and merged by them",
+                        key=None if args.offline else f"pin:{main[:12]}")
+    elif pins:
+        out.say("NOTE", "pin", hint="the hive's own clone here cannot tell how far the pin is behind its main (fetch Bee-ruche/hive's main)")
+    if asked:
+        out.say("NOTE", "asked", [("questions", len(asked)), ("account", "gh" if args.gh else "none")])
+    untold = [line for line, _, _ in trouble if f"trouble:{line}" not in out.told]
+    return min(untold) - 1 if untold else count
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -18589,6 +19173,24 @@ def main(argv=None):
     p.add_argument("--plan", help="the backlog as the architect means to publish it (a plain file of this machine), read in place of the "
                                   "published one by every check that reads the backlog; everything else is read on the published branch")
     p.set_defaults(run=cmd_doctor)
+    p = sub.add_parser("due", help="what is due now on a project, for its architect's routine: one line each, in a fixed shape, then the "
+                                   "arguments of the next call; exit 0 nothing, 10 something to do, 11 only to wait, 2 not read; it acts "
+                                   "on nothing (docs/architect.md, \"Working alone\")")
+    p.add_argument("--registry", default=str(Path(__file__).resolve().parents[2]),
+                   help="the hive's own clone: whether the project's pin is behind its main")
+    p.add_argument("--project", required=True, help="the project's repository (owner/name)")
+    p.add_argument("--repo", required=True, help="a fresh full clone of the project, its branches under refs/remotes/origin (hive-state, "
+                                                 "the hive's branch and publish/<sha> included)")
+    p.add_argument("--since", type=due_since, help="the ledger's lines already handled, as the last call's NEXT line gave it (none: from "
+                                                   "the ledger's end; an acceptance not published is due whatever this says)")
+    p.add_argument("--told", type=due_key, action="append", default=[], help="the key of a DUE line already acted on that now waits on "
+                                                                           "a person or on time, as the last call's NEXT line keeps it "
+                                                                           "(once each); it is then printed HELD and does not wake the routine")
+    p.add_argument("--gh", action="store_true", help="ask GitHub's API with the caller's own gh (its account) rather than with none "
+                                                     "(60 questions an hour)")
+    p.add_argument("--offline", action="store_true", help="ask GitHub's API nothing: no window, no pull request, no run read (what the "
+                                                          "clone alone says)")
+    p.set_defaults(run=cmd_due)
     p = sub.add_parser("bootstrap", help="what the hive recommends for a project of a kind, a judge and a way of opening: settings, practices "
                                          "and options, read from the hive's own lists; nothing run, nothing written (docs/architect.md)")
     p.add_argument("--registry", default=str(Path(__file__).resolve().parents[2]),

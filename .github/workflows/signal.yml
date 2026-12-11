@@ -1,0 +1,69 @@
+# The project's signal (docs/hosting.md, "The signal: one issue, kept by the run"): one issue of the project's own
+# repository, « Hive: action due », kept in step with what hive.py due says after each run, read from the project's
+# clone alone. GitHub itself notifies whoever watches the repository when the issue is opened, reopened or commented on,
+# which happens only when an item is due that the issue did not list. Optional: a project that wants it calls this
+# reusable workflow from its caller, as a job after the hive's run, at the same commit, and gives that job issues: write
+# and nothing else (docs/hosting.md says the job's lines). Its first step stops the job unless this workflow is
+# Bee-ruche/hive's, at a full commit of its main, as the run's jobs do. Two steps are handed the token, and run nothing
+# but tools/hive/signal.sh of that commit with gh: one reads the issue's own count of ledger lines, the other writes
+# the issue. The step between them is handed none: it takes the hive's code at that commit and the project, with no
+# account (a public project, as every project the hive reads), and runs hive.py due --offline, which asks GitHub nothing and prints no word a member or a candidate wrote.
+# A failure is said and fails nothing: the run never turns red because of this job.
+# tools/hive/test_hive.py (TestTheSignalWorkflow) holds this file word for word: whoever changes a line here changes that
+# test in the same commit, in sight of a reviewer.
+name: Hive signal
+on:
+  workflow_call:
+permissions: {}
+
+jobs:
+  signal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      issues: write
+    steps:
+      - name: This workflow's own repository and commit, on Bee-ruche/hive's main (or nothing is done)
+        id: protocol
+        env:
+          REPOSITORY: ${{ job.workflow_repository }}
+          COMMIT: ${{ job.workflow_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "${REPOSITORY,,}" == bee-ruche/hive && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow is not Bee-ruche/hive's at a full commit: nothing is done" >&2; exit 1; }
+          state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" || state="API error or timeout"
+          [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on Bee-ruche/hive's main ($state): nothing is done" >&2; exit 1; }
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+      - name: The hive's code at that commit (no token)
+        env:
+          COMMIT: ${{ steps.protocol.outputs.commit }}
+        run: |
+          git clone --quiet https://github.com/Bee-ruche/hive protocol
+          git -C protocol checkout --quiet --detach "$COMMIT"
+      - name: The issue's own count of the ledger's lines already read, into a file (the issues' token, gh alone)
+        env:
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash protocol/tools/hive/signal.sh since since.txt
+      - name: What is due, read from the project's clone alone (no token; due asks GitHub nothing)
+        id: due
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          git clone --quiet "https://github.com/$REPOSITORY" project
+          since=()
+          SINCE="$(head -c 16 since.txt 2>/dev/null)"
+          if [[ "$SINCE" =~ ^[0-9]{1,9}$ ]]; then since=(--since "$SINCE"); fi
+          set +e
+          python3 -I protocol/tools/hive/hive.py due --offline --project "$REPOSITORY" --repo project --registry protocol "${since[@]}" > due.txt
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat due.txt
+      - name: The issue, kept (the issues' token, gh alone)
+        env:
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.due.outputs.code }}
+        run: |
+          bash protocol/tools/hive/signal.sh write due.txt "$CODE"
