@@ -19,6 +19,7 @@
 # tools/hive/test_hive.py (TestTheSignal) runs it with a stand-in for gh.
 { builtin set +x +v +a; } 2>/dev/null
 builtin unset BASH_ENV ENV CDPATH
+builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN  # (gh asks github.com, of this repository alone)
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 set -u
 export LC_ALL=C

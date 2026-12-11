@@ -29445,6 +29445,9 @@ class TestWhatIsDue(Base):
     hives_clone, published_file, state_branch, clone = (TestTheDoctor.hives_clone, TestTheDoctor.published_file, TestTheDoctor.state_branch,
                                                         TestTheDoctor.clone)
     LEVELS = ("DUE", "HELD", "WAIT", "NOTE", "CANNOT", "NEXT")
+    # signal.sh's own pattern of a line of due's (TestTheSignal holds it there, word for word), read as Python reads it: in a bracket,
+    # bash's ERE takes the backslash as itself.
+    SIGNAL_SHAPE = r"\A(DUE|HELD|WAIT|NOTE|CANNOT) [a-z][a-z-]{0,23}( [a-z_]{1,24}=[A-Za-z0-9._:+-]{1,80}){0,8}(: [^\\`@#]{0,600})?\Z"
     PROJECT = "Bee-ruche/toy"
     RUNS = f"repos/{PROJECT}/actions/workflows/hive.yml/runs?branch=stable&per_page={hive.DUE_RUNS}"
     PULLS = f"repos/{PROJECT}/pulls?state=open&per_page=100"
@@ -29528,6 +29531,8 @@ class TestWhatIsDue(Base):
         lines = out.getvalue().splitlines()
         for line in lines:
             self.assertTrue(line.split(" ")[0] in self.LEVELS and all(" " <= c <= "~" for c in line) and len(line) <= hive.LINE_MOST, line)
+            if not line.startswith("NEXT"):
+                self.assertRegex(line, self.SIGNAL_SHAPE, "each line due prints has the shape the signal takes into its issue (tools/hive/signal.sh)")
         if lines:
             self.assertTrue(lines[-1].startswith("NEXT"), lines)
         return code, lines
@@ -30236,6 +30241,10 @@ class TestTheSignal(unittest.TestCase):
             with self.subTest(case):
                 _, _, writes, folder = self.signal(world, "since", "since.txt")
                 self.assertEqual(((folder / "since.txt").read_text(), writes), (expected, []))
+
+    def test_its_pattern_of_dues_lines_is_the_one_dues_tests_hold(self):
+        self.assertIn(r'[[ "$said" =~ ^(DUE|HELD|WAIT|NOTE|CANNOT)\ [a-z][a-z-]{0,23}(\ [a-z_]{1,24}=[A-Za-z0-9._:+-]{1,80}){0,8}(:\ [^\`@#]{0,600})?$ ]]',
+                      self.SCRIPT.read_text(encoding="utf-8"), "TestWhatIsDue.SIGNAL_SHAPE holds every line due prints to this pattern")
 
     def test_it_says_no_secret_even_traced(self):
         self.signal({self.ISSUES: []}, "write", "due.txt", "10", trace=True)
