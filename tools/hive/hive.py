@@ -11947,8 +11947,9 @@ def doctor_plan_complete(out, seen):
         out.say("WRONG", "plan-complete", "cutter.plan_complete is a key the hive the project pins does not know, and its run refuses the "
                                           "whole file: take it out, or pin a hive that knows it first (hive-commit)")
     elif held is None:
-        out.say("CANNOT", "plan-complete", "whether the hive the project pins knows cutter.plan_complete (its run refuses a file with a key it "
-                                           "does not know): fetch Bee-ruche/hive's main to tell")
+        out.say("CANNOT", "plan-complete", "whether the hive the project pins knows cutter.plan_complete cannot be told (no pin yet, several "
+                                           "pins, or one the hive's clone here does not hold: fetch its main); a run that does not know the key "
+                                           "refuses the whole file")
     else:
         out.say("OK", "plan-complete", ("the backlog holds every line still planned: due and the doctor say a backlog running low as a NOTE"
                                          if seen.config["cutter"]["plan_complete"] else "lines are still planned (false)"))
@@ -14456,7 +14457,11 @@ def due(out, args, project, repo):
                         key=f"sync:{pull[0]}:{what}" if level == "DUE" else None)
 
     # cutter.plan_complete on a pin that does not know it: the project's run refuses the whole file (the doctor's plan-complete).
-    if seen.raw is not None and given(seen.raw, "cutter.plan_complete") and pinned_holds(seen, PLAN_MARKER) == "older":
+    held = pinned_holds(seen, PLAN_MARKER) if seen.raw is not None and given(seen.raw, "cutter.plan_complete") else "pinned"
+    if held is None:
+        out.say("CANNOT", "plan-complete", hint="cutter.plan_complete is set, and whether the hive the project pins knows it cannot be told "
+                "(no pin, several pins, or one the hive's clone here does not hold): a run that does not know it refuses the whole file")
+    elif held == "older":
         out.say("DUE", "plan-complete", [("pin", calls[0][1] if calls else "none")], "cutter.plan_complete is a key the hive the project pins "
                 "does not know, and its run refuses the whole file: take it out, or have the person re-pin", key=f"plan-complete:{(calls[0][1] if calls else 'none')[:12]}")
     # The backlog, counted as the doctor counts it.
@@ -14478,13 +14483,18 @@ def due(out, args, project, repo):
     # The tally's own words (docs/cutter.md, "Deals given back"): « stuck », three members with an acceptance failed on it;
     # « released_by_all », every member active now with an acceptance gave it back as out of reach (the doctor's « stuck »
     # counts the first alone).
-    for task in [task for task in result["stuck"] if isinstance(task, str) and TASK_ID.match(task)][:DUE_SAME_MOST]:
+    stuck = [task for task in result["stuck"] if isinstance(task, str) and TASK_ID.match(task)]
+    released = [task for task in result["released_by_all"] if isinstance(task, str) and TASK_ID.match(task) and task not in result["stuck"]]
+    for task in stuck[:DUE_SAME_MOST]:
         out.say("DUE", "stuck", [("task", task)], "stuck: members with an acceptance failed on it (the tally's stuck): cut it again smaller, or "
                 "close it (docs/cutter.md, \"Deals given back\")", key=f"stuck:{task}")
-    for task in [task for task in result["released_by_all"] if isinstance(task, str) and TASK_ID.match(task) and task not in result["stuck"]][
-            :DUE_SAME_MOST]:
+    for task in released[:DUE_SAME_MOST]:  # (a person decides: one account's give-backs may mark many tasks, and none is cut by rule)
         out.say("DUE", "released", [("task", task)], "given back as out of reach by every member active now with an acceptance (the tally's "
-                "released_by_all): cut it again smaller, or close it (docs/cutter.md, \"Deals given back\")", key=f"released:{task}")
+                "released_by_all), which may be one account: a person decides whether to cut it again or close it (docs/cutter.md, "
+                "\"Deals given back\"); tell the person", key=f"released:{task}")
+    for item, tasks in (("stuck", stuck), ("released", released)):
+        if len(tasks) > DUE_SAME_MOST:
+            out.say("NOTE", item, [("more", len(tasks) - DUE_SAME_MOST)], "more tasks of this item than due prints: the tally lists them all")
 
     # The runs: the newest over that failed, and a feed whose time stops moving while no run goes.
     if newest is not None and newest.get("conclusion") in DUE_FAILED:

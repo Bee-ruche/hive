@@ -291,7 +291,7 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
   below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned), `stuck` (three
   members with an acceptance failed on it: the tally's `stuck`), `released` (every member active now with an
-  acceptance gave it back as out of reach: the tally's `released_by_all`), `trouble` (a refusal of
+  acceptance gave it back as out of reach: the tally's `released_by_all`; it may be one account, so a person decides), `trouble` (a refusal of
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run of the same branch
   waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,

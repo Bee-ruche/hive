@@ -3,28 +3,54 @@
 # hive.py due run in the hive's tool image on fresh clones of the hive and the project, its NEXT line kept as the
 # routine's notes, and due's exit code given back.
 #
-#   bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name> [--cpus <n>] [--memory <size>]
+#   bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name> [--cpus <n>] [--memory <size>] [--timeout <seconds>]
 #
 # Once, before the first tick: git clone https://github.com/Bee-ruche/hive ~/.hive/architect (each tick then brings it to
-# the hive's main). --cpus and --memory bound the container (2 and 2g unless given, 1500m of memory at least, as its
-# /tmp in memory may take 1g; HIVE_TICK_CPUS and HIVE_TICK_MEMORY give them too): the owner's machine is theirs to share out.
+# the hive's main). --cpus and --memory bound the container (2 and 2g unless given, more than 0 CPUs, 1500m of memory at
+# least as its /tmp in memory may take 1g, no swap beyond it), --timeout its time (900 seconds unless given, then it is
+# killed); HIVE_TICK_CPUS, HIVE_TICK_MEMORY and HIVE_TICK_TIMEOUT give them too: the owner's machine is theirs to share out.
 #
 # Files, in ~/.hive/due/: <owner>__<name>.args (the one line of due's arguments: --since, and the --told keys the routine
 # adds), <owner>__<name>.out (due's lines), <owner>__<name>.err (what else the container said: not due's, never read by the
 # routine), <owner>__<name>.build (the image's build, when it is built).
-# Exit code: due's (0 nothing, 10 something to do, 11 only to wait, 2 not read); 3 a clone failed; any other failure (bad
-# arguments, Docker down, a crash, a container killed) is 2.
+# Exit code: due's (0 nothing, 10 something to do, 11 only to wait, 2 not read); 3 a clone failed; 4 the container ran out
+# of its time and was killed; any other failure (bad arguments, Docker down, a crash, a container killed) is 2.
 #
 # Needs bash (Git Bash on Windows, Terminal on macOS, Linux), git and Docker. The container has the network (it clones,
-# and asks GitHub's public API two to six questions with no account) and holds no credential; it runs the hive's own
-# tool, never the project's code, read-only but for a /tmp in memory.
+# and asks GitHub's public API with no account) and holds no credential; it runs the hive's own tool as no one in
+# particular (65534), never the project's code, read-only but for a /tmp in memory.
 #
 # Every line runs from inside main, which bash reads whole before it runs it: the fetch below rewrites this very file, and
 # what runs is the tick that began. tools/hive/test_hive.py (TestTheTick) runs it with stand-ins for docker.
 
+STALE_MINUTES=20  # a lock older than this is a tick that died holding it: taken over (a tick holds it seconds, a first build minutes)
+
+take_lock() {  # take_lock LOCK TOKEN: 0 once LOCK is ours (its owner file says TOKEN); 1 after STALE_MINUTES + 1 of waiting
+  local lock="$1" token="$2" waited=0 aside
+  while :; do
+    if mkdir "$lock" 2>/dev/null; then
+      printf '%s\n' "$token" > "$lock/owner" && return 0
+      rm -rf "$lock" 2>/dev/null
+    elif [ -n "$(find "$lock" -maxdepth 0 -mmin +"$STALE_MINUTES" 2>/dev/null)" ]; then
+      # (set aside by one rename, which one waiter alone wins; the loser's rename finds nothing and it waits on)
+      aside="$lock.stale.$token"
+      if mv "$lock" "$aside" 2>/dev/null; then rm -rf "$aside" 2>/dev/null; continue; fi
+    fi
+    waited=$((waited + 2))
+    [ "$waited" -le $(( (STALE_MINUTES + 1) * 60 )) ] || return 1
+    sleep 2
+  done
+}
+
+give_lock() {  # give_lock LOCK TOKEN: LOCK removed only while its owner file says TOKEN (never another tick's)
+  [ "$(head -n 1 "$1/owner" 2>/dev/null)" = "$2" ] && rm -rf "$1" 2>/dev/null
+  return 0
+}
+
 main() {
   # No variable of git's (as tools/hive/local.sh), and only this machine's own Docker daemon.
-  local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" megabytes notes args code next hive commit image lock waited
+  local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-900}"
+  local megabytes notes args code next hive commit image lock token name pid elapsed
   for variable in $(compgen -e); do case "$variable" in GIT_*) unset "$variable" ;; esac; done
   [ -z "${DOCKER_CONTEXT:-}" ] || { echo "DOCKER_CONTEXT is set: the tick talks to this machine's own Docker; unset it: stop" >&2; return 2; }
   case "${DOCKER_HOST:-}" in
@@ -35,15 +61,18 @@ main() {
     case "$1" in
       --cpus) [ $# -ge 2 ] || { echo "--cpus needs a number: stop" >&2; return 2; }; cpus="$2"; shift 2 ;;
       --memory) [ $# -ge 2 ] || { echo "--memory needs a size: stop" >&2; return 2; }; memory="$2"; shift 2 ;;
-      -*) echo "$1: not an option of the tick (--cpus, --memory): stop" >&2; return 2 ;;
+      --timeout) [ $# -ge 2 ] || { echo "--timeout needs a number of seconds: stop" >&2; return 2; }; seconds="$2"; shift 2 ;;
+      -*) echo "$1: not an option of the tick (--cpus, --memory, --timeout): stop" >&2; return 2 ;;
       *) [ -z "$project" ] || { echo "one project a tick: stop" >&2; return 2; }; project="$1"; shift ;;
     esac
   done
   [[ "$project" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "give the project as owner/name: stop" >&2; return 2; }
-  [[ "$cpus" =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ ]] || { echo "--cpus: a number of CPUs, such as 2 or 1.5: stop" >&2; return 2; }
+  [[ "$cpus" =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ && ! "$cpus" =~ ^0*(\.0*)?$ ]] \
+    || { echo "--cpus: a number of CPUs above 0, such as 2 or 1.5 (0 would be no bound at all): stop" >&2; return 2; }
   [[ "$memory" =~ ^[0-9]{1,6}[kmg]$ ]] || { echo "--memory: a size, such as 2g or 1500m: stop" >&2; return 2; }
   case "$memory" in *k) megabytes=$(( 10#${memory%k} / 1024 )) ;; *m) megabytes=$(( 10#${memory%m} )) ;; *g) megabytes=$(( 10#${memory%g} * 1024 )) ;; esac
   [ "$megabytes" -ge 1500 ] || { echo "--memory: 1500m at least (the container's /tmp in memory, which holds both clones, may take 1g): stop" >&2; return 2; }
+  [[ "$seconds" =~ ^[1-9][0-9]{0,4}$ ]] || { echo "--timeout: a whole number of seconds, 1 to 99999: stop" >&2; return 2; }
   notes="$HOME/.hive/due/${project/\//__}"  # (owner__name: no owner holds « _ », so no two projects share a name)
   hive="$HOME/.hive/architect"
   mkdir -p "$HOME/.hive/due" || return 2
@@ -51,16 +80,11 @@ main() {
   args="${args%$'\r'}"  # (a line written on Windows)
   [[ -z "$args" || "$args" =~ ^(--since\ [0-9]{1,9}(\ --told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})*|--told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}(\ --told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})*)$ ]] \
     || { echo "$notes.args holds no arguments of due: stop" >&2; return 2; }
-  # One tick at a time takes the hive and builds its image (ticks of several projects may fire in the same minute): a
-  # lock left by a tick killed ten minutes ago or more is taken over.
-  lock="$HOME/.hive/architect.lock" waited=0
-  until mkdir "$lock" 2>/dev/null; do
-    if [ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then rmdir "$lock" 2>/dev/null; continue; fi
-    waited=$((waited + 1))
-    [ "$waited" -le 150 ] || { echo "another tick holds $lock for five minutes: stop" >&2; return 2; }
-    sleep 2
-  done
-  trap 'rmdir "$HOME/.hive/architect.lock" 2>/dev/null' EXIT
+  # One tick at a time takes the hive and builds its image (ticks of several projects may fire in the same minute). The
+  # lock is ours by its owner file (this tick's token), given back only while it says so.
+  lock="$HOME/.hive/architect.lock" token="$$-$RANDOM$RANDOM-$(date +%s)"
+  take_lock "$lock" "$token" || { echo "another tick held $lock for $((STALE_MINUTES + 1)) minutes: stop" >&2; return 2; }
+  trap 'give_lock "$HOME/.hive/architect.lock" "'"$token"'"' EXIT
   if [ -d "$hive/.git" ]; then
     git -C "$hive" fetch --quiet origin main && git -C "$hive" reset --quiet --hard FETCH_HEAD && git -C "$hive" clean -ffdx --quiet
   else
@@ -71,16 +95,33 @@ main() {
   docker image inspect "$image" > /dev/null 2>&1 \
     || git -C "$hive" show HEAD:tools/hive/Dockerfile | docker build --tag "$image" - > "$notes.build" 2>&1 \
     || { echo "the image could not be built (its output: $notes.build): stop" >&2; return 2; }
-  rmdir "$lock" 2>/dev/null; trap - EXIT  # (the container clones from GitHub: the clone here is no longer read)
-  MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
-    --cpus "$cpus" --memory "$memory" --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e PROJECT="$project" \
-    -e HIVE_COMMIT="$commit" -e ARGS="$args" -w /tmp "$image" sh -s > "$notes.out" 2> "$notes.err" <<'EOF'
-git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 3
-git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 3
+  give_lock "$lock" "$token"; trap - EXIT  # (the container clones from GitHub: the clone here is no longer read)
+  # The container, named so that it can be killed: past --timeout the client is stopped and the container killed by its
+  # name (on Windows the client may end while its container goes on).
+  name="hive-tick-${token//[^A-Za-z0-9-]/-}"
+  MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
+    --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+    -e HOME=/tmp -e PROJECT="$project" -e HIVE_COMMIT="$commit" -e ARGS="$args" -w /tmp "$image" sh -s \
+    > "$notes.out" 2> "$notes.err" <<'EOF' &
+git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
+git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 13
 python3 -I /tmp/hive/tools/hive/hive.py due --project "$PROJECT" --repo /tmp/repo --registry /tmp/hive $ARGS
 EOF
-  code=$?
-  case "$code" in 0|2|3|10|11) ;; *) code=2 ;; esac  # (Docker down, a crash, a container killed: a failed tick, as 2)
+  pid=$! elapsed=0
+  while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$seconds" ]; do sleep 1; elapsed=$((elapsed + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then
+    docker kill "$name" > /dev/null 2>&1
+    kill "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    echo "the container ran out of its $seconds seconds and was killed (what it said: $notes.err)"
+    return 4
+  fi
+  wait "$pid"; code=$?
+  case "$code" in
+    0|2|10|11) ;;
+    13) code=3 ;;  # (the container's own word for a clone that failed: due itself never ends with 13)
+    *) code=2 ;;   # (Docker down, a crash, a container killed, due's other codes: a failed tick, as 2)
+  esac
   next="$(grep -a '^NEXT' "$notes.out" | tail -n 1)"
   next="${next#NEXT}"
   [ -z "$next" ] || printf '%s\n' "${next# }" > "$notes.args"

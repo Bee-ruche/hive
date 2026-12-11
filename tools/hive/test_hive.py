@@ -29799,6 +29799,11 @@ class TestWhatIsDue(Base):
             ("stuck", {"key": "stuck:toy-0002", "task": "toy-0002"}),
             ("released", {"key": "released:toy-0001", "task": "toy-0001"}),
             ("run-failed", {"key": "run:9", "run": "9", "conclusion": "failure"})], "the tally's own words: stuck, and given back by all")
+        self.assertIn("a person decides", next(line for line in lines if line.startswith("DUE released")))
+        with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "stuck": [], "released_by_all": [f"toy-{n:04d}" for n in range(10, 20)]}):
+            lines = self.due()[1]
+        self.assertEqual(([e[1] for e in self.items(lines, "DUE")].count("released"), [e[2] for e in self.items(lines, "NOTE") if e[1] == "released"]),
+                         (hive.DUE_SAME_MOST, [{"more": "2"}]), "eight at most, then how many more")
 
     def test_a_plan_said_complete_makes_the_backlog_a_note(self):
         """cutter.plan_complete: the architect's word that the backlog holds every line still planned. A backlog below
@@ -29817,6 +29822,10 @@ class TestWhatIsDue(Base):
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": 0}):
             lines = self.due()[1]
         self.assertIn("the plan is complete", next(line for line in lines if line.startswith("NOTE backlog")))
+        self.published_file(self.CALLER, self.caller("f" * 40))
+        self.synced()
+        self.assertIn(("CANNOT", "plan-complete"), [(e[0], e[1]) for e in self.items(self.due()[1])],
+                      "a pin the hive's clone does not hold: whether it knows the key cannot be told")
         self.published_file(self.CALLER, self.caller(self.old_pin))
         self.synced()
         self.assertIn(("DUE", "plan-complete"), [(e[0], e[1]) for e in self.items(self.due()[1])],
@@ -30515,9 +30524,10 @@ class TestTheTick(unittest.TestCase):
     DOCKER = r'''#!/bin/sh
 echo "$*" >> "$FAKE/docker.log"
 case "$1" in
-  image) exit 0 ;;
+  image|kill) exit 0 ;;
   run)
     cat > /dev/null
+    [ -z "$FAKE_SLEEP" ] || sleep "$FAKE_SLEEP"
     # (the running script written over in place, the same file: an editor, a system that rewrites in place)
     # (longer than the script, a command on every line: wherever bash would read on, it would run one)
     if [ -n "$FAKE_OVERWRITE" ]; then
@@ -30567,7 +30577,7 @@ esac
         self.assertEqual(self.notes("args"), "--since 7 --told pin:aaaaaaaaaaaa\n")
         self.assertIn("DUE pin key=pin:aaaaaaaaaaaa", self.notes("out"))
         self.assertEqual((self.notes("err"), "git: a word" in self.notes("out")), ("git: a word of git\n", False), "what is not due's goes to .err")
-        self.assertIn("--cpus 2 --memory 2g", log, "today's bounds unless the owner gives others")
+        self.assertIn("--cpus 2 --memory 2g --memory-swap 2g --user 65534:65534", log, "today's bounds unless the owner gives others; no swap; no one")
         self.assertIn("-e ARGS= -w", log, "no notes yet: due from the ledger's end")
         code, out, err, log = self.tick("Bee-ruche/toy", "--cpus", "1.5", "--memory", "1500m", next_line="NEXT")
         self.assertIn("--cpus 1.5 --memory 1500m", log.splitlines()[-1])
@@ -30576,13 +30586,21 @@ esac
         self.tick("Bee-ruche/toy", more={"HIVE_TICK_CPUS": "3", "HIVE_TICK_MEMORY": "3g"})
         self.assertIn("--cpus 3 --memory 3g", (self.tmp / "docker.log").read_text().splitlines()[-1])
 
+    def test_a_container_past_its_time_is_killed(self):
+        code, out, err, log = self.tick("Bee-ruche/toy", "--timeout", "2", more={"FAKE_SLEEP": "30"})
+        self.assertEqual(code, 4, (out, err))
+        name = re.search(r"--name (hive-tick-[A-Za-z0-9-]+)", log).group(1)
+        self.assertIn(f"kill {name}", log, "the container killed by its name, not the client alone")
+        self.assertIn("ran out of its 2 seconds", out)
+
     def test_other_exit_codes_are_a_failed_tick(self):
-        for given, said in ((0, 0), (11, 11), (2, 2), (3, 3), (125, 2), (137, 2), (1, 2)):
+        for given, said in ((0, 0), (11, 11), (2, 2), (13, 3), (3, 2), (125, 2), (137, 2), (1, 2)):  # (13: the container's word for a clone that failed)
             with self.subTest(given=given):
                 self.assertEqual(self.tick("Bee-ruche/toy", code=given)[0], said)
 
     def test_what_it_does_not_take(self):
-        for argv in ((), ("a b",), ("Bee-ruche/toy", "--cpus", "two"), ("Bee-ruche/toy", "--memory", "2"), ("Bee-ruche/toy", "--memory", "1g"), ("Bee-ruche/toy", "--force"),
+        for argv in ((), ("a b",), ("Bee-ruche/toy", "--cpus", "two"), ("Bee-ruche/toy", "--cpus", "0"), ("Bee-ruche/toy", "--cpus", "0.00"),
+                     ("Bee-ruche/toy", "--timeout", "0"), ("Bee-ruche/toy", "--timeout", "soon"), ("Bee-ruche/toy", "--memory", "2"), ("Bee-ruche/toy", "--memory", "1g"), ("Bee-ruche/toy", "--force"),
                      ("Bee-ruche/toy", "Bee-ruche/other"), ("Bee-ruche/toy", "--cpus")):
             with self.subTest(argv=argv):
                 code, out, err, log = self.tick(*argv)
