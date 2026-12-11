@@ -14024,11 +14024,14 @@ def due_window(out, project, workflow, runs, asked, use_gh, at):
     return not blocking, newest_over
 
 
-def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at):
+def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at, checked=True):
     """(level, state) of one of the routine's own pull requests (a publication, or the published branch brought into the
     hive's branch): DUE ready (green, mergeable, window open), WAIT (checks running, mergeability not computed yet,
     window closed), DUE stuck with why (a person's: a .github/ or hive/project.json file, a check failed, a conflict, a
-    rule or review that blocks it, no check at all after DUE_NO_CHECK_MINUTES, a draft), or None when it cannot be read."""
+    rule or review that blocks it, no check at all after DUE_NO_CHECK_MINUTES, a draft), or None when it cannot be read.
+    Its checks are the workflow runs a pull request started on its head commit (event pull_request), the latest of each
+    workflow: never the hive's own runs, which name the published branch's tip too. `checked` False (the published
+    branch brought to the hive's, whose commits already passed the published branch's rules): no check is asked."""
     how, detail = due_api(asked, f"repos/{project}/pulls/{pr}", use_gh)
     if how != "ok" or not isinstance(detail, dict):
         out.say("CANNOT", "github", [("asked", "pull"), ("pr", pr), ("answer", how)], "its state could not be read: come back at the next tick")
@@ -14039,14 +14042,22 @@ def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at)
         return "DUE", "draft"
     if protected:
         return "DUE", "person"
-    how, checks = due_api(asked, f"repos/{project}/commits/{head}/check-runs?per_page=100", use_gh)
-    runs = checks.get("check_runs") if how == "ok" and isinstance(checks, dict) else None
-    if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs) or type(checks.get("total_count")) is not int:
-        out.say("CANNOT", "github", [("asked", "checks"), ("pr", pr), ("answer", how)], "its checks could not be read: come back at the next tick")
-        return None
-    if checks["total_count"] > len(runs):
-        return "DUE", "checks-many"
-    if not runs:
+    runs = []
+    if checked:
+        how, checks = due_api(asked, f"repos/{project}/actions/runs?head_sha={head}&event=pull_request&per_page=100", use_gh)
+        listed = checks.get("workflow_runs") if how == "ok" and isinstance(checks, dict) else None
+        if not isinstance(listed, list) or not all(isinstance(run, dict) for run in listed) or type(checks.get("total_count")) is not int:
+            out.say("CANNOT", "github", [("asked", "checks"), ("pr", pr), ("answer", how)], "its checks could not be read: come back at the next tick")
+            return None
+        if checks["total_count"] > len(listed):
+            return "DUE", "checks-many"
+        latest = {}
+        for run in listed:  # (the latest run of each workflow: a pull request reopened runs its checks again on the same commit)
+            workflow, number = run.get("workflow_id"), run.get("run_number")
+            if type(number) is int and (workflow not in latest or number > latest[workflow].get("run_number", -1)):
+                latest[workflow] = run
+        runs = list(latest.values()) if len(latest) == len({run.get("workflow_id") for run in listed}) else listed
+    if checked and not runs:
         made = instant(detail.get("created_at"))
         return ("DUE", "no-check") if made is not None and (at - made).total_seconds() > DUE_NO_CHECK_MINUTES * 60 else ("WAIT", "checks")
     if any(run.get("status") != "completed" for run in runs):
@@ -14116,7 +14127,8 @@ def cmd_due(args):
             os.environ.pop("GIT_NO_LAZY_FETCH", None)
         else:
             os.environ["GIT_NO_LAZY_FETCH"] = saved
-    kept = [key for key in dict.fromkeys(args.told) if key in out.keys]
+    # (a reading that failed printed less than it would have: every key given is kept, so that nothing handled wakes again)
+    kept = [key for key in dict.fromkeys(args.told) if key in out.keys or "CANNOT" in out.levels]
     print("NEXT" + (f" --since {since}" if since is not None else "") + "".join(f" --told {key}" for key in kept))
     if any(level == "DUE" for level in out.levels):
         sys.exit(DUE_ACT)
@@ -14280,7 +14292,7 @@ def due(out, args, project, repo):
                     "them by a pull request", key=f"sync:{seen.commit[:12]}")
         elif pull is not None and online:
             protected = due_touches(repo, hive_tip, pull[1])
-            state = due_pull_state(out, project, pull[0], pull[1], protected is not False, window, asked, args.gh, at)
+            state = due_pull_state(out, project, pull[0], pull[1], protected is not False, window, asked, args.gh, at, checked=False)
             if state is not None:
                 level, what = state
                 out.say(level, "sync", [("pr", pull[0]), ("commit", pull[1]), ("state", what)],
@@ -14341,8 +14353,9 @@ def due(out, args, project, repo):
         else:
             behind = git(registry, "rev-list", "--count", f"{pins[0]}..{main}", check=False).stdout.strip()
             if behind.isdigit() and behind != "0":
-                out.say("DUE", "pin", [("behind", int(behind)), ("pin", pins[0]), ("main", main)], "the hive's main moved past the pin: tell the "
-                        "person; a new pin is a change of the judge, reviewed and merged by them", key=f"pin:{main[:12]}")
+                out.say("NOTE" if args.offline else "DUE", "pin", [("behind", int(behind)), ("pin", pins[0]), ("main", main)], "the hive's main "
+                        "moved past the pin: tell the person; a new pin is a change of the judge, reviewed and merged by them",
+                        key=None if args.offline else f"pin:{main[:12]}")
     elif pins:
         out.say("NOTE", "pin", hint="the hive's own clone here cannot tell how far the pin is behind its main (fetch Bee-ruche/hive's main)")
     if asked:
