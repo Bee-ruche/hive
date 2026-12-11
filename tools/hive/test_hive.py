@@ -29833,6 +29833,12 @@ while i < len(args):
     else:
         sys.exit(5)
 answer = world.get(f"{method} {path}")
+if isinstance(answer, dict) and "__seq__" in answer:  # (answers that change from one question to the next)
+    count = os.path.join(fake, "seq-" + "".join(c if c.isalnum() else "_" for c in path))
+    asked = int(open(count).read()) if os.path.exists(count) else 0
+    with open(count, "w") as f:
+        f.write(str(asked + 1))
+    answer = answer["__seq__"][min(asked, len(answer["__seq__"]) - 1)]
 if answer is None and method == "POST" and path.endswith("/pulls"):
     answer = {"number": 40}
 elif answer is None and method == "POST" and path.endswith("/git/refs"):
@@ -29865,7 +29871,7 @@ sys.exit(done.returncode)
                 f"GET repos/{P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
                 f"GET repos/{P}/pulls?state=closed&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
                 f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:stable&per_page=100": [],
-                f"GET repos/{P}/actions/workflows/hive.yml/runs?per_page=20": {"workflow_runs": [
+                f"GET repos/{P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
                     {"id": 7, "status": "completed", "created_at": "2026-11-12T11:40:00Z", "run_started_at": "2026-11-12T11:40:00Z"}]}}
         base.update(more)
         return base
@@ -29881,7 +29887,8 @@ sys.exit(done.returncode)
         return {f"GET repos/{self.P}/pulls/{number}": {"state": "open", "draft": draft, "mergeable": mergeable, "mergeable_state": merge,
                                                        "head": {"sha": head}, "changed_files": len(files) if changed is None else changed,
                                                        "created_at": created},
-                f"GET repos/{self.P}/pulls/{number}/files?per_page=100": [{"filename": name} for name in files],
+                f"GET repos/{self.P}/pulls/{number}/files?per_page=100": [{"filename": name} if isinstance(name, str) else
+                                                                        {"filename": name[0], "previous_filename": name[1]} for name in files],
                 f"GET repos/{self.P}/commits/{head}/check-runs?per_page=100": checks if checks is not None else {
                     "total_count": 1, "check_runs": [{"status": "completed", "conclusion": "success"}]}}
 
@@ -29949,13 +29956,13 @@ sys.exit(done.returncode)
         self.assertEqual((code, said.split(":")[0]), (0, f"MERGED publish pr=12 commit={self.S}"))
         self.assertEqual(self.writes(asked), [("PUT", f"repos/{self.P}/pulls/12/merge", ["merge_method=merge", f"sha={self.S}"]),
                                               ("DELETE", f"repos/{self.P}/git/refs/heads/publish/{self.S}", [])])
-        judging = {f"GET repos/{self.P}/actions/workflows/hive.yml/runs?per_page=20": {"workflow_runs": [
+        judging = {f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
                        {"id": 8, "status": "in_progress", "created_at": "2026-11-12T11:55:00Z", "run_started_at": "2026-11-12T11:55:00Z"}]},
                    f"GET repos/{self.P}/actions/runs/8/jobs?per_page=100": {"jobs": [{"name": "hive / plan", "status": "completed"},
                                                                                     {"name": "hive / judge", "status": "in_progress"}]}}
         written = {**judging, f"GET repos/{self.P}/actions/runs/8/jobs?per_page=100": {"jobs": [
             {"name": "hive / apply", "status": "completed"}, {"name": "next / next", "status": "in_progress"}]}}
-        ghost = {f"GET repos/{self.P}/actions/workflows/hive.yml/runs?per_page=20": {"workflow_runs": [
+        ghost = {f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
             {"id": 8, "status": "in_progress", "created_at": "2026-11-12T04:00:00Z", "run_started_at": None}]}}
         for case, more, expected in (("a run judges", judging, (11, "WAIT", "window")), ("a run has written, only asks for the next", written, (0, "MERGED", None)),
                                      ("a ghost", ghost, (0, "MERGED", None)),
@@ -29973,6 +29980,11 @@ sys.exit(done.returncode)
                                      ("a change of .github/", self.open_pull(files=("lib.c", ".github/workflows/hive.yml")), (10, "PERSON", "person")),
                                      ("a change of the settings", self.open_pull(files=("hive/project.json",)), (10, "PERSON", "person")),
                                      ("files not all listed", self.open_pull(changed=150), (10, "PERSON", "person")),
+                                     ("a file renamed out of .github/", self.open_pull(files=(("ci.yml", ".github/workflows/ci.yml"),)), (10, "PERSON", "person")),
+                                     ("a run begins between the two reads", {f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"__seq__": [
+                                         {"workflow_runs": []}, judging[f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20"]]},
+                                         f"GET repos/{self.P}/actions/runs/8/jobs?per_page=100": judging[f"GET repos/{self.P}/actions/runs/8/jobs?per_page=100"]},
+                                      (11, "WAIT", "window")),
                                      ("its head moved", self.open_pull(head="8" * 40), (11, "WAIT", "moved"))):
             with self.subTest(case):
                 state = {**self.open_pull(), **more}
@@ -30038,7 +30050,8 @@ sys.exit(done.returncode)
                 code, said, asked = self.publish(self.world(), *argv)
                 self.assertEqual((code, said.split(" ")[0], asked), (2, "REFUSED", []), said)
         code, said, asked = self.publish(self.world(**{f"GET repos/{self.P}": {"__fail__": 404}}), "--project", self.P, "--sha", self.S)
-        self.assertEqual((code, said), (2, "CANNOT github asked=repository: GitHub's API did not answer: call again at the next tick"))
+        self.assertEqual((code, said), (2, "CANNOT github asked=repository: GitHub's API did not answer (is gh signed in? gh auth status): call again at "
+                                       "the next tick"))
         code, said, _ = self.publish(self.world(**{f"GET repos/{self.P}/contents/hive/project.json?ref=stable": {"branch": "a b"}}), "--project", self.P)
         self.assertEqual((code, said.split(":")[0]), (2, "CANNOT github asked=settings"))
         code, said, _ = self.publish(self.world(), "--project", self.P, gh=False)

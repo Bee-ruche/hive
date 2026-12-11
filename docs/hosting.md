@@ -322,8 +322,13 @@ refuses a commit that branch does not hold. Each call:
    branch itself, opened, then merged as in 2;
 4. says `DONE` once the hive's branch holds the published one.
 
-A pull request whose files include `.github/` or `hive/project.json`, or whose files cannot all be listed, is never
-merged here: `PERSON … state=person`. Nor one a person closed: no other is opened for the same commit. Only the
+A pull request whose files include `.github/` or `hive/project.json` (by its name or its name before a rename), or
+whose files cannot all be listed (more than 100: a first large publication is a person's), is never merged here:
+`PERSON … state=person`. « Green » is every check run on its head commit over and none failed, at least one: it is the
+project's required check only where the published branch's ruleset requires it (section 6 of the architect's guide), as
+it should; a pull request into the hive's branch that no check ever runs on becomes `no-check` after an hour, a person's.
+A person who merges one of these pull requests by hand merges it plainly too (a merge commit): a squash or a rebase
+leaves the acceptances due for ever, as `due` follows them by ancestry. Nor one a person closed: no other is opened for the same commit. Only the
 project's own pull request counts: from its own repository (a fork may name a branch `publish/<sha>` too), of that
 branch and at that commit. It prints one line, `<WORD> <publish|sync> name=value…: what next`, and ends with 0
 (`OPENED`, `MERGED`, `DONE`), 10 (`READY`: call again with `--merge`; `PERSON`: why in `state=`), 11 (`WAIT`: checks

@@ -33,6 +33,8 @@
 # verbose, no allexport, no function brought in from the environment under a program's name.
 { builtin set +x +v +a; } 2>/dev/null
 builtin unset BASH_ENV ENV CDPATH  # (not BASH_XTRACEFD: unsetting it closes the descriptor it names, stdout itself if 1)
+# gh asks github.com, of the project named here: no host, repository or other token taken from the caller's environment.
+builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 set -u
 export LC_ALL=C
@@ -69,9 +71,9 @@ now="$(date -u +%s)"
 ask() {  # ask VAR WHAT PATH [JQ]: one question to GitHub's API by gh (GET); its answer in VAR, or the line CANNOT
   local got_
   if [ $# -ge 4 ]; then
-    got_="$("$gh" api --method GET "$3" --jq "$4" 2>/dev/null)" || line CANNOT github "asked=$2" "GitHub's API did not answer: call again at the next tick" 2
+    got_="$("$gh" api --method GET "$3" --jq "$4" 2>/dev/null)" || line CANNOT github "asked=$2" "GitHub's API did not answer (is gh signed in? gh auth status): call again at the next tick" 2
   else
-    got_="$("$gh" api --method GET "$3" 2>/dev/null)" || line CANNOT github "asked=$2" "GitHub's API did not answer: call again at the next tick" 2
+    got_="$("$gh" api --method GET "$3" 2>/dev/null)" || line CANNOT github "asked=$2" "GitHub's API did not answer (is gh signed in? gh auth status): call again at the next tick" 2
   fi
   printf -v "$1" '%s' "$got_"
 }
@@ -96,7 +98,7 @@ ask hive_tip branch "repos/$project/branches/$hive" .commit.sha
 window() {  # status 0 when no run of the caller's workflow plans, records, judges or writes (a run not over after six
   # hours is a ghost, a run waiting for its turn has read nothing, a run whose job apply is over writes nothing more)
   local runs id status jobs
-  ask runs runs "repos/$project/actions/workflows/$workflow/runs?per_page=20" \
+  ask runs runs "repos/$project/actions/workflows/$workflow/runs?branch=$published&per_page=20" \
     ".workflow_runs[] | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) < 21600) | \"\(.id) \(.status)\""
   while read -r id status; do
     [ -n "${id:-}" ] || continue
@@ -125,9 +127,9 @@ EOF
   if [ "${open:-}" != open ] || [ "${at:-}" != "$head" ]; then state=moved; return; fi
   if [ "$draft" = true ]; then state=draft; return; fi
   if ! [[ "$changed" =~ ^[0-9]{1,6}$ ]]; then state=person; return; fi
-  ask files files "repos/$project/pulls/$pr/files?per_page=100" '.[].filename'
+  ask files files "repos/$project/pulls/$pr/files?per_page=100" '.[] | "\(.filename)\t\(.previous_filename // "")"'
   count="$(printf '%s\n' "$files" | grep -c . || true)"
-  protected="$(printf '%s\n' "$files" | grep -c -E '^(\.github/|hive/project\.json$)' || true)"
+  protected="$(printf '%s\n' "$files" | grep -c -E '(^|'$'\t'')(\.github/|hive/project\.json('$'\t''|$))' || true)"  # (a file's name, or its name before a rename)
   if [ "$count" != "$changed" ] || [ "$protected" != 0 ]; then state=person; return; fi  # (a list cut short, or a person's files)
   ask checks checks "repos/$project/commits/$head/check-runs?per_page=100" \
     '[.total_count, (.check_runs | length), ([.check_runs[] | select(.status != "completed")] | length), ([.check_runs[] | select(.status == "completed" and ((.conclusion // "") as $c | ["success", "neutral", "skipped"] | index($c) | not))] | length)] | @tsv'
