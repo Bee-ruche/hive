@@ -17231,10 +17231,12 @@ class TestTheMap(unittest.TestCase):
 
     def test_the_cutters_settings(self):
         load = lambda cutter: hive.config_of({**CONFIG, "cutter": cutter}, "hive/project.json")  # noqa: E731
-        self.assertEqual(load({"floors": {"gain": 0.02}, "changes": 3})["cutter"], {"floors": {"gain": 0.02}, "changes": 3, "open": 10, "open_more": 0, "context_chars": 2000})
+        self.assertEqual(load({"floors": {"gain": 0.02}, "changes": 3})["cutter"], {"floors": {"gain": 0.02}, "changes": 3, "open": 10, "open_more": 0, "context_chars": 2000, "plan_complete": False})
+        self.assertIs(load({"plan_complete": True})["cutter"]["plan_complete"], True)
         self.assertIsNot(load({})["cutter"]["floors"], hive.DEFAULTS["cutter"]["floors"], "a project's floors are its own")
         for bad in ({"floors": {"speed": 0.02}}, {"floors": {"gain": "much"}}, {"floors": ["gain"]}, {"floors": {"sure_gain": 1}}, {"changes": 0},
-                    {"open": True}, {"pace": 1}, {"open_more": -1}, {"open_more": True}, {"open_more": None}):
+                    {"open": True}, {"pace": 1}, {"open_more": -1}, {"open_more": True}, {"open_more": None},
+                    {"plan_complete": 1}, {"plan_complete": "true"}, {"plan_complete": None}):
             with self.subTest(bad), self.assertRaises(hive.HiveError):
                 load(bad)
 
@@ -29815,6 +29817,10 @@ class TestWhatIsDue(Base):
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": 0}):
             lines = self.due()[1]
         self.assertIn("the plan is complete", next(line for line in lines if line.startswith("NOTE backlog")))
+        self.published_file(self.CALLER, self.caller(self.old_pin))
+        self.synced()
+        self.assertIn(("DUE", "plan-complete"), [(e[0], e[1]) for e in self.items(self.due()[1])],
+                      "on a pin that does not know the key, the project's run refuses the whole file: due says so too")
 
     def test_a_feed_whose_time_stops_moving_while_no_run_goes(self):
         workflow = f"repos/{self.PROJECT}/actions/workflows/hive.yml"
@@ -30506,8 +30512,22 @@ class TestTheTick(unittest.TestCase):
     error, and ends with the code it is given."""
 
     SCRIPT = REGISTRY / "tools/hive/due-tick.sh"
-    DOCKER = ("#!/bin/sh\necho \"$*\" >> \"$FAKE/docker.log\"\ncase \"$1\" in\n  image) exit 0 ;;\n  run) cat > /dev/null; echo \"git: a word of git\" >&2; "
-              "printf '%s\\n' \"NOTE read published=x lines=7 since=7\" \"DUE pin key=pin:aaaaaaaaaaaa behind=1: tell\" \"$FAKE_NEXT\"; exit \"$FAKE_CODE\" ;;\nesac\n")
+    DOCKER = r'''#!/bin/sh
+echo "$*" >> "$FAKE/docker.log"
+case "$1" in
+  image) exit 0 ;;
+  run)
+    cat > /dev/null
+    # (the running script written over in place, the same file: an editor, a system that rewrites in place)
+    # (longer than the script, a command on every line: wherever bash would read on, it would run one)
+    if [ -n "$FAKE_OVERWRITE" ]; then
+      i=0; while [ $i -lt 500 ]; do echo 'echo REPLACED; exit 42'; i=$((i + 1)); done > "$FAKE_OVERWRITE"
+    fi
+    echo "git: a word of git" >&2
+    printf '%s\n' "NOTE read published=x lines=7 since=7" "DUE pin key=pin:aaaaaaaaaaaa behind=1: tell" "$FAKE_NEXT"
+    exit "$FAKE_CODE" ;;
+esac
+'''
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="tick-"))
@@ -30538,7 +30558,7 @@ class TestTheTick(unittest.TestCase):
         return ran.returncode, ran.stdout, ran.stderr, log.read_text() if log.exists() else ""
 
     def notes(self, suffix):
-        path = self.home / ".hive/due" / f"Bee-ruche-toy.{suffix}"
+        path = self.home / ".hive/due" / f"Bee-ruche__toy.{suffix}"
         return path.read_text() if path.exists() else None
 
     def test_a_tick_keeps_dues_lines_its_next_line_and_its_exit_code(self):
@@ -30562,15 +30582,34 @@ class TestTheTick(unittest.TestCase):
                 self.assertEqual(self.tick("Bee-ruche/toy", code=given)[0], said)
 
     def test_what_it_does_not_take(self):
-        for argv in ((), ("a b",), ("Bee-ruche/toy", "--cpus", "two"), ("Bee-ruche/toy", "--memory", "2"), ("Bee-ruche/toy", "--force"),
+        for argv in ((), ("a b",), ("Bee-ruche/toy", "--cpus", "two"), ("Bee-ruche/toy", "--memory", "2"), ("Bee-ruche/toy", "--memory", "1g"), ("Bee-ruche/toy", "--force"),
                      ("Bee-ruche/toy", "Bee-ruche/other"), ("Bee-ruche/toy", "--cpus")):
             with self.subTest(argv=argv):
                 code, out, err, log = self.tick(*argv)
                 self.assertEqual((code, log), (2, ""), err)
         (self.home / ".hive/due").mkdir(parents=True)
-        (self.home / ".hive/due/Bee-ruche-toy.args").write_text("--since 1; rm -rf /\n")
+        (self.home / ".hive/due/Bee-ruche__toy.args").write_text("--since 1; rm -rf /\n")
         code, out, err, log = self.tick("Bee-ruche/toy")
         self.assertEqual((code, log), (2, ""), "notes that are not due's arguments: nothing runs")
+
+    def test_the_script_overwritten_in_place_while_it_runs_changes_nothing_of_the_tick(self):
+        """The same file written over while the tick runs (an editor, a system that rewrites in place): bash has read main
+        whole before it runs it, so the tick that began goes on as it began."""
+        script = self.hive / "tools/hive/due-tick.sh"
+        code, out, err, log = self.tick("Bee-ruche/toy", more={"FAKE_OVERWRITE": str(script)})
+        self.assertEqual((code, "REPLACED" in out), (10, False), (out, err))
+        self.assertIn("REPLACED", script.read_text(), "the file was written over while it ran")
+
+    def test_notes_written_on_windows_and_a_lock_left_behind(self):
+        (self.home / ".hive/due").mkdir(parents=True)
+        (self.home / ".hive/due/Bee-ruche__toy.args").write_bytes(b"--since 3 --told pin:aaaaaaaaaaaa\r\n")
+        lock = self.home / ".hive/architect.lock"
+        lock.mkdir()
+        os.utime(lock, (time.time() - 3600, time.time() - 3600))
+        code, out, err, log = self.tick("Bee-ruche/toy")
+        self.assertEqual(code, 10, err)
+        self.assertIn("ARGS=--since 3 --told pin:aaaaaaaaaaaa -w", log, "the line's carriage return taken off")
+        self.assertFalse(lock.exists(), "a lock an hour old is taken over, and given back")
 
     def test_the_hive_taken_afresh_rewrites_the_script_and_the_tick_that_began_goes_on(self):
         (self.seed / "tools/hive/due-tick.sh").write_text("#!/usr/bin/env bash\necho REPLACED\nexit 42\n")

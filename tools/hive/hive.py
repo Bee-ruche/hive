@@ -14455,6 +14455,10 @@ def due(out, args, project, repo):
                         "the person looks" if level == "DUE" else "come back at the next tick",
                         key=f"sync:{pull[0]}:{what}" if level == "DUE" else None)
 
+    # cutter.plan_complete on a pin that does not know it: the project's run refuses the whole file (the doctor's plan-complete).
+    if seen.raw is not None and given(seen.raw, "cutter.plan_complete") and pinned_holds(seen, PLAN_MARKER) == "older":
+        out.say("DUE", "plan-complete", [("pin", calls[0][1] if calls else "none")], "cutter.plan_complete is a key the hive the project pins "
+                "does not know, and its run refuses the whole file: take it out, or have the person re-pin", key=f"plan-complete:{(calls[0][1] if calls else 'none')[:12]}")
     # The backlog, counted as the doctor counts it.
     result = tally_of(seen)
     seen.backlog, unread = backlog_at(repo, seen.commit, seen.config, seen.tasks)
