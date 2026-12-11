@@ -29411,7 +29411,7 @@ class TestWhatIsDue(Base):
     LEVELS = ("DUE", "HELD", "WAIT", "NOTE", "CANNOT", "NEXT")
     PROJECT = "Bee-ruche/toy"
     RUNS = f"repos/{PROJECT}/actions/workflows/hive.yml/runs?branch=stable&per_page={hive.DUE_RUNS}"
-    PULLS = f"repos/{PROJECT}/pulls?state=open&per_page=100"
+    PULLS = f"repos/{PROJECT}/pulls?state=open&per_page=100&page=1"
 
     def setUp(self):
         super().setUp()
@@ -29419,6 +29419,10 @@ class TestWhatIsDue(Base):
         self.main = sh("git", "rev-parse", "main", cwd=self.registry).stdout.strip()
         self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 1}})
         self.answers, self.asked = {self.RUNS: ("ok", {"workflow_runs": [self.run_(7, "completed", "success")]}), self.PULLS: ("ok", [])}, []
+
+    def own_run(self, commit, pr=12):
+        """What ties a workflow run to the routine's own publication: its repository, its branch and its pull request."""
+        return {"head_repository": {"full_name": self.PROJECT}, "head_branch": f"publish/{commit}", "pull_requests": [{"number": pr}]}
 
     @staticmethod
     def run_(run_id, status, conclusion=None, made="2026-11-12T11:40:00Z"):
@@ -29558,27 +29562,34 @@ class TestWhatIsDue(Base):
                                                                                                "state": "no-pr"})]), "a branch, no pull request")
         pull = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}}
         detail = {**pull, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean", "created_at": "2026-11-12T11:50:00Z"}
-        green = {"total_count": 1, "workflow_runs": [{"status": "completed", "conclusion": "success"}]}
+        green = {"total_count": 1, "workflow_runs": [{**self.own_run(commit), "status": "completed", "conclusion": "success"}]}
         self.answers[self.PULLS] = ("ok", [pull])
         detail_path, checks_path = f"repos/{self.PROJECT}/pulls/12", f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&per_page=100"
         for case, given, checks, level, state in (
                 ("green, mergeable, window open", detail, green, "DUE", "ready"),
-                ("a check runs", detail, {"total_count": 1, "workflow_runs": [{"status": "in_progress", "conclusion": None}]}, "WAIT", "checks"),
+                ("a check runs", detail, {"total_count": 1, "workflow_runs": [{**self.own_run(commit), "status": "in_progress", "conclusion": None}]}, "WAIT", "checks"),
                 ("no check yet, young", detail, {"total_count": 0, "workflow_runs": []}, "WAIT", "checks"),
                 ("no check after an hour", {**detail, "created_at": "2026-11-12T10:30:00Z"}, {"total_count": 0, "workflow_runs": []}, "DUE", "no-check"),
-                ("a check failed", detail, {"total_count": 2, "workflow_runs": [{"status": "completed", "conclusion": "success"},
-                                                                             {"status": "completed", "conclusion": "failure"}]}, "DUE", "check-failed"),
+                ("a check failed", detail, {"total_count": 2, "workflow_runs": [{**self.own_run(commit), "status": "completed", "conclusion": "success"},
+                                                                             {**self.own_run(commit), "status": "completed", "conclusion": "failure"}]}, "DUE", "check-failed"),
                 ("mergeability not computed", {**detail, "mergeable": None, "mergeable_state": "unknown"}, green, "WAIT", "mergeable"),
                 ("a conflict", {**detail, "mergeable": False, "mergeable_state": "dirty"}, green, "DUE", "conflict"),
                 ("a review or a rule blocks it", {**detail, "mergeable_state": "blocked"}, green, "DUE", "blocked"),
                 ("a draft", {**detail, "draft": True}, green, "DUE", "draft"),
                 ("a pull request reopened: the latest run of each workflow", detail, {"total_count": 2, "workflow_runs": [
-                    {"status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 7},
-                    {"status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 9}]}, "DUE", "ready"),
+                    {**self.own_run(commit), "status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 7},
+                    {**self.own_run(commit), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 9}]}, "DUE", "ready"),
                 ("an older run still going, the latest red", detail, {"total_count": 2, "workflow_runs": [
-                    {"status": "in_progress", "conclusion": None, "workflow_id": 4, "run_number": 7},
-                    {"status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 9}]}, "DUE", "check-failed"),
-                ("more checks than one page", detail, {"total_count": 101, "workflow_runs": [{"status": "completed", "conclusion": "success"}]}, "DUE",
+                    {**self.own_run(commit), "status": "in_progress", "conclusion": None, "workflow_id": 4, "run_number": 7},
+                    {**self.own_run(commit), "status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 9}]}, "DUE", "check-failed"),
+                ("a run of the same commit from a fork's pull request", detail, {"total_count": 1, "workflow_runs": [
+                    {**self.own_run(commit), "head_repository": {"full_name": "mallory/toy"}, "pull_requests": [], "status": "completed",
+                     "conclusion": "success"}]}, "WAIT", "checks"),
+                ("a newer green run of another pull request hides nothing", detail, {"total_count": 2, "workflow_runs": [
+                    {**self.own_run(commit), "status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 7},
+                    {**self.own_run(commit, pr=99), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 9}]}, "DUE",
+                 "check-failed"),
+                ("more checks than one page", detail, {"total_count": 101, "workflow_runs": [{**self.own_run(commit), "status": "completed", "conclusion": "success"}]}, "DUE",
                  "checks-many")):
             with self.subTest(case):
                 self.answers.update({detail_path: ("ok", given), checks_path: ("ok", checks)})
@@ -29620,7 +29631,7 @@ class TestWhatIsDue(Base):
         self.answers.update({self.PULLS: ("ok", [pull]),
                              f"repos/{self.PROJECT}/pulls/12": ("ok", {**pull, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean"}),
                              f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&per_page=100": ("ok", {"total_count": 1, "workflow_runs": [
-                                 {"status": "completed", "conclusion": "success"}]})})
+                                 {**self.own_run(commit), "status": "completed", "conclusion": "success"}]})})
         jobs = f"repos/{self.PROJECT}/actions/runs/8/jobs?per_page=100"
 
         def job(name, status):
@@ -29799,6 +29810,28 @@ class TestWhatIsDue(Base):
         code, lines = self.due(offline=True)
         self.assertEqual((code, [(e[0], e[1], e[2].get("state")) for e in self.items(lines) if e[0] in ("DUE", "WAIT")]),
                          (hive.DUE_ACT, [("DUE", "publish", "open")]), "offline, a publication open stays due until it is published")
+
+    def test_open_pull_requests_are_read_page_after_page(self):
+        self.quiet_project()
+        other = {"number": 1, "head": {"ref": "x", "sha": "f" * 40, "repo": {"full_name": "someone/toy"}}, "base": {"ref": "stable"}}
+        page = f"repos/{self.PROJECT}/pulls?state=open&per_page=100&page="
+        self.answers.update({self.PULLS: ("ok", [other] * 100), page + "2": ("ok", [other] * 3)})
+        code, lines = self.due()
+        self.assertEqual((code, [p for p in self.asked if p.startswith(page)]), (0, [page + "1", page + "2"]))
+        self.answers.update({page + str(n): ("ok", [other] * 100) for n in range(1, hive.DUE_PULL_PAGES + 1)})
+        code, lines = self.due()
+        self.assertEqual((code, [(e[1], e[2]["answer"]) for e in self.items(lines, "CANNOT")]), (2, [("github", "too-many")]),
+                         "a list still full after the last page cannot be told whole")
+
+    def test_a_key_too_long_for_a_key_is_its_digest(self):
+        long_task = "a" * 90 + "-0001"
+        self.quiet_project()
+        real = hive.tally_of
+        with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "stuck": [long_task], "released_by_all": []}):
+            code, lines = self.due()
+        key = [e[2]["key"] for e in self.items(lines, "DUE")][0]
+        self.assertEqual(key, "stuck:" + hashlib.sha256(f"stuck:{long_task}".encode()).hexdigest()[:16])
+        self.assertTrue(hive.DUE_KEY.match(key), "a key due takes back with --told")
 
     def test_it_runs_on_linux_alone(self):
         err = io.StringIO()
