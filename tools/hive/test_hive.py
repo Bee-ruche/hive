@@ -22156,9 +22156,11 @@ class TestTheDoctor(Base):
         self.assertIn("the doctor runs at that same commit", self.text(self.doctor()[1], "hive-commit"))
         self.published_file(self.CALLER, self.caller(self.off_main))
         code, lines = self.doctor()
-        self.assertEqual((code, self.word(lines, "hive-commit")), (0, "CANNOT"), lines)
+        self.assertEqual((code, self.word(lines, "hive-commit"), self.word(lines, "pin")), (1, "CANNOT", "WRONG"), lines)
+        self.assertIn("not a commit of the hive's main", self.text(lines, "pin"), "a pin off main: what the hive advises cannot hold it")
         self.published_file(self.CALLER, self.caller("e" * 40))
-        self.assertEqual(self.word(self.doctor()[1], "hive-commit"), "CANNOT")
+        lines = self.doctor()[1]
+        self.assertEqual((self.word(lines, "hive-commit"), self.word(lines, "pin")), ("CANNOT", "WRONG"))
         copy = Path(self.tmp.name) / "hive-copy"
         shutil.copytree(self.registry, copy, ignore=shutil.ignore_patterns(".git"))
         self.published_file(self.CALLER, self.caller())
@@ -29883,6 +29885,29 @@ class TestWhatIsDue(Base):
         self.assertIn(("CANNOT", "pin"), [(e[0], e[1]) for e in self.items(self.due()[1])])
         sh("env", "GIT_COMMITTER_DATE=2030-01-01T00:00:00Z", "git", "commit", "--quiet", "--allow-empty", "-m", "a date to come", cwd=self.registry)
         self.assertEqual([e[2]["days"] for e in self.items(self.due()[1]) if e[1] == "pin" and e[0] == "NOTE"], ["11"], "a date to come is not counted")
+        main = advise(json.dumps({"advised": self.main, "holes": ["f" * 40]}))
+        self.assertEqual([(e[0], e[2]["why"]) for e in self.items(self.due(offline=True)[1]) if e[1] == "pin"], [("DUE", "advised")],
+                         "what the hive advises is due offline too (the signal's view): git alone reads it")
+        code, lines = TestTheDoctor.doctor(self, registry=self.registry)
+        self.assertEqual((code, [line.split(":")[0] for line in lines if line.split(" ")[1:2] == ["pin:"]]), (1, ["MISSING pin"]),
+                         "the doctor: a newer pin advised is missing")
+        self.published_file(".github/workflows/other.yml", self.caller(main).replace("name: Hive", "name: Other"))
+        self.synced()
+        self.assertEqual(sorted((e[0], e[2].get("why")) for e in self.items(self.due()[1]) if e[1] == "pin"), [("DUE", "advised")],
+                         "each pin read: the one advised against is due, the one at main says nothing")
+        self.published_file(".github/workflows/other.yml", None)
+        for pin, why in (("e" * 40, "offmain"), ("f" * 40, "hole")):
+            self.published_file(self.CALLER, self.caller(pin))
+            self.synced()
+            self.assertEqual([(e[0], e[2]["why"]) for e in self.items(self.due()[1]) if e[1] == "pin"], [("DUE", why)],
+                             "a pin off main is due, and a hole is found first, off main or not")
+            code, lines = TestTheDoctor.doctor(self, registry=self.registry)
+            self.assertEqual([line.split(":")[0] for line in lines if line.split(" ")[1:2] == ["pin:"]], ["WRONG pin"])
+        self.published_file(self.CALLER, self.caller(self.hive_commit))
+        self.synced()
+        advise(json.dumps({"advised": "d" * 40}))
+        self.assertEqual([(e[0], e[2].get("why")) for e in self.items(self.due()[1]) if e[1] == "pin"], [("CANNOT", None), ("NOTE", None)],
+                         "an « advised » the clone does not hold: CANNOT, never every project due")
 
     def test_a_feed_whose_time_stops_moving_while_no_run_goes(self):
         workflow = f"repos/{self.PROJECT}/actions/workflows/hive.yml"
