@@ -29558,21 +29558,27 @@ class TestWhatIsDue(Base):
                                                                                                "state": "no-pr"})]), "a branch, no pull request")
         pull = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}}
         detail = {**pull, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean", "created_at": "2026-11-12T11:50:00Z"}
-        green = {"total_count": 1, "check_runs": [{"status": "completed", "conclusion": "success"}]}
+        green = {"total_count": 1, "workflow_runs": [{"status": "completed", "conclusion": "success"}]}
         self.answers[self.PULLS] = ("ok", [pull])
-        detail_path, checks_path = f"repos/{self.PROJECT}/pulls/12", f"repos/{self.PROJECT}/commits/{commit}/check-runs?per_page=100"
+        detail_path, checks_path = f"repos/{self.PROJECT}/pulls/12", f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&per_page=100"
         for case, given, checks, level, state in (
                 ("green, mergeable, window open", detail, green, "DUE", "ready"),
-                ("a check runs", detail, {"total_count": 1, "check_runs": [{"status": "in_progress", "conclusion": None}]}, "WAIT", "checks"),
-                ("no check yet, young", detail, {"total_count": 0, "check_runs": []}, "WAIT", "checks"),
-                ("no check after an hour", {**detail, "created_at": "2026-11-12T10:30:00Z"}, {"total_count": 0, "check_runs": []}, "DUE", "no-check"),
-                ("a check failed", detail, {"total_count": 2, "check_runs": [{"status": "completed", "conclusion": "success"},
+                ("a check runs", detail, {"total_count": 1, "workflow_runs": [{"status": "in_progress", "conclusion": None}]}, "WAIT", "checks"),
+                ("no check yet, young", detail, {"total_count": 0, "workflow_runs": []}, "WAIT", "checks"),
+                ("no check after an hour", {**detail, "created_at": "2026-11-12T10:30:00Z"}, {"total_count": 0, "workflow_runs": []}, "DUE", "no-check"),
+                ("a check failed", detail, {"total_count": 2, "workflow_runs": [{"status": "completed", "conclusion": "success"},
                                                                              {"status": "completed", "conclusion": "failure"}]}, "DUE", "check-failed"),
                 ("mergeability not computed", {**detail, "mergeable": None, "mergeable_state": "unknown"}, green, "WAIT", "mergeable"),
                 ("a conflict", {**detail, "mergeable": False, "mergeable_state": "dirty"}, green, "DUE", "conflict"),
                 ("a review or a rule blocks it", {**detail, "mergeable_state": "blocked"}, green, "DUE", "blocked"),
                 ("a draft", {**detail, "draft": True}, green, "DUE", "draft"),
-                ("more checks than one page", detail, {"total_count": 101, "check_runs": [{"status": "completed", "conclusion": "success"}]}, "DUE",
+                ("a pull request reopened: the latest run of each workflow", detail, {"total_count": 2, "workflow_runs": [
+                    {"status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 7},
+                    {"status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 9}]}, "DUE", "ready"),
+                ("an older run still going, the latest red", detail, {"total_count": 2, "workflow_runs": [
+                    {"status": "in_progress", "conclusion": None, "workflow_id": 4, "run_number": 7},
+                    {"status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 9}]}, "DUE", "check-failed"),
+                ("more checks than one page", detail, {"total_count": 101, "workflow_runs": [{"status": "completed", "conclusion": "success"}]}, "DUE",
                  "checks-many")):
             with self.subTest(case):
                 self.answers.update({detail_path: ("ok", given), checks_path: ("ok", checks)})
@@ -29613,7 +29619,7 @@ class TestWhatIsDue(Base):
         pull = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}}
         self.answers.update({self.PULLS: ("ok", [pull]),
                              f"repos/{self.PROJECT}/pulls/12": ("ok", {**pull, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean"}),
-                             f"repos/{self.PROJECT}/commits/{commit}/check-runs?per_page=100": ("ok", {"total_count": 1, "check_runs": [
+                             f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&per_page=100": ("ok", {"total_count": 1, "workflow_runs": [
                                  {"status": "completed", "conclusion": "success"}]})})
         jobs = f"repos/{self.PROJECT}/actions/runs/8/jobs?per_page=100"
 
@@ -29669,9 +29675,7 @@ class TestWhatIsDue(Base):
         self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})],
                          "a pull request of another branch at that commit is not the routine's own")
         self.answers.update({self.PULLS: ("ok", [pull]),
-                             f"repos/{self.PROJECT}/pulls/5": ("ok", {**pull, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean"}),
-                             f"repos/{self.PROJECT}/commits/{published}/check-runs?per_page=100": ("ok", {"total_count": 1, "check_runs": [
-                                 {"status": "completed", "conclusion": "success"}]})})
+                             f"repos/{self.PROJECT}/pulls/5": ("ok", {**pull, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean"})})
         self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": "sync:5:ready", "pr": "5", "commit": published, "state": "ready"})])
         self.published_file(self.CALLER, self.caller() + "# a change of the caller\n")
         published = sh("git", "rev-parse", "refs/heads/stable", cwd=self.w.upstream).stdout.strip()
@@ -29686,6 +29690,9 @@ class TestWhatIsDue(Base):
         self.assertEqual(self.items(lines, "DUE"), [("DUE", "pin", {"key": f"pin:{self.main[:12]}", "behind": "1", "pin": self.hive_commit,
                                                                     "main": self.main})])
         self.assertEqual(self.due("--told", f"pin:{self.main[:12]}")[0], 0, "told once, then held")
+        code, lines = self.due(offline=True)
+        self.assertEqual((code, [(e[0], e[1]) for e in self.items(lines) if e[1] == "pin"]), (0, [("NOTE", "pin")]),
+                         "offline (the signal's view, which keeps no --told), the pin is a notice")
         self.quiet_project()
         self.w.set_config({"protected": ["tests/**", "bee/**"]})
         self.w.publish()
@@ -29737,6 +29744,11 @@ class TestWhatIsDue(Base):
         code, lines = self.due("--since", "2", "--told", "trouble:2", "--told", "trouble:3")
         self.assertEqual((code, lines[-1]), (0, "NEXT --since 3 --told trouble:3"), "a line before the cursor is no longer read")
         self.assertEqual(self.due("--since", "3")[0], 0)
+        self.answers[self.RUNS] = ("bound", None)
+        code, lines = self.due("--since", "3", "--told", "trouble:2", "--told", "backlog:9:9")
+        self.assertEqual((code, lines[-1]), (2, "NEXT --since 3 --told trouble:2 --told backlog:9:9"),
+                         "a reading that failed keeps every key given: nothing handled wakes again at the next good tick")
+        self.answers[self.RUNS] = ("ok", {"workflow_runs": [self.run_(7, "completed", "success")]})
         code, lines = self.due("--since", "9")
         self.assertEqual((code, lines[-1]), (0, "NEXT --since 3"))
         self.assertIn("ledger", [e[1] for e in self.items(lines, "NOTE")], "a number beyond the ledger's end is not this ledger's")
