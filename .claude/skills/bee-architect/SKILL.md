@@ -118,7 +118,7 @@ architect read so:
   acceptance: the private check of `<branch>` at the newest accepted commit (held-out cases by the charter's procedure,
   in a container with no network, and the sources since the last publication, `hive.py notes`), then
   `tools/hive/publish.sh --sha <that commit>`, which opens `publish/<sha>` and its pull request, merges it plainly with
-  `--merge` once green, mergeable and between runs, then brings `<published>` into `<branch>`, one step per call. The
+  `--merge` once green, mergeable and between runs (never `--admin`, never by a bypass of `<published>`'s rule), then brings `<published>` into `<branch>`, one step per call. The
   session passes `--merge` only where the person's brief lets it merge publications; a pull request that changes
   `.github/` or `hive/project.json` (`state=person`) waits for the person, as above, and the session tells them. A commit
   that fails the check is reverted on `<branch>` by pull request, its subject written as a new task ("9. What stays the

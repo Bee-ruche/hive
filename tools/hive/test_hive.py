@@ -29447,7 +29447,7 @@ class TestWhatIsDue(Base):
     LEVELS = ("DUE", "HELD", "WAIT", "NOTE", "CANNOT", "NEXT")
     # signal.sh's own pattern of a line of due's (TestTheSignal holds it there, word for word), read as Python reads it: in a bracket,
     # bash's ERE takes the backslash as itself.
-    SIGNAL_SHAPE = r"\A(DUE|HELD|WAIT|NOTE|CANNOT) [a-z][a-z-]{0,23}( [a-z_]{1,24}=[A-Za-z0-9._:+-]{1,80}){0,8}(: [^\\`@#]{0,600})?\Z"
+    SIGNAL_SHAPE = r"\A(DUE|HELD|WAIT|NOTE|CANNOT) [a-z][a-z-]{0,23}( [a-z_]{1,24}=[A-Za-z0-9._:+-]{1,200}){0,8}(: [^\\`@#]{0,600})?\Z"
     PROJECT = "Bee-ruche/toy"
     RUNS = f"repos/{PROJECT}/actions/workflows/hive.yml/runs?branch=stable&per_page={hive.DUE_RUNS}"
     PULLS = f"repos/{PROJECT}/pulls?state=open&per_page=100&page=1"
@@ -30209,7 +30209,8 @@ class TestTheSignal(unittest.TestCase):
         os.chmod(folder / "bin/gh", 0o755)
         (folder / "bin/date").write_text(f"#!/bin/sh\necho {NOW}\n")
         os.chmod(folder / "bin/date", 0o755)
-        for name, found in (("grep", shutil.which("grep")), ("head", shutil.which("head")), ("jq", shutil.which("jq")), ("python3", sys.executable)):
+        for name, found in (("grep", shutil.which("grep")), ("head", shutil.which("head")), ("sha256sum", shutil.which("sha256sum")),
+                            ("cut", shutil.which("cut")), ("jq", shutil.which("jq")), ("python3", sys.executable)):
             os.symlink(found, folder / "bin" / name)
         (folder / "world.json").write_text(json.dumps({self.RECENT: [], f"POST repos/{self.P}/issues": {"number": 41}, f"PATCH repos/{self.P}/issues/3": {},
                                                        f"POST repos/{self.P}/issues/3/comments": {}, **world}))
@@ -30273,8 +30274,24 @@ class TestTheSignal(unittest.TestCase):
                    "DUE accept key=accept:eeeeeeeeeeee task=<b>x</b>: angle brackets in a field\n"
                    "MERGE accept key=accept:ffffffffffff: another level\n"
                    "DUE accept key=accept:111111111111 task=toy-0002: plain\n")
-        _, _, writes, _ = self.signal({self.ISSUES: []}, "write", "due.txt", "10", due=hostile)
-        self.assertEqual(writes[0][2]["body"].split("```\n")[1].splitlines(), ["DUE accept key=accept:111111111111 task=toy-0002: plain"])
+        _, said, writes, _ = self.signal(self.issue(keys="accept:111111111111"), "write", "due.txt", "10", due=hostile)
+        self.assertEqual((writes, said.startswith("::warning::signal: 5 line(s) of due's output are not of the shape")), ([], True),
+                         "it fails closed: a line that should have counted leaves the issue as it is, never closed as nothing due")
+        only = f"NOTE read published={self.A} branch={self.B} state={self.A} lines=12 since=10\nDUE accept key=accept:x task=toy-0001: see #3\n"
+        _, said, writes, _ = self.signal(self.issue(keys="accept:111111111111"), "write", "due.txt", "10", due=only)
+        self.assertEqual((writes, said.startswith("::warning::signal: ")), ([], True), "exit 10 with no line read: left as it is")
+        nokey = f"NOTE read published={self.A} branch={self.B} state={self.A} lines=12 since=10\n"
+        _, said, writes, _ = self.signal(self.issue(keys="accept:111111111111"), "write", "due.txt", "10", due=nokey)
+        self.assertEqual((writes, "no key of its was read" in said), ([], True))
+
+    def test_keys_too_long_for_its_line_are_kept_as_their_digest(self):
+        many = f"NOTE read published={self.A} branch={self.B} state={self.A} lines=12 since=10\n" + "".join(
+            f"DUE stuck key=stuck:{n:04d}{'x' * 70} task=toy-{n:04d} why=failed: cut it\n" for n in range(60))
+        _, _, writes, _ = self.signal({self.ISSUES: []}, "write", "due.txt", "10", due=many)
+        marker = writes[0][2]["body"].splitlines()[-1]
+        self.assertRegex(marker, r"\A<!-- hive-due lines=12 keys=digest:[0-9a-f]{32} -->\Z")
+        _, said, writes, _ = self.signal({**self.issue(), f"GET repos/{self.P}/issues/3": {"body": marker}}, "write", "due.txt", "10", due=many)
+        self.assertEqual(([m for m, _, f in writes], said), (["PATCH"], "signal: issue 3 brought up to date, nothing newly due: nobody notified"))
 
     def test_what_it_cannot_read_leaves_the_issue_as_it_is(self):
         for case, world, argv, due in (("due failed", {self.ISSUES: []}, ("write", "due.txt", "2"), None),
@@ -30305,7 +30322,7 @@ class TestTheSignal(unittest.TestCase):
                 self.assertEqual(((folder / "since.txt").read_text(), writes), (expected, []))
 
     def test_its_pattern_of_dues_lines_is_the_one_dues_tests_hold(self):
-        self.assertIn(r'[[ "$said" =~ ^(DUE|HELD|WAIT|NOTE|CANNOT)\ [a-z][a-z-]{0,23}(\ [a-z_]{1,24}=[A-Za-z0-9._:+-]{1,80}){0,8}(:\ [^\`@#]{0,600})?$ ]]',
+        self.assertIn(r'[[ "$said" =~ ^(DUE|HELD|WAIT|NOTE|CANNOT)\ [a-z][a-z-]{0,23}(\ [a-z_]{1,24}=[A-Za-z0-9._:+-]{1,200}){0,8}(:\ [^\`@#]{0,600})?$ ]]',
                       self.SCRIPT.read_text(encoding="utf-8"), "TestWhatIsDue.SIGNAL_SHAPE holds every line due prints to this pattern")
 
     def test_it_says_no_secret_even_traced(self):
@@ -30320,7 +30337,7 @@ class TestTheSignalWorkflow(unittest.TestCase):
     The file is held by its SHA-256: whoever changes a line changes this test in the same commit."""
 
     PATH = REGISTRY / ".github/workflows/signal.yml"
-    SHA256 = "f2d1b3bd5ac386639dea2e4df46a439b387e4e82710a7f4facf173103b37ce1f"
+    SHA256 = "033c59239b84f6359ed541e4d675942648b8daee606695f6fdaa69f1b7bd015d"
 
     def test_the_file_is_this_one(self):
         self.assertEqual(hashlib.sha256(self.PATH.read_bytes()).hexdigest(), self.SHA256)

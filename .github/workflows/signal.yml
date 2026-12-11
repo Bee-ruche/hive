@@ -7,7 +7,7 @@
 # Bee-ruche/hive's, at a full commit of its main, as the run's jobs do. Two steps are handed the token, and run nothing
 # but tools/hive/signal.sh of that commit with gh: one reads the issue's own count of ledger lines, the other writes
 # the issue. The step between them is handed none: it takes the hive's code at that commit and the project, with no
-# account, and runs hive.py due --offline, which asks GitHub nothing and prints no word a member or a candidate wrote.
+# account (a public project, as every project the hive reads), and runs hive.py due --offline, which asks GitHub nothing and prints no word a member or a candidate wrote.
 # A failure is said and fails nothing: the run never turns red because of this job.
 # tools/hive/test_hive.py (TestTheSignalWorkflow) holds this file word for word: whoever changes a line here changes that
 # test in the same commit, in sight of a reviewer.
@@ -57,7 +57,7 @@ jobs:
           SINCE="$(head -c 16 since.txt 2>/dev/null)"
           if [[ "$SINCE" =~ ^[0-9]{1,9}$ ]]; then since=(--since "$SINCE"); fi
           set +e
-          python3 protocol/tools/hive/hive.py due --offline --project "$REPOSITORY" --repo project --registry protocol "${since[@]}" > due.txt
+          python3 -I protocol/tools/hive/hive.py due --offline --project "$REPOSITORY" --repo project --registry protocol "${since[@]}" > due.txt
           echo "code=$?" >> "$GITHUB_OUTPUT"
           cat due.txt
       - name: The issue, kept (the issues' token, gh alone)

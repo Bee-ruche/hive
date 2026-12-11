@@ -66,10 +66,13 @@ out="$2" code="$3"
 case "$code" in 0|10|11) ;; *) warn "due ended with $code, not 0, 10 or 11: the issue is left as it is (its lines are in this job's log)" ;; esac
 [ -f "$out" ] && [ ! -L "$out" ] || warn "due's output is not a plain file: the issue is left as it is"
 
-lines="" keys="" lines_read=""
+lines="" keys="" lines_read="" odd=0
 while IFS= read -r said || [ -n "$said" ]; do
-  [[ "$said" =~ ^(DUE|HELD|WAIT|NOTE|CANNOT)\ [a-z][a-z-]{0,23}(\ [a-z_]{1,24}=[A-Za-z0-9._:+-]{1,80}){0,8}(:\ [^\`@#]{0,600})?$ ]] || continue
-  [[ "$said" =~ ^[\ -~]*$ ]] || continue
+  if ! [[ "$said" =~ ^(DUE|HELD|WAIT|NOTE|CANNOT)\ [a-z][a-z-]{0,23}(\ [a-z_]{1,24}=[A-Za-z0-9._:+-]{1,200}){0,8}(:\ [^\`@#]{0,600})?$ ]] \
+      || ! [[ "$said" =~ ^[\ -~]*$ ]]; then
+    case "$said" in "DUE "*|"CANNOT "*) odd=$((odd + 1)) ;; esac  # (a line that should have counted: the issue is then left as it is)
+    continue
+  fi
   case "$said" in
     "NOTE read "*)
       read_=" ${said%%: *} "
@@ -79,7 +82,7 @@ while IFS= read -r said || [ -n "$said" ]; do
       key=" ${said%%: *} "
       key="${key#* key=}"
       key="${key%% *}"
-      [[ "$key" =~ ^[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}$ ]] || continue
+      if ! [[ "$key" =~ ^[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}$ ]]; then odd=$((odd + 1)); continue; fi
       keys="$keys $key"
       lines="$lines$said"$'\n' ;;
     "WAIT "*|"CANNOT "*)
@@ -87,12 +90,23 @@ while IFS= read -r said || [ -n "$said" ]; do
   esac
 done < "$out"
 [[ "$lines_read" =~ ^[0-9]{1,9}$ ]] || warn "due's output says no count of the ledger's lines: the issue is left as it is"
+# Fails closed: a DUE or CANNOT line of another shape than due's, or due saying something is due with no key read, never
+# closes the issue as « nothing due ».
+[ "$odd" = 0 ] || warn "$odd line(s) of due's output are not of the shape this script reads: the issue is left as it is (its lines are in this job's log)"
+[ "$code" != 10 ] || [ -n "$keys" ] || warn "due says something is due, and no key of its was read: the issue is left as it is"
+# The keys kept in the issue: themselves, or, when they would not fit the marker's line, their digest (every key is then
+# new when it changes).
+kept="${keys# }"
+if [ "${#kept}" -gt 3500 ]; then kept="digest:$(printf '%s' "$kept" | sha256sum | cut -c1-32)"; fi
 before="${marker#*keys=}"
 before=" ${before% -->} "
 new=""
-for key in $keys; do
-  case "$before" in *" $key "*) ;; *) new="$new $key" ;; esac
-done
+case "$kept" in
+  digest:*) [ "$before" = " $kept " ] || new="$keys" ;;
+  *) for key in $keys; do
+       case "$before" in *" $key "*) ;; *) new="$new $key" ;; esac
+     done ;;
+esac
 
 when="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 if [ -z "$keys" ]; then
@@ -102,7 +116,7 @@ if [ -z "$keys" ]; then
   echo "signal: nothing due: issue $number closed"
   exit 0
 fi
-text="What is due on this project as of $when, as hive.py due says it offline after the run (docs/architect.md, \"Working alone\"). This issue is opened, reopened or commented on when an item is due that it did not list, and closed when nothing is due. The hive's run writes it from the ledger and the project's branches alone."$'\n\n```\n'"$lines"$'```\n\n'"<!-- hive-due lines=$lines_read keys=${keys# } -->"
+text="What is due on this project as of $when, as hive.py due says it offline after the run (docs/architect.md, \"Working alone\"). This issue is opened, reopened or commented on when an item is due that it did not list, and closed when nothing is due. The hive's run writes it from the ledger and the project's branches alone."$'\n\n```\n'"$lines"$'```\n\n'"<!-- hive-due lines=$lines_read keys=$kept -->"
 if [ -z "$found" ]; then
   api made --method POST "repos/$REPOSITORY/issues" -f "title=$TITLE" -f "body=$text" --jq .number
   echo "signal: issue $made opened"

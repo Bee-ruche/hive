@@ -404,7 +404,8 @@ Three tools carry it:
 **The tick**, saved once as `~/.hive/due-tick.sh` (a bash script: Git Bash on Windows, Terminal on macOS, Linux; Docker
 and git, as for the block "On Windows or macOS" below). It takes the hive afresh, runs `due` in the hive's tool image
 on fresh clones of the hive and your project, keeps the `NEXT` line in `~/.hive/due/<owner>-<name>.args`, writes due's
-lines to `~/.hive/due/<owner>-<name>.out`, and ends with due's exit code (3: a clone failed; any other failure, 2). The container has the
+lines to `~/.hive/due/<owner>-<name>.out` (what else the container said goes to `.err`, which the routine does not
+read), and ends with due's exit code (3: a clone failed; any other failure, 2). The container has the
 network (it clones, and asks GitHub's public API about two to six questions with no account) and holds no credential.
 
 ```bash
@@ -431,7 +432,7 @@ docker image inspect "$IMAGE" > /dev/null 2>&1 \
   || { echo "the image could not be built (its output: $NOTES.build): stop" >&2; exit 2; }
 MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
   --cpus 2 --memory 2g --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e PROJECT="$PROJECT" \
-  -e HIVE_COMMIT="$HIVE_COMMIT" -e ARGS="$ARGS" -w /tmp "$IMAGE" sh -s > "$NOTES.out" 2>&1 <<'EOF'
+  -e HIVE_COMMIT="$HIVE_COMMIT" -e ARGS="$ARGS" -w /tmp "$IMAGE" sh -s > "$NOTES.out" 2> "$NOTES.err" <<'EOF'
 git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 3
 git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 3
 python3 -I /tmp/hive/tools/hive/hive.py due --project "$PROJECT" --repo /tmp/repo --registry /tmp/hive $ARGS
@@ -493,8 +494,8 @@ Run the doctor again after a change of the settings, the pin or the judge's file
 the rest of the reading the routine did by hand: the tally, the window, the pull requests' checks.
 
 **Every merge between runs.** A merge to the published branch while a run goes stops that run green, judging nothing,
-and one to the hive's branch while the run writes it makes its push fail. `publish.sh` merges only when no run plans,
-records, judges or writes (it reads the window again right before the merge), and `due` says `WAIT window` while one
+and one to the hive's branch while the run writes it makes its push fail. `publish.sh` merges plainly (never `--admin`, never by a
+bypass of the published branch's rule), and only when no run plans, records, judges or writes (it reads the window again right before the merge), and `due` says `WAIT window` while one
 does; merge your other pull requests the same way, and slow down if runs keep ending on such a notice: merges more
 often than a run lasts let none through. A publication's own merge commit on your published branch is brought into the
 hive's branch as every other commit of it is, by a pull request (`due`'s `sync`, `publish.sh`'s third step).
