@@ -30652,6 +30652,25 @@ esac
                     shutil.rmtree(lock)
         self.assertEqual(sorted(p.name for p in lock.parent.iterdir() if p.name.startswith("architect.lock")), [], "nothing left aside")
 
+    def test_a_put_back_never_lands_inside_a_lock_made_in_that_instant(self):
+        """A rename onto a folder moves into it: a lock made in the instant between the check and the rename would swallow
+        the lock put back. What landed inside is moved back out and left aside, and the new lock is untouched."""
+        base = self.home / ".hive"
+        base.mkdir(parents=True, exist_ok=True)
+        (base / "aside").mkdir()
+        (base / "aside/owner").write_text("old\n")
+        race = "move() { mkdir -p \"$2\"; printf '%s\\n' new > \"$2/owner\"; command mv \"$1\" \"$2\"; }"
+        ran = self.lock(race, f'put_back "{base}/aside" "{base}/lock"; echo "$?"')
+        self.assertEqual((ran.stdout, (base / "lock/owner").read_text(), (base / "aside/owner").read_text(), (base / "lock/aside").exists()),
+                         ("1\n", "new\n", "old\n", False), ran.stderr)
+
+    def test_a_removal_is_tried_again(self):
+        folder = self.home / ".hive/gone"
+        folder.mkdir(parents=True)
+        flaky = f"rm() {{ n=$(cat \"{self.tmp}/r\" 2>/dev/null || echo 0); echo $((n + 1)) > \"{self.tmp}/r\"; [ \"$n\" -ge 2 ] && command rm \"$@\"; return 0; }}; sleep() {{ :; }}"
+        self.lock(flaky, f'remove "{folder}"')
+        self.assertEqual((folder.exists(), (self.tmp / "r").read_text()), (False, "3\n"), "gone at the third try")
+
     def test_the_lock_refreshed_is_never_a_file_made_in_its_place(self):
         lock = self.home / ".hive/architect.lock"
         self.home.joinpath(".hive").mkdir(parents=True, exist_ok=True)

@@ -35,6 +35,25 @@ move() {  # move FROM TO: a rename, tried five times a second apart (on Windows 
   done
 }
 
+put_back() {  # put_back FROM TO: FROM renamed back to TO, unless TO stands there (or came to stand there in that instant:
+  # a rename onto a folder moves into it, so what landed inside is moved back out, and FROM is left aside)
+  [ -e "$2" ] && return 1
+  move "$1" "$2" || return 1
+  if [ -e "$2/${1##*/}" ]; then mv "$2/${1##*/}" "$1" 2>/dev/null; return 1; fi
+  return 0
+}
+
+remove() {  # remove FOLDER: rm -rf, tried five times a second apart (on Windows a file another process reads cannot go at once)
+  local tries=0
+  while [ -e "$1" ]; do
+    rm -rf "$1" 2>/dev/null
+    tries=$((tries + 1))
+    [ -e "$1" ] && [ "$tries" -lt 5 ] && sleep 1
+    [ "$tries" -lt 5 ] || break
+  done
+  return 0
+}
+
 refresh_lock() {  # refresh_lock LOCK: the lock's time made now, if it is still there (never a file made in its place)
   [ -d "$1" ] && touch -c "$1" 2>/dev/null
   return 0
@@ -52,10 +71,10 @@ take_lock() {  # take_lock LOCK TOKEN: 0 once LOCK is ours (its owner file says 
       seen="$(head -n 1 "$lock/owner" 2>/dev/null)" aside="$lock.stale.$token"
       if move "$lock" "$aside"; then
         if [ "$(head -n 1 "$aside/owner" 2>/dev/null)" = "$seen" ] && [ -n "$(find "$aside" -maxdepth 0 -mmin +"$STALE_MINUTES" 2>/dev/null)" ]; then
-          rm -rf "$aside" 2>/dev/null
+          remove "$aside"
           continue
         fi
-        [ -e "$lock" ] || move "$aside" "$lock"
+        put_back "$aside" "$lock"
       fi
     fi
     waited=$((waited + 2))
@@ -67,11 +86,11 @@ take_lock() {  # take_lock LOCK TOKEN: 0 once LOCK is ours (its owner file says 
 give_lock() {  # give_lock LOCK TOKEN: LOCK removed only if, renamed aside first, its owner file says TOKEN; put back otherwise
   local gone="$1.give.$2"
   if ! move "$1" "$gone"; then  # (it would not move: removed in place, if its owner file says TOKEN; never left to jam the ticks)
-    [ "$(head -n 1 "$1/owner" 2>/dev/null)" = "$2" ] && rm -rf "$1" 2>/dev/null
+    [ "$(head -n 1 "$1/owner" 2>/dev/null)" = "$2" ] && remove "$1"
     return 0
   fi
-  if [ "$(head -n 1 "$gone/owner" 2>/dev/null)" = "$2" ]; then rm -rf "$gone" 2>/dev/null
-  else [ -e "$1" ] || move "$gone" "$1"; fi
+  if [ "$(head -n 1 "$gone/owner" 2>/dev/null)" = "$2" ]; then remove "$gone"
+  else put_back "$gone" "$1"; fi
   return 0
 }
 
