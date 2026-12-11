@@ -121,7 +121,7 @@ EOF
 }
 
 state_of() {  # state_of PR HEAD CHECKED: sets state: ready, or what it waits for (checks, mergeable, window, moved), or why a person looks
-  local pr="$1" head="$2" checked="$3" detail open draft mergeable merge at changed old files count protected checks total listed latest going failed
+  local pr="$1" head="$2" checked="$3" detail open draft mergeable merge at changed old files count protected got listed mine full page wf_id run_no run_status run_end latest going failed
   ask detail pull "repos/$project/pulls/$pr" \
     "[.state, (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, (.changed_files | tostring), (if (($now - (.created_at | fromdateiso8601)) > 3600) then \"old\" else \"young\" end)] | @tsv"
   IFS=$'\t' read -r open draft mergeable merge at changed old <<EOF
@@ -138,18 +138,32 @@ EOF
   # branch publish/<sha>, naming this pull request), the latest of each workflow: never the hive's own runs, which name the
   # published tip too, nor a run a stranger's pull request started at the same public commit. The published branch
   # brought to the hive's asks none (CHECKED 0): its commits already passed the published branch's rules.
-  checks=$'0\t0\t0\t0\t0'
-  [ "$checked" = 0 ] || ask checks checks "repos/$project/actions/runs?head_sha=$head&event=pull_request&per_page=100" \
-    "(.workflow_runs | map(select(((.head_repository.full_name // \"\") | ascii_downcase) == \"$lower\" and .head_branch == \"publish/$head\" and any(.pull_requests[]?; .number == $pr)))) as \$o | .total_count as \$t | (\$o | group_by(.workflow_id) | map(max_by(.run_number))) as \$l | [\$t, (.workflow_runs | length), (\$l | length), (\$l | map(select(.status != \"completed\")) | length), (\$l | map(select(.status == \"completed\" and ((.conclusion // \"\") as \$c | [\"success\", \"neutral\", \"skipped\"] | index(\$c) | not))) | length)] | @tsv"
-  IFS=$'\t' read -r total listed latest going failed <<EOF
-$checks
-EOF
-  if ! [[ "${total:-}" =~ ^[0-9]+$ && "${listed:-}" =~ ^[0-9]+$ && "${latest:-}" =~ ^[0-9]+$ && "${going:-}" =~ ^[0-9]+$ && "${failed:-}" =~ ^[0-9]+$ ]]; then
-    line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
+  # Asked by its branch, 100 a page, five pages at most: what strangers add at the same commit is paged past, never
+  # counted (only its own runs decide).
+  mine="" full=1
+  if [ "$checked" != 0 ]; then
+    for page in 1 2 3 4 5; do
+      ask got checks "repos/$project/actions/runs?head_sha=$head&event=pull_request&branch=publish/$head&per_page=100&page=$page" \
+        "(.workflow_runs | length | tostring), (.workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == \"$lower\" and .head_branch == \"publish/$head\" and any(.pull_requests[]?; .number == $pr)) | \"\(.workflow_id) \(.run_number) \(.status) \(.conclusion // \"none\")\")"
+      listed="${got%%$'\n'*}"
+      [[ "$listed" =~ ^[0-9]{1,3}$ ]] || line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
+      if [ "$got" != "$listed" ]; then mine="$mine${got#*$'\n'}"$'\n'; fi
+      if [ "$listed" -lt 100 ]; then full=0; break; fi
+    done
   fi
-  if [ "$total" -gt "$listed" ]; then state=checks-many; return; fi
+  latest=0 going=0 failed=0
+  while read -r wf_id run_no run_status run_end; do  # (the latest run of each workflow: sorted by workflow, newest first)
+    [ -n "${wf_id:-}" ] || continue
+    [[ "$wf_id $run_no $run_status $run_end" =~ ^[0-9]+\ [0-9]+\ [a-z_]+\ [a-z_]+$ ]] || line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
+    latest=$((latest + 1))
+    if [ "$run_status" != completed ]; then going=$((going + 1))
+    else case "$run_end" in success|neutral|skipped) ;; *) failed=$((failed + 1)) ;; esac; fi
+  done <<LIST
+$(printf '%s' "$mine" | grep . | sort -k1,1n -k2,2nr | awk '!seen[$1]++')
+LIST
   if [ "$checked" != 0 ] && [ "$latest" = 0 ]; then
-    if [ "$old" = old ]; then state=no-check; else state=checks; fi
+    if [ "$full" = 1 ]; then state=checks-many
+    elif [ "$old" = old ]; then state=no-check; else state=checks; fi
     return
   fi
   if [ "$going" != 0 ]; then state=checks; return; fi

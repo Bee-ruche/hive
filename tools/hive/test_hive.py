@@ -25,6 +25,7 @@ import tempfile
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 from pathlib import Path
@@ -29519,8 +29520,20 @@ class TestWhatIsDue(Base):
         sh("git", "push", "--quiet", str(self.w.upstream), f"{commit}:refs/heads/{name}", cwd=self.w.seed)
 
     def github(self, path, use_gh=False):
+        """GitHub stood in for: an answer given for the path, or, for open pull requests asked by head and base (as due asks
+        them), the pull requests of self.PULLS (all those open on GitHub) of that head and that base, as GitHub filters them."""
         self.asked.append(path)
-        return self.answers.get(path, ("absent", None))
+        if path in self.answers:
+            return self.answers[path]
+        asked = re.fullmatch(rf"repos/{re.escape(self.PROJECT)}/pulls\?state=open&base=([^&]+)&head=([^&:]+):([^&]+)&per_page=100", path)
+        if asked and self.PULLS in self.answers:
+            how, listed = self.answers[self.PULLS]
+            base, owner, ref = (urllib.parse.unquote(part) for part in asked.groups())
+            return (how, None) if how != "ok" else ("ok", [pull for pull in listed if (pull.get("base") or {}).get("ref") == base
+                                                        and (pull.get("head") or {}).get("ref") == ref
+                                                        and str(((pull.get("head") or {}).get("repo") or {}).get("full_name", "")).split("/")[0].casefold()
+                                                        == owner.casefold()])
+        return "absent", None
 
     def due(self, *more, clone=None, offline=False):
         """(exit code, the lines it printed) of due on a fresh clone of the project, GitHub stood in for (self.answers)."""
@@ -29556,9 +29569,9 @@ class TestWhatIsDue(Base):
         self.quiet_project()
         code, lines = self.due()
         self.assertEqual((code, self.items(lines, "DUE"), self.items(lines, "WAIT"), self.items(lines, "CANNOT")), (0, [], [], []), lines)
-        self.assertEqual(self.asked, [self.RUNS, self.PULLS], "a run over and no pull request: two questions")
+        self.assertEqual(self.asked, [self.RUNS], "a run over, no publication opened, nothing to bring to the hive's branch: one question")
         self.assertEqual(lines[-1], "NEXT --since 0")
-        self.assertIn(("NOTE", "asked", {"questions": "2", "account": "none"}), self.items(lines))
+        self.assertIn(("NOTE", "asked", {"questions": "1", "account": "none"}), self.items(lines))
 
     def test_an_acceptance_is_due_until_the_published_branch_holds_it_whatever_the_routine_noted(self):
         self.quiet_project()
@@ -29605,7 +29618,7 @@ class TestWhatIsDue(Base):
         detail = {**pull, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean", "created_at": "2026-11-12T11:50:00Z"}
         green = {"total_count": 1, "workflow_runs": [{**self.own_run(commit), "status": "completed", "conclusion": "success"}]}
         self.answers[self.PULLS] = ("ok", [pull])
-        detail_path, checks_path = f"repos/{self.PROJECT}/pulls/12", f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&per_page=100"
+        detail_path, checks_path = f"repos/{self.PROJECT}/pulls/12", f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&branch=publish/{commit}&per_page=100&page=1"
         for case, given, checks, level, state in (
                 ("green, mergeable, window open", detail, green, "DUE", "ready"),
                 ("a check runs", detail, {"total_count": 1, "workflow_runs": [{**self.own_run(commit), "status": "in_progress", "conclusion": None}]}, "WAIT", "checks"),
@@ -29629,9 +29642,7 @@ class TestWhatIsDue(Base):
                 ("a newer green run of another pull request hides nothing", detail, {"total_count": 2, "workflow_runs": [
                     {**self.own_run(commit), "status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 7},
                     {**self.own_run(commit, pr=99), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 9}]}, "DUE",
-                 "check-failed"),
-                ("more checks than one page", detail, {"total_count": 101, "workflow_runs": [{**self.own_run(commit), "status": "completed", "conclusion": "success"}]}, "DUE",
-                 "checks-many")):
+                 "check-failed")):
             with self.subTest(case):
                 self.answers.update({detail_path: ("ok", given), checks_path: ("ok", checks)})
                 code, lines = self.due()
@@ -29671,7 +29682,7 @@ class TestWhatIsDue(Base):
         pull = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}}
         self.answers.update({self.PULLS: ("ok", [pull]),
                              f"repos/{self.PROJECT}/pulls/12": ("ok", {**pull, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean"}),
-                             f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&per_page=100": ("ok", {"total_count": 1, "workflow_runs": [
+                             f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&branch=publish/{commit}&per_page=100&page=1": ("ok", {"total_count": 1, "workflow_runs": [
                                  {**self.own_run(commit), "status": "completed", "conclusion": "success"}]})})
         jobs = f"repos/{self.PROJECT}/actions/runs/8/jobs?per_page=100"
 
@@ -29706,6 +29717,10 @@ class TestWhatIsDue(Base):
     def test_a_failed_question_never_reads_as_nothing_due(self):
         self.quiet_project()
         for path in (self.RUNS, self.PULLS):
+            if path == self.PULLS:  # (a publication opened: the question about its pull request is asked)
+                commit = self.accepted_commit()
+                self.state_branch(self.verdict("toy-0001", commit), {"generated_at": NOW})
+                self.push_branch(f"publish/{commit}", commit)
             for how in ("bound", "error", "absent"):
                 with self.subTest(path=path, how=how):
                     saved = self.answers[path]
@@ -29714,7 +29729,7 @@ class TestWhatIsDue(Base):
                     self.answers[path] = saved
                     self.assertEqual((code, [e[1] for e in self.items(lines, "CANNOT")]), (2, ["github"]), lines)
         self.answers[self.RUNS] = ("ok", {"workflow_runs": "not a list"})
-        self.assertEqual(self.due()[0], 2)
+        self.assertIn(("CANNOT", "github"), [(e[0], e[1]) for e in self.items(self.due()[1])])
 
     def test_the_published_branch_is_brought_to_the_hives_by_the_routines_own_pull_request(self):
         self.quiet_project()
@@ -29852,25 +29867,63 @@ class TestWhatIsDue(Base):
         self.assertEqual((code, [(e[0], e[1], e[2].get("state")) for e in self.items(lines) if e[0] in ("DUE", "WAIT")]),
                          (hive.DUE_ACT, [("DUE", "publish", "open")]), "offline, a publication open stays due until it is published")
 
-    def test_open_pull_requests_are_read_page_after_page(self):
+    def test_a_flood_of_strangers_pull_requests_blinds_nothing(self):
+        """The routine's own pull requests are asked by their head and their base alone: six hundred pull requests of
+        strangers are never read, and the publication's is found."""
         self.quiet_project()
-        other = {"number": 1, "head": {"ref": "x", "sha": "f" * 40, "repo": {"full_name": "someone/toy"}}, "base": {"ref": "stable"}}
-        page = f"repos/{self.PROJECT}/pulls?state=open&per_page=100&page="
-        self.answers.update({self.PULLS: ("ok", [other] * 100), page + "2": ("ok", [other] * 3)})
+        commit = self.accepted_commit()
+        self.state_branch(self.verdict("toy-0001", commit), {"generated_at": NOW})
+        self.push_branch(f"publish/{commit}", commit)
+        stranger = {"number": 1, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": "mallory/toy"}}, "base": {"ref": "stable"}}
+        own = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}}
+        self.answers[self.PULLS] = ("ok", [stranger] * 600 + [own])
+        self.answers.update({f"repos/{self.PROJECT}/pulls/12": ("ok", {**own, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean"}),
+                             f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&branch=publish/{commit}&per_page=100&page=1": (
+                                 "ok", {"total_count": 1, "workflow_runs": [{**self.own_run(commit), "status": "completed", "conclusion": "success"}]})})
         code, lines = self.due()
-        self.assertEqual((code, [p for p in self.asked if p.startswith(page)]), (0, [page + "1", page + "2"]))
-        self.answers.update({page + str(n): ("ok", [other] * 100) for n in range(1, hive.DUE_PULL_PAGES + 1)})
-        code, lines = self.due()
-        self.assertEqual((code, [(e[1], e[2]["answer"]) for e in self.items(lines, "CANNOT")]), (2, [("github", "too-many")]),
-                         "a list still full after the last page cannot be told whole")
+        self.assertEqual([p for p in self.asked if "/pulls?" in p], [f"repos/{self.PROJECT}/pulls?state=open&base=stable&head=Bee-ruche:publish/{commit}"
+                                                                    "&per_page=100"], "one question, by head and base")
+        self.assertEqual([(e[1], e[2].get("pr")) for e in self.items(lines) if e[1] == "publish"], [("publish", "12")])
+        self.assertNotIn("CANNOT", [e[0] for e in self.items(lines)])
+
+    def test_strangers_runs_at_the_same_commit_are_paged_past(self):
+        self.quiet_project()
+        commit = self.accepted_commit()
+        self.state_branch(self.verdict("toy-0001", commit), {"generated_at": NOW})
+        self.push_branch(f"publish/{commit}", commit)
+        own = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}}
+        self.answers.update({self.PULLS: ("ok", [own]), f"repos/{self.PROJECT}/pulls/12": ("ok", {**own, "state": "open", "draft": False, "mergeable": True,
+                                                                                                "mergeable_state": "clean"})})
+        runs = f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&branch=publish/{commit}&per_page=100&page="
+        stranger = {**self.own_run(commit), "head_repository": {"full_name": "mallory/toy"}, "pull_requests": [], "status": "completed",
+                    "conclusion": "success"}
+        mine = {**self.own_run(commit), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 1}
+        self.answers.update({runs + "1": ("ok", {"total_count": 250, "workflow_runs": [stranger] * 100}),
+                             runs + "2": ("ok", {"total_count": 250, "workflow_runs": [stranger] * 100}),
+                             runs + "3": ("ok", {"total_count": 250, "workflow_runs": [stranger] * 49 + [mine]})})
+        self.assertEqual([e[2]["state"] for e in self.items(self.due()[1]) if e[1] == "publish"], ["ready"], "its own run, on the third page")
+        self.answers.update({runs + str(n): ("ok", {"total_count": 900, "workflow_runs": [stranger] * 100}) for n in range(1, hive.DUE_RUN_PAGES + 1)})
+        self.assertEqual([e[2]["state"] for e in self.items(self.due()[1]) if e[1] == "publish"], ["checks-many"],
+                         "every page full, none of its own: a person's")
+
+    def test_a_run_cancelled_by_a_newer_one_is_nothing_to_look_at(self):
+        self.quiet_project()
+        self.answers[self.RUNS] = ("ok", {"workflow_runs": [self.run_(9, "queued", made="2026-11-12T11:50:00Z"),
+                                                            self.run_(8, "completed", "cancelled", made="2026-11-12T11:45:00Z")]})
+        self.assertEqual([e[1] for e in self.items(self.due()[1], "DUE")], [], "superseded in the concurrency group")
+        self.answers[self.RUNS] = ("ok", {"workflow_runs": [self.run_(8, "completed", "cancelled", made="2026-11-12T11:45:00Z")]})
+        self.assertEqual([(e[1], e[2]["conclusion"]) for e in self.items(self.due()[1], "DUE")], [("run-failed", "cancelled")],
+                         "cancelled, and no newer run: to look at")
 
     def test_a_key_too_long_for_a_key_is_its_digest(self):
-        long_task = "a" * 90 + "-0001"
+        long_task = "a" * 130 + "-0001"
         self.quiet_project()
         real = hive.tally_of
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "stuck": [long_task], "released_by_all": []}):
             code, lines = self.due()
         key = [e[2]["key"] for e in self.items(lines, "DUE")][0]
+        task = [e[2]["task"] for e in self.items(lines, "DUE")][0]
+        self.assertEqual(task, long_task[:60] + "+" + hashlib.sha256(long_task.encode()).hexdigest()[:16], "a field too long: its start and its digest")
         self.assertEqual(key, "stuck:" + hashlib.sha256(f"stuck:{long_task}".encode()).hexdigest()[:16])
         self.assertTrue(hive.DUE_KEY.match(key), "a key due takes back with --told")
 
@@ -29964,7 +30017,8 @@ sys.exit(done.returncode)
 
     def own_run(self, number=12):
         """What ties a workflow run to the publication's own pull request: its repository, its branch and its number."""
-        return {"head_repository": {"full_name": self.P}, "head_branch": f"publish/{self.S}", "pull_requests": [{"number": number}]}
+        return {"head_repository": {"full_name": self.P}, "head_branch": f"publish/{self.S}", "pull_requests": [{"number": number}], "workflow_id": 4,
+                "run_number": 1}
 
     def pull(self, number=12, head=None, ref=None, repo=None, merged_at=None):
         return {"number": number, "merged_at": merged_at, "head": {"ref": ref or f"publish/{self.S}", "sha": head or self.S,
@@ -29979,7 +30033,7 @@ sys.exit(done.returncode)
                                                        "created_at": created},
                 f"GET repos/{self.P}/pulls/{number}/files?per_page=100": [{"filename": name} if isinstance(name, str) else
                                                                         {"filename": name[0], "previous_filename": name[1]} for name in files],
-                f"GET repos/{self.P}/actions/runs?head_sha={head}&event=pull_request&per_page=100": checks if checks is not None else {
+                f"GET repos/{self.P}/actions/runs?head_sha={head}&event=pull_request&branch=publish/{head}&per_page=100&page=1": checks if checks is not None else {
                     "total_count": 1, "workflow_runs": [{**self.own_run(), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 1}]}}
 
     def publish(self, world, *argv, gh=True, trace=False):
@@ -29995,7 +30049,8 @@ sys.exit(done.returncode)
         (folder / "world.json").write_text(json.dumps(world))
         # Its PATH holds the stand-ins and the few programs it and they run, and nothing else: a real gh (GitHub's runners have
         # one) is never reached.
-        for name, found in (("tr", shutil.which("tr")), ("grep", shutil.which("grep")), ("jq", shutil.which("jq")), ("python3", sys.executable)):
+        for name, found in (("tr", shutil.which("tr")), ("grep", shutil.which("grep")), ("jq", shutil.which("jq")), ("python3", sys.executable),
+                            ("sort", shutil.which("sort")), ("awk", shutil.which("awk"))):
             os.symlink(found, folder / "bin" / name)
         env = {"PATH": str(folder / "bin"), "FAKE": str(folder), "HOME": str(folder), "GH_TOKEN": "ghp_SECRETSECRET"}
         ran = subprocess.run([shutil.which("bash"), *(["-x"] if trace else []), str(self.SCRIPT), *argv], env=env, capture_output=True, text=True,
@@ -30097,6 +30152,19 @@ sys.exit(done.returncode)
                 self.assertEqual(bool(self.writes(asked)), expected[1] == "MERGED", "a merge only when the step says MERGED")
         refused = self.world(**listed, **self.open_pull(), **{f"PUT repos/{self.P}/pulls/12/merge": {"merged": False}})
         self.assertEqual(self.publish(refused, "--project", self.P, "--sha", self.S, "--merge")[:2][0], 2, "a merge GitHub refused is said, not believed")
+
+    def test_strangers_runs_at_the_same_commit_are_paged_past(self):
+        listed = {f"GET repos/{self.P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{self.S}&per_page=100": [self.pull()]}
+        runs = f"GET repos/{self.P}/actions/runs?head_sha={self.S}&event=pull_request&branch=publish/{self.S}&per_page=100&page="
+        stranger = {**self.own_run(), "head_repository": {"full_name": "mallory/toy"}, "pull_requests": [], "status": "completed", "conclusion": "success"}
+        mine = {**self.own_run(), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 1}
+        paged = {runs + "1": {"total_count": 150, "workflow_runs": [stranger] * 100}, runs + "2": {"total_count": 150, "workflow_runs": [stranger] * 49 + [mine]}}
+        code, said, asked = self.publish(self.world(**listed, **{**self.open_pull(), **paged}), "--project", self.P, "--sha", self.S, "--merge")
+        self.assertEqual((code, said.split(":")[0]), (0, f"MERGED publish pr=12 commit={self.S}"), "its own run, on the second page")
+        flooded = {runs + str(n): {"total_count": 900, "workflow_runs": [stranger] * 100} for n in range(1, 6)}
+        code, said, asked = self.publish(self.world(**listed, **{**self.open_pull(), **flooded}), "--project", self.P, "--sha", self.S, "--merge")
+        self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"PERSON publish pr=12 commit={self.S} state=checks-many", []),
+                         "five full pages, none of its own: a person's")
 
     def test_only_the_projects_own_pull_request_of_that_branch_and_commit_counts(self):
         for case, other in (("a fork's branch of the same name", self.pull(repo="mallory/toy")), ("another commit", self.pull(head="8" * 40)),

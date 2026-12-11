@@ -13942,7 +13942,8 @@ DUE_STALE_MOST = 360  # with no job that asks for the next run, a feed older tha
 DUE_ANSWER_BYTES = 8 << 20  # the most one of GitHub's answers may weigh
 DUE_TOLD_MOST = 64  # the most --told keys due takes
 DUE_SAME_MOST = 8  # the most DUE lines of one item due prints (lost, trouble, publications opened): a NOTE says how many more
-DUE_PULL_PAGES = 5  # the pages of open pull requests due reads (100 each): beyond, it says it cannot tell
+DUE_FIELD_MOST = 120  # the longest value of a field due prints whole
+DUE_RUN_PAGES = 5  # the pages of a pull request's workflow runs due reads (100 each, by its branch), its own picked out of them
 DUE_TROUBLE = ("judge_failed", "push_refused", "not_answered")  # refusals that end in the hive's or the judge's trouble, not the member's
 DUE_PERSON_PATHS = (".github/", PROJECT_FILE)  # a pull request whose files include these is merged by a person (docs/architect.md)
 DUE_KEY = re.compile(r"[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}\Z")
@@ -14003,6 +14004,13 @@ def due_github(path, use_gh=False):
         return "error", None
 
 
+def due_field(value):
+    """A field's value as due prints it: itself, or, longer than DUE_FIELD_MOST (a long task id: the tasks file bounds none),
+    its start and its digest, so that every line keeps the shape the signal reads (signal.sh: 200 characters a field)."""
+    text = str(value)
+    return text if len(text) <= DUE_FIELD_MOST else f"{text[:60]}+{hashlib.sha256(text.encode()).hexdigest()[:16]}"
+
+
 class DueOut:
     """due's lines, each of a fixed shape: a level (DUE, HELD, WAIT, NOTE, CANNOT), an item, fields as key=value whose
     values the hive checked (commit ids, task ids, numbers, instants, its own words), then, after « : », a hint in the
@@ -14019,7 +14027,7 @@ class DueOut:
             if level == "DUE" and key in self.told:
                 level = "HELD"
         self.levels.add(level)
-        words = [f"{level} {item}"] + ([f"key={key}"] if key is not None else []) + [f"{name}={value}" for name, value in fields]
+        words = [f"{level} {item}"] + ([f"key={key}"] if key is not None else []) + [f"{name}={due_field(value)}" for name, value in fields]
         print(bounded_line(" ".join(words) + (f": {hint}" if hint else "")))
 
 
@@ -14109,13 +14117,18 @@ def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at,
         return "DUE", "person"
     runs = []
     if checked:
-        how, checks = due_api(asked, f"repos/{project}/actions/runs?head_sha={head}&event=pull_request&per_page=100", use_gh)
-        listed = checks.get("workflow_runs") if how == "ok" and isinstance(checks, dict) else None
-        if not isinstance(listed, list) or not all(isinstance(run, dict) for run in listed) or type(checks.get("total_count")) is not int:
-            out.say("CANNOT", "github", [("asked", "checks"), ("pr", pr), ("answer", how)], "its checks could not be read: come back at the next tick")
-            return None
-        if checks["total_count"] > len(listed):
-            return "DUE", "checks-many"
+        listed, full = [], True
+        for page in range(1, DUE_RUN_PAGES + 1):  # (by its branch, 100 a page: what strangers add at the same commit is paged past)
+            how, checks = due_api(asked, f"repos/{project}/actions/runs?head_sha={head}&event=pull_request&branch="
+                                         f"{urllib.parse.quote(ref or '', safe='/')}&per_page=100&page={page}", use_gh)
+            got = checks.get("workflow_runs") if how == "ok" and isinstance(checks, dict) else None
+            if not isinstance(got, list) or not all(isinstance(run, dict) for run in got):
+                out.say("CANNOT", "github", [("asked", "checks"), ("pr", pr), ("answer", how)], "its checks could not be read: come back at the next tick")
+                return None
+            listed += got
+            if len(got) < 100:
+                full = False
+                break
         listed = [run for run in listed if isinstance(run.get("head_repository"), dict)
                   and str(run["head_repository"].get("full_name", "")).casefold() == project.casefold() and run.get("head_branch") == ref
                   and any(isinstance(item, dict) and item.get("number") == pr for item in (run.get("pull_requests") or []))]
@@ -14125,6 +14138,8 @@ def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at,
             if type(number) is int and (workflow not in latest or number > latest[workflow].get("run_number", -1)):
                 latest[workflow] = run
         runs = list(latest.values()) if len(latest) == len({run.get("workflow_id") for run in listed}) else listed
+        if full and not runs:  # (pages all full, and none of its own among them: it cannot be told here)
+            return "DUE", "checks-many"
     if checked and not runs:
         made = instant(detail.get("created_at"))
         return ("DUE", "no-check") if made is not None and (at - made).total_seconds() > DUE_NO_CHECK_MINUTES * 60 else ("WAIT", "checks")
@@ -14253,7 +14268,11 @@ def due(out, args, project, repo):
     for name, tip in seen.branches.items():
         sha = name[len("publish/"):] if name.startswith("publish/") else None
         if is_sha(sha) and tip == sha and sha in unpublished:
-            opened[sha] = due_rev_set(repo, sha, f"^{seen.commit}") or {sha}
+            held = due_rev_set(repo, sha, f"^{seen.commit}")
+            if held is None:
+                out.say("CANNOT", "branch", [("commit", sha)], "git could not list the commits of this publication's branch: take a fresh full clone")
+                continue
+            opened[sha] = held
     waiting, trouble, refused, errors, accepted, lost = [], [], 0, 0, 0, []
     for line, event in enumerate(events, start=1):
         if not isinstance(event, dict):
@@ -14291,7 +14310,7 @@ def due(out, args, project, repo):
     online = not args.offline
     calls = [call for call in caller_of(repo, seen.commit)[0] if is_sha(call[1]) and call[1] != NO_COMMIT]
     workflow = Path(calls[0][0]).name if calls else None
-    window, newest, pulls, asked = None, None, [], []
+    window, newest, asked = None, None, []
     if online and not (workflow and DUE_WORKFLOW.match(workflow)):
         out.say("CANNOT", "window", hint="no workflow of the published branch calls the hive's run at a commit: run the doctor")
         online = False
@@ -14300,23 +14319,14 @@ def due(out, args, project, repo):
         runs = data.get("workflow_runs") if how == "ok" and isinstance(data, dict) else None
         if isinstance(runs, list):
             window, newest = due_window(out, project, workflow, runs, asked, args.gh, at)
+            if newest is not None and newest.get("conclusion") == "cancelled" and any(
+                    isinstance(run, dict) and run.get("status") != "completed" and str(run.get("created_at", "")) > str(newest.get("created_at", ""))
+                    for run in runs):
+                newest = None  # (cancelled because a newer run took its place in the concurrency group: nothing to look at)
         else:
             out.say("CANNOT", "github", [("asked", "runs"), ("answer", how)], "the latest runs could not be read: come back at the next tick "
                     "(with no account GitHub answers 60 questions an hour; --gh asks with your own)")
             window = False
-        pulls, how = [], "ok"
-        for page in range(1, DUE_PULL_PAGES + 1):  # (100 a page; a list still full after the last page cannot be told whole)
-            how, listed = due_api(asked, f"repos/{project}/pulls?state=open&per_page=100&page={page}", args.gh)
-            if how != "ok" or not isinstance(listed, list):
-                break
-            pulls += listed
-            if len(listed) < 100:
-                break
-        else:
-            how = "too-many"
-        if how != "ok" or not isinstance(pulls, list):
-            out.say("CANNOT", "github", [("asked", "pulls"), ("answer", how)], "the open pull requests could not be read: come back at the next tick")
-            pulls, online = [], None
 
     def own(pull, base):
         """The head commit of one of the routine's own pull requests to `base`: from the project's own repository, not a
@@ -14328,18 +14338,33 @@ def due(out, args, project, repo):
             return None
         return head
 
+    def pulls_of(head_branch, base):
+        """The open pull requests of the project's own branch `head_branch` into `base`, asked of GitHub by that head and
+        that base alone (as publish.sh asks): no stranger's pull request is listed, however many there are. None, and a
+        CANNOT line, when GitHub does not answer."""
+        owner = project.split("/")[0]
+        how, listed = due_api(asked, f"repos/{project}/pulls?state=open&base={urllib.parse.quote(base, safe='/')}"
+                                     f"&head={urllib.parse.quote(owner + ':' + head_branch, safe='/:')}&per_page=100", args.gh)
+        if how != "ok" or not isinstance(listed, list):
+            out.say("CANNOT", "github", [("asked", "pulls"), ("answer", how)], "the open pull requests could not be read: come back at the next tick")
+            return None
+        return [pull for pull in listed if isinstance(pull, dict)]
+
+        return head
+
     # Each publication already opened: its pull request's state, or the branch alone.
     shown = set()
     for sha in sorted(opened, key=lambda s: -max((line for line, _, commit in waiting if commit in opened[s]), default=0))[:DUE_SAME_MOST]:
-        pull = next((pull for pull in pulls if isinstance(pull, dict) and (own(pull, seen.published) or {}).get("ref") == f"publish/{sha}"
-                     and own(pull, seen.published)["sha"] == sha), None)
         shown |= opened[sha]
-        if online is False:  # (offline: the publication stays due until it is published, as nothing here reads its pull request)
+        if not online:  # (offline: the publication stays due until it is published, as nothing here reads its pull request)
             out.say("DUE", "publish", [("commit", sha), ("state", "open")], "a publication is open, its pull request not read here: the routine "
                     "follows it (publish.sh --sha <commit>), or the person merges it", key=f"publish:{sha[:12]}:open")
             continue
-        if online is None:
-            continue  # (the open pull requests could not be read: said once, CANNOT github)
+        pulls = pulls_of(f"publish/{sha}", seen.published)
+        if pulls is None:
+            continue
+        pull = next((pull for pull in pulls if (own(pull, seen.published) or {}).get("ref") == f"publish/{sha}"
+                     and own(pull, seen.published)["sha"] == sha), None)
         if pull is None:
             out.say("DUE", "publish", [("commit", sha), ("state", "no-pr")], "its branch has no open pull request: publish.sh --sha opens it",
                     key=f"publish:{sha[:12]}")
@@ -14363,13 +14388,13 @@ def due(out, args, project, repo):
 
     # The published branch brought into the hive's branch (a publication's merge, a cut, a change of the settings).
     if seen.commit not in in_hive:
-        pull = None
-        for candidate in pulls:
-            head = own(candidate, branch) if isinstance(candidate, dict) else None
+        pull, pulls = None, (pulls_of(seen.published, branch) if online else [])
+        for candidate in pulls or []:
+            head = own(candidate, branch)
             if head and head.get("ref") == seen.published and head["sha"] in published and head["sha"] not in in_hive:
                 pull = (candidate["number"], head["sha"])
                 break
-        if pull is None and online is not None:
+        if pull is None and pulls is not None:
             out.say("DUE", "sync", [("commit", seen.commit)], "the published branch holds commits the hive's branch lacks: publish.sh brings "
                     "them by a pull request", key=f"sync:{seen.commit[:12]}")
         elif pull is not None and online:
