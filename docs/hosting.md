@@ -1026,8 +1026,8 @@ What it keeps from one run to the next is on one line of the issue it wrote and 
 keys=… -->`): the ledger's lines already read, and the keys of the items listed. Offline, `due` reads no window, no pull
 request and no run: the issue lists acceptances not published, the publications opened and not merged yet (`publish
 state=open`, so it stays open while one waits on a merge, by the routine or by a person), the published branch to
-bring to the hive's, the backlog, stuck tasks, the hive's troubles since the last count, the pin behind, and lost
-commits. **What it cannot say**: a feed that stops moving (a run that does not run keeps no issue: a schedule GitHub
+bring to the hive's, the backlog, stuck tasks, the hive's troubles since the last count, and lost commits; the pin
+behind the hive's main is a notice there (a NOTE, in the job's log), which keeps no issue open. **What it cannot say**: a feed that stops moving (a run that does not run keeps no issue: a schedule GitHub
 disabled, a broken chain of runs), and a run that failed before this job (each run's page says it; GitHub may also
 e-mail the account a scheduled or dispatched run is attributed to when it fails, as that account's notification
 settings say). A routine that waits on the issue alone still runs `due` once a day for those. A `trouble` is listed
