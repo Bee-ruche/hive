@@ -239,6 +239,61 @@ ends with one line, `hive: …`, and 2, when it cannot start:
 - a clone git cannot read;
 - the hive's own list of settings unreadable.
 
+## What is due
+
+`hive.py due` says what is due now on a project, for its architect's routine ([architect.md](architect.md), "Working
+alone"): the routine runs it first and stops at once when nothing is due. It acts on nothing and writes nothing. Run it
+on Linux, as the doctor, from a fresh clone of `Bee-ruche/hive` (its `origin/main` tells how far the pin is behind),
+on a fresh full clone of the project (its branches `hive-state`, the hive's own and `publish/<sha>` come with it):
+
+```bash
+python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone> [--since <n>] [--told <key>]... [--gh] [--offline]
+```
+
+It reads, from the clone: the settings, the tasks and the backlog on the published branch; the ledger and the feed on
+`hive-state`; the hive's branch, the published one and the `publish/<sha>` branches. From GitHub's public API, with no
+account (60 questions an hour, shared by every program of the same address) or, with `--gh`, with the caller's own
+`gh` (due reads no token itself): the latest 20 runs of the caller's workflow and the jobs of a run that goes, the open
+pull requests, and, for each of the routine's own pull requests, its state and its checks; the workflow's state only
+when the feed looks stale. A quiet tick asks two questions; one with a publication open, about six. `--offline` asks
+none: no window, no pull request, no run is read.
+
+Each line has one fixed shape: a level, an item, fields `name=value`, then, after `: `, a hint in the hive's words. The
+values are the hive's own or checked by it (commit ids, task ids as the tasks file names them, numbers, instants, its
+own words): no line prints a member's login, a model, a refusal's detail, a signal, a pull request's title or a branch
+GitHub names, so nothing a stranger wrote reaches the routine through it.
+
+- `DUE <item> key=<key> …`: something to do now. `accept` (an acceptance whose commit the published branch does not
+  hold yet: the private check, then the publication; due whatever `--since` says, so a lost note loses none),
+  `publish` (a publication opened: `state=ready` when its pull request is green, mergeable and the window open;
+  `no-pr`; or why a person looks: `person` for a change of `.github/` or `hive/project.json`, `check-failed`,
+  `no-check` after an hour, `conflict`, `blocked`, `behind`, `draft`, `checks-many`), `sync` (the published branch
+  holds commits the hive's branch lacks; with `pr=` and `state=` once its pull request is open, as `publish`),
+  `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
+  below twice `cutter.open`), `stuck` (a task stuck, or given back by every active member), `trouble` (a refusal of
+  the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
+  (the newest run over failed), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
+  with the workflow's state), `pin` (the hive's main moved past the pin: a re-pin stays a reviewed change of the
+  judge), `lost` (an accepted commit neither branch holds).
+- `HELD <item> key=<key> …`: a DUE line whose key the routine gave with `--told`: it acted on it, and it now waits on
+  a person or on time. A HELD line wakes nobody; once its item changes (another state, another commit) its key changes
+  and it is due again.
+- `WAIT <item> …`: nothing to do but wait: the window closed (`window run=<id> job=<plan|record|judge|apply|starting>`:
+  a run plans, records, judges or writes; a run whose job `apply` is over, and that only asks for the next run, holds
+  no window, nor does one waiting for its turn, nor a run not over after six hours, a ghost), checks still running,
+  mergeability not computed yet.
+- `NOTE <item> …`: what was read (`read`, `verdicts` since `--since`, `asked`), and what is worth knowing; it changes
+  nothing.
+- `CANNOT <item> …`: what could not be read (a clone, the settings, the ledger, the backlog, one of GitHub's answers:
+  `answer=bound` is its bound on questions). A question that failed never reads as nothing due.
+- `NEXT --since <n> [--told <key>]…`, last: the arguments of the next call. `--since` is the ledger's lines handled
+  (counted as the hive reads the ledger), stopped before the first `trouble` not told; `--told` keeps the keys given
+  that are still current, and drops the others.
+
+It ends with 10 when a DUE line is printed (HELD lines do not count), else with 2 when a CANNOT line is, else with 11
+when a WAIT line is, else with 0. Any other code is a failure of the command itself (2 with one line `hive: …` for a
+command line it cannot read, or another system than Linux).
+
 ## Measuring a project
 
 `hive.py measure` judges the project's tip with the project's own kind of judge, a few times, on the architect's own
