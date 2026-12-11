@@ -120,8 +120,8 @@ EOF
   return 0
 }
 
-state_of() {  # state_of PR HEAD: sets state: ready, or what it waits for (checks, mergeable, window, moved), or why a person looks
-  local pr="$1" head="$2" detail open draft mergeable merge at changed old files count protected checks total listed going failed
+state_of() {  # state_of PR HEAD CHECKED: sets state: ready, or what it waits for (checks, mergeable, window, moved), or why a person looks
+  local pr="$1" head="$2" checked="$3" detail open draft mergeable merge at changed old files count protected checks total listed latest going failed
   ask detail pull "repos/$project/pulls/$pr" \
     "[.state, (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, (.changed_files | tostring), (if (($now - (.created_at | fromdateiso8601)) > 3600) then \"old\" else \"young\" end)] | @tsv"
   IFS=$'\t' read -r open draft mergeable merge at changed old <<EOF
@@ -134,16 +134,20 @@ EOF
   count="$(printf '%s\n' "$files" | grep -c . || true)"
   protected="$(printf '%s\n' "$files" | grep -c -E '(^|'$'\t'')(\.github/|hive/project\.json('$'\t''|$))' || true)"  # (a file's name, or its name before a rename)
   if [ "$count" != "$changed" ] || [ "$protected" != 0 ]; then state=person; return; fi  # (a list cut short, or a person's files)
-  ask checks checks "repos/$project/commits/$head/check-runs?per_page=100" \
-    '[.total_count, (.check_runs | length), ([.check_runs[] | select(.status != "completed")] | length), ([.check_runs[] | select(.status == "completed" and ((.conclusion // "") as $c | ["success", "neutral", "skipped"] | index($c) | not))] | length)] | @tsv'
-  IFS=$'\t' read -r total listed going failed <<EOF
+  # Its checks: the workflow runs a pull request started on its head commit, the latest of each workflow (never the hive's
+  # own runs, which name the published tip too). The published branch brought to the hive's asks none (CHECKED 0): its
+  # commits already passed the published branch's rules.
+  checks=$'0\t0\t0\t0\t0'
+  [ "$checked" = 0 ] || ask checks checks "repos/$project/actions/runs?head_sha=$head&event=pull_request&per_page=100" \
+    '.total_count as $t | (.workflow_runs | group_by(.workflow_id) | map(max_by(.run_number))) as $l | [$t, (.workflow_runs | length), ($l | length), ($l | map(select(.status != "completed")) | length), ($l | map(select(.status == "completed" and ((.conclusion // "") as $c | ["success", "neutral", "skipped"] | index($c) | not))) | length)] | @tsv'
+  IFS=$'\t' read -r total listed latest going failed <<EOF
 $checks
 EOF
-  if ! [[ "${total:-}" =~ ^[0-9]+$ && "${listed:-}" =~ ^[0-9]+$ && "${going:-}" =~ ^[0-9]+$ && "${failed:-}" =~ ^[0-9]+$ ]]; then
+  if ! [[ "${total:-}" =~ ^[0-9]+$ && "${listed:-}" =~ ^[0-9]+$ && "${latest:-}" =~ ^[0-9]+$ && "${going:-}" =~ ^[0-9]+$ && "${failed:-}" =~ ^[0-9]+$ ]]; then
     line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
   fi
   if [ "$total" -gt "$listed" ]; then state=checks-many; return; fi
-  if [ "$listed" = 0 ]; then
+  if [ "$checked" != 0 ] && [ "$latest" = 0 ]; then
     if [ "$old" = old ]; then state=no-check; else state=checks; fi
     return
   fi
@@ -162,7 +166,7 @@ EOF
 
 step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine's own pull requests (BRANCH: deleted once merged)
   local item="$1" pr="$2" head="$3" after="$4" gone="$5" merged
-  state_of "$pr" "$head"
+  state_of "$pr" "$head" "$( [ "$item" = sync ] && echo 0 || echo 1 )"
   case "$state" in
     ready)
       [ "$merge" = 1 ] || line READY "$item" "pr=$pr commit=$head" "green, mergeable, the window open: call again with --merge to merge it" 10

@@ -259,7 +259,10 @@ It reads, from the clone: the settings, the tasks and the backlog on the publish
 account (60 questions an hour, shared by every program of the same address) or, with `--gh`, with the caller's own
 `gh` (due reads no token itself): the latest 20 runs of the caller's workflow on the published branch and the jobs
 of a run that goes, the open
-pull requests, and, for each of the routine's own pull requests, its state and its checks; the workflow's state only
+pull requests, and, for each of the routine's own pull requests, its state and its checks: the workflow runs a pull
+request started on its head commit (event `pull_request`), the latest of each workflow, never the hive's own runs,
+which name the published branch's tip too; the published branch brought to the hive's asks no check, as its commits
+already passed the published branch's rules; the workflow's state only
 when the feed looks stale. A quiet tick asks two questions; one with a publication open, about six. `--offline` asks
 none: no window, no pull request, no run is read, and a publication opened stays due (`publish state=open`) until it is
 published.
@@ -281,7 +284,7 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
   with the workflow's state), `pin` (the hive's main moved past the pin: a re-pin stays a reviewed change of the
-  judge), `lost` (an accepted commit neither branch holds). Eight lines of one item at most (`lost`, `trouble`, the
+  judge; offline, a NOTE), `lost` (an accepted commit neither branch holds). Eight lines of one item at most (`lost`, `trouble`, the
   publications opened), then a NOTE says how many more.
 - `HELD <item> key=<key> …`: a DUE line whose key the routine gave with `--told`: it acted on it, and it now waits on
   a person or on time. A HELD line wakes nobody; once its item changes (another state, another commit) its key changes
@@ -296,7 +299,7 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   `answer=bound` is its bound on questions). A question that failed never reads as nothing due.
 - `NEXT --since <n> [--told <key>]…`, last: the arguments of the next call. `--since` is the ledger's lines handled
   (counted as the hive reads the ledger), stopped before the first `trouble` not told; `--told` keeps the keys given
-  that are still current, and drops the others.
+  that are still current, and drops the others, but for a call that printed a CANNOT line, which keeps them all.
 
 It ends with 10 when a DUE line is printed (HELD lines do not count), else with 2 when a CANNOT line is, else with 11
 when a WAIT line is, else with 0. Any other code is a failure of the command itself (2 with one line `hive: …` for a
@@ -331,9 +334,11 @@ owner as its own bee, [architect.md](architect.md), "Alone as architect, maintai
 
 A pull request whose files include `.github/` or `hive/project.json` (by its name or its name before a rename), or
 whose files cannot all be listed (more than 100: a first large publication is a person's), is never merged here:
-`PERSON … state=person`. « Green » is every check run on its head commit over and none failed, at least one: it is the
-project's required check only where the published branch's ruleset requires it (section 6 of the architect's guide), as
-it should; a pull request into the hive's branch that no check ever runs on becomes `no-check` after an hour, a person's.
+`PERSON … state=person`. « Green » is: every workflow run a pull request started on its head commit (event
+`pull_request`, the latest of each workflow; never the hive's own runs, which name the published tip too) is over and
+none failed, at least one; GitHub's « mergeable » then holds the published branch's required checks, where its ruleset
+requires them (section 6 of the architect's guide), as it should. The published branch brought to the hive's asks no
+check: its commits already passed the published branch's rules.
 A person who merges one of these pull requests by hand merges it plainly too (a merge commit): a squash or a rebase
 leaves the acceptances due for ever, as `due` follows them by ancestry. A publication a person closed is not opened
 again for the same commit. Only the project's own pull request counts: from its own repository (a fork may name a
