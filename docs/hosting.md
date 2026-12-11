@@ -259,9 +259,12 @@ It reads, from the clone: the settings, the tasks and the backlog on the publish
 account (60 questions an hour, shared by every program of the same address) or, with `--gh`, with the caller's own
 `gh` (due reads no token itself): the latest 20 runs of the caller's workflow on the published branch and the jobs
 of a run that goes, the open
-pull requests, and, for each of the routine's own pull requests, its state and its checks: the workflow runs a pull
-request started on its head commit (event `pull_request`), the latest of each workflow, never the hive's own runs,
-which name the published branch's tip too; the published branch brought to the hive's asks no check, as its commits
+pull requests, and, for each of the routine's own pull requests, its state and its checks: the workflow runs this pull
+request started on its head commit (event `pull_request`, from the project's own repository and branch, naming this
+pull request), the latest of each workflow: never the hive's own runs, which name the published branch's tip too, nor a
+run a stranger's pull request started at the same public commit. A check is proven only where the published branch's
+ruleset requires it: GitHub's « mergeable » holds it there. The open pull requests are read 100 a page, five pages at
+most (beyond, CANNOT); the published branch brought to the hive's asks no check, as its commits
 already passed the published branch's rules; the workflow's state only
 when the feed looks stale. A quiet tick asks two questions; one with a publication open, about six. `--offline` asks
 none: no window, no pull request, no run is read, and a publication opened stays due (`publish state=open`) until it is
@@ -282,7 +285,7 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
   below twice `cutter.open`), `stuck` (a task stuck, or given back by every active member), `trouble` (a refusal of
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
-  (the newest run over failed), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
+  (the newest run over failed, timed out, was cancelled or waits for an approval), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
   with the workflow's state), `pin` (the hive's main moved past the pin: a re-pin stays a reviewed change of the
   judge; offline, a NOTE), `lost` (an accepted commit neither branch holds). Eight lines of one item at most (`lost`, `trouble`, the
   publications opened), then a NOTE says how many more.
@@ -334,9 +337,11 @@ owner as its own bee, [architect.md](architect.md), "Alone as architect, maintai
 
 A pull request whose files include `.github/` or `hive/project.json` (by its name or its name before a rename), or
 whose files cannot all be listed (more than 100: a first large publication is a person's), is never merged here:
-`PERSON … state=person`. « Green » is: every workflow run a pull request started on its head commit (event
-`pull_request`, the latest of each workflow; never the hive's own runs, which name the published tip too) is over and
-none failed, at least one; GitHub's « mergeable » then holds the published branch's required checks, where its ruleset
+`PERSON … state=person`. « Green » is: every workflow run this pull request started on its head commit (event
+`pull_request`, from the project's own repository and branch `publish/<sha>`, naming this pull request; the latest of
+each workflow; never the hive's own runs, which name the published tip too, nor a run a stranger's pull request started
+at the same public commit) is over and none failed, at least one; a check is proven only where the published branch's
+ruleset requires it; GitHub's « mergeable » then holds the published branch's required checks, where its ruleset
 requires them (section 6 of the architect's guide), as it should. The published branch brought to the hive's asks no
 check: its commits already passed the published branch's rules.
 A person who merges one of these pull requests by hand merges it plainly too (a merge commit): a squash or a rebase
