@@ -264,7 +264,8 @@ however many are open; and, for each, its state and its checks: the workflow run
 head commit (event `pull_request`, from the project's own repository and branch, naming this pull request), asked by
 its branch, 100 a page, five pages at most, the latest of each workflow: never the hive's own runs, which name the
 published branch's tip too, nor a run a stranger's pull request started at the same public commit, which are paged
-past and never counted (five full pages and none of its own: `state=checks-many`, a person's). A check is proven only
+past and never counted (the fifth page full, whatever it holds: `state=checks-many`, a person's, as its own runs may
+go on beyond it). A check is proven only
 where the published branch's ruleset requires it: GitHub's « mergeable » holds it there. The published branch brought
 to the hive's asks no check, as its commits already passed the published branch's rules; the workflow's state is
 asked only when the feed looks stale. A quiet tick asks one question; one with a publication open, about five. `--offline` asks
@@ -286,8 +287,8 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
   below twice `cutter.open`), `stuck` (a task stuck, or given back by every active member), `trouble` (a refusal of
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
-  (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run waiting or going:
-  one the concurrency group superseded is nothing to look at), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
+  (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run of the same branch
+  waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
   with the workflow's state), `pin` (the hive's main moved past the pin: a re-pin stays a reviewed change of the
   judge; offline, a NOTE), `lost` (an accepted commit neither branch holds). A field longer than 120 characters (a long task id) is printed as its start and its digest, as a key too long
   is. Eight lines of one item at most (`lost`, `trouble`, the
@@ -344,7 +345,7 @@ whose files cannot all be listed (more than 100: a first large publication is a 
 `pull_request`, from the project's own repository and branch `publish/<sha>`, naming this pull request; the latest of
 each workflow; never the hive's own runs, which name the published tip too, nor a run a stranger's pull request started
 at the same public commit; asked by its branch, 100 a page, five pages at most, strangers' runs paged past and never
-counted, five full pages with none of its own being `state=checks-many`) is over and none failed, at least one; a check
+counted; the fifth page full, whatever it holds, is `state=checks-many`) is over and none failed, at least one; a check
 is proven only where the published branch's ruleset requires it; GitHub's « mergeable » then holds the published branch's required checks, where its ruleset
 requires them (section 6 of the architect's guide), as it should. The published branch brought to the hive's asks no
 check: its commits already passed the published branch's rules.

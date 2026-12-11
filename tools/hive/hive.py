@@ -14095,6 +14095,29 @@ def due_window(out, project, workflow, runs, asked, use_gh, at):
     return not blocking, newest_over
 
 
+def due_made(run):
+    """When GitHub made a run, or last re-ran it (the later of created_at and run_started_at), or None."""
+    made = [instant(run.get(name)) for name in ("created_at", "run_started_at")]
+    return max([moment for moment in made if moment is not None], default=None)
+
+
+def due_newest_over(runs, at):
+    """The newest run that is over and worth a look: a cancelled run is passed over when a newer run of the same branch,
+    not a ghost (made within DUE_GHOST_HOURS), waits or goes, as the concurrency group cancels a waiting run when a newer
+    one comes; the run over before it is then the one read. None when there is none."""
+    going = [run for run in runs if isinstance(run, dict) and run.get("status") != "completed" and due_made(run) is not None
+             and (at - due_made(run)).total_seconds() <= DUE_GHOST_HOURS * 3600]
+    for run in runs:
+        if not isinstance(run, dict) or run.get("status") != "completed":
+            continue
+        made = due_made(run)
+        if run.get("conclusion") == "cancelled" and made is not None and any(
+                due_made(other) > made and other.get("head_branch") == run.get("head_branch") for other in going):
+            continue
+        return run
+    return None
+
+
 def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at, checked=True, ref=None):
     """(level, state) of one of the routine's own pull requests (a publication, or the published branch brought into the
     hive's branch): DUE ready (green, mergeable, window open), WAIT (checks running, mergeability not computed yet,
@@ -14138,7 +14161,7 @@ def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at,
             if type(number) is int and (workflow not in latest or number > latest[workflow].get("run_number", -1)):
                 latest[workflow] = run
         runs = list(latest.values()) if len(latest) == len({run.get("workflow_id") for run in listed}) else listed
-        if full and not runs:  # (pages all full, and none of its own among them: it cannot be told here)
+        if full:  # (the fifth page full: its own runs may go on beyond it, a red one among them; a person looks)
             return "DUE", "checks-many"
     if checked and not runs:
         made = instant(detail.get("created_at"))
@@ -14272,7 +14295,7 @@ def due(out, args, project, repo):
             if held is None:
                 out.say("CANNOT", "branch", [("commit", sha)], "git could not list the commits of this publication's branch: take a fresh full clone")
                 continue
-            opened[sha] = held
+            opened[sha] = held or {sha}  # (it holds itself at least: never an empty set)
     waiting, trouble, refused, errors, accepted, lost = [], [], 0, 0, 0, []
     for line, event in enumerate(events, start=1):
         if not isinstance(event, dict):
@@ -14319,10 +14342,7 @@ def due(out, args, project, repo):
         runs = data.get("workflow_runs") if how == "ok" and isinstance(data, dict) else None
         if isinstance(runs, list):
             window, newest = due_window(out, project, workflow, runs, asked, args.gh, at)
-            if newest is not None and newest.get("conclusion") == "cancelled" and any(
-                    isinstance(run, dict) and run.get("status") != "completed" and str(run.get("created_at", "")) > str(newest.get("created_at", ""))
-                    for run in runs):
-                newest = None  # (cancelled because a newer run took its place in the concurrency group: nothing to look at)
+            newest = due_newest_over(runs, at) if newest is not None else None
         else:
             out.say("CANNOT", "github", [("asked", "runs"), ("answer", how)], "the latest runs could not be read: come back at the next tick "
                     "(with no account GitHub answers 60 questions an hour; --gh asks with your own)")
@@ -14349,8 +14369,6 @@ def due(out, args, project, repo):
             out.say("CANNOT", "github", [("asked", "pulls"), ("answer", how)], "the open pull requests could not be read: come back at the next tick")
             return None
         return [pull for pull in listed if isinstance(pull, dict)]
-
-        return head
 
     # Each publication already opened: its pull request's state, or the branch alone.
     shown = set()

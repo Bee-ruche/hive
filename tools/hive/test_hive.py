@@ -29905,6 +29905,9 @@ class TestWhatIsDue(Base):
         self.answers.update({runs + str(n): ("ok", {"total_count": 900, "workflow_runs": [stranger] * 100}) for n in range(1, hive.DUE_RUN_PAGES + 1)})
         self.assertEqual([e[2]["state"] for e in self.items(self.due()[1]) if e[1] == "publish"], ["checks-many"],
                          "every page full, none of its own: a person's")
+        self.answers.update({runs + "5": ("ok", {"total_count": 900, "workflow_runs": [stranger] * 99 + [mine]})})
+        self.assertEqual([e[2]["state"] for e in self.items(self.due()[1]) if e[1] == "publish"], ["checks-many"],
+                         "its own green run on the fifth page, full: another of its own may lie beyond it, red; a person's")
 
     def test_a_run_cancelled_by_a_newer_one_is_nothing_to_look_at(self):
         self.quiet_project()
@@ -29914,6 +29917,25 @@ class TestWhatIsDue(Base):
         self.answers[self.RUNS] = ("ok", {"workflow_runs": [self.run_(8, "completed", "cancelled", made="2026-11-12T11:45:00Z")]})
         self.assertEqual([(e[1], e[2]["conclusion"]) for e in self.items(self.due()[1], "DUE")], [("run-failed", "cancelled")],
                          "cancelled, and no newer run: to look at")
+        self.answers[self.RUNS] = ("ok", {"workflow_runs": [self.run_(9, "queued", made="2026-11-12T11:50:00Z"),
+                                                            self.run_(8, "completed", "cancelled", made="2026-11-12T11:45:00Z"),
+                                                            self.run_(7, "completed", "failure", made="2026-11-12T11:30:00Z")]})
+        self.assertEqual([(e[1], e[2]["run"]) for e in self.items(self.due()[1], "DUE")], [("run-failed", "7")],
+                         "the superseded cancelled run passed over, the failed run before it read")
+        self.answers[self.RUNS] = ("ok", {"workflow_runs": [self.run_(9, "queued", made="2026-11-12T04:00:00Z"),
+                                                            self.run_(8, "completed", "cancelled", made="2026-11-12T03:45:00Z")]})
+        self.assertEqual([(e[1], e[2]["run"]) for e in self.items(self.due()[1], "DUE")], [("run-failed", "8")],
+                         "a ghost supersedes nothing")
+        self.answers[self.RUNS] = ("ok", {"workflow_runs": [{**self.run_(9, "queued", made="2026-11-12T11:50:00Z"), "head_branch": "other"},
+                                                            {**self.run_(8, "completed", "cancelled", made="2026-11-12T11:45:00Z"), "head_branch": "stable"}]})
+        self.assertEqual([(e[1], e[2]["run"]) for e in self.items(self.due()[1], "DUE")], [("run-failed", "8")],
+                         "a run of another branch supersedes nothing")
+
+    def test_a_field_is_whole_up_to_120_characters(self):
+        for size in (120, 121):
+            text = "a" * (size - 5) + "-0001"
+            self.assertEqual(hive.due_field(text), text if size == 120 else text[:60] + "+" + hashlib.sha256(text.encode()).hexdigest()[:16])
+        self.assertEqual(len(hive.due_field("a" * 500)), 77)
 
     def test_a_key_too_long_for_a_key_is_its_digest(self):
         long_task = "a" * 130 + "-0001"
@@ -30165,6 +30187,10 @@ sys.exit(done.returncode)
         code, said, asked = self.publish(self.world(**listed, **{**self.open_pull(), **flooded}), "--project", self.P, "--sha", self.S, "--merge")
         self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"PERSON publish pr=12 commit={self.S} state=checks-many", []),
                          "five full pages, none of its own: a person's")
+        split = {**flooded, runs + "5": {"total_count": 900, "workflow_runs": [stranger] * 99 + [mine]}}
+        code, said, asked = self.publish(self.world(**listed, **{**self.open_pull(), **split}), "--project", self.P, "--sha", self.S, "--merge")
+        self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"PERSON publish pr=12 commit={self.S} state=checks-many", []),
+                         "its own green run on the fifth page, full: another of its own may lie beyond it, red; a person's")
 
     def test_only_the_projects_own_pull_request_of_that_branch_and_commit_counts(self):
         for case, other in (("a fork's branch of the same name", self.pull(repo="mallory/toy")), ("another commit", self.pull(head="8" * 40)),

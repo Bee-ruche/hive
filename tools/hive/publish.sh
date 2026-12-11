@@ -161,9 +161,9 @@ EOF
   done <<LIST
 $(printf '%s' "$mine" | grep . | sort -k1,1n -k2,2nr | awk '!seen[$1]++')
 LIST
+  if [ "$checked" != 0 ] && [ "$full" = 1 ]; then state=checks-many; return; fi  # (the fifth page full: its own runs may go on beyond it)
   if [ "$checked" != 0 ] && [ "$latest" = 0 ]; then
-    if [ "$full" = 1 ]; then state=checks-many
-    elif [ "$old" = old ]; then state=no-check; else state=checks; fi
+    if [ "$old" = old ]; then state=no-check; else state=checks; fi
     return
   fi
   if [ "$going" != 0 ]; then state=checks; return; fi
