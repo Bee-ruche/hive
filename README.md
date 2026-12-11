@@ -32,7 +32,7 @@ publishes the cut that passes the gate ([docs/protocol.md](docs/protocol.md), "T
 - `tools/hive/`: the hive's tool (`hive.py`: the steps of a run and the volunteer's commands), the project's page
   (`page.py`), the hive's home page and its listing (`home.py`, `listing.py`), how a job of a run takes an earlier
   job's files (`artifact.py`), and their tests; the architect's routine: what is due (`hive.py due`), one step of a
-  publication at a time (`publish.sh`) and the signal's issue (`signal.sh`) ([docs/architect.md](docs/architect.md),
+  publication at a time (`publish.sh`), the signal's issue (`signal.sh`) and one tick of the routine (`due-tick.sh`) ([docs/architect.md](docs/architect.md),
   "Working alone"); and the local bee: the volunteer's worker on Windows, macOS or Linux
   through Docker (`local.sh`; a PowerShell shim, `local.ps1`, not yet used by the guides; the image's `Dockerfile`; the
   network gate `egress.py`; [docs/join.md](docs/join.md), "On a machine of yours, through Docker").

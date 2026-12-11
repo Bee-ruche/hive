@@ -465,7 +465,7 @@ DEFAULTS = {
     # for « open », which paces the cut duty (duty_due): floors, the least a goal on a figure may ask; changes, the most
     # task lines one cut adds or closes; open, how many open tasks it aims at; open_more, how many more it may aim at as the
     # project's pace asks (open_aim; 0: none); context_chars, the longest context a task may carry
-    "cutter": {"floors": {}, "changes": 10, "open": 10, "open_more": 0, "context_chars": 2000},
+    "cutter": {"floors": {}, "changes": 10, "open": 10, "open_more": 0, "context_chars": 2000, "plan_complete": False},
     "deal_hours": 3,  # how long a member has, from the moment its deal is published, to push its candidate
     "grace_hours": 1,  # how long after that the hive still waits before the deal expires
     "backoff_hours": 2,  # the wait after a deal that ended badly; doubled at each one in a row, until an acceptance
@@ -1015,6 +1015,8 @@ def config_of(raw, path, repository=None):
     for key, (least, most) in CUTTER_BOUNDS.items():
         if type(cutter[key]) is not int or not least <= cutter[key] <= most:
             raise HiveError(f"{path}: cutter.{key}: a whole number, from {least} to {most}")
+    if type(cutter["plan_complete"]) is not bool:
+        raise HiveError(f"{path}: cutter.plan_complete: true (the backlog holds every line still planned) or false")
     if not (isinstance(cutter["floors"], dict) and all(name in judge["metrics"] and not name.startswith(PROOF) and number(value)
                                                        for name, value in cutter["floors"].items())):
         raise HiveError(f"{path}: cutter.floors: figures listed in judge.metrics, none of them a proof ({PROOF}<measure>), each with the "
@@ -11670,7 +11672,7 @@ def doctor(args, repository, repo, listed):
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("judges", doctor_judges), ("tasks", doctor_tasks),
                         ("goals-require", doctor_goals),
-                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
+                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("plan-complete", doctor_plan_complete), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians)):
         guarded(out, check, step, seen)
@@ -11803,7 +11805,10 @@ def doctor_tasks(out, seen):
            f"{len(result['stuck'])} stuck, {len(result['short_of_members'])} short of members" \
            + ("" if seen.state else " (no state: as before a first run)") + seen.unreadable
     reach = members_reach(seen)
-    if result["starving"]:
+    if result["starving"] and seen.config["cutter"]["plan_complete"]:
+        out.say("NOTE", "tasks", f"nothing is left to deal, and cutter.plan_complete says the backlog holds every line still planned: the "
+                                 f"project's plan is complete (to go on, write new lines and set it false): {said}")
+    elif result["starving"]:
         out.say("MISSING", "tasks", "the project starves, nothing is left to deal; cut tasks (docs/cutter.md, \"The loop\"), and where the backlog "
                                     f"holds nothing more, plan the next lines (docs/cutter.md, \"When the backlog runs dry\"): {said}")
     elif reach["none_can"]:
@@ -11887,6 +11892,10 @@ def dry_backlog(out, seen, result):
     if seen.unreadable:  # (a ledger the hive cannot read or count: hive-state says WRONG, and the counts are not the project's)
         out.say("CANNOT", "backlog-dry", "the ledger cannot be read or counted (WRONG hive-state): the tasks left to do are not the project's")
         return
+    if seen.config["cutter"]["plan_complete"] and left < aim:
+        out.say("OK", "backlog-dry", f"{left} task(s) left to do, fewer than the {aim} the cutter keeps open (cutter.open), and cutter.plan_complete "
+                                     "says the backlog holds every line still planned")
+        return
     if left >= aim:
         out.say("OK", "backlog-dry", f"{left} task(s) left to do, dealable or not (the line tasks says how many are dealable now), at least the "
                                      f"{aim} the cutter keeps open (cutter.open): the next lines are not needed yet")
@@ -11922,6 +11931,27 @@ def backlog_coming(seen, result):
     refused = [task_id for task_id, line in planned.items() if task_id not in stranded and new_task_refusals(seen.config, task_id, line, known)]
     coming = [task_id for task_id in planned if task_id not in stranded and task_id not in refused]
     return planned, done, closed, stranded, refused, coming
+
+
+PLAN_MARKER = "\"plan_complete\": False"  # in the hive's hive.py from the commit on that knows cutter.plan_complete
+
+
+def doctor_plan_complete(out, seen):
+    """cutter.plan_complete, where the file gives it: a run at a commit of the hive that does not know the key refuses the
+    whole file (config_of: a key it does not know), so it is WRONG with an older pin; CANNOT when the doctor cannot tell
+    (pinned_holds). Says nothing where the file does not give it."""
+    if seen.raw is None or seen.config is None or not given(seen.raw, "cutter.plan_complete"):
+        return
+    held = pinned_holds(seen, PLAN_MARKER)
+    if held == "older":
+        out.say("WRONG", "plan-complete", "cutter.plan_complete is a key the hive the project pins does not know, and its run refuses the "
+                                          "whole file: take it out, or pin a hive that knows it first (hive-commit)")
+    elif held is None:
+        out.say("CANNOT", "plan-complete", "whether the hive the project pins knows cutter.plan_complete (its run refuses a file with a key it "
+                                           "does not know): fetch Bee-ruche/hive's main to tell")
+    else:
+        out.say("OK", "plan-complete", ("the backlog holds every line still planned: due and the doctor say a backlog running low as a NOTE"
+                                         if seen.config["cutter"]["plan_complete"] else "lines are still planned (false)"))
 
 
 def doctor_caller(out, seen):
@@ -14433,16 +14463,24 @@ def due(out, args, project, repo):
     else:
         coming = backlog_coming(seen, result)[5]
         left, floor = result["left"], 2 * seen.config["cutter"]["open"]
-        if left + len(coming) < floor:
+        if left + len(coming) < floor and seen.config["cutter"]["plan_complete"]:  # (the architect's word: no more lines are planned)
+            out.say("NOTE", "backlog", [("left", left), ("lines", len(coming)), ("floor", floor)], "below twice cutter.open, and cutter.plan_complete "
+                    "says the backlog holds every line still planned: nothing to write" + (" (every task done: the plan is complete)"
+                                                                                          if left + len(coming) == 0 else ""))
+        elif left + len(coming) < floor:
             out.say("DUE", "backlog", [("left", left), ("lines", len(coming)), ("floor", floor)], "tasks left and backlog lines a cut can "
-                    "publish fall below twice cutter.open: write the next lines (doctor --plan, cut --plan), by pull request",
-                    key=f"backlog:{left}:{len(coming)}")
-    marked = [(task, "failed") for task in result["stuck"]] + [(task, "released") for task in result["released_by_all"]
-                                                              if task not in result["stuck"]]
-    for task, why in marked[:8]:
-        if isinstance(task, str) and TASK_ID.match(task):
-            out.say("DUE", "stuck", [("task", task), ("why", why)], "members with an acceptance failed on it, or all gave it back: cut it "
-                    "again smaller, or close it (docs/cutter.md, \"Deals given back\")", key=f"stuck:{task}")
+                    "publish fall below twice cutter.open: write the next lines (doctor --plan, cut --plan), by pull request; or, with nothing "
+                    "more worth writing, cutter.plan_complete true", key=f"backlog:{left}:{len(coming)}")
+    # The tally's own words (docs/cutter.md, "Deals given back"): « stuck », three members with an acceptance failed on it;
+    # « released_by_all », every member active now with an acceptance gave it back as out of reach (the doctor's « stuck »
+    # counts the first alone).
+    for task in [task for task in result["stuck"] if isinstance(task, str) and TASK_ID.match(task)][:DUE_SAME_MOST]:
+        out.say("DUE", "stuck", [("task", task)], "stuck: members with an acceptance failed on it (the tally's stuck): cut it again smaller, or "
+                "close it (docs/cutter.md, \"Deals given back\")", key=f"stuck:{task}")
+    for task in [task for task in result["released_by_all"] if isinstance(task, str) and TASK_ID.match(task) and task not in result["stuck"]][
+            :DUE_SAME_MOST]:
+        out.say("DUE", "released", [("task", task)], "given back as out of reach by every member active now with an acceptance (the tally's "
+                "released_by_all): cut it again smaller, or close it (docs/cutter.md, \"Deals given back\")", key=f"released:{task}")
 
     # The runs: the newest over that failed, and a feed whose time stops moving while no run goes.
     if newest is not None and newest.get("conclusion") in DUE_FAILED:

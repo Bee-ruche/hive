@@ -21868,6 +21868,26 @@ class TestTheDoctor(Base):
     def signal_job(self, ref=None, guard=NEXT_GUARD, needs="    needs: hive\n", permissions="    permissions:\n      issues: write\n"):
         return f"  signal:\n{needs}{guard}{permissions}    uses: Bee-ruche/hive/.github/workflows/signal.yml@{ref or self.hive_commit}\n"
 
+    def test_a_plan_said_complete(self):
+        """cutter.plan_complete (docs/cutter.md, "When the backlog runs dry"): plan-complete OK on a pin that knows the key,
+        WRONG on one that does not (its run refuses the whole file); with it true, backlog-dry says OK and a project with
+        nothing left a NOTE, not MISSING tasks. A value that is not true or false does not load."""
+        self.healthy()
+        self.assertEqual(self.said(self.doctor()[1], "plan-complete"), [], "said only where the file gives it")
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "plan_complete": True}})
+        code, lines = self.doctor()
+        self.assertEqual((self.word(lines, "plan-complete"), self.word(lines, "backlog-dry")), ("OK", "OK"), lines)
+        self.assertIn("cutter.plan_complete says the backlog holds every line still planned", self.text(lines, "backlog-dry"))
+        real = hive.tally_of
+        with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "starving": True, "left": 0}):
+            code, lines = self.doctor()
+        self.assertEqual((self.word(lines, "tasks"), "the project's plan is complete" in self.text(lines, "tasks")), ("NOTE", True), lines)
+        self.published_file(self.CALLER, self.caller(ref=self.old_pin))
+        code, lines = self.doctor()
+        self.assertEqual(self.word(lines, "plan-complete"), "WRONG", "an older pin refuses the whole file")
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "plan_complete": "yes"}})
+        self.assertIn("cutter.plan_complete: true", self.text(self.doctor()[1], "settings"))
+
     def test_the_job_that_keeps_the_issue_is_checked_beside_the_run(self):
         """signal (docs/hosting.md, "The signal: one issue, kept by the run"): optional, so a caller without the job says a
         NOTE. With it: OK when it names the run's own commit, which holds signal.yml, is guarded on the run's branch with
@@ -29774,9 +29794,27 @@ class TestWhatIsDue(Base):
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "stuck": ["toy-0002"], "released_by_all": ["toy-0001"]}):
             code, lines = self.due()
         self.assertEqual([(e[1], e[2]) for e in self.items(lines, "DUE")], [
-            ("stuck", {"key": "stuck:toy-0002", "task": "toy-0002", "why": "failed"}),
-            ("stuck", {"key": "stuck:toy-0001", "task": "toy-0001", "why": "released"}),
-            ("run-failed", {"key": "run:9", "run": "9", "conclusion": "failure"})])
+            ("stuck", {"key": "stuck:toy-0002", "task": "toy-0002"}),
+            ("released", {"key": "released:toy-0001", "task": "toy-0001"}),
+            ("run-failed", {"key": "run:9", "run": "9", "conclusion": "failure"})], "the tally's own words: stuck, and given back by all")
+
+    def test_a_plan_said_complete_makes_the_backlog_a_note(self):
+        """cutter.plan_complete: the architect's word that the backlog holds every line still planned. A backlog below
+        twice cutter.open is then a NOTE, which wakes nobody; and a project with nothing left says its plan is complete."""
+        self.quiet_project()
+        self.w.set_config({"protected": ["tests/**", "bee/**"]})
+        self.w.publish()
+        self.synced()
+        self.assertEqual([e[1] for e in self.items(self.due()[1], "DUE")], ["backlog"])
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "plan_complete": True}})
+        self.w.publish()
+        self.synced()
+        code, lines = self.due()
+        self.assertEqual((code, [(e[0], e[1]) for e in self.items(lines) if e[1] == "backlog"]), (0, [("NOTE", "backlog")]), lines)
+        real = hive.tally_of
+        with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": 0}):
+            lines = self.due()[1]
+        self.assertIn("the plan is complete", next(line for line in lines if line.startswith("NOTE backlog")))
 
     def test_a_feed_whose_time_stops_moving_while_no_run_goes(self):
         workflow = f"repos/{self.PROJECT}/actions/workflows/hive.yml"
@@ -30458,6 +30496,89 @@ class TestTheSignalWorkflow(unittest.TestCase):
         self.assertNotIn("github.token", due[0])
         self.assertIn("due --offline", due[0])
         self.assertNotIn("uses:", text, "no action: git and gh alone")
+
+
+
+class TestTheTick(unittest.TestCase):
+    """tools/hive/due-tick.sh (docs/architect.md, "Working alone"): one tick of the architect's routine, run with bash as an
+    architect runs it, in a HOME of the test's own, the hive taken from a local repository, and docker replaced by a
+    stand-in that logs its arguments, answers in due's shape on its standard output, says something else on its standard
+    error, and ends with the code it is given."""
+
+    SCRIPT = REGISTRY / "tools/hive/due-tick.sh"
+    DOCKER = ("#!/bin/sh\necho \"$*\" >> \"$FAKE/docker.log\"\ncase \"$1\" in\n  image) exit 0 ;;\n  run) cat > /dev/null; echo \"git: a word of git\" >&2; "
+              "printf '%s\\n' \"NOTE read published=x lines=7 since=7\" \"DUE pin key=pin:aaaaaaaaaaaa behind=1: tell\" \"$FAKE_NEXT\"; exit \"$FAKE_CODE\" ;;\nesac\n")
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tick-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home, self.bin, origin = self.tmp / "home", self.tmp / "bin", self.tmp / "hive.git"
+        self.bin.mkdir()
+        (self.bin / "docker").write_text(self.DOCKER)
+        os.chmod(self.bin / "docker", 0o755)
+        seed = self.tmp / "seed"
+        (seed / "tools/hive").mkdir(parents=True)
+        shutil.copy(self.SCRIPT, seed / "tools/hive/due-tick.sh")
+        (seed / "tools/hive/Dockerfile").write_text("FROM scratch\n")
+        sh("git", "init", "--quiet", "-b", "main", str(seed), cwd=self.tmp)
+        sh("git", "add", "-A", cwd=seed)
+        sh("git", "commit", "--quiet", "-m", "the hive", cwd=seed)
+        sh("git", "clone", "--quiet", "--bare", str(seed), str(origin), cwd=self.tmp)
+        self.hive = self.home / ".hive/architect"
+        sh("git", "clone", "--quiet", str(origin), str(self.hive), cwd=self.tmp)
+        self.seed, self.origin = seed, origin
+
+    def tick(self, *argv, code=10, next_line="NEXT --since 7 --told pin:aaaaaaaaaaaa", more=None):
+        """(exit code, standard output, standard error, docker's log) of one tick run from the hive's clone."""
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "FAKE_CODE": str(code), "FAKE_NEXT": next_line, **GIT_ENV, **(more or {})}
+        ran = subprocess.run([shutil.which("bash"), str(self.hive / "tools/hive/due-tick.sh"), *argv], env=env, capture_output=True, text=True,
+                             timeout=120)
+        log = self.tmp / "docker.log"
+        return ran.returncode, ran.stdout, ran.stderr, log.read_text() if log.exists() else ""
+
+    def notes(self, suffix):
+        path = self.home / ".hive/due" / f"Bee-ruche-toy.{suffix}"
+        return path.read_text() if path.exists() else None
+
+    def test_a_tick_keeps_dues_lines_its_next_line_and_its_exit_code(self):
+        code, out, err, log = self.tick("Bee-ruche/toy")
+        self.assertEqual(code, 10, (out, err))
+        self.assertEqual(self.notes("args"), "--since 7 --told pin:aaaaaaaaaaaa\n")
+        self.assertIn("DUE pin key=pin:aaaaaaaaaaaa", self.notes("out"))
+        self.assertEqual((self.notes("err"), "git: a word" in self.notes("out")), ("git: a word of git\n", False), "what is not due's goes to .err")
+        self.assertIn("--cpus 2 --memory 2g", log, "today's bounds unless the owner gives others")
+        self.assertIn("-e ARGS= -w", log, "no notes yet: due from the ledger's end")
+        code, out, err, log = self.tick("Bee-ruche/toy", "--cpus", "1.5", "--memory", "1500m", next_line="NEXT")
+        self.assertIn("--cpus 1.5 --memory 1500m", log.splitlines()[-1])
+        self.assertIn("ARGS=--since 7 --told pin:aaaaaaaaaaaa", log.splitlines()[-1], "the notes given back to due")
+        self.assertEqual(self.notes("args"), "--since 7 --told pin:aaaaaaaaaaaa\n", "a bare NEXT keeps the notes")
+        self.tick("Bee-ruche/toy", more={"HIVE_TICK_CPUS": "3", "HIVE_TICK_MEMORY": "3g"})
+        self.assertIn("--cpus 3 --memory 3g", (self.tmp / "docker.log").read_text().splitlines()[-1])
+
+    def test_other_exit_codes_are_a_failed_tick(self):
+        for given, said in ((0, 0), (11, 11), (2, 2), (3, 3), (125, 2), (137, 2), (1, 2)):
+            with self.subTest(given=given):
+                self.assertEqual(self.tick("Bee-ruche/toy", code=given)[0], said)
+
+    def test_what_it_does_not_take(self):
+        for argv in ((), ("a b",), ("Bee-ruche/toy", "--cpus", "two"), ("Bee-ruche/toy", "--memory", "2"), ("Bee-ruche/toy", "--force"),
+                     ("Bee-ruche/toy", "Bee-ruche/other"), ("Bee-ruche/toy", "--cpus")):
+            with self.subTest(argv=argv):
+                code, out, err, log = self.tick(*argv)
+                self.assertEqual((code, log), (2, ""), err)
+        (self.home / ".hive/due").mkdir(parents=True)
+        (self.home / ".hive/due/Bee-ruche-toy.args").write_text("--since 1; rm -rf /\n")
+        code, out, err, log = self.tick("Bee-ruche/toy")
+        self.assertEqual((code, log), (2, ""), "notes that are not due's arguments: nothing runs")
+
+    def test_the_hive_taken_afresh_rewrites_the_script_and_the_tick_that_began_goes_on(self):
+        (self.seed / "tools/hive/due-tick.sh").write_text("#!/usr/bin/env bash\necho REPLACED\nexit 42\n")
+        sh("git", "commit", "--quiet", "-am", "the hive, later", cwd=self.seed)
+        sh("git", "push", "--quiet", str(self.origin), "main", cwd=self.seed)
+        code, out, err, log = self.tick("Bee-ruche/toy")
+        self.assertEqual((code, "REPLACED" in out), (10, False), (out, err))
+        self.assertIn("REPLACED", (self.hive / "tools/hive/due-tick.sh").read_text(), "the clone is at the hive's main: the next tick runs it")
 
 
 if __name__ == "__main__":

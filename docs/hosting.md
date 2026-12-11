@@ -112,6 +112,10 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   written otherwise is CANNOT. A caller without such a job is no fault: a NOTE says the runs then come only when
   GitHub's schedule or a person starts one. Where no job calls the run at all, `caller` says MISSING and this line
   says nothing.
+- `plan-complete`, where the file gives `cutter.plan_complete`: WRONG when the hive the project pins does not know the key
+  (its run refuses a file with a key it does not know), CANNOT when the doctor cannot tell, OK otherwise. With it
+  true, `backlog-dry` says OK, and a project with nothing left says a NOTE rather than MISSING `tasks`: its plan is
+  complete.
 - `signal`, for each job of those workflows that calls `Bee-ruche/hive`'s `signal.yml` (below, "The signal: one issue,
   kept by the run"): the same commit as the run's job, one that holds `signal.yml`, the same guard as `next-run` asks,
   `needs:` naming the run's job, and `permissions:` giving `issues: write` and no other right to write. Anything else
@@ -285,7 +289,9 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   `no-check` after an hour, `conflict`, `blocked`, `behind`, `draft`, `checks-many`), `sync` (the published branch
   holds commits the hive's branch lacks; with `pr=` and `state=` once its pull request is open, as `publish`),
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
-  below twice `cutter.open`), `stuck` (a task stuck, or given back by every active member), `trouble` (a refusal of
+  below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned), `stuck` (three
+  members with an acceptance failed on it: the tally's `stuck`), `released` (every member active now with an
+  acceptance gave it back as out of reach: the tally's `released_by_all`), `trouble` (a refusal of
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run of the same branch
   waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
@@ -1256,7 +1262,7 @@ on GitHub yet.
   - the signal's job on a runner: that a caller that gives it `issues: write` starts, that its token opens, comments on,
     reopens and closes the issue, that `creator=github-actions[bot]` finds the issue the job opened, and that GitHub
     notifies the repository's watchers of an issue opened or commented on by `github-actions[bot]`;
-  - the tick script of [architect.md](architect.md), "Working alone", end to end (its pieces ran apart: the image's
-    `due`, the notes' line).
+  - `tools/hive/due-tick.sh` end to end with the real image and network (it ran in the tests with stand-ins for docker
+    and a local hive).
 
   Their first trial is a test project's first ticks after its architect adopts the routine.
