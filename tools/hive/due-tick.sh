@@ -25,6 +25,21 @@
 
 STALE_MINUTES=20  # a lock older than this is a tick that died holding it: taken over (a tick holds it seconds, a first build minutes)
 
+move() {  # move FROM TO: a rename, tried five times a second apart (on Windows a folder another process reads in cannot be
+  # renamed for that moment: a waiter reading the owner file)
+  local tries=0
+  until mv "$1" "$2" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 5 ] || return 1
+    sleep 1
+  done
+}
+
+refresh_lock() {  # refresh_lock LOCK: the lock's time made now, if it is still there (never a file made in its place)
+  [ -d "$1" ] && touch -c "$1" 2>/dev/null
+  return 0
+}
+
 take_lock() {  # take_lock LOCK TOKEN: 0 once LOCK is ours (its owner file says TOKEN); 1 after STALE_MINUTES + 1 of waiting
   local lock="$1" token="$2" waited=0 aside seen
   while :; do
@@ -35,12 +50,12 @@ take_lock() {  # take_lock LOCK TOKEN: 0 once LOCK is ours (its owner file says 
       # Taken over by one rename, then what was moved checked: the lock seen stale (its owner, still stale), or put back
       # (another waiter took it over first and a fresh lock stood there by the time of the rename).
       seen="$(head -n 1 "$lock/owner" 2>/dev/null)" aside="$lock.stale.$token"
-      if mv "$lock" "$aside" 2>/dev/null; then
+      if move "$lock" "$aside"; then
         if [ "$(head -n 1 "$aside/owner" 2>/dev/null)" = "$seen" ] && [ -n "$(find "$aside" -maxdepth 0 -mmin +"$STALE_MINUTES" 2>/dev/null)" ]; then
           rm -rf "$aside" 2>/dev/null
           continue
         fi
-        [ -e "$lock" ] || mv "$aside" "$lock" 2>/dev/null
+        [ -e "$lock" ] || move "$aside" "$lock"
       fi
     fi
     waited=$((waited + 2))
@@ -51,9 +66,12 @@ take_lock() {  # take_lock LOCK TOKEN: 0 once LOCK is ours (its owner file says 
 
 give_lock() {  # give_lock LOCK TOKEN: LOCK removed only if, renamed aside first, its owner file says TOKEN; put back otherwise
   local gone="$1.give.$2"
-  mv "$1" "$gone" 2>/dev/null || return 0
+  if ! move "$1" "$gone"; then  # (it would not move: removed in place, if its owner file says TOKEN; never left to jam the ticks)
+    [ "$(head -n 1 "$1/owner" 2>/dev/null)" = "$2" ] && rm -rf "$1" 2>/dev/null
+    return 0
+  fi
   if [ "$(head -n 1 "$gone/owner" 2>/dev/null)" = "$2" ]; then rm -rf "$gone" 2>/dev/null
-  else [ -e "$1" ] || mv "$gone" "$1" 2>/dev/null; fi
+  else [ -e "$1" ] || move "$gone" "$1"; fi
   return 0
 }
 
@@ -100,7 +118,7 @@ main() {
   else
     git clone --quiet https://github.com/Bee-ruche/hive "$hive"
   fi || { echo "the hive could not be taken: stop" >&2; return 2; }
-  touch "$lock" 2>/dev/null  # (the lock fresh again before a build, which may take minutes the first time)
+  refresh_lock "$lock"  # (fresh again before a build, which may take minutes the first time; the lock is given back before the run)
   commit="$(git -C "$hive" rev-parse HEAD)" && image="hive-tool:$(git -C "$hive" rev-parse HEAD:tools/hive/Dockerfile)" \
     || { echo "the hive's clone does not read: stop" >&2; return 2; }
   docker image inspect "$image" > /dev/null 2>&1 \

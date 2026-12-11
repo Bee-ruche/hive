@@ -30618,6 +30618,35 @@ esac
         return subprocess.run([shutil.which("bash"), "-c", functions + "\n" + "\n".join(calls)], env={"PATH": os.environ.get("PATH", ""),
                               "HOME": str(self.home)}, capture_output=True, text=True, timeout=60)
 
+    def test_a_lock_that_will_not_move_is_neither_kept_for_ever_nor_taken_from_another(self):
+        """On Windows a folder another process reads in cannot be renamed for that moment: the move is tried again, and a
+        lock that never moves is removed in place when its owner file says the token, and kept otherwise."""
+        lock = self.home / ".hive/architect.lock"
+        self.home.joinpath(".hive").mkdir(parents=True, exist_ok=True)
+        never = "mv() { return 1; }; sleep() { :; }"
+        flaky = f"mv() {{ n=$(cat \"{self.tmp}/n\" 2>/dev/null || echo 0); echo $((n + 1)) > \"{self.tmp}/n\"; [ \"$n\" -ge 2 ] && command mv \"$@\"; }}; sleep() {{ :; }}"
+        for case, override, token, kept in (("never moves, another's", never, "another", True), ("never moves, its own", never, "mine", False),
+                                            ("moves at the third try", flaky, "mine", False)):
+            with self.subTest(case):
+                (self.tmp / "n").unlink(missing_ok=True)
+                self.lock(f'take_lock "{lock}" mine')
+                ran = self.lock(override, f'give_lock "{lock}" {token}')
+                self.assertEqual((ran.returncode, lock.exists()), (0, kept), ran.stderr)
+                if lock.exists():
+                    self.assertEqual((lock / "owner").read_text(), "mine\n")
+                    shutil.rmtree(lock)
+        self.assertEqual(sorted(p.name for p in lock.parent.iterdir() if p.name.startswith("architect.lock")), [], "nothing left aside")
+
+    def test_the_lock_refreshed_is_never_a_file_made_in_its_place(self):
+        lock = self.home / ".hive/architect.lock"
+        self.home.joinpath(".hive").mkdir(parents=True, exist_ok=True)
+        self.lock(f'refresh_lock "{lock}"')
+        self.assertFalse(lock.exists(), "a lock taken over meanwhile: nothing made")
+        lock.mkdir()
+        os.utime(lock, (time.time() - 3600, time.time() - 3600))
+        self.lock(f'refresh_lock "{lock}"')
+        self.assertTrue(lock.is_dir() and time.time() - lock.stat().st_mtime < 60, "the lock's time made now")
+
     def test_the_lock_is_given_back_by_its_owner_alone_and_a_stale_one_taken_over(self):
         lock = self.home / ".hive/architect.lock"
         self.home.joinpath(".hive").mkdir(parents=True, exist_ok=True)
