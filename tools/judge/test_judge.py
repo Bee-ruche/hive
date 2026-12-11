@@ -73,6 +73,7 @@ test_judge_json_says_the_environment_error; with Docker, test_machine_failure, t
 judge-v5: one plugin contract, in English (bee/judge/project.py); the toy project's base is tools/judge/toy/.
 """
 
+import collections
 import concurrent.futures
 import contextlib
 import glob
@@ -174,6 +175,35 @@ class TestAnalyse(unittest.TestCase):
         b = {"rle.c": "    __as\\\nm volatile(\"\");\n    int x = 1;\n"}
         self.assertEqual(list(analysis.text_constructs(b)), [("rle.c", "inline assembly", "__as" + "m volatile(\"\");")])
         self.assertEqual(len(analysis.analyse(surveys(), surveys(), {}, b, prefixes=("rle_",))), 1)
+
+    @staticmethod
+    def text_constructs_match_by_match(texts_of):
+        """The text scan as it was: each match's line found and collapsed again (the reference for the one below)."""
+        accounts = collections.Counter()
+        for path, text in texts_of.items():
+            text = re.sub(r"\\[ \t\f\v\0]*(?:\r\n?|\n)", "", text)
+            for reason, cause in analysis.SOURCE_WORDS:
+                for m in reason.finditer(text):
+                    beginning, end = text.rfind("\n", 0, m.start()) + 1, text.find("\n", m.end())
+                    accounts[(path, cause, " ".join(text[beginning:end if end >= 0 else None].split()))] += 1
+        return accounts
+
+    def test_text_constructs_as_match_by_match(self):
+        pieces = ["asm", "__asm__ (", "##", "getenv(", "\n", "\\\n", " ", "x", "__attribute__((\nconstructor))", "#include <time.h>",
+                  "\n\n", "%:import x", "__rdtsc"]
+        draw = random.Random(11)
+        for _ in range(300):
+            texts = {f"f{i}.c": "".join(draw.choice(pieces) for _ in range(draw.randrange(0, 40))) for i in range(2)}
+            self.assertEqual(analysis.text_constructs(texts), self.text_constructs_match_by_match(texts))
+
+    def test_text_constructs_long_line(self):
+        """Half a million token pastes on one line of two megabytes: the line is collapsed once, not once per match."""
+        line = "int x; /* " + "##" * 500000 + " */ int y = getenv(0) != 0;"
+        beginning = time.process_time()
+        found = analysis.text_constructs({"rle.c": line + "\n" + line})
+        self.assertLess(time.process_time() - beginning, 20)
+        self.assertEqual(sum(found.values()), 2 * sum(len(list(r.finditer(line))) for r, _ in analysis.SOURCE_WORDS))
+        self.assertGreater(sum(found.values()), 1000000)
 
     def test_constructor_and_instructions(self):
         b = surveys(sections=SECTIONS_A + "  1 .init_array   00000008  0000000000000000  0000000000000000  00001140  2**3\n",
