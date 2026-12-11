@@ -276,8 +276,8 @@ catch honest errors, whoever pushed. **Order:** pin a hive that reads these keys
 
 On your members' machines, the protections are theirs: send the people you trust the trusted line of
 [join.md](join.md) ("The trusted line"), which they paste themselves; their assistant then follows
-[trusted.md](trusted.md) (the files of your project named as an agent's instructions stay in its clone, and, where
-your file lists its members and trusts each of them, checking in the sandbox is optional; never on a project open to
+[trusted.md](trusted.md) (where your file lists its members and trusts each of them, the files of your project named
+as an agent's instructions stay in its clone and checking in the sandbox is optional; neither on a project open to
 every account). Your file alone lifts none of their
 protections. You, as your own bee, may paste either line.
 **The models your bees declare.** Your settings' `models` lists the model identifiers your project keeps statistics

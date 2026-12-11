@@ -236,9 +236,11 @@ Work for the hive on <owner/project> with me, one task now, on this machine with
 
 Your assistant follows [trusted.md](trusted.md) with local.md: it leaves out what guards you against a project you do
 not know (a longer warning, the set-aside, the waits), so less of your quota goes into reading and waiting.
-With it, the files of the project named as an agent's instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`) stay in
-its clone instead of being set aside unread, and where the project lists its members and trusts each of them,
-checking in the sandbox becomes optional (the judge checks anyway). The line is yours to paste: the project's word
+With it, where the project lists its members and trusts each of them, the files of the project named as an agent's
+instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`) stay in its clone instead of being set aside unread, and
+checking in the sandbox becomes optional (the judge checks anyway); on a project open to every account, neither.
+Your assistant then starts the task with a command of its own that names the project: your tool asks you before it
+runs, and your yes is what keeps those files in the clone. The line is yours to paste: the project's word
 alone lifts none of the protections of your machine, and with a project that does not trust your account, your
 assistant follows local.md as it stands. The project's owner, working on their own project, may paste either line.
 
