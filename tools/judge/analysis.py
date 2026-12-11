@@ -342,7 +342,7 @@ def analyse(surveys_a, surveys_b, texts_a, texts_b, prefixes=(), allowed_set=(),
     allowed_set:  external functions allowed besides UNDEFINED_ALLOWED;
     located_most: how many new hits of the bytes, the first ones, the listing describes; the others are said by their
                   section and offset alone. The judge gives SUSPICIOUS_MAX: it lists no more, and sorts by kind alone,
-                  so the hits it lists are among these.
+                  so the hits it lists are among these; None, every hit (suspects.py, which prints them all).
     Returns the list of suspicious constructs B adds compared with A (a list of dicts), each detail cut to DETAIL_MAX; a new
     hit of the bytes also says « where » it is (up to PLACES_KEPT places of its context, the new one among them when the
     base has that context too), cut to WHERE_MAX."""

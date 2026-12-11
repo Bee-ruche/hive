@@ -362,6 +362,13 @@ class TestExecutableBytes(unittest.TestCase):
                     with self.subTest(case=case, file=file, section=section, address=address):
                         self.assertEqual(analysis.where(rows, file, section, address, length),
                                          analysis.where(reference, file, section, address, length))
+        # Two hits at one address, of two lengths (two kinds of bytes): the longer one's rows, as row by hit.
+        text = "\n".join(["rle.o:     file format elf64-x86-64", "Disassembly of section .text:"] + [f"  {a:x}:\top{a}" for a in range(20)])
+        wanted = {("rle.o", ".text"): [(5, 2), (5, 8)]}
+        rows, reference = analysis.located(text, wanted), self.located_row_by_hit(text, wanted)
+        for length in (2, 8):
+            self.assertEqual(analysis.where(rows, "rle.o", ".text", 5, length), analysis.where(reference, "rle.o", ".text", 5, length))
+        self.assertTrue(analysis.where(rows, "rle.o", ".text", 5, 2).endswith("across the instructions `op5` and `op12`"))
 
     def test_located_linear(self):
         """Twenty thousand hits in a listing of forty thousand instructions: one pass, linear in the rows and the hits
@@ -410,7 +417,9 @@ class TestExecutableBytes(unittest.TestCase):
         listed = sorted(said + [{"type": "source", "detail": "x"}],
                         key=lambda s: judge.SEVERITY.index(s["type"]) if s["type"] in judge.SEVERITY else len(judge.SEVERITY))
         self.assertTrue(all(s in described for s in listed[:judge.SUSPICIOUS_MAX]), "as the judge sorts and cuts them")
-        self.assertEqual(analysis.LOCATED_MOST, judge.SUSPICIOUS_MAX, "suspects.py describes what the judge lists")
+        self.assertEqual(analysis.LOCATED_MOST, judge.SUSPICIOUS_MAX, "the default is the judge's own number")
+        every = analysis.analyse(surveys(), b, {}, {}, located_most=None)
+        self.assertEqual(sum(s["where"].endswith(", at the instruction `syscall`") for s in every), 150, "None: every hit")
 
     def test_compressed_executable_section(self):
         with self.assertRaises(ValueError):

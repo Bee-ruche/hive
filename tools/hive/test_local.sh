@@ -917,6 +917,10 @@ for words in "--trusted --fork toy" "--trusted Other/toy" "--trusted bee-ruche/t
   esac
   check "start refused: $words" eval 'refused 2 "$want" && nothing_ran'
 done
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted ''
+check "start refused: --trusted with an empty value" eval 'refused 2 "--trusted: the project the user'"'"'s own line names, owner/name" && nothing_ran'
+launch go --project Bee-ruche/toy --login alice --trusted Bee-ruche/toy
+check "--trusted is not go's" eval 'refused 2 "--trusted is not an option of local.sh go" && nothing_ran'
 STUB_TOOL_OUT="$(said "TRUST owner closed" "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start: a TRUST line anywhere but right after STARTED is not read (set aside as before)" eval \
   '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off" && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy"'
@@ -1481,6 +1485,9 @@ for step in "hive start --project Bee-ruche/toy --login alice --task toy-0001 --
   STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted closed")" launch do
   check "refused by do: $step" eval 'refused 2 "local.sh do: hive-do.txt may not hold that word: it is the user'"'"'s own, on a command line of its own" && nothing_ran && [ -z "$OUT" ]'
 done
+printf 'hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted=Bee-ruche/toy' > "$T/desk/hive-do.txt"
+launch do
+check "refused: --trusted=… in hive-do.txt (an option and its value are two words)" eval 'refused 2 "give each option and its value as two words" && nothing_ran'
 printf 'go --project Bee-ruche/toy' > "$T/desk/hive-do.txt"
 launch do go
 check "refused: do with a word of its own" eval 'refused 2 "local.sh do takes no word" && nothing_ran'
