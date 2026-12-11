@@ -131,12 +131,13 @@ EOF
   count="$(printf '%s\n' "$files" | grep -c . || true)"
   protected="$(printf '%s\n' "$files" | grep -c -E '(^|'$'\t'')(\.github/|hive/project\.json('$'\t''|$))' || true)"  # (a file's name, or its name before a rename)
   if [ "$count" != "$changed" ] || [ "$protected" != 0 ]; then state=person; return; fi  # (a list cut short, or a person's files)
-  # Its checks: the workflow runs a pull request started on its head commit, the latest of each workflow (never the hive's
-  # own runs, which name the published tip too). The published branch brought to the hive's asks none (CHECKED 0): its
-  # commits already passed the published branch's rules.
+  # Its checks: the workflow runs this pull request started on its head commit (from the project's own repository and the
+  # branch publish/<sha>, naming this pull request), the latest of each workflow: never the hive's own runs, which name the
+  # published tip too, nor a run a stranger's pull request started at the same public commit. The published branch
+  # brought to the hive's asks none (CHECKED 0): its commits already passed the published branch's rules.
   checks=$'0\t0\t0\t0\t0'
   [ "$checked" = 0 ] || ask checks checks "repos/$project/actions/runs?head_sha=$head&event=pull_request&per_page=100" \
-    '.total_count as $t | (.workflow_runs | group_by(.workflow_id) | map(max_by(.run_number))) as $l | [$t, (.workflow_runs | length), ($l | length), ($l | map(select(.status != "completed")) | length), ($l | map(select(.status == "completed" and ((.conclusion // "") as $c | ["success", "neutral", "skipped"] | index($c) | not))) | length)] | @tsv'
+    "(.workflow_runs | map(select(((.head_repository.full_name // \"\") | ascii_downcase) == \"$lower\" and .head_branch == \"publish/$head\" and any(.pull_requests[]?; .number == $pr)))) as \$o | .total_count as \$t | (\$o | group_by(.workflow_id) | map(max_by(.run_number))) as \$l | [\$t, (.workflow_runs | length), (\$l | length), (\$l | map(select(.status != \"completed\")) | length), (\$l | map(select(.status == \"completed\" and ((.conclusion // \"\") as \$c | [\"success\", \"neutral\", \"skipped\"] | index(\$c) | not))) | length)] | @tsv"
   IFS=$'\t' read -r total listed latest going failed <<EOF
 $checks
 EOF

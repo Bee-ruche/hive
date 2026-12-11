@@ -29911,8 +29911,8 @@ sys.exit(done.returncode)
         P, S, PT, HT = self.P, self.S, self.PT, self.HT
         base = {f"GET repos/{P}": {"default_branch": "stable"}, f"GET repos/{P}/contents/hive/project.json?ref=stable": {"branch": "main"},
                 f"GET repos/{P}/branches/stable": {"commit": {"sha": PT}}, f"GET repos/{P}/branches/main": {"commit": {"sha": HT}},
-                f"GET repos/{P}/compare/{S}...{HT}": {"status": "ahead"}, f"GET repos/{P}/compare/{PT}...{S}": {"status": "ahead"},
-                f"GET repos/{P}/compare/{PT}...{HT}": {"status": "diverged"},
+                f"GET repos/{P}/compare/{S}...{HT}": {**self.own_run(), "status": "ahead"}, f"GET repos/{P}/compare/{PT}...{S}": {**self.own_run(), "status": "ahead"},
+                f"GET repos/{P}/compare/{PT}...{HT}": {**self.own_run(), "status": "diverged"},
                 f"GET repos/{P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
                 f"GET repos/{P}/pulls?state=closed&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
                 f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:stable&per_page=100": [],
@@ -29920,6 +29920,10 @@ sys.exit(done.returncode)
                     {"id": 7, "status": "completed", "created_at": "2026-11-12T11:40:00Z", "run_started_at": "2026-11-12T11:40:00Z"}]}}
         base.update(more)
         return base
+
+    def own_run(self, number=12):
+        """What ties a workflow run to the publication's own pull request: its repository, its branch and its number."""
+        return {"head_repository": {"full_name": self.P}, "head_branch": f"publish/{self.S}", "pull_requests": [{"number": number}]}
 
     def pull(self, number=12, head=None, ref=None, repo=None, merged_at=None):
         return {"number": number, "merged_at": merged_at, "head": {"ref": ref or f"publish/{self.S}", "sha": head or self.S,
@@ -29935,7 +29939,7 @@ sys.exit(done.returncode)
                 f"GET repos/{self.P}/pulls/{number}/files?per_page=100": [{"filename": name} if isinstance(name, str) else
                                                                         {"filename": name[0], "previous_filename": name[1]} for name in files],
                 f"GET repos/{self.P}/actions/runs?head_sha={head}&event=pull_request&per_page=100": checks if checks is not None else {
-                    "total_count": 1, "workflow_runs": [{"status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 1}]}}
+                    "total_count": 1, "workflow_runs": [{**self.own_run(), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 1}]}}
 
     def publish(self, world, *argv, gh=True, trace=False):
         """(exit code, what it printed, the questions gh was asked) of one call."""
@@ -30011,16 +30015,23 @@ sys.exit(done.returncode)
             {"id": 8, "status": "in_progress", "created_at": "2026-11-12T04:00:00Z", "run_started_at": None}]}}
         for case, more, expected in (("a run judges", judging, (11, "WAIT", "window")), ("a run has written, only asks for the next", written, (0, "MERGED", None)),
                                      ("a ghost", ghost, (0, "MERGED", None)),
-                                     ("checks running", self.open_pull(checks={"total_count": 1, "workflow_runs": [{"status": "queued", "conclusion": None}]}),
+                                     ("checks running", self.open_pull(checks={"total_count": 1, "workflow_runs": [{**self.own_run(), "status": "queued", "conclusion": None}]}),
                                       (11, "WAIT", "checks")),
                                      ("no check yet", self.open_pull(checks={"total_count": 0, "workflow_runs": []}), (11, "WAIT", "checks")),
                                      ("no check after an hour", self.open_pull(checks={"total_count": 0, "workflow_runs": []}, created="2026-11-12T10:00:00Z"),
                                       (10, "PERSON", "no-check")),
-                                     ("a check failed", self.open_pull(checks={"total_count": 1, "workflow_runs": [{"status": "completed", "conclusion": "failure"}]}),
+                                     ("a check failed", self.open_pull(checks={"total_count": 1, "workflow_runs": [{**self.own_run(), "status": "completed", "conclusion": "failure"}]}),
                                       (10, "PERSON", "check-failed")),
                                      ("reopened: the latest run of each workflow", self.open_pull(checks={"total_count": 2, "workflow_runs": [
-                                         {"status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 1},
-                                         {"status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 2}]}), (0, "MERGED", None)),
+                                         {**self.own_run(), "status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 1},
+                                         {**self.own_run(), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 2}]}), (0, "MERGED", None)),
+                                     ("only a fork's run of the same commit", self.open_pull(checks={"total_count": 1, "workflow_runs": [
+                                         {**self.own_run(), "head_repository": {"full_name": "mallory/toy"}, "pull_requests": [], "status": "completed",
+                                          "conclusion": "success"}]}), (11, "WAIT", "checks")),
+                                     ("a newer green run of another pull request", self.open_pull(checks={"total_count": 2, "workflow_runs": [
+                                         {**self.own_run(), "status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 1},
+                                         {**self.own_run(99), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 2}]}),
+                                      (10, "PERSON", "check-failed")),
                                      ("not computed", self.open_pull(mergeable=None, merge="unknown"), (11, "WAIT", "mergeable")),
                                      ("a conflict", self.open_pull(mergeable=False, merge="dirty"), (10, "PERSON", "conflict")),
                                      ("blocked", self.open_pull(merge="blocked"), (10, "PERSON", "blocked")),
@@ -30064,12 +30075,12 @@ sys.exit(done.returncode)
         self.assertEqual(self.publish(merged, "--project", self.P, "--sha", self.S)[0], 0, "one merged before (and the branch moved on) is no refusal")
 
     def test_a_commit_the_hives_branch_does_not_hold_is_refused(self):
-        world = self.world(**{f"GET repos/{self.P}/compare/{self.S}...{self.HT}": {"status": "diverged"}})
+        world = self.world(**{f"GET repos/{self.P}/compare/{self.S}...{self.HT}": {**self.own_run(), "status": "diverged"}})
         code, said, asked = self.publish(world, "--project", self.P, "--sha", self.S, "--merge")
         self.assertEqual((code, said.split(":")[0], self.writes(asked)), (2, "REFUSED publish", []))
 
     def test_once_published_it_brings_the_published_branch_to_the_hives(self):
-        published = {f"GET repos/{self.P}/compare/{self.PT}...{self.S}": {"status": "behind"}}
+        published = {f"GET repos/{self.P}/compare/{self.PT}...{self.S}": {**self.own_run(), "status": "behind"}}
         code, said, asked = self.publish(self.world(**published), "--project", self.P, "--sha", self.S)
         self.assertEqual((code, said.split(":")[0]), (0, f"OPENED sync pr=40 commit={self.PT}"))
         self.assertEqual([(m, p) for m, p, _ in self.writes(asked)], [("POST", f"repos/{self.P}/pulls")])
@@ -30089,7 +30100,7 @@ sys.exit(done.returncode)
         pinned = {**syncing, **self.open_pull(number=5, head=self.PT, files=(".github/workflows/hive.yml",))}
         self.assertEqual(self.publish(self.world(**pinned), "--project", self.P, "--merge")[:2], (10, f"PERSON sync pr=5 commit={self.PT} state=person: it "
                          "changes .github/ or hive/project.json (or its files could not all be listed): the person merges it"))
-        done = {**published, f"GET repos/{self.P}/compare/{self.PT}...{self.HT}": {"status": "ahead"}}
+        done = {**published, f"GET repos/{self.P}/compare/{self.PT}...{self.HT}": {**self.own_run(), "status": "ahead"}}
         self.assertEqual(self.publish(self.world(**done), "--project", self.P, "--sha", self.S)[:2], (0, f"DONE sync commit={self.PT}: the hive's branch "
                                                                                                           "holds the published one: nothing left to do"))
 

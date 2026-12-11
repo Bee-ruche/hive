@@ -330,9 +330,11 @@ refuses a commit that branch does not hold. Each call:
 
 A pull request whose files include `.github/` or `hive/project.json` (by its name or its name before a rename), or
 whose files cannot all be listed (more than 100: a first large publication is a person's), is never merged here:
-`PERSON … state=person`. « Green » is: every workflow run a pull request started on its head commit (event
-`pull_request`, the latest of each workflow; never the hive's own runs, which name the published tip too) is over and
-none failed, at least one; GitHub's « mergeable » then holds the published branch's required checks, where its ruleset
+`PERSON … state=person`. « Green » is: every workflow run this pull request started on its head commit (event
+`pull_request`, from the project's own repository and branch `publish/<sha>`, naming this pull request; the latest of
+each workflow; never the hive's own runs, which name the published tip too, nor a run a stranger's pull request started
+at the same public commit) is over and none failed, at least one; a check is proven only where the published branch's
+ruleset requires it; GitHub's « mergeable » then holds the published branch's required checks, where its ruleset
 requires them (section 6 of the architect's guide), as it should. The published branch brought to the hive's asks no
 check: its commits already passed the published branch's rules.
 A person who merges one of these pull requests by hand merges it plainly too (a merge commit): a squash or a rebase
