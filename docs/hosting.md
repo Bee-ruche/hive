@@ -253,18 +253,21 @@ python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone
 It reads, from the clone: the settings, the tasks and the backlog on the published branch; the ledger and the feed on
 `hive-state`; the hive's branch, the published one and the `publish/<sha>` branches. From GitHub's public API, with no
 account (60 questions an hour, shared by every program of the same address) or, with `--gh`, with the caller's own
-`gh` (due reads no token itself): the latest 20 runs of the caller's workflow and the jobs of a run that goes, the open
+`gh` (due reads no token itself): the latest 20 runs of the caller's workflow on the published branch and the jobs
+of a run that goes, the open
 pull requests, and, for each of the routine's own pull requests, its state and its checks; the workflow's state only
 when the feed looks stale. A quiet tick asks two questions; one with a publication open, about six. `--offline` asks
-none: no window, no pull request, no run is read.
+none: no window, no pull request, no run is read, and a publication opened stays due (`publish state=open`) until it is
+published.
 
 Each line has one fixed shape: a level, an item, fields `name=value`, then, after `: `, a hint in the hive's words. The
 values are the hive's own or checked by it (commit ids, task ids as the tasks file names them, numbers, instants, its
 own words): no line prints a member's login, a model, a refusal's detail, a signal, a pull request's title or a branch
 GitHub names, so nothing a stranger wrote reaches the routine through it.
 
-- `DUE <item> key=<key> …`: something to do now. `accept` (an acceptance whose commit the published branch does not
-  hold yet: the private check, then the publication; due whatever `--since` says, so a lost note loses none),
+- `DUE <item> key=<key> …`: something to do now. `accept` (the newest acceptance whose commit the published branch does
+  not hold yet, with `pending=` how many before it that commit holds: the private check of that commit, then the
+  publication; due whatever `--since` says, so a lost note loses none),
   `publish` (a publication opened: `state=ready` when its pull request is green, mergeable and the window open;
   `no-pr`; or why a person looks: `person` for a change of `.github/` or `hive/project.json`, `check-failed`,
   `no-check` after an hour, `conflict`, `blocked`, `behind`, `draft`, `checks-many`), `sync` (the published branch
@@ -274,7 +277,8 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
   with the workflow's state), `pin` (the hive's main moved past the pin: a re-pin stays a reviewed change of the
-  judge), `lost` (an accepted commit neither branch holds).
+  judge), `lost` (an accepted commit neither branch holds). Eight lines of one item at most (`lost`, `trouble`, the
+  publications opened), then a NOTE says how many more.
 - `HELD <item> key=<key> …`: a DUE line whose key the routine gave with `--told`: it acted on it, and it now waits on
   a person or on time. A HELD line wakes nobody; once its item changes (another state, another commit) its key changes
   and it is due again.

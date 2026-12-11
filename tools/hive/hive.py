@@ -13881,6 +13881,7 @@ DUE_NO_CHECK_MINUTES = 60  # a pull request on which no check ran for this long 
 DUE_STALE_MOST = 360  # with no job that asks for the next run, a feed older than this, while no run goes, is stale
 DUE_ANSWER_BYTES = 8 << 20  # the most one of GitHub's answers may weigh
 DUE_TOLD_MOST = 64  # the most --told keys due takes
+DUE_SAME_MOST = 8  # the most DUE lines of one item due prints (lost, trouble, publications opened): a NOTE says how many more
 DUE_TROUBLE = ("judge_failed", "push_refused", "not_answered")  # refusals that end in the hive's or the judge's trouble, not the member's
 DUE_PERSON_PATHS = (".github/", PROJECT_FILE)  # a pull request whose files include these is merged by a person (docs/architect.md)
 DUE_KEY = re.compile(r"[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}\Z")
@@ -14168,7 +14169,7 @@ def due(out, args, project, repo):
         sha = name[len("publish/"):] if name.startswith("publish/") else None
         if is_sha(sha) and tip == sha and sha in unpublished:
             opened[sha] = due_rev_set(repo, sha, f"^{seen.commit}")
-    waiting, trouble, refused, errors, accepted = [], [], 0, 0, 0
+    waiting, trouble, refused, errors, accepted, lost = [], [], 0, 0, 0, []
     for line, event in enumerate(events, start=1):
         if not isinstance(event, dict):
             continue
@@ -14188,12 +14189,19 @@ def due(out, args, project, repo):
         if commit in unpublished:
             waiting.append((line, event["task"], commit))
         elif commit not in reachable:
-            out.say("DUE", "lost", [("task", event["task"]), ("commit", commit), ("line", line)], "an accepted commit neither branch holds (the "
-                    "hive's branch was rewritten?): tell the person", key=f"lost:{commit[:12]}")
+            lost.append((line, event["task"], commit))
+    for line, task, commit in lost[:DUE_SAME_MOST]:
+        out.say("DUE", "lost", [("task", task), ("commit", commit), ("line", line)], "an accepted commit neither branch holds (the hive's "
+                "branch was rewritten?): tell the person", key=f"lost:{commit[:12]}")
     out.say("NOTE", "verdicts", [("new", accepted + refused), ("accepted", accepted), ("refused", refused), ("errors", errors)])
-    for line, task, reason in trouble:
+    if len(lost) > DUE_SAME_MOST:
+        out.say("NOTE", "lost", [("more", len(lost) - DUE_SAME_MOST)], "more accepted commits neither branch holds")
+    for line, task, reason in trouble[:DUE_SAME_MOST]:
         out.say("DUE", "trouble", [("task", task), ("line", line), ("reason", reason)], "a refusal of the hive's or the judge's trouble, not the "
                 "member's: read the tally and the run's log, and tell the person if it is not the project's to mend", key=f"trouble:{line}")
+    if len(trouble) > DUE_SAME_MOST:
+        out.say("NOTE", "trouble", [("more", len(trouble) - DUE_SAME_MOST)], "more such refusals after these: each comes once those before it are "
+                "told")
 
     online = not args.offline
     calls = [call for call in caller_of(repo, seen.commit)[0] if is_sha(call[1]) and call[1] != NO_COMMIT]
@@ -14203,7 +14211,7 @@ def due(out, args, project, repo):
         out.say("CANNOT", "window", hint="no workflow of the published branch calls the hive's run at a commit: run the doctor")
         online = False
     if online:
-        how, data = due_api(asked, f"repos/{project}/actions/workflows/{workflow}/runs?per_page={DUE_RUNS}", args.gh)
+        how, data = due_api(asked, f"repos/{project}/actions/workflows/{workflow}/runs?branch={seen.published}&per_page={DUE_RUNS}", args.gh)
         runs = data.get("workflow_runs") if how == "ok" and isinstance(data, dict) else None
         if isinstance(runs, list):
             window, newest = due_window(out, project, workflow, runs, asked, args.gh, at)
@@ -14228,14 +14236,16 @@ def due(out, args, project, repo):
 
     # Each publication already opened: its pull request's state, or the branch alone.
     shown = set()
-    for sha in sorted(opened, key=lambda s: -max((line for line, _, commit in waiting if commit in opened[s]), default=0)):
+    for sha in sorted(opened, key=lambda s: -max((line for line, _, commit in waiting if commit in opened[s]), default=0))[:DUE_SAME_MOST]:
         pull = next((pull for pull in pulls if isinstance(pull, dict) and (own(pull, seen.published) or {}).get("ref") == f"publish/{sha}"
                      and own(pull, seen.published)["sha"] == sha), None)
         shown |= opened[sha]
-        if not online:
-            out.say("WAIT" if online is False else "CANNOT", "publish", [("commit", sha)], "a publish/<sha> branch is open; its pull request is "
-                    "not read here")
+        if online is False:  # (offline: the publication stays due until it is published, as nothing here reads its pull request)
+            out.say("DUE", "publish", [("commit", sha), ("state", "open")], "a publication is open, its pull request not read here: the routine "
+                    "follows it (publish.sh --sha <commit>), or the person merges it", key=f"publish:{sha[:12]}:open")
             continue
+        if online is None:
+            continue  # (the open pull requests could not be read: said once, CANNOT github)
         if pull is None:
             out.say("DUE", "publish", [("commit", sha), ("state", "no-pr")], "its branch has no open pull request: publish.sh --sha opens it",
                     key=f"publish:{sha[:12]}")
@@ -14250,18 +14260,19 @@ def due(out, args, project, repo):
                                                                                                  if level == "DUE" else "come back at the next tick")
         out.say(level, "publish", [("pr", pull["number"]), ("commit", sha), ("state", what)], hint,
                 key=f"publish:{pull['number']}:{what}" if level == "DUE" else None)
-    for line, task, commit in waiting:
-        if commit in shown:
-            continue
-        out.say("DUE", "accept", [("task", task), ("commit", commit), ("line", line)], "the private check of the hive's branch at the newest "
-                "accepted commit, then publish.sh --sha <that commit>", key=f"accept:{commit[:12]}")
+    pending = [(line, task, commit) for line, task, commit in waiting if commit not in shown]
+    if pending:  # (the newest alone: its commit holds the older ones, and the private check is of that commit)
+        line, task, commit = pending[-1]
+        out.say("DUE", "accept", [("task", task), ("commit", commit), ("line", line), ("pending", len(pending))], "the private check of the "
+                "hive's branch at this commit (it holds the pending acceptances before it), then publish.sh --sha <this commit>",
+                key=f"accept:{commit[:12]}")
 
     # The published branch brought into the hive's branch (a publication's merge, a cut, a change of the settings).
     if seen.commit not in due_rev_set(repo, hive_tip):
         pull = None
         for candidate in pulls:
             head = own(candidate, branch) if isinstance(candidate, dict) else None
-            if head and head["sha"] in published and head["sha"] not in due_rev_set(repo, hive_tip):
+            if head and head.get("ref") == seen.published and head["sha"] in published and head["sha"] not in due_rev_set(repo, hive_tip):
                 pull = (candidate["number"], head["sha"])
                 break
         if pull is None and online is not None:

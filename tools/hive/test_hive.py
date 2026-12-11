@@ -29410,7 +29410,7 @@ class TestWhatIsDue(Base):
                                                         TestTheDoctor.clone)
     LEVELS = ("DUE", "HELD", "WAIT", "NOTE", "CANNOT", "NEXT")
     PROJECT = "Bee-ruche/toy"
-    RUNS = f"repos/{PROJECT}/actions/workflows/hive.yml/runs?per_page={hive.DUE_RUNS}"
+    RUNS = f"repos/{PROJECT}/actions/workflows/hive.yml/runs?branch=stable&per_page={hive.DUE_RUNS}"
     PULLS = f"repos/{PROJECT}/pulls?state=open&per_page=100"
 
     def setUp(self):
@@ -29523,9 +29523,9 @@ class TestWhatIsDue(Base):
             with self.subTest(since=since):
                 code, lines = self.due(*since)
                 self.assertEqual(code, hive.DUE_ACT, lines)
-                self.assertEqual(self.items(lines, "DUE"), [("DUE", "accept", {"key": f"accept:{first[:12]}", "task": "toy-0001", "commit": first, "line": "1"}),
-                                                           ("DUE", "accept", {"key": f"accept:{second[:12]}", "task": "toy-0002", "commit": second, "line": "2"})],
-                                 "a lost or a later note loses no acceptance")
+                self.assertEqual(self.items(lines, "DUE"), [("DUE", "accept", {"key": f"accept:{second[:12]}", "task": "toy-0002", "commit": second, "line": "2",
+                                                                            "pending": "2"})],
+                                 "a lost or a later note loses no acceptance; the newest alone, which holds the older")
                 self.assertEqual(lines[-1], "NEXT --since 2")
         self.publish_on_stable(second)
         code, lines = self.due("--since", "2")
@@ -29665,6 +29665,9 @@ class TestWhatIsDue(Base):
         code, lines = self.due()
         self.assertEqual(self.items(lines, "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})])
         pull = {"number": 5, "head": {"ref": "stable", "sha": published, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "main"}}
+        self.answers[self.PULLS] = ("ok", [{**pull, "head": {**pull["head"], "ref": "other"}}])
+        self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})],
+                         "a pull request of another branch at that commit is not the routine's own")
         self.answers.update({self.PULLS: ("ok", [pull]),
                              f"repos/{self.PROJECT}/pulls/5": ("ok", {**pull, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean"}),
                              f"repos/{self.PROJECT}/commits/{published}/check-runs?per_page=100": ("ok", {"total_count": 1, "check_runs": [
@@ -29769,6 +29772,10 @@ class TestWhatIsDue(Base):
         self.quiet_project(self.verdict("toy-0001", "e" * 40))
         self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "lost", {"key": f"lost:{'e' * 12}", "task": "toy-0001", "commit": "e" * 40,
                                                                              "line": "1"})])
+        self.quiet_project("".join(self.verdict("toy-0001", f"{n:x}" * 40) for n in range(1, 11)))
+        code, lines = self.due()
+        self.assertEqual(([e[1] for e in self.items(lines, "DUE")], [e for e in self.items(lines, "NOTE") if e[1] == "lost"]),
+                         (["lost"] * hive.DUE_SAME_MOST, [("NOTE", "lost", {"more": "2"})]), "eight lines of one item at most, then how many more")
 
     def test_offline_it_asks_github_nothing(self):
         self.quiet_project()
@@ -29778,7 +29785,8 @@ class TestWhatIsDue(Base):
         self.assertEqual((self.asked, [e[1] for e in self.items(lines, "DUE")]), ([], ["accept"]), "no window, no run, no stale feed offline")
         self.push_branch(f"publish/{commit}", commit)
         code, lines = self.due(offline=True)
-        self.assertEqual((code, [(e[0], e[1]) for e in self.items(lines) if e[0] in ("DUE", "WAIT")]), (hive.DUE_WAIT, [("WAIT", "publish")]))
+        self.assertEqual((code, [(e[0], e[1], e[2].get("state")) for e in self.items(lines) if e[0] in ("DUE", "WAIT")]),
+                         (hive.DUE_ACT, [("DUE", "publish", "open")]), "offline, a publication open stays due until it is published")
 
     def test_it_runs_on_linux_alone(self):
         err = io.StringIO()
