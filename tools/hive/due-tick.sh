@@ -26,15 +26,22 @@
 STALE_MINUTES=20  # a lock older than this is a tick that died holding it: taken over (a tick holds it seconds, a first build minutes)
 
 take_lock() {  # take_lock LOCK TOKEN: 0 once LOCK is ours (its owner file says TOKEN); 1 after STALE_MINUTES + 1 of waiting
-  local lock="$1" token="$2" waited=0 aside
+  local lock="$1" token="$2" waited=0 aside seen
   while :; do
     if mkdir "$lock" 2>/dev/null; then
       printf '%s\n' "$token" > "$lock/owner" && return 0
       rm -rf "$lock" 2>/dev/null
     elif [ -n "$(find "$lock" -maxdepth 0 -mmin +"$STALE_MINUTES" 2>/dev/null)" ]; then
-      # (set aside by one rename, which one waiter alone wins; the loser's rename finds nothing and it waits on)
-      aside="$lock.stale.$token"
-      if mv "$lock" "$aside" 2>/dev/null; then rm -rf "$aside" 2>/dev/null; continue; fi
+      # Taken over by one rename, then what was moved checked: the lock seen stale (its owner, still stale), or put back
+      # (another waiter took it over first and a fresh lock stood there by the time of the rename).
+      seen="$(head -n 1 "$lock/owner" 2>/dev/null)" aside="$lock.stale.$token"
+      if mv "$lock" "$aside" 2>/dev/null; then
+        if [ "$(head -n 1 "$aside/owner" 2>/dev/null)" = "$seen" ] && [ -n "$(find "$aside" -maxdepth 0 -mmin +"$STALE_MINUTES" 2>/dev/null)" ]; then
+          rm -rf "$aside" 2>/dev/null
+          continue
+        fi
+        [ -e "$lock" ] || mv "$aside" "$lock" 2>/dev/null
+      fi
     fi
     waited=$((waited + 2))
     [ "$waited" -le $(( (STALE_MINUTES + 1) * 60 )) ] || return 1
@@ -42,8 +49,11 @@ take_lock() {  # take_lock LOCK TOKEN: 0 once LOCK is ours (its owner file says 
   done
 }
 
-give_lock() {  # give_lock LOCK TOKEN: LOCK removed only while its owner file says TOKEN (never another tick's)
-  [ "$(head -n 1 "$1/owner" 2>/dev/null)" = "$2" ] && rm -rf "$1" 2>/dev/null
+give_lock() {  # give_lock LOCK TOKEN: LOCK removed only if, renamed aside first, its owner file says TOKEN; put back otherwise
+  local gone="$1.give.$2"
+  mv "$1" "$gone" 2>/dev/null || return 0
+  if [ "$(head -n 1 "$gone/owner" 2>/dev/null)" = "$2" ]; then rm -rf "$gone" 2>/dev/null
+  else [ -e "$1" ] || mv "$gone" "$1" 2>/dev/null; fi
   return 0
 }
 
@@ -90,6 +100,7 @@ main() {
   else
     git clone --quiet https://github.com/Bee-ruche/hive "$hive"
   fi || { echo "the hive could not be taken: stop" >&2; return 2; }
+  touch "$lock" 2>/dev/null  # (the lock fresh again before a build, which may take minutes the first time)
   commit="$(git -C "$hive" rev-parse HEAD)" && image="hive-tool:$(git -C "$hive" rev-parse HEAD:tools/hive/Dockerfile)" \
     || { echo "the hive's clone does not read: stop" >&2; return 2; }
   docker image inspect "$image" > /dev/null 2>&1 \
@@ -99,27 +110,35 @@ main() {
   # The container, named so that it can be killed: past --timeout the client is stopped and the container killed by its
   # name (on Windows the client may end while its container goes on).
   name="hive-tick-${token//[^A-Za-z0-9-]/-}"
+  # A tick stopped (TERM, INT) takes its container with it; the container's own steps are bounded too (timeout, inside it),
+  # should it come to exist after the kill below missed it.
+  trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; exit 4' TERM INT
   MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
     --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
-    -e HOME=/tmp -e PROJECT="$project" -e HIVE_COMMIT="$commit" -e ARGS="$args" -w /tmp "$image" sh -s \
+    -e HOME=/tmp -e PROJECT="$project" -e HIVE_COMMIT="$commit" -e ARGS="$args" -e LIMIT="$seconds" -w /tmp "$image" sh -s \
     > "$notes.out" 2> "$notes.err" <<'EOF' &
-git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
-git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 13
-python3 -I /tmp/hive/tools/hive/hive.py due --project "$PROJECT" --repo /tmp/repo --registry /tmp/hive $ARGS
+bounded() { timeout -k 10 "$LIMIT" "$@"; code=$?; [ "$code" != 124 ] && [ "$code" != 137 ] || exit 14; return "$code"; }
+bounded git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
+bounded git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 13
+bounded python3 -I /tmp/hive/tools/hive/hive.py due --project "$PROJECT" --repo /tmp/repo --registry /tmp/hive $ARGS
 EOF
   pid=$! elapsed=0
+  trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; kill '"$pid"' 2> /dev/null; exit 4' TERM INT
   while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$seconds" ]; do sleep 1; elapsed=$((elapsed + 1)); done
   if kill -0 "$pid" 2>/dev/null; then
     docker kill "$name" > /dev/null 2>&1
+    docker rm -f "$name" > /dev/null 2>&1  # (and if it came to exist a moment after the kill, its own timeout bounds it)
     kill "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     echo "the container ran out of its $seconds seconds and was killed (what it said: $notes.err)"
     return 4
   fi
   wait "$pid"; code=$?
+  trap - TERM INT
   case "$code" in
     0|2|10|11) ;;
     13) code=3 ;;  # (the container's own word for a clone that failed: due itself never ends with 13)
+    14) code=4 ;;  # (a step inside it ran out of its time)
     *) code=2 ;;   # (Docker down, a crash, a container killed, due's other codes: a failed tick, as 2)
   esac
   next="$(grep -a '^NEXT' "$notes.out" | tail -n 1)"

@@ -30524,7 +30524,7 @@ class TestTheTick(unittest.TestCase):
     DOCKER = r'''#!/bin/sh
 echo "$*" >> "$FAKE/docker.log"
 case "$1" in
-  image|kill) exit 0 ;;
+  image|kill|rm) exit 0 ;;
   run)
     cat > /dev/null
     [ -z "$FAKE_SLEEP" ] || sleep "$FAKE_SLEEP"
@@ -30578,7 +30578,7 @@ esac
         self.assertIn("DUE pin key=pin:aaaaaaaaaaaa", self.notes("out"))
         self.assertEqual((self.notes("err"), "git: a word" in self.notes("out")), ("git: a word of git\n", False), "what is not due's goes to .err")
         self.assertIn("--cpus 2 --memory 2g --memory-swap 2g --user 65534:65534", log, "today's bounds unless the owner gives others; no swap; no one")
-        self.assertIn("-e ARGS= -w", log, "no notes yet: due from the ledger's end")
+        self.assertIn("-e ARGS= -e LIMIT=900 -w", log, "no notes yet: due from the ledger's end")
         code, out, err, log = self.tick("Bee-ruche/toy", "--cpus", "1.5", "--memory", "1500m", next_line="NEXT")
         self.assertIn("--cpus 1.5 --memory 1500m", log.splitlines()[-1])
         self.assertIn("ARGS=--since 7 --told pin:aaaaaaaaaaaa", log.splitlines()[-1], "the notes given back to due")
@@ -30591,10 +30591,50 @@ esac
         self.assertEqual(code, 4, (out, err))
         name = re.search(r"--name (hive-tick-[A-Za-z0-9-]+)", log).group(1)
         self.assertIn(f"kill {name}", log, "the container killed by its name, not the client alone")
+        self.assertIn(f"rm -f {name}", log, "and removed, should it have come to exist a moment after the kill")
+        self.assertIn("LIMIT=2", log, "its own steps bounded inside it too")
         self.assertIn("ran out of its 2 seconds", out)
 
+    def test_a_tick_stopped_takes_its_container_with_it(self):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "FAKE_CODE": "10", "FAKE_NEXT": "NEXT", "FAKE_SLEEP": "30", **GIT_ENV}
+        tick = subprocess.Popen([shutil.which("bash"), str(self.hive / "tools/hive/due-tick.sh"), "Bee-ruche/toy"], env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        for _ in range(100):
+            if (self.tmp / "docker.log").exists() and "run " in (self.tmp / "docker.log").read_text():
+                break
+            time.sleep(0.1)
+        time.sleep(1)
+        tick.terminate()
+        tick.communicate(timeout=60)
+        log = (self.tmp / "docker.log").read_text()
+        name = re.search(r"--name (hive-tick-[A-Za-z0-9-]+)", log).group(1)
+        self.assertEqual((tick.returncode, f"kill {name}" in log, f"rm -f {name}" in log), (4, True, True), log)
+
+    def lock(self, *calls):
+        """The tick's own take_lock and give_lock, run as bash runs them, on a lock in the test's HOME."""
+        text = self.SCRIPT.read_text()
+        functions = re.search(r"^STALE_MINUTES=.*?(?=^main\(\) \{)", text, re.M | re.S).group(0)
+        return subprocess.run([shutil.which("bash"), "-c", functions + "\n" + "\n".join(calls)], env={"PATH": os.environ.get("PATH", ""),
+                              "HOME": str(self.home)}, capture_output=True, text=True, timeout=60)
+
+    def test_the_lock_is_given_back_by_its_owner_alone_and_a_stale_one_taken_over(self):
+        lock = self.home / ".hive/architect.lock"
+        self.home.joinpath(".hive").mkdir(parents=True, exist_ok=True)
+        self.assertEqual(self.lock(f'take_lock "{lock}" mine && cat "{lock}/owner"').stdout, "mine\n")
+        self.lock(f'give_lock "{lock}" another')
+        self.assertEqual((lock / "owner").read_text(), "mine\n", "another token gives back nothing: the lock is put back")
+        self.assertEqual(sorted(p.name for p in lock.parent.iterdir()), ["architect", "architect.lock"] if (lock.parent / "architect").exists()
+                         else ["architect.lock"], "nothing left aside")
+        self.lock(f'give_lock "{lock}" mine')
+        self.assertFalse(lock.exists(), "its owner gives it back")
+        lock.mkdir()
+        (lock / "owner").write_text("dead\n")
+        os.utime(lock, (time.time() - 3600, time.time() - 3600))
+        self.assertEqual(self.lock(f'take_lock "{lock}" mine && cat "{lock}/owner"').stdout, "mine\n", "a lock an hour old is taken over")
+
     def test_other_exit_codes_are_a_failed_tick(self):
-        for given, said in ((0, 0), (11, 11), (2, 2), (13, 3), (3, 2), (125, 2), (137, 2), (1, 2)):  # (13: the container's word for a clone that failed)
+        for given, said in ((0, 0), (11, 11), (2, 2), (13, 3), (14, 4), (3, 2), (125, 2), (137, 2), (1, 2)):  # (13: the container's word for a clone that failed)
             with self.subTest(given=given):
                 self.assertEqual(self.tick("Bee-ruche/toy", code=given)[0], said)
 
@@ -30626,7 +30666,7 @@ esac
         os.utime(lock, (time.time() - 3600, time.time() - 3600))
         code, out, err, log = self.tick("Bee-ruche/toy")
         self.assertEqual(code, 10, err)
-        self.assertIn("ARGS=--since 3 --told pin:aaaaaaaaaaaa -w", log, "the line's carriage return taken off")
+        self.assertIn("ARGS=--since 3 --told pin:aaaaaaaaaaaa -e LIMIT=", log, "the line's carriage return taken off")
         self.assertFalse(lock.exists(), "a lock an hour old is taken over, and given back")
 
     def test_the_hive_taken_afresh_rewrites_the_script_and_the_tick_that_began_goes_on(self):
