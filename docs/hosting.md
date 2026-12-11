@@ -1013,8 +1013,8 @@ step stops it unless the workflow is `Bee-ruche/hive`'s, at a commit of its main
 writes issues and nothing else: no content, no branch, no workflow. Two steps are handed it, and each runs
 `tools/hive/signal.sh` of that commit with `gh` alone: one reads the issue's own count of the ledger's lines already
 read, the other writes the issue. The step between them is handed no token: it takes the hive's code at that commit and
-the project, with no account, and runs `hive.py due --offline`, which asks GitHub nothing. The issue's text is due's
-lines and nothing else, in a block of code (shown as written: nothing in it mentions an account or links an issue): a
+the project, with no account, as the hive reads every project (a public repository), and runs `hive.py due
+--offline`, which asks GitHub nothing. The issue's text is due's lines and nothing else, in a block of code (shown as written: nothing in it mentions an account or links an issue): a
 line enters it only in due's own shape (a level, an item, `name=value` fields of the hive's characters, a hint in
 printable ASCII with no backquote, `@` or `#`), so no word a member, a candidate or a pull request wrote reaches it.
 What it keeps from one run to the next is on one line of the issue it wrote and reads back (`<!-- hive-due lines=<n>
@@ -1023,9 +1023,10 @@ request and no run: the issue lists acceptances not published, the publications 
 state=open`, so it stays open while one waits on a merge, by the routine or by a person), the published branch to
 bring to the hive's, the backlog, stuck tasks, the hive's troubles since the last count, the pin behind, and lost
 commits. **What it cannot say**: a feed that stops moving (a run that does not run keeps no issue: a schedule GitHub
-disabled, a broken chain of runs), and a run that failed before this job (each run's page says it; GitHub may also e-mail
-the account a scheduled or dispatched run is attributed to when it fails, as that account's notification settings
-say). A routine that waits on the issue alone still runs `due` once a day for those.
+disabled, a broken chain of runs), and a run that failed before this job (each run's page says it; GitHub may also
+e-mail the account a scheduled or dispatched run is attributed to when it fails, as that account's notification
+settings say). A routine that waits on the issue alone still runs `due` once a day for those. A `trouble` is listed
+at the run after it, once: the next run reads the ledger from there.
 
 **When it speaks.** An item newly due (a key the issue did not list): the issue is opened, or reopened, with a comment
 that names the new lines alone. The same items as before: its text alone is brought up to date, which notifies nobody,
