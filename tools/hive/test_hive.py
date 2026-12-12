@@ -32884,7 +32884,7 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual(record.read_text().strip(), hashlib.sha256(filled.read_bytes()).hexdigest(), "the bytes shown, kept")
         code, out, err = self.tool("digest", self.P)
         self.assertEqual(code, 0, ("the bytes the person read: the digest is printed", out, err))
-        code, out, err = self.tick()
+        code, out, err = self.run_tick(self.P, "--digest", self.digest())
         self.assertNotIn("CANNOT check", out + err, "the bytes the person read: the tick runs them")
         code, out, err = self.tool("set", self.P, f"private_check={filled}")
         self.assertEqual(code, 0, (out, err))
