@@ -612,6 +612,12 @@ class TestToldToStop(Base):
             with self.assertRaisesRegex(JudgeError, "target is busy"):
                 with reference.bounded_folder(str(folder), 16):
                     pass
+        folder.rmdir()
+        with mock.patch.object(reference.container, "mount_point", side_effect=JudgeError("mount failed")), \
+                self.assertRaisesRegex(JudgeError, "mount failed"):
+            with reference.bounded_folder(str(folder), 16):
+                self.fail("entered")
+        self.assertFalse(folder.exists(), "a folder whose mount failed is not left")
 
     def test_main_installs_it_before_judging(self):
         before = reference.signal.getsignal(reference.signal.SIGTERM)

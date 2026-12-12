@@ -72,6 +72,7 @@ def perturb(rng, files, prefix=None):
 # compares the whole of bee/), no link at any level. The generator's time; the corpus's files and bytes read at most.
 CORPUS_PATH = re.compile(r"bee(?:/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}){1,16}")
 GENERATOR_SECONDS = 900
+GENERATOR_SAID = 64 << 20  # the most its error stream may hold while it runs
 CORPUS_FILES, CORPUS_BYTES = 4096, 512 << 20
 
 
@@ -94,7 +95,7 @@ def _within_bee(tooling, relative, what):
 
 def run_generator(tooling, generator, seconds=GENERATOR_SECONDS):
     """The base's generator, a python script, run on the host from the base's folder: no standard input, its output
-    dropped, its error stream in a file of its own whose end is kept for the message, and no PYTHON* variable, user site
+    dropped, its error stream in a file of its own (GENERATOR_SAID bytes at most) whose end is kept for the message, and no PYTHON* variable, user site
     or bytecode written. It runs in a process group of its own, ended when the generator ends (what it left running), at
     `seconds`, or when the judge itself stops; the group is ended before the generator is reaped, so that its number is
     still its own. A failure is the base's (JudgeError)."""
@@ -102,19 +103,23 @@ def run_generator(tooling, generator, seconds=GENERATOR_SECONDS):
     if path is None or not stat.S_ISREG(os.lstat(path).st_mode):
         raise JudgeError(f"the corpus's generator: {generator} is not a file of the base")
     with tempfile.TemporaryFile() as said:
-        p = subprocess.Popen([sys.executable, "-E", "-s", "-B", path], cwd=tooling, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=said, start_new_session=True)
+        p = None
         try:
+            p = subprocess.Popen([sys.executable, "-E", "-s", "-B", path], cwd=tooling, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=said, start_new_session=True)
             deadline = time.monotonic() + seconds
             # (WNOWAIT: the generator's end seen, and it left unreaped until its group is ended)
             while os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is None:
                 if time.monotonic() > deadline:
                     raise subprocess.TimeoutExpired(path, seconds)
+                if os.fstat(said.fileno()).st_size > GENERATOR_SAID:
+                    raise JudgeError(f"corpus generator wrote more than {GENERATOR_SAID} bytes on its error stream")
                 time.sleep(0.05)
         except BaseException as error:  # its time, or the judge's own stop: the generator and what it started end first
-            with contextlib.suppress(OSError):
-                os.killpg(p.pid, signal.SIGKILL)
-            p.wait()
+            if p is not None:
+                with contextlib.suppress(OSError):
+                    os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
             if isinstance(error, subprocess.TimeoutExpired):
                 raise JudgeError(f"corpus generator stopped at its time bound ({seconds} s)") from None
             raise

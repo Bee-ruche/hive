@@ -68,8 +68,8 @@ by name and uses these names alone:
   with a few bytes changed at random; `load_corpus(tooling, generator, folder, name_prefix="k")`, which runs the base's
   generator (python, on the host) and reads the files it leaves, under neutral names (`k000`…). The generator and the folder
   are plain relative paths under `bee/`, with no link at any level; the generator runs from the base's folder with no standard
-  input, no `PYTHON*` variable and no bytecode written, in a process group of its own ended after 900 s
-  (`inputs.GENERATOR_SECONDS`); the folder is read without following any link, 4,096 files and 512 MiB at most. Anything else
+  input, no `PYTHON*` variable and no bytecode written, its error stream 64 MiB at most, in a process group of its own
+  ended after 900 s (`inputs.GENERATOR_SECONDS`); the folder is read without following any link, 4,096 files and 512 MiB at most. Anything else
   is the base's error (code 2).
 - `reading`: `JudgeError` (code 2: the environment, the base or the plugin is wrong), `Refusal` (code 1: B is refused),
   `clean(text)` (bytes from the container made safe to put in a message), and the `Outputs` view it is given:

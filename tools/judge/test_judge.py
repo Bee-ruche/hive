@@ -698,6 +698,19 @@ class TestInputs(unittest.TestCase):
         self.assertEqual(a[1][1], b"")
 
 
+def ended(pid, seconds=5):
+    """True once the process is gone or a zombie no one has reaped yet (a moment may pass after its group is killed)."""
+    for _ in range(int(seconds * 10)):
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                if f.read().split(") ")[-1].startswith("Z"):
+                    return True
+        except (FileNotFoundError, ProcessLookupError):
+            return True
+        time.sleep(0.1)
+    return False
+
+
 class TestCorpus(unittest.TestCase):
     """inputs.load_corpus: the base's generator and corpus folder, plain paths under bee/ with no link anywhere; the
     generator bounded in time with whatever it starts, its error stream's end in the message; the folder read without
@@ -781,17 +794,7 @@ class TestCorpus(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 20)
         with open(os.path.join(self.base, "child")) as f:
             child = int(f.read())
-        for _ in range(50):  # (its child, killed with its group, may take a moment to be gone)
-            try:
-                os.kill(child, 0)
-            except ProcessLookupError:
-                break
-            with open(f"/proc/{child}/stat") as f:
-                if f.read().split(") ")[-1].startswith("Z"):  # (a zombie no one has reaped yet: ended)
-                    break
-            time.sleep(0.1)
-        else:
-            self.fail("the generator's child is still running")
+        self.assertTrue(ended(child), "the generator's child is still running")
 
     def test_what_the_generator_leaves_running_neither_stays_in_its_group_nor_holds_the_judge(self):
         """A child left in the generator's group is ended once it ends; one that left the group (a session of its own) and
@@ -804,17 +807,15 @@ class TestCorpus(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 10)
         with open(os.path.join(self.base, "child")) as f:
             child = int(f.read())
-        for _ in range(50):
-            try:
-                os.kill(child, 0)
-            except ProcessLookupError:
-                break
-            with open(f"/proc/{child}/stat") as f:
-                if f.read().split(") ")[-1].startswith("Z"):
-                    break
-            time.sleep(0.1)
-        else:
-            self.fail("the generator's child is still running")
+        self.assertTrue(ended(child), "the generator's child is still running")
+
+    def test_a_generator_that_writes_past_its_bound_on_its_error_stream_is_ended(self):
+        self.write("bee/corpus/talks.py", "import sys, time\nsys.stderr.write('x' * 5000)\nsys.stderr.flush()\ntime.sleep(60)\n")
+        start = time.monotonic()
+        with mock.patch.object(inputs, "GENERATOR_SAID", 4096), \
+                self.assertRaisesRegex(reading.JudgeError, "wrote more than 4096 bytes on its error stream"):
+            inputs.run_generator(self.base, "bee/corpus/talks.py", seconds=30)
+        self.assertLess(time.monotonic() - start, 20)
 
     def test_a_failing_generator_says_the_end_of_its_error_stream(self):
         self.write("bee/corpus/fail.py", "import sys\nsys.stderr.write('x' * 100000 + 'the last words')\nsys.exit(3)\n")
@@ -1901,15 +1902,20 @@ class TestOrderAndFingerprints(unittest.TestCase):
     def test_each_build_on_a_bounded_folder_given_back_before_any_execution(self):
         """Each variant's build writes on a memory file system of its own (judge.BUILD_MB, BUILD_FILES), mounted before its
         build and given back once both variants' programs are copied out, before the first execution's; the work folder is
-        then removed whole."""
-        asked, built, real = [], [], container.mount_point
+        then removed whole. (The mounts are played: no root needed.)"""
+        asked, built, mounted = [], [], set()
 
         def recorded(*command, timeout=None):
             asked.append(command)
-            return real(*command, timeout=timeout)
+            if command[0] == "mount":
+                mounted.add(command[-1])
+            else:
+                for name in os.listdir(command[-1]):
+                    shutil.rmtree(os.path.join(command[-1], name))
+                mounted.discard(command[-1])
 
         def build(docker, plugin, sources, tooling, output, label, workdir):
-            built.append((label, os.path.ismount(output), oct(os.stat(output).st_mode & 0o777)))
+            built.append((label, output in mounted, len(mounted)))
             os.makedirs(os.path.join(output, "obj", "deep"))
             return surveys()
         work = tempfile.mkdtemp(prefix="bee-builds-")
@@ -1925,7 +1931,7 @@ class TestOrderAndFingerprints(unittest.TestCase):
                 contextlib.redirect_stdout(output_text), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(judge.main(["--tooling", base, "--source-a", base, "--source-b", base, "--repetitions", "3",
                                          "--seed", "00" * 16, "--workdir", work]), 0)
-        self.assertEqual(built, [("A", True, "0o777"), ("B", True, "0o777")])
+        self.assertEqual(built, [("A", True, 2), ("B", True, 2)])
         points = [(c[0], os.path.basename(c[-1])) for c in asked]
         self.assertEqual(points[:4], [("mount", "build-A"), ("mount", "build-B"), ("umount", "build-B"), ("umount", "build-A")])
         self.assertTrue(asked[0][4].startswith(f"size={judge.BUILD_MB}m,nr_inodes={judge.BUILD_FILES},"), asked[0][4])
@@ -2256,7 +2262,7 @@ class TestExactThroughTheJudge(unittest.TestCase):
         return shown.getvalue()
 
     def test_the_table_shows_a_figure_B_gives_no_value_of(self):
-        """A throughput is None when its processor time reads 0: the table says « - » for B, and the judgement goes on."""
+        """A figure with no value for B: the table says « - » for B, and the judgement goes on."""
         metrics = judge.metrics_section([("throughput", "higher", "MB/s")], (), {"A": [{"throughput": 2.0}] * 3,
                                                                                   "B": [{"throughput": None}] * 3}, [], 3)
         line = [l for l in self.table({"metrics": metrics}).splitlines() if l.startswith("throughput")]

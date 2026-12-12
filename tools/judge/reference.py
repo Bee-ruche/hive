@@ -309,7 +309,12 @@ def bounded_folder(path, megabytes):
     failure to give it back is an error after a step that went well; after a step that stopped (a refusal, an error, the
     judge's stop), it is said in the log, and the step's own outcome stands (as container.bounded does)."""
     os.mkdir(path)
-    container.mount_point("mount", "-t", "tmpfs", "-o", f"size={megabytes}m,nr_inodes=16384,mode=0777,nosuid,nodev", "tmpfs", path)
+    try:
+        container.mount_point("mount", "-t", "tmpfs", "-o", f"size={megabytes}m,nr_inodes=16384,mode=0777,nosuid,nodev", "tmpfs", path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.rmdir(path)
+        raise
     try:
         yield path
     except BaseException:
