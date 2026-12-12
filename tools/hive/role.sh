@@ -7,8 +7,8 @@
 #   role.sh reviewer   --project <owner/name> --commit <40 hex>
 #   role.sh pin-reader --project <owner/name> --from <40 hex> --to <40 hex> --why <advised|judge|old|hole|offmain> --pin <yes|ask|no>
 #   role.sh cutter     --project <owner/name> --item <backlog|task id> --records-cross <yes|no> --regressions <yes|no>
-#   (each also takes --ai <command> (claude unless given; called as « <command> -p <prompt> ») and --model <name>; its
-#   rights are this script's to give: a settings file of the role's own, given with --settings)
+#   (the AI's command and the role's model are the config's alone, ~/.hive/controller/<owner>__<name>.conf: ai,
+#   model_reviewer, model_cutter; nothing on its command line chooses them. Its rights are this script's to give.)
 #
 # One line on its standard output and its exit code:
 #   0  ROLE <role> <field=value…>   the answer, read whole;
@@ -29,21 +29,30 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --project) project="$2" ;; --commit) commit="$2" ;; --from) from="$2" ;; --to) to="$2" ;; --why) why="$2" ;; --pin) pin="$2" ;;
     --item) item="$2" ;; --records-cross) cross="$2" ;; --regressions) regressions="$2" ;;
-    --ai) ai="$2" ;; --model) model="$2" ;;
     *) cannot "an argument role.sh does not take" ;;
   esac
   shift 2
 done
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] || cannot "--project: owner/name"
-[ -z "$model" ] || [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || cannot "--model: a model's name"
 hive_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd -P)" || cannot "the hive's clone cannot be found"
 lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 base="$HOME/.hive/controller/${lower/\//__}"
 [ -d "$HOME/.hive/controller" ] || cannot "no ~/.hive/controller"
 
+# The AI and the role's model: the config's (the person's file, which the digest covers), never an argument's.
+[ -f "$base.conf" ] && [ ! -L "$base.conf" ] || cannot "no config at $base.conf"
+said_ai="$(grep -a -m 1 '^ai=' "$base.conf" | cut -d= -f2- | tr -d '\r')"
+[ -z "$said_ai" ] || ai="$said_ai"
+[[ "$ai" =~ ^((/|[A-Za-z]:/)[^\"\'\`\$\;\&\|\<\>]+|[A-Za-z0-9._-]{1,64})$ ]] || cannot "the config's ai is not a command's name or whole path"
+case "$role" in cutter) key=model_cutter ;; *) key=model_reviewer ;; esac
+model="$(grep -a -m 1 -E "^$key=[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$" "$base.conf" | cut -d= -f2 | tr -d '\r')"
 case "$role" in
   reviewer)
     [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || cannot "--commit: forty hexadecimal digits"
+    # (a commit the reviewer held stays held: no second reading clears it; the person's release does)
+    if [ -f "$base.reviewed/$commit" ] && { IFS= read -r held < "$base.reviewed/$commit"; [ "$held" != "pass ok" ]; }; then
+      cannot "this commit is held ($held): the person reads it, then releases it (controller.sh release)"
+    fi
     guide="docs/roles/reviewer.md" ;;
   pin-reader)
     [[ "$from" =~ ^[0-9a-f]{40}$ && "$to" =~ ^[0-9a-f]{40}$ ]] || cannot "--from and --to: forty hexadecimal digits"
@@ -95,7 +104,7 @@ case "$role" in
     fi
     input="the project $project; the pin $from; the hive's commit to read up to $to; why=$why; the order pin=$pin; the hive's diff between the two, $work/read/diff.txt" ;;
   cutter)
-    input="the project $project; the item $item; records_cross=$cross; regressions=$regressions; the controller's brief of $hive_dir/docs/controller.md (\"The roles\", the cutter); your files in ~/.hive/cutter/${lower/\//__}/" ;;
+    input="the project $project; the item $item; records_cross=$cross; regressions=$regressions; the controller's brief of $hive_dir/docs/controller.md (\"The roles\", the cutter); what cutter.sh read wrote, ~/.hive/cutter/${lower/\//__}/read/; your proposals written in ~/.hive/cutter/${lower/\//__}/work/ alone" ;;
 esac
 cp "$hive_dir/$guide" "$work/read/guide.md" || cannot "its guide could not be copied"
 
@@ -103,7 +112,9 @@ cp "$hive_dir/$guide" "$work/read/guide.md" || cannot "its guide could not be co
 # reading its guide and its files; the cutter, cutter.sh and its own folder too. No other command, no network of its own.
 read_rule="~/.hive/controller/${work#"$HOME/.hive/controller/"}/read"  # (from the home folder: a rule's own way to name a path)
 case "$role" in
-  cutter) allow="\"Read($read_rule/**)\", \"Read(~/.hive/cutter/${lower/\//__}/**)\", \"Write(~/.hive/cutter/${lower/\//__}/**)\", \"Edit(~/.hive/cutter/${lower/\//__}/**)\", \"Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh:*)\"" ;;
+  cutter)  # (cutter.sh's read, check and publish alone, never merge; its own work folder alone to write in, never its pull file)
+    mkdir -p "$HOME/.hive/cutter/${lower/\//__}/work" 2> /dev/null
+    allow="\"Read($read_rule/**)\", \"Read(~/.hive/cutter/${lower/\//__}/read/**)\", \"Read(~/.hive/cutter/${lower/\//__}/work/**)\", \"Write(~/.hive/cutter/${lower/\//__}/work/**)\", \"Edit(~/.hive/cutter/${lower/\//__}/work/**)\", \"Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh read:*)\", \"Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh check:*)\", \"Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh publish:*)\"" ;;
   *) allow="\"Read($read_rule/**)\"" ;;
 esac
 printf '{"permissions": {"allow": [%s], "deny": ["WebFetch", "WebSearch"]}}\n' "$allow" > "$work/settings.json" || cannot "its settings could not be written"
@@ -115,7 +126,12 @@ Your last line is the one object of JSON your guide gives for your role, on one 
 is read by anyone."
 
 said="$work/said"
-extra=(--settings "$work/settings.json")
+# (its settings alone: --setting-sources local, and run in a folder that holds no settings, so that neither the person's
+# user-level settings nor a project's reach it; only an organisation's managed settings, which no flag removes. Every call
+# that is not one of its rules refused, never asked: dontAsk. Its built-in tools named; no MCP server.)
+mapfile -t rules < <(printf '%s' "$allow" | grep -o '"[A-Z][A-Za-z]*([^"]*)"' | tr -d '"')
+case "$role" in cutter) tools="Read,Write,Edit,Bash" ;; *) tools="Read" ;; esac
+extra=(--settings "$work/settings.json" --setting-sources local --permission-mode dontAsk --strict-mcp-config --tools "$tools" --allowedTools "${rules[@]}")
 [ -z "$model" ] || extra+=(--model "$model")
 set -m
 ( cd "$work/session" && exec "$ai" -p "$prompt" "${extra[@]}" ) < /dev/null > "$said" 2> /dev/null &

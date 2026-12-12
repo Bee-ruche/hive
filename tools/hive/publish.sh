@@ -217,16 +217,29 @@ own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <mer
 # passed (.reviewed, written by role.sh), and none whose range holds a commit a check failed or the reviewer held, until
 # the person releases it (controller.sh release, with their yes at their terminal).
 controller_gate() {  # controller_gate COMMIT: returns where no controller runs here, or the publication may go on; else ends
-  local base said commits c
-  [ -n "${HOME:-}" ] || return 0
+  local base said commits c total
   base="$HOME/.hive/controller/${lower/\//__}"
-  [ -f "$base.conf" ] || return 0
+  if [ -z "${HOME:-}" ] || [ ! -f "$base.conf" ]; then
+    # (no controller here: the architect's own publication, unless the project has a controller, whose orders are on its
+    # published branch: then a publication is that controller's, made on its machine)
+    if "$gh" api --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq .type > /dev/null 2>&1; then
+      line CANNOT publish "commit=$1 state=no-controller-here" "the project has a controller (hive/controller.json): its publications are made where its config is, by its tick and its session" 2
+    fi
+    return 0
+  fi
   said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
+  [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)
   [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \
     || line REFUSED publish "commit=$1 state=unchecked" "the controller's tick holds no pass of the private check for this commit against the published tip: the next tick checks it" 2
   said=""; [ ! -f "$base.reviewed/$1" ] || IFS= read -r said < "$base.reviewed/$1"
+  [ ! -e "$base.released/$1" ] || said="pass ok"
   [ "$said" = "pass ok" ] || line REFUSED publish "commit=$1 state=unreviewed" "the reviewer has not passed this commit (role.sh reviewer)" 2
-  ask commits compare "repos/$project/compare/$published_tip...$1" '[.commits[].sha] | join(" ")'
+  ask commits compare "repos/$project/compare/$published_tip...$1" '"\(.total_commits) " + ([.commits[].sha] | join(" "))'
+  total="${commits%% *}" commits="${commits#* }"
+  [[ "$total" =~ ^[0-9]{1,6}$ ]] || line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2
+  # (every commit of the range read, or none published: GitHub gives 250 of a comparison at most)
+  [ "$(printf '%s\n' $commits | grep -c .)" = "$total" ] \
+    || line PERSON publish "commit=$1 state=too-many total=$total" "the range holds more commits than one reading of GitHub gives: a person publishes it" 10
   for c in $commits; do
     [[ "$c" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2
     [ ! -e "$base.released/$c" ] || continue
