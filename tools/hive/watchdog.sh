@@ -53,9 +53,11 @@ read_clone() {
   trap 'rm -rf "$scratch"' EXIT
   # blob REF PATH MOST: the plain file's bytes into $scratch/blob; 0, 1 when the tree has no such path, 2 otherwise
   blob() {
-    entry="$(timeout 60 git -C "$clone" ls-tree "$1" -- "$2" 2>/dev/null)" || return 2
-    [ -n "$entry" ] || return 1
-    read -r mode type id path <<<"$entry"
+    timeout 60 git -C "$clone" ls-tree -z "$1" -- "$2" > "$scratch/entry" 2>/dev/null || return 2
+    [ -s "$scratch/entry" ] || return 1
+    IFS= read -r -d '' entry < "$scratch/entry"  # (« <mode> <type> <object>\t<path> », the path as git holds it: -z quotes nothing)
+    path="${entry#*$'\t'}"
+    read -r mode type id <<<"${entry%%$'\t'*}"
     [ "$mode" = 100644 ] && [ "$type" = blob ] && [ "$path" = "$2" ] && [[ "$id" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || return 2
     size="$(timeout 60 git -C "$clone" cat-file -s "$id" 2>/dev/null)" || return 2
     [[ "$size" =~ ^[0-9]{1,12}$ ]] && [ "$size" -le "$3" ] || return 2

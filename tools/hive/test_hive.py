@@ -31187,8 +31187,8 @@ class TestTheWatchdogOnDuesOwnLines(TestWhatIsDue):
         self.assertEqual([line for line in watch.block(writes[0][2]["body"]) if line.startswith("DUE")],
                          [line for line in lines if line.startswith("DUE")], "each DUE line due printed, as it printed it")
         _, _, writes, _ = watch.watch(watch.issue(f"{key}/{TestTheWatchdog.T}"), due, code=str(code), facts=facts, now=TestTheWatchdog.T + 6 * 3600)
-        self.assertEqual([m for m, _, _ in writes], ["PATCH", "POST"])
-        self.assertIn(key, writes[1][2]["body"])
+        self.assertEqual([m for m, _, _ in writes], ["POST", "PATCH"], "the comment, then the text")
+        self.assertIn(key, writes[0][2]["body"])
 
 
 for _inherited in [name for name in dir(TestWhatIsDue) if name.startswith("test")]:
