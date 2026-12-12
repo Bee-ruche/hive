@@ -32,7 +32,7 @@
 #   2  REFUSED (a command line it does not read, a file it does not take) or CANNOT (Docker, gh, git, GitHub);
 #   3  a clone in the container failed; 4 the container ran out of its time and was killed.
 #
-# Needs bash (3.2 or later: Git Bash on Windows, never WSL's or Cygwin's bash, which it refuses; Terminal on macOS; Linux),
+# Needs bash (3.2 or later: Git Bash on Windows, not WSL's unless HIVE_IN_WSL=yes, never Cygwin's; Terminal on macOS; Linux),
 # git, Docker, and, for publish and merge, gh signed in as the architect's account: git pushes with gh's own credential
 # helper (gh auth git-credential), so the account that pushes is the one that opens and merges (this script reads no
 # token and passes none to anything). It runs from a clone of the hive (~/.hive/protocol, as the cutter's guide takes it), whose
@@ -55,8 +55,10 @@ export LC_ALL=C GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never  # (no prompt, in a 
 # another Docker client; neither is the architect's machine as the cutter's guide sets it up.
 case "$(uname -o 2>/dev/null)" in Cygwin) echo "REFUSED cut: this is Cygwin's bash: run cutter.sh in Git Bash (Git for Windows)"; exit 2 ;; esac
 # (WSL's own marks, not its kernel's name: a Linux container on Docker Desktop runs on that kernel too)
-if [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || [ -e /proc/sys/fs/binfmt_misc/WSLInterop ]; then
-  echo "REFUSED cut: this is WSL's bash (PowerShell's « bash » may start it): run cutter.sh in Git Bash (Git for Windows)"; exit 2
+# An architect who works inside WSL on purpose (WSL's own HOME, gh, git, and Docker Desktop's WSL integration) says so:
+# HIVE_IN_WSL=yes.
+if { [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || [ -e /proc/sys/fs/binfmt_misc/WSLInterop ]; } && [ "${HIVE_IN_WSL:-}" != yes ]; then
+  echo "REFUSED cut: this is WSL's bash (PowerShell's « bash » may start it): run cutter.sh in Git Bash (Git for Windows); or, if you work inside WSL on purpose, with its own gh signed in, git and Docker, run it with HIVE_IN_WSL=yes"; exit 2
 fi
 
 STREAM_BYTES=67108864  # the most the container's answer may weigh (read: its files as one tar)
@@ -576,7 +578,7 @@ shape="$("$gh" api --method GET "repos/$project/git/commits/$made" --jq '"\(.tre
 cut_tree="$("$gh" api --method GET "repos/$project/git/commits/$head" --jq .tree.sha 2>/dev/null)" || cut_tree=""
 if ! [[ "$shape" =~ ^[0-9a-f]{40}\ [0-9a-f,]+$ && "$cut_tree" =~ ^[0-9a-f]{40}$ ]]; then
   gone
-  line MERGED "pr=$pull commit=$head state=shape-unread" "merged as $made; what GitHub made could not be read back: a person reads the published tasks there$kept" 0
+  line PERSON "pr=$pull commit=$head state=shape-unread" "merged as $made, but what GitHub made could not be read back: a person reads the published tasks there$kept" 10
 fi
 [ "$shape" = "$cut_tree $published_tip,$head" ] \
   || line PERSON "pr=$pull commit=$head state=merged-moved" "merged, but the published branch had moved between the last reading and the merge: a person reads the published tasks at $made" 10

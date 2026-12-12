@@ -31047,7 +31047,11 @@ sys.exit(int(mode("code", "0")))
 
     def test_what_it_refuses_where_it_runs_and_what_it_says_when_github_or_docker_falter(self):
         code, said = self.cut("read", "--project", self.P, more={"WSL_DISTRO_NAME": "Ubuntu"})
-        self.assertEqual((code, said), (2, "REFUSED cut: this is WSL's bash (PowerShell's « bash » may start it): run cutter.sh in Git Bash (Git for Windows)"))
+        self.assertEqual((code, said), (2, "REFUSED cut: this is WSL's bash (PowerShell's « bash » may start it): run cutter.sh in Git Bash (Git for Windows); or, if you work "
+                                       "inside WSL on purpose, with its own gh signed in, git and Docker, run it with HIVE_IN_WSL=yes"))
+        code, said = self.cut("read", "--project", self.P, more={"WSL_DISTRO_NAME": "Ubuntu", "HIVE_IN_WSL": "yes"})
+        self.assertFalse(said.startswith("REFUSED"), said)
+        self.assertTrue(self.docker_runs(), "inside WSL on purpose: said, and taken (the tool's container runs)")
         code, said = self.cut("read", "--project", self.P, more={"FAKE_NO_IMAGE": "1", "FAKE_BUILD_FAIL": "1"})
         self.assertEqual(code, 2, said)
         self.assertIn("the hive's tool image could not be built: Step 1/1 : FROM scratch ERROR: failed to solve: no space left on device", said)
@@ -31080,7 +31084,7 @@ sys.exit(int(mode("code", "0")))
         code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **skipped))
         self.assertEqual((code, said.split(":")[0]), (10, f"PERSON cut pr=40 commit={cut} state=no-success"))
         code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **{f"GET repos/{P}/git/commits/{'d' * 40}": {"__fail__": 1}}))
-        self.assertEqual((code, said.split(":")[0]), (0, f"MERGED cut pr=40 commit={cut} state=shape-unread"))
+        self.assertEqual((code, said.split(":")[0]), (10, f"PERSON cut pr=40 commit={cut} state=shape-unread"), "merged, but not read back: a person's")
         self.assertIn("merged as " + "d" * 40, said)
         self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/pull").exists())
 
