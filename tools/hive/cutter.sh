@@ -205,7 +205,7 @@ gate() {  # gate OUT: cut-check run on $work/in; sets checked (its CHECKED line)
   if [ "$ending" != "== 0" ] && ! printf '%s\n' "$said" | grep -q '^REFUSED ' && [ -n "$told" ]; then
     printf '%s\n' "$told"
     case "$told" in
-      "hive: the proposal cannot be read"*|"hive: the proposal is larger"*) line REFUSED "" "the gate cannot read the proposal: mend it" 1 ;;
+      "hive: the proposal"*) line REFUSED "" "the gate cannot read the proposal: mend it" 1 ;;  # (its lines, as tasks_of reads them)
       *) line CANNOT "" "the gate could not be run: its line above says why" 2 ;;
     esac
   fi
@@ -217,11 +217,11 @@ gate() {  # gate OUT: cut-check run on $work/in; sets checked (its CHECKED line)
   [ "$ending" = "== 0" ] && [ "$got" = 1 ] && printf '%s\n' "$said" | grep -q '^PASSED ' \
     || line CANNOT "" "the gate neither passed nor refused the proposal (what the container said: $notes/gate.err)" 2
   checked="$(printf '%s\n' "$said" | grep -E '^CHECKED ')"
-  local shape='^CHECKED [0-9a-f]{64} against [0-9a-f]{40}(; backlog [0-9a-f]{64})?(; shown to fail at the tip[^;]{1,2000}){0,2}$'
-  [[ "$checked" =~ $shape ]] || line CANNOT "" "the gate's CHECKED line is not of the shape cut-check prints" 2
+  local shape='^CHECKED [0-9a-f]{64} against [0-9a-f]{40}(; backlog [0-9a-f]{64})?(; shown to fail at the tip[^;]+){0,2}$'  # (no count above 255: Git Bash takes none)
+  [ "${#checked}" -le 4400 ] && [[ "$checked" =~ $shape ]] || line CANNOT "" "the gate's CHECKED line is not of the shape cut-check prints" 2
   passed="$(printf '%s\n' "$said" | grep -E '^PASSED ')"
-  shape='^PASSED ([0-9]{1,6}) new, ([0-9]{1,6}) closed; [ -~]{1,300}$'
-  [[ "$passed" =~ $shape ]] \
+  shape='^PASSED ([0-9]{1,6}) new, ([0-9]{1,6}) closed; [ -~]+$'
+  [ "${#passed}" -le 400 ] && [[ "$passed" =~ $shape ]] \
     || line CANNOT "" "the gate's PASSED line is not of the shape cut-check prints" 2
   passed_new="${BASH_REMATCH[1]}" passed_closed="${BASH_REMATCH[2]}"
 }

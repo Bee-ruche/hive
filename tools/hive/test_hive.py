@@ -30662,8 +30662,8 @@ if said == "refuse":
     print("REFUSED toy-0009: its id is not above every id of the tasks file")
     print("== 1")
     sys.exit(0)
-if said in ("unreadable", "broken"):
-    print("hive: the proposal cannot be read (ValueError): publish nothing of it" if said == "unreadable" else "hive: the project's state could not be fetched")
+if said in ("unreadable", "lines", "broken"):
+    print({"unreadable": "hive: the proposal cannot be read (ValueError): publish nothing of it", "lines": "hive: the proposal:1: files: a non-empty list of paths (a folder ends with /)"}.get(said, "hive: the project's state could not be fetched"))
     print("== 2")
     sys.exit(0)
 tasks = digest("proposal.jsonl") if said != "lie" else "b" * 64
@@ -30807,6 +30807,9 @@ sys.exit(int(mode("code", "0")))
         (self.tmp / "gate").write_text("unreadable")
         code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), lines=2)
         self.assertEqual((code, said.splitlines()[-1].split(":")[0]), (1, "REFUSED cut"), "a proposal the gate cannot read is the cutter's to mend")
+        (self.tmp / "gate").write_text("lines")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), lines=2)
+        self.assertEqual((code, said.splitlines()[-1].split(":")[0]), (1, "REFUSED cut"), "nor one whose lines it cannot read")
         (self.tmp / "gate").write_text("broken")
         code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), lines=2)
         self.assertEqual((code, said.splitlines()), (2, ["hive: the project's state could not be fetched",
@@ -30820,7 +30823,7 @@ sys.exit(int(mode("code", "0")))
         self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"))
         code, said = self.cut("check", "--project", "Bee-ruche/toy;x", "--proposal", str(self.proposal))
         self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"))
-        self.assertEqual(len(self.docker_runs()), 6, "nothing run for a command line refused")
+        self.assertEqual(len(self.docker_runs()), 7, "nothing run for a command line refused")
         code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), more={"DOCKER_HOST": "tcp://elsewhere:2375"})
         self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"))
 
@@ -31043,6 +31046,22 @@ sys.exit(int(mode("code", "0")))
         self.assertIn(json.dumps(["kill", name]), log)
         self.assertIn(json.dumps(["rm", "-f", name]), log)
         self.assertEqual([n for n in os.listdir(self.home / ".hive/cutter/bee-ruche__toy") if n.startswith(".work")], [], "its files removed")
+
+
+class TestTheScriptsRegularExpressions(unittest.TestCase):
+    """bash's regular expressions (`[[ … =~ … ]]`, and the patterns kept in variables for it) are compiled by the system's
+    own library, and Git Bash's on Windows takes no repetition count above 255: the test is then false, quietly (the
+    tick's --gh once refused every question so). Every shell script of the hive's tools that runs on a person's machine keeps
+    its counts at 255 or below (signal.sh runs on GitHub's Linux runners alone)."""
+
+    def test_no_count_above_255_in_a_bash_regular_expression(self):
+        for script in sorted(path for path in (REGISTRY / "tools/hive").glob("*.sh") if path.name != "signal.sh"):
+            for number, text in enumerate(script.read_text().splitlines(), 1):
+                if "=~" not in text and not re.search(r"\b(shape|value|pattern)='", text):
+                    continue
+                for low, high in re.findall(r"\{(\d+),(\d+)\}", text):
+                    with self.subTest(script=script.name, line=number):
+                        self.assertLessEqual(int(high), 255, text)
 
 
 class TestTheTick(unittest.TestCase):
