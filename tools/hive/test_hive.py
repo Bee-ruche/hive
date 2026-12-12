@@ -31487,7 +31487,7 @@ print("{}")
         return ran.returncode, ran.stdout, ran.stderr
 
     def digest(self):
-        code, out, err = self.run_tick(self.P, "--print-digest")
+        code, out, err = self.run_tick(self.P, "--print-digest", keep_fails=True)
         self.assertEqual(code, 0, (out, err))
         return re.fullmatch(r"digest ([0-9a-f]{64})\n", out).group(1)
 
@@ -31558,7 +31558,7 @@ print("{}")
                 self.assertEqual(self.docker_calls("run"), [], why)
         self.conf()
         (self.dir / "bee-ruche__toy.conf").write_text(self.file("conf") + "account=other\n")
-        code, out, err = self.tick()
+        code, out, err = self.run_tick(self.P, "--print-digest")
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "a key said twice")
 
     def test_this_machine_is_held_to_the_config(self):
