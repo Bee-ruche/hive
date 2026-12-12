@@ -303,7 +303,10 @@ or merges a publication only for a commit whose private check the tick passed ag
 and that the reviewer passed (`.reviewed/<commit>`, written by `role.sh`), and none whose range holds a commit a check
 failed or the reviewer held (`PERSON state=fail|held held=<commit>`): a held commit stays held until the person reads it
 and releases it, at their terminal: `bash ~/.hive/controller/hive/tools/hive/controller.sh release <owner/name> <commit>`
-(their yes typed there; a yes an AI relays is not one).
+(their yes typed there; a yes an AI relays is not one). A reviewer's `cannot` is no hold: the commit is read again.
+Where no config is here, a project whose published branch holds `hive/controller.json` is published by its controller
+alone (`CANNOT state=no-controller-here`); GitHub's 404 alone says it holds none, and any other failure to ask is
+`CANNOT state=controller-unread`. `revert.sh` reverts only a commit whose newest word in `.checked/` is the tick's FAIL.
 
 ## The roles
 

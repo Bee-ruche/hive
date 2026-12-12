@@ -39,18 +39,21 @@ lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 base="$HOME/.hive/controller/${lower/\//__}"
 [ -d "$HOME/.hive/controller" ] || cannot "no ~/.hive/controller"
 
-# The AI and the role's model: the config's (the person's file, which the digest covers), never an argument's.
+# The AI and the role's model: the config's, never an argument's. (role.sh reads the config as it is: the session runs a
+# role only after a tick that held the config to the digest of the person's schedule entry, the same hour.)
 [ -f "$base.conf" ] && [ ! -L "$base.conf" ] || cannot "no config at $base.conf"
 said_ai="$(grep -a -m 1 '^ai=' "$base.conf" | cut -d= -f2- | tr -d '\r')"
 [ -z "$said_ai" ] || ai="$said_ai"
 [[ "$ai" =~ ^((/|[A-Za-z]:/)[^\"\'\`\$\;\&\|\<\>]+|[A-Za-z0-9._-]{1,64})$ ]] || cannot "the config's ai is not a command's name or whole path"
 case "$role" in cutter) key=model_cutter ;; *) key=model_reviewer ;; esac
-model="$(grep -a -m 1 -E "^$key=[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$" "$base.conf" | cut -d= -f2 | tr -d '\r')"
+model="$(grep -a -m 1 "^$key=" "$base.conf" | tr -d '\r' | cut -d= -f2-)"
+[ -z "$model" ] || [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || cannot "the config's $key is not a model's name"
 case "$role" in
   reviewer)
     [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || cannot "--commit: forty hexadecimal digits"
-    # (a commit the reviewer held stays held: no second reading clears it; the person's release does)
-    if [ -f "$base.reviewed/$commit" ] && { IFS= read -r held < "$base.reviewed/$commit"; [ "$held" != "pass ok" ]; }; then
+    # (a commit the reviewer held stays held: no second reading clears it; the person's release does. A reading that
+    # could not be made, cannot, is read again)
+    if [ -f "$base.reviewed/$commit" ] && { IFS= read -r held < "$base.reviewed/$commit"; [ "${held%% *}" = fail ]; }; then
       cannot "this commit is held ($held): the person reads it, then releases it (controller.sh release)"
     fi
     guide="docs/roles/reviewer.md" ;;
@@ -129,7 +132,9 @@ said="$work/said"
 # (its settings alone: --setting-sources local, and run in a folder that holds no settings, so that neither the person's
 # user-level settings nor a project's reach it; only an organisation's managed settings, which no flag removes. Every call
 # that is not one of its rules refused, never asked: dontAsk. Its built-in tools named; no MCP server.)
-mapfile -t rules < <(printf '%s' "$allow" | grep -o '"[A-Z][A-Za-z]*([^"]*)"' | tr -d '"')
+rules=()  # (read line by line, not mapfile: bash 3.2 on macOS has none)
+while IFS= read -r rule; do [ -z "$rule" ] || rules+=("$rule"); done <<< "$(printf '%s' "$allow" | grep -o '"[A-Z][A-Za-z]*([^"]*)"' | tr -d '"')"
+[ "${#rules[@]}" -gt 0 ] || cannot "the role's rules are empty"
 case "$role" in cutter) tools="Read,Write,Edit,Bash" ;; *) tools="Read" ;; esac
 extra=(--settings "$work/settings.json" --setting-sources local --permission-mode dontAsk --strict-mcp-config --tools "$tools" --allowedTools "${rules[@]}")
 [ -z "$model" ] || extra+=(--model "$model")

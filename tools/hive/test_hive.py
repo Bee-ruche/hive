@@ -30299,6 +30299,9 @@ elif answer is None and method == "PUT":
     answer = {"merged": True}
 elif answer is None and method == "DELETE":
     answer = {}
+if isinstance(answer, dict) and "__error__" in answer:  # (GitHub failing some other way than a 404)
+    sys.stderr.write(answer["__error__"] + "\n")
+    sys.exit(1)
 if answer is None or (isinstance(answer, dict) and "__fail__" in answer):
     sys.stderr.write("gh: Not Found (HTTP 404)\n")
     sys.exit(1)
@@ -30424,6 +30427,9 @@ sys.exit(done.returncode)
         ordered = {**world, f"GET repos/{self.P}/contents/hive/controller.json?ref=stable": {"type": "file"}}
         self.assertEqual(self.publish(ordered, "--project", self.P, "--sha", S)[1].split(":")[0],
                          f"CANNOT publish commit={S} state=no-controller-here", "a project with a controller: no publication from a machine without its config")
+        unanswered = {**world, f"GET repos/{self.P}/contents/hive/controller.json?ref=stable": {"__error__": "gh: Server Error (HTTP 502)"}}
+        self.assertEqual(self.publish(unanswered, "--project", self.P, "--sha", S)[1].split(":")[0],
+                         f"CANNOT publish commit={S} state=controller-unread", "GitHub not saying whether there is a controller: no publication")
 
     def test_it_opens_the_branch_and_the_pull_request_at_the_commit_given(self):
         code, said, asked = self.publish(self.world(), "--project", self.P, "--sha", self.S)
@@ -32164,8 +32170,13 @@ class TestTheRevert(unittest.TestCase):
     def test_it_reverts_by_plumbing_with_fixed_words(self):
         self.world()
         self.failed.write_text("pass ok\n")
-        self.assertEqual(self.revert(), (2, f"REFUSED revert commit={self.accepted} state=not-failed: the tick's private check holds no FAIL of this commit: nothing to revert"))
+        self.assertEqual(self.revert(), (2, f"REFUSED revert commit={self.accepted} state=not-failed: the tick's private check holds no FAIL of this commit as its last word: nothing to revert"))
         self.failed.write_text("fail unit-differs\n")
+        later = self.failed.with_name(f"{self.accepted}-{'2' * 12}")  # (checked again against a later tip, and passed)
+        later.write_text("pass ok\n")
+        os.utime(later, (time.time() + 60, time.time() + 60))
+        self.assertEqual(self.revert()[0], 2, "a FAIL against an old tip that a later check passed: no revert")
+        later.unlink()
         code, said = self.revert()
         self.assertEqual((code, said.split(":")[0]), (0, f"OPENED revert pr=40 commit={self.accepted}"), said)
         branch = f"revert/{self.accepted}"
@@ -32255,6 +32266,11 @@ class TestTheRoles(unittest.TestCase):
             with self.subTest(why=why):
                 code, said = self.role(bad, *argv)
                 self.assertEqual((code, said.split(":")[0]), (2, "CANNOT role reviewer"), said)
+        reviewed = self.home / ".hive/controller/bee-ruche__toy.reviewed" / self.C
+        reviewed.parent.mkdir(parents=True, exist_ok=True)
+        reviewed.write_text("cannot cannot-read\n")
+        code, said = self.role(answer % (self.C, "pass", "ok"), *argv)
+        self.assertEqual((code, reviewed.read_text()), (0, "pass ok\n"), "a reading that could not be made is no hold: read again")
         code, said = self.role(answer % (self.C, "fail", "sources-doubt"), *argv)
         self.assertEqual((self.home / ".hive/controller/bee-ruche__toy.reviewed" / self.C).read_text(), "fail sources-doubt\n", "a hold is kept")
         code, said = self.role(answer % (self.C, "pass", "ok"), *argv)
