@@ -1,0 +1,4 @@
+NOTE read published=98303a98af5b4fd4a8d85289f32469ba7c743baa branch=264ef1e5293285c104ed6a34e1da06b39488e963 state=74f648fe0e49cfd3e4d5042dff62604dd304f68e lines=12 since=10
+DUE backlog key=backlog:4:1 left=4 lines=1 floor=12: tasks left and backlog lines a cut can publish fall below twice cutter.open: write the next lines (doctor --plan, cut --plan), by pull request; or, with nothing more worth writing, cutter.plan_complete true, once the pin knows the key (the doctor's plan-complete)
+NOTE asked questions=3 account=host
+NEXT --since 12

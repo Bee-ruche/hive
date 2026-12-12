@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# The controller's revert of an acceptance whose private check failed (docs/controller.md, "The revert"):
+#
+#   revert.sh --project <owner/name> --sha <commit>
+#
+# <commit> is the acceptance the tick's own NOTE check line says failed, the hive's branch's tip and its only acceptance
+# not yet published (pending=1). The revert is made with git's plumbing alone, in a bare clone of this script's own
+# (~/.hive/controller/<owner>__<name>.revert.git): its tree is the commit's first parent's, its one parent the commit
+# itself, its message fixed (« Revert <12>: the private check failed »), nothing checked out, no filter, hook or merge
+# run, no word of the commit's own printed or copied. Then the branch revert/<commit> pushed with gh's own credential
+# helper, and its pull request to the hive's branch opened, title and body fixed. The person merges it; no tool does.
+#
+# One line on its standard output, « <WORD> revert name=value…: what next », and its exit code:
+#   0  OPENED (the pull request), DONE (one already open for this commit);
+#   10 PERSON (the hive's branch moved past the commit, or the commit is not one revert.sh reverts: a person looks);
+#   2  REFUSED (a command line it does not read) or CANNOT (git, gh, GitHub).
+# Needs bash, git and gh signed in as the project's publisher. tools/hive/test_hive.py (TestTheRevert) runs it.
+{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
+builtin unset GH_HOST GH_REPO GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
+for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
+set -u
+export LC_ALL=C GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
+
+line() { printf '%s revert%s: %s\n' "$1" "${2:+ $2}" "$3"; exit "$4"; }
+
+project="" sha=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --project) [ $# -ge 2 ] || line REFUSED "" "--project needs owner/name" 2; project="$2"; shift 2 ;;
+    --sha) [ $# -ge 2 ] || line REFUSED "" "--sha needs the commit" 2; sha="$2"; shift 2 ;;
+    *) line REFUSED "" "revert.sh --project <owner/name> --sha <commit>" 2 ;;
+  esac
+done
+[[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ ]] || line REFUSED "" "--project: owner/name" 2
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || line REFUSED "" "--sha: forty hexadecimal digits" 2
+gh="$(command -v gh)" || line CANNOT "commit=$sha" "gh is not on this PATH" 2
+case "$gh" in *[\"\\\$\`]*) line CANNOT "commit=$sha" "gh's path holds a quote, a backslash, a dollar or a backquote" 2 ;; esac
+[ -n "${HOME:-}" ] && [ -d "$HOME/.hive/controller" ] || line CANNOT "commit=$sha" "no ~/.hive/controller" 2
+lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
+bare="$HOME/.hive/controller/${lower/\//__}.revert.git"
+# (only an acceptance the tick's own private check failed: its word kept in .checked/, by the tick alone)
+# (its newest word, against whichever published tip: a FAIL against an old tip that a later check passed is no FAIL)
+newest="$(ls -t "$HOME/.hive/controller/${lower/\//__}.checked/$sha"-* 2>/dev/null | head -n 1)"
+[ -n "$newest" ] && grep -q -s -E '^fail ' "$newest" \
+  || line REFUSED "commit=$sha state=not-failed" "the tick's private check holds no FAIL of this commit as its last word: nothing to revert" 2
+short="${sha:0:12}"
+
+ask() {  # ask VAR PATH JQ: one GET by gh; its answer in VAR, or CANNOT
+  local got_
+  got_="$("$gh" api --method GET "$2" --jq "$3" 2>/dev/null)" || line CANNOT "commit=$sha" "GitHub's API did not answer (gh auth status)" 2
+  printf -v "$1" '%s' "$got_"
+}
+plain() { GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -c core.fsmonitor=false --git-dir="$bare" "$@"; }
+
+ask published "repos/$project" .default_branch
+hive="$("$gh" api --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq .branch 2>/dev/null)" \
+  || line CANNOT "commit=$sha" "hive/project.json could not be read" 2
+[[ "$hive" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && "$hive" != *..* && "$published" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] \
+  || line CANNOT "commit=$sha" "a branch's name of a shape this script does not read" 2
+
+# A pull request already open for this revert: done.
+ask open "repos/$project/pulls?state=open&base=$hive&head=${project%%/*}:revert/$sha&per_page=100" '[.[] | .number] | first // empty'
+[ -z "$open" ] || { [[ "$open" =~ ^[1-9][0-9]{0,9}$ ]] && line DONE "pr=$open commit=$sha" "its pull request is open: the person merges it" 0; }
+
+[ -d "$bare" ] || plain init --quiet --bare > /dev/null 2>&1 || line CANNOT "commit=$sha" "its bare clone could not be made" 2
+[ "$(plain rev-parse --is-bare-repository 2>/dev/null)" = true ] || line CANNOT "commit=$sha" "$bare is not a bare clone of this script's" 2
+timeout 600 env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null --git-dir="$bare" fetch --quiet --no-tags "https://github.com/$project" \
+  "+refs/heads/$hive:refs/heads/hive" < /dev/null > /dev/null 2>&1 || line CANNOT "commit=$sha" "the hive's branch could not be fetched" 2
+tip="$(plain rev-parse --verify --quiet 'refs/heads/hive^{commit}')" || line CANNOT "commit=$sha" "the hive's branch does not read" 2
+# Reverted only while the hive's branch is that commit's tree (nothing accepted or written after it): its tree is then its
+# first parent's, exactly, with no merge of anyone's text.
+plain cat-file -e "$sha^{commit}" 2> /dev/null || line PERSON "commit=$sha state=absent" "the hive's branch does not hold this commit: a person looks" 10
+[ "$(plain rev-parse "$tip^{tree}")" = "$(plain rev-parse "$sha^{tree}")" ] && plain merge-base --is-ancestor "$sha" "$tip" \
+  || line PERSON "commit=$sha state=moved" "the hive's branch moved past this commit: a person reverts what must be" 10
+parent_tree="$(plain rev-parse --verify --quiet "$sha^1^{tree}")" || line PERSON "commit=$sha state=root" "the commit has no parent to go back to" 10
+revert="$(printf 'Revert %s: the private check failed\n' "$short" | plain -c user.name=hive-controller -c user.email=hive-controller@users.noreply.github.com \
+  commit-tree "$parent_tree" -p "$tip" 2> /dev/null)" || line CANNOT "commit=$sha" "the revert's commit could not be made" 2
+[[ "$revert" =~ ^[0-9a-f]{40}$ ]] || line CANNOT "commit=$sha" "the revert's commit could not be made" 2
+# (pushed with gh's own account, the one that opens the pull request)
+timeout 600 env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -c credential.helper= -c "credential.helper=!\"$gh\" auth git-credential" \
+  --git-dir="$bare" push --quiet "https://github.com/$project" "$revert:refs/heads/revert/$sha" < /dev/null > /dev/null 2>&1 \
+  || line CANNOT "commit=$sha" "git could not push the branch revert/$sha" 2
+title="Revert $short: the private check failed"
+number="$("$gh" api --method POST "repos/$project/pulls" -f "title=$title" -f "head=revert/$sha" -f "base=$hive" -f "body=$title" --jq .number 2>/dev/null)" \
+  || line CANNOT "commit=$sha" "GitHub did not open the pull request (its branch revert/$sha is pushed)" 2
+[[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT "commit=$sha" "GitHub's answer named no pull request" 2
+line OPENED "pr=$number commit=$sha" "the revert's pull request: the person merges it, then cuts the task again" 0

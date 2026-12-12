@@ -1,0 +1,1 @@
+CANNOT conf: the config or the private check are not those the schedule entry names (their digest changed): the person changes them with tools/hive/controller.sh set, then installs the new entry

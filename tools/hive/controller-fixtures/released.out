@@ -1,0 +1,4 @@
+NOTE read published=98303a98af5b4fd4a8d85289f32469ba7c743baa branch=264ef1e5293285c104ed6a34e1da06b39488e963 state=74f648fe0e49cfd3e4d5042dff62604dd304f68e lines=12 since=10
+DUE released key=released:toy-0005 task=toy-0005: given back as out of reach by every member active now with an acceptance (the tally's released_by_all), which may be one account: a person decides whether to cut it again or close it (docs/cutter.md, "Deals given back"); tell the person
+NOTE asked questions=3 account=host
+NEXT --since 12

@@ -259,13 +259,20 @@ on Linux, as the doctor, from a fresh clone of `Bee-ruche/hive` (its `origin/mai
 on a fresh full clone of the project (its branches `hive-state`, the hive's own and `publish/<sha>` come with it):
 
 ```bash
-python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone> [--since <n>] [--told <key>]... [--gh] [--offline]
+python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone> [--since <n>] [--told <key>]... [--gh | --offline | --answers <folder>] [--daily]
 ```
+
+With `--daily` (the controller's tick, once a day: [controller.md](controller.md)), it adds the doctor's MISSING and WRONG
+(`DUE doctor`, its whole reading with `--network`), the day's report (`DUE report`) and, every ten acceptances, a new
+measure (`DUE measure`).
 
 It reads, from the clone: the settings, the tasks and the backlog on the published branch; the ledger and the feed on
 `hive-state`; the hive's branch, the published one and the `publish/<sha>` branches. From GitHub's public API, with no
 account (60 questions an hour, shared by every program of the same address) or, with `--gh`, with the caller's own
-`gh` (due reads no token itself): the latest 20 runs of the caller's workflow on the published branch and the jobs
+`gh` (due reads no token itself), or, with `--answers <folder>`, from answers the tick's host asked with its own
+`gh` (`tools/hive/due-tick.sh --gh`: one file a question, named by the SHA-256 of its path, its first line `ok`, `bound`,
+`absent` or `error`; a question with no file yet is a CANNOT `answer=missing` and an `ASK <path>` line before `NEXT`,
+for the tick to ask): the latest 20 runs of the caller's workflow on the published branch and the jobs
 of a run that goes; the routine's own pull requests, each asked by its head and its base alone (`publish/<sha>` into
 the published branch, the published branch into the hive's), so that no stranger's pull request is ever listed,
 however many are open; and, for each, its state and its checks: the workflow runs this pull request started on its
@@ -289,7 +296,7 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   not hold yet, with `pending=` how many before it that commit holds: the private check of that commit, then the
   publication; due whatever `--since` says, so a lost note loses none),
   `publish` (a publication opened: `state=ready` when its pull request is green, mergeable and the window open;
-  `no-pr`; or why a person looks: `person` for a change of `.github/` or `hive/project.json`, `check-failed`,
+  `no-pr`; or why a person looks: `person` for a change of `.github/`, `hive/project.json` or `hive/controller.json`, `check-failed`,
   `no-check` after an hour, `conflict`, `blocked`, `behind`, `draft`, `checks-many`), `sync` (the published branch
   holds commits the hive's branch lacks; with `pr=` and `state=` once its pull request is open, as `publish`),
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
@@ -353,7 +360,7 @@ refuses a commit that branch does not hold. Each call:
 `--own` adds to the publication's pull request that the architect is also the member whose work it publishes (the
 owner as its own bee, [architect.md](architect.md), "Alone as architect, maintainer and bee").
 
-A pull request whose files include `.github/` or `hive/project.json` (by its name or its name before a rename), or
+A pull request whose files include `.github/`, `hive/project.json` or `hive/controller.json` (by its name or its name before a rename), or
 whose files cannot all be listed (more than 100: a first large publication is a person's), is never merged here:
 `PERSON … state=person`. « Green » is: every workflow run this pull request started on its head commit (event
 `pull_request`, from the project's own repository and branch `publish/<sha>`, naming this pull request; the latest of

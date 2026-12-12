@@ -1,0 +1,1 @@
+WAIT docker running=4 most=4: the machine runs as many containers as the config allows: the next tick goes on
