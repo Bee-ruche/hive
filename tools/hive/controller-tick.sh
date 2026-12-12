@@ -735,7 +735,7 @@ pins_advised() {  # pins_advised: the value of the key « advised » of the JSON
 }
 
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy main refuse beat bounded_run tidy orders_read private_check kill_group upto hgit clone_config_holds pins_advised " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy main refuse beat bounded_run bounded tidy orders_read private_check kill_group upto hgit clone_config_holds pins_advised " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac
