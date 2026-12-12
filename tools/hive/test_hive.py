@@ -29768,8 +29768,6 @@ class TestWhatIsDue(Base):
         self.assertFalse([line for line in lines if line.startswith("DECIDE")], "none of the doctor's own lines")
         self.assertNotIn("measure", [item for _, item, _ in self.items(lines)], "fewer than ten acceptances")
         self.assertEqual(code, hive.DUE_ACT)
-        self.assertIn(("CANNOT", "doctor"), [(word, item) for word, item, _ in self.items(lines)],
-                      "checks the doctor could not see (no network here): a CANNOT, so the tick reads the day again")
         commit = self.accepted_commit()
         self.state_branch("".join(self.verdict(f"toy-{n:04d}", commit) for n in range(1, 13)), {"generated_at": NOW})
         with refused:
@@ -29782,6 +29780,23 @@ class TestWhatIsDue(Base):
         with refused:
             code, lines = self.due("--daily", "--told", "measure:10")
         self.assertIn(("HELD", "measure", {"key": "measure:10", "accepted": "12"}), self.items(lines), "and is held by the next daily call")
+
+    def test_a_doctor_that_could_not_see_a_check_today_is_a_cannot(self):
+        """--daily: a check the doctor could not see (but the repository's settings, which need an account) is CANNOT doctor,
+        so that the tick reads the day again an hour later; the repository's settings alone are no such thing."""
+        self.quiet_project()
+
+        def unseen(check):
+            def reading(args, project, repo, listed, out=None):
+                out.say("CANNOT", check, "not read today")
+                return False
+            return reading
+        with mock.patch.object(hive, "doctor", unseen("caller")):
+            code, lines = self.due("--daily")
+        self.assertIn(("CANNOT", "doctor"), [(word, item) for word, item, _ in self.items(lines)], lines)
+        with mock.patch.object(hive, "doctor", unseen(hive.REPOSITORY_SETTINGS[0][0])):
+            code, lines = self.due("--daily")
+        self.assertNotIn(("CANNOT", "doctor"), [(word, item) for word, item, _ in self.items(lines)], "a repository's setting needs an account")
 
     def test_a_quiet_project_ends_with_zero_and_asks_github_two_questions(self):
         self.quiet_project()
@@ -31353,6 +31368,18 @@ class TestTheScriptsRegularExpressions(unittest.TestCase):
                 for low, high in re.findall(r"\{(\d+),(\d+)\}", text):
                     with self.subTest(script=script.name, line=number):
                         self.assertLessEqual(int(high), 255, text)
+
+    def test_a_script_that_drops_its_callers_functions_keeps_every_one_of_its_own(self):
+        """A script that unsets the functions its caller's environment brought, but those it names, names every function it
+        defines: one it forgets is unset too, and the script stops where it calls it (due-tick.sh's sha256_of, once)."""
+        for script in sorted((REGISTRY / "tools/hive").glob("*.sh")):
+            text = script.read_text()
+            kept = re.search(r'  case " ([a-z0-9_ ]+) " in\n    \*" \$imported "\*\) ;;', text)
+            if not kept:
+                continue
+            with self.subTest(script=script.name):
+                defined = set(re.findall(r"^\s*([a-z_][a-z0-9_]*)\(\) *\{", text, re.M))
+                self.assertLessEqual(defined, set(kept.group(1).split()), "every function it defines is one it keeps")
 
 
 class TestTheTickAsksWithGh(unittest.TestCase):
