@@ -31485,6 +31485,9 @@ with open(os.path.join(fake, "gh.log"), "a") as log:
 if sys.argv[1:4] == ["api", "--method", "GET"] and sys.argv[4] == "user":
     print(os.environ.get("FAKE_LOGIN", "architect"))
     sys.exit(0)
+if sys.argv[1:4] == ["api", "--method", "GET"] and "/pulls/" in sys.argv[4]:
+    print(os.environ.get("FAKE_PR_STATE", "open"))
+    sys.exit(0)
 print("{}")
 '''
 
@@ -31727,10 +31730,12 @@ print("{}")
         (pull / "pull").write_text(f"41 {'a' * 40}\n")
         code, out, err = self.tick(more={"FAKE_DUE_CODE": "0"})
         self.assertEqual(code, 10, "a cut's pull request open: the session steps it")
-        self.assertIn(f"DUE cut key=cut:41 pr=41 commit={'a' * 40}: ", self.file("out"))
-        (self.dir / "bee-ruche__toy.args").write_text("--told cut:41\n")
+        self.assertIn(f"DUE cut key=cut:41:open pr=41 commit={'a' * 40} state=open: ", self.file("out"))
+        (self.dir / "bee-ruche__toy.args").write_text("--told cut:41:open\n")
         code, out, err = self.tick(more={"FAKE_DUE_CODE": "0"})
-        self.assertEqual((code, "HELD cut key=cut:41" in self.file("out")), (0, True))
+        self.assertEqual((code, "HELD cut key=cut:41:open" in self.file("out")), (0, True))
+        code, out, err = self.tick(more={"FAKE_DUE_CODE": "0", "FAKE_PR_STATE": "merged"})
+        self.assertEqual((code, "DUE cut key=cut:41:merged" in self.file("out")), (10, True), "merged by a person: it wakes the session again, which frees the next cut")
 
     def test_one_tick_of_a_project_at_a_time(self):
         self.tick()
@@ -31821,6 +31826,11 @@ class TestTheControllerTable(unittest.TestCase):
                     key = re.search(r" key=(\S+)", line)
                     if line.startswith("DUE "):
                         self.assertTrue(key and hive.DUE_KEY.match(key.group(1)), line)
+
+    def test_the_tick_holds_every_order_in_hives_own_order(self):
+        tick = (REGISTRY / "tools/hive/controller-tick.sh").read_text()
+        held = re.search(r'\[ "\$keys" = " ([a-z_ ]+) " \]', tick).group(1).split()
+        self.assertEqual(held, list(hive.controller_orders(None)[0]), "the tick refuses orders in any other order or set: hive.py orders prints them so")
 
     def test_the_orders_the_document_lists_are_those_hive_reads(self):
         text = self.DOC.read_text()

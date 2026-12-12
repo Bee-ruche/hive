@@ -230,7 +230,7 @@ In this order of precedence. The key is the item's `key=`. "Tell" is one sentenc
 
 | Item | Orders | The one step |
 | --- | --- | --- |
-| `cut` | `cut=yes` | The tick's own item, while a cut's pull request is open: first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no `--told`: it is stepped again at the next tick). `READY`, `PERSON`, `CANNOT`: tell. |
+| `cut` | `cut=yes` | The tick's own item, while the cutter's pull request stands (its key holds its state on GitHub: `open`, `merged`, `closed`, so a change wakes you again): first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no `--told`: it is stepped again at the next tick). `READY`, `PERSON`, `CANNOT`: tell. |
 | `cut` | `cut=no` | `cutter.sh merge`, which merges nothing: tell its word. |
 | `tick` | any | Tell: the controller's last ticks failed, with the `.out`'s CANNOT line. |
 | `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=pass`: the reviewer (below); its `pass`: `publish.sh --sha <commit>`; its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, open the revert by pull request (below), then tell; otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell. |
