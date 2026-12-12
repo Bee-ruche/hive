@@ -30382,8 +30382,8 @@ sys.exit(done.returncode)
         P, S, PT, HT = self.P, self.S, self.PT, self.HT
         base = {f"GET repos/{P}": {"default_branch": "stable"}, f"GET repos/{P}/contents/hive/project.json?ref=stable": {"branch": "main"},
                 f"GET repos/{P}/branches/stable": {"commit": {"sha": PT}}, f"GET repos/{P}/branches/main": {"commit": {"sha": HT}},
-                f"GET repos/{P}/compare/{S}...{HT}": {**self.own_run(), "status": "ahead"}, f"GET repos/{P}/compare/{PT}...{S}": {**self.own_run(), "status": "ahead"},
-                f"GET repos/{P}/compare/{PT}...{HT}": {**self.own_run(), "status": "diverged"},
+                f"GET repos/{P}/compare/{S}...{HT}?per_page=100": {**self.own_run(), "status": "ahead"}, f"GET repos/{P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead"},
+                f"GET repos/{P}/compare/{PT}...{HT}?per_page=100": {**self.own_run(), "status": "diverged"},
                 f"GET repos/{P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
                 f"GET repos/{P}/pulls?state=closed&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
                 f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:stable&per_page=100": [],
@@ -30459,7 +30459,7 @@ sys.exit(done.returncode)
 
     def test_where_the_controller_runs_it_publishes_only_what_its_check_and_its_reviewer_passed(self):
         S, PT, other = self.S, self.PT, "4" * 40
-        world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}": {**self.own_run(), "status": "ahead", "total_commits": 2,
+        world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 2,
                                                                         "commits": [{"sha": other}, {"sha": S}]}})
         conf = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n"}
         checked = {f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n"}
@@ -30481,7 +30481,7 @@ sys.exit(done.returncode)
                 self.assertEqual(said.split(":")[0], expected, said)
                 if not expected.startswith("OPENED"):
                     self.assertEqual(self.writes(asked), [], "nothing opened")
-        many = {**world, f"GET repos/{self.P}/compare/{PT}...{S}": {**self.own_run(), "status": "ahead", "total_commits": 300,
+        many = {**world, f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 300,
                                                                    "commits": [{"sha": other}, {"sha": S}]}}
         self.assertEqual(self.publish(many, "--project", self.P, "--sha", S, controller={**conf, **checked, **reviewed})[1].split(":")[0],
                          f"PERSON publish commit={S} state=too-many total=300", "a range not read whole: never published")
@@ -30604,12 +30604,12 @@ sys.exit(done.returncode)
         self.assertEqual(self.publish(merged, "--project", self.P, "--sha", self.S)[0], 0, "one merged before (and the branch moved on) is no refusal")
 
     def test_a_commit_the_hives_branch_does_not_hold_is_refused(self):
-        world = self.world(**{f"GET repos/{self.P}/compare/{self.S}...{self.HT}": {**self.own_run(), "status": "diverged"}})
+        world = self.world(**{f"GET repos/{self.P}/compare/{self.S}...{self.HT}?per_page=100": {**self.own_run(), "status": "diverged"}})
         code, said, asked = self.publish(world, "--project", self.P, "--sha", self.S, "--merge")
         self.assertEqual((code, said.split(":")[0], self.writes(asked)), (2, "REFUSED publish", []))
 
     def test_once_published_it_brings_the_published_branch_to_the_hives(self):
-        published = {f"GET repos/{self.P}/compare/{self.PT}...{self.S}": {**self.own_run(), "status": "behind"}}
+        published = {f"GET repos/{self.P}/compare/{self.PT}...{self.S}?per_page=100": {**self.own_run(), "status": "behind"}}
         code, said, asked = self.publish(self.world(**published), "--project", self.P, "--sha", self.S)
         self.assertEqual((code, said.split(":")[0]), (0, f"OPENED sync pr=40 commit={self.PT}"))
         self.assertEqual([(m, p) for m, p, _ in self.writes(asked)], [("POST", f"repos/{self.P}/pulls")])
@@ -30633,7 +30633,7 @@ sys.exit(done.returncode)
         self.assertEqual(self.publish(self.world(**ordered), "--project", self.P, "--merge")[:2][0], 10,
                          "a change of the controller's orders is merged by a person, never by publish.sh")
         self.assertIn("state=person", self.publish(self.world(**ordered), "--project", self.P, "--merge")[1])
-        done = {**published, f"GET repos/{self.P}/compare/{self.PT}...{self.HT}": {**self.own_run(), "status": "ahead"}}
+        done = {**published, f"GET repos/{self.P}/compare/{self.PT}...{self.HT}?per_page=100": {**self.own_run(), "status": "ahead"}}
         self.assertEqual(self.publish(self.world(**done), "--project", self.P, "--sha", self.S)[:2], (0, f"DONE sync commit={self.PT}: the hive's branch "
                                                                                                           "holds the published one: nothing left to do"))
 
@@ -31749,8 +31749,18 @@ print("{}")
         values.update(changes)
         text = "".join(f"{key}={value}\n" for key, value in values.items() if value is not None)
         (self.dir / "bee-ruche__toy.conf").write_text(text)
+        self.confirm_check()  # (the person's yes to the check it names, as controller.sh set keeps it)
 
-    def run_tick(self, *argv, more=None, keep_fails=False, tty=False, script=None):
+    def confirm_check(self):
+        """The person's yes to the check the config names, as controller.sh set keeps it: the SHA-256 of its bytes now."""
+        conf = self.dir / "bee-ruche__toy.conf"
+        named = re.search(r"(?m)^private_check=(.+)$", conf.read_text()) if conf.exists() else None
+        if named and Path(named.group(1)).is_file():
+            (self.dir / "bee-ruche__toy.check-confirmed").write_text(hashlib.sha256(Path(named.group(1)).read_bytes()).hexdigest() + "\n")
+
+    def run_tick(self, *argv, more=None, keep_fails=False, tty=False, script=None, confirm=True):
+        if confirm:  # (the person's yes to the check as it is, unless a test holds the tick to a record of its own)
+            self.confirm_check()
         if not keep_fails:  # (each call a first failure, unless a test counts them: three in a row wake the session)
             (self.dir / "bee-ruche__toy.fails").unlink(missing_ok=True)
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
@@ -32147,23 +32157,39 @@ print("{}")
         self.assertIn("WAIT docker", self.file("out"))
 
     def test_a_doctor_that_could_not_see_today_leaves_the_day_unread(self):
+        """A daily item due could not read (checks the doctor could not see, mostly GitHub's answers) is no day read: tried
+        every hour, never taken as read for being the same twice, over six hours from the day's first try; then the day is
+        closed with them said as NOTE lines (not seen, never fine). A due with only CANNOT lines ends with 2: read the same."""
+        today = time.strftime("%Y-%m-%d")
+
+        def an_hour_later():
+            (self.dir / "bee-ruche__toy.daily-tried").write_text(f"{int(time.time()) - 3700}\n")
         code, out, err = self.tick(more={"FAKE_DOCTOR_CANNOT": "1"})
         self.assertEqual(code, 10, (out, err))
         self.assertEqual(self.file("daily"), None, "not stamped")
         self.assertRegex(self.file("daily-tried"), r"\A[0-9]{9,11}\n\Z", "tried again an hour later")
-        (self.dir / "bee-ruche__toy.daily-tried").write_text(f"{int(time.time()) - 3700}\n")
-        code, out, err = self.tick(more={"FAKE_DOCTOR_CANNOT": "other"})
-        self.assertEqual(self.file("daily"), None, "another check unseen: not the same, the day still unread")
-        self.assertIn("CANNOT doctor cannot=1 checks=other", self.file("out"))
-        (self.dir / "bee-ruche__toy.daily-tried").write_text(f"{int(time.time()) - 3700}\n")
-        code, out, err = self.tick(more={"FAKE_DOCTOR_CANNOT": "other"})
-        self.assertEqual(self.file("daily"), time.strftime("%Y-%m-%d") + "\n", "the same checks unseen again: the day read")
-        self.assertIn("NOTE doctor cannot=1 checks=other", self.file("out"), "said as a NOTE, not a failure every hour")
+        self.assertRegex(self.file("daily-first"), rf"\A{today} [0-9]{{9,11}}\n\Z", "the day's first try, kept")
+        first = self.file("daily-first")
+        an_hour_later()
+        self.tick(more={"FAKE_DOCTOR_CANNOT": "1"})
+        self.assertEqual(self.file("daily"), None, "the same checks unseen twice: still not read")
+        self.assertEqual(self.file("daily-first"), first, "the first try is not moved")
+        an_hour_later()
+        (self.dir / "bee-ruche__toy.daily-first").write_text(f"{today} {int(time.time()) - 21700}\n")
+        self.tick(more={"FAKE_DOCTOR_CANNOT": "1", "FAKE_DUE_CODE": "2"})
+        self.assertEqual(self.file("daily"), today + "\n", "six hours of tries, a due that ended with 2: the day closed")
+        self.assertIn("NOTE doctor cannot=1 checks=1", self.file("out"), "what it could not see, said: not seen all day")
+        self.assertIn("not read all day", self.file("out"))
         self.assertNotIn("CANNOT doctor", self.file("out"))
-        for name in ("daily", "daily-tried"):  # (another day, on which the doctor sees everything: what it could not see is forgotten)
+        self.assertEqual(self.file("daily-first"), None)
+        for name in ("daily", "daily-tried"):  # (another day, on which the doctor sees everything)
             (self.dir / f"bee-ruche__toy.{name}").unlink()
+        (self.dir / "bee-ruche__toy.daily-first").write_text(f"{today} {int(time.time())}\n")
         self.tick()
-        self.assertEqual(self.file("daily-unseen"), None)
+        self.assertEqual((self.file("daily"), self.file("daily-first")), (today + "\n", None), "a day seen whole: read, its first try forgotten")
+        (self.dir / "bee-ruche__toy.daily").unlink()
+        self.tick(more={"FAKE_DUE_CODE": "1"})
+        self.assertEqual(self.file("daily"), None, "a due that did not run: tried again an hour later")
 
     def test_a_tick_past_its_time_is_killed(self):
         self.conf(tick_timeout="12")
@@ -32206,7 +32232,7 @@ class TestTheRevert(unittest.TestCase):
         self.accepted = sh("git", "rev-parse", "HEAD", cwd=work).stdout.strip()
         sh("git", "push", "--quiet", str(self.upstream), "stable", "main", cwd=work)
         self.work = work
-        self.failed = self.home / ".hive/controller/bee-ruche__toy.checked" / f"{self.accepted}-{'1' * 12}"
+        self.failed = self.home / ".hive/controller/bee-ruche__toy.checked" / f"{self.accepted}-{self.base[:12]}"  # (the published tip)
         self.failed.parent.mkdir()
         self.failed.write_text("fail unit-differs\n")
         (self.home / ".gitconfig").write_text(f'[url "{self.upstream}"]\n\tinsteadOf = https://github.com/{self.P}\n'
@@ -32215,6 +32241,7 @@ class TestTheRevert(unittest.TestCase):
     def world(self, **more):
         P, S = self.P, self.accepted
         base = {f"GET repos/{P}": {"default_branch": "stable"}, f"GET repos/{P}/contents/hive/project.json?ref=stable": {"branch": "main"},
+                f"GET repos/{P}/branches/stable": {"commit": {"sha": self.base}},
                 f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:revert/{S}&per_page=100": []}
         base.update(more)
         (self.tmp / "world.json").write_text(json.dumps(base))
@@ -32231,13 +32258,17 @@ class TestTheRevert(unittest.TestCase):
     def test_it_reverts_by_plumbing_with_fixed_words(self):
         self.world()
         self.failed.write_text("pass ok\n")
-        self.assertEqual(self.revert(), (2, f"REFUSED revert commit={self.accepted} state=not-failed: the tick's private check holds no FAIL of this commit as its last word: nothing to revert"))
+        self.assertEqual(self.revert(), (2, f"REFUSED revert commit={self.accepted} state=not-failed: the tick's private check holds no FAIL of this commit against the published tip: nothing to revert"))
+        self.failed.unlink()
+        old = self.failed.with_name(f"{self.accepted}-{'2' * 12}")  # (a FAIL against another published tip, whatever its time)
+        old.write_text("fail unit-differs\n")
+        os.utime(old, (time.time() + 60, time.time() + 60))
+        self.assertEqual(self.revert()[0], 2, "a FAIL against another tip than the published one: no revert")
+        old.unlink()
         self.failed.write_text("fail unit-differs\n")
-        later = self.failed.with_name(f"{self.accepted}-{'2' * 12}")  # (checked again against a later tip, and passed)
-        later.write_text("pass ok\n")
-        os.utime(later, (time.time() + 60, time.time() + 60))
-        self.assertEqual(self.revert()[0], 2, "a FAIL against an old tip that a later check passed: no revert")
-        later.unlink()
+        os.utime(self.failed, (time.time() - 7 * 3600, time.time() - 7 * 3600))
+        self.assertEqual(self.revert()[0], 2, "a FAIL older than six hours: the tick runs the check again first, no revert on it")
+        os.utime(self.failed, None)
         code, said = self.revert()
         self.assertEqual((code, said.split(":")[0]), (0, f"OPENED revert pr=40 commit={self.accepted}"), said)
         branch = f"revert/{self.accepted}"
@@ -32710,6 +32741,9 @@ check_unit() {
         self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT nothing-run\n"), "a unit no container ran: never a pass")
         self.fill(filled=self.FILLED.replace("  sandbox_trusted sh -c 'echo cases", "  sandbox sh -c true only \"$1\"; return 0\n  sandbox_trusted sh -c 'echo cases"))
         self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT unit-unchecked\n"), "no trusted comparison read same: never a pass")
+        self.fill(filled=self.FILLED.replace("\n  verdict\n", "\n  verdict || return $?\n  sandbox_trusted sh -c 'echo differs > /keep/word' again \"$1\" || return 2\n  return 0\n"))
+        self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT unit-unchecked\n"),
+                         "a same, then a trusted call with no verdict read after it: the same is void, never a pass")
         shutil.rmtree(self.home / ".hive/controller/owner__toy.check-clone", ignore_errors=True)
         (self.home / ".hive/controller/owner__toy.check-clone").mkdir()
         self.fill()
@@ -32770,6 +32804,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         os.chmod(self.bin / "fake-ai", 0o755)
 
     run_tick, digest, conf, pins = TestTheControllerTick.run_tick, TestTheControllerTick.digest, TestTheControllerTick.conf, TestTheControllerTick.pins
+    confirm_check = TestTheControllerTick.confirm_check
     SCRIPT, P, DOCKER, GH = TestTheControllerTick.SCRIPT, TestTheControllerTick.P, TestTheControllerTick.DOCKER, TestTheControllerTick.GH
     file = TestTheControllerTick.file
 
@@ -32870,6 +32905,7 @@ class TestTheControllerTool(unittest.TestCase):
         return ran.returncode, ran.stdout, ran.stderr
 
     run_tick, digest, conf, pins = TestTheControllerTick.run_tick, TestTheControllerTick.digest, TestTheControllerTick.conf, TestTheControllerTick.pins
+    confirm_check = TestTheControllerTick.confirm_check
     SCRIPT, P, DOCKER, GH = TestTheControllerTick.SCRIPT, TestTheControllerTick.P, TestTheControllerTick.DOCKER, TestTheControllerTick.GH
     file, docker_calls = TestTheControllerTick.file, TestTheControllerTick.docker_calls
 
@@ -32931,7 +32967,7 @@ class TestTheControllerTool(unittest.TestCase):
         code, out, err = self.tool("digest", self.P)
         self.assertEqual(code, 2, "the check changed since the person read it: no digest")
         self.assertIn("changed since you read it", err, "controller.sh's own refusal, before the tick is asked")
-        code, out, err = self.run_tick(self.P, "--digest", "0" * 64)
+        code, out, err = self.run_tick(self.P, "--digest", "0" * 64, confirm=False)
         self.assertIn("CANNOT check", out + err, "nor does the tick run other bytes than those read")
         code, out, err = self.tool("set", self.P, f"private_check={filled}")
         self.assertEqual(code, 0, (out, err))
@@ -32946,6 +32982,14 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual(code, 2, (out, err))
         self.assertEqual((record.read_text(), self.file("conf")), (kept, conf_before), "a refused set changes neither")
         self.assertEqual(self.tool("digest", self.P)[0], 0, "and the check read before still holds")
+        record.unlink()  # (no record of the person's yes: refused, never run as if read)
+        code, out, err = self.tool("digest", self.P)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("no yes of yours to it is kept", err)
+        code, out, err = self.run_tick(self.P, "--digest", "0" * 64, confirm=False)
+        self.assertIn("no record of the person's yes", out + err)
+        code, out, err = self.tool("set", self.P, f"private_check={filled}")
+        self.assertEqual((code, record.exists()), (0, True), ("the same path read again: its record kept", out, err))
         long = self.tmp / "long.check"  # (a project's part longer than the view: what is not shown is said)
         long.write_text(skeleton.replace('PROJECT=""', 'PROJECT="Bee-ruche/toy"' + "\n# a line of the project's" * 450))
         code, out, err = self.tool("set", self.P, f"private_check={long}")
@@ -32967,6 +33011,10 @@ class TestTheControllerTool(unittest.TestCase):
                 code, out, err = self.tool("set", self.P, change)
                 self.assertEqual(code, 2, (out, err))
                 self.assertEqual(self.file("conf"), before, "the config as it was")
+        code, out, err = self.tool("set", self.P, "ai=sh")
+        self.assertEqual(code, 0, (out, err))
+        self.assertRegex(self.file("conf"), r"(?m)^ai=/\S*sh$", "the AI's name made its whole path, at the person's yes")
+        self.assertEqual(self.tool("set", self.P, "ai=no-such-ai-here")[0], 2, "a name this PATH does not find: refused")
         code, out, err = self.tool("set", self.P, "daily_hour=")
         self.assertEqual(code, 0, (out, err))
         self.assertNotIn("daily_hour", self.file("conf"), "an empty value takes an optional key out")

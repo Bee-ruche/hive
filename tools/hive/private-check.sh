@@ -147,7 +147,7 @@ main() {
     [ -n "$unit" ] || continue
     printf '== %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$unit" >> "$LOG"
     docker_steady || { word CANNOT docker-unsteady; return; }
-    fresh
+    fresh || { word CANNOT unit-unchecked; return; }   # (an exchange that cannot be emptied: no unit run on what it held)
     before="$SANDBOX_COUNT" CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0
     check_unit "$unit" >> "$LOG" 2>&1
     code=$?
@@ -206,9 +206,22 @@ safe_out() {  # safe_out: the unit's /out copied to out.safe: directories and pl
   return 0
 }
 
-fresh() {  # fresh: the exchange emptied (/in, /out, /keep), for a unit or a build of its own
-  chmod -R u+w "$EXCHANGE" 2>/dev/null; rm -rf "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" "$EXCHANGE/out.safe"
-  mkdir "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" && chmod 777 "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep"
+fresh() {  # fresh: the exchange emptied (/in, /out, /keep), for a unit or a build of its own; status 1 (and no pass for the
+  # unit) when it cannot be
+  local part mounts=()
+  chmod -R u+w "$EXCHANGE" 2>/dev/null; rm -rf "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" "$EXCHANGE/out.safe" 2>/dev/null
+  if [ -n "$IMAGE" ] && { [ -e "$EXCHANGE/in" ] || [ -e "$EXCHANGE/out" ] || [ -e "$EXCHANGE/keep" ]; }; then
+    # (on Linux, what the containers' user 65534 made in a folder of its own there is not this account's to remove: that
+    # user removes it, in a container of its own, with no network and no right)
+    for part in in out keep; do
+      [ ! -d "$EXCHANGE/$part" ] || mounts+=(--mount "type=bind,source=$(host_path "$EXCHANGE/$part"),target=/x/$part")
+    done
+    bounded 120 docker run --rm --label "$LABEL" --network none --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
+      --read-only "${mounts[@]}" "$IMAGE" sh -c 'for d in /x/*; do rm -rf "$d"/* "$d"/.[!.]* "$d"/..?*; done' < /dev/null >> "$LOG" 2>&1
+    chmod -R u+w "$EXCHANGE" 2>/dev/null; rm -rf "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" 2>/dev/null
+  fi
+  mkdir "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" && chmod 777 "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" \
+    || { CALL_FAILED=1; return 1; }
   # (777 for the containers' user 65534, inside a work folder of 700: no other account of the machine reaches them)
 }
 
@@ -223,6 +236,7 @@ run_container() {
     # (what the unit's code wrote, copied out here first: plain files alone, a link or any other kind of file refused,
     # bounded in count and size; the trusted side reads that copy, never what the unit left; its word made afresh)
     rm -f "$EXCHANGE/keep/word"
+    VERDICT_SAME=0   # (a « same » counts only when read after the last trusted call: a later comparison voids an earlier one)
     safe_out || { CALL_FAILED=1; return 2; }
     TRUSTED_RUNS=$((TRUSTED_RUNS + 1))
     mounts=(--mount "type=bind,source=$(host_path "$PUBLISHED_TREE"),target=/base,readonly"

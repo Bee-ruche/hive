@@ -167,9 +167,11 @@ CHECK_CANNOTS="arguments|not-filled|same-paths|bounds|no-docker-or-git|docker-co
 CUT_WAKE_SECONDS=3600  # an open cut's pull request wakes the session once an hour at most
 CONF_BYTES=8192      # the config: the most it may weigh
 CHECK_BYTES=1048576  # the private check
+CHECK_FAIL_MINUTES=360  # a FAIL of the private check is run again past six hours (revert.sh takes none older)
 JOURNAL_BYTES=1048576
 OUT_BYTES=4194304    # due's lines, as the tick keeps them
 DAILY_RETRY=3600     # a day's items that could not be read are tried again an hour later, not at every tick
+DAILY_SPAN=21600     # and over six hours from the day's first try at most: then the day is closed, what it could not read said
 
 # What the traps clean, whatever stops the tick (globals: a trap runs after main has returned).
 TICK_WORK="" TICK_LOCK="" TICK_TOKEN="" TICK_BUSY="" TICK_CONTAINER="" QUIET=0 TICK_START="" TICK_DEADLINE=""
@@ -295,7 +297,10 @@ private_check() {  # private_check COMMIT PUBLISHED: the private check (the very
     || { rm -rf "$base.checked" && mkdir "$base.checked" && printf '%s\n' "$digest" > "$base.checked/digest"; } || return 0
   if [ -f "$kept" ] && [ ! -L "$kept" ]; then
     said="$(head -n 1 "$kept")"
-    if [[ "$said" =~ ^(pass|fail)\ [a-z0-9-]{1,40}$ ]] || { [[ "$said" =~ ^cannot\ [a-z0-9-]{1,40}$ ]] && [ -z "$(find "$kept" -maxdepth 0 -mmin +60 2>/dev/null)" ]; }; then
+    # (a pass kept; a fail kept CHECK_FAIL_MINUTES, then run again, so that no revert rests on an old word; a cannot an hour)
+    if [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \
+       || { [[ "$said" =~ ^fail\ [a-z0-9-]{1,40}$ ]] && [ -z "$(find "$kept" -maxdepth 0 -mmin +"$CHECK_FAIL_MINUTES" 2>/dev/null)" ]; } \
+       || { [[ "$said" =~ ^cannot\ [a-z0-9-]{1,40}$ ]] && [ -z "$(find "$kept" -maxdepth 0 -mmin +60 2>/dev/null)" ]; }; then
       CHECKED="$said"; return 0
     fi
     was="$said"
@@ -360,7 +365,7 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile unseen confirmed
+  local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed
   TICK_START="$(date +%s)"
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -385,7 +390,7 @@ main() {
   trap cleanup EXIT
   trap 'cleanup; exit 4' TERM INT
   # The names the tick reads are its own: a link planted at one is removed, and read as nothing (never followed).
-  for variable in "$notes.args" "$notes.daily" "$notes.daily-tried" "$notes.daily-unseen" "$notes.fails"; do [ ! -L "$variable" ] || rm -f "$variable"; done
+  for variable in "$notes.args" "$notes.daily" "$notes.daily-tried" "$notes.daily-first" "$notes.fails"; do [ ! -L "$variable" ] || rm -f "$variable"; done
   TOLD_LINE="$(head -n 1 "$notes.args" 2>/dev/null)"
   # One tick of this project at a time (a tick longer than the pace, a scheduler that starts another): a later one waits.
   # (a tick lasts twice its tick_timeout at most, two hours: a mark older than BUSY_MINUTES is a tick that died holding it,
@@ -416,9 +421,12 @@ main() {
     case "$private_check" in /*|[A-Za-z]:/*) ;; *) refuse "conf" "private_check: a whole path"; return 2 ;; esac
     take_copy "$private_check" "$TICK_WORK/check" "$CHECK_BYTES" && [ -f "$TICK_WORK/check" ] || { refuse "check" "the private check the config names is missing, not a plain file, or too long"; return 2; }
     # (the bytes the person read and said yes to, when controller.sh set named it: never other bytes)
-    [ ! -L "$base.check-confirmed" ] || { refuse "check" "$base.check-confirmed is a link: controller.sh set private_check=… writes it"; return 2; }
-    confirmed=""; [ ! -f "$base.check-confirmed" ] || IFS= read -r confirmed < "$base.check-confirmed"
-    if [ -f "$base.check-confirmed" ] && [ "$( { if command -v sha256sum > /dev/null 2>&1; then sha256sum; else shasum -a 256; fi; } < "$TICK_WORK/check" | cut -c1-64)" != "$confirmed" ]; then
+    # (the bytes the person read and said yes to, kept by controller.sh set: none kept, or other bytes, is no check run.
+    # A guard against error and changes made unseen, not against a program that writes both the check and its record)
+    [ -f "$base.check-confirmed" ] && [ ! -L "$base.check-confirmed" ] \
+      || { refuse "check" "no record of the person's yes to this private check: controller.sh set private_check=$private_check shows it, for their yes"; return 2; }
+    confirmed=""; IFS= read -r confirmed < "$base.check-confirmed"
+    if [ "$( { if command -v sha256sum > /dev/null 2>&1; then sha256sum; else shasum -a 256; fi; } < "$TICK_WORK/check" | cut -c1-64)" != "$confirmed" ]; then
       refuse "check" "the private check changed since the person read it and said yes (controller.sh set private_check=… shows it again)"; return 2
     fi
   fi
@@ -613,21 +621,25 @@ main() {
   if [ -n "$UNTOLD" ]; then next=" $next "; next="${next// --told $UNTOLD / }"; next="${next# }"; next="${next% }"; fi
   [ -z "$next" ] || printf '%s\n' "$next" | put "$notes.args"
   if [ "$daily" = 1 ]; then
-    case "$code" in
-      0|10|11)  # (a doctor or a count that could not be read today is no day read: tried again an hour later)
-        # (a doctor that could not see the same checks the day before as well, once tried again: no failure of today's,
-        # a NOTE, and the day read; anything else it could not see: tried again an hour later)
-        unseen="$(grep -a -m 1 -E '^CANNOT doctor ' "$notes.out")"; unseen="${unseen%%: *}"   # (its count and the checks' names)
-        if grep -a -q -E '^CANNOT measure ' "$notes.out"; then date +%s | put "$notes.daily-tried"
-        elif [ -n "$unseen" ] && [ "$unseen" != "$(head -n 1 "$notes.daily-unseen" 2>/dev/null)" ]; then
-          printf '%s\n' "$unseen" | put "$notes.daily-unseen"; date +%s | put "$notes.daily-tried"
+    # (a day's items due could not read (the doctor's checks it could not see, mostly GitHub's answers; the count of
+    # acceptances): never read for it, tried again every hour over DAILY_SPAN from the day's first try (.daily-first,
+    # kept across ticks); past that span, the day is closed with them said as NOTE lines: not seen today, never fine.
+    # A due that ran (its NEXT line) with only CANNOT lines ends with 2: it is read the same way. A tick that failed
+    # otherwise is tried again an hour later.)
+    if [[ "$code" =~ ^(0|2|10|11)$ ]] && grep -a -q '^NEXT' "$TICK_WORK/out"; then
+      first=""; [ ! -f "$notes.daily-first" ] || IFS=' ' read -r first_day first < "$notes.daily-first"
+      [ "${first_day:-}" = "$today" ] && [[ "$first" =~ ^[0-9]{1,11}$ ]] || first=""
+      if grep -a -q -E '^CANNOT (doctor|measure) ' "$notes.out"; then
+        [ -n "$first" ] || { first="$(date +%s)"; printf '%s %s\n' "$today" "$first" | put "$notes.daily-first"; }
+        if [ $(( $(date +%s) - first )) -lt "$DAILY_SPAN" ]; then date +%s | put "$notes.daily-tried"
         else
-          # (a day the doctor saw everything forgets what it could not see before)
-          if [ -z "$unseen" ]; then rm -f "$notes.daily-unseen"; else sed 's/^CANNOT doctor /NOTE doctor /' "$notes.out" | put "$notes.out"; fi
-          printf '%s\n' "$today" | put "$notes.daily"
-        fi ;;
-      *) date +%s | put "$notes.daily-tried" ;;
-    esac
+          sed -E 's/^CANNOT (doctor|measure) (.*)$/NOTE \1 \2 (not read all day: tried every hour since the first try)/' "$notes.out" | put "$notes.out"
+          printf '%s\n' "$today" | put "$notes.daily"; rm -f "$notes.daily-first"
+        fi
+      else
+        printf '%s\n' "$today" | put "$notes.daily"; rm -f "$notes.daily-first"
+      fi
+    else date +%s | put "$notes.daily-tried"; fi
   fi
   beat "$code"
   if [ "$code" = 4 ]; then echo "the tick ran out of its $seconds seconds and its container was killed (what it said: $notes.err)"

@@ -35,7 +35,7 @@ pattern and refuses a key it does not know, one said twice, or one missing.
 | `pace_minutes` | the schedule's pace, 5 to 1440 (below) |
 | `mode` | `os-scheduler` (the OS runs the tick, a headless AI wakes on 10) or `ai-scheduler` (the AI's own scheduler runs it) |
 | `model_routine`, `model_cutter`, `model_reviewer` | optional: the models of the session and of its roles |
-| `ai` | optional: the headless AI's command, a name on the PATH or a whole path (`claude` unless given): the roles' sessions are run with it, and nothing on a command line chooses another |
+| `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another |
 | `hive_clone` | optional: the hive's clone the tick makes and keeps (`~/.hive/controller/hive` unless given); a folder there that the tick did not make is never reset (`CANNOT hive`) |
 | `tick_timeout` | the tick's time, 10 to 3600 seconds: past it the container is killed (exit 4) |
 | `private_check` | optional: the whole path of the project's private-check command |
@@ -106,7 +106,7 @@ no tick ran for that long: `rm -r ~/.hive/controller/<owner>__<name>.busy`. Each
    `daily_hour` or later, with `--daily` (a day whose items could not be read is tried again an hour later):
    - `DUE doctor key=doctor:<check>:<word>` for each check the doctor's whole reading (with `--network`) says MISSING or
      WRONG, eight at most (a NOTE says how many more); when it could not see some checks (but the repository's
-     settings, which need an account), `CANNOT doctor`, and the day is read again an hour later (the same checks, by name, unseen again then: a `NOTE doctor`, and the day read; a day it sees them all forgets them);
+     settings, which need an account), `CANNOT doctor`, and the day is read again every hour, over six hours from its first try (`.daily-first`); past them, the day is closed with those lines said as `NOTE doctor` (not seen that day, never fine);
    - `DUE report key=report:<day>`: the day's short report to the person (the day in UTC);
    - `DUE measure key=measure:<n>` once ten more acceptances were made (a proposal to measure the tip again).
    A key of these the session told stays told between two daily ticks, as long as the item stays the same.
@@ -269,8 +269,10 @@ ends with 0 (passes), 1 (fails) or 2 (could not check), and writes its word to i
 `<owner>__<name>.check-log`); it works in a folder of its own, never the tick's, and it stops and removes, when it ends,
 is sent TERM or passes a unit's bound, every container it starts (each labelled, named, with `--init` and bounds). An
 exit code and a word that do not agree, a reason off the list, or a check out of its time, are `cannot`: never a pass.
-The tick checks a FAIL once more at once (a FAIL then anything else is `cannot docker-unsteady`); a check that fails a
-good commit every time is the person\x27s to see: they read it, close the revert, and release the commit (`controller.sh
+The tick checks a FAIL once more at once (a FAIL then anything else is `cannot docker-unsteady`), keeps it six hours
+and then runs the check again; `revert.sh` takes only a FAIL against the published tip as it is, of the last six
+hours. A check that fails a
+good commit every time is the person's to see: they read it, close the revert, and release the commit (`controller.sh
 release`). The word is kept in
 `~/.hive/controller/<owner>__<name>.checked/` by the commit and the published tip it was held against (a `cannot` an
 hour alone, then the check runs again; a `cannot` the session told the person of that then passes or fails wakes it
@@ -296,7 +298,9 @@ The bootstrap fills the project's part, and the person reads it whole and types 
 they name it in the config (`controller.sh set … private_check=…` shows it): it runs on their machine. The SHA-256 of
 the bytes shown is kept beside the config (`<owner>__<name>.check-confirmed`, put back with the config when the tick's
 rules refuse a change); `controller.sh digest` and the tick refuse other bytes (`CANNOT check`) until the person runs
-the same `set` again, reads the check as it now is, and says yes.
+the same `set` again, reads the check as it now is, and says yes; a config that names a check with no record kept is
+refused the same way. This guards against error and against a check changed unseen, not against a program on the
+machine that writes both the check and its record.
 - `PROJECT`, `SANDBOX_DIR` and `SAME_PATHS`;
 - `IGNORED`: the changed paths no unit owns that the check may leave, named one by one (`hive/tasks.jsonl
   hive/backlog.jsonl`), never a pattern that would hide `hive/project.json` or `hive/controller.json`;
@@ -395,7 +399,8 @@ roles' models: the config's `model_reviewer` and `model_cutter`, the session's o
 
 `PERSON` (the state says why) and `REFUSED` are the person's; `WAIT` is nothing this tick; `CLOSED` is a cut to make
 again, at a later tick. A line `HELD` is an item already told, waiting on the person: nothing to do. `WAIT` and `NOTE`
-lines of `due` are nothing to do, but `NOTE check` (the private check's word) and `NOTE asked`.
+lines of `due` are nothing to do, but `NOTE check` (the private check's word) and `NOTE asked`; a `NOTE doctor` or
+`NOTE measure` that says "not read all day" is told to the person as checks not seen that day, never as fine.
 
 ## What the session does for each item
 

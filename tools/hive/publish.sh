@@ -84,7 +84,7 @@ branch_name() {  # a branch's name of the shape the hive reads (no two dots, no 
   [[ "$1" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && "$1" != *..* && "$1" != */ && "$1" != *//* ]]
 }
 compare() {  # compare VAR BASE HEAD: identical, ahead (HEAD holds BASE), behind (BASE holds HEAD) or diverged
-  ask "$1" compare "repos/$project/compare/$2...$3" .status
+  ask "$1" compare "repos/$project/compare/$2...$3?per_page=100" .status
   case "${!1}" in identical|ahead|behind|diverged) ;; *) line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2 ;; esac
 }
 
@@ -238,10 +238,10 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
   said=""; [ ! -f "$base.reviewed/$1" ] || IFS= read -r said < "$base.reviewed/$1"
   [ ! -e "$base.released/$1" ] || said="pass ok"
   [ "$said" = "pass ok" ] || line REFUSED publish "commit=$1 state=unreviewed" "the reviewer has not passed this commit (role.sh reviewer)" 2
-  ask commits compare "repos/$project/compare/$published_tip...$1" '"\(.total_commits) " + ([.commits[].sha] | join(" "))'
+  ask commits compare "repos/$project/compare/$published_tip...$1?per_page=100" '"\(.total_commits) " + ([.commits[].sha] | join(" "))'
   total="${commits%% *}" commits="${commits#* }"
   [[ "$total" =~ ^[0-9]{1,6}$ ]] || line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2
-  # (every commit of the range read, or none published: GitHub gives 250 of a comparison at most)
+  # (every commit of the range read, or none published: one page of GitHub's comparison, 100 commits at most)
   [ "$(printf '%s\n' $commits | grep -c .)" = "$total" ] \
     || line PERSON publish "commit=$1 state=too-many total=$total" "the range holds more commits than one reading of GitHub gives: a person publishes it" 10
   for c in $commits; do

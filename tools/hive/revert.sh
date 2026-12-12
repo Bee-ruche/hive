@@ -39,11 +39,6 @@ case "$gh" in *[\"\\\$\`]*) line CANNOT "commit=$sha" "gh's path holds a quote, 
 [ -n "${HOME:-}" ] && [ -d "$HOME/.hive/controller" ] || line CANNOT "commit=$sha" "no ~/.hive/controller" 2
 lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 bare="$HOME/.hive/controller/${lower/\//__}.revert.git"
-# (only an acceptance the tick's own private check failed: its word kept in .checked/, by the tick alone)
-# (its newest word, against whichever published tip: a FAIL against an old tip that a later check passed is no FAIL)
-newest="$(ls -t "$HOME/.hive/controller/${lower/\//__}.checked/$sha"-* 2>/dev/null | head -n 1)"
-[ -n "$newest" ] && grep -q -s -E '^fail ' "$newest" \
-  || line REFUSED "commit=$sha state=not-failed" "the tick's private check holds no FAIL of this commit as its last word: nothing to revert" 2
 short="${sha:0:12}"
 
 ask() {  # ask VAR PATH JQ: one GET by gh; its answer in VAR, or CANNOT
@@ -58,6 +53,16 @@ hive="$("$gh" api --method GET -H "Accept: application/vnd.github.raw+json" "rep
   || line CANNOT "commit=$sha" "hive/project.json could not be read" 2
 [[ "$hive" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && "$hive" != *..* && "$published" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] \
   || line CANNOT "commit=$sha" "a branch's name of a shape this script does not read" 2
+# (only an acceptance the tick's own private check failed against the published tip as it is now: the word the tick kept
+# in .checked/<commit>-<tip>, by the tick alone; a FAIL against another tip, or a file's time, is no such word)
+ask published_tip "repos/$project/branches/$published" .commit.sha
+[[ "$published_tip" =~ ^[0-9a-f]{40}$ ]] || line CANNOT "commit=$sha" "the published branch's tip does not read" 2
+word=""; checked="$HOME/.hive/controller/${lower/\//__}.checked/$sha-${published_tip:0:12}"
+[ ! -f "$checked" ] || [ -L "$checked" ] || IFS= read -r word < "$checked"
+# (a FAIL of the last six hours alone: the tick runs an older one again, so no revert rests on an old word)
+[ -z "$(find "$checked" -maxdepth 0 -mmin +360 2>/dev/null)" ] || word=""
+[ "${word%% *}" = fail ] \
+  || line REFUSED "commit=$sha state=not-failed" "the tick's private check holds no FAIL of this commit against the published tip: nothing to revert" 2
 
 # A pull request already open for this revert: done.
 ask open "repos/$project/pulls?state=open&base=$hive&head=${project%%/*}:revert/$sha&per_page=100" '[.[] | .number] | first // empty'

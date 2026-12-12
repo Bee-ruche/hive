@@ -59,8 +59,8 @@ case "$command" in
   digest)
     [ $# -eq 0 ] || stop "digest takes the project alone"
     check="$(grep -a -m 1 '^private_check=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
-    if [ -n "$check" ] && [ -f "$base.check-confirmed" ] && [ "$(file_sha256 "$check" 2>/dev/null)" != "$(confirmed_sha)" ]; then
-      stop "the private check changed since you read it: controller.sh set $project private_check=$check shows it again, for your yes"
+    if [ -n "$check" ] && { [ ! -f "$base.check-confirmed" ] || [ "$(file_sha256 "$check" 2>/dev/null)" != "$(confirmed_sha)" ]; }; then
+      stop "the private check changed since you read it, or no yes of yours to it is kept: controller.sh set $project private_check=$check shows it again, for your yes"
     fi
     found="$(digest)" || exit 2
     confirm "The digest of $conf and of the private check it names, for the schedule entry you install."
@@ -72,6 +72,13 @@ case "$command" in
     [ "${#1}" -le 440 ] && [[ "$1" =~ ^([a-z_]{1,32})=([^[:cntrl:]]*)$ ]] || stop "a change is <key>=<value>, on one line"
     key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
     [ "$key" != project ] && [ "$key" != machine_id ] || stop "$key is the bootstrap's, drawn once: it is not changed"
+    # (the AI by its whole path, found here once, at the person's yes: never a name a scheduler's PATH would find again)
+    if [ "$key" = ai ] && [ -n "$value" ] && [[ ! "$value" =~ ^(/|[A-Za-z]:/) ]]; then
+      resolved="$(command -v "$value" 2> /dev/null)"
+      [[ "$resolved" =~ ^(/|[A-Za-z]:/) ]] || stop "ai: $value is no command on this PATH: give its whole path"
+      echo "ai: $value is $resolved here: the config keeps that whole path"
+      value="$resolved"
+    fi
     [ -f "$conf" ] && [ ! -L "$conf" ] || stop "no config at $conf (a plain file): the bootstrap writes it"
     before="$(grep -a -m 1 "^$key=" "$conf" | tr -d '\r')"
     after=""; [ -z "$value" ] || after="$key=$value"
