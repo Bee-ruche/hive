@@ -6,7 +6,7 @@
 #   controller.sh show <owner/name>                 the config, the orders the last tick read, its last ticks, what is due
 #
 # set shows the change, has the tick's own rules check the new config (controller-tick.sh --print-digest), and writes it
-# only if they hold; it then prints the new digest and the tick's command line that carries it. The schedule entry the
+# only if they hold; it then prints the new digest and the schedule's command line that carries it. The schedule entry the
 # person installed carries the old one, so a scheduled tick refuses with CANNOT conf until the person installs the new
 # entry (with the AI scheduler, a change of the scheduled task, which the app asks the person for): nothing repairs that
 # by itself. The controller's session never runs set: it is the person's, or their AI's at their word.
@@ -49,7 +49,8 @@ case "$command" in
     [ $# -eq 0 ] || stop "digest takes the project alone"
     found="$(digest)" || exit 2
     printf 'digest %s\n' "$found"
-    printf 'the tick: bash %s %s --digest %s\n' "$tick" "$project" "$found" ;;
+    printf 'the schedule (os-scheduler): bash %s/controller-run.sh %s --digest %s\n' "$here" "$project" "$found"
+    printf 'the tick alone (ai-scheduler, step 0 of the prompt): bash %s %s --digest %s\n' "$tick" "$project" "$found" ;;
   set)
     [ $# -eq 1 ] || stop "set takes one <key>=<value>"
     [ "${#1}" -le 440 ] && [[ "$1" =~ ^([a-z_]{1,32})=([^[:cntrl:]]*)$ ]] || stop "a change is <key>=<value>, on one line"
@@ -70,32 +71,37 @@ case "$command" in
     echo "  - ${before:-$key (absent)}"
     echo "  + ${after:-$key (absent)}"
     printf 'new digest %s\n' "$found"
-    echo "the scheduled tick now refuses (CANNOT conf) until the person installs its new entry, which carries:"
-    printf '  bash %s %s --digest %s\n' "$tick" "$project" "$found"
+    echo "the scheduled tick now refuses (CANNOT conf) until the person puts the new digest in its entry:"
+    printf '  os-scheduler: bash %s/controller-run.sh %s --digest %s\n' "$here" "$project" "$found"
+    printf '  ai-scheduler: step 0 of the task'"'"'s prompt: bash %s %s --digest %s\n' "$tick" "$project" "$found"
     echo "(to go back: mv $conf.previous $conf, and the old entry holds again)" ;;
   show)
     [ $# -eq 0 ] || stop "show takes the project alone"
     # In plain words first: when it last ran and whether that is late, what it may do alone, what waits for the person.
     pace="$(grep -a -m 1 '^pace_minutes=' "$conf" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
+    [[ "$pace" =~ ^[0-9]{1,4}$ ]] && pace=$((10#$pace)) || pace=""   # 08 is eight minutes, not an octal error
     at="$(grep -a -o -E '^at=[0-9TZ:-]{20}' "$base.heartbeat" 2>/dev/null | cut -d= -f2)"
-    code="$(grep -a -o -E ' code=[0-9]{1,3} ' "$base.heartbeat" 2>/dev/null | tr -d ' ' | cut -d= -f2)"
+    code="$(grep -a -o -E ' code=[0-9]{1,3} ' "$base.heartbeat" 2>/dev/null | head -n 1 | tr -d ' ' | cut -d= -f2)"
     if [ -z "$at" ]; then echo "Your controller for $project has not ticked yet."
     else
-      then_="$(date -u -d "$at" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2>/dev/null)"
+      if date --version > /dev/null 2>&1; then then_="$(date -u -d "$at" +%s 2>/dev/null)"   # GNU date (Linux, Git Bash)
+      else then_="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2>/dev/null)"; fi          # BSD date (macOS): -d is another flag there
       if [[ "$then_" =~ ^[0-9]+$ && "$pace" =~ ^[0-9]+$ ]]; then
         ago=$(( ($(date -u +%s) - then_) / 60 ))
-        late="on time"; [ "$ago" -le $((2 * pace + 10)) ] || late="LATE: more than twice the pace (is the machine on, Docker up, the schedule installed?)"
+        late="on time"; [ "$ago" -ge 0 ] || late="in the future: the heartbeat's time is not this machine's"
+        [ "$ago" -le $((2 * pace + 10)) ] || late="LATE: more than twice the pace and ten minutes (is the machine on, Docker up, the schedule installed?)"
         echo "Your controller for $project last ticked $ago minutes ago (every $pace minutes): $late."
       else echo "Your controller for $project last ticked at $at."; fi
       case "$code" in
-        0|11) echo "That tick found nothing for it to do." ;;
+        0) echo "That tick found nothing for it to do." ;;
+        11) echo "That tick only WAITED (the WAIT line below says on what): nothing was done. A wait on docker counts every container of the machine, not only the controller's." ;;
         10) echo "That tick found work, and woke the session." ;;
         *) echo "That tick failed (exit $code): the lines below say why." ;;
       esac
     fi
     if [ -f "$base.seen/orders" ]; then
       alone="$(grep -E '^(publish|revert|cut|records_cross|regressions|recut_released|pin)=yes$' "$base.seen/orders" | cut -d= -f1 | tr '\n' ' ')"
-      echo "Alone, it may: ${alone:-nothing}(the project's hive/controller.json, changed by a pull request you merge)."
+      echo "Alone, it may: ${alone:-nothing }(the project's hive/controller.json, changed by a pull request you merge)."
       ! grep -q -x 'paused=yes' "$base.seen/orders" || echo "It is PAUSED by your orders."
     fi
     if [ -f "$base.out" ]; then
@@ -107,12 +113,17 @@ case "$command" in
     echo "== its digest now"
     found="$(digest 2>&1)" && echo "$found" || { echo "$found"; echo "(the tick refuses this config)"; }
     echo "== the orders, as the last tick read them on the published branch"
-    if [ -f "$base.seen/orders" ]; then cat "$base.seen/orders"; else echo "none read yet"; fi
+    if [ -f "$base.seen/orders" ]; then head -c 4096 "$base.seen/orders" | tr -c '\n\40-\176' '?'; else echo "none read yet"; fi
     echo "== the last tick (time, exit code, digest, machine, the hive's commit)"
-    if [ -f "$base.heartbeat" ]; then cat "$base.heartbeat"; else echo "none yet"; fi
+    if [ -f "$base.heartbeat" ]; then head -c 4096 "$base.heartbeat" | tr -c '\n\40-\176' '?'; else echo "none yet"; fi
     echo "== the last ticks (time, code, items due, failures, the day's items read)"
-    if [ -f "$base.journal" ]; then tail -n 10 "$base.journal"; else echo "none yet"; fi
+    if [ -f "$base.journal" ]; then tail -n 10 "$base.journal" | cut -c1-300 | tr -c '\n\40-\176' '?'; else echo "none yet"; fi
+    echo "== the session's last replies (newest first)"
+    if [ -f "$base.replies" ] && [ ! -L "$base.replies" ]; then head -n 30 "$base.replies" | cut -c1-300 | tr -c '\n\40-\176' '?'; else echo "none yet"; fi
     echo "== what is due now (the session acts on it; what is the person's it tells them)"
-    if [ -f "$base.out" ]; then grep -a -E '^(DUE|HELD|WAIT|CANNOT) ' "$base.out" | cut -c1-200 || echo "nothing"; else echo "no tick yet"; fi ;;
+    if [ -f "$base.out" ]; then
+      found="$({ grep -a -E '^(WAIT|CANNOT) ' "$base.out"; grep -a -E '^(DUE|HELD) ' "$base.out"; } | head -n 40 | tr -c '\n\40-\176' '?' | cut -c1-200)"
+      if [ -n "$found" ]; then echo "$found"; else echo "nothing"; fi
+    else echo "no tick yet"; fi ;;
   *) stop "a command controller.sh does not have (digest, set, show)" ;;
 esac

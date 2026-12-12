@@ -12007,35 +12007,76 @@ WATCHDOG_FILE = ".github/workflows/watchdog.yml"
 WATCHDOG = "docs/hosting.md, \"The watchdog\"; docs/controller.md"
 WATCHDOG_COMMIT = re.compile(r"""\s*COMMIT:\s*["']?([0-9a-f]{40})["']?\s*(?:#.*)?""")
 WATCHDOG_GUARD = re.compile(r"""\s*if:\s*github\.ref\s*==\s*'refs/heads/([^'\s]{1,200})'\s*(?:#.*)?""")
-WATCHDOG_RIGHT = re.compile(r"""\s+([a-z-]{1,40}):\s*(read|write|none)\s*(?:#.*)?""")
+
+
+def watchdog_jobs(lines):
+    """The jobs of a workflow read as text (the watchdog's, doctor_watchdog): [(name, {key: (index, what follows « key: »)})]
+    for each job under the file's one « jobs: » line, as job_of reads a job's keys; None when the file has no such line
+    or more than one."""
+    tops = [index for index, line in enumerate(lines) if without_comment(line) == "jobs:"]
+    if len(tops) != 1:
+        return None
+    depth, found = None, []
+    for index in range(tops[0] + 1, len(lines)):
+        text = without_comment(lines[index])
+        if not text.strip():
+            continue
+        indent = len(text) - len(text.lstrip(" "))
+        if indent == 0:
+            break
+        depth = indent if depth is None else depth
+        if indent == depth:
+            found.append(index)
+    jobs = []
+    for index in found:
+        first = next((other for other in range(index + 1, min(len(lines), index + 1 + JOB_LINES_MOST))
+                      if without_comment(lines[other]).strip()), None)
+        name = without_comment(lines[index]).strip().rstrip(":").strip(" \"'")
+        if first is None or len(lines[first]) - len(lines[first].lstrip(" ")) <= depth:
+            jobs.append((name, {}))
+        else:
+            jobs.append((name, job_of(lines, first)[1]))
+    return jobs
 
 
 def doctor_watchdog(out, seen, calls):
     """The project's watchdog (WATCHDOG): its own workflow, .github/workflows/watchdog.yml on the published branch, which
-    keeps the issue « Hive: action due » by the hour, apart from the run. Read as text, never run: NOTE when it is absent;
-    WRONG when its COMMIT is not the commit the caller pins the run at, when its « if: » names another branch than the
-    published one, when its job is given another right than contents: read and issues: write, or when a workflow of the
-    published branch still calls the signal (two writers of one issue)."""
+    keeps the issue « Hive: action due » by the hour, apart from the run. Read as text, never run, by its jobs (as the
+    caller's are read): NOTE when it is absent; WRONG when it has not exactly one job, when its COMMIT is not the commit
+    the caller pins the run at, when its job's « if: » names another branch than the published one, when its job is not
+    given exactly contents: read and issues: write as a block of its own, or when a workflow of the published branch
+    still calls the signal (two writers of one issue). Its triggers (« on: ») are not read."""
     raw = blob_at(seen.repo, seen.commit, WATCHDOG_FILE, most=SETTINGS_BYTES)
     if raw is None:
         out.say("NOTE", "watchdog", f"no {WATCHDOG_FILE}: nothing tells the person, while the machine is off, of an item due for long ({WATCHDOG})")
         return
-    lines = raw.decode("utf-8", errors="replace").splitlines()
+    lines = raw.decode("utf-8", errors="replace").replace("\r\n", "\n").split("\n")  # YAML's line breaks, not str.splitlines's
+    jobs = watchdog_jobs(lines)
     commits = [m.group(1) for m in map(WATCHDOG_COMMIT.fullmatch, lines) if m]
-    guards = [m.group(1) for m in map(WATCHDOG_GUARD.fullmatch, lines) if m]
-    rights = {m.group(1): m.group(2) for m in map(WATCHDOG_RIGHT.fullmatch, lines) if m}
     pins = {ref for _, ref, _, _, _ in calls}
+    if not jobs or len(jobs) != 1:
+        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: {len(jobs or [])} jobs under one « jobs: »: give it the example's one job, "
+                                     f"and nothing else ({WATCHDOG})")
+        return
+    keys = jobs[0][1]
+    guard = WATCHDOG_GUARD.fullmatch("if: " + keys["if"][1]) if "if" in keys else None
+    granted = keys.get("permissions")
+    rights = {} if granted is None or granted[1] else \
+        dict(re.fullmatch(r"([a-z-]{1,40}):\s*(\S{1,20})", item).groups() if re.fullmatch(r"([a-z-]{1,40}):\s*(\S{1,20})", item)
+             else ("?", safe_text(item, 40)) for item in children(lines, granted[0]))
     if len(commits) != 1:
         out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: one COMMIT line of forty hexadecimal digits ({WATCHDOG})")
     elif commits[0] not in pins:
         out.say("WRONG", "watchdog", f"{WATCHDOG_FILE} runs the hive at {commits[0]}, and the caller at {', '.join(sorted(pins)) or 'no commit'}: "
                                      f"a new pin moves them together ({WATCHDOG})")
-    elif guards != [seen.published]:
-        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: its job's guard names {', '.join(guards) or 'no branch'}: give it "
+    elif guard is None or guard.group(1) != seen.published:
+        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: its job's guard names {guard.group(1) if guard else 'no branch'}: give it "
                                      f"if: github.ref == 'refs/heads/{seen.published}' ({WATCHDOG})")
-    elif rights != {"contents": "read", "issues": "write"}:
-        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: its job is given {', '.join(f'{k}: {v}' for k, v in sorted(rights.items())) or 'no right'}: "
-                                     f"give it contents: read and issues: write, and nothing else ({WATCHDOG})")
+    elif granted is None or granted[1] or rights != {"contents": "read", "issues": "write"}:
+        given = safe_text(granted[1], 40) if granted is not None and granted[1] else \
+            ", ".join(f"{k}: {safe_text(v, 20)}" for k, v in sorted(rights.items())) or "no right of its own"
+        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: its job is given {given}: give it, as a block of its own, "
+                                     f"contents: read and issues: write, and nothing else ({WATCHDOG})")
     elif next_jobs_of(seen.repo, seen.commit, uses=CALLER_SIGNAL):
         out.say("WRONG", "watchdog", f"a workflow of {seen.published} still calls the signal (signal.yml): two writers of one issue; take "
                                      f"the signal's job out ({WATCHDOG})")
@@ -12055,8 +12096,7 @@ def doctor_controller(out, seen):
     if problem:
         out.say("WRONG", "controller", f"{CONTROLLER_FILE}: {problem}: the controller acts on nothing until it is mended (docs/controller.md; each order: docs/settings-guide.md)")
         return
-    alone = [key for key in ("publish", "revert", "cut", "records_cross", "regressions") if orders[key] == "yes"]
-    alone += [key for key in ("recut_released", "pin") if orders[key] == "yes"]
+    alone = [key for key in ("publish", "revert", "cut", "recut_released", "records_cross", "regressions", "pin") if orders[key] == "yes"]
     out.say("OK", "controller", f"{CONTROLLER_FILE}: alone it may {', '.join(alone) or 'nothing'}; alarm after {orders['alarm_hours']} hours"
             + ("; paused" if orders["paused"] == "yes" else ""))
 

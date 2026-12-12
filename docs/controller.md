@@ -58,9 +58,9 @@ bash ~/.hive/controller/hive/tools/hive/controller.sh set <owner/name> pace_minu
 ```
 
 It shows the change, has the tick's own rules check the new config, writes it only if they hold (the old one kept as
-`.conf.previous`), and prints the new digest and the tick's command line that carries it: the person installs that
-entry (a change of their scheduler; with the AI scheduler, a change of the scheduled task, which the app asks them
-for). `controller.sh digest <owner/name>` prints the digest as the files are now, and `controller.sh show <owner/name>`
+`.conf.previous`), and prints the new digest and the schedule's command that carries it ("The schedule", below): the
+person puts the new digest in their entry (a change of their scheduler; with the AI scheduler, a change of the scheduled
+task, which the app asks them for). `controller.sh digest <owner/name>` prints the digest as the files are now, and `controller.sh show <owner/name>`
 the config, the orders the last tick read, its last ticks and what is due. The standing orders are not on the machine:
 they are the project's own, `hive/controller.json` on its published branch, changed by a pull request the person merges.
 
@@ -114,6 +114,67 @@ checks it, the tick does not. The tick asks
 GitHub with the account's own `gh` (5,000 questions an hour), one to seven questions a tick for a quiet project and a
 few more for each publication open, so the pace is bounded by the runs, not by GitHub. The session is woken only on
 10, so a quiet tick costs no model call in the `os-scheduler` mode.
+
+## The schedule
+
+The person installs one entry in their scheduler; the bootstrap prints it, and never installs or changes it. In the
+`os-scheduler` mode the entry runs one command, the same on every system:
+
+```bash
+bash ~/.hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest <digest>
+```
+
+[`controller-run.sh`](../tools/hive/controller-run.sh) runs the tick and, only when it ends with 10, the session: the
+headless AI (`--ai <command>`, `claude` unless given, called as `<command> -p <prompt>`), its prompt read from this
+document in the hive's clone at the commit the tick took, the project and the digest put in its place-holders. The
+prompt is never written into the entry nor into a file of the person's: the entry carries only the project, the digest,
+and, where the scheduler's PATH lacks them, the folders of `docker` and of the AI (`--path <folder>`, given once for
+each, put first on PATH: a folder as the shell writes it, `/c/...` in Git Bash, with no colon). Nothing on it is a quote
+or a `$` that a shell would read twice. One session at a time: while one is at work, a run ticks but wakes no other.
+What the session tells the person is kept in `<owner>__<name>.replies` (the last 400 lines, the newest first), which
+`controller.sh show` prints; an item due longer than `alarm_hours` also reaches them by the watchdog's issue, which
+GitHub notifies.
+
+- **cron** (Linux, macOS): `<minutes> * * * * bash ~/.hive/controller/hive/tools/hive/controller-run.sh
+  <owner/name> --digest <digest> --path <docker's folder> --path <the AI's folder>`. cron's PATH is short
+  (`/usr/bin:/bin`; `~` there is the person's folder, a space in it no harm): the folders are `dirname "$(command -v docker)"` and `dirname "$(command -v claude)"`, read in the
+  person's own shell. `*/<pace>` keeps an even pace only when the pace divides 60 (5, 10, 15, 20, 30, 60): for another
+  pace, list the minutes (`7,52`), or take the nearest that divides 60.
+- **launchd** (macOS): a LaunchAgent in `~/Library/LaunchAgents/`, `StartInterval` the pace in seconds, and
+  `ProgramArguments` the words of the command one by one, each its own string (`/bin/bash`, the script's whole path,
+  the project, `--digest`, the digest, `--path`, a folder…): no quoting at all.
+- **The Task Scheduler** (Windows): a task that runs only when the person is signed in, triggered every `<pace>`
+  minutes. Its action's program is Git for Windows' `bash.exe`: the folder `cygpath -w /` prints in Git Bash, then
+  `bin\bash.exe` (Git is in `C:\Program Files\Git\` or, installed for one person, in `%LOCALAPPDATA%\Programs\Git\`).
+  Its "Start in" is the person's folder (`%USERPROFILE%`), and its arguments are
+  `.hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest <digest>`, the script's path from that
+  folder, with forward slashes: no space and no quote anywhere on the line, whatever the person's folder is called.
+  That `bash.exe` takes the person's Windows PATH, where Docker Desktop puts `docker`; add `--path` for a folder it
+  lacks.
+
+In the `ai-scheduler` mode the AI's own scheduler runs a short session at each pace: its prompt is the session's below,
+step 0 included, with the project and the digest written in, a change of the scheduled task the app asks the person for.
+
+**The session's rights.** The headless AI runs with an allow-list the person installs in their AI's own settings (the
+bootstrap writes it and shows it whole), never with a flag that skips the AI's permissions. It holds what the prompt and
+the roles name, and nothing more:
+
+- reading the files of `~/.hive/controller/` and of the hive's clone;
+- writing two files only: `~/.hive/controller/<owner>__<name>.args` and `<owner>__<name>.journal`;
+- running `bash ~/.hive/controller/hive/tools/hive/publish.sh …` and `bash ~/.hive/controller/hive/tools/hive/cutter.sh …`;
+- `gh` for the project's pull requests (`gh pr view`, `gh pr list`, `gh pr create`, `gh pr comment`), with the config's
+  `gh` and its config folder;
+- `git` in the project's clone `~/.hive/controller/<owner>__<name>.repo` (fetch, diff, log, revert, push to a branch
+  that is not the published one);
+- `docker run` of the hive's tool image, for the reviewer's `hive.py notes`;
+- its roles: subagents, or the same AI's headless sessions.
+
+For Claude Code, in the person's `~/.claude/settings.json`, `permissions.allow` gives these as
+`Read(~/.hive/controller/**)`, `Edit(~/.hive/controller/<owner>__<name>.args)`,
+`Edit(~/.hive/controller/<owner>__<name>.journal)`, `Bash(bash ~/.hive/controller/hive/tools/hive/publish.sh:*)`,
+`Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh:*)`, `Bash(gh pr view:*)`, `Bash(gh pr list:*)`,
+`Bash(gh pr create:*)`, `Bash(gh pr comment:*)`, `Bash(git -C ~/.hive/controller/<owner>__<name>.repo:*)`, and
+`Bash(docker run:*)`; a command outside them is refused, and the session tells the person, by step 3 of its prompt.
 
 ## The standing orders
 
@@ -199,7 +260,8 @@ docs/controller.md and the orders in ~/.hive/controller/<owner>__<name>.seen/ord
    DUE report when the orders say report daily. Otherwise say nothing.
 7. Last, add one line to ~/.hive/controller/<owner>__<name>.journal: the time, the word session, and for each item
    you acted on its item and one word (published, merged, opened, cut, closed, reverted, told, none).
-Never: write the config, the private check, .seen, .checked or hive/controller.json (the journal: one line of yours, step 7); run the private check; merge with
+Never: write the config, the private check, .seen, .checked, .replies, the hive's clone, the schedule's entry or
+hive/controller.json (the journal: one line of yours, step 7; .args: step 4); run the private check; merge with
 --admin or a bypass, or any pull request but by publish.sh and cutter.sh; push to the published branch or .github/;
 give a token to a container.
 ```
@@ -278,8 +340,15 @@ publication back: the publication goes ahead when the tick's check passed and th
 **The cutter** (`backlog`, `stuck`, `released`). The cutter's guide (`.claude/skills/bee-cutter/`, "On any machine with
 Docker"), with the project, the item (`backlog`, or the task's id), and two words of the orders: `records_cross` (the
 charter's cross-case tasks for acceptances since its last cut) and `regressions` (a task for each regression the
-tally's `judges` names). It reads no candidate, no note, no pull request. It publishes by `cutter.sh publish`; the
-session merges by the first row, at later ticks.
+tally's `judges` names). Its brief also says what the cutter's guide takes from the architect's prompt: that it runs
+with the architect's own account (the config's `account`); that it does not merge its own cuts (the session merges
+them, by the first row, at later ticks); whether the commit at which the project's caller runs the hive holds probes
+(the `uses: Bee-ruche/hive/.github/workflows/run.yml@<commit>` line of the published branch's workflows, in the
+project's clone: yes when `git -C ~/.hive/controller/hive merge-base --is-ancestor
+776c20b8e1fb5f3765cfea74a0350d93680d299b <commit>` holds, the hive's commit that brought probes); and the values of
+`unit` the charter gives, word for word. Where its guide names `~/.hive/protocol`, the controller's hive is
+`~/.hive/controller/hive`, at the commit the tick took. It reads no candidate, no note, no pull request. It publishes
+by `cutter.sh publish`.
 
 ```json
 {"role": "cutter", "outcome": "opened|nothing|refused|cannot", "pr": null, "codes": ["starving"]}

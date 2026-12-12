@@ -61,7 +61,7 @@ merges; the controller's config is on the architect's machine, changed with `con
 - **What it does:** The project's own quick check: one command line a worker runs in the project's sandbox before it submits. Where it names `{unit}`, the task's unit is written in its place.
 - **Default:** `""`: the project has no check. No preset sets it.
 - **How the bootstrap chooses it:** no rule; the architect's guide writes one command for the sandbox, and a reference project's names the unit (`sh bee/check.sh {unit}`).
-- **When to change it:** When the project's judge bounds `suspects`: the check then runs the judge's reading of the compiled code (`tools/judge/suspects.py` with `analysis.py` of the pin).
+- **When to change it:** When the project's judge counts `suspects` against a bound (a value of the judge's settings): the check then runs the judge's reading of the compiled code (`tools/judge/suspects.py` with `analysis.py` of the pin).
 - **What changing it risks:** A check left empty gives the bees no CHECK line; with `{unit}`, a task that names no unit has no check.
 - **Where it is explained:** `.claude/skills/bee-architect/`, "4. Writing the files", items 1 and 6; [architect.md](architect.md), "2. A judge".
 
@@ -143,7 +143,7 @@ merges; the controller's config is on the architect's machine, changed with `con
 - **What it does:** How many tasks an account may be dealt in a day, those whose candidate was accepted left out. It does not hold the owner or a trusted member.
 - **Default:** `5`, 1 at least. Trial: `50`. Invitation: `5`. Open: `5`.
 - **How the bootstrap chooses it:** The trial preset, `50`; `LATER` lines give `5` for invitation and open.
-- **When to change it:** Lower it when an account takes tasks and gives them back often; raise it for a project of a few known members, who are trusted anyway.
+- **When to change it:** Lower it when an account takes tasks and gives them back often; raise it for a project of a few known members not named in `members.trusted` (a trusted member is not held by it).
 - **What changing it risks:** Raised, it lets an account that takes tasks and leaves them take and waste more of the project's tasks and judging time.
 - **Where it is explained:** [protocol.md](protocol.md), "How tasks are dealt" and "Three levels of trust".
 
@@ -576,7 +576,7 @@ the controller does not take stops it (`CANNOT orders`), and the doctor says so 
 ### `alarm_hours`
 - **What it does:** the watchdog's bound, on GitHub: an item due longer opens the issue « Hive: action due ».
 - **Default:** `6`, from 1 to 168.
-- **How the bootstrap chooses it:** a few times the pace; 6 for most projects.
+- **How the bootstrap chooses it:** `6`, how long an item may wait unseen for most projects: what waited the night is told in the morning, and a pace of 20 to 30 minutes has a dozen ticks to handle it first.
 - **When to change it:** lower to hear sooner of a stopped controller; higher to be told less often.
 - **What changing it risks:** too low, notices for items the controller was about to handle; too high, a stopped controller noticed late.
 - **Where it is explained:** [hosting.md](hosting.md), "The watchdog".

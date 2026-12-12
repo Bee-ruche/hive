@@ -21906,10 +21906,22 @@ class TestTheDoctor(Base):
         for text, why in ((self.watchdog(commit="0" * 40), "another commit"), (self.watchdog(branch="main"), "another branch"),
                           (self.watchdog(rights="      contents: write\n      issues: write\n"), "a right to write the code"),
                           (self.watchdog(rights="      issues: write\n"), "a right missing"),
-                          (self.watchdog().replace("COMMIT", "NOT_COMMIT"), "no COMMIT line")):
+                          (self.watchdog().replace("COMMIT", "NOT_COMMIT"), "no COMMIT line"),
+                          (self.watchdog() + "  other:\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: write\n    steps:\n      - run: echo\n",
+                           "a second job after it, with a right to write the code"),
+                          (self.watchdog().replace("jobs:\n", "jobs:\n  first:\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: write\n"
+                                                              "    steps:\n      - run: echo\n"), "a first job before it, whose rights it would hide"),
+                          (self.watchdog(rights="").replace("    permissions:\n", "    permissions: write-all\n"), "write-all"),
+                          (self.watchdog(rights="").replace("    permissions:\n", "    permissions: {contents: read, issues: write}\n"),
+                           "rights written in another of YAML's forms"),
+                          (self.watchdog(rights="      contents: read\n      issues: write\n      actions: write\n"), "a third right"),
+                          (self.watchdog().replace("    if: github.ref", "    #").replace("        run: echo\n",
+                                                   "        if: github.ref == 'refs/heads/stable'\n        run: echo\n"), "a guard on a step, not on the job")):
             with self.subTest(why=why):
                 self.published_file(".github/workflows/watchdog.yml", text)
                 self.assertEqual(self.word(self.doctor()[1], "watchdog"), "WRONG", why)
+        self.published_file(".github/workflows/watchdog.yml", self.watchdog().replace("\n", "\r\n").replace("COMMIT:", "#\x85x\n          COMMIT:"))
+        self.assertEqual(self.word(self.doctor()[1], "watchdog"), "OK", "line breaks as YAML reads them: \\r\\n, and no break at \\x85")
 
     def test_the_controllers_orders_are_read_as_the_controller_reads_them(self):
         """controller (docs/controller.md, "The standing orders"): NOTE when hive/controller.json is absent, WRONG when the
@@ -31871,6 +31883,94 @@ class TestTheStandingOrders(unittest.TestCase):
         self.assertIn(r"hive/(project|controller)\.json", text, "publish.sh leaves it to a person too")
 
 
+class TestTheControllerRun(unittest.TestCase):
+    """tools/hive/controller-run.sh (docs/controller.md, "The schedule"): the one command of the schedule's entry. It runs
+    the tick beside it and wakes the headless AI only on 10, with the prompt of docs/controller.md read from its own clone,
+    the place-holders filled, passed as one argument (no shell reads it); one session at a time; the reply kept. Run as
+    TestTheControllerTick runs the tick, the AI a stand-in that logs what it was given."""
+
+    AI = r'''#!/usr/bin/env python3
+import json, os, sys, time
+with open(os.path.join(os.environ["FAKE"], "ai.log"), "a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\n")
+time.sleep(int(os.environ.get("FAKE_AI_SLEEP", "0")))
+print("Told: the backlog runs low.")
+sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
+'''
+
+    def setUp(self):
+        TestTheControllerTick.setUp(self)
+        self.hive = self.tmp / "run"
+        (self.hive / "tools/hive").mkdir(parents=True)
+        (self.hive / "docs").mkdir()
+        shutil.copy(REGISTRY / "tools/hive/controller-run.sh", self.hive / "tools/hive/controller-run.sh")
+        shutil.copy(TestTheControllerTick.SCRIPT, self.hive / "tools/hive/controller-tick.sh")
+        shutil.copy(REGISTRY / "docs/controller.md", self.hive / "docs/controller.md")
+        (self.bin / "fake-ai").write_text(self.AI)
+        os.chmod(self.bin / "fake-ai", 0o755)
+
+    run_tick, digest, conf, pins = TestTheControllerTick.run_tick, TestTheControllerTick.digest, TestTheControllerTick.conf, TestTheControllerTick.pins
+    SCRIPT, P, DOCKER, GH = TestTheControllerTick.SCRIPT, TestTheControllerTick.P, TestTheControllerTick.DOCKER, TestTheControllerTick.GH
+    file = TestTheControllerTick.file
+
+    def go(self, *argv, more=None):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), **(more or {})}
+        ran = subprocess.run([shutil.which("bash"), str(self.hive / "tools/hive/controller-run.sh"), *argv], env=env,
+                             capture_output=True, text=True, timeout=180)
+        return ran.returncode, ran.stdout, ran.stderr
+
+    def told(self):
+        log = self.tmp / "ai.log"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def test_the_session_wakes_on_10_alone_with_the_guides_prompt_as_one_argument(self):
+        digest = self.digest()
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_DUE_CODE": "0"})
+        self.assertEqual((code, self.told()), (0, []), err)
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_CODE": "3"})
+        self.assertEqual(code, 3, err)
+        (called,) = self.told()
+        self.assertEqual(called[0], "-p")
+        prompt = called[1]
+        guide = (REGISTRY / "docs/controller.md").read_text()
+        block = guide.split("## The session\n", 1)[1].split("```text\n", 1)[1].split("\n```\n", 1)[0]
+        self.assertEqual(prompt, block.replace("<owner/name>", self.P).replace("<owner>__<name>", "bee-ruche__toy").replace("<digest>", digest),
+                         "the prompt is the guide's, byte for byte, its backticks and quotes never read by a shell")
+        self.assertIn("`bash ~/.hive/controller/hive/tools/hive/controller-tick.sh Bee-ruche/toy --digest " + digest + "`", prompt)
+        self.assertNotIn("<owner", prompt)
+        self.assertIn("Told: the backlog runs low.", self.file("replies"))
+        self.assertFalse((self.dir / "bee-ruche__toy.session").exists(), "the session's lock is let go")
+
+    def test_one_session_at_a_time(self):
+        lock = self.dir / "bee-ruche__toy.session"
+        lock.mkdir()
+        (lock / "pid").write_text(f"{os.getpid()}\n")
+        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai")
+        self.assertEqual((code, self.told()), (11, []), err)
+        self.assertIn("a session is still at work", err)
+        self.assertTrue((self.dir / "bee-ruche__toy.heartbeat").exists(), "the tick ran all the same")
+        (lock / "pid").write_text("999999999\n")
+        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai")
+        self.assertEqual((code, len(self.told())), (0, 1), "a lock whose process is gone is taken over")
+
+    def test_it_takes_nothing_but_its_arguments(self):
+        digest = self.digest()
+        for argv, why in (((self.P, "--digest", "0" * 63), "a short digest"), ((self.P,), "no digest"),
+                          ((self.P, "--digest", digest, "--path", "/no/such/folder"), "a folder that is not"),
+                          ((self.P, "--digest", digest, "--path", f"{self.bin}:/usr/bin"), "a PATH, not a folder"),
+                          (("Bee-ruche/toy;id", "--digest", digest), "a project that is not owner/name"),
+                          ((self.P, "--digest", digest, "--ai", "fake-ai", "--told", "x"), "an argument of the tick's")):
+            with self.subTest(why=why):
+                code, out, err = self.go(*argv)
+                self.assertEqual((code, self.told()), (2, []), (why, err))
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "no-such-ai")
+        self.assertEqual(code, 2)
+        self.assertIn("no-such-ai is not on this PATH", err)
+        code, out, err = self.go(self.P, "--digest", "f" * 64, "--ai", "fake-ai")
+        self.assertEqual((code, self.told()), (2, []), "a digest that does not hold: CANNOT conf, and no session")
+        self.assertTrue(self.file("out").startswith("CANNOT conf"))
+
+
 class TestTheControllerTool(unittest.TestCase):
     """tools/hive/controller.sh (docs/controller.md, "The machine's config"): the person's tool for the config. set shows
     the change, has the tick's own rules check it, writes it only if they hold, and prints the new digest; the entry that
@@ -31904,6 +32004,17 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "the scheduled entry with the old digest is refused, never repaired")
         code, out, err = self.run_tick(self.P, "--digest", new)
         self.assertEqual(code, 10, (out, err))
+
+    def test_show_tells_a_tick_that_only_waited_and_reads_a_pace_of_08_as_eight(self):
+        self.conf(pace_minutes="08")
+        code, out, err = self.run_tick(self.P, "--digest", self.digest(), more={"FAKE_RUNNING": "3"})
+        self.assertEqual(code, 11, (out, err))
+        code, out, err = self.tool("show", self.P)
+        self.assertEqual(code, 0, err)
+        self.assertIn("(every 8 minutes): on time.", out)
+        self.assertIn("That tick only WAITED", out)
+        self.assertNotIn("found nothing for it to do", out)
+        self.assertIn("WAIT docker", out.split("== what is due now")[1])
 
     def test_set_writes_nothing_the_ticks_rules_refuse(self):
         before = self.file("conf")

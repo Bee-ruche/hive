@@ -16,7 +16,7 @@ volunteer; inviting other people, and opening a project to any account, wait for
 | 1. Does it fit? | A few questions on the work and how a machine could judge it | Whether to go on | 10 minutes | Asks, reads your repository, says plainly when the hive would cost more than the work |
 | 2. The judge | The judge chosen and written, its step and bounds measured | The goal, the kind of judge, the figures | 1 to 3 hours | Proposes the kind and its settings with a reason each, writes the files, runs the doctor and the measure |
 | 3. The files and the first run | The settings, the charter, the first tasks, the repository's settings, one run with your account as the only volunteer | Each default it proposes (one « oui » per step), what you click on GitHub's site | 1 to 2 hours, then a run | Writes and checks every file, prints the list of clicks, reads the run with you |
-| 4. The controller | A tick on your machine that keeps the project moving, your standing orders, the watchdog | What it may do alone, the pace, the models | 30 minutes | Detects your machine, writes the config, proposes the orders, prints the scheduler's line for you to install |
+| 4. The controller | A tick on your machine that keeps the project moving, your standing orders, the watchdog | What it may do alone, the pace, the models | an hour or two, most of it the private check | Detects your machine, writes the config, proposes the orders, prints the scheduler's line for you to install |
 | 5. Inviting | People join, or the project opens to any account | Whom to invite | Waits on the founder's word | Prepares the settings; invites and writes to no one |
 
 At every step your AI proposes a value for each choice, from its reading of your project and your machine, with one
@@ -32,7 +32,7 @@ on Linux; elsewhere the hive's tool runs in its own container.
 | --- | --- | --- | --- |
 | The doctor, the tally, a dry cut | yes | in the tool's container ("On Windows or macOS") | in the tool's container, not yet tried |
 | The cutter | yes | `tools/hive/cutter.sh` | `tools/hive/cutter.sh`, not yet tried |
-| The controller | yes, not yet tried on a real tick | yes | not yet tried |
+| The controller | yes, not yet tried on a real tick | its ticks run by hand in Git Bash; the Task Scheduler's entry not yet tried | not yet tried |
 | `hive measure` (step 2) | yes, with Docker and root or sudo | no: a Linux machine or a Linux virtual machine | no: the same |
 
 ## Is the hive the right tool for this?
@@ -400,7 +400,7 @@ its guide, section 11): from then on the project moves on without your prompting
   call where your machine has a headless AI.
 - **Your AI, woken by it**, acts by your standing orders: it publishes accepted work whose private check passed, runs
   the cutter when the backlog runs low, merges its own pull requests between runs, and tells you the rest, one sentence
-  each, with one short report a day.
+  each, with one short report a day: `controller.sh show` prints what it last told you.
 - **Your orders**, `hive/controller.json` on your published branch: what it may do alone (publish, revert, cut, …) and
   what it keeps for you (a new pin, a task every member gave back, a new measure). You change one by a pull request you
   merge, or by asking your AI, which opens it for you.
@@ -410,8 +410,10 @@ its guide, section 11): from then on the project moves on without your prompting
 - **Where it stands**: `bash ~/.hive/controller/hive/tools/hive/controller.sh show <owner/name>`.
 - **The watchdog**, on GitHub: an issue « Hive: action due » opens when an item stays due longer than `alarm_hours`,
   so you hear of a controller that stopped (a machine off, Docker down) even while your machine is off.
-- **Pausing it**: `"paused": "yes"` in your orders, or your scheduler's entry disabled. Removing it: the scheduler's
-  entry, then `~/.hive/controller/`.
+- **Pausing it**: your scheduler's entry disabled (at once), or `"paused": "yes"` in your orders (by a pull request;
+  the watchdog still keeps its issue). Removing it: the scheduler's entry and the AI's allow-list; then, once you have
+  kept what you want of it (your private check above all), `~/.hive/controller/`; and, by a pull request,
+  `.github/workflows/watchdog.yml` and `hive/controller.json`.
 
 Never the controller's, whatever your orders say: your repository's settings, `hive/project.json`,
 `hive/controller.json`, the judge, the goals, inviting, and the merge of any change of `.github/`.

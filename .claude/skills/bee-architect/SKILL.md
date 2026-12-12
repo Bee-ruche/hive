@@ -962,48 +962,68 @@ install it.
    - `gh`: its whole path (`command -v gh`), the account it answers as (`gh api user --jq .login`), and, where the
      architect keeps a second account on this machine, the config folder (`GH_CONFIG_DIR`) whose active account is the
      project's publisher;
-   - Docker: that it answers (`docker version`), and the limits the architect gives it (CPUs, memory, how many
-     containers at most): ask them; propose 2, 2g and 3 when they have none in mind;
+   - Docker: that it answers (`docker version`), its folder (`dirname "$(command -v docker)"`), and the limits the
+     architect gives it (CPUs, memory, how many containers at most): ask them; propose 2, 2g and 3 when they have none
+     in mind, and say that the most counts every container of the machine, the architect's own included (a tick that
+     finds as many waits, and `controller.sh show` says so);
    - the scheduler: the operating system's (cron, the Task Scheduler, launchd), and whether a headless AI runs here
-     (`claude -p` for Claude: `command -v claude`); else the AI's own scheduled tasks.
-2. **The config.** Take the hive into the controller's clone (`git clone --no-checkout https://github.com/Bee-ruche/hive
-   ~/.hive/controller/hive`, then `: > ~/.hive/controller/hive/.git/hive-controller-clone`, then check out the commit
-   `hive/pins.json` advises); draw the machine's id (`head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'`); write
-   `~/.hive/controller/<owner>__<name>.conf` (lower case) with the values found (`docs/controller.md`, "The machine's
-   config"); then `bash ~/.hive/controller/hive/tools/hive/controller.sh digest <owner/name>`: its rules must hold.
+     (`claude -p` for Claude: `command -v claude`, and its folder); else the AI's own scheduled tasks.
+2. **The config.** Take the hive into the controller's clone and the commit the hive advises:
+   ```bash
+   git clone --quiet --no-checkout https://github.com/Bee-ruche/hive ~/.hive/controller/hive
+   : > ~/.hive/controller/hive/.git/hive-controller-clone
+   git -C ~/.hive/controller/hive show origin/main:hive/pins.json      # its "advised": forty hexadecimal digits
+   git -C ~/.hive/controller/hive checkout --quiet --detach <advised>
+   ls ~/.hive/controller/hive/tools/hive/controller-tick.sh
+   ```
+   When that commit holds no `controller-tick.sh`, stop here: the hive does not advise its controller yet, and every
+   tick would say `CANNOT advised`; tell the architect, and do the rest once it does. Draw the machine's id
+   (`head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'`), and write `~/.hive/controller/<owner>__<name>.conf` (lower
+   case) with every key of `docs/controller.md`'s table ("The machine's config") that is not marked optional,
+   each with its reason in one line: `mode` (`os-scheduler` when a headless AI runs here), `pace_minutes` (the project's `next_minutes`, or the nearest
+   above it that divides 60 for cron), `tick_timeout` (`900`: the image's first build takes minutes), and the values of
+   step 1. Then `bash ~/.hive/controller/hive/tools/hive/controller.sh digest <owner/name>`: its rules must hold.
 3. **The orders.** Propose each order with its default and one line on why for this project (`docs/controller.md`,
-   "The standing orders"): `records_cross` on for a records judge, off otherwise; `measure` ask; `pin` ask;
-   `alarm_hours` 6. The architect answers « oui » to the set, or changes one. Write `hive/controller.json`, show it
-   whole, and open its pull request on `<published>`, which the person merges (a change of the controller's orders is
-   theirs, as the settings are).
+   "The standing orders"; `docs/settings-guide.md`): `publish` no until the private check of step 4 runs (then the
+   architect chooses); `records_cross` on for a records judge, off otherwise; `measure` ask; `pin` ask; `alarm_hours` 6
+   (a working day's morning sees what waited the night). The architect answers « oui » to the set, or changes one.
+   Write `hive/controller.json`, show it whole, and open its pull request on `<published>`, which the person merges (a
+   change of the controller's orders is theirs, as the settings are).
 4. **The private check.** Write the command (outside the repository) that checks an accepted commit as the charter's
    procedure says, by the contract `docs/controller.md` gives ("The private check, run by the tick"); name it in the
-   config (`private_check`); run it on the current tip (it must print `PASS` and end with 0) and, where the project
-   has one, on a commit known to be wrong (`FAIL`, 1). Without it, every acceptance is told to the person.
-5. **The schedule**, in the cheapest mode the machine offers:
-   - **the system's scheduler and a headless AI** (a quiet tick costs no model call): print the entry for the person
-     to install, every `pace_minutes` (the project's `next_minutes` or more), which runs the tick and, only when it
-     ends with 10, the session with `docs/controller.md`'s prompt: for cron,
-     `*/<pace> * * * * bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <digest> > /dev/null 2>&1; [ $? -eq 10 ] && claude -p "<the prompt>"`;
-     the AI's permissions come from an allow-list the person installs (the commands the prompt and the roles' guides
-     name), never from a flag that skips them;
-     on Windows, write that line as a script of its own, `~/.hive/controller/<owner>__<name>.tick.sh` (bash), and give the
-     person a Task Scheduler entry that runs Git Bash on it alone, every `<pace>` minutes (its program
-     `C:\Program Files\Git\bin\bash.exe`, its argument the script's whole path, nothing else on the line): no command
-     line of the tick is ever written into the Task Scheduler's own (its quoting differs from bash's); on macOS, a
-     launchd agent running the same script;
+   config (`controller.sh set <owner/name> private_check=<its whole path>`); run it on the current tip (it must print
+   `PASS` and end with 0) and, where the project has one, on a commit known to be wrong (`FAIL`, 1). Then print the
+   digest again (`controller.sh digest <owner/name>`): it covers the check, and the entry of step 5 carries this one.
+   Without a check, every acceptance is told to the person.
+5. **The schedule**, in the cheapest mode the machine offers (`docs/controller.md`, "The schedule": the entries of
+   cron, launchd and the Task Scheduler, word for word):
+   - **the system's scheduler and a headless AI** (a quiet tick costs no model call): print the one entry for the
+     person to install, every `pace_minutes`, which runs
+     `bash ~/.hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest <digest>` (with `--path` for the
+     folders of step 1 where the scheduler's PATH lacks them): it runs the tick, and the session only when the tick
+     ends with 10, its prompt read from the hive's own `docs/controller.md`. Never write the prompt, nor a script of
+     your own, into the entry or a file: the entry holds nothing else. Write the session's allow-list
+     (`docs/controller.md`, "The session's rights") in the AI's own settings form, show it whole, and let the person
+     install it: never a flag that skips the AI's permissions;
    - **the AI's own scheduler** (each tick one short session): create the task with the person's yes, its prompt the
      session's, step 0 included, its pace and its model named.
-   Say what each costs: no model call when quiet in the first; one short session a tick in the second.
+   Say what each costs: no model call when quiet in the first, one short session a tick in the second; and, for both,
+   the image's build (a few minutes and about a gigabyte of disk, once per hive commit), a container of the config's
+   CPUs and memory for some seconds each tick, and the watchdog's run each hour on GitHub Actions (free for a public
+   repository).
 6. **The watchdog**: the project's own workflow that keeps the issue « Hive: action due » when an item stays due
    longer than `alarm_hours`, which works when the machine is off (`docs/hosting.md`, "The watchdog"): its file by a
    pull request, a change of `.github/` the person merges.
-7. **One supervised tick**, end to end, with the architect watching: the tick's exit code, its `.out`, what the
-   session would do (the table of `docs/controller.md`), and nothing merged that the orders do not allow. Then hand
-   them one page, kept as `~/.hive/controller/<owner>__<name>.md`: what runs and when, what it costs, what it will ask
-   them, how to see where things stand (`controller.sh show`), how to change a choice (an order: a pull request; the
-   config: `controller.sh set`, then the new entry), how to pause it (`"paused": "yes"` in the orders, or the
-   scheduler), and how to remove it (the scheduler's entry, then `~/.hive/controller/`).
+7. **One supervised tick**, end to end, with the architect watching: run the entry's very command once, by hand, and
+   read the tick's exit code, its `.out`, what the session did or would do (the table of `docs/controller.md`), and that
+   nothing was merged that the orders do not allow. Then hand them one page, kept as
+   `~/.hive/controller/<owner>__<name>.md`: what runs and when, what it costs, what it will ask them, how to see where
+   things stand (`controller.sh show`), how to change a choice (an order: a pull request; the config: `controller.sh
+   set`, then the new digest in the entry), how to pause it (the scheduler's entry disabled, at once; or
+   `"paused": "yes"` in the orders, by a pull request, while the watchdog still keeps its issue), and how to remove it:
+   the scheduler's entry and the allow-list; then, once the person has kept what they want of it (the private check,
+   the page, the journal), `~/.hive/controller/` and the images `hive-tool:*`; and in the project, by a pull request,
+   `.github/workflows/watchdog.yml` and `hive/controller.json`.
 
 The cutter's own daily schedule is no longer needed: the controller runs it when the backlog runs low.
 
