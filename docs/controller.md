@@ -197,7 +197,9 @@ docs/controller.md and the orders in ~/.hive/controller/<owner>__<name>.seen/ord
    its last line, held to its schema.
 6. Tell the person, in this tick's reply, only what the table keeps for them, one sentence each, and the day's report on
    DUE report when the orders say report daily. Otherwise say nothing.
-Never: write the config, the private check, .seen, .checked or hive/controller.json; run the private check; merge with
+7. Last, add one line to ~/.hive/controller/<owner>__<name>.journal: the time, the word session, and for each item
+   you acted on its item and one word (published, merged, opened, cut, closed, reverted, told, none).
+Never: write the config, the private check, .seen, .checked or hive/controller.json (the journal: one line of yours, step 7); run the private check; merge with
 --admin or a bypass, or any pull request but by publish.sh and cutter.sh; push to the published branch or .github/;
 give a token to a container.
 ```
@@ -245,7 +247,7 @@ In this order of precedence. The key is the item's `key=`. "Tell" is one sentenc
 | `doctor` | any | Tell the check and its word (the doctor says what to mend; the settings are the person's). |
 | `measure` | `measure=ask` | Tell: the tip has moved far enough to measure again (`hive.py measure`, on a Linux machine with Docker). `measure=no`: `--told` alone. |
 | `plan-complete`, `stale`, `trouble`, `run-failed`, `lost` | any | Tell, with the item's fields. |
-| `report` | `report=daily` | Last: one short report in plain words: the day's ticks and wakes (the journal's lines of the day), what this tick did, and what waits for the person (the `HELD` lines). `report=off`: `--told` alone. |
+| `report` | `report=daily` | Last: one short report in plain words, of this shape: « Today on <project>: <n> ticks, <m> of them woke me (the journal's lines of the day). I did: <what the journal's session lines of the day say: published, merged, cut, closed, or nothing>. Waiting for you: <the `HELD` items, one line each, or nothing>. » `report=off`: `--told` alone. |
 
 **The revert** (`accept`, `result=fail`, `revert=yes`, `pending=1`): in the project's own clone, a branch
 `revert/<commit>` from the hive's branch with `git revert --no-edit <commit>`, pushed, and a pull request to the hive's

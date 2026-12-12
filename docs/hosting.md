@@ -14,8 +14,10 @@ is in [architect.md](architect.md), with a guide for the architect's own AI.*
 ## Checking a project
 
 `hive.py doctor` says what a project holds of what the hive needs, and what its architect has still to decide. Run
-it on Linux (as the hive's run; on another system it says so and stops), from a clone of `Bee-ruche/hive`, on a full
-clone of the project. Fetch the project first: the command reads it as its last fetch left it.
+it on Linux (as the hive's run; on another system it says so and stops: there, run it in the hive's tool image, as
+[architect.md](architect.md), "On Windows or macOS", shows), from a clone of `Bee-ruche/hive`, on a full clone of the
+project. What each setting does, its default and what changing it risks: [settings-guide.md](settings-guide.md).
+Fetch the project first: the command reads it as its last fetch left it.
 
 ```bash
 python3 tools/hive/hive.py doctor --project <owner/name> --repo <a full clone of the project>

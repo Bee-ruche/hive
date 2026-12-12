@@ -11717,13 +11717,13 @@ def doctor_settings(out, seen):
         return
     try:
         seen.config, seen.tasks = settings_on(seen.repo, seen.commit, seen.published, seen.repository)
-        out.say("OK", "settings", f"{PROJECT_FILE} loads on {seen.published}")
+        out.say("OK", "settings", f"{PROJECT_FILE} loads on {seen.published} (each setting: docs/settings-guide.md)")
     except HiveError as error:
         if str(error).startswith(PROJECT_FILE):  # (the settings' own word: the branch they name, read with the tasks)
             out.say("WRONG", "settings", str(error))
             seen.config = None
         else:
-            out.say("OK", "settings", f"{PROJECT_FILE} loads on {seen.published}")
+            out.say("OK", "settings", f"{PROJECT_FILE} loads on {seen.published} (each setting: docs/settings-guide.md)")
             out.say("WRONG", "tasks", str(error))
 
 
@@ -12053,7 +12053,7 @@ def doctor_controller(out, seen):
         return
     orders, problem = controller_orders(raw)
     if problem:
-        out.say("WRONG", "controller", f"{CONTROLLER_FILE}: {problem}: the controller acts on nothing until it is mended (docs/controller.md)")
+        out.say("WRONG", "controller", f"{CONTROLLER_FILE}: {problem}: the controller acts on nothing until it is mended (docs/controller.md; each order: docs/settings-guide.md)")
         return
     alone = [key for key in ("publish", "revert", "cut", "records_cross", "regressions") if orders[key] == "yes"]
     alone += [key for key in ("recut_released", "pin") if orders[key] == "yes"]

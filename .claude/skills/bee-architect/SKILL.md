@@ -987,6 +987,11 @@ install it.
      `*/<pace> * * * * bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <digest> > /dev/null 2>&1; [ $? -eq 10 ] && claude -p "<the prompt>"`;
      the AI's permissions come from an allow-list the person installs (the commands the prompt and the roles' guides
      name), never from a flag that skips them;
+     on Windows, write that line as a script of its own, `~/.hive/controller/<owner>__<name>.tick.sh` (bash), and give the
+     person a Task Scheduler entry that runs Git Bash on it alone, every `<pace>` minutes (its program
+     `C:\Program Files\Git\bin\bash.exe`, its argument the script's whole path, nothing else on the line): no command
+     line of the tick is ever written into the Task Scheduler's own (its quoting differs from bash's); on macOS, a
+     launchd agent running the same script;
    - **the AI's own scheduler** (each tick one short session): create the task with the person's yes, its prompt the
      session's, step 0 included, its pace and its model named.
    Say what each costs: no model call when quiet in the first; one short session a tick in the second.

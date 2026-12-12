@@ -31916,6 +31916,34 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual((code, out.splitlines()[0]), (0, f"digest {self.digest()}"))
 
 
+class TestTheSettingsGuide(unittest.TestCase):
+    """docs/settings-guide.md has an entry for every setting the hive reads in hive/project.json (DEFAULTS, a block's keys
+    one by one), every order of hive/controller.json (hive.py orders), and every key of the controller's config (the
+    keys controller-tick.sh reads), so that the « options avancées » never miss one."""
+
+    def test_every_setting_has_its_entry(self):
+        text = (REGISTRY / "docs/settings-guide.md").read_text()
+        entries = set(re.findall(r"^### `([a-z_.]+)`$", text, re.M))
+        rows = set()
+        for line in text.splitlines():
+            if line.startswith("| `"):
+                rows |= set(re.findall(r"`([a-z_]+)`", line.split("|")[1]))
+        wanted = set()
+        for key, value in hive.DEFAULTS.items():
+            if isinstance(value, dict) and key not in ("judge",) and value:
+                wanted |= {f"{key}.{inner}" for inner in value}
+            else:
+                wanted.add(key)
+        wanted -= {"judge", "guardians"}
+        wanted |= {"guardians.accounts", "guardians.waive", "judge.kind"}
+        self.assertEqual(sorted(wanted - entries), [], "a setting of hive/project.json with no entry")
+        self.assertEqual(sorted((set(hive.CONTROLLER_ORDERS) | {"alarm_hours"}) - entries), [], "an order with no entry")
+        tick = (REGISTRY / "tools/hive/controller-tick.sh").read_text()
+        keys = set(re.findall(r"^      ([a-z_|]+)\) ", tick, re.M))
+        conf = {name for group in keys for name in group.split("|")} - {"private_check"} | {"private_check"}
+        self.assertEqual(sorted(conf - rows), [], "a key of the controller's config with no row")
+
+
 class TestTheTick(unittest.TestCase):
     """tools/hive/due-tick.sh (docs/architect.md, "Working alone"): one tick of the architect's routine, run with bash as an
     architect runs it, in a HOME of the test's own, the hive taken from a local repository, and docker replaced by a
