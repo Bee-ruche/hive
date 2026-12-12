@@ -11656,9 +11656,11 @@ class Seen:
         self.reach = None  # whether the accounts members.only lists can take a task, as GitHub says them (members_reach)
 
 
-def doctor(args, repository, repo, listed):
-    """The checks and the decisions of cmd_doctor, printed; True if one is MISSING or WRONG."""
-    out, seen = Doctor(), Seen(repo, repository, args.registry)
+def doctor(args, repository, repo, listed, out=None):
+    """The checks and the decisions of cmd_doctor, printed; True if one is MISSING or WRONG. With `out` (due --daily, which
+    reads what the checks found), its lines go to it, and no decision is printed."""
+    quiet = out is not None
+    out, seen = out or Doctor(), Seen(repo, repository, args.registry)
     seen.network, seen.plan = getattr(args, "network", False), getattr(args, "planned", None)
     if fetches_what_it_reads(repo):
         out.say("WRONG", "clone", "a partial clone, or one with a promisor remote, whose git would fetch the files it reads: take a full clone")
@@ -11679,7 +11681,7 @@ def doctor(args, repository, repo, listed):
     for check, where in REPOSITORY_SETTINGS:
         out.say("CANNOT", check, f"a setting of the repository on GitHub, which the hive reads with no account: see {where} "
                                  "(docs/hosting.md, \"The repository's settings\")")
-    if seen.config is not None:
+    if seen.config is not None and not quiet:
         print("DECIDE")
         lines = guarded(out, "decide", lambda _, s: decisions(s.raw, s.config, s.tasks or {}, s.backlog, listed, s.bounds), seen) or []
         for line in lines:
@@ -13993,6 +13995,10 @@ DUE_WORKFLOW = re.compile(r"[A-Za-z0-9._-]{1,100}\.ya?ml\Z")
 DUE_JOBS = ("plan", "record", "judge", "apply")  # the run's four jobs, in their order (.github/workflows/run.yml)
 DUE_FAILED = ("failure", "timed_out", "startup_failure", "cancelled", "action_required")  # a run's conclusions to look at
 DUE_GREEN = ("success", "neutral", "skipped")  # a check's conclusions that let a pull request through
+DUE_DAILY_ITEMS = ("doctor", "report", "measure")  # --daily's items: their told keys outlive the calls without --daily
+DUE_MEASURE_EVERY = 10  # --daily: the acceptances between two new measures due proposes
+DUE_ASK_MOST = 40  # the most questions one call of due with --answers names as ASK lines (the tick asks them, then calls again)
+DUE_HOWS = ("ok", "bound", "absent", "error")  # how an answer of --answers says GitHub answered (due_github's own words)
 
 
 def due_since(value):
@@ -14010,11 +14016,71 @@ def due_key(value):
     return value
 
 
+def due_askable(project):
+    """The questions due asks GitHub, as a pattern of their paths for the project named as due was given it (its owner
+    and name exactly, as due writes them in its questions), and nothing else: what --answers may name as an ASK line,
+    and what the tick's host asks with its own gh (tools/hive/due-tick.sh holds the same pattern, and the tests hold the
+    two to each other)."""
+    name = re.escape(project)
+    value = r"[A-Za-z0-9._/%-]+"  # (no count above 255: the tick's bash on Windows takes none; the whole is 2000 at most)
+    return re.compile(rf"(?=[\s\S]{{1,2000}}\Z)(?![\s\S]*:(?:owner|repo|branch)(?![A-Za-z0-9_]))repos/{name}/(?:actions/runs/[0-9]{{1,20}}/jobs\?per_page=100|pulls/[0-9]{{1,10}}"
+                      rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&per_page=100&page=[0-9]{{1,2}}"
+                      rf"|actions/workflows/[A-Za-z0-9._-]{{1,100}}(?:/runs\?branch={value}&per_page=[0-9]{{1,3}})?"
+                      rf"|pulls\?state=open&base={value}&head=[A-Za-z0-9._/%:-]+&per_page=100)\Z")
+
+
+class DueAnswers:
+    """GitHub's answers handed to due as files (--answers <folder>), by the tick on a machine whose own gh asked them
+    (tools/hive/due-tick.sh --gh): no account, no token and no network for due itself. One file per question, named by the
+    SHA-256 of its path, whose first line says how GitHub answered (ok, bound, absent, error: DUE_HOWS) and whose rest is
+    the answer's JSON, as gh gave it. A question with no file yet is « missing » (a CANNOT, never nothing), and is named
+    on an ASK line (at most DUE_ASK_MOST) for the tick to ask before it calls due again: due asks its questions one
+    after another, each from the answers of the ones before."""
+
+    def __init__(self, folder, project):
+        try:
+            plain = stat.S_ISDIR(os.lstat(folder).st_mode) and os.path.realpath(folder) == os.path.normpath(os.path.abspath(folder))
+        except OSError:
+            plain = False
+        if not plain:
+            raise HiveError("--answers: a folder of this machine (not a link), as the tick makes it")
+        self.folder, self.askable, self.wanted = folder, due_askable(project), []
+
+    def answer(self, path):
+        if not self.askable.match(path):
+            return "error", None  # (a question due does not ask: never named for the tick to ask, never read)
+        name = os.path.join(self.folder, hashlib.sha256(path.encode()).hexdigest())
+        try:
+            if not stat.S_ISREG(os.lstat(name).st_mode):
+                return "error", None
+            with open(name, "rb") as f:
+                raw = f.read(DUE_ANSWER_BYTES + 16)
+        except FileNotFoundError:
+            if path not in self.wanted:
+                self.wanted.append(path)
+            return "missing", None
+        except OSError:
+            return "error", None
+        how, _, body = raw.partition(b"\n")
+        how = how.decode("ascii", "replace").strip()
+        if how not in DUE_HOWS or len(body) > DUE_ANSWER_BYTES:
+            return "error", None
+        if how != "ok":
+            return how, None
+        try:
+            return "ok", json.loads(body.decode("utf-8"))
+        except (ValueError, RecursionError):
+            return "error", None
+
+
 def due_github(path, use_gh=False):
     """(how, data) for GitHub's answer at https://api.github.com/<path>: ("ok", the JSON), ("bound", None) for its bound
     on questions (60 an hour with no account), ("absent", None) for a 404, ("error", None) for anything else. With no
     account by default; with use_gh, the caller's own gh (its account, read by gh from its own configuration: due
-    reads no token and hands none to anything). Replaced in the tests."""
+    reads no token and hands none to anything); with use_gh a DueAnswers, the answers the tick's host asked
+    ("missing" for one not asked yet). Replaced in the tests."""
+    if isinstance(use_gh, DueAnswers):
+        return use_gh.answer(path)
     if use_gh:
         found = shutil.which("gh")
         if not found or not os.path.isabs(found):
@@ -14354,24 +14420,84 @@ def cmd_due(args):
     project, repo = repository_of(args), args.repo
     if len(args.told) > DUE_TOLD_MOST:
         raise HiveError(f"--told: {DUE_TOLD_MOST} keys at most")
+    if args.answers is not None:
+        if args.gh or args.offline:
+            raise HiveError("--answers is a source of GitHub's answers of its own: not with --gh or --offline")
+        args.gh = DueAnswers(args.answers, project)
     saved = os.environ.get("GIT_NO_LAZY_FETCH")
     os.environ["GIT_NO_LAZY_FETCH"] = "1"  # (as the doctor: no object is fetched as it is read)
     try:
         out = DueOut(args.told)
         since = due(out, args, project, repo)
+        if args.daily:
+            due_daily(out, args, project, repo)
     finally:
         if saved is None:
             os.environ.pop("GIT_NO_LAZY_FETCH", None)
         else:
             os.environ["GIT_NO_LAZY_FETCH"] = saved
     # (a reading that failed printed less than it would have: every key given is kept, so that nothing handled wakes again)
-    kept = [key for key in dict.fromkeys(args.told) if key in out.keys or "CANNOT" in out.levels]
+    # (the day's items are read once a day: their keys, told, are kept by the calls in between, until a daily call no longer
+    # prints them)
+    kept = [key for key in dict.fromkeys(args.told) if key in out.keys or "CANNOT" in out.levels
+            or (not args.daily and key.partition(":")[0] in DUE_DAILY_ITEMS)]
+    if isinstance(args.gh, DueAnswers):  # (the questions still to ask, for the tick's host: then due again, with their answers)
+        for path in args.gh.wanted[:DUE_ASK_MOST]:
+            print(f"ASK {path}")
     print("NEXT" + (f" --since {since}" if since is not None else "") + "".join(f" --told {key}" for key in kept))
     if any(level == "DUE" for level in out.levels):
         sys.exit(DUE_ACT)
     if "CANNOT" in out.levels:
         sys.exit(2)
     sys.exit(DUE_WAIT if "WAIT" in out.levels else 0)
+
+
+def due_daily(out, args, project, repo):
+    """--daily, the items the controller's tick adds once a day (docs/controller.md): each MISSING or WRONG of the
+    doctor's own whole reading, with --network (DUE doctor, one line a check: the doctor says what to mend), the day's
+    report (DUE report), and a new measure once DUE_MEASURE_EVERY more acceptances were made (DUE measure, its key the
+    count of acceptances rounded down to that step: told once, it waits for the next step)."""
+    at, quiet, seen = now(), DueQuiet(), Seen(repo, project, args.registry)
+    found, printed, stopped = DueQuiet(), sys.stdout, None
+    try:
+        with open(os.devnull, "w", encoding="utf-8") as sys.stdout:  # (a check that prints of its own: never one of due's lines)
+            doctor(argparse.Namespace(network=True, planned=None, registry=args.registry), project, repo, settings_list(args.registry), out=found)
+    except Exception as error:  # (a reading: whatever stops it is said, never taken for nothing to mend)
+        stopped = type(error).__name__
+    finally:
+        sys.stdout = printed
+    if stopped:
+        out.say("CANNOT", "doctor", [("error", stopped)], "the doctor's daily reading stopped: run it by hand")
+    else:
+        unseen = sorted({check for word, check in found.said if word == "CANNOT"} - {check for check, _ in REPOSITORY_SETTINGS})
+        if unseen:
+            out.say("CANNOT", "doctor", [("cannot", len(unseen)), ("checks", ",".join(unseen))], "checks the doctor could not see today (GitHub's answers with no "
+                    "account, a file it could not read): the day is not read; the tick reads it again an hour later")
+        failing = sorted({(check, word) for word, check in found.said if word in ("MISSING", "WRONG")})
+        for check, word in failing[:DUE_SAME_MOST]:
+            out.say("DUE", "doctor", [("check", check), ("word", word)], "the doctor finds the project lacks or holds wrongly what this check "
+                    "reads: run the doctor, mend what is the project's own, tell the person what is theirs", key=f"doctor:{check}:{word.lower()}")
+        if len(failing) > DUE_SAME_MOST:
+            out.say("NOTE", "doctor", [("more", len(failing) - DUE_SAME_MOST)], "more checks MISSING or WRONG: the doctor lists them all")
+    day = at.date().isoformat()
+    out.say("DUE", "report", [("day", day)], "the day's short report to the person (docs/controller.md)", key=f"report:{day}")
+    try:
+        seen.branches, seen.published = remote_branches(repo)
+        if seen.published is not None:
+            seen.commit = seen.branches[seen.published]
+            doctor_settings(quiet, seen)
+            if seen.config is not None and seen.tasks is not None:
+                doctor_state(quiet, seen)
+    except Exception:  # (a reading: said, never a traceback that would hide the lines already printed)
+        seen.ledger = None
+    if seen.ledger is None or seen.unreadable:
+        out.say("CANNOT", "measure", hint="the ledger cannot be read: no acceptance counted")
+        return
+    accepted = sum(1 for event in seen.ledger.events if event.get("type") == "verdict" and event.get("result") == "accepted")
+    if accepted >= DUE_MEASURE_EVERY:
+        step = accepted // DUE_MEASURE_EVERY * DUE_MEASURE_EVERY
+        out.say("DUE", "measure", [("accepted", accepted)], f"{DUE_MEASURE_EVERY} more acceptances since the last measure proposed: propose "
+                "measuring the tip again (hive measure), as the orders say", key=f"measure:{step}")
 
 
 def due(out, args, project, repo):
@@ -14468,7 +14594,7 @@ def due(out, args, project, repo):
         out.say("CANNOT", "window", hint="no workflow of the published branch calls the hive's run at a commit: run the doctor")
         online = False
     if online:
-        how, data = due_api(asked, f"repos/{project}/actions/workflows/{workflow}/runs?branch={seen.published}&per_page={DUE_RUNS}", args.gh)
+        how, data = due_api(asked, f"repos/{project}/actions/workflows/{workflow}/runs?branch={urllib.parse.quote(seen.published, safe='/')}&per_page={DUE_RUNS}", args.gh)
         runs = data.get("workflow_runs") if how == "ok" and isinstance(data, dict) else None
         if isinstance(runs, list):
             window, newest = due_window(out, project, workflow, runs, asked, args.gh, at)
@@ -14639,7 +14765,7 @@ def due(out, args, project, repo):
     elif pins:
         out.say("CANNOT", "pin", hint="the hive's own clone here cannot tell how far the pin is behind its main (fetch Bee-ruche/hive's main)")
     if asked:
-        out.say("NOTE", "asked", [("questions", len(asked)), ("account", "gh" if args.gh else "none")])
+        out.say("NOTE", "asked", [("questions", len(asked)), ("account", "host" if isinstance(args.gh, DueAnswers) else "gh" if args.gh else "none")])
     untold = [line for line, _, _ in trouble if f"trouble:{line}" not in out.told]
     return min(untold) - 1 if untold else count
 
@@ -19388,6 +19514,10 @@ def main(argv=None):
                                                      "(60 questions an hour)")
     p.add_argument("--offline", action="store_true", help="ask GitHub's API nothing: no window, no pull request, no run read (what the "
                                                           "clone alone says)")
+    p.add_argument("--daily", action="store_true", help="the controller's daily items too: the doctor's MISSING and WRONG (it asks with "
+                                                        "no account), the day's report, a new measure every 10 acceptances")
+    p.add_argument("--answers", help="a folder of GitHub's answers the tick's host asked with its own gh (tools/hive/due-tick.sh --gh): "
+                                     "due reads them and asks GitHub nothing; a question not answered yet is a CANNOT and an ASK line")
     p.set_defaults(run=cmd_due)
     p = sub.add_parser("bootstrap", help="what the hive recommends for a project of a kind, a judge and a way of opening: settings, practices "
                                          "and options, read from the hive's own lists; nothing run, nothing written (docs/architect.md)")
