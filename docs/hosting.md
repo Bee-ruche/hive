@@ -1099,25 +1099,30 @@ lines, or a copy of the signal under another name, is not seen. The signal itsel
 - replace the forty zeros with the commit of `Bee-ruche/hive`'s main the project runs, the one both `uses:` lines of the
   caller name. It must hold `tools/hive/watchdog.sh`. A new pin changes this line with the others ("Which version of the
   hive a project runs");
-- set the branch of its `if:` line to the project's default branch;
 - keep the repository's issues on.
 
-In its first hour it makes the issue, which GitHub notifies once, and closes it at once unless something is already due
+It runs on the project's default branch alone: its first step reads that branch (`git ls-remote --symref`) and fails on
+any other ref, so a run started elsewhere is red, never skipped in silence. In its first hour it makes the issue, which GitHub notifies once, and closes it at once unless something is already due
 that long. That one notice says the watchdog is in place.
 
 **`alarm_hours`.** It is read from `hive/controller.json` on the published branch: the standing orders, the person's file,
-changed only by a pull request they merge. The orders' other keys are the controller's, not the watchdog's. It is a whole number of hours, from 1 to 168, and 6 when the file or the key
-is absent. Any other value counts as 6, and a NOTE line in the issue's text says so. The file's text is never printed.
+changed only by a pull request they merge. The orders' other keys are the controller's, not the watchdog's.
+`alarm_hours` is a whole number of hours, from 1 to 168, and 6 when the file or the key is absent. Any other value counts as 6, and a NOTE line in the issue's text says so. The file's text is never printed.
 
-**What it may do, and what it reads.** The job's token writes the repository's issues and reads its contents, nothing
-else, and it reaches one step alone. Every value reaches a step through `env:`, never written into its script. The job
+**What it may do, and what it reads.** The job's token writes the repository's issues, nothing else, and it reaches
+one step alone. Every value reaches a step through `env:`, never written into its script. The job
 has three steps:
-1. With no token, it clones `Bee-ruche/hive`, refuses a commit its main does not hold, and checks out that commit.
+1. With no token, it checks that it runs on the default branch, clones `Bee-ruche/hive`, refuses a commit its main
+   does not hold, and checks out that commit.
 2. With no token, it clones the project with no account and runs `python3 -I tools/hive/hive.py due --offline`, which
    asks GitHub nothing. Then `tools/hive/watchdog.sh read` reads the clone with git alone: `alarm_hours` on the
    published branch, the time `generated_at` of `feed.json` on `hive-state`, and whether a workflow of the published
    branch still calls the signal.
-3. The step with the token runs `tools/hive/watchdog.sh write`, with `gh` alone. A line enters the issue only in due's
+3. The step with the token runs `tools/hive/watchdog.sh write`, with `gh` alone. It finds the issue as the first one `github-actions[bot]`
+   made under that title, no pull request: asked by its maker (`creator=github-actions%5Bbot%5D`, which GitHub answered
+   with that account's issues when tried, 12 December 2026), then, if that finds none, through every issue and pull
+   request, oldest first, 100 a page, up to 3000. A page that fails, or 3000 read with none its own, fails the job, and
+   no second issue is made. A line enters the issue only in due's
    own shape, as with the signal, so no word a member, a candidate or a pull request wrote reaches it.
 
 **Due since.** The issue's last line, `<!-- hive-due since keys=<key>/<seconds>[/said] … -->`, keeps each item's key, the
@@ -1139,7 +1144,8 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
   or a feed whose time is unreadable or more than an hour ahead (`cannot:feed`). A state branch with no `feed.json` yet is
   quiet, as before a first run. The watchdog then keeps every key the issue listed, with its instant, and shows each on a `KEPT` line. A failure never reads as « nothing due », and one
   that lasts `alarm_hours` is said.
-- **What it cannot do fails its job:** GitHub not answering, an answer of another shape, more than 150 keys, or the signal
+- **What it cannot do fails its job:** GitHub not answering, an answer of another shape, more than 150 keys, the issue
+  not found among 3000 issues and pull requests when its maker's filter finds none, or the signal
   called beside it (or a workflow file it cannot read). The workflow's page shows the failure. GitHub may also e-mail the account the schedule is attributed
   to (the last to change its `cron:` line), as that account's notification settings say.
 
@@ -1373,6 +1379,6 @@ on GitHub yet.
 
 - **The watchdog, on GitHub** (written 12 December 2026; `tools/hive/watchdog.sh` ran in the tests only, with bash, a
   stand-in for `gh` and `date`, jq reading GitHub's JSON, and `hive.py due --offline` on a local project). Not yet seen
-  for real: that the hourly schedule starts it, that a token given `issues: write` and `contents: read` alone makes,
+  for real: that the hourly schedule starts it, that a token given `issues: write` alone makes,
   closes, reopens and comments on the issue, and that GitHub notifies the repository's watchers of each. Its first trial
   is a test project's first hours after its architect adds the workflow, with a short `alarm_hours`.

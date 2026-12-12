@@ -27,6 +27,8 @@
 { builtin set +x +v +a; } 2>/dev/null
 builtin unset BASH_ENV ENV CDPATH BASH_XTRACEFD
 builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN  # (gh asks github.com, of this repository alone)
+builtin unset GH_DEBUG GH_CONFIG_DIR GH_PAGER GH_PATH  # (no trace of gh's questions, no configuration of another account)
+builtin unset HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE  # (the token goes to GitHub alone, checked by the system's own certificates)
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 for inherited in $(builtin compgen -e); do case "$inherited" in GIT_*) builtin unset "$inherited" ;; esac; done
 set -u
@@ -35,6 +37,7 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=
 TITLE="Hive: action due"
 HOURS=6 HOURS_MOST=168  # alarm_hours when the orders say nothing, and the most they may say (a week)
 KEYS_MOST=150           # the most keys the issue keeps (due prints far fewer): more fails the job, never drops a key's instant
+PAGES_MOST=30           # the pages of 100 issues and pull requests read to find the issue, when GitHub's filter by its maker finds none
 ORDERS_BYTES=65536 WORKFLOW_BYTES=$((1 << 20)) FEED_BYTES=$((16 << 20))
 # (No bash pattern here repeats more than 255 times: Git Bash's engine refuses such a count; lengths are bounded apart.)
 KEY='[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}'
@@ -248,15 +251,26 @@ api() {  # api VAR ARGS…: one question to GitHub's API by gh, its answer in VA
   local err_="$scratch_err"
   got_="$("$gh" api "$@" 2>"$err_")" || {
     said_="$(head -c 300 "$err_" 2>/dev/null | tr -c ' -~' ' ')"  # (gh's own words, printable and short: never the token, which gh does not print)
-    fail "GitHub's API did not answer ($1 ${2:-}: ${said_:-no word}): the issue is left as it is"
+    fail "GitHub's API did not answer ($2 $3: ${said_:-no word}): the issue is left as it is"
   }
   printf -v "$into" '%s' "$got_"
 }
 ours="[.[] | select(.title == \"$TITLE\" and (.pull_request | not) and .user.login == \"github-actions[bot]\") | \"\(.number) \(.state)\"]"
 api found --method GET "repos/$REPOSITORY/issues?state=all&creator=github-actions%5Bbot%5D&sort=created&direction=asc&per_page=100" \
   --jq "$ours | first // \"\""
-if [ -z "$found" ]; then  # (asked again among the newest issues, whoever made them: never a second issue made because a filter missed the first)
-  api found --method GET "repos/$REPOSITORY/issues?state=all&sort=created&direction=desc&per_page=30" --jq "$ours | last // \"\""
+if [ -z "$found" ]; then
+  # Asked again, every issue and pull request, whoever made them, oldest first, a page at a time: never a second issue
+  # made because a filter missed the first. Pages to the last one (fewer than 100), or the job fails and writes nothing.
+  page=1
+  while :; do
+    api got --method GET "repos/$REPOSITORY/issues?state=all&sort=created&direction=asc&per_page=100&page=$page" --jq "\"\\(length) \" + ($ours | first // \"\")"
+    count="${got%% *}" found="${got#* }"
+    [[ "$count" =~ ^[0-9]{1,3}$ ]] && [ "$count" -le 100 ] && [[ "$got" == *" "* ]] || fail "GitHub's answer about the issues is of a shape this script does not read"
+    [ -z "$found" ] || break
+    [ "$count" = 100 ] || break  # (the last page: no issue of its own yet)
+    [ "$page" -lt "$PAGES_MOST" ] || fail "more than $((PAGES_MOST * 100)) issues and pull requests, and none read as its own: the issue is left as it is, and none is made"
+    page=$((page + 1))
+  done
 fi
 number="${found%% *}" state="${found#* }"
 [ -z "$found" ] || [[ "$number" =~ ^[1-9][0-9]{0,9}$ && "$state" =~ ^(open|closed)$ ]] || fail "GitHub's answer about the issue is of a shape this script does not read"
@@ -375,7 +389,9 @@ if [ "${#overdue[@]}" = 0 ] && [ "$state" = open ]; then
   echo "watchdog: issue $number closed: nothing due longer than $HOURS hours"
   exit 0
 fi
-if [ "${body//$'\r'/}" != "$text" ]; then  # (its state left as it is: a person who closed it while the same items are due is not overruled)
+plain="${body//$'\r'/}"
+plain="${plain%"${plain##*[![:space:]]}"}"  # (as GitHub may give it back: no CR, no blank at its end)
+if [ "$plain" != "$text" ]; then  # (its state left as it is: a person who closed it while the same items are due is not overruled)
   api done_ --method PATCH "repos/$REPOSITORY/issues/$number" -f "body=$text"
   echo "watchdog: issue $number brought up to date, nothing newly due longer than $HOURS hours: nobody notified"
   exit 0

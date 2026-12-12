@@ -6,11 +6,11 @@
 # the architect's controller is dead (the machine off, Docker down, no tokens left).
 # Copied to the project's .github/workflows/watchdog.yml, on its default branch, with the forty zeros replaced by the
 # commit of Bee-ruche/hive's main the project runs (the same commit as both uses lines of hive.yml: a new pin changes
-# the three together; forty zeros name no commit, and nothing runs until one is written there), and the branch of the
-# if line set to the project's default branch. A caller that also has the signal's job (signal.yml) takes it out: two
-# writers of one issue, and this job fails while that one is there.
-# Its token writes the repository's issues and reads its contents, nothing else. The token reaches one step alone, which
-# runs nothing but tools/hive/watchdog.sh of that commit with gh; the steps before it take the hive's code and the
+# the three together; forty zeros name no commit, and nothing runs until one is written there). It runs on the
+# project's default branch alone: its first step fails on any other ref, loudly, never skipped in silence. A caller
+# that also has the signal's job (signal.yml) takes it out: two writers of one issue, and this job fails while that one
+# is there. Its token writes the repository's issues, nothing else. The token reaches one step alone, which runs
+# nothing but tools/hive/watchdog.sh of that commit with gh; the steps before it take the hive's code and the
 # project, with no account (a public project, as every project the hive reads), and run hive.py due --offline, which
 # asks GitHub nothing and prints no word a member or a candidate wrote. Every value reaches a step through env:, never
 # written into its script. A failure fails the job, which the workflow's page shows.
@@ -27,22 +27,26 @@ concurrency:
 
 jobs:
   watchdog:
-    # The project's default branch, the one it publishes (published in hive/project.json), and no other ref.
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: read
       issues: write
     defaults:
       run:
         shell: bash
     steps:
-      - name: The hive's code at the commit this project runs, a commit of Bee-ruche/hive's main (no token)
+      - name: On the project's default branch alone, the hive's code at the commit this project runs, a commit of Bee-ruche/hive's main (no token)
         env:
           COMMIT: "0000000000000000000000000000000000000000"
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
         run: |
           set -euo pipefail
+          default="$(git ls-remote --symref "https://github.com/$REPOSITORY" HEAD | sed -n 's|^ref: \(refs/heads/[^[:space:]]*\)[[:space:]]*HEAD$|\1|p')"
+          if [ -z "$default" ] || [ "$REF" != "$default" ]; then
+            echo "::error::this workflow runs on the project's default branch alone (${default:-not read}), not on $REF"
+            exit 1
+          fi
           if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || [ "$COMMIT" = 0000000000000000000000000000000000000000 ]; then
             echo "::error::write the commit of Bee-ruche/hive's main this project runs in place of the forty zeros"
             exit 1

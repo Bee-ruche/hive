@@ -30815,7 +30815,7 @@ class TestTheWatchdog(unittest.TestCase):
 
     SCRIPT, GH, P = REGISTRY / "tools/hive/watchdog.sh", TestThePublishStep.GH, "Bee-ruche/toy"
     ISSUES = TestTheSignal.ISSUES
-    RECENT = TestTheSignal.RECENT
+    PAGE = f"GET repos/{P}/issues?state=all&sort=created&direction=asc&per_page=100&page={{}}"  # (every issue and pull request, a page at a time)
     BOT = TestTheSignal.BOT
     A, B = "a" * 40, "b" * 40
     T = int(hive.parse_iso(NOW).timestamp())
@@ -30847,7 +30847,7 @@ class TestTheWatchdog(unittest.TestCase):
         for name in ("grep", "jq", "timeout", "git", "mktemp", "rm", "head", "tr"):
             os.symlink(shutil.which(name), folder / "bin" / name)
         os.symlink(sys.executable, folder / "bin/python3")
-        (folder / "world.json").write_text(json.dumps({self.RECENT: [], f"POST repos/{self.P}/issues": {"number": 41},
+        (folder / "world.json").write_text(json.dumps({self.PAGE.format(1): [], f"POST repos/{self.P}/issues": {"number": 41},
                                                        f"PATCH repos/{self.P}/issues/3": {}, f"PATCH repos/{self.P}/issues/41": {},
                                                        f"POST repos/{self.P}/issues/3/comments": {}, **world}))
         if due is not None:
@@ -31050,11 +31050,22 @@ class TestTheWatchdog(unittest.TestCase):
         self.assertEqual([m for m, _, _ in writes], ["PATCH"], "no clone read at all: the readings that failed say it")
 
     def test_a_filter_that_misses_the_issue_never_makes_a_second(self):
-        recent = {self.ISSUES: [], self.RECENT: [{"number": 4, "state": "open", "title": "Hive: action due", "user": self.BOT},
-                                                 {"number": 3, "state": "open", "title": "Hive: action due", "user": self.BOT}],
-                  f"GET repos/{self.P}/issues/3": {"body": f"<!-- hive-due since keys=accept:{self.A[:12]}/{self.T - 600} -->"}}
-        _, said, writes, _ = self.watch(recent, self.READ + self.ACCEPT + "\n")
-        self.assertEqual([(m, p) for m, p, _ in writes], [("PATCH", f"repos/{self.P}/issues/3")], "the oldest of its own, found among the newest")
+        stranger = {"number": 1, "state": "open", "title": "Hive: action due", "user": {"login": "mallory"}}
+        full = [{**stranger, "number": n} for n in range(100)]
+        ours = [{"number": 3, "state": "open", "title": "Hive: action due", "user": self.BOT},
+                {"number": 4, "state": "open", "title": "Hive: action due", "user": self.BOT}]
+        text = {f"GET repos/{self.P}/issues/3": {"body": f"<!-- hive-due since keys=accept:{self.A[:12]}/{self.T - 600} -->"}}
+        _, said, writes, folder = self.watch({self.ISSUES: [], self.PAGE.format(1): full, self.PAGE.format(2): [stranger] + ours, **text}, self.READ + self.ACCEPT + "\n")
+        self.assertEqual([(m, p) for m, p, _ in writes], [("PATCH", f"repos/{self.P}/issues/3")], "the oldest of its own, found on the second page")
+        asked = [json.loads(line) for line in (folder / "gh.log").read_text().splitlines()]
+        self.assertFalse(any("page=3" in " ".join(args) for args in asked), "no page read past the one that holds it")
+        _, said, writes, _ = self.watch({self.ISSUES: [], self.PAGE.format(1): full, self.PAGE.format(2): [stranger]}, self.READ + self.ACCEPT + "\n")
+        self.assertEqual([m for m, _, _ in writes], ["POST", "PATCH"], "the last page read, fewer than 100: none of its own yet, it is made")
+        _, said, writes, _ = self.watch({self.ISSUES: [], **{self.PAGE.format(n): full for n in range(1, 31)}}, self.READ + self.ACCEPT + "\n", expect=1)
+        self.assertEqual((writes, said.startswith("::error::watchdog: more than 3000 issues and pull requests, and none read as its own")), ([], True))
+        _, said, writes, _ = self.watch({self.ISSUES: [], self.PAGE.format(1): full, self.PAGE.format(2): {"__fail__": 502}}, self.READ + self.ACCEPT + "\n", expect=1)
+        self.assertEqual(writes, [], "a page that fails: nothing is written, and no second issue is made")
+        self.assertIn(f"(GET repos/{self.P}/issues?state=all&sort=created&direction=asc&per_page=100&page=2: gh: Not Found", said, "the question, in the log")
 
     def test_it_says_no_secret_even_traced(self):
         self.watch({self.ISSUES: []}, self.READ + self.ACCEPT + "\n", trace=True)
@@ -31228,7 +31239,7 @@ class TestTheWatchdogWorkflow(unittest.TestCase):
     commit."""
 
     PATH = REGISTRY / "examples/project/.github/workflows/watchdog.yml"
-    SHA256 = "c0ee66be685381ee19d1442a7b57b499bd2496e9258c275d0b07daf27599c222"
+    SHA256 = "3efa8a13abf9ece14bf16ecfae1b2782a991a1437a486350d7c36d4b95564dcd"
 
     def test_the_file_is_this_one(self):
         self.assertEqual(hashlib.sha256(self.PATH.read_bytes()).hexdigest(), self.SHA256)
@@ -31239,7 +31250,8 @@ class TestTheWatchdogWorkflow(unittest.TestCase):
         self.assertEqual(body[:7], ["name: Hive watchdog", "on:", "  schedule:", '    - cron: "41 * * * *"', "  workflow_dispatch:", "permissions: {}",
                                     "concurrency:"])
         self.assertEqual(text.count("permissions:"), 2)
-        self.assertIn("    permissions:\n      contents: read\n      issues: write\n    defaults:\n", text)
+        self.assertIn("    permissions:\n      issues: write\n    defaults:\n", text)
+        self.assertNotIn("contents:", text, "its token writes issues, nothing else")
         self.assertNotIn("workflow_call", text)
         self.assertNotIn("continue-on-error", text, "a failure fails the job: the workflow's page shows it")
         steps = text.split("      - name: ")[1:]
@@ -31261,8 +31273,10 @@ class TestTheWatchdogWorkflow(unittest.TestCase):
     def test_its_pin_and_branch_are_the_callers(self):
         caller = (REGISTRY / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
         text = self.PATH.read_text(encoding="utf-8")
-        self.assertIn("    if: github.ref == 'refs/heads/master'\n", caller)
-        self.assertIn("    if: github.ref == 'refs/heads/master'\n", text)
+        self.assertNotIn("if:", text.split("    steps:")[0], "no job guard that a branch forgotten would skip in silence")
+        first = text.split("      - name: ")[1]
+        self.assertIn('git ls-remote --symref "https://github.com/$REPOSITORY" HEAD', first)
+        self.assertIn('if [ -z "$default" ] || [ "$REF" != "$default" ]; then', first)
         self.assertEqual(set(re.findall(r"@([0-9a-f]{40})", caller)), set(re.findall(r'COMMIT: "([0-9a-f]{40})"', text)))
 
 
