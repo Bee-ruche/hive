@@ -12091,7 +12091,7 @@ def doctor_watchdog(out, seen, calls):
         out.say("WRONG", "watchdog", f"{WATCHDOG_FILE} differs from the hive's example at {commits[0]} beyond its COMMIT line (its triggers, "
                                      f"its steps, a guard, its rights): copy {WATCHDOG_EXAMPLE} of that commit again, and write the pin in it ({WATCHDOG})")
     else:
-        if watchdog_example(seen.registry, commits[0]) is None:
+        if example is None:
             out.say("NOTE", "watchdog", f"{WATCHDOG_FILE} runs the hive at {commits[0]}, whose example the hive's clone here does not hold: its lines "
                                         f"were read alone, not held to the example ({WATCHDOG})")
         else:
@@ -14666,7 +14666,7 @@ def due_daily(out, args, project, repo):
     else:
         unseen = sorted({check for word, check in found.said if word == "CANNOT"} - {check for check, _ in REPOSITORY_SETTINGS})
         if unseen:
-            out.say("CANNOT", "doctor", [("cannot", len(unseen))], "checks the doctor could not see today (GitHub's answers with no "
+            out.say("CANNOT", "doctor", [("cannot", len(unseen)), ("checks", ",".join(unseen))], "checks the doctor could not see today (GitHub's answers with no "
                     "account, a file it could not read): the day is not read; the tick reads it again an hour later")
         failing = sorted({(check, word) for word, check in found.said if word in ("MISSING", "WRONG")})
         for check, word in failing[:DUE_SAME_MOST]:
