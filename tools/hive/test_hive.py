@@ -32489,8 +32489,11 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         (called,) = self.told()
         self.assertEqual(called[0], "-p")
         prompt = called[1]
-        self.assertEqual(called[2:], ["--settings", str(self.hive / "tools/hive/controller-settings.json"), "--model", "claude-sonnet-5-5"],
-                         "the hive's settings for this session alone, and the config's model")
+        allowed = json.loads((REGISTRY / "tools/hive/controller-settings.json").read_text())["permissions"]["allow"]
+        self.assertEqual(called[2:], ["--settings", str(self.hive / "tools/hive/controller-settings.json"), "--setting-sources", "local",
+                                      "--permission-mode", "dontAsk", "--strict-mcp-config", "--tools", "Read,Edit,Bash", "--allowedTools", *allowed,
+                                      "--model", "claude-sonnet-5-5"],
+                         "the hive's settings alone (no user-level or project settings), every call outside them refused, the config's model")
         rules = json.loads((REGISTRY / "tools/hive/controller-settings.json").read_text())["permissions"]
         self.assertFalse([rule for rule in rules["allow"] if rule.startswith("Bash(") and not rule.startswith("Bash(bash ~/.hive/controller/hive/tools/hive/")],
                          "no command but the hive's own scripts")

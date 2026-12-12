@@ -178,10 +178,13 @@ In the `ai-scheduler` mode the AI's own scheduler runs a short session at each p
 step 0 included, with the project and the digest written in, a change of the scheduled task the app asks the person for.
 
 **The session's rights.** The hive's own settings file, [`tools/hive/controller-settings.json`](../tools/hive/controller-settings.json),
-given to this session alone with `--settings` by `controller-run.sh`, which runs it in a folder of its own that holds no
-project (`<owner>__<name>.session-work`): no project's settings are read, and none of these rules is the person's
-user-level settings', which every other session of theirs would inherit. Never a flag that skips the AI's permissions.
-It allows, and a headless session is refused everything else:
+given to this session alone by `controller-run.sh`. `--settings` alone would add to the person's own settings, not
+replace them, so it also gives `--setting-sources local` and runs the session in a folder of its own that holds none
+(`<owner>__<name>.session-work`): neither the person's user-level settings nor a project's are read (an organisation's
+managed settings, which no flag removes, still are); `--permission-mode dontAsk`, so that every call outside its rules is
+refused, never asked and never let through; `--tools` naming its built-in tools; `--allowedTools`, the file's own rules;
+`--strict-mcp-config`, no MCP server. None of these rules is the person's user-level settings', which every other
+session of theirs would inherit. Never a flag that skips the AI's permissions. It allows, and everything else is refused:
 
 - reading the hive's clone and the controller's own files (`.out`, `.heartbeat`, `.journal`, `.args`, `.seen/orders`),
   never the config, the private check or its work folders;
@@ -195,7 +198,9 @@ read the files `role.sh` made for them and nothing else; the cutter runs `cutter
 
 In the `ai-scheduler` mode the AI's own scheduled task runs the session: its settings are the scheduled task's, which the
 app keeps; the bootstrap gives it the same rules (the file above) and no other, and says so to the person. Not tried for
-real yet: a headless `claude -p` under these rules, and the `ai-scheduler` mode.
+real yet: a headless `claude -p` under these rules (no `claude` command line on the machine they were written on: the
+flags are the Claude Code CLI reference's, checked against its documentation, not against a run), and the
+`ai-scheduler` mode.
 
 ## The standing orders
 
