@@ -35,6 +35,7 @@ pattern and refuses a key it does not know, one said twice, or one missing.
 | `pace_minutes` | the schedule's pace, 5 to 1440 (below) |
 | `mode` | `os-scheduler` (the OS runs the tick, a headless AI wakes on 10) or `ai-scheduler` (the AI's own scheduler runs it) |
 | `model_routine`, `model_cutter`, `model_reviewer` | optional: the models of the session and of its roles |
+| `ai` | optional: the headless AI's command, a name on the PATH or a whole path (`claude` unless given): the roles' sessions are run with it, and nothing on a command line chooses another |
 | `hive_clone` | optional: the hive's clone the tick makes and keeps (`~/.hive/controller/hive` unless given); a folder there that the tick did not make is never reset (`CANNOT hive`) |
 | `tick_timeout` | the tick's time, 10 to 3600 seconds: past it the container is killed (exit 4) |
 | `private_check` | optional: the whole path of the project's private-check command |
@@ -56,9 +57,11 @@ The person changes the config at any time, with the tool beside the tick, in the
 bash ~/.hive/controller/hive/tools/hive/controller.sh set <owner/name> pace_minutes=30
 ```
 
-It shows the change and asks the person's own yes, typed at their terminal (`/dev/tty`): where there is none (an AI's
-shell, a schedule) it refuses, and a yes an AI relays is not one. Their AI may prepare the command and say what it
-changes; the person runs it. It then has the tick's own rules check the new config, writes it only if they hold (the
+It shows the change and asks the person's yes, typed at their terminal (`/dev/tty`, ten minutes at most): where there is
+no terminal (a schedule, an AI's shell that has none) it refuses. This is a guard against errors and against text that
+steers an AI into changing the config: it is no proof that a person typed the yes, for a program run from a terminal,
+or one that makes a terminal of its own, could type it. The rule is the person's to keep: their AI prepares the command
+and says what it changes; the person runs it, and a yes an AI relays is not one. It then has the tick's own rules check the new config, writes it only if they hold (the
 old one kept as `.conf.previous`, one `set` at a time), and prints the new digest and the tick's command line that carries it: the person installs that
 entry (a change of their scheduler; with the AI scheduler, a change of the scheduled task, which the app asks them
 for). `controller.sh digest <owner/name>` prints the digest as the files are now, after the same yes at the terminal (the
@@ -75,7 +78,8 @@ bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest
 One tick of a project at a time: a tick that finds another going (a mark `<owner>__<name>.busy`) ends with `WAIT busy`
 and 11, writing its heartbeat and nothing else. A whole tick lasts twice `tick_timeout` at most (the image's build and
 due's run), each command killed past its time with what it started (its process group); a mark older than 150 minutes
-is therefore a tick that died holding it: `CANNOT busy`, until the person removes it. Each tick, in order:
+is therefore a tick that died holding it: `CANNOT busy`, until the person removes it, once `controller.sh show` says
+no tick ran for that long: `rm -r ~/.hive/controller/<owner>__<name>.busy`. Each tick, in order:
 
 1. The config and the private check, read once, their digest held to `--digest`, and the config held to its keys.
 2. This machine: `gh` (the config's, with its config folder) answers as the config's account; Docker answers within 30
@@ -89,9 +93,11 @@ is therefore a tick that died holding it: `CANNOT busy`, until the person remove
    hive's maintainers move on purpose. Until the hive advises a commit that holds the controller, the tick says
    `CANNOT advised` and acts on nothing. `hive/pins.json` is read as JSON, its top-level `advised` alone. The clone is
    fetched from the hive's own address, with git given no settings but the clone's own, no hook and no fsmonitor; the
-   clone's own settings may hold only what `git clone` writes, and no alternates (else `CANNOT hive`). Once at the advised
-   commit, the tick holds the very bytes it is running to that commit's `controller-tick.sh`: another script (the clone
-   held an older or a changed one, now reset) acts on nothing (`WAIT tick`, 11), and the next tick runs the advised one.
+   clone's own settings may hold only what `git clone` writes, and no alternates, shallow history or replace refs (else
+   `CANNOT hive`; replace refs are never read). Once at the advised commit, the tick holds the very bytes it is running
+   to that commit's `controller-tick.sh`: another script (the clone held an older or a changed one, now reset) acts on
+   nothing (`WAIT tick`, 11, counted with the failures), and the next tick runs the advised one. That check runs inside
+   the script it checks: it catches a stale or an accidental script, never one edited to skip it.
    One tick at a time takes the clone and builds the tool image (a lock), labelled with its Dockerfile's id, its own id
    kept: an image of that name the tick did not build is built again. Every fetch and build is bounded by `tick_timeout`.
 4. `hive.py due` in the tool image, with GitHub asked by this machine's `gh` (`--answers`, as
@@ -99,7 +105,7 @@ is therefore a tick that died holding it: `CANNOT busy`, until the person remove
    `daily_hour` or later, with `--daily` (a day whose items could not be read is tried again an hour later):
    - `DUE doctor key=doctor:<check>:<word>` for each check the doctor's whole reading (with `--network`) says MISSING or
      WRONG, eight at most (a NOTE says how many more); when it could not see some checks (but the repository's
-     settings, which need an account), `CANNOT doctor`, and the day is read again an hour later;
+     settings, which need an account), `CANNOT doctor`, and the day is read again an hour later (the same checks unseen again then: a `NOTE doctor`, and the day read);
    - `DUE report key=report:<day>`: the day's short report to the person (the day in UTC);
    - `DUE measure key=measure:<n>` once ten more acceptances were made (a proposal to measure the tip again).
    A key of these the session told stays told between two daily ticks, as long as the item stays the same.
