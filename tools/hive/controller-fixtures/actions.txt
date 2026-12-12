@@ -1,0 +1,26 @@
+# The action each fixture's first DUE line asks of the session: <fixture> <item> <words its row of docs/controller.md holds>
+# (tools/hive/test_hive.py, TestTheControllerTable, holds every fixture to its row; « - » for a fixture with no DUE line)
+accept-failed.out accept revert.sh --project <owner/name> --sha <commit>
+accept.out accept role.sh reviewer --project <owner/name> --commit <commit>
+backlog.out backlog role.sh cutter --project <owner/name> --item backlog
+cut.out cut cutter.sh merge --merge
+doctor.out doctor Tell the check and its word
+lost.out lost Tell, with the item's fields
+measure.out measure Tell: the tip has moved far enough to measure again
+pin.out pin role.sh pin-reader --project <owner/name>
+plan-complete.out plan-complete Tell, with the item's fields
+publish-no-pr.out publish `state=no-pr`: `publish.sh --sha <commit>`
+publish-person.out publish Any other state: tell.
+publish-ready.out publish `state=ready`: `publish.sh --sha <commit> --merge`
+released.out released As `backlog`, its item the task.
+report.out report one short report in plain words
+run-failed.out run-failed Tell, with the item's fields
+stale.out stale Tell, with the item's fields
+stuck.out stuck As `backlog`, its item the task.
+sync.out sync `publish.sh` (no `--sha`)
+tick-cannot.out - -
+tick-orders.out - -
+tick-paused.out - -
+tick-wait.out - -
+tick.out tick Tell: the controller's last ticks failed
+trouble.out trouble Tell, with the item's fields

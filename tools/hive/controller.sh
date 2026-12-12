@@ -30,7 +30,7 @@ confirm() {  # confirm WHAT: the person's own yes, typed at their terminal; no t
   [ "$said" = yes ] || stop "not confirmed: nothing changed"
 }
 
-[ $# -ge 2 ] || stop "controller.sh digest|set|show <owner/name> [<key>=<value>]"
+[ $# -ge 2 ] || stop "controller.sh digest|set|show|release <owner/name> [<key>=<value>|<commit>]"
 command="$1" project="$2"
 shift 2
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
@@ -88,6 +88,14 @@ case "$command" in
     echo "the scheduled tick now refuses (CANNOT conf) until the person installs its new entry, which carries:"
     printf '  bash %s %s --digest %s\n' "$tick" "$project" "$found"
     echo "(to go back: mv $conf.previous $conf, and the old entry holds again)" ;;
+  release)  # (a commit a check failed or the reviewer held, which the person read: publish.sh may publish past it again)
+    [ $# -eq 1 ] && [[ "$1" =~ ^[0-9a-f]{40}$ ]] || stop "release takes the commit, forty hexadecimal digits"
+    held="$(head -n 1 "$base.reviewed/$1" 2>/dev/null)"
+    [ -n "$held" ] || held="$(cat "$base.checked/$1"-* 2>/dev/null | head -n 1)"
+    echo "the commit $1: ${held:-nothing held by this machine}"
+    confirm "This releases it: publish.sh then publishes past it, as if its check and its reviewer had passed it."
+    mkdir -p "$base.released" && [ ! -L "$base.released" ] && : > "$base.released/$1" || stop "it could not be written"
+    echo "released: $1" ;;
   show)
     [ $# -eq 0 ] || stop "show takes the project alone"
     echo "== the config ($conf)"
@@ -105,5 +113,5 @@ case "$command" in
       found="$(grep -a -E '^(DUE|HELD|WAIT|CANNOT) ' "$base.out" | head -n 40 | tr -c '\n -~' '?' | cut -c1-200)"
       if [ -n "$found" ]; then echo "$found"; else echo "nothing"; fi
     else echo "no tick yet"; fi ;;
-  *) stop "a command controller.sh does not have (digest, set, show)" ;;
+  *) stop "a command controller.sh does not have (digest, set, show, release)" ;;
 esac

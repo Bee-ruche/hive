@@ -160,6 +160,11 @@ exec_bounded() {  # exec_bounded DEADLINE NAME OUT ERR IN ARG…: docker exec, k
   wait "$pid"; code=$?
 }
 
+# The private check's words (docs/controller.md, "The private check, run by the tick"): a reason off these lists is no word.
+CHECK_PASSES="ok"
+CHECK_FAILS="unit-differs"
+CHECK_CANNOTS="arguments|not-filled|same-paths|bounds|no-docker-or-git|docker-context|docker-host|docker-unsteady|no-controller-folder|no-log|no-work-folder|clone|commit-not-fetched|no-common-history|diff|empty-range|unmapped-path|unit-name|no-unit|same-path-absent|sandbox-changed|held-out-missing|held-out-changed|archive|no-sandbox|sandbox-build|unit-unchecked|nothing-run|out-of-time"
+CUT_WAKE_SECONDS=3600  # an open cut's pull request wakes the session once an hour at most
 CONF_BYTES=8192      # the config: the most it may weigh
 CHECK_BYTES=1048576  # the private check
 JOURNAL_BYTES=1048576
@@ -170,7 +175,7 @@ DAILY_RETRY=3600     # a day's items that could not be read are tried again an h
 TICK_WORK="" TICK_LOCK="" TICK_TOKEN="" TICK_BUSY="" TICK_CONTAINER="" QUIET=0 TICK_START="" TICK_DEADLINE=""
 BUSY_MINUTES=150  # above the longest tick (twice tick_timeout, two hours at most): a busy mark older is a dead tick's
 WAKE=0 TOLD_LINE=""  # (three failed ticks in a row wake the session once: beat)
-PAUSED=no PUBLISH=yes ORDERS_REFUSED="" CHECKED=""  # (the orders as the container read them; the private check's word)
+PAUSED=no PUBLISH=yes ORDERS_REFUSED="" CHECKED="" UNTOLD=""  # (the orders as the container read them; the private check's word)
 FAILS_TO_WAKE=3
 
 cleanup() {
@@ -213,7 +218,9 @@ mkdir /tmp/answers'
   # default where the file does not name it; a file the controller does not take, or none, and nothing is done.
   exec_bounded "$deadline" "$name" "$TICK_WORK/orders.said" "$err" /dev/null "$name" sh -c \
     'timeout -k 10 "$LIMIT" python3 -I /tmp/hive/tools/hive/hive.py orders --project "$PROJECT" --repo /tmp/repo > /tmp/orders.txt; ended=$?; head -c 8192 /tmp/orders.txt; exit "$ended"'
-  [ "$code" = 0 ] || { tidy; ORDERS_REFUSED="$(grep -a -m 1 -E '^CANNOT orders: [ -~]{1,240}$' "$TICK_WORK/orders.said" || true)"; code=2; return; }
+  # (fixed words only: what hive.py orders says of the file names keys and values someone wrote; the doctor's line says the rest)
+  [ "$code" = 0 ] || { tidy; grep -a -q -E '^CANNOT orders: ' "$TICK_WORK/orders.said" \
+    && ORDERS_REFUSED="CANNOT orders: hive/controller.json on the published branch does not read as the controller's orders (the doctor's line controller says why)"; code=2; return; }
   orders_read || { tidy; code=2; return; }
   if [ "$PAUSED" = yes ]; then tidy; code=0; return; fi
   asked=0 round=0 code_due=2
@@ -282,7 +289,7 @@ private_check() {  # private_check COMMIT PUBLISHED: the private check (the very
   # COMMIT by this tick, its word read here, never by a session: « pass|fail|cannot <code> », kept in .checked/ by the
   # commit and the published tip it was held against (a cannot an hour alone), all of it forgotten when the digest
   # changes (another check, another config); sets CHECKED
-  local sha="$1" kept="$base.checked/$1-${2:0:12}" first ended said
+  local sha="$1" kept="$base.checked/$1-${2:0:12}" first ended said was="" listed run first_word=""
   CHECKED=""
   [ -d "$base.checked" ] && [ ! -L "$base.checked" ] && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" = "$digest" ] \
     || { rm -rf "$base.checked" && mkdir "$base.checked" && printf '%s\n' "$digest" > "$base.checked/digest"; } || return 0
@@ -291,22 +298,41 @@ private_check() {  # private_check COMMIT PUBLISHED: the private check (the very
     if [[ "$said" =~ ^(pass|fail)\ [a-z0-9-]{1,40}$ ]] || { [[ "$said" =~ ^cannot\ [a-z0-9-]{1,40}$ ]] && [ -z "$(find "$kept" -maxdepth 0 -mmin +60 2>/dev/null)" ]; }; then
       CHECKED="$said"; return 0
     fi
+    was="$said"
   fi
   chmod u+x "$TICK_WORK/check" 2>/dev/null
   # (no credential of the controller's reaches it: it runs strangers' code through the person's own command)
-  # (its output to a file, never a pipe: a child it leaves behind holds no pipe the tick would wait on; read bounded after)
-  (cd "$TICK_WORK" && bounded_run "$seconds" env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
-     "$TICK_WORK/check" "$sha" < /dev/null > "$TICK_WORK/check.said" 2> /dev/null)
-  ended=$?
-  first="$(head -c 4096 "$TICK_WORK/check.said" | head -n 1 | tr -d '\r')"
-  case "$ended:$first" in
-    0:PASS\ *) [[ "$first" =~ ^PASS\ ([a-z0-9-]{1,40})$ ]] && CHECKED="pass ${BASH_REMATCH[1]}" ;;
-    1:FAIL\ *) [[ "$first" =~ ^FAIL\ ([a-z0-9-]{1,40})$ ]] && CHECKED="fail ${BASH_REMATCH[1]}" ;;
-    2:CANNOT\ *) [[ "$first" =~ ^CANNOT\ ([a-z0-9-]{1,40})$ ]] && CHECKED="cannot ${BASH_REMATCH[1]}" ;;
-    124:*) CHECKED="cannot out-of-time" ;;
-  esac
-  [ -n "$CHECKED" ] || CHECKED="cannot unreadable"  # (an exit code and a first line that do not agree: never a pass)
+  # (its word to a file the tick names, its third argument; what it prints goes nowhere: a child it leaves behind holds no
+  # pipe the tick would wait on, and no project's text reaches the word; read bounded after)
+  # (a FAIL is checked once more at once: a revert follows a fail, never a hiccup of Docker's; two FAILs in a row are one,
+  # a FAIL then anything else is cannot docker-unsteady)
+  for run in 1 2; do
+    CHECKED=""
+    rm -f "$TICK_WORK/check.word"
+    (cd "$TICK_WORK" && bounded_run "$seconds" env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
+       "$TICK_WORK/check" "$sha" "$2" "$TICK_WORK/check.word" < /dev/null > /dev/null 2>&1)
+    ended=$?
+    if [ "$ended" = 124 ]; then  # (past its time: its labelled containers go with it, whatever it left)
+      listed="$(bounded_run 30 docker ps -a -q --filter "label=hive-check-of=${lower/\//__}" < /dev/null 2>/dev/null)"
+      # shellcheck disable=SC2086
+      [ -z "$listed" ] || bounded_run 60 docker rm -f $listed < /dev/null > /dev/null 2>&1
+    fi
+    first="$( { [ -f "$TICK_WORK/check.word" ] && [ ! -L "$TICK_WORK/check.word" ] && head -c 200 "$TICK_WORK/check.word"; } | head -n 1 | tr -d '\r')"
+    case "$ended:$first" in
+      0:PASS\ *) [[ "$first" =~ ^PASS\ ($CHECK_PASSES)$ ]] && CHECKED="pass ${BASH_REMATCH[1]}" ;;
+      1:FAIL\ *) [[ "$first" =~ ^FAIL\ ($CHECK_FAILS)$ ]] && CHECKED="fail ${BASH_REMATCH[1]}" ;;
+      2:CANNOT\ *) [[ "$first" =~ ^CANNOT\ ($CHECK_CANNOTS)$ ]] && CHECKED="cannot ${BASH_REMATCH[1]}" ;;
+      124:*) CHECKED="cannot out-of-time" ;;
+    esac
+    [ -n "$CHECKED" ] || CHECKED="cannot unreadable"  # (an exit code and a word that do not agree, a reason off the list: never a pass)
+    if [ "$run" = 1 ] && [[ "$CHECKED" =~ ^fail\  ]]; then first_word="$CHECKED"; continue; fi
+    break
+  done
+  [ -z "$first_word" ] || [ "$CHECKED" = "$first_word" ] || CHECKED="cannot docker-unsteady"
   printf '%s\n' "$CHECKED" | put "$kept"
+  # A word that was cannot, and is now pass or fail: the acceptance the session told the person of wakes it again.
+  # (the key is taken out of the arguments the tick writes from due's NEXT line, below)
+  if [[ "$was" =~ ^cannot\  && ! "$CHECKED" =~ ^cannot\  ]]; then UNTOLD="accept:${sha:0:12}"; fi
 }
 
 digest_of() {  # digest_of FOLDER: the SHA-256 of the config and the check as FOLDER holds their copies, each framed by its name
@@ -542,14 +568,22 @@ main() {
         case "$cut_state" in open|closed|merged) ;; *) cut_state=unread ;; esac
       fi
       level=DUE
-      case " $TOLD_LINE " in *" --told cut:$cut_pr:$cut_state "*) level=HELD ;; *) code=10 ;; esac
+      case " $TOLD_LINE " in *" --told cut:$cut_pr:$cut_state "*) level=HELD ;; esac
+      # (an open cut whose checks run would wake the session at every tick: it is stepped once an hour while it stays open)
+      if [ "$level" = DUE ] && [ "$cut_state" = open ] && [ ! -L "$notes.cut-woke" ] \
+        && [[ "$(head -n 1 "$notes.cut-woke" 2>/dev/null)" =~ ^cut:$cut_pr:open\ ([0-9]{9,11})$ ]] \
+        && [ $(( $(date +%s) - BASH_REMATCH[1] )) -lt "$CUT_WAKE_SECONDS" ]; then
+        level=WAIT
+      fi
+      if [ "$level" = DUE ]; then code=10; printf 'cut:%s:%s %s\n' "$cut_pr" "$cut_state" "$(date +%s)" | put "$notes.cut-woke"; fi
       printf '%s cut key=cut:%s:%s pr=%s commit=%s state=%s: a cut'"'"'s pull request: cutter.sh merge steps it\n' "$level" "$cut_pr" "$cut_state" \
         "$cut_pr" "$cut_sha" "$cut_state" >> "$TICK_WORK/out"
     fi
   fi
   # The private check of the newest acceptance due, run here (never by a session, which reads only its word in the .out). Only
   # the tick's own NOTE check line counts: any other is taken out first.
-  grep -a -v '^NOTE check ' "$TICK_WORK/out" > "$TICK_WORK/out.clean"; mv -f "$TICK_WORK/out.clean" "$TICK_WORK/out"
+  # (in every spacing and case, and no carriage return left in any line: what the session reads as the check's word is the tick's alone)
+  tr -d '\r' < "$TICK_WORK/out" | grep -a -v -i -E '^[[:space:]]*NOTE[[:space:]]+check' > "$TICK_WORK/out.clean"; mv -f "$TICK_WORK/out.clean" "$TICK_WORK/out"
   if [ "$code" = 10 ] && [ "$PUBLISH" = yes ] && [ -f "$TICK_WORK/check" ]; then
     accept="$(grep -a -m 1 -E '^DUE accept key=accept:[0-9a-f]{12} task=[^ ]+ commit=[0-9a-f]{40} ' "$TICK_WORK/out")"
     if [[ "$accept" =~ ^DUE\ accept\ key=accept:([0-9a-f]{12})\ task=[^\ ]+\ commit=([0-9a-f]{40})\  ]] && [ "${BASH_REMATCH[2]:0:12}" = "${BASH_REMATCH[1]}" ]; then
@@ -568,7 +602,9 @@ main() {
         grep -a -E '^(DUE|HELD|WAIT|NOTE|CANNOT|NEXT)' "$TICK_WORK/out"; } | put "$notes.out" ;;
   esac
   next="$(grep -a '^NEXT' "$notes.out" | tail -n 1)"; next="${next#NEXT}"
-  [ -z "$next" ] || printf '%s\n' "${next# }" | put "$notes.args"
+  next="${next# }"
+  if [ -n "$UNTOLD" ]; then next=" $next "; next="${next// --told $UNTOLD / }"; next="${next# }"; next="${next% }"; fi
+  [ -z "$next" ] || printf '%s\n' "$next" | put "$notes.args"
   if [ "$daily" = 1 ]; then
     case "$code" in
       0|10|11)  # (a doctor or a count that could not be read today is no day read: tried again an hour later)

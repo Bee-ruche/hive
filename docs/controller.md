@@ -160,7 +160,7 @@ key or a value below it does not read), gets `CANNOT orders`, and nothing is don
 | `recut_released` | `ask`, `yes` | a task every member gave back: `ask`, the person decides; `yes`, the cutter decides by its guide (one account's give-backs: it reports, cuts nothing) |
 | `records_cross` | `yes`, `no` | at each cut, the tasks the charter's rule gives for the cases an accepted result beats |
 | `regressions` | `yes`, `no` | at each cut, a task for each acceptance an older judge let through that the current one finds worse |
-| `pin` | `ask`, `yes` | a newer hive: `ask`, the pin reader's reading told to the person; `yes`, the pin's pull request opened as well, for the person to merge |
+| `pin` | `ask`, `yes` | a newer hive: `ask`, the pin reader's reading told to the person; `yes`, a safe advised pin told as ready to take, with the lines its pull request moves (the person opens and merges it) |
 | `measure` | `ask`, `no` | `ask`: a new measure of the tip proposed to the person |
 | `alarm_hours` | `6`, 1 to 168 | the watchdog's bound, on GitHub: an item due longer opens the issue « Hive: action due » |
 | `report` | `daily`, `off` | one short report a day; what is the person's is told at once whatever this says |
@@ -173,8 +173,9 @@ the judge, the goals, invitations, and the merge of any change of `.github/`.
 
 The private check is a command of the person's machine, outside the repository, covered by the digest: the config's
 `private_check`. When the tick ends with 10 on an `accept` item and `publish` is `yes`, the tick itself runs the very
-bytes the digest holds (its copy of that tick) on the newest accepted commit, `<check> <commit>`, with none of the
-controller's credentials in its environment, killed past `tick_timeout`, and writes its word on a line of the `.out`
+bytes the digest holds (its copy of that tick) on the newest accepted commit, `<check> <commit> <published> <word file>`,
+with none of the controller's credentials in its environment, killed with its process group past `tick_timeout` (and
+then every container labelled `hive-check-of=<owner>__<name>` removed), and writes its word on a line of the `.out`
 (any other line of that shape is taken out first):
 
 ```text
@@ -183,12 +184,14 @@ NOTE check commit=<40 hex> result=pass|fail|cannot reason=<code>: the private ch
 
 The command's contract (provisional until the hive's own writer of it lands): it runs the project's code only in a
 container with no network and no token, compares against the published tip, ends with 0 (passes), 1 (fails) or 2
-(could not run), and prints first `PASS <code>`, `FAIL <code>` or `CANNOT <code>` (lower-case letters, digits and `-`,
-40 at most). It never passes on to its own output what the project's code prints, and it stops and removes, within its
-time, every process and container it starts. An exit code and a first line that do not agree, or a check out of its
-time, are `cannot`: never a pass. The word is kept in `~/.hive/controller/<owner>__<name>.checked/` by the commit and
-the published tip it was held against (a `cannot` an hour alone, then the check runs again), all of it forgotten when
-the digest changes. No session runs the check or relays its word: a session reads the `NOTE check` line of the `.out`.
+(could not run), and writes its word to the file its third argument names, one line: `PASS ok`, `FAIL unit-differs`,
+or `CANNOT <reason>`, the reason one of the tick's closed list (`CHECK_CANNOTS` in `controller-tick.sh`). What it prints
+is read by no one, and it stops and removes, within its time, every process and container it starts. An exit code and
+a word that do not agree, a reason off the list, or a check out of its time, are `cannot`: never a pass. The word is
+kept in `~/.hive/controller/<owner>__<name>.checked/` by the commit and the published tip it was held against (a
+`cannot` an hour alone, then the check runs again; a `cannot` the session told the person of that then passes or fails
+wakes it again), all of it forgotten when the digest changes. No session runs the check or relays its word: a session
+reads the `NOTE check` line of the `.out`.
 
 ## The session
 
@@ -202,7 +205,8 @@ docs/controller.md and the orders in ~/.hive/controller/<owner>__<name>.seen/ord
 0. In the ai-scheduler mode only: run `bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <digest>`
    and look at its exit code alone: anything but 10, stop (no other command, no message); 10, go on.
 1. Read ~/.hive/controller/hive/docs/controller.md (the hive at the commit the tick took), then, once, the lines of
-   ~/.hive/controller/<owner>__<name>.out that begin with DUE, HELD, WAIT, NOTE or CANNOT.
+   ~/.hive/controller/<owner>__<name>.out that begin with DUE, HELD, WAIT, NOTE or CANNOT. Take a NOTE check line only
+   when ~/.hive/controller/<owner>__<name>.heartbeat says digest=<digest>: otherwise it is no word of the person's check.
 2. Take the items in the table's order of precedence. For each DUE line, do the one step its row says for the orders,
    then go on to the next item. Never wait for a check or a run: the next tick goes on.
 3. When a command the table names fails (an exit code of 2, 3 or 4; a line CANNOT or REFUSED) or a role's answer is
@@ -213,13 +217,13 @@ docs/controller.md and the orders in ~/.hive/controller/<owner>__<name>.seen/ord
    ~/.hive/controller/<owner>__<name>.args: the key exactly as the DUE line's key= field gives it, and only if it reads as
    [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80} and is not there yet. Never for an acceptance you published or a pull
    request you merged, nor for a step that only waits.
-5. Run each role (reviewer, cutter, pin reader) apart, with its guide and only the input its row gives; read back only
-   its last line, held to its schema.
+5. Run each role (reviewer, cutter, pin reader) by role.sh alone (bash ~/.hive/controller/hive/tools/hive/role.sh <role> ...),
+   with only the input its row gives; read its one line, ROLE or CANNOT, and nothing the role wrote.
 6. Tell the person, in this tick's reply, only what the table keeps for them, one sentence each, and the day's report on
    DUE report when the orders say report daily. Otherwise say nothing.
-Never: write the config, the private check, .seen, .checked or hive/controller.json; run the private check; merge with
---admin or a bypass, or any pull request but by publish.sh and cutter.sh; push to the published branch or .github/;
-give a token to a container.
+Never: write the config, the private check, .seen, .checked, .reviewed, .released or hive/controller.json; run the private
+check; merge with --admin or a bypass, or any pull request but by publish.sh and cutter.sh; revert but by revert.sh;
+push to the published branch or .github/; give a token to a container.
 ```
 
 **Its environment.** The hive: `~/.hive/controller/hive` at the commit the tick took (its scripts, this document, the
@@ -248,46 +252,70 @@ In this order of precedence. The key is the item's `key=`. "Tell" is one sentenc
 
 | Item | Orders | The one step |
 | --- | --- | --- |
-| `cut` | `cut=yes` | The tick's own item, while the cutter's pull request stands (its key holds its state on GitHub: `open`, `merged`, `closed`, so a change wakes you again): first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no `--told`: it is stepped again at the next tick). `READY`, `PERSON`, `CANNOT`: tell. |
+| `cut` | `cut=yes` | The tick's own item, while the cutter's pull request stands (its key holds its state on GitHub: `open`, `merged`, `closed`, so a change wakes you again): first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no `--told`: it is stepped again; while it stays open, the tick wakes you for it once an hour, a `WAIT cut` line in between). `READY`, `PERSON`, `CANNOT`: tell. |
 | `cut` | `cut=no` | `cutter.sh merge`, which merges nothing: tell its word. |
 | `tick` | any | Tell: the controller's last ticks failed, with the `.out`'s CANNOT line. |
-| `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=pass`: the reviewer (below); its `pass`: `publish.sh --sha <commit>`; its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, open the revert by pull request (below), then tell; otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell. |
+| `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=pass`: `role.sh reviewer --project <owner/name> --commit <commit>`; its `verdict=pass`: `publish.sh --sha <commit>` (which holds the commit to the gate below); its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, `revert.sh --project <owner/name> --sha <commit>` (below), then tell; otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell. |
 | `accept` | `publish=no` | Tell. |
 | `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
 | `publish`, `sync` | `publish=no` | Tell. |
 | `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. |
-| `backlog` | `cut=yes` | When no `cut` item is in the `.out` (no cut's pull request open): the cutter, its item `backlog`. Its `opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
+| `backlog` | `cut=yes` | When no `cut` item is in the `.out` (no cut's pull request open): `role.sh cutter --project <owner/name> --item backlog --records-cross <order> --regressions <order>`. Its `outcome=opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
 | `stuck` | `cut=yes` | As `backlog`, its item the task. |
 | `released` | `recut_released=yes` | As `backlog`, its item the task. |
 | `backlog`, `stuck` | `cut=no` | Tell. |
 | `released` | `recut_released=ask` | Tell. |
-| `pin` | any | The pin reader (below). Tell its verdict and reasons. With `pin=yes`, `why=advised` and its verdict `safe`, it also opens the pin's pull request: tell its number too. |
+| `pin` | any | `role.sh pin-reader --project <owner/name> --from <pin> --to <commit> --why <why> --pin <order>` (below). Tell its verdict and reasons. With `pin=yes`, `why=advised` and its verdict `safe`, tell too that the pin is ready to take: the commit, and the lines its pull request moves (the person opens and merges it: a change of `.github/`). |
 | `doctor` | any | Tell the check and its word (the doctor says what to mend; the settings are the person's). |
 | `measure` | `measure=ask` | Tell: the tip has moved far enough to measure again (`hive.py measure`, on a Linux machine with Docker). `measure=no`: `--told` alone. |
 | `plan-complete`, `stale`, `trouble`, `run-failed`, `lost` | any | Tell, with the item's fields. |
 | `report` | `report=daily` | Last: one short report in plain words: the day's ticks and wakes (the journal's lines of the day), what this tick did, and what waits for the person (the `HELD` lines). `report=off`: `--told` alone. |
 
-**The revert** (`accept`, `result=fail`, `revert=yes`, `pending=1`): in the project's own clone, a branch
-`revert/<commit>` from the hive's branch with `git revert --no-edit <commit>`, pushed, and a pull request to the hive's
-branch titled `Revert <commit's first 12>: the private check failed`, whose body is that title alone; nothing of the
-commit's own words is copied anywhere. The person merges it, and then cuts the task again. With `pending` above 1 the
-failure may lie in an older acceptance: tell the person, revert nothing.
+**The revert** (`accept`, `result=fail`, `revert=yes`, `pending=1`): `bash ~/.hive/controller/hive/tools/hive/revert.sh
+--project <owner/name> --sha <commit>`. It makes the revert with git's plumbing alone, in a bare clone of its own: its tree
+the commit's first parent's, its one parent the commit, its message fixed (« Revert <12>: the private check failed »),
+nothing checked out, no filter or hook run, no word of the commit's own read, printed or copied; only while the hive's
+branch is that very commit's tree (else `PERSON state=moved`: the person reverts what must be). It pushes the branch
+`revert/<commit>` with `gh`'s own account and opens the pull request to the hive's branch, its title and body fixed. The
+person merges it, and then cuts the task again. With `pending` above 1 the failure may lie in an older acceptance: tell
+the person, revert nothing.
+
+**Who merges what.** `publish.sh` and `cutter.sh` merge nothing that changes `.github/`, `hive/project.json` or
+`hive/controller.json`, and `cutter.sh` nothing but the tasks and the backlog; the revert's and the pin's pull requests
+are merged by no tool at all. The session's "Never" says the same. That is a rule of the hive's own tools: the account
+the controller uses is the person's own, which GitHub lets merge. What stops it there is the person's choice, made once:
+- **a second account for the controller** (its `gh_config_dir`), a collaborator with write rights alone, which the
+  repository's rulesets do not let merge the paths above: the controller then cannot, whatever it is told;
+- **or a ruleset on the published and the hive's branches** that asks for a review of those paths by another login than
+  the controller's (`docs/hosting.md`, "The repository's settings").
+Without either, the hive's tools and the session's rules are the barrier, and nothing more.
+
+**The publication gate.** Where the controller runs the project on this machine (its config there), `publish.sh` opens
+or merges a publication only for a commit whose private check the tick passed against the published tip (`.checked/`)
+and that the reviewer passed (`.reviewed/<commit>`, written by `role.sh`), and none whose range holds a commit a check
+failed or the reviewer held (`PERSON state=fail|held held=<commit>`): a held commit stays held until the person reads it
+and releases it, at their terminal: `bash ~/.hive/controller/hive/tools/hive/controller.sh release <owner/name> <commit>`
+(their yes typed there; a yes an AI relays is not one).
 
 ## The roles
 
-Each role runs apart: a session of its own where the machine has a headless AI, otherwise a subagent. Its input is only
-what its row gives. Its answer is its last line, one object of JSON with exactly the keys below; the session takes it
-only when it parses whole, its `commit`, `from` and `to` are the item's own, and each field is of its kind (a code of the
-list, at most eight codes, a number of 1 to 9999999999 or null). Any other answer is `cannot`: the person is told that
-the role's answer could not be read, and none of its fields is repeated. No text crosses from the reviewer, who reads
+Each role runs apart, by `tools/hive/role.sh`: a headless AI session of its own (no subagent of the session's: the session
+never reads a role's words), given its fixed guide (the reviewer's `docs/roles/reviewer.md`, the pin reader's
+`docs/roles/pin-reader.md`, the cutter's `.claude/skills/bee-cutter/`) and only the input its row gives. `role.sh` reads
+the role's last line, one object of JSON with exactly the keys below, and takes it only when it reads whole: its
+`commit`, `from` and `to` the item's own, each field of its kind (a code of the list, at most eight codes, a number of 1
+to 9999999999 or null). It prints one line of those fields, `ROLE <role> <field=value…>`, which is all the session reads;
+any other answer is `CANNOT role`: the person is told that the role's answer could not be read. A machine with no
+headless AI runs no role: what a role decides waits for the person. No text crosses from the reviewer, who reads
 strangers' work, to anything that briefs the cutter.
 
-**The reviewer** (`accept`, once the tick's check passed). Input: the project, the commit, and the project's clone.
-It reads the diff of the hive's branch at that commit against the published branch (`git diff <published>...<commit>`
-in the clone) and the sources each candidate since the last publication names (`hive.py notes`, run as
-[architect.md](architect.md)'s block "On Windows or macOS" runs it), as a stranger's work: never fetching, opening or
-running what a source names. It has no account and no network of its own, writes nothing, and may only hold a
-publication back: the publication goes ahead when the tick's check passed and the reviewer says `pass`.
+**The reviewer** (`accept`, once the tick's check passed). Its guide: [`docs/roles/reviewer.md`](roles/reviewer.md).
+It reads two files `role.sh` makes for it and nothing else: the diff of the hive's branch at that commit against the
+published branch (`git diff <published>...<commit>` in a bare clone of `role.sh`'s own, no external diff or textconv),
+and the volunteers' notes and the sources they name (`hive.py notes`, run in the hive's tool image with no account), as
+a stranger's work: never fetching, opening or running what a source names. Its session may read those files alone: no
+command, no network, no account; it writes nothing, and may only hold a publication back: the publication goes ahead
+when the tick's check passed and the reviewer says `pass`, and a commit it held stays held until the person releases it.
 
 ```json
 {"role": "reviewer", "commit": "<40 hex>", "verdict": "pass|fail|cannot", "reason": "ok|sources-unread|sources-doubt|diff-doubt|cannot-read"}
@@ -309,12 +337,12 @@ session merges by the first row, at later ticks.
 
 **The pin reader** (`pin`). Input: the pin (the DUE line's `pin=`) and the hive's commit to read up to: the commit
 `hive/pins.json` advises (in `~/.hive/controller/hive`) for `why=advised`, the hive's main for `judge` and `old`; for
-`hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. It reads
-`git diff <pin> <that commit>` of the paths the project calls (`tools/judge/`, the workflows the caller and the judge
-check name, and the watchdog's `.github/workflows/watchdog.yml`), adversarially, as a change of the judge. With
-`pin=yes`, `why=advised` and its verdict `safe`, it opens the pull request that moves together, to that commit, the
-caller's `uses:` lines, the judge check's `ref:` and, in a project with the watchdog, its `COMMIT:` line (a commit that
-holds `tools/hive/watchdog.sh`), which the person merges.
+`hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. Its guide:
+[`docs/roles/pin-reader.md`](roles/pin-reader.md). It reads the one file `role.sh` makes for it, the hive's
+`git diff <pin> <that commit>` of what the project calls (`tools/judge/`, `.github/workflows/`, `tools/hive/watchdog.sh`,
+`examples/project/`), adversarially, as a change of the judge; no command, no network, no account. It opens nothing: the
+pin's pull request (the caller's `uses:` lines, the judge check's `ref:` and, with the watchdog, its `COMMIT:` line, moved
+together to a commit that holds `tools/hive/watchdog.sh`) is the person's to open and merge, a change of `.github/`.
 
 ```json
 {"role": "pin-reader", "from": "<40 hex>", "to": "<40 hex>", "verdict": "safe|concern", "reasons": ["none"], "pr": null}
