@@ -259,13 +259,16 @@ on Linux, as the doctor, from a fresh clone of `Bee-ruche/hive` (its `origin/mai
 on a fresh full clone of the project (its branches `hive-state`, the hive's own and `publish/<sha>` come with it):
 
 ```bash
-python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone> [--since <n>] [--told <key>]... [--gh] [--offline]
+python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone> [--since <n>] [--told <key>]... [--gh | --offline | --answers <folder>]
 ```
 
 It reads, from the clone: the settings, the tasks and the backlog on the published branch; the ledger and the feed on
 `hive-state`; the hive's branch, the published one and the `publish/<sha>` branches. From GitHub's public API, with no
 account (60 questions an hour, shared by every program of the same address) or, with `--gh`, with the caller's own
-`gh` (due reads no token itself): the latest 20 runs of the caller's workflow on the published branch and the jobs
+`gh` (due reads no token itself), or, with `--answers <folder>`, from answers the tick's host asked with its own
+`gh` (`tools/hive/due-tick.sh --gh`: one file a question, named by the SHA-256 of its path, its first line `ok`, `bound`,
+`absent` or `error`; a question with no file yet is a CANNOT `answer=missing` and an `ASK <path>` line before `NEXT`,
+for the tick to ask): the latest 20 runs of the caller's workflow on the published branch and the jobs
 of a run that goes; the routine's own pull requests, each asked by its head and its base alone (`publish/<sha>` into
 the published branch, the published branch into the hive's), so that no stranger's pull request is ever listed,
 however many are open; and, for each, its state and its checks: the workflow runs this pull request started on its

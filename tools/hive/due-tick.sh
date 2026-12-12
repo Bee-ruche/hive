@@ -3,12 +3,17 @@
 # hive.py due run in the hive's tool image on fresh clones of the hive and the project, its NEXT line kept as the
 # routine's notes, and due's exit code given back.
 #
-#   bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name> [--cpus <n>] [--memory <size>] [--timeout <seconds>]
+#   bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name> [--cpus <n>] [--memory <size>] [--timeout <seconds>] [--gh]
 #
 # Once, before the first tick: git clone https://github.com/Bee-ruche/hive ~/.hive/architect (each tick then brings it to
 # the hive's main). --cpus and --memory bound the container (2 and 2g unless given, more than 0 CPUs, 1500m of memory at
 # least as its /tmp in memory may take 1g, no swap beyond it), --timeout its time (900 seconds unless given, then it is
 # killed); HIVE_TICK_CPUS, HIVE_TICK_MEMORY and HIVE_TICK_TIMEOUT give them too: the owner's machine is theirs to share out.
+# --gh: GitHub's API asked with this machine's own gh (its account's limit, 5,000 questions an hour, not the 60 an hour of
+# an address with no account), on this machine, never in the container: the container clones once and stays for the tick,
+# due is called in it with --answers (the answers as files, no token, no gh), names on ASK lines the questions it still
+# needs, which gh asks here (each held to the pattern of due's own questions first), and is called again with them, up to
+# ASK_ROUNDS times. Its files: <owner>__<name>.answers/ (the answers of the last tick, by the SHA-256 of their question).
 #
 # Files, in ~/.hive/due/: <owner>__<name>.args (the one line of due's arguments: --since, and the --told keys the routine
 # adds), <owner>__<name>.out (due's lines), <owner>__<name>.err (what else the container said: not due's, never read by the
@@ -16,13 +21,17 @@
 # Exit code: due's (0 nothing, 10 something to do, 11 only to wait, 2 not read); 3 a clone failed; 4 the container ran out
 # of its time and was killed; any other failure (bad arguments, Docker down, a crash, a container killed) is 2.
 #
-# Needs bash (Git Bash on Windows, Terminal on macOS, Linux), git and Docker. The container has the network (it clones,
-# and asks GitHub's public API with no account) and holds no credential; it runs the hive's own tool as no one in
-# particular (65534), never the project's code, read-only but for a /tmp in memory.
+# Needs bash (Git Bash on Windows, Terminal on macOS, Linux), git and Docker; with --gh, gh signed in (this script reads no
+# token itself: gh uses its own sign-in, and no variable of the caller's that would send it to another host or trace it).
+# The container has the network (it clones, and, without --gh, asks GitHub's public API with no account) and holds no
+# credential; it runs the hive's own tool as no one in particular (65534), never the project's code, read-only but for a
+# /tmp in memory.
 #
 # Every line runs from inside main, which bash reads whole before it runs it: the fetch below rewrites this very file, and
 # what runs is the tick that began. tools/hive/test_hive.py (TestTheTick) runs it with stand-ins for docker.
 
+{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null  # (not BASH_XTRACEFD: unsetting it closes the descriptor it names, stdout itself if 1)  # (no trace of the
+# caller's shell: gh's answers are no one's to print; SHELLOPTS and BASHOPTS are read-only: the options they bring are off here)
 STALE_MINUTES=20  # a lock older than this is a tick that died holding it: taken over (a tick holds it seconds, a first build minutes)
 
 move() {  # move FROM TO: a rename, tried five times a second apart (on Windows a folder another process reads in cannot be
@@ -97,11 +106,125 @@ give_lock() {  # give_lock LOCK TOKEN: LOCK removed only if, renamed aside first
   return 0
 }
 
+ASK_ROUNDS=6        # --gh: the most calls of due in one tick (each asks what the answers before it let it see)
+ASK_MOST=120        # --gh: the most questions one tick asks GitHub
+ANSWER_BYTES=8388608  # --gh: the most one answer may weigh (due's own bound, DUE_ANSWER_BYTES)
+
+askable() {  # askable PROJECT PATH: status 0 when PATH is a question due asks of PROJECT (hive.py due_askable: the same pattern)
+  local name="${1//./\\.}" value='[A-Za-z0-9._/%-]+'  # (no count above 255: Git Bash's regular expressions take none)
+  [ "${#2}" -le 2000 ] || return 1
+  # (gh fills :owner, :repo and :branch, ended by a character that is not a word's, from the folder it runs in: never in a question)
+  [[ ! "$2" =~ :(owner|repo|branch)($|[^A-Za-z0-9_]) ]] || return 1
+  [[ "$2" =~ ^repos/$name/(actions/runs/[0-9]{1,20}/jobs\?per_page=100|pulls/[0-9]{1,10}|actions/runs\?head_sha=[0-9a-f]{40}\&event=pull_request\&branch=$value\&per_page=100\&page=[0-9]{1,2}|actions/workflows/[A-Za-z0-9._-]{1,100}(/runs\?branch=$value\&per_page=[0-9]{1,3})?|pulls\?state=open\&base=$value\&head=[A-Za-z0-9._/%:-]+\&per_page=100)$ ]]
+}
+
+sha256_of() {  # sha256_of TEXT: its SHA-256 (sha256sum, or shasum on macOS)
+  local said
+  if command -v sha256sum > /dev/null 2>&1; then said="$(printf '%s' "$1" | sha256sum)"; else said="$(printf '%s' "$1" | shasum -a 256)"; fi
+  printf '%s' "${said%% *}"
+}
+
+ask_github() {  # ask_github GH PATH FILE DEADLINE: one GET by this machine's gh, written as due reads an answer (DueAnswers):
+  # how, then the body; gh killed past DEADLINE (seconds since the epoch: status 4, nothing written)
+  local body="$3.body" said how pid ended
+  ( cd "${3%/*}" && "$1" api --method GET "$2" 2> "$3.said" < /dev/null | head -c $((ANSWER_BYTES + 1)) > "$body"; exit "${PIPESTATUS[0]}" ) &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$4" ]; do sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$body" "$3.said"; return 4; fi
+  wait "$pid"; ended=$?
+  if [ "$ended" = 0 ] && [ "$(wc -c < "$body" | tr -d ' ')" -le "$ANSWER_BYTES" ]; then how=ok
+  else
+    said="$(head -c 4096 "$3.said" | tr '[:upper:]' '[:lower:]')"
+    case "$said" in *"rate limit"*) how=bound ;; *"http 404"*) how=absent ;; *) how=error ;; esac
+    : > "$body"
+  fi
+  { printf '%s\n' "$how"; cat "$body"; } > "$3" && rm -f "$body" "$3.said"
+}
+
+exec_bounded() {  # exec_bounded DEADLINE NAME OUT ERR IN ARG…: docker exec, killed with its container past DEADLINE (seconds
+  # since the epoch); IN its standard input (/dev/null for none); sets code (4 past the deadline)
+  local deadline="$1" name="$2" out="$3" err="$4" in="$5" pid
+  shift 5
+  MSYS_NO_PATHCONV=1 docker exec -i "$@" < "$in" > "$out" 2>> "$err" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then
+    docker kill "$name" > /dev/null 2>&1
+    docker rm -f "$name" > /dev/null 2>&1
+    kill "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    code=4
+    return
+  fi
+  wait "$pid"; code=$?
+}
+
+tick_with_answers() {  # tick_with_answers (main's variables): --gh. One container, kept for the tick (it ends by itself at
+  # --timeout), that clones once; due called in it up to ASK_ROUNDS times with --answers, each time given every answer
+  # this machine's gh asked for the ASK lines of the call before. No token, no gh in the container: files alone.
+  local gh deadline answers round asked path file code_due
+  : > "$notes.out"; : > "$notes.err"  # (whatever stops this tick early: never the lines, nor the NEXT, of the tick before)
+  gh="$(command -v gh)" || { echo "gh is not on this PATH: --gh asks with this machine's gh, signed in: stop" >&2; return 2; }
+  case "$gh" in /*|[A-Za-z]:*) ;; *) echo "gh is not found at a whole path on this PATH: stop" >&2; return 2 ;; esac
+  answers="$notes.answers"
+  rm -rf "$answers" && mkdir "$answers" || { echo "$answers could not be made: stop" >&2; return 2; }
+  deadline=$(( $(date +%s) + seconds ))
+  trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; exit 4' TERM INT
+  MSYS_NO_PATHCONV=1 docker run --pull=never --rm -d --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
+    --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+    -e HOME=/tmp -e PROJECT="$project" -e HIVE_COMMIT="$commit" -e LIMIT="$seconds" -w /tmp "$image" sleep "$seconds" \
+    > /dev/null 2>> "$notes.err" || { trap - TERM INT; echo "the container could not be started (what Docker said: $notes.err)"; return 2; }
+  exec_bounded "$deadline" "$name" "$notes.out" "$notes.err" /dev/null "$name" sh -c '
+bounded() { timeout -k 10 "$LIMIT" "$@"; code=$?; [ "$code" != 124 ] && [ "$code" != 137 ] || exit 14; return "$code"; }
+bounded git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
+bounded git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 13
+mkdir /tmp/answers'
+  asked=0 round=0 code_due=2
+  while [ "$code" = 0 ]; do
+    round=$((round + 1))
+    # The answers so far, as one tar on the container's standard input, in place of the ones before.
+    rm -f "$answers.tar"
+    tar -c -f "$answers.tar" -C "$answers" . 2>> "$notes.err" || { code=2; break; }
+    exec_bounded "$deadline" "$name" /dev/null "$notes.err" "$answers.tar" "$name" sh -c 'rm -rf /tmp/answers && mkdir /tmp/answers && tar -x -f - -C /tmp/answers'
+    [ "$code" = 0 ] || break
+    exec_bounded "$deadline" "$name" "$notes.out" "$notes.err" /dev/null -e ARGS="$args" "$name" sh -c \
+      'timeout -k 10 "$LIMIT" python3 -I /tmp/hive/tools/hive/hive.py due --project "$PROJECT" --repo /tmp/repo --registry /tmp/hive --answers /tmp/answers $ARGS'
+    code_due="$code"
+    case "$code_due" in 0|2|10|11) code=0 ;; *) break ;; esac
+    [ "$round" -lt "$ASK_ROUNDS" ] || break
+    grep -a -q '^ASK ' "$notes.out" || break
+    while read -r _ path; do
+      path="${path%$'\r'}"
+      askable "$project" "$path" || { echo "an ASK line names a question due does not ask: not asked" >> "$notes.err"; continue; }
+      [ "$asked" -lt "$ASK_MOST" ] || break
+      file="$answers/$(sha256_of "$path")"
+      [ -e "$file" ] && continue
+      ask_github "$gh" "$path" "$file" "$deadline" || { code=4; break; }
+      asked=$((asked + 1))
+    done <<EOF
+$(grep -a '^ASK ' "$notes.out" | head -n 40)
+EOF
+  done
+  docker rm -f "$name" > /dev/null 2>&1
+  rm -f "$answers.tar"
+  trap - TERM INT
+  case "$code" in
+    0) code="$code_due" ;;
+    4) echo "the container ran out of its $seconds seconds and was killed (what it said: $notes.err)"; return 4 ;;
+    124|137) code=14 ;;  # (due itself ran out of its time, inside the container)
+  esac
+  return "$code"
+}
+
 main() {
   # No variable of git's (as tools/hive/local.sh), and only this machine's own Docker daemon.
   local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-900}"
-  local megabytes notes args code next hive commit image lock token name pid elapsed
-  for variable in $(compgen -e); do case "$variable" in GIT_*) unset "$variable" ;; esac; done
+  local megabytes notes args code next hive commit image lock token name pid elapsed gh=0
+  for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
+  # gh asks github.com with its own sign-in and the system's trust: no other host, repository, certificate, key log or trace
+  # taken from the caller's environment (a proxy the machine names is kept: TLS from end to end).
+  builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_FORCE_TTY GH_PAGER PAGER CLICOLOR_FORCE \
+    SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE OPENSSL_CONF CURL_CA_BUNDLE REQUESTS_CA_BUNDLE
   [ -z "${DOCKER_CONTEXT:-}" ] || { echo "DOCKER_CONTEXT is set: the tick talks to this machine's own Docker; unset it: stop" >&2; return 2; }
   case "${DOCKER_HOST:-}" in
     ""|unix://*|npipe://*) ;;
@@ -112,7 +235,8 @@ main() {
       --cpus) [ $# -ge 2 ] || { echo "--cpus needs a number: stop" >&2; return 2; }; cpus="$2"; shift 2 ;;
       --memory) [ $# -ge 2 ] || { echo "--memory needs a size: stop" >&2; return 2; }; memory="$2"; shift 2 ;;
       --timeout) [ $# -ge 2 ] || { echo "--timeout needs a number of seconds: stop" >&2; return 2; }; seconds="$2"; shift 2 ;;
-      -*) echo "$1: not an option of the tick (--cpus, --memory, --timeout): stop" >&2; return 2 ;;
+      --gh) gh=1; shift ;;
+      -*) echo "$1: not an option of the tick (--cpus, --memory, --timeout, --gh): stop" >&2; return 2 ;;
       *) [ -z "$project" ] || { echo "one project a tick: stop" >&2; return 2; }; project="$1"; shift ;;
     esac
   done
@@ -150,31 +274,36 @@ main() {
   # The container, named so that it can be killed: past --timeout the client is stopped and the container killed by its
   # name (on Windows the client may end while its container goes on).
   name="hive-tick-${token//[^A-Za-z0-9-]/-}"
-  # A tick stopped (TERM, INT) takes its container with it; the container's own steps are bounded too (timeout, inside it),
-  # should it come to exist after the kill below missed it.
-  trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; exit 4' TERM INT
-  MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
-    --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
-    -e HOME=/tmp -e PROJECT="$project" -e HIVE_COMMIT="$commit" -e ARGS="$args" -e LIMIT="$seconds" -w /tmp "$image" sh -s \
-    > "$notes.out" 2> "$notes.err" <<'EOF' &
+  if [ "$gh" = 1 ]; then
+    tick_with_answers; code=$?
+    [ "$code" != 4 ] || return 4
+  else
+    # A tick stopped (TERM, INT) takes its container with it; the container's own steps are bounded too (timeout, inside it),
+    # should it come to exist after the kill below missed it.
+    trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; exit 4' TERM INT
+    MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
+      --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+      -e HOME=/tmp -e PROJECT="$project" -e HIVE_COMMIT="$commit" -e ARGS="$args" -e LIMIT="$seconds" -w /tmp "$image" sh -s \
+      > "$notes.out" 2> "$notes.err" <<'EOF' &
 bounded() { timeout -k 10 "$LIMIT" "$@"; code=$?; [ "$code" != 124 ] && [ "$code" != 137 ] || exit 14; return "$code"; }
 bounded git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
 bounded git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 13
 bounded python3 -I /tmp/hive/tools/hive/hive.py due --project "$PROJECT" --repo /tmp/repo --registry /tmp/hive $ARGS
 EOF
-  pid=$! elapsed=0
-  trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; kill '"$pid"' 2> /dev/null; exit 4' TERM INT
-  while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$seconds" ]; do sleep 1; elapsed=$((elapsed + 1)); done
-  if kill -0 "$pid" 2>/dev/null; then
-    docker kill "$name" > /dev/null 2>&1
-    docker rm -f "$name" > /dev/null 2>&1  # (and if it came to exist a moment after the kill, its own timeout bounds it)
-    kill "$pid" 2>/dev/null
-    wait "$pid" 2>/dev/null
-    echo "the container ran out of its $seconds seconds and was killed (what it said: $notes.err)"
-    return 4
+    pid=$! elapsed=0
+    trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; kill '"$pid"' 2> /dev/null; exit 4' TERM INT
+    while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$seconds" ]; do sleep 1; elapsed=$((elapsed + 1)); done
+    if kill -0 "$pid" 2>/dev/null; then
+      docker kill "$name" > /dev/null 2>&1
+      docker rm -f "$name" > /dev/null 2>&1  # (and if it came to exist a moment after the kill, its own timeout bounds it)
+      kill "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      echo "the container ran out of its $seconds seconds and was killed (what it said: $notes.err)"
+      return 4
+    fi
+    wait "$pid"; code=$?
+    trap - TERM INT
   fi
-  wait "$pid"; code=$?
-  trap - TERM INT
   case "$code" in
     0|2|10|11) ;;
     13) code=3 ;;  # (the container's own word for a clone that failed: due itself never ends with 13)
@@ -187,4 +316,10 @@ EOF
   if [ "$code" = 3 ]; then echo "a clone failed: what the container said is in $notes.err"; else echo "due ended with $code: its lines are in $notes.out"; fi
   return "$code"
 }
+for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded tick_with_answers bounded main " in
+    *" $imported "*) ;;
+    *) builtin unset -f "$imported" ;;
+  esac
+done
 main "$@"; exit $?

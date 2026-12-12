@@ -29548,6 +29548,7 @@ class TestWhatIsDue(Base):
         """GitHub stood in for: an answer given for the path, or, for open pull requests asked by head and base (as due asks
         them), the pull requests of self.PULLS (all those open on GitHub) of that head and that base, as GitHub filters them."""
         self.asked.append(path)
+        self.assertTrue(hive.due_askable(self.PROJECT).match(path), f"a question of due's that --answers would not take: {path}")
         if path in self.answers:
             return self.answers[path]
         asked = re.fullmatch(rf"repos/{re.escape(self.PROJECT)}/pulls\?state=open&base=([^&]+)&head=([^&:]+):([^&]+)&per_page=100", path)
@@ -29589,6 +29590,80 @@ class TestWhatIsDue(Base):
                 continue
             found.append((head[0], head[1], dict(word.split("=", 1) for word in head[2:] if "=" in word)))
         return found
+
+    def due_with_answers(self, folder, *more):
+        """(exit code, lines, what it said on its error stream) of due given GitHub's answers as files (--answers), as the
+        tick's --gh hands them: due_github is not stood in for, and nothing reaches the network."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err), mock.patch.object(hive.urllib.request, "urlopen", side_effect=AssertionError("network")):
+            try:
+                hive.main(["due", "--project", self.PROJECT, "--repo", str(self.clone()), "--registry", str(self.registry), "--answers", str(folder), *more])
+                code = None
+            except SystemExit as exit:
+                code = exit.code
+        return code, out.getvalue().splitlines(), err.getvalue()
+
+    @staticmethod
+    def answer_file(folder, path, how, data=None):
+        (Path(folder) / hashlib.sha256(path.encode()).hexdigest()).write_bytes(how.encode() + b"\n" + (json.dumps(data).encode() if data is not None else b""))
+
+    def test_answers_as_files_and_what_is_missing_named_for_the_tick_to_ask(self):
+        self.quiet_project()
+        folder = Path(self.tmp.name) / "answers"
+        folder.mkdir()
+        code, lines, _ = self.due_with_answers(folder)
+        self.assertEqual(code, 2, lines)
+        self.assertIn(("CANNOT", "github", {"asked": "runs", "answer": "missing"}), self.items([l for l in lines if not l.startswith("ASK ")]))
+        self.assertEqual([l for l in lines if l.startswith("ASK ")], [f"ASK {self.RUNS}"], "the question still to ask, whole")
+        self.assertTrue(lines[-1].startswith("NEXT"), lines)
+        self.answer_file(folder, self.RUNS, "ok", {"workflow_runs": [self.run_(7, "completed", "success")]})
+        code, lines, _ = self.due_with_answers(folder)
+        self.assertEqual((code, [l for l in lines if l.startswith("ASK ")]), (0, []), lines)
+        self.assertIn(("NOTE", "asked", {"questions": "1", "account": "host"}), self.items(lines))
+        for how in ("bound", "absent", "error"):
+            with self.subTest(how=how):
+                self.answer_file(folder, self.RUNS, how)
+                code, lines, _ = self.due_with_answers(folder)
+                self.assertEqual(code, 2, lines)
+                self.assertIn(("CANNOT", "github", {"asked": "runs", "answer": how}), self.items(lines))
+                self.assertEqual([l for l in lines if l.startswith("ASK ")], [], "answered, if badly: never asked again in this tick")
+        for written in (b"maybe\n{}", b"ok\n{not json", b"ok"):
+            with self.subTest(written=written):
+                (folder / hashlib.sha256(self.RUNS.encode()).hexdigest()).write_bytes(written)
+                code, lines, _ = self.due_with_answers(folder)
+                self.assertIn(("CANNOT", "github", {"asked": "runs", "answer": "error"}), self.items(lines))
+        name = folder / hashlib.sha256(self.RUNS.encode()).hexdigest()
+        name.unlink()
+        elsewhere = Path(self.tmp.name) / "elsewhere"
+        elsewhere.write_bytes(b'ok\n{"workflow_runs": []}')
+        os.symlink(elsewhere, name)
+        code, lines, _ = self.due_with_answers(folder)
+        self.assertIn(("CANNOT", "github", {"asked": "runs", "answer": "error"}), self.items(lines), "an answer through a link is not read")
+
+    def test_answers_are_a_source_of_their_own(self):
+        self.quiet_project()
+        folder = Path(self.tmp.name) / "answers"
+        folder.mkdir()
+        for more in (("--gh",), ("--offline",)):
+            with self.subTest(more=more):
+                code, lines, err = self.due_with_answers(folder, *more)
+                self.assertEqual((code, lines), (2, []))
+                self.assertIn("--answers is a source of GitHub's answers of its own", err)
+        link = Path(self.tmp.name) / "link"
+        os.symlink(folder, link)
+        code, lines, err = self.due_with_answers(link)
+        self.assertEqual((code, lines), (2, []))
+        self.assertIn("--answers: a folder of this machine (not a link)", err)
+
+    def test_a_question_outside_dues_own_is_never_named_to_ask(self):
+        answers = hive.DueAnswers.__new__(hive.DueAnswers)
+        answers.folder, answers.askable, answers.wanted = tempfile.mkdtemp(), hive.due_askable(self.PROJECT), []
+        self.addCleanup(shutil.rmtree, answers.folder, True)
+        for path in ("user", "repos/Bee-ruche/other/pulls/1", f"repos/{self.PROJECT}/pulls/1/merge", f"repos/{self.PROJECT}/pulls/1\nuser"):
+            self.assertEqual(answers.answer(path), ("error", None), path)
+        self.assertEqual(answers.wanted, [])
+        self.assertEqual(answers.answer(f"repos/{self.PROJECT}/pulls/1"), ("missing", None))
+        self.assertEqual(answers.wanted, [f"repos/{self.PROJECT}/pulls/1"])
 
     def test_a_quiet_project_ends_with_zero_and_asks_github_two_questions(self):
         self.quiet_project()
@@ -31113,6 +31188,225 @@ class TestTheScriptsRegularExpressions(unittest.TestCase):
                 for low, high in re.findall(r"\{(\d+),(\d+)\}", text):
                     with self.subTest(script=script.name, line=number):
                         self.assertLessEqual(int(high), 255, text)
+
+    def test_a_script_that_drops_its_callers_functions_keeps_every_one_of_its_own(self):
+        """A script that unsets the functions its caller's environment brought, but those it names, names every function it
+        defines: one it forgets is unset too, and the script stops where it calls it (due-tick.sh's sha256_of, once)."""
+        for script in sorted((REGISTRY / "tools/hive").glob("*.sh")):
+            text = script.read_text()
+            kept = re.search(r'  case " ([a-z0-9_ ]+) " in\n    \*" \$imported "\*\) ;;', text)
+            if not kept:
+                continue
+            with self.subTest(script=script.name):
+                defined = set(re.findall(r"^\s*([a-z_][a-z0-9_]*)\(\) *\{", text, re.M))
+                self.assertLessEqual(defined, set(kept.group(1).split()), "every function it defines is one it keeps")
+
+
+class TestTheTickAsksWithGh(unittest.TestCase):
+    """tools/hive/due-tick.sh --gh: GitHub asked with this machine's own gh, never in the container. One container is kept
+    for the tick and clones once; due is called in it with --answers, round after round, each time given every answer gh
+    asked for the ASK lines of the call before. docker is a stand-in that plays due by a list of questions, each asked only
+    once the one before it is answered (as due asks the jobs of a run once it has read the runs); gh a stand-in that logs."""
+
+    SCRIPT = REGISTRY / "tools/hive/due-tick.sh"
+
+    def setUp(self):  # (TestTheTick's own: its HOME, its hive's clone, its stand-in for docker, this one's)
+        TestTheTick.setUp(self)
+
+    def tick(self, *argv, **options):
+        return TestTheTick.tick(self, *argv, **options)
+
+    def notes(self, suffix):
+        return TestTheTick.notes(self, suffix)
+    Q = ["repos/Bee-ruche/toy/actions/workflows/hive.yml/runs?branch=stable&per_page=20",
+         "repos/Bee-ruche/toy/actions/runs/8/jobs?per_page=100"]
+    DOCKER = r'''#!/usr/bin/env python3
+import hashlib, io, json, os, sys, tarfile, time
+fake = os.environ["FAKE"]
+args = sys.argv[1:]
+with open(os.path.join(fake, "docker.log"), "a") as log:
+    log.write(" ".join(args) + "\n")
+if args[:1] != ["exec"]:
+    sys.exit(0)
+script = args[-1]
+if "git clone" in script:
+    sys.exit(int(os.environ.get("FAKE_CLONE", "0")))
+if "tar -x" in script:
+    data = sys.stdin.buffer.read()
+    answers = {}
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        for member in archive.getmembers():
+            if member.isfile():
+                answers[os.path.basename(member.name)] = archive.extractfile(member).read().decode()
+    with open(os.path.join(fake, "given.json"), "w") as f:
+        json.dump(answers, f)
+    sys.exit(0)
+with open(os.path.join(fake, "rounds"), "a") as f:
+    f.write("round\n")
+if os.environ.get("FAKE_SLEEP"):
+    time.sleep(int(os.environ["FAKE_SLEEP"]))
+given = json.load(open(os.path.join(fake, "given.json")))
+questions = json.loads(os.environ["FAKE_QUESTIONS"])
+asks = []
+for question in questions:
+    answer = given.get(hashlib.sha256(question.encode()).hexdigest())
+    if answer is None:
+        asks.append(question)
+        break
+    if not answer.startswith("ok\n"):
+        print(f"CANNOT github asked=x answer={answer.split()[0]}: could not be read")
+        print("NEXT --since 7")
+        sys.exit(2)
+if asks:
+    print("CANNOT github asked=x answer=missing: could not be read")
+    for ask in asks:
+        print(f"ASK {ask}" + ("\r" if os.environ.get("FAKE_CR") else ""))
+    print("NEXT --since 7")
+    sys.exit(2)
+print(f"NOTE asked questions={len(questions)} account=host")
+print("NEXT --since 7 --told pin:aaaaaaaaaaaa")
+sys.exit(int(os.environ.get("FAKE_CODE", "10")))
+'''
+    GH = r'''#!/usr/bin/env python3
+import json, os, sys
+import time
+fake = os.environ["FAKE"]
+with open(os.path.join(fake, "gh.log"), "a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\n")
+with open(os.path.join(fake, "gh.env"), "a") as log:
+    log.write(json.dumps({name: os.environ[name] for name in ("GH_HOST", "GH_DEBUG", "SSL_CERT_FILE", "GH_TOKEN") if name in os.environ}) + "\n")
+if os.environ.get("FAKE_GH_SLEEP"):
+    time.sleep(int(os.environ["FAKE_GH_SLEEP"]))
+path = sys.argv[-1]
+fails = json.loads(os.environ.get("FAKE_GH_FAIL", "{}"))
+if path in fails:
+    sys.stderr.write(fails[path] + "\n")
+    sys.exit(1)
+print(json.dumps({"asked": path}))
+'''
+
+    def gh_tick(self, questions=None, more=None):
+        (self.bin / "gh").write_text(self.GH)
+        os.chmod(self.bin / "gh", 0o755)
+        return self.tick("Bee-ruche/toy", "--gh", more={"FAKE_QUESTIONS": json.dumps(questions or self.Q), **(more or {})})
+
+    def asked(self):
+        log = self.tmp / "gh.log"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def test_due_is_called_again_with_each_answer_gh_asked_here(self):
+        code, out, err, log = self.gh_tick()
+        self.assertEqual(code, 10, (out, err, log))
+        self.assertEqual(self.asked(), [["api", "--method", "GET", q] for q in self.Q], "each question once, by gh, here, in due's order")
+        self.assertEqual((self.tmp / "rounds").read_text().count("round"), 3, "due called again after each round of answers")
+        given = json.loads((self.tmp / "given.json").read_text())
+        self.assertEqual(given[hashlib.sha256(self.Q[1].encode()).hexdigest()], f'ok\n{json.dumps({"asked": self.Q[1]})}\n',
+                         "an answer as due reads it: how, then gh's answer")
+        self.assertEqual(self.notes("args"), "--since 7 --told pin:aaaaaaaaaaaa\n")
+        self.assertNotIn("ASK ", self.notes("out"), "the last call's lines: every question answered")
+        run = next(line for line in log.splitlines() if line.startswith("run "))
+        self.assertIn("-d --init --name hive-tick-", run)
+        self.assertIn("--user 65534:65534", run)
+        self.assertNotIn("GH_TOKEN", log)
+        self.assertNotIn("-e ARGS", run, "the arguments go to due's own call")
+        name = re.search(r"--name (hive-tick-[A-Za-z0-9-]+)", run).group(1)
+        self.assertIn(f"rm -f {name}", log, "the container removed at the tick's end")
+        self.assertIn("--answers /tmp/answers $ARGS", log)
+
+    def test_gh_failures_are_answers_too_and_never_nothing(self):
+        code, out, err, log = self.gh_tick(more={"FAKE_GH_FAIL": json.dumps({self.Q[0]: "gh: API rate limit exceeded for user (HTTP 403)"})})
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("CANNOT github asked=x answer=bound", self.notes("out"))
+        code, out, err, log = self.gh_tick(more={"FAKE_GH_FAIL": json.dumps({self.Q[0]: "gh: Not Found (HTTP 404)"})})
+        self.assertIn("answer=absent", self.notes("out"))
+        code, out, err, log = self.gh_tick(more={"FAKE_GH_FAIL": json.dumps({self.Q[0]: "gh: something else"})})
+        self.assertIn("answer=error", self.notes("out"))
+
+    def test_a_question_due_does_not_ask_is_never_asked(self):
+        for question in ("user", "repos/Bee-ruche/other/pulls/1", "repos/Bee-ruche/toy/pulls/1/merge", "repos/Bee-ruche/toy/actions/runs/8/jobs?per_page=100&x=1",
+                         "repos/Bee-ruche/toy/pulls/1 --method POST", "repos/Bee-ruche/toyx/pulls/1", "repos/Bee-ruche/toy/../other/pulls/1"):
+            with self.subTest(question=question):
+                (self.tmp / "gh.log").unlink(missing_ok=True)
+                code, out, err, log = self.gh_tick([question])
+                self.assertEqual((code, self.asked()), (2, []), (out, err))
+                self.assertIn("names a question due does not ask", self.notes("err"))
+
+    def test_the_rounds_are_bounded(self):
+        many = [f"repos/Bee-ruche/toy/pulls/{n}" for n in range(1, 30)]
+        code, out, err, log = self.gh_tick(many)
+        self.assertEqual(code, 2, (out, err))
+        self.assertEqual((self.tmp / "rounds").read_text().count("round"), 6, "ASK_ROUNDS calls of due at most")
+        self.assertEqual(len(self.asked()), 5)
+
+    def test_a_tick_past_its_time_kills_its_container(self):
+        code, out, err, log = self.gh_tick(more={"FAKE_SLEEP": "30"}) if False else (None,) * 4
+        (self.bin / "gh").write_text(self.GH)
+        os.chmod(self.bin / "gh", 0o755)
+        code, out, err, log = self.tick("Bee-ruche/toy", "--gh", "--timeout", "3", more={"FAKE_QUESTIONS": json.dumps(self.Q), "FAKE_SLEEP": "30"})
+        self.assertEqual(code, 4, (out, err))
+        name = re.search(r"--name (hive-tick-[A-Za-z0-9-]+)", log).group(1)
+        self.assertIn(f"kill {name}", log)
+        self.assertIn("ran out of its 3 seconds", out)
+
+    def test_a_clone_that_failed_is_three(self):
+        code, out, err, log = self.gh_tick(more={"FAKE_CLONE": "13"})
+        self.assertEqual((code, self.asked()), (3, []), (out, err))
+
+    def test_without_gh_on_its_path_it_stops_and_keeps_its_notes(self):
+        (self.home / ".hive/due").mkdir(parents=True, exist_ok=True)
+        (self.home / ".hive/due/Bee-ruche__toy.args").write_text("--since 3 --told pin:aaaaaaaaaaaa\n")
+        (self.home / ".hive/due/Bee-ruche__toy.out").write_text("DUE accept key=accept:aaaaaaaaaaaa\nNEXT --since 9\n")
+        # (a PATH of this machine's programs but gh: GitHub's runners have one in /usr/bin)
+        bare = self.tmp / "no-gh"
+        bare.mkdir()
+        for folder in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep):
+            if os.path.isdir(folder):
+                for name in os.listdir(folder):
+                    if name != "gh" and not (bare / name).exists() and os.access(os.path.join(folder, name), os.X_OK):
+                        os.symlink(os.path.join(folder, name), bare / name)
+        code, out, err, log = self.tick("Bee-ruche/toy", "--gh", more={"FAKE_QUESTIONS": "[]", "PATH": f"{self.bin}:{bare}"})
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("gh is not on this PATH", err)
+        self.assertNotIn("run ", log)
+        self.assertEqual((self.notes("out"), self.notes("args")), ("", "--since 3 --told pin:aaaaaaaaaaaa\n"),
+                         "a tick stopped early leaves no line of the tick before, and its notes as they were")
+
+    def test_a_gh_that_hangs_is_bounded_by_the_ticks_time(self):
+        (self.bin / "gh").write_text(self.GH)
+        os.chmod(self.bin / "gh", 0o755)
+        code, out, err, log = self.tick("Bee-ruche/toy", "--gh", "--timeout", "6", more={"FAKE_QUESTIONS": json.dumps(self.Q), "FAKE_GH_SLEEP": "60"})
+        self.assertEqual(code, 4, (out, err))
+        name = re.search(r"--name (hive-tick-[A-Za-z0-9-]+)", log).group(1)
+        self.assertIn(f"rm -f {name}", log)
+
+    def test_gh_takes_nothing_of_the_callers_environment_that_sends_it_elsewhere(self):
+        code, out, err, log = self.gh_tick(more={"GH_HOST": "ghe.example", "GH_DEBUG": "api", "SSL_CERT_FILE": "/tmp/mitm.pem", "FAKE_CR": "1"})
+        self.assertEqual(code, 10, (out, err))
+        seen = [json.loads(line) for line in (self.tmp / "gh.env").read_text().splitlines()]
+        self.assertEqual(seen, [{}, {}], "no host, trace or certificate of the caller's reaches gh")
+        self.assertEqual(len(self.asked()), 2, "an ASK line ended by a CR is the same question")
+
+    def test_the_ticks_pattern_is_dues_own(self):
+        """askable (the tick's bash) and due_askable (hive.py) agree on the questions due asks and on others."""
+        P = "Bee-ruche/toy.js"
+        paths = [f"repos/{P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20", f"repos/{P}/actions/runs/123/jobs?per_page=100",
+                 f"repos/{P}/pulls/12", f"repos/{P}/actions/runs?head_sha={'a' * 40}&event=pull_request&branch=publish/{'a' * 40}&per_page=100&page=2",
+                 f"repos/{P}/actions/workflows/hive.yml", f"repos/{P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{'a' * 40}&per_page=100",
+                 f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:stable&per_page=100", f"repos/{P.upper()}/pulls/12",
+                 f"repos/{P}/pulls/12/merge", f"repos/{P}/pulls/12?x=1", f"repos/Bee-ruche/toyxjs/pulls/12", f"repos/{P}/pulls/12\n",
+                 f"repos/{P}/actions/runs?head_sha={'a' * 39}&event=pull_request&branch=x&per_page=100&page=1", "user",
+                 f"repos/{P}/actions/workflows/hive.yml/runs?branch=st$able&per_page=20", f"repos/{P}/pulls/12 ", f" repos/{P}/pulls/12",
+                 f"repos/{P}/pulls?state=open&base={'b' * 1500}&head=Bee-ruche:{'h' * 400}&per_page=100",
+                 f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:repo-x&per_page=100", f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:branch&per_page=100",
+                 f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:repository&per_page=100", f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:owner_2&per_page=100",
+                 f"repos/{P}/pulls?state=open&base={'b' * 1700}&head=Bee-ruche:{'h' * 400}&per_page=100"]
+        text = self.SCRIPT.read_text()
+        function = re.search(r"^askable\(\) \{.*?^\}", text, re.M | re.S).group(0)
+        for path in paths:
+            with self.subTest(path=path):
+                bash = subprocess.run([shutil.which("bash"), "-c", function + '\naskable "$1" "$2"', "-", P, path], capture_output=True, timeout=30)
+                self.assertEqual(bash.returncode == 0, bool(hive.due_askable(P).match(path)), path)
+        self.assertTrue(hive.due_askable(P).match(paths[0]) and not hive.due_askable(P).match(paths[8]))
 
 
 class TestTheTick(unittest.TestCase):
