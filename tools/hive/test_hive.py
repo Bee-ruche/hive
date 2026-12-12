@@ -30804,5 +30804,410 @@ esac
         self.assertIn("REPLACED", (self.hive / "tools/hive/due-tick.sh").read_text(), "the clone is at the hive's main: the next tick runs it")
 
 
+@unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
+class TestTheWatchdog(unittest.TestCase):
+    """tools/hive/watchdog.sh (docs/hosting.md, "The watchdog: one issue, kept by the hour"): the issue « Hive: action
+    due », kept each hour by a workflow of the project's own, run here with bash, a stand-in for gh (TestThePublishStep's,
+    which answers from a world of GitHub's answers) and one for date. The issue is opened, reopened or commented on only
+    for an item due longer than alarm_hours, or a feed no run wrote for that long; each key's first instant is kept on one
+    line of the issue's text; a reading that failed is an item of its own and forgets no instant; nothing a stranger
+    wrote reaches the issue; and a failure fails the job."""
+
+    SCRIPT, GH, P = REGISTRY / "tools/hive/watchdog.sh", TestThePublishStep.GH, "Bee-ruche/toy"
+    ISSUES = TestTheSignal.ISSUES
+    RECENT = TestTheSignal.RECENT
+    BOT = TestTheSignal.BOT
+    A, B = "a" * 40, "b" * 40
+    T = int(hive.parse_iso(NOW).timestamp())
+    H = 3600
+    READ = f"NOTE read published={A} branch={B} state={A} lines=12 since=12\n"
+    ACCEPT = (f"DUE accept key=accept:{A[:12]} task=toy-0001 commit={A} line=11: the private check of the hive's branch at the newest "
+              "accepted commit, then publish.sh --sha <that commit>")
+    PIN = f"DUE pin key=pin:advised-{B[:12]} pin={A} why=advised: the hive advises against this pin: tell the person"
+    FACTS = f"hours=6 from=default\nfeed={T - 600}\nsignal=no\n"
+
+    def issue(self, marker=None, number=3, state="open", title="Hive: action due", body=None):
+        found = {self.ISSUES: [{"number": 2, "state": "open", "title": "Something else", "user": self.BOT},
+                               {"number": 5, "state": "open", "title": title, "user": {"login": "mallory"}},
+                               {"number": number, "state": state, "title": title, "user": self.BOT},
+                               {"number": 9, "state": "open", "title": title, "pull_request": {}, "user": self.BOT}]}
+        if marker is not None or body is not None:
+            found[f"GET repos/{self.P}/issues/{number}"] = {"body": body if body is not None else f"Text.\n\n<!-- hive-due since keys={marker} -->"}
+        return found
+
+    def watch(self, world, due, code="10", facts=None, now=None, trace=False, argv=None, expect=0):
+        """(exit code, what it printed, the writes it asked of GitHub [(method, path, {field: value})], the folder)."""
+        folder = Path(tempfile.mkdtemp(prefix="watchdog-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "bin").mkdir()
+        (folder / "bin/gh").write_text(self.GH)
+        os.chmod(folder / "bin/gh", 0o755)
+        (folder / "bin/date").write_text(f"#!/bin/sh\necho {self.T if now is None else now}\n")
+        os.chmod(folder / "bin/date", 0o755)
+        for name in ("grep", "jq", "timeout", "git", "mktemp", "rm"):
+            os.symlink(shutil.which(name), folder / "bin" / name)
+        os.symlink(sys.executable, folder / "bin/python3")
+        (folder / "world.json").write_text(json.dumps({self.RECENT: [], f"POST repos/{self.P}/issues": {"number": 41},
+                                                       f"PATCH repos/{self.P}/issues/3": {}, f"PATCH repos/{self.P}/issues/41": {},
+                                                       f"POST repos/{self.P}/issues/3/comments": {}, **world}))
+        if due is not None:
+            (folder / "due.txt").write_text(due)
+        (folder / "facts.txt").write_text(self.FACTS if facts is None else facts)
+        env = {"PATH": str(folder / "bin"), "FAKE": str(folder), "HOME": str(folder), "REPOSITORY": self.P, "GH_TOKEN": "ghp_SECRETSECRET"}
+        ran = subprocess.run([shutil.which("bash"), *(["-x"] if trace else []), str(self.SCRIPT), *(argv if argv is not None else ("write", "due.txt", code, "facts.txt"))],
+                             env=env, capture_output=True, text=True, timeout=120, cwd=folder)
+        self.assertEqual(ran.returncode, expect, (ran.stdout, ran.stderr))
+        if trace:
+            self.assertNotIn("SECRET", ran.stderr + ran.stdout)
+        else:
+            self.assertEqual(ran.stderr, "")
+        log = folder / "gh.log"
+        writes = []
+        for args in ([json.loads(entry) for entry in log.read_text().splitlines()] if log.exists() else []):
+            method = args[args.index("--method") + 1]
+            if method != "GET":
+                path = args[args.index("--method") + 2]
+                writes.append((method, path, dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "-f")))
+        return ran.returncode, ran.stdout.strip(), writes, folder
+
+    @staticmethod
+    def marker(text):
+        return [line for line in text.splitlines() if line.startswith("<!-- hive-due since keys=")]
+
+    def block(self, text):
+        return text.split("```\n")[1].split("```")[0].splitlines()
+
+    def test_the_first_hour_makes_the_issue_once_and_closes_it_when_nothing_is_due_that_long(self):
+        _, said, writes, _ = self.watch({self.ISSUES: []}, self.READ + self.ACCEPT + "\nNEXT --since 12\n")
+        self.assertEqual([(m, p, f.get("state")) for m, p, f in writes], [("POST", f"repos/{self.P}/issues", None),
+                                                                         ("PATCH", f"repos/{self.P}/issues/41", "closed")])
+        self.assertEqual(writes[0][2]["title"], "Hive: action due")
+        self.assertEqual(self.block(writes[0][2]["body"]), [self.ACCEPT])
+        self.assertEqual(self.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys=accept:{self.A[:12]}/{self.T} -->"])
+        self.assertIn("made and closed", said)
+        _, _, writes, _ = self.watch({self.ISSUES: []}, self.READ + "NEXT --since 12\n", code="0")
+        self.assertEqual([m for m, _, _ in writes], ["POST", "PATCH"])
+        self.assertIn("Nothing is due.", writes[0][2]["body"])
+        self.assertEqual(self.marker(writes[0][2]["body"]), ["<!-- hive-due since keys= -->"])
+
+    def test_it_speaks_only_for_an_item_due_longer_than_alarm_hours_and_once(self):
+        due = self.READ + self.ACCEPT + "\n" + self.PIN + "\nNEXT --since 12\n"
+        key, pin = f"accept:{self.A[:12]}", f"pin:advised-{self.B[:12]}"
+        _, said, writes, _ = self.watch(self.issue(f"{key}/{self.T - 5 * self.H}", state="closed"), due)
+        self.assertEqual([(m, sorted(f)) for m, _, f in writes], [("PATCH", ["body"])], "five hours: its text alone, nobody notified")
+        self.assertEqual(self.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys={key}/{self.T - 5 * self.H} {pin}/{self.T} -->"])
+        self.assertIn("nobody notified", said)
+        _, said, writes, _ = self.watch(self.issue(f"{key}/{self.T - 6 * self.H} {pin}/{self.T - 600}", state="closed"), due)
+        self.assertEqual([(m, p, f.get("state")) for m, p, f in writes], [("PATCH", f"repos/{self.P}/issues/3", "open"),
+                                                                         ("POST", f"repos/{self.P}/issues/3/comments", None)])
+        self.assertEqual(self.block(writes[1][2]["body"]), [self.ACCEPT, f"  (due since {hive.iso(hive.parse_iso(NOW) - hive.dt.timedelta(hours=6))})"],
+                         "the comment names what is due that long, alone")
+        self.assertTrue(writes[1][2]["body"].startswith("Due longer than 6 hours, as of 2026-11-12T12:00:00Z:"))
+        self.assertEqual(self.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys={key}/{self.T - 6 * self.H}/said {pin}/{self.T - 600} -->"])
+        self.assertIn("reopened and commented on", said)
+        body = writes[0][2]["body"]
+        for state in ("open", "closed"):
+            with self.subTest(state=state):
+                _, said, writes, _ = self.watch(self.issue(body=body, state=state), due, now=self.T + 1800)
+                self.assertEqual((writes, said), ([], "watchdog: issue 3 as it was: nothing changed"),
+                                 "said once; a person who closed it while it is still due is not overruled")
+        _, said, writes, _ = self.watch(self.issue(body=body), self.READ + self.PIN + "\nNEXT --since 12\n")
+        self.assertEqual([(m, f.get("state")) for m, _, f in writes], [("PATCH", "closed")], "what was due that long is no longer: closed")
+        self.assertEqual(self.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys={pin}/{self.T - 600} -->"], "a key gone is forgotten")
+        _, said, writes, _ = self.watch(self.issue(body=body), self.READ + "NEXT --since 12\n", code="0")
+        self.assertEqual(([f.get("state") for _, _, f in writes], "Nothing is due." in writes[0][2]["body"]), (["closed"], True))
+
+    def test_alarm_hours_is_the_orders_and_a_value_unread_is_said(self):
+        due = self.READ + self.ACCEPT + "\nNEXT --since 12\n"
+        key = f"accept:{self.A[:12]}"
+        _, _, writes, _ = self.watch(self.issue(f"{key}/{self.T - 2 * self.H}"), due, facts=f"hours=2 from=orders\nfeed={self.T}\nsignal=no\n")
+        self.assertEqual([m for m, _, _ in writes], ["PATCH", "POST"])
+        self.assertIn("longer than 2 hours", writes[1][2]["body"])
+        _, _, writes, _ = self.watch(self.issue(f"{key}/{self.T - self.H}"), due, facts=f"hours=6 from=unreadable\nfeed={self.T}\nsignal=no\n")
+        self.assertIn("NOTE orders hours=6: hive/controller.json on the published branch holds no alarm_hours this watchdog reads",
+                      self.block(writes[0][2]["body"])[-1])
+
+    def test_a_feed_no_run_wrote_for_alarm_hours_speaks_at_once(self):
+        quiet = self.READ + "NEXT --since 12\n"
+        made = self.T - 7 * self.H
+        _, said, writes, _ = self.watch(self.issue(""), quiet, code="0", facts=f"hours=6 from=default\nfeed={made}\nsignal=no\n")
+        self.assertEqual([m for m, _, _ in writes], ["PATCH", "POST"])
+        line = self.block(writes[1][2]["body"])[0]
+        self.assertTrue(line.startswith(f"DUE stale key=stale:{made} generated_at=2026-11-12T05:00:00Z hours=7: no run wrote the feed"), line)
+        self.assertRegex(line, TestWhatIsDue.SIGNAL_SHAPE)
+        self.assertEqual(self.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys=stale:{made}/{made}/said -->"])
+        for case, feed, expected in (("five hours", self.T - 5 * self.H, []), ("before a first run", "none", []),
+                                     ("unreadable", "unreadable", [f"cannot:feed/{self.T}"]), ("two hours ahead", self.T + 2 * self.H, [f"cannot:feed/{self.T}"])):
+            with self.subTest(case):
+                _, _, writes, _ = self.watch(self.issue(""), quiet, code="0", facts=f"hours=6 from=default\nfeed={feed}\nsignal=no\n")
+                marks = [self.marker(f["body"]) for _, _, f in writes]
+                self.assertEqual(marks, [[f"<!-- hive-due since keys={' '.join(expected)} -->"]] if expected else [[ "<!-- hive-due since keys= -->"]])
+
+    def test_a_reading_that_failed_is_an_item_and_forgets_no_instant(self):
+        key = f"accept:{self.A[:12]}"
+        held = self.issue(f"{key}/{self.T - 3 * self.H}", state="closed")
+        for case, due, code, item in (
+                ("a CANNOT of due's", self.READ + "CANNOT branch: the clone holds no branch of the hive's own: take a fresh clone\nNEXT --since 12\n", "2", "cannot:branch"),
+                ("due ended otherwise", self.READ + "NEXT --since 12\n", "1", "cannot:due"),
+                ("due's own error, code 2 and no line", "hive: --repo: no such folder\n", "2", "cannot:due"),
+                ("no line read", "", "0", "cannot:due"),
+                ("exit 10 with no key", self.READ + "NEXT --since 12\n", "10", "cannot:due"),
+                ("no output at all", None, "10", "cannot:due")):
+            with self.subTest(case):
+                _, said, writes, _ = self.watch(held, due, code=code)
+                self.assertEqual([(m, f.get("state")) for m, _, f in writes], [("PATCH", None)], "never closed as nothing due")
+                self.assertEqual(self.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys={item}/{self.T} {key}/{self.T - 3 * self.H} -->"])
+                self.assertIn(f"KEPT {key}: not read this hour", writes[0][2]["body"])
+        _, _, writes, _ = self.watch(self.issue(f"cannot:ledger/{self.T - 6 * self.H} {key}/{self.T - 3 * self.H}"),
+                                     self.READ + "CANNOT ledger state=none: the ledger cannot be read or counted: run the doctor\nNEXT --since 0\n", code="2")
+        self.assertEqual([m for m, _, _ in writes], ["PATCH", "POST"], "a reading that fails for alarm_hours speaks")
+        self.assertEqual(self.block(writes[1][2]["body"])[0], "CANNOT ledger state=none: the ledger cannot be read or counted: run the doctor")
+        for case, facts in (("no file", None), ("another shape", "hours=6 from=default\nfeed=x\nsignal=no\n"), ("two lines", "hours=6 from=default\nsignal=no\n")):
+            with self.subTest(case):
+                folder_facts = "" if facts is None else facts
+                _, _, writes, _ = self.watch(held, self.READ + self.ACCEPT + "\nNEXT --since 12\n", facts=folder_facts)
+                self.assertIn(f"cannot:facts/{self.T}", self.marker(writes[0][2]["body"])[0])
+
+    def test_lines_of_another_shape_never_reach_the_issue(self):
+        hostile = (self.READ +
+                   "DUE accept key=accept:aaaaaaaaaaaa task=toy-0001: ping @someone\n"
+                   "DUE accept key=accept:bbbbbbbbbbbb task=toy-0001: see #12\n"
+                   "DUE accept key=accept:cccccccccccc task=toy-0001: a `code`\n"
+                   "DUE accept key=accept:dddddddddddd task=toy-0001: café\n"
+                   "DUE accept key=accept:eeeeeeeeeeee task=<b>x</b>: angle brackets in a field\n"
+                   f"DUE accept key=accept:ffffffffffff task=toy-0001: {'x' * 1300}\n"
+                   "MERGE accept key=accept:999999999999: another level\n"
+                   "DUE accept key=accept:111111111111 task=toy-0002: plain\n")
+        _, said, writes, _ = self.watch(self.issue(f"accept:111111111111/{self.T - 600}"), hostile)
+        sent = json.dumps(writes)
+        for word in ("@someone", "#12", "`code`", "café", "<b>", "xxxxxxxxxx", "MERGE"):
+            self.assertNotIn(word, sent)
+        self.assertIn("CANNOT shape count=6: line(s) of due's output of a shape this watchdog does not read", writes[0][2]["body"])
+        self.assertEqual(self.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys=accept:111111111111/{self.T - 600} cannot:shape/{self.T} -->"])
+
+    def test_the_line_of_instants_is_read_in_its_own_shape_alone(self):
+        due = self.READ + self.ACCEPT + "\nNEXT --since 12\n"
+        key = f"accept:{self.A[:12]}"
+        for case, world, warned in (
+                ("the signal's line", self.issue(body=f"<!-- hive-due lines=10 keys={key} -->"), False),
+                ("a token of another shape", self.issue(f"{key}/{self.T - 9 * self.H} x/y"), True),
+                ("an instant in letters", self.issue(f"{key}/yesterday"), True),
+                ("an instant ahead of the clock", self.issue(f"{key}/{self.T + 9 * self.H}"), False)):
+            with self.subTest(case):
+                _, said, writes, _ = self.watch(world, due)
+                self.assertEqual([(m, f.get("state")) for m, _, f in writes], [("PATCH", "closed")], "first seen now: not due that long")
+                self.assertEqual(self.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys={key}/{self.T} -->"])
+                self.assertEqual(said.startswith("::warning::watchdog: the issue's line of instants"), warned, said)
+        _, _, writes, _ = self.watch(self.issue(body=f"Text.\r\n\r\n<!-- hive-due since keys={key}/{self.T - 9 * self.H}/said -->\r\n"), due)
+        self.assertEqual([m for m, _, _ in writes], ["PATCH"], "a text GitHub gave back with CRLF is read: said already")
+
+    def test_the_signal_called_beside_it_fails_the_job_and_writes_nothing(self):
+        code, said, writes, _ = self.watch(self.issue(""), self.READ + self.ACCEPT + "\n", facts=f"hours=6 from=default\nfeed={self.T}\nsignal=yes\n",
+                                           expect=1)
+        self.assertEqual(writes, [])
+        self.assertTrue(said.startswith("::error::watchdog: a workflow of the project still calls Bee-ruche/hive's signal.yml"), said)
+        self.assertIsNone(re.search(r"(?m)^<!-- hive-due lines=[0-9]{1,9} keys=[A-Za-z0-9._:+ -]{0,4000} -->$", f"<!-- hive-due since keys=accept:x/{self.T} -->"),
+                          "the signal's own pattern never takes the watchdog's line for its own")
+
+    def test_what_it_cannot_do_fails_the_job_and_leaves_the_issue_as_it_is(self):
+        due = self.READ + self.ACCEPT + "\n"
+        many = self.READ + "".join(f"DUE stuck key=stuck:toy-{n:04d} task=toy-{n:04d}: cut it\n" for n in range(151))
+        for case, world, due_, argv in (("GitHub does not answer", {self.ISSUES: {"__fail__": 404}}, due, None),
+                                        ("an answer of another shape", {self.ISSUES: [{"number": "x", "state": "open", "title": "Hive: action due", "user": self.BOT}]}, due, None),
+                                        ("more keys than it keeps", self.issue(""), many, None),
+                                        ("no mode", {}, due, ()),
+                                        ("a write that fails", {**self.issue(f"accept:{self.A[:12]}/{self.T - 7 * self.H}"),
+                                                                f"POST repos/{self.P}/issues/3/comments": {"__fail__": 1}}, due, None)):
+            with self.subTest(case):
+                code, said, writes, _ = self.watch(world, due_, argv=argv, expect=1)
+                self.assertTrue(said.startswith("::error::watchdog: "), said)
+                self.assertEqual([m for m, _, _ in writes], ["PATCH", "POST"] if case == "a write that fails" else [])
+
+    def test_a_filter_that_misses_the_issue_never_makes_a_second(self):
+        recent = {self.ISSUES: [], self.RECENT: [{"number": 4, "state": "open", "title": "Hive: action due", "user": self.BOT},
+                                                 {"number": 3, "state": "open", "title": "Hive: action due", "user": self.BOT}],
+                  f"GET repos/{self.P}/issues/3": {"body": f"<!-- hive-due since keys=accept:{self.A[:12]}/{self.T - 600} -->"}}
+        _, said, writes, _ = self.watch(recent, self.READ + self.ACCEPT + "\n")
+        self.assertEqual([(m, p) for m, p, _ in writes], [("PATCH", f"repos/{self.P}/issues/3")], "the oldest of its own, found among the newest")
+
+    def test_it_says_no_secret_even_traced(self):
+        self.watch({self.ISSUES: []}, self.READ + self.ACCEPT + "\n", trace=True)
+
+    # ---- read: the clone alone ------------------------------------------------------------------------------------------
+    def project(self, orders=None, feed=None, workflows=None, state=True):
+        """A project's repository (its default branch master, its branch hive-state) and a fresh clone of it: the clone."""
+        root = Path(tempfile.mkdtemp(prefix="watchdog-project-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        seed = root / "seed"
+        sh("git", "init", "--quiet", "-b", "master", str(seed), cwd=root)
+        (seed / "README.md").write_text("A project.\n")
+        if orders is not None:
+            (seed / "hive").mkdir()
+            if isinstance(orders, Path):
+                os.symlink(orders, seed / "hive/controller.json")
+            elif isinstance(orders, bytes):
+                (seed / "hive/controller.json").write_bytes(orders)
+            else:
+                (seed / "hive/controller.json").write_text(orders)
+        for name, text in (workflows or {}).items():
+            (seed / ".github/workflows").mkdir(parents=True, exist_ok=True)
+            (seed / ".github/workflows" / name).write_text(text)
+        sh("git", "add", "-A", cwd=seed)
+        sh("git", "commit", "--quiet", "-m", "the project", cwd=seed)
+        if state:
+            sh("git", "checkout", "--quiet", "--orphan", "hive-state", cwd=seed)
+            sh("git", "rm", "-r", "--quiet", "--cached", ".", cwd=seed)
+            for path in seed.iterdir():
+                if path.name != ".git":
+                    shutil.rmtree(path) if path.is_dir() else path.unlink()
+            (seed / "feed.json").write_text(feed if isinstance(feed, str) else json.dumps({"generated_at": NOW} if feed is None else feed))
+            sh("git", "add", "-A", cwd=seed)
+            sh("git", "commit", "--quiet", "-m", "the state", cwd=seed)
+            sh("git", "checkout", "--quiet", "master", cwd=seed)
+        sh("git", "clone", "--quiet", str(seed), str(root / "clone"), cwd=root)
+        return root / "clone"
+
+    def read(self, clone, expect=0):
+        folder = Path(tempfile.mkdtemp(prefix="watchdog-read-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "bin").mkdir()
+        for name in ("grep", "timeout", "git", "mktemp", "rm"):
+            os.symlink(shutil.which(name), folder / "bin" / name)
+        os.symlink(sys.executable, folder / "bin/python3")
+        ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT), "read", str(clone), str(folder / "facts.txt")],
+                             env={"PATH": str(folder / "bin"), "HOME": str(folder), "TMPDIR": str(folder)}, capture_output=True, text=True, timeout=120, cwd=folder)
+        self.assertEqual((ran.returncode, ran.stderr), (expect, ""), ran.stdout)
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["bin", "facts.txt"] if expect == 0 else ["bin"], "its scratch folder taken away")
+        return (folder / "facts.txt").read_text() if expect == 0 else ran.stdout
+
+    def test_read_takes_alarm_hours_from_the_orders_on_the_published_branch(self):
+        self.assertEqual(self.read(self.project()), f"hours=6 from=default\nfeed={self.T}\nsignal=no\n")
+        self.assertEqual(self.read(self.project(json.dumps({"publish": "yes", "alarm_hours": 3}))), f"hours=3 from=orders\nfeed={self.T}\nsignal=no\n")
+        self.assertEqual(self.read(self.project(json.dumps({"publish": "yes"}))).splitlines()[0], "hours=6 from=default")
+        outside = Path(tempfile.mkdtemp(prefix="watchdog-outside-"))
+        self.addCleanup(shutil.rmtree, outside, True)
+        (outside / "orders.json").write_text('{"alarm_hours": 2}')
+        for case, orders in (("zero", '{"alarm_hours": 0}'), ("a week and an hour", '{"alarm_hours": 169}'), ("a string", '{"alarm_hours": "2"}'),
+                             ("a float", '{"alarm_hours": 2.0}'), ("true", '{"alarm_hours": true}'), ("null", '{"alarm_hours": null}'),
+                             ("not JSON", "alarm_hours = 2"), ("a list", "[2]"), ("not UTF-8", b'{"alarm_hours": 2, "x": "\xff"}'),
+                             ("too large", json.dumps({"alarm_hours": 2, "pad": "x" * 70000})), ("a link", outside / "orders.json")):
+            with self.subTest(case):
+                self.assertEqual(self.read(self.project(orders)).splitlines()[0], "hours=6 from=unreadable")
+        self.assertEqual(self.read(self.project('{"alarm_hours": 168}')).splitlines()[0], "hours=168 from=orders")
+
+    def test_read_takes_the_feeds_time_on_hive_state(self):
+        for case, feed, expected in (("a time", {"generated_at": "2026-11-12T05:00:00Z"}, str(self.T - 7 * self.H)),
+                                     ("no time", {"tasks": []}, "unreadable"), ("a time of another shape", {"generated_at": "2026-11-12 05:00"}, "unreadable"),
+                                     ("not JSON", "{", "unreadable"), ("a year beyond", {"generated_at": "3026-11-12T05:00:00Z"}, "unreadable"),
+                                     ("a day that is none", {"generated_at": "2026-02-30T05:00:00Z"}, "unreadable")):
+            with self.subTest(case):
+                self.assertEqual(self.read(self.project(feed=feed)).splitlines()[1], f"feed={expected}")
+        self.assertEqual(self.read(self.project(state=False)).splitlines()[1], "feed=none", "before a first run")
+        self.assertEqual(self.read(Path(tempfile.gettempdir()) / "no-such-clone-here"), "hours=6 from=unreadable\nfeed=unreadable\nsignal=unreadable\n")
+
+    def test_read_sees_a_workflow_that_still_calls_the_signal(self):
+        caller = (REGISTRY / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
+        signal = "  signal:\n    needs: hive\n    permissions:\n      issues: write\n    uses: Bee-ruche/HIVE/.github/workflows/signal.yml@" + "1" * 40 + "\n"
+        for case, workflows, expected in (("none", {}, "no"), ("the run alone", {"hive.yml": caller}, "no"),
+                                          ("the signal's job", {"hive.yml": caller + signal}, "yes"),
+                                          ("its line taken out by a comment", {"hive.yml": caller + "#" + signal.replace("\n", "\n#")[:-1]}, "no"),
+                                          ("in another file", {"hive.yml": caller, "other.yaml": signal}, "yes"),
+                                          ("a file of another kind", {"hive.yml": caller, "notes.md": signal}, "no")):
+            with self.subTest(case):
+                self.assertEqual(self.read(self.project(workflows=workflows)).splitlines()[2], f"signal={expected}")
+
+    def test_read_writes_no_file_it_finds_there(self):
+        clone = self.project()
+        folder = Path(tempfile.mkdtemp(prefix="watchdog-there-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "facts.txt").write_text("hours=1 from=orders\n")
+        ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT), "read", str(clone), str(folder / "facts.txt")], capture_output=True, text=True, timeout=120)
+        self.assertEqual((ran.returncode, ran.stdout.startswith("::error::watchdog: the file for what was read exists already")), (1, True))
+        self.assertEqual((folder / "facts.txt").read_text(), "hours=1 from=orders\n")
+
+    def test_no_pattern_of_bash_repeats_more_than_gits_bash_takes(self):
+        text = self.SCRIPT.read_text(encoding="utf-8")
+        self.assertEqual([n for n in re.findall(r"\{[0-9]+,([0-9]+)\}", text) if int(n) > 255], [], "Git Bash's engine refuses a count above 255")
+
+
+class TestTheWatchdogOnDuesOwnLines(TestWhatIsDue):
+    """The watchdog on what hive.py due --offline prints for a project, and on the project's own clone (TestWhatIsDue's
+    project): every line due prints is taken, and read finds the feed and the orders where the run leaves them. Only
+    the tests written here run: TestWhatIsDue's own are its own."""
+
+    @unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
+    def test_an_acceptance_not_published_is_kept_then_said_after_alarm_hours(self):
+        commit = self.accepted_commit()
+        self.quiet_project(self.verdict("toy-0001", commit), feed={"generated_at": NOW})
+        clone = self.clone()
+        code, lines = self.due(clone=clone, offline=True)
+        self.assertEqual(code, 10, lines)
+        watch = TestTheWatchdog("test_it_says_no_secret_even_traced")
+        watch.addCleanup = self.addCleanup  # (its folders taken away with this test's)
+        facts = watch.read(clone)
+        self.assertEqual(facts, f"hours=6 from=default\nfeed={TestTheWatchdog.T}\nsignal=no\n")
+        due = "\n".join(lines) + "\n"
+        key = f"accept:{commit[:12]}"
+        _, _, writes, _ = watch.watch({TestTheWatchdog.ISSUES: []}, due, code=str(code), facts=facts)
+        self.assertEqual([m for m, _, _ in writes], ["POST", "PATCH"])
+        self.assertIn(f"{key}/{TestTheWatchdog.T}", writes[0][2]["body"])
+        self.assertEqual([line for line in watch.block(writes[0][2]["body"]) if line.startswith("DUE")],
+                         [line for line in lines if line.startswith("DUE")], "each DUE line due printed, as it printed it")
+        _, _, writes, _ = watch.watch(watch.issue(f"{key}/{TestTheWatchdog.T}"), due, code=str(code), facts=facts, now=TestTheWatchdog.T + 6 * 3600)
+        self.assertEqual([m for m, _, _ in writes], ["PATCH", "POST"])
+        self.assertIn(key, writes[1][2]["body"])
+
+
+for _inherited in [name for name in dir(TestWhatIsDue) if name.startswith("test")]:
+    setattr(TestTheWatchdogOnDuesOwnLines, _inherited, None)  # (TestWhatIsDue's own tests run once, there)
+
+
+class TestTheWatchdogWorkflow(unittest.TestCase):
+    """examples/project/.github/workflows/watchdog.yml (docs/hosting.md, "The watchdog: one issue, kept by the hour"): a
+    project's own workflow, on a schedule of its own each hour and apart from the run. Its token writes issues and reads
+    contents, nothing else; it reaches one step alone, which runs nothing but tools/hive/watchdog.sh; the steps before it
+    take the hive at a commit of its main and the project with no account, and due runs offline with python3 -I; no
+    value is written into a script. The file is held by its SHA-256: whoever changes a line changes this test in the same
+    commit."""
+
+    PATH = REGISTRY / "examples/project/.github/workflows/watchdog.yml"
+    SHA256 = "c0ee66be685381ee19d1442a7b57b499bd2496e9258c275d0b07daf27599c222"
+
+    def test_the_file_is_this_one(self):
+        self.assertEqual(hashlib.sha256(self.PATH.read_bytes()).hexdigest(), self.SHA256)
+
+    def test_its_schedule_its_rights_and_where_the_token_goes(self):
+        text = self.PATH.read_text(encoding="utf-8")
+        body = [line for line in text.splitlines() if not line.startswith("#")]
+        self.assertEqual(body[:7], ["name: Hive watchdog", "on:", "  schedule:", '    - cron: "41 * * * *"', "  workflow_dispatch:", "permissions: {}",
+                                    "concurrency:"])
+        self.assertEqual(text.count("permissions:"), 2)
+        self.assertIn("    permissions:\n      contents: read\n      issues: write\n    defaults:\n", text)
+        self.assertNotIn("workflow_call", text)
+        self.assertNotIn("continue-on-error", text, "a failure fails the job: the workflow's page shows it")
+        steps = text.split("      - name: ")[1:]
+        self.assertEqual(len(steps), 3)
+        self.assertIn('git -C protocol merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main', steps[0])
+        self.assertIn('COMMIT: "0000000000000000000000000000000000000000"', steps[0])
+        holding = [step for step in steps if "GH_TOKEN" in step or "github.token" in step]
+        self.assertEqual(holding, [steps[2]])
+        run = steps[2].split("        run: |\n")[1].strip().splitlines()
+        self.assertEqual(run, ['bash protocol/tools/hive/watchdog.sh write due.txt "$CODE" facts.txt'])
+        self.assertIn("python3 -I protocol/tools/hive/hive.py due --offline", steps[1])
+        self.assertIn("bash protocol/tools/hive/watchdog.sh read project facts.txt", steps[1])
+        for step in steps:
+            script = step.split("        run: |\n")[1]
+            self.assertNotIn("${{", script, "every value reaches a step through env:")
+        self.assertNotIn("uses:", text, "no action: git, python3 and gh alone")
+        self.assertNotIn("secrets", text)
+
+    def test_its_pin_and_branch_are_the_callers(self):
+        caller = (REGISTRY / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
+        text = self.PATH.read_text(encoding="utf-8")
+        self.assertIn("    if: github.ref == 'refs/heads/master'\n", caller)
+        self.assertIn("    if: github.ref == 'refs/heads/master'\n", text)
+        self.assertEqual(set(re.findall(r"@([0-9a-f]{40})", caller)), set(re.findall(r'COMMIT: "([0-9a-f]{40})"', text)))
+
+
 if __name__ == "__main__":
     unittest.main()

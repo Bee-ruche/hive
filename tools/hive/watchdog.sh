@@ -1,0 +1,350 @@
+#!/usr/bin/env bash
+# The project's watchdog (docs/hosting.md, "The watchdog: one issue, kept by the hour"): one issue of the project's own
+# repository, « Hive: action due », kept each hour by a workflow of the project's own (examples/project/.github/workflows/
+# watchdog.yml), on its own schedule and apart from the run, so that it goes on when the runs fail or stop and when the
+# architect's controller is dead (the machine off, Docker down, no tokens left). GitHub itself notifies whoever watches
+# the repository when the issue is opened, reopened or commented on, and that happens here only when an item has been
+# due longer than alarm_hours (hive/controller.json on the published branch, 6 when it says nothing), or when no run
+# wrote the feed for that long: an item the controller handles within the bound never notifies anyone.
+#
+#   watchdog.sh read <the project's clone> <a new file>      the orders' alarm_hours, the feed's time, and whether the
+#                                                            project's workflows still call the signal, written to the file
+#   watchdog.sh write <due's output, a file> <due's exit code> <that file>     the issue opened, kept, commented on or closed
+#
+# « read » takes no token and asks GitHub nothing: it reads the clone with git alone. « write » is run in a step of its
+# own, handed the token of the issues: it reads due's lines alone, each in due's own shape (a level, an item, name=value
+# fields of the hive's own characters, then a hint in printable ASCII with no backquote, « @ » or « # »), and the file
+# « read » wrote, each line in its own fixed shape; no word a member, a candidate or a pull request wrote reaches the
+# issue, and nothing in it mentions an account or links an issue. What it keeps from one hour to the next is in the
+# issue's own text, on one line it writes and reads back: each key listed, the instant it was first seen due, and
+# whether the issue said it already. A reading that failed (a CANNOT line of due's, due ending otherwise than it ends, a
+# line of another shape, the feed unreadable) is itself an item, due from the hour it was first seen, and it forgets no
+# key's instant: a failure never reads as « nothing due ». What it cannot do (GitHub does not answer, the project's
+# workflows still call the signal, which writes the same issue) fails its job, which GitHub shows on the workflow's page
+# and may e-mail to the account its schedule is attributed to.
+# tools/hive/test_hive.py (TestTheWatchdog) runs it with a stand-in for gh and for date.
+{ builtin set +x +v +a; } 2>/dev/null
+builtin unset BASH_ENV ENV CDPATH BASH_XTRACEFD
+builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN  # (gh asks github.com, of this repository alone)
+for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
+for inherited in $(builtin compgen -e); do case "$inherited" in GIT_*) builtin unset "$inherited" ;; esac; done
+set -u
+export LC_ALL=C TZ=UTC0
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0
+TITLE="Hive: action due"
+HOURS=6 HOURS_MOST=168  # alarm_hours when the orders say nothing, and the most they may say (a week)
+KEYS_MOST=150           # the most keys the issue keeps (due prints far fewer): more fails the job, never drops a key's instant
+ORDERS_BYTES=65536 FEED_BYTES=$((16 << 20))
+# (No bash pattern here repeats more than 255 times: Git Bash's engine refuses such a count; lengths are bounded apart.)
+KEY='[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}'
+fail() { echo "::error::watchdog: $*"; exit 1; }
+
+iso() {  # iso VAR <seconds since 1970>: the instant as the ledger writes it, in UTC (bash's own clock format)
+  printf -v "$1" '%(%Y-%m-%dT%H:%M:%SZ)T' "$2"
+}
+
+# ---- read: the clone alone, no token, no question to GitHub ----------------------------------------------------------
+read_clone() {
+  local clone="$1" facts="$2" scratch published from feed signal entry mode type id size path got
+  [ -d "$clone" ] && [ ! -L "$clone" ] || clone=""
+  [ ! -e "$facts" ] && [ ! -L "$facts" ] || fail "the file for what was read exists already: $facts"
+  scratch="$(mktemp -d)" || fail "no scratch folder"
+  trap 'rm -rf "$scratch"' EXIT
+  # blob REF PATH MOST: the plain file's bytes into $scratch/blob; 0, 1 when the tree has no such path, 2 otherwise
+  blob() {
+    entry="$(timeout 60 git -C "$clone" ls-tree "$1" -- "$2" 2>/dev/null)" || return 2
+    [ -n "$entry" ] || return 1
+    read -r mode type id path <<<"$entry"
+    [ "$mode" = 100644 ] && [ "$type" = blob ] && [ "$path" = "$2" ] && [[ "$id" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || return 2
+    size="$(timeout 60 git -C "$clone" cat-file -s "$id" 2>/dev/null)" || return 2
+    [[ "$size" =~ ^[0-9]{1,12}$ ]] && [ "$size" -le "$3" ] || return 2
+    timeout 60 git -C "$clone" cat-file blob "$id" > "$scratch/blob" 2>/dev/null || return 2
+  }
+  published="" from=unreadable feed=unreadable signal=unreadable
+  if [ -n "$clone" ]; then
+    published="$(timeout 60 git -C "$clone" rev-parse --verify --quiet 'refs/remotes/origin/HEAD^{commit}' 2>/dev/null)" || published=""
+  fi
+  if [[ "$published" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
+    # The orders: alarm_hours, a whole number of hours from 1 to HOURS_MOST; none, the default; anything else, the default
+    # and a notice (the file is the person's, merged by them: its text is never printed).
+    blob "$published" hive/controller.json "$ORDERS_BYTES"
+    case $? in
+      1) from=default ;;
+      0) got="$(timeout 60 python3 -I -c '
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        orders = json.load(f)
+except (ValueError, RecursionError, OSError):
+    orders = None
+hours = orders.get("alarm_hours") if isinstance(orders, dict) else None
+if isinstance(orders, dict) and "alarm_hours" not in orders:
+    print("default")
+elif type(hours) is int and 1 <= hours <= int(sys.argv[2]):
+    print(hours)
+else:
+    print("unreadable")' "$scratch/blob" "$HOURS_MOST" 2>/dev/null)" || got=unreadable
+         if [[ "$got" =~ ^[1-9][0-9]{0,2}$ ]]; then HOURS="$got" from=orders; elif [ "$got" = default ]; then from=default; fi ;;
+    esac
+    # The project's own workflows on the published branch: does one still call the signal (a second writer of the issue)?
+    got="$(timeout 60 git -C "$clone" ls-tree --name-only "$published" -- .github/workflows/ 2>/dev/null)" && signal=no
+    while IFS= read -r path; do
+      [ -n "$path" ] || continue
+      case "$path" in *.yml|*.yaml) ;; *) continue ;; esac
+      if blob "$published" "$path" "$ORDERS_BYTES"; then
+        if grep -qiE '^[^#]*bee-ruche/hive/\.github/workflows/signal\.ya?ml@' "$scratch/blob"; then signal=yes; fi
+      else
+        [ "$signal" = yes ] || signal=unreadable
+      fi
+    done <<<"$got"
+  fi
+  # The feed's time, on the state's branch: none before a first run; a time unread, or more than an hour ahead, is unreadable.
+  if [ -n "$clone" ]; then
+    if ! timeout 60 git -C "$clone" rev-parse --verify --quiet 'refs/remotes/origin/hive-state^{commit}' > /dev/null 2>&1; then
+      timeout 60 git -C "$clone" rev-parse --git-dir > /dev/null 2>&1 && feed=none
+    elif blob refs/remotes/origin/hive-state feed.json "$FEED_BYTES"; then
+      got="$(timeout 120 python3 -I -c '
+import datetime as dt, json, re, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        made = json.load(f)
+except (ValueError, RecursionError, OSError):
+    made = None
+made = made.get("generated_at") if isinstance(made, dict) else None
+try:
+    at = dt.datetime.strptime(made, "%Y-%m-%dT%H:%M:%SZ") if isinstance(made, str) and re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", made) else None
+except ValueError:
+    at = None
+print(int(at.replace(tzinfo=dt.timezone.utc).timestamp()) if at is not None and 2000 <= at.year <= 2999 else "unreadable")' "$scratch/blob" 2>/dev/null)" || got=unreadable
+      [[ "$got" =~ ^[0-9]{9,11}$ ]] && feed="$got"
+    fi
+  fi
+  printf 'hours=%s from=%s\nfeed=%s\nsignal=%s\n' "$HOURS" "$from" "$feed" "$signal" > "$facts" || fail "the file could not be written: $facts"
+  echo "watchdog: alarm_hours $HOURS ($from); the feed's time: $feed; a workflow that calls the signal: $signal"
+  exit 0
+}
+
+case "${1:-}" in
+  read) [ $# -eq 3 ] || fail "read takes the project's clone and a new file"; read_clone "$2" "$3" ;;
+  write) [ $# -eq 4 ] || fail "write takes due's output, due's exit code and the file read wrote" ;;
+  *) fail "it takes read <the project's clone> <a new file>, or write <due's output> <due's exit code> <that file>" ;;
+esac
+out="$2" code="$3" facts="$4"
+
+# ---- write: what was read, then the issue --------------------------------------------------------------------------
+[[ "${REPOSITORY:-}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] || fail "REPOSITORY is not owner/name"
+gh="$(command -v gh)" || fail "gh is not on this PATH"
+now="$(date -u +%s)" && [[ "$now" =~ ^[0-9]{9,11}$ ]] || fail "the clock does not answer in seconds"
+
+keys=()
+lines=()
+declare -A line_of=() since_of=() said_of=() before_since=() before_said=()
+add() {  # add KEY LINE: an item due now, in the order read (a key seen twice keeps its first line)
+  [ -n "${line_of[$1]+x}" ] && return 0
+  keys+=("$1")
+  line_of[$1]="$2"
+}
+notes=""
+partial=""
+
+# What read wrote: three lines of fixed shapes; anything else is a failed reading, an item of its own.
+feed="" signal=""
+got_facts=0
+if [ -f "$facts" ] && [ ! -L "$facts" ]; then
+  while IFS= read -r said || [ -n "$said" ]; do
+    if [[ "$said" =~ ^hours=([1-9][0-9]{0,2})\ from=(orders|default|unreadable)$ ]] && [ "${BASH_REMATCH[1]}" -le "$HOURS_MOST" ]; then
+      HOURS="${BASH_REMATCH[1]}"
+      [ "${BASH_REMATCH[2]}" != unreadable ] || notes="${notes}NOTE orders hours=$HOURS: hive/controller.json on the published branch holds no alarm_hours this watchdog reads (a whole number of hours, 1 to $HOURS_MOST): it waits $HOURS"$'\n'
+      got_facts=$((got_facts + 1))
+    elif [[ "$said" =~ ^feed=([0-9]{9,11}|none|unreadable)$ ]]; then
+      feed="${BASH_REMATCH[1]}"; got_facts=$((got_facts + 1))
+    elif [[ "$said" =~ ^signal=(yes|no|unreadable)$ ]]; then
+      signal="${BASH_REMATCH[1]}"; got_facts=$((got_facts + 1))
+    else
+      got_facts=-9
+    fi
+  done < "$facts"
+fi
+# Two writers of one issue: the signal's job brings the issue's text back to its own after each run, which wipes the
+# instants this watchdog keeps; nothing would ever alarm. Say it loudly, and write nothing.
+[ "$signal" != yes ] || fail "a workflow of the project still calls Bee-ruche/hive's signal.yml, which writes the same issue after each run: take that job out of the caller (docs/hosting.md, \"The watchdog: one issue, kept by the hour\"); the issue is left as it is"
+if [ "$got_facts" != 3 ]; then
+  add "cannot:facts" "CANNOT facts: the watchdog's own reading of the clone (alarm_hours, the feed's time) is missing or of another shape: the job's log says why"
+  feed=""
+fi
+
+# due's lines: due's own shape, or not taken.
+odd=0 read_ok="" dues=0 cannots=0
+if [ -f "$out" ] && [ ! -L "$out" ]; then
+  while IFS= read -r said || [ -n "$said" ]; do
+    if [ "${#said}" -gt 1200 ] || ! [[ "$said" =~ ^(DUE|HELD|WAIT|NOTE|CANNOT)\ [a-z][a-z-]{0,23}(\ [a-z_]{1,24}=[A-Za-z0-9._:+-]+){0,8}(:\ [^\`@#]*)?$ ]] \
+        || ! [[ "$said" =~ ^[\ -~]*$ ]]; then
+      case "$said" in "DUE "*|"CANNOT "*) odd=$((odd + 1)) ;; esac
+      continue
+    fi
+    case "$said" in
+      "NOTE read "*) read_ok=1 ;;
+      "DUE "*)
+        key=" ${said%%: *} "
+        key="${key#* key=}"
+        key="${key%% *}"
+        if ! [[ "$key" =~ ^$KEY$ ]]; then odd=$((odd + 1)); continue; fi
+        dues=$((dues + 1))
+        add "$key" "$said" ;;
+      "CANNOT "*)
+        item="${said#CANNOT }"
+        item="${item%%[ :]*}"
+        cannots=$((cannots + 1))
+        add "cannot:$item" "$said" ;;
+      "WAIT "*) lines+=("$said") ;;
+    esac
+  done < "$out"
+fi
+[ "$odd" = 0 ] || add "cannot:shape" "CANNOT shape count=$odd: line(s) of due's output of a shape this watchdog does not read: the job's log holds them"
+case "$code" in
+  0|11) [ -n "$read_ok" ] && [ "$dues" = 0 ] ;;
+  10) [ -n "$read_ok" ] && [ "$dues" -gt 0 ] ;;
+  2) [ "$cannots" -gt 0 ] ;;
+  *) false ;;
+esac || add "cannot:due" "CANNOT due code=$([[ "$code" =~ ^[0-9]{1,3}$ ]] && echo "$code" || echo none): hive.py due did not end as it ends after a reading: the job's log holds its output"
+
+# The feed: no run wrote it for longer than alarm_hours (failing runs, a schedule GitHub disabled, a broken chain of runs).
+case "$feed" in
+  unreadable) add "cannot:feed" "CANNOT feed: the feed on the branch hive-state holds no time this watchdog reads, or one more than an hour ahead" ;;
+  [0-9]*)
+    if [ "$feed" -gt $((now + 3600)) ]; then
+      add "cannot:feed" "CANNOT feed: the feed on the branch hive-state holds no time this watchdog reads, or one more than an hour ahead"
+    elif [ $((now - feed)) -ge $((HOURS * 3600)) ]; then
+      iso made "$feed"
+      add "stale:$feed" "DUE stale key=stale:$feed generated_at=$made hours=$(((now - feed) / 3600)): no run wrote the feed for longer than alarm_hours: the run's workflow page says why (a disabled workflow is enabled there; a broken chain of runs is started by hand)"
+      since_of[stale:$feed]="$feed"
+    fi ;;
+esac
+for key in "${keys[@]}"; do
+  case "$key" in cannot:*) partial=1 ;; esac
+done
+
+# ---- the issue: the first the run's own token opened under that title (no pull request), its number, state and text --
+api() {  # api VAR ARGS…: one question to GitHub's API by gh, its answer in VAR, or the job fails (never in a $(…))
+  local into="$1" got_
+  shift
+  got_="$("$gh" api "$@" 2>/dev/null)" || fail "GitHub's API did not answer ($1 ${2:-}): the issue is left as it is"
+  printf -v "$into" '%s' "$got_"
+}
+ours="[.[] | select(.title == \"$TITLE\" and (.pull_request | not) and .user.login == \"github-actions[bot]\") | \"\(.number) \(.state)\"]"
+api found --method GET "repos/$REPOSITORY/issues?state=all&creator=github-actions%5Bbot%5D&sort=created&direction=asc&per_page=100" \
+  --jq "$ours | first // \"\""
+if [ -z "$found" ]; then  # (asked again among the newest issues, whoever made them: never a second issue made because a filter missed the first)
+  api found --method GET "repos/$REPOSITORY/issues?state=all&sort=created&direction=desc&per_page=30" --jq "$ours | last // \"\""
+fi
+number="${found%% *}" state="${found#* }"
+[ -z "$found" ] || [[ "$number" =~ ^[1-9][0-9]{0,9}$ && "$state" =~ ^(open|closed)$ ]] || fail "GitHub's answer about the issue is of a shape this script does not read"
+body=""
+if [ -n "$found" ]; then
+  api body --method GET "repos/$REPOSITORY/issues/$number" --jq '.body // ""'
+fi
+# The line kept: « <!-- hive-due since keys=<key>/<seconds>[/said] … --> ». A line of another shape (the signal's, a hand's)
+# is not read: every item is then first seen now.
+marker="" taken=0
+while IFS= read -r said; do
+  said="${said%$'\r'}"
+  case "$said" in "<!-- hive-due since keys="*" -->") marker="$said"; break ;; esac
+done <<<"$body"
+if [ -n "$marker" ] && [ "${#marker}" -le 24000 ]; then
+  listed="${marker#<!-- hive-due since keys=}"
+  listed="${listed% -->}"
+  for token in $listed; do
+    if [[ "$token" =~ ^($KEY)/([0-9]{9,11})(/said)?$ ]] && [ "$taken" -lt "$KEYS_MOST" ]; then
+      key="${BASH_REMATCH[1]}" at="${BASH_REMATCH[2]}"
+      [ "$at" -le "$now" ] || at="$now"  # (an instant ahead of the clock is now: never older than seen)
+      before_since[$key]="$at"
+      [ -z "${BASH_REMATCH[3]}" ] || before_said[$key]=1
+      taken=$((taken + 1))
+    else
+      taken=-1; break
+    fi
+  done
+  if [ "$taken" = -1 ]; then
+    echo "::warning::watchdog: the issue's line of instants is of a shape this script does not read: each item is first seen now"
+    before_since=() before_said=()
+  fi
+fi
+
+# Each key: first seen when the issue says, else now (a stale feed: the feed's own time). A reading that failed keeps
+# every key the issue listed, with its instant: it was not read, it was not handled.
+if [ -n "$partial" ]; then
+  for key in "${!before_since[@]}"; do
+    [ -n "${line_of[$key]+x}" ] || add "$key" "KEPT $key: not read this hour (a reading failed): still due, as far as this issue knows"
+  done
+fi
+[ "${#keys[@]}" -le "$KEYS_MOST" ] || fail "${#keys[@]} keys, more than the $KEYS_MOST the issue keeps: the issue is left as it is"
+overdue=() fresh=() kept=()
+for key in "${keys[@]}"; do
+  at="${before_since[$key]:-${since_of[$key]:-$now}}"
+  since_of[$key]="$at"
+  if [ $((now - at)) -ge $((HOURS * 3600)) ]; then
+    overdue+=("$key")
+    [ -n "${before_said[$key]:-}" ] || fresh+=("$key")
+    said_of[$key]=1
+  else
+    [ -z "${before_said[$key]:-}" ] || said_of[$key]=1  # (said once, it stays said while the key is due)
+  fi
+  kept+=("$key/$at${said_of[$key]:+/said}")
+done
+
+iso when "$now"
+block="" sinces=""
+for key in "${keys[@]}"; do
+  block="$block${line_of[$key]}"$'\n'
+  iso at "${since_of[$key]}"
+  sinces="$sinces$key since $at${said_of[$key]:+, said here}"$'\n'
+done
+for said in "${lines[@]}"; do block="$block$said"$'\n'; done
+block="$block$notes"
+mark="<!-- hive-due since keys=${kept[*]} -->"
+[ "${#mark}" -le 24000 ] || fail "the line of instants would be too long for the issue: the issue is left as it is"
+intro="What is due on this project, as the hive's watchdog reads it each hour from the project's clone alone (hive.py due, offline; docs/hosting.md in Bee-ruche/hive, \"The watchdog: one issue, kept by the hour\"). This issue is opened, reopened or commented on only when an item has been due longer than $HOURS hours (alarm_hours, in hive/controller.json), or when no run wrote the feed for that long; it is closed when nothing has. Its text changes when what is due changes, which notifies nobody."
+if [ "${#keys[@]}" = 0 ] && [ -z "$block" ]; then
+  text="$intro"$'\n\n'"Nothing is due."$'\n\n'"$mark"
+else
+  text="$intro"$'\n\n```\n'"$block"$'```\n\n'"Due since (UTC):"$'\n\n```\n'"$sinces"$'```\n\n'"$mark"
+  if [ "${#text}" -gt 60000 ]; then
+    text="$intro"$'\n\n'"Due's lines are too long for this issue: the watchdog's log holds them."$'\n\n'"Due since (UTC):"$'\n\n```\n'"$sinces"$'```\n\n'"$mark"
+  fi
+fi
+
+if [ -z "$found" ]; then
+  # The first hour: the issue is made, which GitHub notifies once (the watchdog is in place), and closed at once
+  # unless something has already been due that long.
+  api made --method POST "repos/$REPOSITORY/issues" -f "title=$TITLE" -f "body=$text" --jq .number
+  [[ "$made" =~ ^[1-9][0-9]{0,9}$ ]] || fail "GitHub's answer about the issue made is of a shape this script does not read"
+  if [ "${#overdue[@]}" = 0 ]; then
+    api done_ --method PATCH "repos/$REPOSITORY/issues/$made" -f state=closed
+    echo "watchdog: issue $made made and closed: nothing due longer than $HOURS hours"
+  else
+    echo "watchdog: issue $made opened: due longer than $HOURS hours: ${overdue[*]}"
+  fi
+  exit 0
+fi
+if [ "${#fresh[@]}" -gt 0 ]; then
+  news=""
+  for key in "${fresh[@]}"; do
+    iso at "${since_of[$key]}"
+    news="$news${line_of[$key]}"$'\n'"  (due since $at)"$'\n'
+  done
+  api done_ --method PATCH "repos/$REPOSITORY/issues/$number" -f "body=$text" -f state=open
+  api done_ --method POST "repos/$REPOSITORY/issues/$number/comments" -f "body=Due longer than $HOURS hours, as of $when:"$'\n\n```\n'"$news"$'```'
+  echo "watchdog: issue $number $( [ "$state" = closed ] && echo "reopened and " )commented on: due longer than $HOURS hours: ${fresh[*]}"
+  exit 0
+fi
+if [ "${#overdue[@]}" = 0 ] && [ "$state" = open ]; then
+  api done_ --method PATCH "repos/$REPOSITORY/issues/$number" -f "body=$text" -f state=closed
+  echo "watchdog: issue $number closed: nothing due longer than $HOURS hours"
+  exit 0
+fi
+if [ "$body" != "$text" ]; then  # (its state left as it is: a person who closed it while the same items are due is not overruled)
+  api done_ --method PATCH "repos/$REPOSITORY/issues/$number" -f "body=$text"
+  echo "watchdog: issue $number brought up to date, nothing newly due longer than $HOURS hours: nobody notified"
+  exit 0
+fi
+echo "watchdog: issue $number as it was: nothing changed"
