@@ -32821,6 +32821,7 @@ class TestTheControllerTool(unittest.TestCase):
         TestTheControllerTick.setUp(self)
         shutil.copy(REGISTRY / "tools/hive/controller.sh", self.tmp / "controller.sh")
         shutil.copy(TestTheControllerTick.SCRIPT, self.tmp / "controller-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/private-check.sh", self.tmp / "private-check.sh")  # (the skeleton the shown check is held to)
 
     def tool(self, *argv, answer="yes\n", tty=True):
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
@@ -32903,7 +32904,7 @@ class TestTheControllerTool(unittest.TestCase):
         # A set the tick's rules refuse: the config, and the record of the check, as they were.
         kept, conf_before = record.read_text(), self.file("conf")
         other = self.tmp / "other.check"
-        other.write_text(filled.read_text() + "#" * (1 << 20) + "\n")  # (past the tick's bound: its rules refuse it)
+        other.write_text(filled.read_text() + "#\n" * (1 << 19))  # (past the tick's bound: its rules refuse it)
         code, out, err = self.tool("set", self.P, f"private_check={other}")
         self.assertEqual(code, 2, (out, err))
         self.assertEqual((record.read_text(), self.file("conf")), (kept, conf_before), "a refused set changes neither")

@@ -89,12 +89,17 @@ case "$command" in
     echo "  - ${before:-$key (absent)}"
     echo "  + ${after:-$key (absent)}"
     if [ "$key" = private_check ] && [ -n "$value" ]; then  # (it runs on this machine: the person reads what they say yes to)
-      if grep -q -E '^# -+ FILLED by the bootstrap' "$shown" && grep -q -E '^# -+ FILLED \(end\)' "$shown"; then
+      # (the project's part alone when the rest is the hive's skeleton beside this script, byte for byte; else the whole)
+      if grep -q -E '^# -+ FILLED by the bootstrap' "$shown" && grep -q -E '^# -+ FILLED \(end\)' "$shown" && [ -f "$here/private-check.sh" ] \
+         && cmp -s <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$shown") \
+                   <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$here/private-check.sh"); then
         echo "the part of $value written for this project, which runs on this machine (the rest is the hive's skeleton):"
         sed -n '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/p' "$shown" | head -n 400 | tr -c '\n\t -~' '?'
       else
         echo "the whole of $value, which runs on this machine:"
         head -n 400 "$shown" | tr -c '\n\t -~' '?'
+        lines="$(wc -l < "$shown" | tr -d ' ')"
+        [ "${lines:-0}" -le 400 ] || echo "(and $((lines - 400)) more lines, not shown here: read them in $value before your yes)"
       fi
     fi
     confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
