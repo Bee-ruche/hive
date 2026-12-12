@@ -145,6 +145,14 @@ def check_manifest(raw):
     return manifest
 
 
+def shared_with_skeleton(manifest):
+    """The manifest's reference paths that are also skeleton paths, lie under one or hold one, sorted: what of the
+    reference's side every candidate's build also gets (container mounts of the skeleton). A project may share files
+    on purpose (drivers, headers, build scripts, the original sources a port links against); the judge and the doctor
+    say which, so that the project's architect sees each one."""
+    return sorted(p for p in manifest["reference"] if within(p, manifest["skeleton"]))
+
+
 def budget(manifest):
     """The worst case of a candidate's whole judgement, in seconds: every container at its time bound. The question
     about the tip itself needs less, and is asked the same: a project whose time does not fit a candidate's
@@ -296,14 +304,11 @@ def only_the_unit_differs(tip, candidate, files):
 
 @contextlib.contextmanager
 def bounded_folder(path, megabytes):
-    """A folder a container may write in, of bounded size: a memory file system of its own, gone when the step ends."""
-    os.mkdir(path)
-    container.mount_point("mount", "-t", "tmpfs", "-o", f"size={megabytes}m,nr_inodes=16384,mode=0777,nosuid,nodev", "tmpfs", path)
-    try:
-        yield path
-    finally:
-        container.mount_point("umount", path)
-        os.rmdir(path)
+    """A folder a container may write in, of bounded size: a memory file system of its own, gone when the step ends
+    (container.bounded: a failure to give it back is an error after a step that went well, and is said in the log, never
+    put in the place of the outcome, after a step that stopped)."""
+    with container.bounded(path, megabytes, 16384) as folder:
+        yield folder
 
 
 def launch(docker, command, mounts, pids, seconds, blame, what, entry=None):
@@ -495,6 +500,10 @@ def judge(args, work):
     unit = manifest["units"][args.unit]
     if sorted(args.task_file or []) != sorted(unit["files"]):
         raise JudgeError("the task's files are not exactly its unit's files")
+    shared = shared_with_skeleton(manifest)
+    if shared:
+        log("note: the manifest's reference paths also in a candidate's build (the skeleton), each to be meant: "
+            + ", ".join(shared))
     needed = budget(manifest)
     if needed > args.budget:
         raise JudgeError(f"the manifest's bounds add up to {needed} s, above the {args.budget} s a judgement of this project is given")

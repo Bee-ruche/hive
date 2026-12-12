@@ -66,7 +66,11 @@ by name and uses these names alone:
   host expects of the input, known to the plugin alone; the judge renames every input, `e0000`…, so a plug-in that
   needs to know which case an input is, a script's name or its reference, carries it in `expected`); `perturb(rng, files, prefix=None)`, a copy of `[(name, bytes)]`
   with a few bytes changed at random; `load_corpus(tooling, generator, folder, name_prefix="k")`, which runs the base's
-  generator (python, on the host) and reads the files it leaves, under neutral names (`k000`…).
+  generator (python, on the host) and reads the files it leaves, under neutral names (`k000`…). The generator and the folder
+  are plain relative paths under `bee/`, with no link at any level; the generator runs from the base's folder with no standard
+  input, no `PYTHON*` variable and no bytecode written, in a process group of its own ended after 900 s
+  (`inputs.GENERATOR_SECONDS`); the folder is read without following any link, 4,096 files and 512 MiB at most. Anything else
+  is the base's error (code 2).
 - `reading`: `JudgeError` (code 2: the environment, the base or the plugin is wrong), `Refusal` (code 1: B is refused),
   `clean(text)` (bytes from the container made safe to put in a message), and the `Outputs` view it is given:
   `require(side, path)` (the bytes, or a refusal if missing; for A's outputs, a `JudgeError`), `read(side, path)` (the bytes
@@ -221,7 +225,13 @@ Safety rules, checked by the common judge (adversarial review of 28 October):
 - disk and reads are bounded (ruche-0038): containers run with `--ulimit fsize` at `reading.OUTPUT_FILE_MAX` (256 MiB) and no
   log on the host's disk, which keeps the first MiB of their standard output and the last of their error; no output is read
   beyond that size, and writing without end fails the judgement. `--workdir` names the judge's work folder (a size-bounded
-  tmpfs, for one): filling it fails the judgement too.
+  tmpfs, for one): filling it fails the judgement too. Each variant's build writes on a memory file system of its own
+  (`container.bounded`: `judge.BUILD_MB`, 2,048 MiB, and `judge.BUILD_FILES`, 65,536 files; mounted as root or through
+  `sudo -n`, like the executions'), given back as soon as its program is copied out: a build that fills it fails (B's
+  refusal, the tip's fault for A), and what a build leaves never stays on the machine's disk, whoever owns it. The work
+  folder is removed at the end, and what cannot be removed is an error (code 2 after a judgement that went well; said in
+  the log after one that already stopped). B's listing with line numbers is read up to 32 MiB (`judge.LOCATED_MOST`); a
+  longer one says nothing.
 
 **The suspicious constructs.** `judge.json` lists 100 suspicious constructs at most (the rest: `suspicious_constructs_omitted`),
 the most serious first (`judge.SEVERITY`), each kind counted (`suspicious_constructs_by_type`), each detail cut to 300
@@ -312,9 +322,10 @@ declares such figures in `EXACT`, a tuple of names of its `METRICS` (each once; 
 For each of them (`judge.metrics_section`, `stats.exact_test`):
 - A and B must each give a number (finite, at most 1e15 in size as the hive keeps a figure, never a boolean or `None`) at
   every measured repetition, and the same number every
-  time. A figure missing, not a number, or that differs from one repetition to the next is not exact: the judge stops with an
-  error (code 2), whichever variant it is, and never accepts. The hive counts that failure as any other (it asks about the
-  tip itself; a candidate that keeps failing the judge while the tip passes is refused).
+  time. A figure missing, not a number, or that differs from one repetition to the next is not exact, and the judge never
+  accepts. A is read first: when A's figure is not exact, the judge stops with an error (code 2: the tip, the plugin or the
+  judge is wrong), and the hive counts that failure as any other (it asks about the tip itself). When A gave its one number
+  and B's figure is not exact, B is refused (code 1): the figure comes from B's own outputs.
 - B is better beyond doubt (`beyond_noise`) when its value is better than A's in the figure's direction, worse
   (`degradation_beyond_noise`) when A's is better; equal values are neither. No test, no threshold: one repetition is enough
   (`judge.repetitions` may be 1 for a project whose only proofs are exact figures; its timed figures then never pass the

@@ -168,6 +168,19 @@ class TestTheManifest(Base):
                          (["port/upper.c"], ["harness/blank_unit.c"], 2, "common"))
         self.assertEqual(reference.read_manifest(str(TOY)), manifest)
 
+    def test_the_reference_paths_a_candidates_build_also_gets_are_named(self):
+        """shared_with_skeleton: each reference path that is a skeleton path, lies under one or holds one; the toy shares
+        its harness and its build scripts' folder, never its original."""
+        self.assertEqual(reference.shared_with_skeleton(reference.check_manifest(MANIFEST)), ["bee/reference", "harness"])
+        for skeleton, shared in ((["harness/unit_driver.c", "bee/reference/build-unit"], ["bee/reference", "harness"]),
+                                 (["reference", "bee/reference/build-unit"], ["bee/reference", "reference"]),
+                                 (["reference/original.c", "bee/reference/build-unit"], ["bee/reference", "reference"]),
+                                 (["harnessed", "bee/reference/build-unit"], ["bee/reference"])):
+            with self.subTest(skeleton=skeleton):
+                self.assertEqual(reference.shared_with_skeleton({"reference": MANIFEST["reference"], "skeleton": skeleton}), shared)
+        self.assertEqual(reference.shared_with_skeleton({"reference": ["ref", "bee/reference/build-reference"],
+                                                         "skeleton": ["harness", "bee/reference/build-unit"]}), [])
+
     def test_anything_else_is_a_failure_to_judge(self):
         unit = MANIFEST["units"]["upper"]
         for wrong in ([], "x", {}, {**MANIFEST, "extra": 1}, {k: v for k, v in MANIFEST.items() if k != "runs"},

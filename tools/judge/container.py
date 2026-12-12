@@ -13,6 +13,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -277,11 +278,11 @@ def compile_stopwatch(docker, workdir):
     return stopwatch
 
 
-def give_back(root, quiet=False, mounted=True):
+def give_back(root, quiet=False, mounted=True, what="an execution's tmpfs", then="given back at the next launch, or an error then"):
     """An execution's tmpfs unmounted at once (never detached: one still in use is an error, ruche-0117) and its folder
     removed. With an exception already in flight (`quiet`), a failure here is said in the log and replaces nothing (a
     refusal stays a refusal, the judge's stop its stop); the folder then stays, and the next launch gives it back first
-    (`mounted` False: unmounted only if it still is), or stops with the error."""
+    (`mounted` False: unmounted only if it still is), or stops with the error. (`what`, `then`: the log's words.)"""
     try:
         if mounted or os.path.ismount(root):
             mount_point("umount", root)
@@ -289,7 +290,48 @@ def give_back(root, quiet=False, mounted=True):
     except (JudgeError, OSError, subprocess.SubprocessError) as error:
         if not quiet:
             raise
-        log(f"an execution's tmpfs could not be given back ({clean(str(error), 300)}): given back at the next launch, or an error then")
+        log(f"{what} could not be given back ({clean(str(error), 300)}): {then}")
+
+
+@contextlib.contextmanager
+def bounded(path, megabytes, inodes=16384, what="a bounded folder"):
+    """A new folder containers may write in (mode 0777), of bounded size and number of files: a memory file system of its
+    own, mounted on entry and given back on the way out (give_back), whoever owns what was written in it and whatever its
+    modes. Leaving normally, a failure to give it back is an error (JudgeError: the machine is not clean); leaving on an
+    exception (a refusal, a failure to judge, the judge's stop), that failure is said in the log and the exception in flight
+    stays what it is."""
+    os.mkdir(path)
+    try:
+        mount_point("mount", "-t", "tmpfs", "-o", f"size={int(megabytes)}m,nr_inodes={int(inodes)},mode=0777,nosuid,nodev,"
+                    f"uid={os.getuid()},gid={os.getgid()}", "tmpfs", path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.rmdir(path)
+        raise
+    try:
+        yield path
+    except BaseException:
+        give_back(path, quiet=True, what=what, then="the judgement's own outcome stands")
+        raise
+    give_back(path, what=what)
+
+
+def remove_tree(path, quiet=False):
+    """A folder of the judge removed with everything in it. What cannot be removed is an error (JudgeError: the machine is
+    not left clean), never silently left; with an exception already in flight (`quiet`), it is said in the log instead and
+    replaces nothing."""
+    if not os.path.lexists(path):
+        return
+    failed = []
+
+    def keep(_function, where, error):
+        failed.append(f"{where}: {error[1] if isinstance(error, tuple) else error}")
+    shutil.rmtree(path, **({"onexc": keep} if sys.version_info >= (3, 12) else {"onerror": keep}))
+    if failed:
+        message = f"{len(failed)} path(s) of the work folder could not be removed (first: {clean(failed[0], 300)})"
+        if not quiet:
+            raise JudgeError(message)
+        log(message)
 
 
 class Execution:

@@ -649,15 +649,21 @@ class TestExactFigures(unittest.TestCase):
         self.assertEqual((plain["exact"], plain["beyond_noise"], plain["verification_only"]), (False, False, True))
         self.assertEqual(self.section(a[:1], better[:1], repetitions=1)["frames"]["beyond_noise"], True)  # one repetition is enough
 
-    def test_an_exact_figure_that_is_not_is_the_judges_error(self):
+    def test_an_exact_figure_that_is_not_is_the_judges_error_when_A_is_not_and_Bs_refusal_when_B_alone_is_not(self):
         a = [{"frames": 10, "speed": 1}] * 3
         for b in ([{"frames": 9}, {"frames": 9}, {"frames": 8}], [{"frames": 9}, {}, {"frames": 9}], [{"frames": None}] * 3,
                   [{"frames": True}] * 3, [{"frames": 9}] * 2, [{"frames": 9}, {"frames": "9"}, {"frames": 9}]):
-            for first, second in ((a, b), (b, a)):
-                with self.subTest(a=first, b=second), self.assertRaisesRegex(reading.JudgeError, "the exact figure frames is not exact"):
-                    self.section(first, second)
+            with self.subTest(a=b, b=a), self.assertRaisesRegex(reading.JudgeError, "the exact figure frames is not exact: A ") as raised:
+                self.section(b, a)
+            self.assertIs(type(raised.exception), reading.JudgeError)
+            with self.subTest(a=a, b=b), self.assertRaisesRegex(reading.Refusal, "^the exact figure frames: B "):
+                self.section(a, b)
+            with self.subTest(a=b, b=b), self.assertRaisesRegex(reading.JudgeError, "the exact figure frames is not exact: A "):
+                self.section(b, b)  # (A first: whatever B gives, A's own failure is never B's refusal)
         with self.assertRaisesRegex(reading.JudgeError, "A did not give a number at each of the 3 repetitions"):
             self.section(a[:2], [{"frames": 9}] * 2)  # (fewer values than the repetitions, on both sides alike)
+        with self.assertRaisesRegex(ValueError, "direction"):
+            stats.exact_test([1], [1], "sideways", 1)
 
 
 class TestInputs(unittest.TestCase):
@@ -686,6 +692,195 @@ class TestInputs(unittest.TestCase):
         self.assertEqual(a, inputs.perturb(random.Random(1), corpus))
         self.assertEqual(sum(1 for x in a[0][1] if x), 3)
         self.assertEqual(a[1][1], b"")
+
+
+class TestCorpus(unittest.TestCase):
+    """inputs.load_corpus: the base's generator and corpus folder, plain paths under bee/ with no link anywhere; the
+    generator bounded in time with whatever it starts, its error stream's end in the message; the folder read without
+    following anything, bounded in files and bytes."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix="bee-corpus-")
+        self.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
+        os.makedirs(os.path.join(self.base, "bee", "corpus"))
+
+    def write(self, relative, text):
+        path = os.path.join(self.base, *relative.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def test_the_generators_files_read_in_order_under_neutral_names(self):
+        self.write("bee/corpus/helper.py", "WORDS = [b'one', b'two']\n")
+        self.write("bee/corpus/make.py", "import os, sys\nsys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\n"
+                                         "import helper\nassert sys.stdin.read() == ''\nos.makedirs('bee/corpus/data/b', exist_ok=True)\n"
+                                         "open('bee/corpus/data/b/z', 'wb').write(helper.WORDS[1])\nopen('bee/corpus/data/a', 'wb').write(helper.WORDS[0])\n"
+                                         "print('a line of its own')\n")
+        self.assertEqual(inputs.load_corpus(self.base, "bee/corpus/make.py", "bee/corpus/data"), [("k000", b"one"), ("k001", b"two")])
+        self.assertFalse(os.path.exists(os.path.join(self.base, "bee", "corpus", "__pycache__")), "no bytecode written")
+        self.write("bee/corpus/kept/x", "x")
+        self.assertEqual(inputs.load_corpus(self.base, None, "bee/corpus/kept", "q"), [("q000", b"x")])
+
+    def test_paths_outside_bee_or_not_plain_are_the_bases_error(self):
+        self.write("bee/corpus/make.py", "")
+        self.write("tools/make.py", "")
+        for generator in ("tools/make.py", "/bin/true", "bee/../tools/make.py", "bee/./corpus/make.py", "bee", "bee/corpus//make.py",
+                          "bee/corpus/make.py ", "bee\\corpus\\make.py", "bee/corpus/missing.py", "bee/corpus"):
+            with self.subTest(generator=generator), self.assertRaisesRegex(reading.JudgeError, "the corpus's generator"):
+                inputs.load_corpus(self.base, generator, "bee/corpus")
+        for folder in ("tools", "bee/../tools", "bee/corpus/make.py", "bee/corpus/none"):
+            with self.subTest(folder=folder), self.assertRaisesRegex(reading.JudgeError, "the corpus's folder"):
+                inputs.load_corpus(self.base, None, folder)
+
+    def test_a_link_at_any_level_is_the_bases_error(self):
+        self.write("elsewhere/make.py", "")
+        self.write("elsewhere/data/x", "x")
+        os.symlink(os.path.join(self.base, "elsewhere"), os.path.join(self.base, "bee", "linked"))
+        os.symlink(os.path.join(self.base, "elsewhere", "make.py"), os.path.join(self.base, "bee", "corpus", "make.py"))
+        for generator in ("bee/linked/make.py", "bee/corpus/make.py"):
+            with self.subTest(generator=generator), self.assertRaisesRegex(reading.JudgeError, "goes through a link"):
+                inputs.load_corpus(self.base, generator, "bee/corpus")
+        with self.assertRaisesRegex(reading.JudgeError, "goes through a link"):
+            inputs.load_corpus(self.base, None, "bee/linked/data")
+        self.write("bee/data/x", "x")
+        os.symlink(os.path.join(self.base, "elsewhere", "data", "x"), os.path.join(self.base, "bee", "data", "y"))
+        with self.assertRaisesRegex(reading.JudgeError, "the corpus's file bee/data/y cannot be read"):
+            inputs.load_corpus(self.base, None, "bee/data")
+        os.remove(os.path.join(self.base, "bee", "data", "y"))
+        os.symlink(os.path.join(self.base, "elsewhere", "data"), os.path.join(self.base, "bee", "data", "inner"))
+        with self.assertRaisesRegex(reading.JudgeError, "holds a link: bee/data/inner"):
+            inputs.load_corpus(self.base, None, "bee/data")
+        os.remove(os.path.join(self.base, "bee", "data", "inner"))
+        os.mkfifo(os.path.join(self.base, "bee", "data", "pipe"))
+        with self.assertRaisesRegex(reading.JudgeError, "bee/data/pipe cannot be read"):
+            inputs.load_corpus(self.base, None, "bee/data")
+
+    def test_the_generator_and_what_it_starts_end_at_its_time(self):
+        self.write("bee/corpus/slow.py", "import subprocess, sys, time\n"
+                                         "child = subprocess.Popen(['sleep', '60'])\nopen('child', 'w').write(str(child.pid))\n"
+                                         "sys.stderr.write('started\\n'); sys.stderr.flush()\ntime.sleep(60)\n")
+        start = time.monotonic()
+        with self.assertRaisesRegex(reading.JudgeError, r"corpus generator stopped at its time bound \(2 s\)"):
+            inputs.run_generator(self.base, "bee/corpus/slow.py", seconds=2)
+        self.assertLess(time.monotonic() - start, 20)
+        with open(os.path.join(self.base, "child")) as f:
+            child = int(f.read())
+        for _ in range(50):  # (its child, killed with its group, may take a moment to be gone)
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            with open(f"/proc/{child}/stat") as f:
+                if f.read().split(") ")[-1].startswith("Z"):  # (a zombie no one has reaped yet: ended)
+                    break
+            time.sleep(0.1)
+        else:
+            self.fail("the generator's child is still running")
+
+    def test_a_failing_generator_says_the_end_of_its_error_stream(self):
+        self.write("bee/corpus/fail.py", "import sys\nsys.stderr.write('x' * 100000 + 'the last words')\nsys.exit(3)\n")
+        with self.assertRaisesRegex(reading.JudgeError, "corpus generator failed: x+the last words$") as raised:
+            inputs.load_corpus(self.base, "bee/corpus/fail.py", "bee/corpus")
+        self.assertLess(len(str(raised.exception)), 1100)
+
+    def test_the_corpus_is_bounded_in_files_and_bytes(self):
+        for i in range(3):
+            self.write(f"bee/data/f{i}", "abcd")
+        with mock.patch.object(inputs, "CORPUS_FILES", 2), self.assertRaisesRegex(reading.JudgeError, "larger than 2 files"):
+            inputs.load_corpus(self.base, None, "bee/data")
+        with mock.patch.object(inputs, "CORPUS_BYTES", 11), self.assertRaisesRegex(reading.JudgeError, "or 11 bytes"):
+            inputs.load_corpus(self.base, None, "bee/data")
+        with mock.patch.object(inputs, "CORPUS_FILES", 3), mock.patch.object(inputs, "CORPUS_BYTES", 12):
+            self.assertEqual(len(inputs.load_corpus(self.base, None, "bee/data")), 3)
+        os.makedirs(os.path.join(self.base, "bee", "empty"))
+        with self.assertRaisesRegex(reading.JudgeError, "empty corpus"):
+            inputs.load_corpus(self.base, None, "bee/empty")
+
+
+class TestBoundedFolders(unittest.TestCase):
+    """container.bounded and container.remove_tree, the mounts played (no root needed): what a folder's clean-up does when
+    the step went well, and when an outcome is already in flight."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="bee-bounded-")
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+
+    @staticmethod
+    def played(asked, failing=()):
+        def mount_point(*command, timeout=None):
+            asked.append(command)
+            if command[0] == "umount":
+                if command[-1] in failing:
+                    raise reading.JudgeError("umount of a folder failed: target is busy")
+                for name in os.listdir(command[-1]):
+                    shutil.rmtree(os.path.join(command[-1], name))
+        return mount_point
+
+    def test_mounted_bounded_and_given_back(self):
+        asked, path = [], os.path.join(self.dir, "build-B")
+        with mock.patch.object(container, "mount_point", side_effect=self.played(asked)):
+            with container.bounded(path, 2048, 65536) as folder:
+                self.assertEqual(folder, path)
+                os.makedirs(os.path.join(folder, "obj"))
+        self.assertEqual(asked[0][:4], ("mount", "-t", "tmpfs", "-o"))
+        self.assertTrue(asked[0][4].startswith("size=2048m,nr_inodes=65536,mode=0777,nosuid,nodev,uid="), asked[0][4])
+        self.assertEqual(asked[1], ("umount", path))
+        self.assertFalse(os.path.exists(path))
+
+    def test_a_folder_not_given_back_is_an_error_after_a_step_that_went_well_and_never_replaces_an_outcome(self):
+        path = os.path.join(self.dir, "out")
+        with mock.patch.object(container, "mount_point", side_effect=self.played([], failing=(path,))):
+            with self.assertRaisesRegex(reading.JudgeError, "target is busy"):
+                with container.bounded(path, 16):
+                    pass
+        os.rmdir(path)
+        for outcome in (reading.Refusal("B's own"), reading.JudgeError("the tip's"), judge.OutOfTime("stopped")):
+            with self.subTest(outcome=outcome), mock.patch.object(container, "mount_point", side_effect=self.played([], failing=(path,))), \
+                    contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(type(outcome)) as raised:
+                with container.bounded(path, 16, what="B's build folder"):
+                    raise outcome
+            self.assertIs(raised.exception, outcome)
+            self.assertIn("B's build folder could not be given back", said.getvalue())
+            os.rmdir(path)
+
+    def test_a_mount_that_fails_leaves_no_folder(self):
+        path = os.path.join(self.dir, "out")
+
+        def refused(*command, timeout=None):
+            raise reading.JudgeError("mount of an execution's tmpfs failed (root or sudo -n required)")
+        with mock.patch.object(container, "mount_point", side_effect=refused), self.assertRaises(reading.JudgeError):
+            with container.bounded(path, 16):
+                self.fail("entered")
+        self.assertFalse(os.path.exists(path))
+
+    def test_what_cannot_be_removed_is_an_error_or_said_when_an_outcome_is_in_flight(self):
+        path = os.path.join(self.dir, "work")
+        os.makedirs(os.path.join(path, "left"))
+
+        def failing(folder, **handler):
+            (function,) = handler.values()
+            function(os.rmdir, os.path.join(folder, "left"), PermissionError(13, "Permission denied"))
+        with mock.patch.object(container.shutil, "rmtree", side_effect=failing):
+            with self.assertRaisesRegex(reading.JudgeError, r"1 path\(s\) of the work folder could not be removed \(first: .*left: "):
+                container.remove_tree(path)
+            with contextlib.redirect_stderr(io.StringIO()) as said:
+                container.remove_tree(path, quiet=True)
+            self.assertIn("could not be removed", said.getvalue())
+        container.remove_tree(path)
+        self.assertFalse(os.path.exists(path))
+        container.remove_tree(path)  # (nothing there: nothing to do)
+
+    @unittest.skipIf(os.geteuid() == 0, "root removes whatever the modes")
+    def test_a_folder_the_judge_cannot_empty_is_an_error(self):
+        path = os.path.join(self.dir, "work")
+        os.makedirs(os.path.join(path, "kept"))
+        with open(os.path.join(path, "kept", "file"), "w") as f:
+            f.write("x")
+        os.chmod(os.path.join(path, "kept"), 0o555)
+        self.addCleanup(os.chmod, os.path.join(path, "kept"), 0o755)
+        with self.assertRaisesRegex(reading.JudgeError, "could not be removed"):
+            container.remove_tree(path)
 
 
 class TestPlugin(unittest.TestCase):
@@ -1645,6 +1840,40 @@ class TestOrderAndFingerprints(unittest.TestCase):
                                        + (["--seed", seed] if seed else []) + (["--order-seed", order_seed] if order_seed else [])), 0)
         return json.loads(output_text.getvalue()), emulated
 
+    def test_each_build_on_a_bounded_folder_given_back_before_any_execution(self):
+        """Each variant's build writes on a memory file system of its own (judge.BUILD_MB, BUILD_FILES), mounted before its
+        build and given back once both variants' programs are copied out, before the first execution's; the work folder is
+        then removed whole."""
+        asked, built, real = [], [], container.mount_point
+
+        def recorded(*command, timeout=None):
+            asked.append(command)
+            return real(*command, timeout=timeout)
+
+        def build(docker, plugin, sources, tooling, output, label, workdir):
+            built.append((label, os.path.ismount(output), oct(os.stat(output).st_mode & 0o777)))
+            os.makedirs(os.path.join(output, "obj", "deep"))
+            return surveys()
+        work = tempfile.mkdtemp(prefix="bee-builds-")
+        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+        base, emulated, output_text = self.base, EmulatedDocker(), io.StringIO()
+        with mock.patch.dict(os.environ), mock.patch.object(judge.shutil, "which", return_value="/usr/bin/docker"), \
+                mock.patch.object(judge.container, "build_image", return_value="image"), \
+                mock.patch.object(judge.container, "image_id", return_value="sha256:" + "0" * 64), \
+                mock.patch.object(judge, "variant", side_effect=emulated_variant), \
+                mock.patch.object(judge.container, "Docker", return_value=emulated), \
+                mock.patch.object(judge.container, "compile_stopwatch", side_effect=lambda docker, workdir: empty_open_folder(workdir)), \
+                mock.patch.object(judge, "build", side_effect=build), mock.patch.object(container, "mount_point", side_effect=recorded), \
+                contextlib.redirect_stdout(output_text), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(judge.main(["--tooling", base, "--source-a", base, "--source-b", base, "--repetitions", "3",
+                                         "--seed", "00" * 16, "--workdir", work]), 0)
+        self.assertEqual(built, [("A", True, "0o777"), ("B", True, "0o777")])
+        points = [(c[0], os.path.basename(c[-1])) for c in asked]
+        self.assertEqual(points[:4], [("mount", "build-A"), ("mount", "build-B"), ("umount", "build-B"), ("umount", "build-A")])
+        self.assertTrue(asked[0][4].startswith(f"size={judge.BUILD_MB}m,nr_inodes={judge.BUILD_FILES},"), asked[0][4])
+        self.assertEqual({p for p in points[4:]}, {("mount", "execution"), ("umount", "execution")})
+        self.assertEqual(os.listdir(work), [])
+
     def test_drawn_order_and_processor_time(self):
         """The order is drawn at each repetition, the same for A and B, from its own seed (secrets, independent of the
         inputs' seed) recorded in judge.json, and is the order run; each scenario's CPU time is the one chrono measured; one
@@ -2407,6 +2636,35 @@ class TestTheBasesFailuresAndTheTime(unittest.TestCase):
         tip = self.toy_copy("tip", lambda tree: (os.remove(os.path.join(tree, "rle.h")), os.symlink("/etc/hostname", os.path.join(tree, "rle.h"))))
         with self.assertRaisesRegex(judge.TipFault, "rle.h: symbolic link refused"):
             judge.copy_tooling(tip, tip, os.path.join(self.dir, "tooling"), plugin)
+
+    def test_Bs_listing_with_line_numbers_read_to_its_bound_and_no_further(self):
+        """located.txt, which only says where a hit is: read up to judge.LOCATED_MOST; a longer one says nothing, and is no
+        refusal."""
+        plugin = toy_plugin.Project({})
+        sources = judge.copy_sources(TOY, os.path.join(self.dir, "sources"), plugin.SOURCES, plugin.REQUIRED_SOURCES)
+        self.assertEqual(judge.LOCATED_MOST, 32 << 20)
+
+        def leave(size):
+            def left(command, mounts):
+                folders = {target: host for host, target, _ in mounts}
+                if "/output" in folders:
+                    os.makedirs(os.path.join(folders["/output"], "obj"), exist_ok=True)
+                    for name in ("obj/rle.o", "execution"):
+                        with open(os.path.join(folders["/output"], name), "wb") as f:
+                            f.write(b"\x7fELF")
+                else:
+                    for name in ("symbols.txt", "sections.txt", "disassembly.txt"):
+                        with open(os.path.join(folders["/surveys"], name), "w") as f:
+                            f.write("rle.o:     file format elf64-x86-64\n")
+                    with open(os.path.join(folders["/surveys"], "located.txt"), "w") as f:
+                        f.write("x" * size)
+                return subprocess.CompletedProcess(command, 0, b"", b"")
+            return left
+        with mock.patch.object(judge, "LOCATED_MOST", 64):
+            for size, said in ((64, "x" * 64), (65, "")):
+                with self.subTest(size=size):
+                    found = judge.build(self.Stand(leave(size)), plugin, sources, TOY, os.path.join(self.dir, f"b{size}"), "B", self.dir)
+                    self.assertEqual(found["located"], said)
 
     def test_a_build_or_its_surveys_failing_or_stopped_at_its_time(self):
         """A's: the tip's fault; B's: a refusal; Docker's own failure: the machine's. Each under a clock inside, 30 s after

@@ -84,6 +84,10 @@ IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 PREFIX = re.compile(r"[A-Za-z][A-Za-z0-9]{0,30}_")  # a word followed by « _ »: an identifier boundary
 ALLOWED_MAX = 64
 SUSPICIOUS_MAX = 100  # judge.json lists at most this many suspicious constructs and counts the rest (suspicious_constructs_omitted)
+# Each variant's build writes on a memory file system of its own (container.bounded): at most this many megabytes and files.
+BUILD_MB, BUILD_FILES = 2048, 65536
+# The most read of B's listing with line numbers (located.txt): it only says where a hit is, and a longer one says nothing.
+LOCATED_MOST = 32 << 20
 # Kinds of suspicious construct, the most serious first: judge.json lists them in this order, and counts each kind (ruche-0117).
 SEVERITY = ("incomplete_analysis", "architecture", "forbidden_call", "forbidden_symbol", "instruction", "bytes", "section", "symbol",
             "defined_symbol", "external_call", "source")
@@ -380,7 +384,7 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
         surveys["objects"] = [(o, require(obj_folder, o)) for o in objects]
         surveys["program"] = [("execution", require(output, "execution"))]
         try:  # (only says where: a listing missing or too large says nothing, and counts nothing)
-            surveys["located"] = (read_output(surveys_folder, "located.txt", 256 << 20) or b"").decode("utf-8", "replace") if label == "B" else ""
+            surveys["located"] = (read_output(surveys_folder, "located.txt", LOCATED_MOST) or b"").decode("utf-8", "replace") if label == "B" else ""
         except Refusal:
             surveys["located"] = ""
     except Refusal as error:
@@ -615,7 +619,16 @@ def variant(build_folder, folder):
 def erase(*groups):
     for group in groups:
         for folder in (group.values() if isinstance(group, dict) else group):
-            shutil.rmtree(folder, ignore_errors=True)
+            container.remove_tree(folder)
+
+
+def cleared(keep, workdir, quiet=False):
+    """The work folder at the judgement's end: kept with --keep (its builds' memory file systems already given back), else
+    removed, and what cannot be removed is an error (container.remove_tree; `quiet`: an outcome is already in flight)."""
+    if keep:
+        log(f"work folder kept: {workdir}")
+    else:
+        container.remove_tree(workdir, quiet=quiet)
 
 
 def counted_integer(n):
@@ -768,9 +781,14 @@ def judged(args, parser, beginning):
         source_b = copy_sources(args.source_b, os.path.join(workdir, "sources-B"), plugin.SOURCES, plugin.REQUIRED_SOURCES)
         tools = copy_tooling(tooling, source_a, os.path.join(workdir, "tooling"), plugin)
         stopwatch = container.compile_stopwatch(docker, workdir)
-        builds = {v: os.path.join(workdir, f"build-{v}") for v in "AB"}
-        surveys = {"A": build(docker, plugin, source_a, tools, builds["A"], "A", workdir),
-                   "B": build(docker, plugin, source_b, tools, builds["B"], "B", workdir)}
+        # Each build writes on a memory file system of its own, bounded (BUILD_MB, BUILD_FILES) and given back once the
+        # variant's program is copied out: what a build leaves, whoever owns it, never stays on the machine's disk.
+        with contextlib.ExitStack() as held:
+            builds = {v: held.enter_context(container.bounded(os.path.join(workdir, f"build-{v}"), BUILD_MB, BUILD_FILES,
+                                                              f"{v}'s build folder")) for v in "AB"}
+            surveys = {"A": build(docker, plugin, source_a, tools, builds["A"], "A", workdir),
+                       "B": build(docker, plugin, source_b, tools, builds["B"], "B", workdir)}
+            variants = {v: variant(builds[v], os.path.join(workdir, f"variant-{v}")) for v in "AB"}
         log("A and B compiled in the container")
 
         suspects = analysis.analyse(surveys["A"], surveys["B"], texts_of(source_a), texts_of(source_b),
@@ -791,8 +809,7 @@ def judged(args, parser, beginning):
         seed = bytes.fromhex(args.seed) if args.seed else secrets.token_bytes(16)
         rng = random.Random(int.from_bytes(seed, "big"))
         corpus = plugin.corpus(tooling)
-        run = container.Execution(docker, stopwatch, {v: variant(builds[v], os.path.join(workdir, f"variant-{v}"))
-                                                      for v in "AB"}, workdir)
+        run = container.Execution(docker, stopwatch, variants, workdir)
         compared = 0
 
         # 1. Verification: the plugin chooses the inputs (corpus, drawn at random, invalid) and the rule.
@@ -972,11 +989,10 @@ def judged(args, parser, beginning):
                           "steps": steps},
         }
         report["duration_s"] = round(time.time() - beginning, 1)
-    finally:
-        if args.keep:
-            log(f"work folder kept: {workdir}")
-        else:
-            shutil.rmtree(workdir, ignore_errors=True)
+    except BaseException:  # (the outcome in flight, a refusal, an error or the judge's stop, stays what it is)
+        cleared(args.keep, workdir, quiet=True)
+        raise
+    cleared(args.keep, workdir)
 
     stats.show_table(report)
     text = write_report(args.json, report)
@@ -985,7 +1001,8 @@ def judged(args, parser, beginning):
 
 
 EXACT_METHOD = ("an exact figure (the plugin's EXACT) takes no statistical test: A must give one and the same number at every measured "
-                "repetition, and B too, or the judge stops with an error (code 2: never an acceptance); B is better beyond doubt when "
+                "repetition, or the judge stops with an error (code 2: never an acceptance); then B must too, or B is refused (code 1, "
+                "its own outputs give the figure); B is better beyond doubt when "
                 "its value is better than A's. A figure no scenario returns is read on verification alone, one run of each variant, "
                 "the same value at every repetition")
 
@@ -1007,6 +1024,10 @@ def metrics_section(metrics, exact, measurements, without_measurement, repetitio
         if name in exact:  # (first: a value that is no number is said so, before any statistic reads it)
             try:
                 verdict = stats.exact_test(values_a, values_b, direction, repetitions)
+            except stats.NotExact as error:
+                if error.side == "B":  # (A gave one and the same number each time: what B's own outputs give is B's)
+                    raise Refusal(f"the exact figure {clean(name, 60)}: {error}") from None
+                raise JudgeError(f"the exact figure {clean(name, 60)} is not exact: {error}: the plugin or the judge is wrong") from None
             except ValueError as error:
                 raise JudgeError(f"the exact figure {clean(name, 60)} is not exact: {error}: the plugin or the judge is wrong") from None
         a, b = stats.summary(values_a), stats.summary(values_b)
