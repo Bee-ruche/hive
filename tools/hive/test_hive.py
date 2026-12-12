@@ -32946,6 +32946,10 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual(code, 2, (out, err))
         self.assertEqual((record.read_text(), self.file("conf")), (kept, conf_before), "a refused set changes neither")
         self.assertEqual(self.tool("digest", self.P)[0], 0, "and the check read before still holds")
+        long = self.tmp / "long.check"  # (a project's part longer than the view: what is not shown is said)
+        long.write_text(skeleton.replace('PROJECT=""', 'PROJECT="Bee-ruche/toy"' + "\n# a line of the project's" * 450))
+        code, out, err = self.tool("set", self.P, f"private_check={long}")
+        self.assertIn("more lines of it, not shown here", out, (code, err))
 
     def test_release_is_the_persons_at_their_terminal(self):
         commit = "d" * 40

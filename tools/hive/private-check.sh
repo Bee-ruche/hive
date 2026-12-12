@@ -184,7 +184,7 @@ verdict() {  # verdict: the trusted comparison's own word, /keep/word: same 0, d
 }
 
 safe_out() {  # safe_out: the unit's /out copied to out.safe: directories and plain files alone (no link, no device, no pipe),
-  # OUT_FILES_MOST files and OUT_BYTES_MOST bytes at most; status 1 for anything else
+  # OUT_FILES_MOST entries (files and folders) and OUT_BYTES_MOST bytes at most; status 1 for anything else
   # (the walk listed whole first: a walk that failed is a CANNOT, never a shorter copy the trusted side reads as differs)
   local entry rel count=0 size=0 one listing="$EXCHANGE/out.list"
   chmod -R u+w "$EXCHANGE/out.safe" 2>/dev/null; rm -rf "$EXCHANGE/out.safe" "$listing"; mkdir "$EXCHANGE/out.safe" || return 1
@@ -192,9 +192,10 @@ safe_out() {  # safe_out: the unit's /out copied to out.safe: directories and pl
   while IFS= read -r -d '' entry; do
     rel="${entry#"$EXCHANGE/out/"}"
     if [ -L "$entry" ]; then rm -f "$listing"; return 1
-    elif [ -d "$entry" ]; then mkdir -p "$EXCHANGE/out.safe/$rel" || { rm -f "$listing"; return 1; }
+    fi
+    count=$((count + 1)); [ "$count" -le "$OUT_FILES_MOST" ] || { rm -f "$listing"; return 1; }   # (folders counted too)
+    if [ -d "$entry" ]; then mkdir -p "$EXCHANGE/out.safe/$rel" || { rm -f "$listing"; return 1; }
     elif [ -f "$entry" ]; then
-      count=$((count + 1)); [ "$count" -le "$OUT_FILES_MOST" ] || { rm -f "$listing"; return 1; }
       one="$(wc -c < "$entry" | tr -d ' ')"; [[ "$one" =~ ^[0-9]+$ ]] || { rm -f "$listing"; return 1; }
       size=$((size + one)); [ "$size" -le "$OUT_BYTES_MOST" ] || { rm -f "$listing"; return 1; }
       cp "$entry" "$EXCHANGE/out.safe/$rel" || { rm -f "$listing"; return 1; }

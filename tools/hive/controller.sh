@@ -95,6 +95,8 @@ case "$command" in
                    <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$here/private-check.sh"); then
         echo "the part of $value written for this project, which runs on this machine (the rest is the hive's skeleton):"
         sed -n '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/p' "$shown" | head -n 400 | tr -c '\n\t -~' '?'
+        lines="$(sed -n '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/p' "$shown" | wc -l | tr -d ' ')"
+        [ "${lines:-0}" -le 400 ] || echo "(and $((lines - 400)) more lines of it, not shown here: read them in $value before your yes)"
       else
         echo "the whole of $value, which runs on this machine:"
         head -n 400 "$shown" | tr -c '\n\t -~' '?'
@@ -105,15 +107,18 @@ case "$command" in
     confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
     # One set at a time; the new config made beside the old one and put in its place by a rename; the old one kept to put back.
     mkdir "$base.set-lock" 2> /dev/null || stop "another set of this project goes ($base.set-lock: remove it if none does)"
-    trap 'rm -f "${new:-}" "${shown:-}"; rmdir "$base.set-lock" 2> /dev/null' EXIT
+    trap 'rm -f "${new:-}" "${shown:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
     new="$(mktemp "$conf.new.XXXXXX")" || stop "the new config could not be written"
     { grep -a -v "^$key=" "$conf" | tr -d '\r'; [ -z "$after" ] || printf '%s\n' "$after"; } > "$new" || stop "the new config could not be written"
     # (the private check the person read and said yes to: the SHA-256 of the bytes shown, which digest and the tick hold it
     # to; put in place with the config, and put back with it)
     had_record=0; [ ! -f "$base.check-confirmed" ] || { cp -p "$base.check-confirmed" "$base.check-confirmed.previous" && had_record=1; } \
       || stop "the private check's record could not be kept"
-    if [ -n "$shown" ]; then file_sha256 "$shown" > "$base.check-confirmed.new" && mv -f "$base.check-confirmed.new" "$base.check-confirmed" \
-      || stop "the private check's SHA-256 could not be kept"; fi
+    if [ -n "$shown" ]; then
+      sum="$(file_sha256 "$shown")"; [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || stop "the private check's SHA-256 could not be made"
+      printf '%s\n' "$sum" > "$base.check-confirmed.new" && mv -f "$base.check-confirmed.new" "$base.check-confirmed" \
+        || stop "the private check's SHA-256 could not be kept"
+    fi
     if ! { cp -p "$conf" "$conf.previous" && mv -f "$new" "$conf"; }; then
       if [ "$had_record" = 1 ]; then mv -f "$base.check-confirmed.previous" "$base.check-confirmed"; else rm -f "$base.check-confirmed"; fi
       stop "the new config could not be put in place"
