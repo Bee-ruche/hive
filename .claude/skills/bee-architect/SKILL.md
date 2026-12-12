@@ -11,6 +11,18 @@ a branch of the project's own repository. You turn « I have a project » into �
 and check; the architect decides. The hive's design is in `docs/protocol.md` and what a project holds in
 `docs/hosting.md`; read their first sections once. `docs/architect.md` gives the same path to a person.
 
+**The path, in five steps** (`docs/architect.md`, "Your path, in five steps"): 1. does it fit (the first sections);
+2. the judge (sections 1 to 3 and 5); 3. the files and the first run (sections 4, 6 and 7); 4. the controller
+(section 11); 5. inviting (section 8, on the founder's word). Tell the architect, at each step, where they are, what
+they decide in it, and about how long it takes.
+
+**Defaults first, with a reason each.** For every choice of a step, propose a value from your reading of the project and
+of the machine (the judge's kind, the step and the bounds from `hive measure`, the preset, the orders, the pace, the
+models), each with one line on why, and ask one « oui » for the set; the architect names any one to change. Offer the
+full list of a step's settings (`docs/settings-guide.md`: what each does, its default, how you chose it, when to change
+it, what changing it risks) only when the architect asks for it (« options avancées », « advanced options »), or when
+a value you propose is one they question.
+
 You work on **a clone of the project's own repository**, on a machine of the architect's, in a conversation with
 them. `<CLONE>` is that clone's path and `<PROJECT>` the project's repository as `owner/name`, both from the
 architect's words and from nothing else; if they name none, ask. `hive` below means
@@ -88,7 +100,7 @@ architect read so:
 - **Every change to the files of `<published>` and `<branch>` goes by pull request** on `<PROJECT>`, never by a
   direct push. "Show the architect each file" is the pull request. It is merged as the person's brief says, after the
   reads and checks it names. The session approves no review of its own pull request. One that changes `.github/`
-  (the pin) or `hive/project.json` is merged by the person, or by the session only where their brief says it may
+  (the pin), `hive/project.json` or `hive/controller.json` is merged by the person, or by the session only where their brief says it may
   merge that one: never by a bypass of a rule, nor on its own approval; where a rule would block it, the person
   merges. Making a branch this guide names (`<branch>` from `<published>`, `hive-state`) is a push, with the
   person's yes; a pull request's own branch (`cutter/<the date>`, `publish/<sha>`) is part of that pull request.
@@ -120,7 +132,7 @@ architect read so:
   `tools/hive/publish.sh --sha <that commit>`, which opens `publish/<sha>` and its pull request, merges it plainly with
   `--merge` once green, mergeable and between runs (never `--admin`, never by a bypass of `<published>`'s rule), then brings `<published>` into `<branch>`, one step per call. The
   session passes `--merge` only where the person's brief lets it merge publications; a pull request that changes
-  `.github/` or `hive/project.json` (`state=person`) waits for the person, as above, and the session tells them. A commit
+  `.github/`, `hive/project.json` or `hive/controller.json` (`state=person`) waits for the person, as above, and the session tells them. A commit
   that fails the check is reverted on `<branch>` by pull request, its subject written as a new task ("9. What stays the
   architect's work"), and nothing after it is published until the revert lands. The session tells the person, in its
   tick's reply, only what needs their answer (a PERSON or stuck pull request, a task released by all, a pin, a lost commit,
@@ -681,6 +693,7 @@ otherwise, even where your tools could: a rule that guards the project is set by
 The first run shows what nothing before it could: the run's rights on the repository, the judge on a hosted runner,
 its times (`docs/hosting.md`, "What could not be tried here"). A judge that refuses the architect's own honest work,
 or a sandbox their worker cannot run, is mended before anyone else is asked in.
+Then section 11: the project's controller, so that the project moves on without the architect's prompting.
 
 ## 8. Inviting
 
@@ -697,9 +710,9 @@ and so does opening a project to any account (the `open` preset). Say so to the 
   The preset trusts every invited account (`members.all_trusted` true: people the architect knows, whom no guard meant
   for unknown accounts holds back); where some invited accounts are not known to the architect, set it false and name
   the known ones in `members.trusted` (`docs/architect.md`, "Three levels of trust"). The judge holds for all of them.
-- **The cutter**: once tasks exist and the charter is written, the architect schedules it once a day, with its own
-  guide, `.claude/skills/bee-cutter/`, under their account. Its prompt names the project, and says whether the
-  commit the caller pins holds probes: the cutter publishes none until it is told so.
+- **The cutter**: once tasks exist and the charter is written, the project's controller (section 11) runs it when the
+  backlog runs low, with its own guide, `.claude/skills/bee-cutter/`, under the architect's account; no schedule of its
+  own. Its brief says whether the commit the caller pins holds probes: the cutter publishes none until it is told so.
 - **The people**: the architect sends them `docs/join.md` and the project's name; you invite no one and write to no
   one. To the people the project trusts (`members.trusted`, or every member with `members.all_trusted`), the
   architect sends join.md's trusted line ("The trusted line"), which each pastes themselves: their assistant then
@@ -933,7 +946,96 @@ with 2 and `hive: --project: one of the projects hive/projects.json lists`. List
      still stretches apart from moving ones, one family of cases, one clock or scene at a time. Where no figure moves
      with part of the work, the judge needs one first (`docs/cutter.md`, "Deals given back").
 - A schedule disabled: the architect enables it on the workflow's page.
+- No controller yet (the doctor's NOTE `controller`): section 11, once the project runs.
 - Then section 9, and your report.
+
+## 11. The controller: the project moves on with no prompt from the architect
+
+Once the first run has worked (section 7), install the project's controller (`docs/controller.md`): a tick the
+person's scheduler runs, which wakes an AI session only when something is due, and which acts by the standing orders
+the person chose. Every step below is with the architect, in this conversation; nothing of it is done in their absence.
+A system change (a cron line, a scheduled task of Windows, a launchd agent) is theirs to make: you print it, they
+install it.
+
+1. **The machine.** Say what you find, and check each value live:
+   - the system and the shell (Git Bash on Windows, Terminal on macOS, a Linux shell);
+   - `gh`: its whole path (`command -v gh`), the account it answers as (`gh api user --jq .login`), and, where the
+     architect keeps a second account on this machine, the config folder (`GH_CONFIG_DIR`) whose active account is the
+     project's publisher;
+   - Docker: that it answers (`docker version`), its folder (`dirname "$(command -v docker)"`), and the limits the
+     architect gives it (CPUs, memory, how many containers at most): ask them; propose 2, 2g and 3 when they have none
+     in mind, and say that the most counts every container of the machine, the architect's own included (a tick that
+     finds as many waits, and `controller.sh show` says so);
+   - the scheduler: the operating system's (cron, the Task Scheduler, launchd), and whether a headless AI runs here
+     (`claude -p` for Claude: `command -v claude`, and its folder); else the AI's own scheduled tasks.
+2. **The config.** Take the hive into the controller's clone and the commit the hive advises:
+   ```bash
+   git clone --quiet --no-checkout https://github.com/Bee-ruche/hive ~/.hive/controller/hive
+   : > ~/.hive/controller/hive/.git/hive-controller-clone
+   git -C ~/.hive/controller/hive show origin/main:hive/pins.json      # its "advised": forty hexadecimal digits
+   git -C ~/.hive/controller/hive checkout --quiet --detach <advised>
+   ls ~/.hive/controller/hive/tools/hive/controller-tick.sh
+   ```
+   When that commit holds no `controller-tick.sh`, stop here: the hive does not advise its controller yet, and every
+   tick would say `CANNOT advised`; tell the architect, and do the rest once it does. Draw the machine's id
+   (`head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'`), and write `~/.hive/controller/<owner>__<name>.conf` (lower
+   case) with every key of `docs/controller.md`'s table ("The machine's config") that is not marked optional,
+   each with its reason in one line: `mode` (`os-scheduler` when a headless AI runs here), `pace_minutes` (the project's `next_minutes`, or the nearest
+   above it that divides 60 for cron), `tick_timeout` (`900`: the image's first build takes minutes), and the values of
+   step 1. Then `bash ~/.hive/controller/hive/tools/hive/controller.sh digest <owner/name>`: its rules must hold.
+3. **The orders.** Propose each order with its default and one line on why for this project (`docs/controller.md`,
+   "The standing orders"; `docs/settings-guide.md`): `publish` no until the private check of step 4 passes its runs (then
+   proposed `yes` by a second pull request, step 4, which the person merges or not); `records_cross` on for a records judge, off otherwise; `measure` ask; `pin` ask; `alarm_hours` 6
+   (a working day's morning sees what waited the night). Write all eleven keys in the file, each with its value said
+   (`publish`, `revert`, `cut`, `recut_released`, `records_cross`, `regressions`, `pin`, `measure`, `report`, `paused`,
+   `alarm_hours`), never one left to its default unsaid, and show the file whole: the architect's « oui » is to what runs.
+   Then open its pull request on `<published>`, which the person merges (a change of the controller's orders is theirs,
+   as the settings are).
+4. **The private check.** Write the command (outside the repository) that checks an accepted commit as the charter's
+   procedure says, by the contract `docs/controller.md` gives ("The private check, run by the tick"); name it in the
+   config (`controller.sh set <owner/name> private_check=<its whole path>`); run it on the current tip (it must print
+   `PASS` and end with 0) and, where the project has one, on a commit known to be wrong (`FAIL`, 1). Then print the
+   digest again (`controller.sh digest <owner/name>`): it covers the check, and the entry of step 5 carries this one.
+   Then propose `publish: yes` by a second pull request on the orders, which the person merges or not. Without a
+   check, `publish` stays `no` and every acceptance is told to the person.
+5. **The schedule**, in the cheapest mode the machine offers (`docs/controller.md`, "The schedule": the entries of
+   cron, launchd and the Task Scheduler, word for word):
+   - **the system's scheduler and a headless AI** (a quiet tick costs no model call): print the one entry for the
+     person to install, every `pace_minutes`, which runs
+     `bash ~/.hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest <digest>` (with `--path` for the
+     folders of step 1 where the scheduler's PATH lacks them): it runs the tick, and the session only when the tick
+     ends with 10, its prompt read from the hive's own `docs/controller.md`. Never write the prompt, nor a script of
+     your own, into the entry or a file: the entry holds nothing else. The session's rights are the hive's own
+     settings file, which `controller-run.sh` gives it (`docs/controller.md`, "The session's rights"): show it to the
+     person, and add nothing of it to their user-level settings, which every other session of theirs would inherit;
+     never a flag that skips the AI's permissions;
+   - **the AI's own scheduler** (each tick one short session): create the task with the person's yes, its prompt the
+     session's, step 0 included, its pace and its model named.
+   Say what each costs: no model call when quiet in the first, one short session a tick in the second; and, for both,
+   the image's build (a few minutes and about a gigabyte of disk, once per hive commit), a container of the config's
+   CPUs and memory for some seconds each tick, and the watchdog's run each hour on GitHub Actions (free for a public
+   repository).
+6. **The watchdog**: the project's own workflow that keeps the issue « Hive: action due » when an item stays due
+   longer than `alarm_hours`, which works when the machine is off (`docs/hosting.md`, "The watchdog: one issue, kept by
+   the hour"). When the hive's clone at the advised commit holds no `tools/hive/watchdog.sh` (or the caller's pin
+   holds none), stop here and say so: the watchdog waits for a pin that holds it. By one pull request the person merges
+   (a change of `.github/`): the hive's
+   `examples/project/.github/workflows/watchdog.yml` copied to `.github/workflows/watchdog.yml`, the forty zeros of its
+   `COMMIT:` line replaced by the commit the caller's `uses:` lines name (it must hold `tools/hive/watchdog.sh`, or the pin moves
+   first), and the signal's job taken out of the caller if it has one. Check that the repository's issues are on.
+   Then the doctor's line `watchdog` must say OK. A new pin moves its `COMMIT:` line with the others.
+7. **One supervised tick**, end to end, with the architect watching: run the entry's very command once, by hand, and
+   read the tick's exit code, its `.out`, what the session did or would do (the table of `docs/controller.md`), and that
+   nothing was merged that the orders do not allow. Then hand them one page, kept as
+   `~/.hive/controller/<owner>__<name>.md`: what runs and when, what it costs, what it will ask them, how to see where
+   things stand (`controller.sh show`), how to change a choice (an order: a pull request; the config: `controller.sh
+   set`, then the new digest in the entry), how to pause it (the scheduler's entry disabled, at once; or
+   `"paused": "yes"` in the orders, by a pull request, while the watchdog still keeps its issue), and how to remove it:
+   the scheduler's entry and the allow-list; then, once the person has kept what they want of it (the private check,
+   the page, the journal), `~/.hive/controller/` and the images `hive-tool:*`; and in the project, by a pull request,
+   `.github/workflows/watchdog.yml` and `hive/controller.json`.
+
+The cutter's own daily schedule is no longer needed: the controller runs it when the backlog runs low.
 
 ## Your report
 

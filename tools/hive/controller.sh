@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# The person's tool for the controller's config on this machine (docs/controller.md, "The machine's config"):
+#
+#   controller.sh digest <owner/name>               the digest of the config and the private check as they are now
+#   controller.sh set <owner/name> <key>=<value>    one key of the config changed (an empty value takes an optional key out)
+#   controller.sh show <owner/name>                 the config, the orders the last tick read, its last ticks, what is due
+#
+# set shows the change, asks the person's own yes, typed at their terminal (/dev/tty: an AI's shell, a schedule has none, and a
+# yes an AI relays is not one), has the tick's own rules check the new config (controller-tick.sh --print-digest), and writes it
+# only if they hold; it then prints the new digest and the schedule's command line that carries it. The schedule entry the
+# person installed carries the old one, so a scheduled tick refuses with CANNOT conf until the person installs the new
+# entry (with the AI scheduler, a change of the scheduled task, which the app asks the person for): nothing repairs that
+# by itself. The controller's session never runs set: it is the person's, or their AI's at their word.
+#
+# Run it from the controller's clone of the hive (~/.hive/controller/hive): it calls controller-tick.sh beside it.
+# tools/hive/test_hive.py (TestTheControllerTool) runs it.
+{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null  # (not BASH_XTRACEFD: unsetting it closes the descriptor it names, stdout itself if 1)
+for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
+set -u
+export LC_ALL=C
+
+stop() { echo "controller.sh: $1" >&2; exit 2; }
+
+confirm() {  # confirm WHAT: the person's own yes, typed at their terminal; no terminal (an AI's shell, a schedule): refused
+  local said=""
+  { exec 3<> /dev/tty; } 2> /dev/null || stop "$1 asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
+  printf '%s\nType yes to go on: ' "$1" >&3
+  IFS= read -r -t 600 said <&3 || said=""  # (ten minutes, then no yes: a prompt left alone blocks nothing)
+  exec 3>&-
+  [ "$said" = yes ] || stop "not confirmed: nothing changed"
+}
+
+[ $# -ge 2 ] || stop "controller.sh digest|set|show|release <owner/name> [<key>=<value>|<commit>]"
+command="$1" project="$2"
+shift 2
+[[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
+  || stop "the project as owner/name"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || stop "the folder of this script cannot be found"
+tick="$here/controller-tick.sh"
+[ -f "$tick" ] || stop "no controller-tick.sh beside this script"
+lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
+[ -n "${HOME:-}" ] && [ -d "$HOME" ] || stop "HOME is not a folder"
+dir="$HOME/.hive/controller"
+[ -d "$dir" ] && [ ! -L "$dir" ] && [ ! -L "$HOME/.hive" ] || stop "no $dir (a folder of this machine's own): the bootstrap makes it"
+base="$dir/${lower/\//__}"
+conf="$base.conf"
+
+digest() {  # the tick's own reading: its digest line, or its CANNOT line and the status 2
+  local said
+  said="$(bash "$tick" "$project" --print-digest 2>&1)"
+  if [[ "$said" =~ ^digest\ ([0-9a-f]{64})$ ]]; then printf '%s' "${BASH_REMATCH[1]}"; return 0; fi
+  printf '%s\n' "$said" | head -n 3 >&2
+  return 2
+}
+
+case "$command" in
+  digest)
+    [ $# -eq 0 ] || stop "digest takes the project alone"
+    found="$(digest)" || exit 2
+    confirm "The digest of $conf and of the private check it names, for the schedule entry you install."
+    printf 'digest %s\n' "$found"
+    printf 'the schedule (os-scheduler): bash %s/controller-run.sh %s --digest %s\n' "$here" "$project" "$found"
+    printf 'the tick alone (ai-scheduler, step 0 of the prompt): bash %s %s --digest %s\n' "$tick" "$project" "$found" ;;
+  set)
+    [ $# -eq 1 ] || stop "set takes one <key>=<value>"
+    [ "${#1}" -le 440 ] && [[ "$1" =~ ^([a-z_]{1,32})=([^[:cntrl:]]*)$ ]] || stop "a change is <key>=<value>, on one line"
+    key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+    [ "$key" != project ] && [ "$key" != machine_id ] || stop "$key is the bootstrap's, drawn once: it is not changed"
+    [ -f "$conf" ] && [ ! -L "$conf" ] || stop "no config at $conf (a plain file): the bootstrap writes it"
+    before="$(grep -a -m 1 "^$key=" "$conf" | tr -d '\r')"
+    after=""; [ -z "$value" ] || after="$key=$value"
+    [ "$before" != "$after" ] || { echo "$key: already ${after:-absent}: nothing changes"; exit 0; }
+    echo "in $conf:"
+    echo "  - ${before:-$key (absent)}"
+    echo "  + ${after:-$key (absent)}"
+    confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
+    # One set at a time; the new config made beside the old one and put in its place by a rename; the old one kept to put back.
+    mkdir "$base.set-lock" 2> /dev/null || stop "another set of this project goes ($base.set-lock: remove it if none does)"
+    trap 'rm -f "${new:-}"; rmdir "$base.set-lock" 2> /dev/null' EXIT
+    new="$(mktemp "$conf.new.XXXXXX")" || stop "the new config could not be written"
+    { grep -a -v "^$key=" "$conf" | tr -d '\r'; [ -z "$after" ] || printf '%s\n' "$after"; } > "$new" || stop "the new config could not be written"
+    cp -p "$conf" "$conf.previous" && mv -f "$new" "$conf" || stop "the new config could not be put in place"
+    if ! found="$(digest)"; then
+      mv -f "$conf.previous" "$conf"
+      stop "the tick's rules refuse it (its line above): the config is as it was"
+    fi
+    echo "changed in $conf."
+    printf 'new digest %s\n' "$found"
+    echo "the scheduled tick now refuses (CANNOT conf) until the person puts the new digest in its entry:"
+    printf '  os-scheduler: bash %s/controller-run.sh %s --digest %s\n' "$here" "$project" "$found"
+    printf '  ai-scheduler: step 0 of the task'"'"'s prompt: bash %s %s --digest %s\n' "$tick" "$project" "$found"
+    echo "(to go back: mv $conf.previous $conf, and the old entry holds again)" ;;
+  release)  # (a commit a check failed or the reviewer held, which the person read: publish.sh may publish past it again)
+    [ $# -eq 1 ] && [[ "$1" =~ ^[0-9a-f]{40}$ ]] || stop "release takes the commit, forty hexadecimal digits"
+    held="$(head -n 1 "$base.reviewed/$1" 2>/dev/null)"
+    [ -n "$held" ] || held="$(cat "$base.checked/$1"-* 2>/dev/null | head -n 1)"
+    echo "the commit $1: ${held:-nothing held by this machine}"
+    confirm "This releases the commit $1: publish.sh then publishes it, or past it, as if its check and its reviewer had passed it."
+    mkdir -p "$base.released" && [ ! -L "$base.released" ] && : > "$base.released/$1" || stop "it could not be written"
+    echo "released: $1" ;;
+  show)
+    [ $# -eq 0 ] || stop "show takes the project alone"
+    # In plain words first: when it last ran and whether that is late, what it may do alone, what waits for the person.
+    pace="$(grep -a -m 1 '^pace_minutes=' "$conf" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
+    [[ "$pace" =~ ^[0-9]{1,4}$ ]] && pace=$((10#$pace)) || pace=""   # 08 is eight minutes, not an octal error
+    at="$(grep -a -o -E '^at=[0-9TZ:-]{20}' "$base.heartbeat" 2>/dev/null | cut -d= -f2)"
+    code="$(grep -a -o -E ' code=[0-9]{1,3} ' "$base.heartbeat" 2>/dev/null | head -n 1 | tr -d ' ' | cut -d= -f2)"
+    if [ -z "$at" ]; then echo "Your controller for $project has not ticked yet."
+    else
+      if date --version > /dev/null 2>&1; then then_="$(date -u -d "$at" +%s 2>/dev/null)"   # GNU date (Linux, Git Bash)
+      else then_="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2>/dev/null)"; fi          # BSD date (macOS): -d is another flag there
+      if [[ "$then_" =~ ^[0-9]+$ && "$pace" =~ ^[0-9]+$ ]]; then
+        ago=$(( ($(date -u +%s) - then_) / 60 ))
+        late="on time"; [ "$ago" -ge 0 ] || late="in the future: the heartbeat's time is not this machine's"
+        [ "$ago" -le $((2 * pace + 10)) ] || late="LATE: more than twice the pace and ten minutes (is the machine on, Docker up, the schedule installed?)"
+        echo "Your controller for $project last ticked $ago minutes ago (every $pace minutes): $late."
+      else echo "Your controller for $project last ticked at $at."; fi
+      case "$code" in
+        0) echo "That tick found nothing for it to do." ;;
+        11) echo "That tick only WAITED (the WAIT line below says on what): nothing was done. A wait on docker counts every container of the machine, not only the controller's." ;;
+        10) echo "That tick found work, and woke the session." ;;
+        *) echo "That tick failed (exit $code): the lines below say why." ;;
+      esac
+    fi
+    if [ -f "$base.seen/orders" ]; then
+      alone="$(grep -E '^(publish|revert|cut|records_cross|regressions|recut_released|pin)=yes$' "$base.seen/orders" | cut -d= -f1 | tr '\n' ' ')"
+      echo "Alone, it may: ${alone:-nothing }(the project's hive/controller.json, changed by a pull request you merge)."
+      ! grep -q -x 'paused=yes' "$base.seen/orders" || echo "It is PAUSED by your orders."
+    fi
+    if [ -f "$base.out" ]; then
+      echo "Waiting for you: $(grep -a -c '^HELD ' "$base.out") item(s) already told to you; $(grep -a -c '^DUE ' "$base.out") item(s) for the session at its next wake."
+    fi
+    echo
+    echo "== the config ($conf)"
+    if [ -f "$conf" ]; then tr -d '\r' < "$conf" | grep -a -v '^#'; else echo "none: the bootstrap writes it"; fi
+    echo "== its digest now"
+    found="$(digest 2>&1)" && echo "$found" || { echo "$found"; echo "(the tick refuses this config)"; }
+    echo "== the orders, as the last tick read them on the published branch"
+    if [ -f "$base.seen/orders" ]; then head -c 4096 "$base.seen/orders" | tr -c '\n\40-\176' '?'; else echo "none read yet"; fi
+    echo "== the last tick (time, exit code, digest, machine, the hive's commit)"
+    if [ -f "$base.heartbeat" ]; then head -c 4096 "$base.heartbeat" | tr -c '\n\40-\176' '?'; else echo "none yet"; fi
+    echo "== the last ticks (time, code, items due, failures, the day's items read)"
+    if [ -f "$base.journal" ]; then tail -n 10 "$base.journal" | cut -c1-300 | tr -c '\n\40-\176' '?'; else echo "none yet"; fi
+    echo "== the session's last replies (newest first)"
+    if [ -f "$base.replies" ] && [ ! -L "$base.replies" ]; then head -n 30 "$base.replies" | cut -c1-300 | tr -c '\n\40-\176' '?'; else echo "none yet"; fi
+    echo "== what is due now (the session acts on it; what is the person's it tells them)"
+    if [ -f "$base.out" ]; then
+      found="$({ grep -a -E '^(WAIT|CANNOT) ' "$base.out"; grep -a -E '^(DUE|HELD) ' "$base.out"; } | head -n 40 | tr -c '\n\40-\176' '?' | cut -c1-200)"
+      if [ -n "$found" ]; then echo "$found"; else echo "nothing"; fi
+    else echo "no tick yet"; fi ;;
+  *) stop "a command controller.sh does not have (digest, set, show, release)" ;;
+esac

@@ -17,8 +17,8 @@
 #   4. both done: DONE.
 # --own: the publication's pull request says the architect is also the member whose work it publishes (the owner as its
 # own bee).
-# A pull request whose files include .github/ or hive/project.json is never merged here: the person merges it. Nor is
-# one a person closed: no other is opened for the same commit.
+# A pull request whose files include .github/, hive/project.json or hive/controller.json is never merged here: the person
+# merges it. Nor is one a person closed: no other is opened for the same commit.
 #
 # It needs bash (3.2 or later: Git Bash on Windows, macOS, Linux), and gh signed in as the architect's account (gh reads
 # its own token: this script reads none, prints none, and passes none to anything). It asks GitHub's API alone: no
@@ -132,7 +132,7 @@ EOF
   if ! [[ "$changed" =~ ^[0-9]{1,6}$ ]]; then state=person; return; fi
   ask files files "repos/$project/pulls/$pr/files?per_page=100" '.[] | "\(.filename)\t\(.previous_filename // "")"'
   count="$(printf '%s\n' "$files" | grep -c . || true)"
-  protected="$(printf '%s\n' "$files" | grep -c -E '(^|'$'\t'')(\.github/|hive/project\.json('$'\t''|$))' || true)"  # (a file's name, or its name before a rename)
+  protected="$(printf '%s\n' "$files" | grep -c -E '(^|'$'\t'')(\.github/|hive/(project|controller)\.json('$'\t''|$))' || true)"  # (a file's name, or its name before a rename)
   if [ "$count" != "$changed" ] || [ "$protected" != 0 ]; then state=person; return; fi  # (a list cut short, or a person's files)
   # Its checks: the workflow runs this pull request started on its head commit (from the project's own repository and the
   # branch publish/<sha>, naming this pull request), the latest of each workflow: never the hive's own runs, which name the
@@ -193,7 +193,7 @@ step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine'
     checks|mergeable|window|moved)
       line WAIT "$item" "pr=$pr commit=$head state=$state" "call again at the next tick" 11 ;;
     person)
-      line PERSON "$item" "pr=$pr commit=$head state=person" "it changes .github/ or hive/project.json (or its files could not all be listed): the person merges it" 10 ;;
+      line PERSON "$item" "pr=$pr commit=$head state=person" "it changes .github/, hive/project.json or hive/controller.json (or its files could not all be listed): the person merges it" 10 ;;
     *)
       line PERSON "$item" "pr=$pr commit=$head state=$state" "a person looks: the pull request's page says why" 10 ;;
   esac
@@ -212,6 +212,48 @@ own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <mer
     ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"$4\"${5:+ and .head.sha == \"$5\"}) | \"\(.number) \(.merged_at // \"\")\""
 }
 
+# Where the project's controller runs on this machine (~/.hive/controller/<owner>__<name>.conf), a publication is the
+# controller's: only a commit the tick's own private check passed against this published tip (.checked) and the reviewer
+# passed (.reviewed, written by role.sh), and none whose range holds a commit a check failed or the reviewer held, until
+# the person releases it (controller.sh release, with their yes at their terminal).
+controller_gate() {  # controller_gate COMMIT: returns where no controller runs here, or the publication may go on; else ends
+  local base said commits c total
+  base="${HOME:-}/.hive/controller/${lower/\//__}"
+  if [ -z "${HOME:-}" ] || [ ! -f "$base.conf" ]; then
+    # (no controller here: the architect's own publication, unless the project has a controller, whose orders are on its
+    # published branch: then a publication is that controller's, made on its machine. Only GitHub's 404 says there is
+    # none: any other failure to ask is no answer)
+    if said="$("$gh" api --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq .type 2>&1)"; then
+      line CANNOT publish "commit=$1 state=no-controller-here" "the project has a controller (hive/controller.json): its publications are made where its config is, by its tick and its session" 2
+    fi
+    case "$said" in
+      *"HTTP 404"*) return 0 ;;
+      *) line CANNOT publish "commit=$1 state=controller-unread" "GitHub did not say whether the project has a controller (hive/controller.json): try again" 2 ;;
+    esac
+  fi
+  said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
+  [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)
+  [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \
+    || line REFUSED publish "commit=$1 state=unchecked" "the controller's tick holds no pass of the private check for this commit against the published tip: the next tick checks it" 2
+  said=""; [ ! -f "$base.reviewed/$1" ] || IFS= read -r said < "$base.reviewed/$1"
+  [ ! -e "$base.released/$1" ] || said="pass ok"
+  [ "$said" = "pass ok" ] || line REFUSED publish "commit=$1 state=unreviewed" "the reviewer has not passed this commit (role.sh reviewer)" 2
+  ask commits compare "repos/$project/compare/$published_tip...$1" '"\(.total_commits) " + ([.commits[].sha] | join(" "))'
+  total="${commits%% *}" commits="${commits#* }"
+  [[ "$total" =~ ^[0-9]{1,6}$ ]] || line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2
+  # (every commit of the range read, or none published: GitHub gives 250 of a comparison at most)
+  [ "$(printf '%s\n' $commits | grep -c .)" = "$total" ] \
+    || line PERSON publish "commit=$1 state=too-many total=$total" "the range holds more commits than one reading of GitHub gives: a person publishes it" 10
+  for c in $commits; do
+    [[ "$c" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2
+    [ ! -e "$base.released/$c" ] || continue
+    if grep -q -s -E '^fail ' "$base.checked/$c"-*; then said=fail
+    elif [ -f "$base.reviewed/$c" ] && { IFS= read -r said < "$base.reviewed/$c"; [ "$said" != "pass ok" ]; }; then said=held
+    else continue; fi
+    line PERSON publish "commit=$1 state=$said held=$c" "a commit of this publication was held (its check failed, or the reviewer held it): the person reads it, then releases it (controller.sh release)" 10
+  done
+}
+
 if [ -n "$sha" ]; then
   compare held "$sha" "$hive_tip"
   case "$held" in identical|ahead) ;; *) refused "--sha: the hive's branch ($hive) does not hold $sha: give the commit of that branch the private check passed" ;; esac
@@ -219,6 +261,7 @@ if [ -n "$sha" ]; then
   case "$done_" in
     identical|behind) ;;  # (published already: the step after is to bring the published branch to the hive's)
     *)
+      controller_gate "$sha"  # (before opening, and before each merge: what a later check or the reviewer held stops it)
       own_pulls listed open "$published" "publish/$sha" "$sha"
       pull="${listed%%$'\n'*}"
       pull="${pull%% *}"
@@ -240,7 +283,7 @@ EOF
       elif [ "$made" != "$sha" ]; then
         line PERSON publish "commit=$sha state=branch" "a branch publish/$sha is at another commit: a person looks" 10
       fi
-      body="Publication of the hive's branch ($hive) at $sha, after the architect's private check of that commit (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly at that commit once its checks are green and no run of the hive goes; a change of .github/ or hive/project.json is merged by a person."
+      body="Publication of the hive's branch ($hive) at $sha, after the architect's private check of that commit (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly at that commit once its checks are green and no run of the hive goes; a change of .github/, hive/project.json or hive/controller.json is merged by a person."
       [ "$own" = 0 ] || body="$body The architect is also the member whose work this publishes (the owner as its own bee): the architect's own read and private check stood for a stranger's."
       open_pull number publish "publish/$sha" "$published" "$sha" "Publish the hive's branch at ${sha:0:12}" "$body"
       line OPENED publish "pr=$number commit=$sha" "call again at the next tick: it merges once the checks are green" 0 ;;
@@ -254,7 +297,7 @@ own_pulls listed open "$hive" "$published"
 pull="${listed%%$'\n'*}"
 pull="${pull%% *}"
 if [ -z "$pull" ]; then
-  body="The published branch ($published) brought into the hive's branch ($hive), as every commit of it is (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly once its checks are green and no run of the hive goes; a change of .github/ or hive/project.json is merged by a person."
+  body="The published branch ($published) brought into the hive's branch ($hive), as every commit of it is (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly once its checks are green and no run of the hive goes; a change of .github/, hive/project.json or hive/controller.json is merged by a person."
   open_pull number sync "$published" "$hive" "$published_tip" "Bring $published into $hive" "$body"
   line OPENED sync "pr=$number commit=$published_tip" "call again at the next tick: it merges once the checks are green" 0
 fi

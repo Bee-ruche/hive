@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# The one command a schedule entry runs in the os-scheduler mode (docs/controller.md, "The schedule"):
+#
+#   controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]...
+#
+# It runs the tick beside it (controller-tick.sh, same project and digest) and, only when the tick ends with 10, wakes
+# the session: the headless AI (the config's ai; else --ai, or `claude`; it is called as `<command> -p <prompt>`) with the prompt
+# of docs/controller.md ("The session"), read from this very clone of the hive at the commit the tick took, the project
+# and the digest put in its place-holders. No prompt is ever written into a schedule entry or into a file of the
+# person's: the entry carries the project, the digest and, where the scheduler's PATH lacks them, the folders of docker
+# and of the AI (--path, put first on PATH), and nothing that a shell would read twice.
+#
+# One session at a time: while one is at work (its process alive), a run ticks but wakes no other. The session's reply
+# (what it tells the person) is kept at ~/.hive/controller/<owner>__<name>.replies, the last 400 lines, which
+# controller.sh show prints. It ends with the tick's code, or with the AI's when it woke one.
+#
+# bash reads a script as it runs it, and the tick checks out the hive's advised commit, which rewrites this very file:
+# all of it is in main, read whole before it runs. tools/hive/test_hive.py (TestTheControllerRun) runs it.
+{ builtin set +x +v +a; } 2>/dev/null
+builtin unset BASH_ENV ENV CDPATH
+for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
+
+SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it)
+
+main() {
+  set -u
+  export LC_ALL=C
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited
+  stop() { echo "controller-run.sh: $1" >&2; exit 2; }
+  [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
+  project="$1"; shift
+  [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
+    || stop "the project as owner/name"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --digest) [ $# -ge 2 ] || stop "--digest takes the digest"; digest="$2"; shift 2 ;;
+      --ai) [ $# -ge 2 ] && [ -n "$2" ] && [[ ! "$2" =~ [[:cntrl:]] ]] || stop "--ai takes the AI's command, a name or a whole path"; ai="$2" ai_given=1; shift 2 ;;
+      --path) [ $# -ge 2 ] && [ -d "$2" ] && [[ ! "$2" =~ [[:cntrl:]:] ]] || stop "--path takes a folder of this machine, as its shell writes it (/c/... in Git Bash), no colon"
+              PATH="$2:$PATH"; shift 2 ;;
+      *) stop "$1: an argument controller-run.sh does not take" ;;
+    esac
+  done
+  [[ "$digest" =~ ^[0-9a-f]+$ && ${#digest} -eq 64 ]] || stop "--digest takes the digest controller.sh digest prints (64 hexadecimal digits)"
+  export PATH
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || stop "the folder of this script cannot be found"
+  tick="$here/controller-tick.sh" guide="$here/../../docs/controller.md"
+  [ -f "$tick" ] || stop "no controller-tick.sh beside this script"
+  [ -n "${HOME:-}" ] && [ -d "$HOME/.hive/controller" ] || stop "no ~/.hive/controller: the bootstrap makes it"
+  lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
+  dir="$HOME/.hive/controller" base="$HOME/.hive/controller/${lower/\//__}"
+
+  bash "$tick" "$project" --digest "$digest" < /dev/null > /dev/null 2>&1
+  code=$?
+  [ "$code" -eq 10 ] || return "$code"
+
+  # One session at a time: a folder made by one mkdir, holding the process id of the run that woke it.
+  RUN_LOCK="$base.session" lock="$base.session"   # (global: the trap runs after main has returned)
+  if ! mkdir "$lock" 2> /dev/null; then
+    pid="$(head -c 20 "$lock/pid" 2> /dev/null | tr -cd '0-9')"
+    if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then
+      echo "controller-run.sh: a session is still at work (process $pid): this run woke no other" >&2
+      return 11
+    fi
+    [ -d "$lock" ] && [ ! -L "$lock" ] || stop "$lock is not a folder of the controller's"
+  fi
+  printf '%s\n' "$$" > "$lock/pid" || stop "the session's lock cannot be written"
+  trap 'rm -f "$RUN_LOCK/pid"; rmdir "$RUN_LOCK" 2> /dev/null' EXIT
+
+  # The prompt: the one text block of the guide's section "The session", as the tick's checkout left it.
+  [ -f "$guide" ] || stop "no docs/controller.md in the hive's clone"
+  prompt="$(awk '/^## /{inside = ($0 == "## The session")} inside && /^```text$/ {taking = 1; next} taking && /^```$/ {exit} taking {print}' "$guide")"
+  [ -n "$prompt" ] && [ "${#prompt}" -le 20000 ] || stop "docs/controller.md holds no session prompt this script can read"
+  prompt="${prompt//<owner\/name>/$project}"
+  prompt="${prompt//<owner>__<name>/${lower/\//__}}"
+  prompt="${prompt//<digest>/$digest}"
+  [[ "$prompt" != *"<owner"* && "$prompt" != *"<digest>"* ]] || stop "the session prompt holds a place-holder this script does not fill"
+
+  # (the config's ai, which the digest covers, when it names one: an entry's --ai may only repeat it)
+  said_ai="$(grep -a -m 1 '^ai=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
+  if [ -n "$said_ai" ]; then
+    [ "$ai_given" = 0 ] || [ "$ai" = "$said_ai" ] || stop "--ai $ai: the config names another AI ($said_ai): the config's alone runs"
+    ai="$said_ai"
+  fi
+  command -v "$ai" > /dev/null 2>&1 || stop "$ai is not on this PATH: give its folder with --path, or its whole path with --ai"
+  # Its rights: the hive's settings for this session alone (tools/hive/controller-settings.json, given with --settings), in a
+  # folder of its own that holds no project, so that no project's settings, and nothing of the person's other sessions,
+  # are this session's; and none of these rules is the person's user-level settings'. Its model: the config's model_routine.
+  settings="$here/controller-settings.json"
+  [ -f "$settings" ] || stop "no tools/hive/controller-settings.json in the hive's clone"
+  model="$(grep -a -m 1 '^model_routine=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
+  [ -z "$model" ] || [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || stop "the config's model_routine is not a model's name"
+  mkdir -p "$base.session-work" && [ ! -L "$base.session-work" ] || stop "$base.session-work is not a folder of the controller's"
+  # (its settings alone: --setting-sources local in a folder that holds none, so neither the person's user-level settings nor
+  # a project's reach it, only an organisation's managed ones, which no flag removes; every call outside its rules refused,
+  # never asked (dontAsk); its built-in tools named; no MCP server. The rules: the settings file's own allow list.)
+  # (the lines of its "allow" list, one rule a line, up to the line that closes it; read line by line: bash 3.2 has no mapfile)
+  rules=()
+  while IFS= read -r rule; do [ -z "$rule" ] || rules+=("$rule"); done <<< "$(awk '/"allow": *\[/ { on = 1; next } on && /^[[:space:]]*\],?[[:space:]]*$/ { exit } on' "$settings" \
+    | grep -o '"[A-Z][A-Za-z]*([^"]*)"' | tr -d '"')"
+  [ "${#rules[@]}" -gt 0 ] || stop "tools/hive/controller-settings.json allows nothing this script reads"
+  ( cd "$base.session-work" && exec "$ai" -p "$prompt" --settings "$settings" --setting-sources local --permission-mode dontAsk \
+      --strict-mcp-config --tools "Read,Edit,Bash" --allowedTools "${rules[@]}" ${model:+--model "$model"} ) < /dev/null > "$base.reply" 2>&1 &
+  SESSION_PID=$!
+  waited=0
+  while kill -0 "$SESSION_PID" 2> /dev/null && [ "$waited" -lt "$SESSION_SECONDS" ]; do sleep 1; waited=$((waited + 1)); done
+  if kill -0 "$SESSION_PID" 2> /dev/null; then  # (a session past its time: stopped, and the lock it held let go by the trap)
+    kill -TERM "$SESSION_PID" 2> /dev/null; sleep 5; kill -KILL "$SESSION_PID" 2> /dev/null
+    echo "(the session ran out of its $SESSION_SECONDS seconds and was stopped)" >> "$base.reply"
+  fi
+  wait "$SESSION_PID"; code=$?
+  reply="$(head -c 200000 "$base.reply")"
+  {
+    printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
+    printf '%s\n' "$reply" | head -n 200 | cut -c1-500
+    [ ! -f "$base.replies" ] || [ -L "$base.replies" ] || cat "$base.replies"
+  } | head -n 400 > "$base.replies.new" && mv -f "$base.replies.new" "$base.replies"
+  return "$code"
+}
+
+main "$@"; exit
