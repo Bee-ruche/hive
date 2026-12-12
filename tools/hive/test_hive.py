@@ -30821,7 +30821,15 @@ print(json.dumps({"asked": path}))
         (self.home / ".hive/due").mkdir(parents=True, exist_ok=True)
         (self.home / ".hive/due/Bee-ruche__toy.args").write_text("--since 3 --told pin:aaaaaaaaaaaa\n")
         (self.home / ".hive/due/Bee-ruche__toy.out").write_text("DUE accept key=accept:aaaaaaaaaaaa\nNEXT --since 9\n")
-        code, out, err, log = self.tick("Bee-ruche/toy", "--gh", more={"FAKE_QUESTIONS": "[]", "PATH": f"{self.bin}:/usr/bin:/bin"})
+        # (a PATH of this machine's programs but gh: GitHub's runners have one in /usr/bin)
+        bare = self.tmp / "no-gh"
+        bare.mkdir()
+        for folder in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep):
+            if os.path.isdir(folder):
+                for name in os.listdir(folder):
+                    if name != "gh" and not (bare / name).exists() and os.access(os.path.join(folder, name), os.X_OK):
+                        os.symlink(os.path.join(folder, name), bare / name)
+        code, out, err, log = self.tick("Bee-ruche/toy", "--gh", more={"FAKE_QUESTIONS": "[]", "PATH": f"{self.bin}:{bare}"})
         self.assertEqual(code, 2, (out, err))
         self.assertIn("gh is not on this PATH", err)
         self.assertNotIn("run ", log)
