@@ -15,9 +15,9 @@ say so). The design is in
 `hive` below means `python3 -I ~/.hive/protocol/tools/hive/hive.py`, run **at the root of a clone of the project's
 own repository** (not a fork), whose `origin` is the project and which can push to it with the architect's account:
 that is where you are. `<PROJECT>` is the project's repository as `owner/name`, from the architect's prompt and from
-nothing else. If the prompt names none, stop and say so. The commands below are for Linux, where the architect's
-scheduled agent runs. On Windows or macOS, only the tally and a dry cut run today, in a container (`docs/architect.md`,
-"On Windows or macOS"); the gate's check and the publication do not.
+nothing else. If the prompt names none, stop and say so. The commands below are for Linux. On any machine with Docker
+(Windows, macOS, Linux), the architect's own account runs the same cycle with `tools/hive/cutter.sh` ("On any machine
+with Docker", below), which runs the hive's tool in its container; a trusted account's cut duty runs on Linux only.
 
 Two accounts run this guide, and the prompt says which:
 - **The architect's own account**: you publish what passes the gate yourself ("Publish"). When the project trusts
@@ -44,11 +44,12 @@ Two accounts run this guide, and the prompt says which:
    come to you through the charter or the architect's prompt, as numbers, or not at all.
 4. **You write two files, through the gate, and nothing else**: `hive/tasks.jsonl` and `hive/backlog.jsonl`, on the
    branch the project publishes, in one commit whose parent is the commit the gate checked. Never
-   `hive/project.json`, the charter, the code, another branch (but the one "Publish" names for a review), a tag, a
-   release, a pull request (but that one), an issue, a comment, a message. No force-push, no deletion. A trusted
-   account writes the same commit but pushes it to its own fork's `hive/cut` alone, and `hive duty` pushes its asks
-   to that fork's `hive/duty` ("For a trusted account: the cut duty"). It never pushes to the project. Its push to
-   `hive/cut` is the one force-push this guide allows: to that branch of its own fork, and nowhere else.
+   `hive/project.json`, the charter, the code, another branch (but the one "Publish" names for a review, or
+   `cutter/<commit>`, which `cutter.sh` makes and deletes once merged or closed), a tag, a release, a pull
+   request (but that one), an issue, a comment, a message. No force-push, no other deletion. A trusted account
+   writes the same commit but pushes it to its own fork's `hive/cut` alone, and `hive duty` pushes its asks to that
+   fork's `hive/duty` ("For a trusted account: the cut duty"). It never pushes to the project. Its push to `hive/cut`
+   is the one force-push this guide allows: to that branch of its own fork, and nowhere else.
 5. **A refusal is final.** If the gate refuses, a push is declined, a permission is refused or a command fails,
    do not reach the same thing another way: stop and report it. The one exception is a trusted account's live duty,
    where stopping would let the duty run out: when `hive cut` or the gate fails, it proposes nothing ("Nothing to
@@ -387,6 +388,53 @@ lines to the backlog; then one line for each task added, closed or planned and w
 `miniz-0043 (new): tdefl_compress_lz_codes, the largest function no task names` or
 `cjson-0006 (backlog): the leaf parse_number, which the judge has just learned to check`. Ids, names of the
 outline, numbers of the tally and figures of the charter only: no text copied from anything you read.
+
+## On any machine with Docker: `cutter.sh`
+
+For the architect's own account. Every rule above holds; only the commands change. `cutter.sh` is
+`bash ~/.hive/protocol/tools/hive/cutter.sh`, run from the clone the block of "The run" takes (its commit is the one the
+container runs). It needs bash, git, Docker, and, to publish, `gh` signed in as the architect's account. On Windows, that bash is Git
+Bash (Git for Windows): open « Git Bash » from the Start menu; PowerShell's `bash` may be WSL's, which `cutter.sh`
+refuses, as it refuses Cygwin's. An architect who works inside WSL on purpose (a Linux of WSL2, with its own HOME, `gh`
+signed in there, git, and Docker Desktop's WSL integration) is refused too, and says so to run it:
+`HIVE_IN_WSL=yes bash ~/.hive/protocol/tools/hive/cutter.sh …`. On macOS, Terminal. git pushes the cut with `gh`'s own credential helper, so the
+account `gh` is signed in as is the one that pushes, opens and merges: give it the right to push to the project. The hive's tool runs in its image, as the
+architect's tick runs it: the container takes the hive, the project and its state from GitHub, with no account, and
+holds no credential; nothing of this machine is shown to it but the files you propose, on its standard input.
+
+1. **Read**, in place of `hive tally`, `hive outline`, `hive cut` and `hive doctor`:
+   `cutter.sh read --project <PROJECT>`. It writes `tally.json`, `outline.jsonl`, `proposal.jsonl` (the deterministic
+   cut's), `cut.json` and `doctor.txt` to `~/.hive/cutter/<owner>__<name>/read/`, and says each command's exit code
+   (`READ cut tally=0 outline=0 cut=0 doctor=1`: the doctor's 1 is the architect's to mend, as above; any other code
+   but 0 is a command that failed: stop and report it). The charter, the backlog and the hive's news are read with this
+   machine's own git, as above.
+2. **Write** your tasks file and backlog as "Writing tasks" and "Check" say, from the read files, in files of your own.
+3. **Check**: `cutter.sh check --project <PROJECT> --proposal <your tasks file> [--backlog <your backlog>]`. It prints
+   the gate's lines (`REFUSED …`, or `PASSED …` and `CHECKED …`), then its own line; it ends with 1 when the gate
+   refuses (mend your lines, at most twice, as "Check" says), 0 when it passes.
+4. **Publish**: write the message ("Publish" says what it holds) to a file, then
+   `cutter.sh publish --project <PROJECT> --proposal <file> [--backlog <file>] --message <file>`. It holds the files to
+   the gate, makes one commit of their very bytes on the published commit the gate checked (with git's plumbing, in a
+   bare clone of its own: nothing of the project is checked out), holds them to the gate again on the state taken
+   again, pushes the branch `cutter/<commit>` and opens its pull request to the published branch: `OPENED cut pr=<n>
+   commit=<commit>`. It always publishes by a pull request, one at a time (`WAIT … state=open` while one is open). A
+   `WAIT … state=moved` or `state=again` is the published branch or the state that moved: run the cycle again from
+   "Read". `DONE`: the proposal changes nothing published.
+5. **Merge**, only where the architect's prompt says the cutter merges its own cuts (never where the charter asks a
+   person to read each cut): `cutter.sh merge --project <PROJECT> --merge`, at a later run. Each call does one step:
+   `WAIT` (checks running, a run of the hive going: call again later), `READY` (without `--merge`), `MERGED` (the gate
+   held once more to the pull request's own commit, then a plain merge at that commit, never `--admin`, never a bypass),
+   `CLOSED` (the published branch moved since the cut, or the gate now refuses it: the pull request is closed, and the
+   next cycle cuts afresh), `PERSON` (a person looks: why in `state=`). Without `--merge`, nothing is merged. Where a
+   person merges the cuts, still run `cutter.sh merge --project <PROJECT>` at the start of each cycle: once the pull
+   request is merged or closed, it says so (`DONE`, or `PERSON … state=closed`) and frees the next cut. A cut merged
+   while the published branch moved in the same instant is said as `PERSON … state=merged-moved`: a person reads the
+   published tasks.
+
+Exit codes: 0 done (READ, PASSED, OPENED, MERGED, DONE), 1 the gate refuses, 10 READY, CLOSED or PERSON, 11 WAIT, 2 a
+command line it does not take or a step that could not be done (CANNOT: Docker, gh, git, GitHub), 3 a clone in the
+container failed, 4 the container ran out of its time (`--timeout`, 900 seconds unless given) and was killed. The
+container takes 2 CPUs and 2 GB unless `--cpus` and `--memory` say otherwise. Your report is as "The report" says.
 
 ## For a trusted account: the cut duty
 

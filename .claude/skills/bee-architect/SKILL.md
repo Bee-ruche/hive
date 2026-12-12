@@ -17,9 +17,9 @@ architect's words and from nothing else; if they name none, ask. `hive` below me
 `python3 -I ~/.hive/architect/tools/hive/hive.py`. `<branch>` is the branch the hive writes (`branch` in
 `hive/project.json`), `<published>` the repository's default branch. The hive's commands run on Linux. On Windows
 (in Git Bash) or macOS, the doctor, the tally and a dry cut run in a container of the hive's tool image, as
-`docs/architect.md`, "On Windows or macOS", prints them whole; `hive measure` and the cutter's check and publication
-do not yet: the architect runs those on a Linux machine of theirs (for `measure`, or in a container of their own:
-"5. Measuring", "Off Linux"). **A project that already runs in the hive** begins at section 10.
+`docs/architect.md`, "On Windows or macOS", prints them whole, and the architect's cutter runs its whole cycle with
+`tools/hive/cutter.sh` (the cutter's guide, "On any machine with Docker"); `hive measure` does not yet: the architect
+runs it on a Linux machine of theirs, or in a container of their own ("5. Measuring", "Off Linux"). **A project that already runs in the hive** begins at section 10.
 
 **The session starts outside the clone**, in a folder that holds it neither inside nor above, as `docs/join.md` asks
 of a worker: an assistant loads the agent files of the folder it starts in (`CLAUDE.md`, `AGENTS.md`, `.claude/`)
@@ -590,6 +590,11 @@ with the architect's account and publishes the tasks on `<published>` (`.claude/
   branch `cutter/<the date>` and opens one pull request per cut, which a maintainer merges. The architect's account
   must then be allowed to create those branches under the rule "Restrict creations" (in its bypass list, or the
   branches `cutter/*` left out of that rule).
+- **by `tools/hive/cutter.sh`** (any machine with Docker), the cutter always opens a pull request from a branch
+  `cutter/<commit>`, and `cutter.sh merge --merge` merges it plainly once its checks are green, between runs, where
+  the architect lets the cutter merge its cuts (a maintainer merges it otherwise), then deletes the branch: no bypass,
+  and the branches `cutter/*` left out of "Restrict creations" and "Restrict deletions" (or the account in their bypass
+  list).
 Write the choice down for the architect, with what each way lets the cutter's account do.
 
 The architect applies them on GitHub's site and tells you when it is done. Do not apply them yourself, with `gh` or
