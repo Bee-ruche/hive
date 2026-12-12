@@ -237,32 +237,53 @@ The word is kept in `~/.hive/controller/<owner>__<name>.checked/` by the commit 
 against (a `cannot` an hour alone, then the check runs again), all of it forgotten when the digest changes. No session
 runs the check or relays its word: a session reads the `NOTE check` line of the `.out`.
 
-**The skeleton.** [`tools/hive/private-check.sh`](../tools/hive/private-check.sh) keeps that contract: one
-self-contained file, the hive's part the same for every project (its own bare clone of the project, fetched from
-GitHub; the range; the protected paths compared; the held-out file's digest; the image built from the published
-branch's sandbox, once per version of it; each container named and killed on TERM; the log), and a part the bootstrap
-fills for the project: its `PROJECT`, `SANDBOX_DIR` and `SAME_PATHS`, the held-out file if any, `units_of` (the units
-the changed paths name) and `check_unit` (one unit, run only through `sandbox`, its seeds from `seed`). Unfilled, it
-says `CANNOT not-filled`. The judge itself does not run off Linux (it mounts memory file systems, as root or through
-`sudo -n`), so the check is built around the project's own sandbox, as its bees' check is, with what the bees never see.
+**The skeleton.** [`tools/hive/private-check.sh`](../tools/hive/private-check.sh) keeps that contract. It is one
+self-contained file in two parts.
 
-**A recipe for each kind of judge** (the part `check_unit` fills):
+The hive's part is the same for every project:
+- its own bare clone of the project, fetched from GitHub;
+- the range: every changed path must be a unit's or one the check may leave, else `CANNOT unmapped-path`;
+- the paths to hold compared with the published branch's;
+- the held-out file, copied and held to its digest;
+- the image, built from the published branch's sandbox once per version of it;
+- each container labelled, named, bounded, and removed on TERM or past `UNIT_SECONDS`, together with what an earlier
+  check killed past the tick's time left behind;
+- the log.
 
-| Kind | What `check_unit` runs in the sandbox | Tried for real |
-| --- | --- | --- |
-| `reference` | The project's own reference tools, as its bee check runs them (built from the commit's tree, whose reference files are the published ones): the unit's cases drawn by the project's generator on a seed of `seed`, ten times the count its manifest gives, answered by the reference and by the unit's driver, built three times on seeds of its own; `cmp` of the answers. A unit that does not build or answers otherwise: 1. | yes: inihRustBee, 12 December 2026 (below) |
-| `common` | The commit's program and the published tip's, built in the sandbox, run on the held-out inputs (`/held-out`); their outputs compared byte for byte, as the judge compares them with the base. Different outputs: 1. | no |
-| `relay` | The commit's two phases on each held-out file: the first phase's message, then the second phase given that message alone; its output compared with the file. Not the file back: 1. | no |
-| `proof` | The hive's proof checker on the unit's file (`sh /hive/proof-check.sh <statement>`, `tools/hive/proof_check.sh`), its exit code read as that file says: 0 holds, 1 refused, any other could not check. | no |
+The bootstrap fills the project's part:
+- `PROJECT`, `SANDBOX_DIR` and `SAME_PATHS`;
+- `IGNORED`: the changed paths no unit owns that the check may leave, such as `hive/*`;
+- the held-out file, if any, and its SHA-256;
+- the bounds;
+- `unit_of`: the unit a changed path belongs to;
+- `check_unit`: one unit. It runs the project's code only through `sandbox`, or through `sandbox_held` where the code
+  must read the held-out file at `/held-out`. Each sandbox shows the commit's tree at `/work` and the published tip's at
+  `/base`, both read-only, and returns 0, 1, or 2 for anything else (Docker that could not run it, a container killed, out
+  of memory or out of its time): a FAIL is never what is not the unit's. Seeds come from `seed`.
+
+Left unfilled, the check says `CANNOT not-filled`. The judge itself does not run off Linux: it mounts memory file systems,
+as root or through `sudo -n`. So the check is built around the project's own sandbox, as its bees' check is, with what
+the bees never see. The image's first build can take minutes. Run the check once by hand (section 11, step 4) before the
+tick runs it, or keep `tick_timeout` above that build.
+
+**A recipe for each kind of judge** (what `check_unit` fills):
+
+| Kind | What `check_unit` runs in the sandbox | With this skeleton | Tried for real |
+| --- | --- | --- | --- |
+| `reference` | The project's own reference tools, as its bee check runs them (built from the commit's tree, whose reference files are the published ones): the unit's cases drawn by the project's generator on a seed of `seed`, ten times the count its manifest gives, answered by the reference and by the unit's driver, built three times on seeds of its own; `cmp` of the answers. A unit that does not build or answers otherwise: 1. | yes | yes: inihRustBee, 12 December 2026 (below) |
+| `common` | The commit's program (`/work`) and the published tip's (`/base`), each built and run in one `sandbox_held` call on the held-out inputs, their outputs compared byte for byte within that call, as the judge compares them with the base. Different outputs: 1. | yes, if both builds and the comparison fit in one call (no folder is shared between two calls) | no |
+| `relay` | The commit's two phases on each held-out file: the first phase's message, then the second phase given that message alone, its output compared with the file. Not the file back: 1. | no: the second phase must run where the file is not, which takes a folder shared between two calls; until the skeleton has one, the person writes this check by hand to the same contract | no |
+| `proof` | The hive's proof checker on the unit's file (`tools/hive/proof_check.sh`), its exit code read as that file says: 0 holds, 1 refused, any other could not check. | no: the proof checker's image is the hive's, not the project's sandbox; until the skeleton builds it, the person writes this check by hand to the same contract | no |
 
 For `inihRustBee` (`reference`), the filled part is `PROJECT="laruche-architect/inihRustBee"`,
-`SANDBOX_DIR="bee/sandbox"`, `SAME_PATHS` the paths its `hive/project.json` protects that the check reads, `units_of`
-the leaves `port/src/<leaf>.rs` (not `lib.rs`), and `check_unit` the loop of its `bee/check.sh` with the count and the
+`SANDBOX_DIR="bee/sandbox"`, `SAME_PATHS` the paths its `hive/project.json` protects that the check reads, `IGNORED="hive/*"`,
+`unit_of` the leaves `port/src/<leaf>.rs` (not `lib.rs`), and `check_unit` the loop of its `bee/check.sh` with the count and the
 seeds of the check's own. Run on this machine (Windows 11, Git Bash, Docker Desktop) on the acceptance of `inih-0002`
 (`264ef1e`, against its parent): `PASS ok`, the leaf `rstrip` holding on 30,000 cases for each of three builds, in 470
 seconds with the image's first build and 44 once it is built; on a commit that breaks the same leaf (tabs left at
 the end): `FAIL unit-differs`, in 36 seconds; on a commit that changes `bee/check.sh`: `CANNOT sandbox-changed`; on the
-parent against itself: `CANNOT empty-range`; sent TERM after 8 seconds: ended within 2 more, no container left.
+parent against itself: `CANNOT empty-range`; sent TERM after 8 seconds: ended within 3 more, no container left. Run again with the final skeleton: `PASS ok`
+fetched from GitHub (25 seconds, the image built), `FAIL unit-differs` (12 seconds), TERM ended within 3 seconds.
 
 ## The session
 
