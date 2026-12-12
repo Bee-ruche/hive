@@ -69,6 +69,7 @@ GRACE = 30               # a container ends itself this many seconds after its t
 OVERHEAD = 10            # seconds counted for one container's start and end: allowed on top of its bound for Docker's start-up (launch)
 SEED = re.compile(r"[0-9a-f]{64}")
 STATE = {}               # what the report says of a judgement that stops: the step, the seed
+SHARED = []              # the manifest's reference paths a candidate's build also gets (shared_with_skeleton), said after the outcome
 
 
 class TipFault(JudgeError):
@@ -143,6 +144,14 @@ def check_manifest(raw):
         if any(within(path, taken) or path == "bee" for path in unit["blank"]):
             raise JudgeError(f"the manifest's unit {name}: a blank file is a unit's own file")
     return manifest
+
+
+def shared_with_skeleton(manifest):
+    """The manifest's reference paths that are also skeleton paths, lie under one or hold one, sorted: what of the
+    reference's side every candidate's build also gets (container mounts of the skeleton). A project may share files
+    on purpose (drivers, headers, build scripts, the original sources a port links against); the judge and the doctor
+    say which, so that the project's architect sees each one."""
+    return sorted(p for p in manifest["reference"] if within(p, manifest["skeleton"]))
 
 
 def budget(manifest):
@@ -296,14 +305,27 @@ def only_the_unit_differs(tip, candidate, files):
 
 @contextlib.contextmanager
 def bounded_folder(path, megabytes):
-    """A folder a container may write in, of bounded size: a memory file system of its own, gone when the step ends."""
+    """A folder a container may write in, of bounded size: a memory file system of its own, gone when the step ends. A
+    failure to give it back is an error after a step that went well; after a step that stopped (a refusal, an error, the
+    judge's stop), it is said in the log, and the step's own outcome stands (as container.bounded does)."""
     os.mkdir(path)
-    container.mount_point("mount", "-t", "tmpfs", "-o", f"size={megabytes}m,nr_inodes=16384,mode=0777,nosuid,nodev", "tmpfs", path)
+    try:
+        container.mount_point("mount", "-t", "tmpfs", "-o", f"size={megabytes}m,nr_inodes=16384,mode=0777,nosuid,nodev", "tmpfs", path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.rmdir(path)
+        raise
     try:
         yield path
-    finally:
-        container.mount_point("umount", path)
-        os.rmdir(path)
+    except BaseException:
+        try:
+            container.mount_point("umount", path)
+            os.rmdir(path)
+        except (JudgeError, OSError) as error:
+            log(f"a bounded folder could not be given back ({clean(str(error), 300)}): the judgement's own outcome stands")
+        raise
+    container.mount_point("umount", path)
+    os.rmdir(path)
 
 
 def launch(docker, command, mounts, pids, seconds, blame, what, entry=None):
@@ -490,6 +512,7 @@ def judge(args, work):
     """One judgement, step by step (docs/reference-judge.md). Returns the report's figures; Refusal: code 1; JudgeError: code 2."""
     STATE["step"] = 1
     manifest = read_manifest(args.tip)
+    SHARED[:] = shared_with_skeleton(manifest)
     if not NAME.fullmatch(args.unit or "") or args.unit not in manifest["units"]:
         raise JudgeError("the task names no unit of the project's manifest")
     unit = manifest["units"][args.unit]
@@ -624,6 +647,7 @@ def main(argv=None):
     work = tempfile.mkdtemp(prefix="reference-", dir=args.workdir)
     os.chmod(work, 0o755)
     signal.signal(signal.SIGTERM, stopped)  # (told to stop: what it mounted unmounted, its containers and folder removed)
+    SHARED.clear()
     try:
         figures = judge(args, work)
     finally:
@@ -633,13 +657,23 @@ def main(argv=None):
             shutil.rmtree(work, ignore_errors=True)
     write_report(args.json, {"kind": "reference", "code": 0, "unit": args.unit, **STATE, **figures})
     log(f"correct: {figures}")
+    say_shared()
     return 0
+
+
+def say_shared():
+    """The manifest's reference paths a candidate's build also gets, said after the outcome whatever it is (a stop's reason
+    stays the first line): so that the project's architect sees each one at every judgement."""
+    if SHARED:
+        log("note: the manifest's reference paths also in a candidate's build (the skeleton), visible to it, each to be meant: "
+            + ", ".join(SHARED))
 
 
 def stop(code, message, json_path, fault=None):
     """The judge stops (1 refused, 2 failure to judge): the reason on the error output, and in the report."""
     message = plain(message, 4000)  # (one line, no mention, no link: whatever the reason quotes)
     print(message, file=sys.stderr)
+    say_shared()
     try:
         write_report(json_path, {"kind": "reference", "code": code, "reason": message, **({"fault": fault} if fault else {}), **STATE})
     except (OSError, ValueError):
@@ -659,3 +693,7 @@ if __name__ == "__main__":
         sys.exit(stop(2, f"judge: failure to judge: {clean(str(error), 2000)}", where))
     except Exception:  # noqa: BLE001 — a defect of the judge itself: never a success, never a raw trace
         sys.exit(stop(2, "judge: internal error: " + clean(traceback.format_exc(), 3000), where))
+    except SystemExit as ended:  # (told to stop: SIGTERM, code 2; main said it already after a judgement it completed)
+        if ended.code not in (0, None):
+            say_shared()
+        raise
