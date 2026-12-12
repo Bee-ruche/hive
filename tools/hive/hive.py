@@ -12091,7 +12091,7 @@ def doctor_watchdog(out, seen, calls):
         out.say("WRONG", "watchdog", f"{WATCHDOG_FILE} differs from the hive's example at {commits[0]} beyond its COMMIT line (its triggers, "
                                      f"its steps, a guard, its rights): copy {WATCHDOG_EXAMPLE} of that commit again, and write the pin in it ({WATCHDOG})")
     else:
-        if watchdog_example(seen.registry, commits[0]) is None:
+        if example is None:
             out.say("NOTE", "watchdog", f"{WATCHDOG_FILE} runs the hive at {commits[0]}, whose example the hive's clone here does not hold: its lines "
                                         f"were read alone, not held to the example ({WATCHDOG})")
         else:

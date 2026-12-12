@@ -152,7 +152,8 @@ bash ~/.hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest 
 ```
 
 [`controller-run.sh`](../tools/hive/controller-run.sh) runs the tick and, only when it ends with 10, the session: the
-headless AI (`--ai <command>`, `claude` unless given, called as `<command> -p <prompt>`), its prompt read from this
+headless AI (the config's `ai`, which the digest covers; where the config names none, `--ai <command>` or `claude`; an
+entry's `--ai` that differs from the config's is refused; called as `<command> -p <prompt>`), its prompt read from this
 document in the hive's clone at the commit the tick took, the project and the digest put in its place-holders. The
 prompt is never written into the entry nor into a file of the person's: the entry carries only the project, the digest,
 and, where the scheduler's PATH lacks them, the folders of `docker` and of the AI (`--path <folder>`, given once for

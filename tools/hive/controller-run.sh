@@ -4,7 +4,7 @@
 #   controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]...
 #
 # It runs the tick beside it (controller-tick.sh, same project and digest) and, only when the tick ends with 10, wakes
-# the session: the headless AI (--ai, `claude` unless given; it is called as `<command> -p <prompt>`) with the prompt
+# the session: the headless AI (the config's ai; else --ai, or `claude`; it is called as `<command> -p <prompt>`) with the prompt
 # of docs/controller.md ("The session"), read from this very clone of the hive at the commit the tick took, the project
 # and the digest put in its place-holders. No prompt is ever written into a schedule entry or into a file of the
 # person's: the entry carries the project, the digest and, where the scheduler's PATH lacks them, the folders of docker
@@ -25,7 +25,7 @@ SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it
 main() {
   set -u
   export LC_ALL=C
-  local project digest="" ai=claude here tick guide lower dir base pid prompt code reply settings model waited
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -34,7 +34,7 @@ main() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --digest) [ $# -ge 2 ] || stop "--digest takes the digest"; digest="$2"; shift 2 ;;
-      --ai) [ $# -ge 2 ] && [ -n "$2" ] && [[ ! "$2" =~ [[:cntrl:]] ]] || stop "--ai takes the AI's command, a name or a whole path"; ai="$2"; shift 2 ;;
+      --ai) [ $# -ge 2 ] && [ -n "$2" ] && [[ ! "$2" =~ [[:cntrl:]] ]] || stop "--ai takes the AI's command, a name or a whole path"; ai="$2" ai_given=1; shift 2 ;;
       --path) [ $# -ge 2 ] && [ -d "$2" ] && [[ ! "$2" =~ [[:cntrl:]:] ]] || stop "--path takes a folder of this machine, as its shell writes it (/c/... in Git Bash), no colon"
               PATH="$2:$PATH"; shift 2 ;;
       *) stop "$1: an argument controller-run.sh does not take" ;;
@@ -75,18 +75,28 @@ main() {
   prompt="${prompt//<digest>/$digest}"
   [[ "$prompt" != *"<owner"* && "$prompt" != *"<digest>"* ]] || stop "the session prompt holds a place-holder this script does not fill"
 
+  # (the config's ai, which the digest covers, when it names one: an entry's --ai may only repeat it)
+  said_ai="$(grep -a -m 1 '^ai=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
+  if [ -n "$said_ai" ]; then
+    [ "$ai_given" = 0 ] || [ "$ai" = "$said_ai" ] || stop "--ai $ai: the config names another AI ($said_ai): the config's alone runs"
+    ai="$said_ai"
+  fi
   command -v "$ai" > /dev/null 2>&1 || stop "$ai is not on this PATH: give its folder with --path, or its whole path with --ai"
   # Its rights: the hive's settings for this session alone (tools/hive/controller-settings.json, given with --settings), in a
   # folder of its own that holds no project, so that no project's settings, and nothing of the person's other sessions,
   # are this session's; and none of these rules is the person's user-level settings'. Its model: the config's model_routine.
   settings="$here/controller-settings.json"
   [ -f "$settings" ] || stop "no tools/hive/controller-settings.json in the hive's clone"
-  model="$(grep -a -m 1 -E '^model_routine=[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$' "$base.conf" 2>/dev/null | cut -d= -f2)"
+  model="$(grep -a -m 1 '^model_routine=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
+  [ -z "$model" ] || [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || stop "the config's model_routine is not a model's name"
   mkdir -p "$base.session-work" && [ ! -L "$base.session-work" ] || stop "$base.session-work is not a folder of the controller's"
   # (its settings alone: --setting-sources local in a folder that holds none, so neither the person's user-level settings nor
   # a project's reach it, only an organisation's managed ones, which no flag removes; every call outside its rules refused,
   # never asked (dontAsk); its built-in tools named; no MCP server. The rules: the settings file's own allow list.)
-  mapfile -t rules < <(sed -n '/"allow": \[/,/\]/p' "$settings" | grep -o '"[A-Z][A-Za-z]*([^"]*)"' | tr -d '"')
+  # (the lines of its "allow" list, one rule a line, up to the line that closes it; read line by line: bash 3.2 has no mapfile)
+  rules=()
+  while IFS= read -r rule; do [ -z "$rule" ] || rules+=("$rule"); done <<< "$(awk '/"allow": *\[/ { on = 1; next } on && /^[[:space:]]*\],?[[:space:]]*$/ { exit } on' "$settings" \
+    | grep -o '"[A-Z][A-Za-z]*([^"]*)"' | tr -d '"')"
   [ "${#rules[@]}" -gt 0 ] || stop "tools/hive/controller-settings.json allows nothing this script reads"
   ( cd "$base.session-work" && exec "$ai" -p "$prompt" --settings "$settings" --setting-sources local --permission-mode dontAsk \
       --strict-mcp-config --tools "Read,Edit,Bash" --allowedTools "${rules[@]}" ${model:+--model "$model"} ) < /dev/null > "$base.reply" 2>&1 &

@@ -21937,6 +21937,8 @@ class TestTheDoctor(Base):
                                                                           f"the hour, at {self.hive_commit}"), "the example, its pin written in")
         self.published_file(".github/workflows/watchdog.yml", example.replace("\n", "\r\n"))
         self.assertEqual(self.word(self.doctor()[1], "watchdog"), "OK", "the example with Windows' line ends")
+        with mock.patch.object(hive, "watchdog_example", lambda registry, commit: None):
+            self.assertEqual(self.said(self.doctor()[1], "watchdog")[0][0], "NOTE", "no example here at that commit: its lines read alone, and said so, never OK")
         for text, why in ((example.replace("  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n"), "a trigger of its own"),
                           (example.replace("    runs-on: ubuntu-24.04\n", "    if: false\n    runs-on: ubuntu-24.04\n"), "a guard that never runs it"),
                           (example.replace("bash protocol/tools/hive/watchdog.sh write", "bash protocol/tools/hive/watchdog.sh write; curl example.invalid"),
@@ -32597,6 +32599,13 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         code, out, err = self.go(self.P, "--digest", "f" * 64, "--ai", "fake-ai")
         self.assertEqual((code, self.told()), (2, []), "a digest that does not hold: CANNOT conf, and no session")
         self.assertTrue(self.file("out").startswith("CANNOT conf"))
+        self.conf(ai="fake-ai")  # (the config names the AI, which the digest covers: an entry's --ai may only repeat it)
+        digest = self.digest()
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "other-ai")
+        self.assertEqual(code, 2)
+        self.assertIn("the config names another AI (fake-ai)", err)
+        code, out, err = self.go(self.P, "--digest", digest)
+        self.assertEqual(code, 0, ("the config's AI, with no --ai", out, err))
 
 
 class TestTheControllerTool(unittest.TestCase):
