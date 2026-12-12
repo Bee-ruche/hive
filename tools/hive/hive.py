@@ -13997,6 +13997,8 @@ DUE_JOBS = ("plan", "record", "judge", "apply")  # the run's four jobs, in their
 DUE_FAILED = ("failure", "timed_out", "startup_failure", "cancelled", "action_required")  # a run's conclusions to look at
 DUE_GREEN = ("success", "neutral", "skipped")  # a check's conclusions that let a pull request through
 DUE_DAILY_ITEMS = ("doctor", "report", "measure")  # --daily's items: their told keys outlive the calls without --daily
+DUE_FOREIGN_ITEMS = ("cut", "tick")  # the controller's own items (docs/controller.md), told by its session: kept, the newest alone
+DUE_FOREIGN_MOST = 8
 DUE_MEASURE_EVERY = 10  # --daily: the acceptances between two new measures due proposes
 DUE_ASK_MOST = 40  # the most questions one call of due with --answers names as ASK lines (the tick asks them, then calls again)
 DUE_HOWS = ("ok", "bound", "absent", "error")  # how an answer of --answers says GitHub answered (due_github's own words)
@@ -14442,6 +14444,8 @@ def cmd_due(args):
     # prints them)
     kept = [key for key in dict.fromkeys(args.told) if key in out.keys or "CANNOT" in out.levels
             or (not args.daily and key.partition(":")[0] in DUE_DAILY_ITEMS)]
+    # (the controller's own items, which due never prints: a cut's pull request, failed ticks; the newest of them kept)
+    kept += [key for key in dict.fromkeys(args.told) if key.partition(":")[0] in DUE_FOREIGN_ITEMS and key not in kept][-DUE_FOREIGN_MOST:]
     if isinstance(args.gh, DueAnswers):  # (the questions still to ask, for the tick's host: then due again, with their answers)
         for path in args.gh.wanted[:DUE_ASK_MOST]:
             print(f"ASK {path}")

@@ -30036,6 +30036,15 @@ class TestWhatIsDue(Base):
         self.quiet_project(feed={"generated_at": "2026-11-12T05:00:00Z"})
         self.assertNotIn("stale", [e[1] for e in self.items(self.due()[1], "DUE")], "a run that judges for hours writes the feed at its end")
 
+    def test_the_controllers_own_told_keys_are_kept_the_newest_alone(self):
+        self.quiet_project()
+        told = [f"--told cut:{n}" for n in range(1, 11)] + ["--told tick:1765500000", "--told stuck:toy-0099"]
+        code, lines = self.due(*" ".join(told).split())
+        self.assertEqual(code, 0, lines)
+        kept = lines[-1].split(" --told ")[1:]
+        self.assertEqual(kept, [f"cut:{n}" for n in range(4, 11)] + ["tick:1765500000"],
+                         "a cut's pull request and failed ticks, which due never prints, are kept (eight at most); a task's key, not printed, is not")
+
     def test_since_and_told_carry_what_the_routine_handled(self):
         self.quiet_project(self.verdict("toy-0001", result="refused", reason="goal_not_met")
                            + self.verdict("toy-0002", result="refused", reason="not_answered")
@@ -31406,6 +31415,17 @@ if "git clone" in script:
 if "tar -x" in script:
     sys.stdin.buffer.read()
     sys.exit(0)
+if "hive.py orders" in script:
+    if os.environ.get("FAKE_ORDERS_REFUSED"):
+        print("CANNOT orders: hive/controller.json at " + "1" * 40 + ": publish: yes or no")
+        sys.exit(2)
+    print("ORDERS published=" + "1" * 40 + " file=" + os.environ.get("FAKE_ORDERS_FILE", "yes"))
+    orders = {"publish": "yes", "revert": "yes", "cut": "yes", "recut_released": "ask", "records_cross": "yes", "regressions": "yes",
+              "pin": "ask", "measure": "ask", "report": "daily", "paused": "no", "alarm_hours": "6"}
+    orders.update(json.loads(os.environ.get("FAKE_ORDERS", "{}")))
+    for key, value in orders.items():
+        print(f"ORDER {key}={value}")
+    sys.exit(0)
 if os.environ.get("FAKE_SLEEP"):
     time.sleep(int(os.environ["FAKE_SLEEP"]))
 given = next(a for a in args if a.startswith("ARGS="))
@@ -31417,6 +31437,8 @@ if code == 1:
     sys.exit(1)
 print("NOTE asked questions=1 account=host")
 print("DUE backlog key=backlog:4:1 left=4 lines=1 floor=12: write the next lines")
+if os.environ.get("FAKE_ACCEPT"):
+    print(f"DUE accept key=accept:{os.environ['FAKE_ACCEPT'][:12]} task=toy-0007 commit={os.environ['FAKE_ACCEPT']} line=11 pending=1: the private check")
 print("NEXT --since 7")
 sys.exit(code)
 '''
@@ -31487,7 +31509,7 @@ print("{}")
         return ran.returncode, ran.stdout, ran.stderr
 
     def digest(self):
-        code, out, err = self.run_tick(self.P, "--print-digest")
+        code, out, err = self.run_tick(self.P, "--print-digest", keep_fails=True)
         self.assertEqual(code, 0, (out, err))
         return re.fullmatch(r"digest ([0-9a-f]{64})\n", out).group(1)
 
@@ -31558,7 +31580,7 @@ print("{}")
                 self.assertEqual(self.docker_calls("run"), [], why)
         self.conf()
         (self.dir / "bee-ruche__toy.conf").write_text(self.file("conf") + "account=other\n")
-        code, out, err = self.tick()
+        code, out, err = self.run_tick(self.P, "--print-digest")
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "a key said twice")
 
     def test_this_machine_is_held_to_the_config(self):
@@ -31615,23 +31637,45 @@ print("{}")
         code, out, err = self.tick(keep_fails=True)
         self.assertEqual((code, self.file("fails")), (10, None), "a tick that ends well clears the count")
 
-    def test_the_orders_are_held_to_their_keys_and_a_pause_wakes_no_one(self):
-        orders = self.dir / "bee-ruche__toy.orders"
-        orders.write_text("publish=yes\r\nrevert=no\n# the person's note\ncut=yes\npin=ask\nreport=off\n")
-        code, out, err = self.tick()
+    def test_the_orders_are_the_projects_own_read_on_its_published_branch(self):
+        code, out, err = self.tick(more={"FAKE_ORDERS": json.dumps({"publish": "no"})})
         self.assertEqual(code, 10, (out, err))
-        self.assertEqual((self.dir / "bee-ruche__toy.seen/orders").read_text(), orders.read_text(), "the session reads the copy the digest holds")
-        for text, why in (("publish=maybe\n", "a value it does not take"), ("alarm_hours=6\n", "the watchdog's, not the machine's"),
-                          ("publish=yes\npublish=no\n", "twice"), ("publish yes\n", "not key=value"), ("settings=yes\n", "never the controller's")):
-            with self.subTest(why=why):
-                orders.write_text(text)
-                code, out, err = self.tick()
-                self.assertEqual((code, out.split(":")[0]), (2, "CANNOT orders"), (why, out))
-        before = (len(self.docker_calls("run")), len(self.docker_calls("version")))
-        orders.write_text("paused=yes\n")
-        code, out, err = self.tick()
+        orders = (self.dir / "bee-ruche__toy.seen/orders").read_text()
+        self.assertIn("publish=no\n", orders)
+        self.assertIn("alarm_hours=6\n", orders, "every order, its default where the file says none")
+        code, out, err = self.tick(more={"FAKE_ORDERS_REFUSED": "1"})
+        self.assertEqual((code, self.file("out").split(":")[0]), (2, "CANNOT orders"), (out, err))
+        code, out, err = self.tick(more={"FAKE_ORDERS_FILE": "none"})
+        self.assertEqual((code, self.file("out").split(":")[0]), (2, "CANNOT orders"), "no file: nothing done (the bootstrap writes it)")
+        runs = len((self.tmp / "due.log").read_text().splitlines())
+        code, out, err = self.tick(more={"FAKE_ORDERS": json.dumps({"paused": "yes"})})
         self.assertEqual((code, self.file("out").split(":")[0]), (0, "NOTE paused"))
-        self.assertEqual((len(self.docker_calls("run")), len(self.docker_calls("version"))), before, "paused: nothing run, Docker not even asked")
+        self.assertEqual(len((self.tmp / "due.log").read_text().splitlines()), runs, "paused: due not even run")
+        (self.dir / "bee-ruche__toy.orders").write_text("publish=no\n")
+        self.assertEqual(self.tick()[0], 10, "a file of orders on the machine is read by nothing")
+
+    def test_the_private_check_is_run_by_the_tick_and_its_word_kept_by_commit(self):
+        commit = "c" * 40
+        counted = self.tmp / "check-runs"
+        for exit_code, first, expected in ((0, "PASS ok", "pass ok"), (1, "FAIL answers-differ", "fail answers-differ"),
+                                           (0, "FAIL lies", "cannot unreadable"), (2, "CANNOT no-docker", "cannot no-docker")):
+            with self.subTest(first=first):
+                self.check.write_text(f"#!/bin/sh\necho run >> {counted}\n[ \"$1\" = {commit} ] || exit 9\necho '{first}'\nexit {exit_code}\n")
+                shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
+                code, out, err = self.tick(more={"FAKE_ACCEPT": commit})
+                self.assertEqual(code, 10, (out, err))
+                word, reason = expected.split()
+                self.assertIn(f"NOTE check commit={commit} result={word} reason={reason}: ", self.file("out"))
+                self.assertEqual((self.dir / f"bee-ruche__toy.checked/{commit}").read_text(), expected + "\n")
+        self.check.write_text(f"#!/bin/sh\necho run >> {counted}\necho 'PASS ok'\nexit 0\n")
+        shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
+        before = len(counted.read_text().splitlines())
+        self.tick(more={"FAKE_ACCEPT": commit})
+        self.tick(more={"FAKE_ACCEPT": commit})
+        self.assertEqual(len(counted.read_text().splitlines()), before + 1, "a commit's pass is kept: the check runs once")
+        self.tick(more={"FAKE_ACCEPT": "d" * 40, "FAKE_ORDERS": json.dumps({"publish": "no"})})
+        self.assertNotIn("NOTE check", self.file("out"), "publish no: no check")
+        self.assertEqual(len(counted.read_text().splitlines()), before + 1)
 
     def test_one_tick_of_a_project_at_a_time(self):
         self.tick()
@@ -31723,22 +31767,45 @@ class TestTheControllerTable(unittest.TestCase):
                     if line.startswith("DUE "):
                         self.assertTrue(key and hive.DUE_KEY.match(key.group(1)), line)
 
-    def test_the_orders_the_document_lists_are_those_the_tick_reads(self):
+    def test_the_orders_the_document_lists_are_those_hive_reads(self):
         text = self.DOC.read_text()
         table = text.split("## The standing orders", 1)[1].split("\n## ", 1)[0]
         documented = {}
         for line in table.splitlines():
             cells = line.split("|")
             if line.startswith("| `") and len(cells) > 3:
-                documented[cells[1].strip().strip("`")] = set(re.findall(r"`([a-z0-9]+)`", cells[2]))
-        tick = (REGISTRY / "tools/hive/controller-tick.sh").read_text()
-        read = {}
-        for key, value in re.findall(r"\b([a-z_]+):([a-z0-9]+)(?=[|)])", tick.split("# The standing orders", 1)[1].split("done < ", 1)[0]):
-            read.setdefault(key, set()).add(value)
-        self.assertEqual(set(documented), set(read))
-        for key, values in read.items():
+                documented[cells[1].strip().strip("`")] = re.findall(r"`([a-z0-9]+)`", cells[2])
+        self.assertEqual(set(documented), set(hive.CONTROLLER_ORDERS) | {"alarm_hours"})
+        for key, values in hive.CONTROLLER_ORDERS.items():
             with self.subTest(order=key):
-                self.assertEqual(documented[key], values)
+                self.assertEqual(documented[key], list(values), "the same values, the default first")
+        self.assertEqual(documented["alarm_hours"][0], str(hive.CONTROLLER_ALARM[0]))
+        example = json.loads(text.split("```json\n", 1)[1].split("```", 1)[0])
+        self.assertEqual(hive.controller_orders(json.dumps(example).encode())[0], hive.controller_orders(None)[0], "the example is the defaults")
+
+
+class TestTheStandingOrders(unittest.TestCase):
+    """hive.py orders (docs/controller.md, "The standing orders"): hive/controller.json on the published branch, each order
+    of its own values, its default where the file names none; anything else the controller does not take."""
+
+    def test_the_orders_and_their_defaults(self):
+        orders, problem = hive.controller_orders(None)
+        self.assertEqual((orders["publish"], orders["pin"], orders["alarm_hours"], orders["paused"], problem), ("yes", "ask", 6, "no", None))
+        orders, problem = hive.controller_orders(b'{"publish": "no", "alarm_hours": 24}')
+        self.assertEqual((orders["publish"], orders["alarm_hours"], orders["cut"], problem), ("no", 24, "yes", None))
+        for raw, why in ((b'{"publish": "maybe"}', "a value"), (b'{"alarm_hours": 0}', "below"), (b'{"alarm_hours": 169}', "above"),
+                         (b'{"alarm_hours": 6.0}', "not a whole number"), (b'{"alarm_hours": true}', "a boolean"), (b'{"settings": "yes"}', "never its"),
+                         (b'{"publish": "yes", "publish": "no"}', "twice"), (b'["publish"]', "not an object"), (b"{", "not JSON"),
+                         (b'{"publish": "yes"}' + b" " * 70000, "too long"), (b'{"paused": true}', "a boolean, not the word")):
+            with self.subTest(why=why):
+                self.assertEqual(hive.controller_orders(raw)[0], None)
+
+    def test_a_pull_request_that_changes_the_orders_is_a_persons(self):
+        self.assertIn(hive.CONTROLLER_FILE, hive.DUE_PERSON_PATHS)
+        text = (REGISTRY / "tools/hive/publish.sh").read_text()
+        self.assertIn(r"hive/(project|controller)\.json", text, "publish.sh leaves it to a person too")
+
+
 class TestTheControllerTool(unittest.TestCase):
     """tools/hive/controller.sh (docs/controller.md, "The machine's config"): the person's tool for the config. set shows
     the change, has the tick's own rules check it, writes it only if they hold, and prints the new digest; the entry that

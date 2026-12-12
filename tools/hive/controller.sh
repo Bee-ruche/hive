@@ -52,7 +52,7 @@ case "$command" in
     printf 'the tick: bash %s %s --digest %s\n' "$tick" "$project" "$found" ;;
   set)
     [ $# -eq 1 ] || stop "set takes one <key>=<value>"
-    [[ "$1" =~ ^([a-z_]{1,32})=([^[:cntrl:]]{0,400})$ ]] || stop "a change is <key>=<value>, on one line"
+    [ "${#1}" -le 440 ] && [[ "$1" =~ ^([a-z_]{1,32})=([^[:cntrl:]]*)$ ]] || stop "a change is <key>=<value>, on one line"
     key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
     [ "$key" != project ] && [ "$key" != machine_id ] || stop "$key is the bootstrap's, drawn once: it is not changed"
     [ -f "$conf" ] && [ ! -L "$conf" ] || stop "no config at $conf (a plain file): the bootstrap writes it"

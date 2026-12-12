@@ -1,0 +1,5 @@
+NOTE read published=98303a98af5b4fd4a8d85289f32469ba7c743baa branch=264ef1e5293285c104ed6a34e1da06b39488e963 state=74f648fe0e49cfd3e4d5042dff62604dd304f68e lines=12 since=10
+DUE accept key=accept:3f2a9c1d0b7e task=toy-0007 commit=3f2a9c1d0b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b line=11 pending=1: the private check of the hive's branch at this commit (it holds the pending acceptances before it), then publish.sh --sha <this commit>
+NOTE check commit=3f2a9c1d0b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b result=fail reason=answers-differ: the private check of that commit, run by the tick
+NOTE asked questions=3 account=host
+NEXT --since 12

@@ -166,6 +166,7 @@ DAILY_RETRY=3600     # a day's items that could not be read are tried again an h
 # What the traps clean, whatever stops the tick (globals: a trap runs after main has returned).
 TICK_WORK="" TICK_LOCK="" TICK_TOKEN="" TICK_BUSY="" TICK_CONTAINER="" QUIET=0
 WAKE=0 TOLD_LINE=""  # (three failed ticks in a row wake the session once: beat)
+PAUSED=no PUBLISH=yes ORDERS_REFUSED="" CHECKED=""  # (the orders as the container read them; the private check's word)
 FAILS_TO_WAKE=3
 
 cleanup() {
@@ -199,6 +200,14 @@ bounded() { timeout -k 10 "$LIMIT" "$@"; code=$?; [ "$code" != 124 ] && [ "$code
 bounded git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
 bounded git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 13
 mkdir /tmp/answers'
+  [ "$code" = 0 ] || { code_due="$code"; code=0; tidy; return; }
+  # The standing orders, as hive/controller.json says them on the published branch (hive.py orders): every order, its
+  # default where the file does not name it; a file the controller does not take, or none, and nothing is done.
+  exec_bounded "$deadline" "$name" "$TICK_WORK/orders.said" "$err" /dev/null "$name" sh -c \
+    'timeout -k 10 "$LIMIT" python3 -I /tmp/hive/tools/hive/hive.py orders --project "$PROJECT" --repo /tmp/repo | head -c 8192'
+  [ "$code" = 0 ] || { tidy; ORDERS_REFUSED="$(grep -a -m 1 -E '^CANNOT orders: [ -~]{1,240}$' "$TICK_WORK/orders.said" || true)"; code=2; return; }
+  orders_read || { tidy; code=2; return; }
+  if [ "$PAUSED" = yes ]; then tidy; code=0; return; fi
   asked=0 round=0 code_due=2
   while [ "$code" = 0 ]; do
     round=$((round + 1))
@@ -224,14 +233,60 @@ mkdir /tmp/answers'
 $(grep -a '^ASK ' "$out" | head -n 40)
 LIST
   done
-  docker rm -f "$name" > /dev/null 2>&1
-  TICK_CONTAINER=""
+  tidy
   case "$code" in
     0) code="$code_due" ;;
     4|124|137|14) code=4 ;;
     13) code=3 ;;
     *) code=2 ;;
   esac
+}
+
+tidy() { docker rm -f "$name" > /dev/null 2>&1; TICK_CONTAINER=""; }
+
+orders_read() {  # the orders the container printed, held to their shape (one line ORDERS, then ORDER key=value lines, each key
+  # once and of the values hive.py takes), written for the session as .seen/orders; sets PAUSED and PUBLISH
+  local said line key value keys=" "
+  said="$TICK_WORK/orders.said"
+  [[ "$(head -n 1 "$said")" =~ ^ORDERS\ published=[0-9a-f]{40}\ file=(yes|none)$ ]] || { ORDERS_REFUSED="CANNOT orders: the orders could not be read"; return 1; }
+  [ "${BASH_REMATCH[1]}" = yes ] || { ORDERS_REFUSED="CANNOT orders: the project holds no hive/controller.json on its published branch (the bootstrap writes it, by a pull request the person merges)"; return 1; }
+  while IFS= read -r line; do
+    [[ "$line" =~ ^ORDER\ ([a-z_]{1,32})=([a-z0-9]{1,8})$ ]] || { ORDERS_REFUSED="CANNOT orders: the orders could not be read"; return 1; }
+    key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+    case "$keys" in *" $key "*) ORDERS_REFUSED="CANNOT orders: the orders could not be read"; return 1 ;; esac
+    keys="$keys$key "
+    case "$key" in paused) PAUSED="$value" ;; publish) PUBLISH="$value" ;; esac
+  done <<LINES
+$(tail -n +2 "$said")
+LINES
+  case "$keys" in *" publish "*" paused "*) ;; *) ORDERS_REFUSED="CANNOT orders: the orders could not be read"; return 1 ;; esac
+  tail -n +2 "$said" | sed 's/^ORDER //' | put "$base.seen/orders"
+}
+
+private_check() {  # private_check COMMIT: the private check (the digest's own copy, .seen/check) run on COMMIT by this tick, its
+  # word read here, never by a session: « pass|fail|cannot <code> », kept by commit in .checked/ (a cannot an hour alone);
+  # sets CHECKED
+  local sha="$1" kept="$base.checked/$1" first ended said
+  CHECKED=""
+  [ -d "$base.checked" ] && [ ! -L "$base.checked" ] || { rm -rf "$base.checked"; mkdir "$base.checked"; } || return 0
+  if [ -f "$kept" ] && [ ! -L "$kept" ]; then
+    said="$(head -n 1 "$kept")"
+    if [[ "$said" =~ ^(pass|fail)\ [a-z0-9-]{1,40}$ ]] || { [[ "$said" =~ ^cannot\ [a-z0-9-]{1,40}$ ]] && [ -z "$(find "$kept" -maxdepth 0 -mmin +60 2>/dev/null)" ]; }; then
+      CHECKED="$said"; return 0
+    fi
+  fi
+  chmod u+x "$base.seen/check" 2>/dev/null
+  (cd "$TICK_WORK" && bounded_run "$seconds" "$base.seen/check" "$sha" < /dev/null 2> "$TICK_WORK/check.err" | head -c 4096 > "$TICK_WORK/check.said"; exit "${PIPESTATUS[0]}")
+  ended=$?
+  first="$(head -n 1 "$TICK_WORK/check.said" | tr -d '\r')"
+  case "$ended:$first" in
+    0:PASS\ *) [[ "$first" =~ ^PASS\ ([a-z0-9-]{1,40})$ ]] && CHECKED="pass ${BASH_REMATCH[1]}" ;;
+    1:FAIL\ *) [[ "$first" =~ ^FAIL\ ([a-z0-9-]{1,40})$ ]] && CHECKED="fail ${BASH_REMATCH[1]}" ;;
+    2:CANNOT\ *) [[ "$first" =~ ^CANNOT\ ([a-z0-9-]{1,40})$ ]] && CHECKED="cannot ${BASH_REMATCH[1]}" ;;
+    124:*) CHECKED="cannot out-of-time" ;;
+  esac
+  [ -n "$CHECKED" ] || CHECKED="cannot unreadable"  # (an exit code and a first line that do not agree: never a pass)
+  printf '%s\n' "$CHECKED" | put "$kept"
 }
 
 digest_of() {  # digest_of FOLDER: the SHA-256 of the config and the check as FOLDER holds their copies, each framed by its name
@@ -259,7 +314,7 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed paused
+  local next megabytes count listed accept
   while [ $# -gt 0 ]; do
     case "$1" in
       --digest) [ $# -ge 2 ] || { echo "--digest needs the digest the schedule entry carries: stop" >&2; return 2; }; given="$2"; shift 2 ;;
@@ -350,33 +405,11 @@ main() {
   [ -z "${DOCKER_CONTEXT:-}" ] || { refuse "docker" "DOCKER_CONTEXT is set: the controller talks to this machine's own Docker"; return 2; }
   case "${DOCKER_HOST:-}" in ""|unix://*|npipe://*) ;; *) refuse "docker" "DOCKER_HOST names a daemon that is not this machine's own"; return 2 ;; esac
   hive="${hive_clone:-$dir/hive}"
-  # The standing orders (docs/controller.md, "The standing orders"): the person's words, key=value lines, each key once and
-  # of its own values; a key not written takes its default. The session reads the copy, held here first.
-  paused=no seen_keys=" "
-  if [ -f "$TICK_WORK/orders" ]; then
-    while IFS= read -r line || [ -n "$line" ]; do
-      line="${line%$'\r'}"
-      case "$line" in ""|"#"*) continue ;; esac
-      [[ "$line" =~ ^([a-z_]{1,32})=([a-z0-9]{1,8})$ ]] || { refuse "orders" "a line of the orders is not key=value"; return 2; }
-      key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
-      case "$seen_keys" in *" $key "*) refuse "orders" "the orders say $key twice"; return 2 ;; esac
-      seen_keys="$seen_keys$key "
-      case "$key:$value" in
-        publish:yes|publish:no|revert:yes|revert:no|cut:yes|cut:no|records_cross:yes|records_cross:no|regressions:yes|regressions:no) ;;
-        recut_released:ask|recut_released:yes|pin:ask|pin:yes|measure:ask|measure:no|report:daily|report:off|paused:no) ;;
-        paused:yes) paused=yes ;;
-        *) refuse "orders" "the orders hold a key or a value the controller does not read ($key)"; return 2 ;;
-      esac
-    done < "$TICK_WORK/orders"
-  fi
   # What the controller's session reads: the copies the digest holds, never the files themselves.
   rm -rf "$base.seen" && mkdir "$base.seen" && cp "$TICK_WORK/conf" "$base.seen/conf" \
     && { [ ! -f "$TICK_WORK/check" ] || cp "$TICK_WORK/check" "$base.seen/check"; } \
     || { refuse "conf" "$base.seen could not be written"; return 2; }
-  if [ "$paused" = yes ]; then  # (the person's pause: the tick reads nothing more, and wakes no one)
-    printf 'NOTE paused: the orders say paused=yes: nothing is read or done until the person changes them\n' | put "$notes.out"
-    beat 0; return 0
-  fi
+
   # 2. This machine: gh answers as the account, Docker answers and has room.
   [ -z "$gh_config_dir" ] || export GH_CONFIG_DIR="$gh_config_dir"
   login="$(bounded_run 60 "$gh" api --method GET user --jq .login < /dev/null 2>/dev/null)"
@@ -433,8 +466,26 @@ main() {
   name="hive-controller-${TICK_TOKEN:-$$}-$RANDOM"
   name="${name//[^A-Za-z0-9-]/-}"
   code=0
+  PAUSED=no PUBLISH=yes ORDERS_REFUSED=""
   run_due "$daily"
   put "$notes.err" < "$TICK_WORK/err"
+  if [ -n "$ORDERS_REFUSED" ]; then
+    printf '%s\n' "$ORDERS_REFUSED" | put "$notes.out"; beat 2; echo "$ORDERS_REFUSED"; return 2
+  fi
+  if [ "$PAUSED" = yes ]; then  # (the person's pause, in the project's own orders: nothing more is read, no one is woken)
+    printf 'NOTE paused: the orders say paused yes: nothing is read or done until the person changes them\n' | put "$notes.out"
+    beat 0; echo "paused"; return 0
+  fi
+  # The private check of the newest acceptance due, run here (never by a session, which reads only its word in the .out).
+  if [ "$code" = 10 ] && [ "$PUBLISH" = yes ] && [ -f "$base.seen/check" ]; then
+    accept="$(grep -a -m 1 -E '^DUE accept key=accept:[0-9a-f]{12} ' "$TICK_WORK/out" | grep -o -E ' commit=[0-9a-f]{40}( |:)' | head -n 1)"
+    accept="${accept# commit=}"; accept="${accept:0:40}"
+    if [[ "$accept" =~ ^[0-9a-f]{40}$ ]]; then
+      private_check "$accept"
+      [ -z "$CHECKED" ] || printf 'NOTE check commit=%s result=%s reason=%s: the private check of that commit, run by the tick\n' \
+        "$accept" "${CHECKED%% *}" "${CHECKED#* }" >> "$TICK_WORK/out"
+    fi
+  fi
   case "$code" in
     0|10|11) put "$notes.out" < "$TICK_WORK/out" ;;
     *)
@@ -502,7 +553,7 @@ bounded_run() {  # bounded_run SECONDS COMMAND…: the command (its input and ou
 }
 
 for imported in $(compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy main refuse beat bounded_run " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy main refuse beat bounded_run tidy orders_read private_check " in
     *" $imported "*) ;;
     *) unset -f "$imported" ;;
   esac
