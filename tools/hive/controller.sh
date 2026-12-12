@@ -93,7 +93,7 @@ case "$command" in
     held="$(head -n 1 "$base.reviewed/$1" 2>/dev/null)"
     [ -n "$held" ] || held="$(cat "$base.checked/$1"-* 2>/dev/null | head -n 1)"
     echo "the commit $1: ${held:-nothing held by this machine}"
-    confirm "This releases it: publish.sh then publishes past it, as if its check and its reviewer had passed it."
+    confirm "This releases the commit $1: publish.sh then publishes it, or past it, as if its check and its reviewer had passed it."
     mkdir -p "$base.released" && [ ! -L "$base.released" ] && : > "$base.released/$1" || stop "it could not be written"
     echo "released: $1" ;;
   show)
