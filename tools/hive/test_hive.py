@@ -17286,6 +17286,9 @@ class TestTheCutGate(unittest.TestCase):
                          "a goal « correct » passes once a run of the judge at the tip showed it to fail")
         self.assertEqual(self.gate(closed, {**self.NEW, "files": ["hive/tasks.jsonl"]})[0],
                          "toy-0006: hive/tasks.jsonl: a protected path, which no contribution may change")
+        self.assertTrue(any("hive/controller.json: a protected path" in refusal
+                            for refusal in self.gate(closed, {**self.NEW, "files": ["hive/controller.json"], "creates": ["hive/controller.json"]})),
+                        "the controller's orders are a person's setting: no task names them")
 
     def test_a_new_task_says_what_a_task_says_and_nothing_else(self):
         """What the gate holds a new task to beyond the run's own checks: no field of its own, options only under
@@ -30483,6 +30486,10 @@ sys.exit(done.returncode)
         pinned = {**syncing, **self.open_pull(number=5, head=self.PT, files=(".github/workflows/hive.yml",))}
         self.assertEqual(self.publish(self.world(**pinned), "--project", self.P, "--merge")[:2], (10, f"PERSON sync pr=5 commit={self.PT} state=person: it "
                          "changes .github/, hive/project.json or hive/controller.json (or its files could not all be listed): the person merges it"))
+        ordered = {**syncing, **self.open_pull(number=5, head=self.PT, files=("hive/controller.json",))}
+        self.assertEqual(self.publish(self.world(**ordered), "--project", self.P, "--merge")[:2][0], 10,
+                         "a change of the controller's orders is merged by a person, never by publish.sh")
+        self.assertIn("state=person", self.publish(self.world(**ordered), "--project", self.P, "--merge")[1])
         done = {**published, f"GET repos/{self.P}/compare/{self.PT}...{self.HT}": {**self.own_run(), "status": "ahead"}}
         self.assertEqual(self.publish(self.world(**done), "--project", self.P, "--sha", self.S)[:2], (0, f"DONE sync commit={self.PT}: the hive's branch "
                                                                                                           "holds the published one: nothing left to do"))
