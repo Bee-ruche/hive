@@ -360,7 +360,7 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile unseen
+  local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile unseen confirmed
   TICK_START="$(date +%s)"
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -416,7 +416,9 @@ main() {
     case "$private_check" in /*|[A-Za-z]:/*) ;; *) refuse "conf" "private_check: a whole path"; return 2 ;; esac
     take_copy "$private_check" "$TICK_WORK/check" "$CHECK_BYTES" && [ -f "$TICK_WORK/check" ] || { refuse "check" "the private check the config names is missing, not a plain file, or too long"; return 2; }
     # (the bytes the person read and said yes to, when controller.sh set named it: never other bytes)
-    if [ -f "$base.check-confirmed" ] && [ "$( { if command -v sha256sum > /dev/null 2>&1; then sha256sum; else shasum -a 256; fi; } < "$TICK_WORK/check" | cut -c1-64)" != "$(head -n 1 "$base.check-confirmed")" ]; then
+    [ ! -L "$base.check-confirmed" ] || { refuse "check" "$base.check-confirmed is a link: controller.sh set private_check=… writes it"; return 2; }
+    confirmed=""; [ ! -f "$base.check-confirmed" ] || IFS= read -r confirmed < "$base.check-confirmed"
+    if [ -f "$base.check-confirmed" ] && [ "$( { if command -v sha256sum > /dev/null 2>&1; then sha256sum; else shasum -a 256; fi; } < "$TICK_WORK/check" | cut -c1-64)" != "$confirmed" ]; then
       refuse "check" "the private check changed since the person read it and said yes (controller.sh set private_check=… shows it again)"; return 2
     fi
   fi

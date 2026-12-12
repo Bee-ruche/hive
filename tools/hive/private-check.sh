@@ -167,6 +167,7 @@ main() {
 sandbox() {  # sandbox COMMAND…: the unit's code: the commit's tree at /work (read-only), the cases at /in (read-only), /out
   # to write its answers in, and nothing else (no expected answer, no held-out file, no comparison): no network, no
   # capability, user 65534, read-only, labelled and named, --init, bounded. 0, 1, or 2 for anything else.
+  VERDICT_SAME=0   # (a « same » counts only when read after the unit's code last ran)
   run_container unit "$@"
 }
 
@@ -179,23 +180,27 @@ sandbox_trusted() {  # sandbox_trusted COMMAND…: the published tip's tree at /
 verdict() {  # verdict: the trusted comparison's own word, /keep/word: same 0, differs 1, anything else (none, another) 2
   local said=""
   [ -f "$EXCHANGE/keep/word" ] && [ ! -L "$EXCHANGE/keep/word" ] && IFS= read -r said < "$EXCHANGE/keep/word"
-  case "$said" in same) VERDICT_SAME=1; return 0 ;; differs) return 1 ;; *) return 2 ;; esac
+  case "$said" in same) VERDICT_SAME=1; return 0 ;; differs) VERDICT_SAME=0; return 1 ;; *) VERDICT_SAME=0; return 2 ;; esac
 }
 
 safe_out() {  # safe_out: the unit's /out copied to out.safe: directories and plain files alone (no link, no device, no pipe),
   # OUT_FILES_MOST files and OUT_BYTES_MOST bytes at most; status 1 for anything else
-  local entry rel count=0 size=0 one
-  chmod -R u+w "$EXCHANGE/out.safe" 2>/dev/null; rm -rf "$EXCHANGE/out.safe"; mkdir "$EXCHANGE/out.safe" || return 1
+  # (the walk listed whole first: a walk that failed is a CANNOT, never a shorter copy the trusted side reads as differs)
+  local entry rel count=0 size=0 one listing="$EXCHANGE/out.list"
+  chmod -R u+w "$EXCHANGE/out.safe" 2>/dev/null; rm -rf "$EXCHANGE/out.safe" "$listing"; mkdir "$EXCHANGE/out.safe" || return 1
+  find "$EXCHANGE/out" -mindepth 1 -print0 > "$listing" 2>/dev/null || { rm -f "$listing"; return 1; }
   while IFS= read -r -d '' entry; do
     rel="${entry#"$EXCHANGE/out/"}"
-    if [ -L "$entry" ]; then return 1
-    elif [ -d "$entry" ]; then mkdir -p "$EXCHANGE/out.safe/$rel" || return 1
+    if [ -L "$entry" ]; then rm -f "$listing"; return 1
+    elif [ -d "$entry" ]; then mkdir -p "$EXCHANGE/out.safe/$rel" || { rm -f "$listing"; return 1; }
     elif [ -f "$entry" ]; then
-      one="$(wc -c < "$entry" | tr -d ' ')"; count=$((count + 1)) size=$((size + one))
-      [ "$count" -le "$OUT_FILES_MOST" ] && [ "$size" -le "$OUT_BYTES_MOST" ] || return 1
-      cp "$entry" "$EXCHANGE/out.safe/$rel" || return 1
-    else return 1; fi
-  done < <(find "$EXCHANGE/out" -mindepth 1 -print0 2>/dev/null)
+      count=$((count + 1)); [ "$count" -le "$OUT_FILES_MOST" ] || { rm -f "$listing"; return 1; }
+      one="$(wc -c < "$entry" | tr -d ' ')"; [[ "$one" =~ ^[0-9]+$ ]] || { rm -f "$listing"; return 1; }
+      size=$((size + one)); [ "$size" -le "$OUT_BYTES_MOST" ] || { rm -f "$listing"; return 1; }
+      cp "$entry" "$EXCHANGE/out.safe/$rel" || { rm -f "$listing"; return 1; }
+    else rm -f "$listing"; return 1; fi
+  done < "$listing"
+  rm -f "$listing"
   chmod -R a+rX "$EXCHANGE/out.safe" 2>/dev/null
   return 0
 }

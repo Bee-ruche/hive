@@ -984,8 +984,9 @@ install it.
    above it that divides 60 for cron), `tick_timeout` (`900`: the image's first build takes minutes), and the values of
    step 1. Then `bash ~/.hive/controller/hive/tools/hive/controller.sh digest <owner/name>`: its rules must hold.
 3. **The orders.** Propose each order with its default and one line on why for this project (`docs/controller.md`,
-   "The standing orders"; `docs/settings-guide.md`): `publish` no until the private check of step 4 passes its runs (then
-   proposed `yes` by a second pull request, step 4, which the person merges or not); `records_cross` on for a records judge, off otherwise; `measure` ask; `pin` ask; `alarm_hours` 6
+   "The standing orders"; `docs/settings-guide.md`): `publish` no (no private check exists yet; once the check gives
+   `PASS` and `FAIL` where it should, step 4, `yes` is proposed by a second pull request, which the person merges or not);
+   `records_cross` on for a records judge, off otherwise; `measure` ask; `pin` ask; `alarm_hours` 6
    (a working day's morning sees what waited the night). Write all eleven keys in the file, each with its value said
    (`publish`, `revert`, `cut`, `recut_released`, `records_cross`, `regressions`, `pin`, `measure`, `report`, `paused`,
    `alarm_hours`), never one left to its default unsaid, and show the file whole: the architect's « oui » is to what runs.

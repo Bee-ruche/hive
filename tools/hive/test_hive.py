@@ -32880,12 +32880,34 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual(code, 0, (out, err))
         self.assertIn('PROJECT="Bee-ruche/toy"  # written for this project', out, "the part written for the project, shown before the yes")
         self.assertNotIn("stop_containers()", out, "the hive's own part is not what the person is asked about")
-        self.conf(private_check=str(filled))
+        record = self.dir / "bee-ruche__toy.check-confirmed"
+        self.assertEqual(record.read_text().strip(), hashlib.sha256(filled.read_bytes()).hexdigest(), "the bytes shown, kept")
+        code, out, err = self.tool("digest", self.P)
+        self.assertEqual(code, 0, ("the bytes the person read: the digest is printed", out, err))
+        code, out, err = self.tick()
+        self.assertNotIn("CANNOT check", out + err, "the bytes the person read: the tick runs them")
         code, out, err = self.tool("set", self.P, f"private_check={filled}")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("nothing changes", out, "the same path and the same bytes: no new yes asked")
         filled.write_text(filled.read_text() + "# a line written after the person's yes\n")
         code, out, err = self.tool("digest", self.P)
         self.assertEqual(code, 2, "the check changed since the person read it: no digest")
-        self.assertIn("changed since", err, "refused: by controller.sh, or first by the tick its digest asks")
+        self.assertIn("changed since you read it", err, "controller.sh's own refusal, before the tick is asked")
+        code, out, err = self.run_tick(self.P, "--digest", "0" * 64)
+        self.assertIn("CANNOT check", out + err, "nor does the tick run other bytes than those read")
+        code, out, err = self.tool("set", self.P, f"private_check={filled}")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("a line written after the person's yes", out, "the same path, its bytes changed: shown again for a yes")
+        self.assertEqual(record.read_text().strip(), hashlib.sha256(filled.read_bytes()).hexdigest())
+        self.assertEqual(self.tool("digest", self.P)[0], 0, "read again and said yes to: the digest is printed")
+        # A set the tick's rules refuse: the config, and the record of the check, as they were.
+        kept, conf_before = record.read_text(), self.file("conf")
+        other = self.tmp / "other.check"
+        other.write_text(filled.read_text() + "#" * (1 << 20) + "\n")  # (past the tick's bound: its rules refuse it)
+        code, out, err = self.tool("set", self.P, f"private_check={other}")
+        self.assertEqual(code, 2, (out, err))
+        self.assertEqual((record.read_text(), self.file("conf")), (kept, conf_before), "a refused set changes neither")
+        self.assertEqual(self.tool("digest", self.P)[0], 0, "and the check read before still holds")
 
     def test_release_is_the_persons_at_their_terminal(self):
         commit = "d" * 40

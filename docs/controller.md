@@ -292,7 +292,10 @@ The hive's part is the same for every project:
 - the log, bounded.
 
 The bootstrap fills the project's part, and the person reads it whole and types their yes to it at their terminal when
-they name it in the config (`controller.sh set … private_check=…` shows it): it runs on their machine.
+they name it in the config (`controller.sh set … private_check=…` shows it): it runs on their machine. The SHA-256 of
+the bytes shown is kept beside the config (`<owner>__<name>.check-confirmed`, put back with the config when the tick's
+rules refuse a change); `controller.sh digest` and the tick refuse other bytes (`CANNOT check`) until the person runs
+the same `set` again, reads the check as it now is, and says yes.
 - `PROJECT`, `SANDBOX_DIR` and `SAME_PATHS`;
 - `IGNORED`: the changed paths no unit owns that the check may leave, named one by one (`hive/tasks.jsonl
   hive/backlog.jsonl`), never a pattern that would hide `hive/project.json` or `hive/controller.json`;
