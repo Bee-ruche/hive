@@ -30700,6 +30700,478 @@ class TestTheSignalWorkflow(unittest.TestCase):
 
 
 
+class TestTheCutterSteps(unittest.TestCase):
+    """tools/hive/cutter.sh (docs/cutter.md, "Where the cutter runs"): the cutter's commands on any machine with Docker,
+    run with bash from a clone of the hive in a HOME of the test's own. docker is a stand-in that takes the container's
+    input as the script sends it (a tar: its script and the proposed files), keeps it for the test to read, and answers
+    as the hive's tool would (the gate's CHECKED line names the SHA-256 of the bytes it was given); gh is the publication
+    step's stand-in (TestThePublishStep); git is real, and the project's repository on GitHub a bare repository of the
+    test's, reached through the HOME's own git settings (url.insteadOf), as a push would reach GitHub."""
+
+    SCRIPT = REGISTRY / "tools/hive/cutter.sh"
+    P = "Bee-ruche/toy"
+    DOCKER = r'''#!/usr/bin/env python3
+import hashlib, io, json, os, sys, tarfile, time
+fake = os.environ["FAKE"]
+args = sys.argv[1:]
+with open(os.path.join(fake, "docker.log"), "a") as log:
+    log.write(json.dumps(args) + "\n")
+if args[:2] == ["context", "inspect"]:
+    print(os.environ.get("FAKE_CONTEXT", "npipe:////./pipe/docker_engine"))
+    sys.exit(0)
+if args[:1] != ["run"]:
+    sys.exit(0)
+data = sys.stdin.buffer.read()
+count = len([n for n in os.listdir(fake) if n.startswith("in-")])
+place = os.path.join(fake, f"in-{count}")
+os.mkdir(place)
+with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+    for member in archive.getmembers():
+        if member.isfile():
+            with open(os.path.join(place, os.path.basename(member.name)), "wb") as f:
+                f.write(archive.extractfile(member).read())
+script = open(os.path.join(place, "run.sh")).read()
+if os.environ.get("FAKE_SLEEP"):
+    time.sleep(int(os.environ["FAKE_SLEEP"]))
+def mode(name, default):
+    path = os.path.join(fake, name)
+    if not os.path.exists(path):
+        return default
+    modes = open(path).read().split()
+    return modes[min(count, len(modes) - 1)] if modes else default
+published = open(os.path.join(fake, "published")).read().strip()
+if "hive tally" in script:
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as archive:
+        folder = os.path.join(fake, "read")
+        for name in sorted(os.listdir(folder)):
+            archive.add(os.path.join(folder, name), arcname=name)
+    sys.stdout.buffer.write(out.getvalue())
+    sys.exit(int(mode("code", "0")))
+def digest(name):
+    path = os.path.join(place, name)
+    return hashlib.sha256(open(path, "rb").read()).hexdigest() if os.path.exists(path) else None
+if "HEAD_SHA" in script:
+    said = mode("again", "pass")
+    if said in ("ABSENT", "BEYOND"):
+        print(f"== {said}")
+        sys.exit(0)
+    print(f"== PARENT {published if said != 'stale' else '9' * 40}")
+    if said == "refuse":
+        print("REFUSED toy-0009: a task that a live deal holds is closed")
+        print("== 1")
+        sys.exit(0)
+    print("PASSED 1 new, 0 closed; 3 left to do, the project aims at 4 open (cutter.open)")
+    print(f"CHECKED {'a' * 64} against {published}")
+    print("== 0")
+    sys.exit(int(mode("code", "0")))
+said = mode("gate", "pass")
+if said == "refuse":
+    print("REFUSED toy-0009: its id is not above every id of the tasks file")
+    print("== 1")
+    sys.exit(0)
+if said in ("unreadable", "lines", "broken"):
+    print({"unreadable": "hive: the proposal cannot be read (ValueError): publish nothing of it", "lines": "hive: the proposal:1: files: a non-empty list of paths (a folder ends with /)"}.get(said, "hive: the project's state could not be fetched"))
+    print("== 2")
+    sys.exit(0)
+tasks = digest("proposal.jsonl") if said != "lie" else "b" * 64
+against = published if said != "moved" else "9" * 40
+backlog = digest("backlog.jsonl")
+print("PASSED 1 new, 0 closed; 3 left to do, the project aims at 4 open (cutter.open)")
+print(f"CHECKED {tasks} against {against}" + (f"; backlog {backlog}" if backlog else ""))
+print("== 0")
+sys.exit(int(mode("code", "0")))
+'''
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="cutter-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home, self.bin = self.tmp / "home", self.tmp / "bin"
+        self.home.mkdir()
+        self.bin.mkdir()
+        for name, text in (("docker", self.DOCKER), ("gh", TestThePublishStep.GH),
+                           ("date", f"#!/bin/sh\necho {int(hive.parse_iso(NOW).timestamp())}\n")):
+            (self.bin / name).write_text(text)
+            os.chmod(self.bin / name, 0o755)
+        # The hive, as the cutter's guide takes it (~/.hive/protocol): this script and the tool image's Dockerfile.
+        seed = self.tmp / "hive-seed"
+        (seed / "tools/hive").mkdir(parents=True)
+        shutil.copy(self.SCRIPT, seed / "tools/hive/cutter.sh")
+        (seed / "tools/hive/Dockerfile").write_text("FROM scratch\n")
+        sh("git", "init", "--quiet", "-b", "main", str(seed), cwd=self.tmp)
+        sh("git", "add", "-A", cwd=seed)
+        sh("git", "commit", "--quiet", "-m", "the hive", cwd=seed)
+        self.hive = self.home / ".hive/protocol"
+        sh("git", "clone", "--quiet", str(seed), str(self.hive), cwd=self.tmp)
+        # The project on « GitHub »: its published branch stable, with its tasks and a backlog.
+        self.upstream, work = self.tmp / "toy.git", self.tmp / "toy"
+        sh("git", "init", "--quiet", "--bare", "-b", "stable", str(self.upstream), cwd=self.tmp)
+        (work / "hive").mkdir(parents=True)
+        (work / "hive/tasks.jsonl").write_text('{"id": "toy-0001"}\n')
+        (work / "hive/backlog.jsonl").write_text("")
+        (work / "hive/project.json").write_text("{}\n")
+        (work / "lib.c").write_text("int x;\n")
+        sh("git", "init", "--quiet", "-b", "stable", str(work), cwd=self.tmp)
+        sh("git", "add", "-A", cwd=work)
+        sh("git", "commit", "--quiet", "-m", "the project", cwd=work)
+        sh("git", "push", "--quiet", str(self.upstream), "stable", cwd=work)
+        self.tip = sh("git", "rev-parse", "HEAD", cwd=work).stdout.strip()
+        (self.home / ".gitconfig").write_text(f'[url "{self.upstream}"]\n\tinsteadOf = https://github.com/{self.P}\n')
+        (self.tmp / "published").write_text(self.tip)
+        (self.tmp / "read").mkdir()
+        self.proposal = self.tmp / "proposal.jsonl"
+        self.proposal.write_bytes(b'{"id": "toy-0001"}\n{"id": "toy-0002", "title": "caf\xc3\xa9"}\n')
+        self.message = self.tmp / "message.txt"
+        self.message.write_text("Tasks: 1 new, 0 closed\n\ntoy-0002 (new): lib.c, the largest function no task names\n")
+
+    def world(self, **more):
+        """GitHub's answers: the project publishes stable, at the tip the test's repository holds; a run over."""
+        P = self.P
+        base = {f"GET repos/{P}": {"default_branch": "stable"}, f"GET repos/{P}/branches/stable": {"commit": {"sha": self.tip}},
+                "GET user": {"login": "architect"},
+                f"GET repos/{P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
+                    {"id": 7, "status": "completed", "created_at": "2026-11-12T11:40:00Z", "run_started_at": "2026-11-12T11:40:00Z"}]},
+                f"PATCH repos/{P}/pulls/40": {"state": "closed"}}
+        base.update(more)
+        (self.tmp / "world.json").write_text(json.dumps(base))
+
+    def cut(self, *argv, more=None, world=None, lines=1, quiet=True):
+        """(exit code, what it printed) of one call, run from the hive's clone; nothing on its standard error."""
+        if world is not None or not (self.tmp / "world.json").exists():
+            self.world(**(world or {}))
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "GIT_DIR": str(self.tmp / "elsewhere"), **(more or {})}
+        ran = subprocess.run([shutil.which("bash"), str(self.hive / "tools/hive/cutter.sh"), *argv], env=env, capture_output=True, text=True,
+                             timeout=120)
+        if quiet:
+            self.assertEqual(ran.stderr, "", (ran.stdout, ran.stderr))
+        if lines is not None:
+            self.assertEqual(len(ran.stdout.splitlines()), lines, ran.stdout)
+        return ran.returncode, ran.stdout.strip()
+
+    def sent(self, number):
+        """What the container was given, its number-th time: {name: bytes}."""
+        folder = self.tmp / f"in-{number}"
+        return {name: (folder / name).read_bytes() for name in os.listdir(folder)}
+
+    def docker_runs(self):
+        log = self.tmp / "docker.log"
+        return [json.loads(entry) for entry in log.read_text().splitlines() if json.loads(entry)[:1] == ["run"]] if log.exists() else []
+
+    def gh_writes(self):
+        log = self.tmp / "gh.log"
+        return TestThePublishStep.writes([json.loads(entry) for entry in log.read_text().splitlines()]) if log.exists() else []
+
+    def branch(self, name):
+        listed = sh("git", "rev-parse", "--verify", "--quiet", f"refs/heads/{name}", cwd=self.upstream, check=False)
+        return listed.stdout.strip() if listed.returncode == 0 else None
+
+    def test_read_writes_what_the_guide_reads_each_file_by_its_name_alone(self):
+        read = self.tmp / "read"
+        for name, text in (("tally.json", "{}\n"), ("outline.jsonl", ""), ("cut.json", '{"left": 3}\n'), ("proposal.jsonl", "{}\n"),
+                           ("doctor.txt", "WRONG x\n"), ("codes.txt", "tally 0\noutline 0\ncut 0\ndoctor 1\n")):
+            (read / name).write_text(text)
+        code, said = self.cut("read", "--project", self.P)
+        self.assertEqual((code, said.split(":")[0]), (0, "READ cut tally=0 outline=0 cut=0 doctor=1"))
+        folder = self.home / ".hive/cutter/bee-ruche__toy/read"
+        self.assertEqual(sorted(os.listdir(folder)), ["codes.txt", "cut.json", "doctor.txt", "outline.jsonl", "proposal.jsonl", "tally.json"])
+        self.assertEqual((folder / "cut.json").read_text(), '{"left": 3}\n')
+        run = self.docker_runs()[-1]
+        for bound in ("--network", "--privileged", "-v", "--mount", "--volume"):
+            self.assertNotIn(bound, run, "no network option, no mount: the container shows nothing of this machine")
+        self.assertIn("--read-only", run)
+        self.assertEqual(run[run.index("--user") + 1], "65534:65534")
+        self.assertIn(f"HIVE_COMMIT={sh('git', 'rev-parse', 'HEAD', cwd=self.hive).stdout.strip()}", run)
+        # A link in the answer, under a name the cutter reads: its name gets a plain file of this script's own, never a link.
+        (read / "tally.json").unlink()
+        os.symlink(self.home / ".gitconfig", read / "tally.json")
+        code, said = self.cut("read", "--project", self.P)
+        self.assertEqual(code, 0, said)
+        self.assertFalse((folder / "tally.json").is_symlink())
+        self.assertEqual((folder / "tally.json").read_bytes(), b"")
+        (read / "tally.json").unlink()
+        code, said = self.cut("read", "--project", self.P)
+        self.assertEqual((code, said), (2, "CANNOT cut: the container's answer lacks tally.json"))
+        (read / "tally.json").write_text("{}\n")
+        (read / "codes.txt").write_text("tally 0\noutline 0\ncut 0\ndoctor 1\nrm -rf 0\n")
+        code, said = self.cut("read", "--project", self.P)
+        self.assertEqual((code, said), (2, "CANNOT cut: the container's answer is not of the shape it writes"))
+
+    def test_check_holds_the_very_bytes_given_to_the_gate(self):
+        backlog = self.tmp / "backlog.jsonl"
+        backlog.write_text('{"id": "toy-0003"}\n')
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), "--backlog", str(backlog), lines=3)
+        self.assertEqual(code, 0, said)
+        sent = self.sent(0)
+        self.assertEqual((sent["proposal.jsonl"], sent["backlog.jsonl"]), (self.proposal.read_bytes(), backlog.read_bytes()))
+        self.assertIn(f"CHECKED {hashlib.sha256(self.proposal.read_bytes()).hexdigest()} against {self.tip}; backlog", said)
+        self.assertTrue(said.endswith("PASSED cut: the gate passes the proposal: cutter.sh publish with the same files publishes it"))
+        (self.tmp / "gate").write_text("refuse")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), lines=2)
+        self.assertEqual((code, said.splitlines()[0]), (1, "REFUSED toy-0009: its id is not above every id of the tasks file"))
+        (self.tmp / "gate").write_text("lie")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal))
+        self.assertEqual((code, said), (2, "CANNOT cut: the gate checked other bytes than the proposal's"))
+        (self.tmp / "gate").write_text("unreadable")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), lines=2)
+        self.assertEqual((code, said.splitlines()[-1].split(":")[0]), (1, "REFUSED cut"), "a proposal the gate cannot read is the cutter's to mend")
+        (self.tmp / "gate").write_text("lines")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), lines=2)
+        self.assertEqual((code, said.splitlines()[-1].split(":")[0]), (1, "REFUSED cut"), "nor one whose lines it cannot read")
+        (self.tmp / "gate").write_text("broken")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), lines=2)
+        self.assertEqual((code, said.splitlines()), (2, ["hive: the project's state could not be fetched",
+                                                        "CANNOT cut: the gate could not be run: its line above says why"]))
+        (self.tmp / "gate").write_text("pass")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), "--backlog", str(self.proposal), lines=3)
+        self.assertEqual(code, 0, said.splitlines()[-1:])  # (the backlog's own digest named: here the same bytes)
+        link = self.tmp / "link.jsonl"
+        os.symlink(self.proposal, link)
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(link))
+        self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"))
+        code, said = self.cut("check", "--project", "Bee-ruche/toy;x", "--proposal", str(self.proposal))
+        self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"))
+        self.assertEqual(len(self.docker_runs()), 7, "nothing run for a command line refused")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), more={"DOCKER_HOST": "tcp://elsewhere:2375"})
+        self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"))
+
+    def test_publish_commits_the_checked_bytes_on_the_checked_commit_and_opens_its_pull_request(self):
+        code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message))
+        cut = re.fullmatch(r"OPENED cut pr=40 commit=([0-9a-f]{40}): .*", said)
+        self.assertEqual((code, bool(cut)), (0, True), said)
+        cut = cut.group(1)
+        self.assertEqual(self.branch(f"cutter/{cut}"), cut)
+        self.assertEqual(self.branch("stable"), self.tip, "the published branch itself untouched: a pull request")
+        self.assertEqual(sh("git", "rev-list", "--parents", "--max-count=1", cut, cwd=self.upstream).stdout.split(), [cut, self.tip])
+        self.assertEqual(sh("git", "diff-tree", "--no-renames", "--name-only", "-r", self.tip, cut, cwd=self.upstream).stdout.split(),
+                         ["hive/tasks.jsonl"])
+        blob = subprocess.run(["git", "cat-file", "blob", f"{cut}:hive/tasks.jsonl"], cwd=self.upstream, capture_output=True, check=True).stdout
+        self.assertEqual(blob, self.proposal.read_bytes(), "the bytes the gate checked, byte for byte")
+        self.assertEqual(sh("git", "log", "-1", "--format=%an <%ae>%n%B", cut, cwd=self.upstream).stdout.splitlines()[:2],
+                         ["architect <architect@users.noreply.github.com>", "Tasks: 1 new, 0 closed"])
+        self.assertEqual(len(self.docker_runs()), 2, "the gate twice: the second on the state taken again")
+        self.assertEqual(self.sent(1)["proposal.jsonl"], self.proposal.read_bytes())
+        writes = self.gh_writes()
+        self.assertEqual([(m, p) for m, p, _ in writes], [("POST", f"repos/{self.P}/pulls")])
+        self.assertIn(f"head=cutter/{cut}", writes[0][2])
+        self.assertIn("base=stable", writes[0][2])
+        self.assertIn("title=Tasks: 1 new, 0 closed", writes[0][2])
+        self.assertEqual((self.home / ".hive/cutter/bee-ruche__toy/pull").read_text(), f"40 {cut}\n")
+        code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message))
+        self.assertEqual((code, said.split(":")[0]), (11, f"WAIT cut pr=40 commit={cut} state=open"), "one cut at a time")
+
+    def test_publish_pushes_nothing_it_cannot_hold_to_the_gate(self):
+        def refused(expected_code, expected, **files):
+            message = self.tmp / "m.txt"
+            message.write_bytes(files.get("message", self.message.read_bytes()))
+            code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(message))
+            self.assertEqual((code, said.split(":")[0]), (expected_code, expected), said)
+            self.assertEqual(sh("git", "for-each-ref", "--format=%(refname)", cwd=self.upstream).stdout.split(), ["refs/heads/stable"])
+        refused(2, "REFUSED cut", message=b"Fixes everything\n")
+        refused(2, "REFUSED cut", message=b"Tasks: 1 new, 0 closed\n\nHive-Action: cut\n")
+        refused(2, "REFUSED cut", message="Tasks: 1 new, 0 closed\n\ncafé\n".encode())
+        (self.tmp / "gate").write_text("pass pass")
+        self.world(**{f"GET repos/{self.P}/branches/stable": {"commit": {"sha": "9" * 40}}})
+        refused(11, f"WAIT cut commit={self.tip} published={'9' * 40} state=moved")
+        self.world()
+        (self.tmp / "gate").write_text("pass moved")
+        for name in os.listdir(self.tmp):
+            if name.startswith("in-"):
+                shutil.rmtree(self.tmp / name)
+        refused(11, f"WAIT cut commit={self.tip} state=again")
+        (self.tmp / "gate").write_text("pass")
+        self.proposal.write_bytes(b'{"id": "toy-0001"}\n')
+        refused(0, f"DONE cut commit={self.tip}")
+        self.assertEqual(self.gh_writes(), [], "no pull request opened")
+
+    def merged_world(self, cut, **more):
+        """GitHub's answers about the cut's own pull request 40, open, green and mergeable, resting on the tip."""
+        P = self.P
+        return {f"GET repos/{P}/pulls/40": {"state": "open", "merged": False, "draft": False, "mergeable": True, "mergeable_state": "clean",
+                                            "head": {"sha": cut, "ref": f"cutter/{cut}", "repo": {"full_name": P}}, "base": {"ref": "stable"},
+                                            "changed_files": 1, "created_at": "2026-11-12T11:50:00Z"},
+                f"GET repos/{P}/pulls/40/files?per_page=100": [{"filename": "hive/tasks.jsonl"}],
+                f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&per_page=100&page=1": {"workflow_runs": [
+                    {"head_repository": {"full_name": P}, "head_branch": f"cutter/{cut}", "pull_requests": [{"number": 40}], "workflow_id": 4,
+                     "run_number": 1, "status": "completed", "conclusion": "success"}]},
+                f"GET repos/{P}/commits/{cut}": {"parents": [{"sha": self.tip}]},
+                f"PUT repos/{P}/pulls/40/merge": {"merged": True, "sha": "d" * 40},
+                f"GET repos/{P}/git/commits/{'d' * 40}": {"tree": {"sha": "e" * 40}, "parents": [{"sha": self.tip}, {"sha": cut}]},
+                f"GET repos/{P}/git/commits/{cut}": {"tree": {"sha": "e" * 40}}, **more}
+
+    def opened(self):
+        self.world()
+        code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message))
+        self.assertEqual(code, 0, said)
+        return said.split("commit=")[1][:40]
+
+    def test_merge_merges_the_cut_plainly_at_its_commit_once_held_to_the_gate_once_more(self):
+        code, said = self.cut("merge", "--project", self.P)
+        self.assertEqual((code, said.split(":")[0]), (0, "DONE cut"), "no cut's pull request: nothing to do")
+        cut = self.opened()
+        world = self.merged_world(cut)
+        code, said = self.cut("merge", "--project", self.P, world=world)
+        self.assertEqual((code, said.split(":")[0], self.gh_writes()[1:]), (10, f"READY cut pr=40 commit={cut}", []), "no --merge: no merge")
+        code, said = self.cut("merge", "--project", self.P, "--merge", world=world)
+        self.assertEqual((code, said.split(":")[0]), (0, f"MERGED cut pr=40 commit={cut}"))
+        self.assertIn(f"HEAD_SHA={cut}", self.docker_runs()[-1], "the gate once more, on the pull request's own commit")
+        self.assertEqual(self.gh_writes()[1:], [("PUT", f"repos/{self.P}/pulls/40/merge", ["merge_method=merge", f"sha={cut}"]),
+                                                ("DELETE", f"repos/{self.P}/git/refs/heads/cutter/{cut}", [])])
+        self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/pull").exists())
+
+    def test_merge_waits_hands_over_or_closes_a_cut_it_cannot_merge(self):
+        cut = self.opened()
+        P = self.P
+
+        def step(expected_code, expected, merge=True, **more):
+            code, said = self.cut("merge", "--project", P, *(["--merge"] if merge else []), world=self.merged_world(cut, **more),
+                                  lines=None)
+            self.assertEqual((code, said.splitlines()[-1].split(":")[0]), (expected_code, expected), said)
+            return [w for w in self.gh_writes() if w[0] != "POST"]
+        going = {f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&per_page=100&page=1": {"workflow_runs": [
+            {"head_repository": {"full_name": P}, "head_branch": f"cutter/{cut}", "pull_requests": [{"number": 40}], "workflow_id": 4,
+             "run_number": 1, "status": "in_progress", "conclusion": None}]}}
+        self.assertEqual(step(11, f"WAIT cut pr=40 commit={cut} state=checks", **going), [])
+        stranger = {f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&per_page=100&page=1": {"workflow_runs": [
+            {"head_repository": {"full_name": "mallory/toy"}, "head_branch": f"cutter/{cut}", "pull_requests": [], "workflow_id": 4,
+             "run_number": 9, "status": "completed", "conclusion": "success"}]}}
+        self.assertEqual(step(11, f"WAIT cut pr=40 commit={cut} state=checks", **stranger), [], "a stranger's run at the same commit is no check of it")
+        judging = {f"GET repos/{P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
+                       {"id": 8, "status": "in_progress", "created_at": "2026-11-12T11:55:00Z", "run_started_at": "2026-11-12T11:55:00Z"}]},
+                   f"GET repos/{P}/actions/runs/8/jobs?per_page=100": {"jobs": [{"name": "hive / judge", "status": "in_progress"}]}}
+        self.assertEqual(step(11, f"WAIT cut pr=40 commit={cut} state=window", **judging), [])
+        beyond = {f"GET repos/{P}/pulls/40/files?per_page=100": [{"filename": "hive/tasks.jsonl"}, {"filename": "hive/project.json"}]}
+        pr = self.merged_world(cut)[f"GET repos/{P}/pulls/40"]
+        self.assertEqual(step(10, f"PERSON cut pr=40 commit={cut} state=person", **beyond,
+                              **{f"GET repos/{P}/pulls/40": {**pr, "changed_files": 2}}), [])
+        self.assertEqual(step(10, f"PERSON cut pr=40 commit={cut} state=moved", **{f"GET repos/{P}/pulls/40": {**pr, "head": {**pr["head"], "sha": "9" * 40}}}), [])
+        (self.tmp / "again").write_text("BEYOND")
+        self.assertEqual(step(10, f"PERSON cut pr=40 commit={cut} state=person"), [], "the commit itself changes more: never merged")
+        (self.tmp / "again").write_text("ABSENT")
+        self.assertEqual(step(11, f"WAIT cut pr=40 commit={cut} state=fetch"), [])
+        (self.tmp / "again").write_text("refuse")
+        self.assertEqual(step(10, f"CLOSED cut pr=40 commit={cut} state=refused"),
+                         [("PATCH", f"repos/{P}/pulls/40", ["state=closed"]), ("DELETE", f"repos/{P}/git/refs/heads/cutter/{cut}", [])])
+        self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/pull").exists(), "closed: the next cut is made afresh")
+
+    def test_a_cut_whose_published_commit_moved_is_closed_to_be_made_again(self):
+        cut = self.opened()
+        P = self.P
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **{f"GET repos/{P}/branches/stable": {"commit": {"sha": "9" * 40}}}))
+        self.assertEqual((code, said.split(":")[0]), (10, f"CLOSED cut pr=40 commit={cut} state=stale"))
+        self.assertNotIn(("PUT", f"repos/{P}/pulls/40/merge", ["merge_method=merge", f"sha={cut}"]), self.gh_writes())
+        cut = self.opened()
+        (self.tmp / "again").write_text("stale")
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut))
+        self.assertEqual((code, said.split(":")[0]), (10, f"CLOSED cut pr=40 commit={cut} state=stale"), "the container's own reading of its parent")
+        closed = self.merged_world(cut)[f"GET repos/{P}/pulls/40"]
+        cut = self.opened()
+        code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{f"GET repos/{P}/pulls/40": {
+            **closed, "head": {**closed["head"], "sha": cut, "ref": f"cutter/{cut}"}, "state": "closed", "merged": False}}))
+        self.assertEqual((code, said.split(":")[0]), (10, f"PERSON cut pr=40 commit={cut} state=closed"))
+
+    def test_publish_holds_the_message_to_the_gates_counts_and_to_plain_words(self):
+        for text, why in ((b"Tasks: 1 new, 0 closed\nmore title\n", "a title of one line"), (b"Tasks: 1 new, 0 closed\n\nthanks @someone\n", "no mention"),
+                          (b"Tasks: 1 new, 0 closed\n\nas in #12\n", "no issue's link"), (b"Tasks: 2 new, 0 closed\n\ntoy-0002 (new)\n", "the gate's counts")):
+            with self.subTest(why=why):
+                self.message.write_bytes(text)
+                code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message))
+                self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"), said)
+                self.assertEqual(sh("git", "for-each-ref", "--format=%(refname)", cwd=self.upstream).stdout.split(), ["refs/heads/stable"])
+
+    def test_publish_commits_the_backlog_too_byte_for_byte(self):
+        backlog = self.tmp / "backlog.jsonl"
+        backlog.write_bytes(b'{"id": "toy-0003", "needs": ["toy-0002"]}\r\n')
+        self.message.write_text("Tasks: 1 new, 0 closed; backlog: 1 planned\n\ntoy-0003 (backlog): after toy-0002\n")
+        code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--backlog", str(backlog), "--message", str(self.message))
+        self.assertEqual(code, 0, said)
+        cut = said.split("commit=")[1][:40]
+        self.assertEqual(sorted(sh("git", "diff-tree", "--no-renames", "--name-only", "-r", self.tip, cut, cwd=self.upstream).stdout.split()),
+                         ["hive/backlog.jsonl", "hive/tasks.jsonl"])
+        blob = subprocess.run(["git", "cat-file", "blob", f"{cut}:hive/backlog.jsonl"], cwd=self.upstream, capture_output=True, check=True).stdout
+        self.assertEqual(blob, backlog.read_bytes(), "a CR LF kept as given: the bytes the gate checked")
+
+    def test_one_call_at_a_time_and_only_this_machines_docker(self):
+        lock = self.home / ".hive/cutter/bee-ruche__toy/lock"
+        lock.mkdir(parents=True)
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal))
+        self.assertEqual((code, said.split(":")[0]), (11, "WAIT cut state=busy"))
+        self.assertTrue(lock.is_dir(), "another call's lock is never removed while it is fresh")
+        lock.rmdir()
+        code, said = self.cut("check", "--project", "BEE-RUCHE/Toy", "--proposal", str(self.proposal), lines=3)
+        self.assertEqual(code, 0, said)
+        self.assertFalse(lock.exists(), "given back as the call ends")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), more={"FAKE_CONTEXT": "tcp://elsewhere:2376"})
+        self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"))
+        for project in ("Bee-ruche/toy.GIT", "Bee-ruche/.."):
+            code, said = self.cut("check", "--project", project, "--proposal", str(self.proposal))
+            self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"), project)
+
+    def test_a_cut_whose_pull_request_github_never_named_is_found_by_its_branch(self):
+        cut = self.opened()
+        pull = self.home / ".hive/cutter/bee-ruche__toy/pull"
+        pull.write_text(f"pending {cut}\n")
+        P = self.P
+        listed = f"GET repos/{P}/pulls?state=all&base=stable&head=Bee-ruche:cutter/{cut}&per_page=100"
+        world = self.merged_world(cut, **{listed: [{"number": 40, "head": {"ref": f"cutter/{cut}", "sha": cut, "repo": {"full_name": P}}}]})
+        code, said = self.cut("merge", "--project", P, world=world)
+        self.assertEqual((code, said.split(":")[0], pull.read_text()), (10, f"READY cut pr=40 commit={cut}", f"40 {cut}\n"))
+        pull.write_text(f"pending {cut}\n")
+        code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{listed: []}))
+        self.assertEqual((code, said.split(":")[0], pull.exists()), (10, f"PERSON cut commit={cut} state=pending", False))
+
+    def test_the_merge_is_held_to_the_tip_right_before_it_and_read_back_after_it(self):
+        P = self.P
+        cut = self.opened()
+        moving = {f"GET repos/{P}/branches/stable": {"__seq__": [{"commit": {"sha": self.tip}}, {"commit": {"sha": "9" * 40}}]}}
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **moving))
+        self.assertEqual((code, said.split(":")[0]), (10, f"CLOSED cut pr=40 commit={cut} state=stale"), "moved between the gate and the merge")
+        self.assertNotIn("PUT", [m for m, _, _ in self.gh_writes()])
+        for name in os.listdir(self.tmp):
+            if name.startswith("seq-"):
+                os.unlink(self.tmp / name)
+        cut = self.opened()
+        other = {f"GET repos/{P}/git/commits/{'d' * 40}": {"tree": {"sha": "f" * 40}, "parents": [{"sha": "9" * 40}, {"sha": cut}]}}
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **other))
+        self.assertEqual((code, said.split(":")[0]), (10, f"PERSON cut pr=40 commit={cut} state=merged-moved"))
+        cut = self.opened()
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **{f"PUT repos/{P}/pulls/40/merge": {"merged": False}}))
+        self.assertEqual((code, said.split(":")[0]), (2, f"CANNOT cut pr=40 commit={cut}"))
+        self.assertTrue((self.home / ".hive/cutter/bee-ruche__toy/pull").exists(), "not merged: still its own")
+        pr = self.merged_world(cut)[f"GET repos/{P}/pulls/40"]
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **{f"GET repos/{P}/pulls/40": {**pr, "draft": True}}))
+        self.assertEqual((code, said.split(":")[0]), (10, f"PERSON cut pr=40 commit={cut} state=draft"))
+        moved_and_closed = {**pr, "state": "closed", "merged": True, "head": {**pr["head"], "sha": "9" * 40}}
+        code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{f"GET repos/{P}/pulls/40": moved_and_closed}))
+        self.assertEqual((code, said.split(":")[0]), (0, f"DONE cut pr=40 commit={cut}"), "whatever a person pushed, a closed pull request frees the next cut")
+
+    def test_a_container_past_its_time_is_killed(self):
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), "--timeout", "2", more={"FAKE_SLEEP": "30"}, quiet=False)
+        self.assertEqual((code, said.split(":")[0]), (4, "CANNOT cut"))
+        name = self.docker_runs()[-1]
+        name = name[name.index("--name") + 1]
+        log = (self.tmp / "docker.log").read_text()
+        self.assertIn(json.dumps(["kill", name]), log)
+        self.assertIn(json.dumps(["rm", "-f", name]), log)
+        self.assertEqual([n for n in os.listdir(self.home / ".hive/cutter/bee-ruche__toy") if n.startswith(".work")], [], "its files removed")
+
+
+class TestTheScriptsRegularExpressions(unittest.TestCase):
+    """bash's regular expressions (`[[ … =~ … ]]`, and the patterns kept in variables for it) are compiled by the system's
+    own library, and Git Bash's on Windows takes no repetition count above 255: the test is then false, quietly (the
+    tick's --gh once refused every question so). Every shell script of the hive's tools that runs on a person's machine keeps
+    its counts at 255 or below (signal.sh runs on GitHub's Linux runners alone)."""
+
+    def test_no_count_above_255_in_a_bash_regular_expression(self):
+        for script in sorted(path for path in (REGISTRY / "tools/hive").glob("*.sh") if path.name != "signal.sh"):
+            for number, text in enumerate(script.read_text().splitlines(), 1):
+                if "=~" not in text and not re.search(r"\b(shape|value|pattern)='", text):
+                    continue
+                for low, high in re.findall(r"\{(\d+),(\d+)\}", text):
+                    with self.subTest(script=script.name, line=number):
+                        self.assertLessEqual(int(high), 255, text)
+
+
 class TestTheTickAsksWithGh(unittest.TestCase):
     """tools/hive/due-tick.sh --gh: GitHub asked with this machine's own gh, never in the container. One container is kept
     for the tick and clones once; due is called in it with --answers, round after round, each time given every answer gh
@@ -30854,7 +31326,15 @@ print(json.dumps({"asked": path}))
         (self.home / ".hive/due").mkdir(parents=True, exist_ok=True)
         (self.home / ".hive/due/Bee-ruche__toy.args").write_text("--since 3 --told pin:aaaaaaaaaaaa\n")
         (self.home / ".hive/due/Bee-ruche__toy.out").write_text("DUE accept key=accept:aaaaaaaaaaaa\nNEXT --since 9\n")
-        code, out, err, log = self.tick("Bee-ruche/toy", "--gh", more={"FAKE_QUESTIONS": "[]", "PATH": f"{self.bin}:/usr/bin:/bin"})
+        # (a PATH of this machine's programs but gh: GitHub's runners have one in /usr/bin)
+        bare = self.tmp / "no-gh"
+        bare.mkdir()
+        for folder in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep):
+            if os.path.isdir(folder):
+                for name in os.listdir(folder):
+                    if name != "gh" and not (bare / name).exists() and os.access(os.path.join(folder, name), os.X_OK):
+                        os.symlink(os.path.join(folder, name), bare / name)
+        code, out, err, log = self.tick("Bee-ruche/toy", "--gh", more={"FAKE_QUESTIONS": "[]", "PATH": f"{self.bin}:{bare}"})
         self.assertEqual(code, 2, (out, err))
         self.assertIn("gh is not on this PATH", err)
         self.assertNotIn("run ", log)
