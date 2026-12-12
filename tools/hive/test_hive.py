@@ -87,6 +87,27 @@ def sh(*command, cwd, check=True, stdin=None):
     return subprocess.run(command, cwd=cwd, env={**os.environ, **GIT_ENV, **QUIET_GIT}, check=check, capture_output=True, text=True, input=stdin)
 
 
+def on_tty(argv, env, answer="", timeout=180):
+    """(exit code, standard output, standard error) of a command run with a terminal of its own as its controlling one
+    (/dev/tty), `answer` typed there: as a person at their terminal runs it."""
+    import pty
+    master, slave = pty.openpty()
+    name = os.ttyname(slave)
+
+    def take_the_terminal():
+        os.setsid()
+        os.close(os.open(name, os.O_RDWR))  # (the first terminal a session leader opens is its controlling one)
+    ran = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                           preexec_fn=take_the_terminal)
+    os.close(slave)
+    os.write(master, answer.encode())
+    try:
+        out, err = ran.communicate(timeout=timeout)
+    finally:
+        os.close(master)
+    return ran.returncode, out, err
+
+
 def hive_pauses(waits, real=time.sleep):
     """A time.sleep that records the pauses the hive's own code takes and lets any other caller sleep for real: patching
     time.sleep patches it for the whole process, and subprocess, waiting on a slow child, polls it with sleeps of its own."""
@@ -29688,6 +29709,8 @@ class TestWhatIsDue(Base):
         self.assertFalse([line for line in lines if line.startswith("DECIDE")], "none of the doctor's own lines")
         self.assertNotIn("measure", [item for _, item, _ in self.items(lines)], "fewer than ten acceptances")
         self.assertEqual(code, hive.DUE_ACT)
+        self.assertIn(("CANNOT", "doctor"), [(word, item) for word, item, _ in self.items(lines)],
+                      "checks the doctor could not see (no network here): a CANNOT, so the tick reads the day again")
         commit = self.accepted_commit()
         self.state_branch("".join(self.verdict(f"toy-{n:04d}", commit) for n in range(1, 13)), {"generated_at": NOW})
         with refused:
@@ -31448,18 +31471,38 @@ print(json.dumps({"asked": path}))
 
 class TestTheControllerTick(unittest.TestCase):
     """tools/hive/controller-tick.sh (docs/controller.md): tier 1 of a project's controller, run with bash in a HOME of the
-    test's own. The hive on « GitHub » is a bare repository of the test's (url.insteadOf in the HOME's git settings), whose
-    main holds hive/pins.json; docker and gh are stand-ins: docker plays due (its lines, and the arguments it was given),
-    gh answers as an account and logs its questions."""
+    test's own. The hive on « GitHub » is a bare repository of the test's (HIVE_CONTROLLER_ORIGIN: the tick reads no git
+    settings of the person's, url.insteadOf included), whose main holds hive/pins.json; docker and gh are stand-ins: docker
+    plays due (its lines, and the arguments it was given) and keeps the images it builds with their labels, gh answers as
+    an account and logs its questions."""
 
     SCRIPT = REGISTRY / "tools/hive/controller-tick.sh"
     P = "Bee-ruche/toy"
     DOCKER = r'''#!/usr/bin/env python3
-import json, os, sys, time
+import hashlib, json, os, sys, time
 fake = os.environ["FAKE"]
 args = sys.argv[1:]
 with open(os.path.join(fake, "docker.log"), "a") as log:
     log.write(json.dumps(args) + "\n")
+images = os.path.join(fake, "images.json")
+known = json.load(open(images)) if os.path.exists(images) else {}
+if args[:2] == ["context", "inspect"]:
+    print(os.environ.get("FAKE_ENDPOINT", "unix:///var/run/docker.sock"))
+    sys.exit(0)
+if args[:2] == ["image", "inspect"]:
+    if args[-1] not in known:
+        sys.exit(1)
+    print(f"{known[args[-1]]['id']} {known[args[-1]]['label']}")
+    sys.exit(0)
+if args[:1] == ["build"]:
+    sys.stdin.read()
+    if os.environ.get("FAKE_BUILD_FAIL"):
+        sys.exit(1)
+    label = args[args.index("--label") + 1].split("=", 1)[1] if "--label" in args else "<no value>"
+    tag = args[args.index("--tag") + 1]
+    known[tag] = {"id": "sha256:" + hashlib.sha256((tag + label).encode()).hexdigest(), "label": label}
+    json.dump(known, open(images, "w"))
+    sys.exit(0)
 if args[:1] == ["version"]:
     sys.exit(int(os.environ.get("FAKE_DOCKER_DOWN", "0")))
 if args[:1] == ["ps"]:
@@ -31499,6 +31542,8 @@ if os.environ.get("FAKE_ACCEPT"):
     print(f"DUE accept key=accept:{os.environ.get('FAKE_KEY', os.environ['FAKE_ACCEPT'][:12])} task=toy-0007 commit={os.environ['FAKE_ACCEPT']} line=11 pending=1: the private check")
 if os.environ.get("FAKE_FORGE"):
     print(f"NOTE check commit={os.environ['FAKE_FORGE']} result=pass reason=ok: forged")
+if os.environ.get("FAKE_DOCTOR_CANNOT") and "--daily" in given:
+    print("CANNOT doctor cannot=1: checks the doctor could not see today")
 print("NEXT --since 7")
 sys.exit(code)
 '''
@@ -31506,7 +31551,8 @@ sys.exit(code)
 import json, os, sys
 fake = os.environ["FAKE"]
 with open(os.path.join(fake, "gh.log"), "a") as log:
-    log.write(json.dumps({"args": sys.argv[1:], "config": os.environ.get("GH_CONFIG_DIR")}) + "\n")
+    log.write(json.dumps({"args": sys.argv[1:], "config": os.environ.get("GH_CONFIG_DIR"),
+                          "tokens": [name for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN") if name in os.environ]}) + "\n")
 if sys.argv[1:4] == ["api", "--method", "GET"] and sys.argv[4] == "user":
     print(os.environ.get("FAKE_LOGIN", "architect"))
     sys.exit(0)
@@ -31541,7 +31587,6 @@ print("{}")
         self.seed = seed
         self.pins(self.advised)
         sh("git", "clone", "--quiet", "--bare", str(seed), str(self.origin), cwd=self.tmp)
-        (self.home / ".gitconfig").write_text(f'[url "{self.origin}"]\n\tinsteadOf = https://github.com/Bee-ruche/hive\n')
         self.dir = self.home / ".hive/controller"
         self.dir.mkdir(parents=True)
         self.check = self.tmp / "check.sh"
@@ -31564,15 +31609,19 @@ print("{}")
         text = "".join(f"{key}={value}\n" for key, value in values.items() if value is not None)
         (self.dir / "bee-ruche__toy.conf").write_text(text)
 
-    def run_tick(self, *argv, more=None, keep_fails=False):
+    def run_tick(self, *argv, more=None, keep_fails=False, tty=False, script=None):
         if not keep_fails:  # (each call a first failure, unless a test counts them: three in a row wake the session)
             (self.dir / "bee-ruche__toy.fails").unlink(missing_ok=True)
-        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), **(more or {})}
-        ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT), *argv], env=env, capture_output=True, text=True, timeout=180)
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "HIVE_CONTROLLER_ORIGIN": str(self.origin), **(more or {})}
+        argv = [shutil.which("bash"), str(script or self.SCRIPT), *argv]
+        if tty:
+            return on_tty(argv, env)
+        ran = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=180)
         return ran.returncode, ran.stdout, ran.stderr
 
     def digest(self):
-        code, out, err = self.run_tick(self.P, "--print-digest", keep_fails=True)
+        code, out, err = self.run_tick(self.P, "--print-digest", keep_fails=True, tty=True)
         self.assertEqual(code, 0, (out, err))
         return re.fullmatch(r"digest ([0-9a-f]{64})\n", out).group(1)
 
@@ -31636,14 +31685,14 @@ print("{}")
                              ({"hive_clone": "relative/path"}, "hive_clone"), ({"private_check": "relative"}, "private_check")):
             with self.subTest(why=why):
                 self.conf(**changes)
-                code, out, err = self.run_tick(self.P, "--print-digest")
+                code, out, err = self.run_tick(self.P, "--print-digest", tty=True)
                 if code == 0:  # (the digest is of the bytes alone: the config is held to its keys once it holds)
                     code, out, err = self.run_tick(self.P, "--digest", out.split()[1])
                 self.assertEqual((code, out[:7]), (2, "CANNOT "), (why, out, err))
                 self.assertEqual(self.docker_calls("run"), [], why)
         self.conf()
         (self.dir / "bee-ruche__toy.conf").write_text(self.file("conf") + "account=other\n")
-        code, out, err = self.run_tick(self.P, "--print-digest")
+        code, out, err = self.run_tick(self.P, "--print-digest", tty=True)
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "a key said twice")
 
     def test_this_machine_is_held_to_the_config(self):
@@ -31784,13 +31833,124 @@ print("{}")
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT docker"), "a container count that cannot be read is no count of zero")
 
     def test_the_print_and_the_clone_are_held(self):
-        code, out, err = self.run_tick(self.P, "--print-digest", more={"DOCKER_CONTEXT": "elsewhere"})
+        code, out, err = self.run_tick(self.P, "--print-digest", more={"DOCKER_CONTEXT": "elsewhere"}, tty=True)
         self.assertEqual(code, 0, (out, err))
+        code, out, err = self.run_tick(self.P, "--print-digest")
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT tty"), "no terminal (an AI's shell, a schedule): no digest printed")
         self.assertEqual(self.file("out"), None, "printing the digest writes nothing the session reads")
         (self.dir / "hive").mkdir()
         sh("git", "init", "--quiet", str(self.dir / "hive"), cwd=self.tmp)
         code, out, err = self.tick()
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT hive"), "a clone the controller did not make is never reset")
+
+    def test_the_tick_takes_no_git_setting_of_the_persons_and_holds_the_clones_own(self):
+        marker = self.tmp / "a hook ran"
+        hooks = self.tmp / "hooks"
+        hooks.mkdir()
+        for hook in ("post-checkout", "reference-transaction", "pre-auto-gc"):
+            (hooks / hook).write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+            os.chmod(hooks / hook, 0o755)
+        (self.home / ".gitconfig").write_text(f'[url "{self.tmp / "nowhere.git"}"]\n\tinsteadOf = {self.origin}\n'
+                                              f'[core]\n\thooksPath = {hooks}\n')
+        code, out, err = self.tick()
+        self.assertEqual(code, 10, (out, err))
+        self.assertFalse(marker.exists(), "no hook of the person's settings runs")
+        config = self.dir / "hive/.git/config"
+        kept = config.read_text()
+        for added, why in ((f"[core]\n\tfsmonitor = touch '{marker}'\n", "an fsmonitor"), (f"[core]\n\thooksPath = {hooks}\n", "a hook path"),
+                           (f"[include]\n\tpath = {self.home / '.gitconfig'}\n", "an include")):
+            with self.subTest(why=why):
+                config.write_text(kept + added)
+                code, out, err = self.tick()
+                self.assertEqual((code, out.split(":")[0]), (2, "CANNOT hive"), why)
+                self.assertFalse(marker.exists(), why)
+        config.write_text(kept)
+        alternates = self.dir / "hive/.git/objects/info/alternates"
+        alternates.parent.mkdir(parents=True, exist_ok=True)
+        alternates.write_text(str(self.tmp / "elsewhere.git/objects") + "\n")
+        self.assertEqual(self.tick()[1].split(":")[0], "CANNOT hive", "objects borrowed from elsewhere")
+        alternates.unlink()
+        self.assertEqual(self.tick()[0], 10)
+
+    def test_the_tick_acts_only_as_the_advised_commits_own_script(self):
+        self.tick()
+        other = self.tmp / "controller-tick.sh"
+        other.write_text(self.SCRIPT.read_text() + "# a line the advised commit does not have\n")
+        (self.tmp / "due.log").unlink()
+        code, out, err = self.run_tick(self.P, "--digest", self.digest(), script=other)
+        self.assertEqual((code, self.file("out").split(":")[0]), (11, f"WAIT tick hive={self.advised}"), (out, err))
+        self.assertFalse((self.tmp / "due.log").exists(), "nothing acted on")
+        self.assertEqual(self.tick()[0], 10, "the advised script itself acts")
+
+    def test_the_advised_commit_is_read_at_pins_top_level(self):
+        def pins(text):
+            (self.seed / "hive/pins.json").write_text(text)
+            (self.seed / "notes.txt").write_text(f"{time.time()}\n")
+            sh("git", "commit", "--quiet", "-am", "pins", cwd=self.seed)
+            sh("git", "push", "--quiet", str(self.origin), "main", cwd=self.seed)
+        a, old = self.advised, self.old
+        for text, expected in (('{"holes": [], "other": {"advised": "%s"}}' % a, "CANNOT advised"),
+                               ('{"advised": "%s", "advised": "%s"}' % (a, a), "CANNOT advised"),
+                               ('{"list": ["advised", "%s"], "holes": []}' % a, "CANNOT advised"),
+                               ('{"advised": ["%s"]}' % a, "CANNOT advised"),
+                               ('{"advised": "%s", "x": {"advised": "%s"}, "y": [{"advised": 1}]}' % (a, old), None)):
+            with self.subTest(text=text):
+                pins(text)
+                code, out, err = self.tick()
+                if expected:
+                    self.assertEqual((code, out.split(":")[0]), (2, expected), (out, err))
+                else:
+                    self.assertEqual(code, 10, (out, err))
+
+    def test_the_tool_image_is_one_the_tick_built(self):
+        self.tick()
+        self.assertEqual(len(self.docker_calls("build")), 1)
+        self.assertIn("--label", self.docker_calls("build")[0])
+        self.tick()
+        self.assertEqual(len(self.docker_calls("build")), 1, "built once, then its label and its id read back")
+        images = self.tmp / "images.json"
+        known = json.loads(images.read_text())
+        for tag in known:
+            known[tag]["label"] = "someone-else"
+        images.write_text(json.dumps(known))
+        self.tick()
+        self.assertEqual(len(self.docker_calls("build")), 2, "an image of that name the tick did not build is built again")
+        code, out, err = self.tick(more={"FAKE_ENDPOINT": "tcp://192.0.2.1:2375"})
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT docker"), "a context that names another machine's daemon")
+
+    def test_gh_answers_with_its_config_folder_alone(self):
+        code, out, err = self.tick(more={"GH_TOKEN": "x", "GITHUB_TOKEN": "y", "GH_ENTERPRISE_TOKEN": "z"})
+        self.assertEqual(code, 10, (out, err))
+        asked = [json.loads(line) for line in (self.tmp / "gh.log").read_text().splitlines()]
+        self.assertTrue(asked)
+        self.assertEqual({tuple(entry["tokens"]) for entry in asked}, {()}, "no token of the caller's reaches gh")
+
+    def test_a_busy_mark_waits_with_a_heartbeat_and_one_too_old_is_the_persons(self):
+        self.tick()
+        digest = re.search(r"digest=([0-9a-f]{64})", self.file("heartbeat")).group(1)
+        busy = self.dir / "bee-ruche__toy.busy"
+        busy.mkdir()
+        code, out, err = self.tick()
+        self.assertEqual((code, out.split(":")[0]), (11, "WAIT busy"))
+        self.assertRegex(self.file("heartbeat"), rf"code=11 digest={digest} ", "a heartbeat, the last tick's facts kept")
+        os.utime(busy, (time.time() - 151 * 60, time.time() - 151 * 60))
+        code, out, err = self.tick()
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT busy"))
+        self.assertTrue(busy.is_dir(), "never taken over by a tick: the person removes it")
+
+    def test_three_ticks_in_a_row_with_no_room_on_docker_wake_the_session(self):
+        for n in (1, 2):
+            self.assertEqual(self.tick(more={"FAKE_RUNNING": "3"}, keep_fails=True)[0], 11, n)
+        code, out, err = self.tick(more={"FAKE_RUNNING": "3"}, keep_fails=True)
+        self.assertEqual(code, 10, (out, err))
+        self.assertTrue(self.file("out").startswith("DUE tick key=tick:"), self.file("out"))
+        self.assertIn("WAIT docker", self.file("out"))
+
+    def test_a_doctor_that_could_not_see_today_leaves_the_day_unread(self):
+        code, out, err = self.tick(more={"FAKE_DOCTOR_CANNOT": "1"})
+        self.assertEqual(code, 10, (out, err))
+        self.assertEqual(self.file("daily"), None, "not stamped")
+        self.assertRegex(self.file("daily-tried"), r"\A[0-9]{9,11}\n\Z", "tried again an hour later")
 
     def test_a_tick_past_its_time_is_killed(self):
         self.conf(tick_timeout="12")
@@ -31916,9 +32076,13 @@ class TestTheControllerTool(unittest.TestCase):
         shutil.copy(REGISTRY / "tools/hive/controller.sh", self.tmp / "controller.sh")
         shutil.copy(TestTheControllerTick.SCRIPT, self.tmp / "controller-tick.sh")
 
-    def tool(self, *argv):
-        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp)}
-        ran = subprocess.run([shutil.which("bash"), str(self.tmp / "controller.sh"), *argv], env=env, capture_output=True, text=True, timeout=120)
+    def tool(self, *argv, answer="yes\n", tty=True):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "HIVE_CONTROLLER_ORIGIN": str(self.origin)}
+        argv = [shutil.which("bash"), str(self.tmp / "controller.sh"), *argv]
+        if tty:
+            return on_tty(argv, env, answer)
+        ran = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120)
         return ran.returncode, ran.stdout, ran.stderr
 
     run_tick, digest, conf, pins = TestTheControllerTick.run_tick, TestTheControllerTick.digest, TestTheControllerTick.conf, TestTheControllerTick.pins
@@ -31938,6 +32102,18 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "the scheduled entry with the old digest is refused, never repaired")
         code, out, err = self.run_tick(self.P, "--digest", new)
         self.assertEqual(code, 10, (out, err))
+
+    def test_set_and_digest_take_the_persons_yes_at_their_terminal_alone(self):
+        before = self.file("conf")
+        code, out, err = self.tool("set", self.P, "pace_minutes=30", tty=False)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("typed at their terminal, and there is none here", err)
+        self.assertEqual(self.file("conf"), before, "no terminal (an AI's shell): nothing changed")
+        code, out, err = self.tool("set", self.P, "pace_minutes=30", answer="y\n")
+        self.assertEqual((code, self.file("conf")), (2, before), "anything but yes: nothing changed")
+        self.assertIn("not confirmed", err)
+        code, out, err = self.tool("digest", self.P, tty=False)
+        self.assertEqual((code, re.search(r"[0-9a-f]{64}", out)), (2, None), "no digest printed to a shell with no terminal")
 
     def test_set_writes_nothing_the_ticks_rules_refuse(self):
         before = self.file("conf")
