@@ -799,7 +799,7 @@ class TestAStepOfTheTipsRunOnceMore(Base):
 
     PROGRAM = b"\x7fELF: the toy's program, as a build leaves it"
 
-    def judge_with(self, ends, candidate=False):
+    def judge_with(self, ends, candidate=False, busy=()):
         """One judgement of the toy, every container played: the n-th container of a step (« build », « encode »,
         « decode », counted from 1 over the whole judgement) ends as `ends` says: {step: {n: the launcher's figures
         changed, or « memory » (status 137, no line, Docker's record of a kill for memory), or « another message »}};
@@ -831,8 +831,13 @@ class TestAStepOfTheTipsRunOnceMore(Base):
                     **(end if isinstance(end, dict) else {})}
             return subprocess.CompletedProcess(command, 0, json.dumps(line).encode() + b"\n", b"")
 
+        umounts = []
+
         def mount_point(*command):  # a plain folder for a memory file system: emptied where it would be unmounted
             if command[0] == "umount":
+                umounts.append(command[-1])
+                if len([p for p in umounts if p.endswith("-phase")]) in busy and command[-1].endswith("-phase"):
+                    raise JudgeError("umount of a folder failed: target is busy")
                 shutil.rmtree(command[-1])
                 os.mkdir(command[-1])
 
@@ -851,6 +856,19 @@ class TestAStepOfTheTipsRunOnceMore(Base):
             except (JudgeError, Refusal) as error:
                 result = error
         return result, said.getvalue(), started
+
+    def test_a_phases_folder_not_given_back_keeps_the_phases_outcome(self):
+        """A phase's memory file system that cannot be unmounted after its run stopped: said in the log, and the run's own
+        outcome stays (here the tip's first encoding past its time, run once more); after a phase that went well, the same
+        failure is an error."""
+        figures, log, _ = self.judge_with({"encode": {1: {"user_s": 6.0}}}, busy=(1,))
+        self.assertIsInstance(figures, dict, figures)
+        self.assertEqual(figures["tip_retried"], 1)
+        self.assertIn("a phase's memory file system could not be given back", log)
+        self.assertIn(relay.ONCE_MORE, log)
+        result, _, _ = self.judge_with({}, busy=(1,))
+        self.assertIsInstance(result, JudgeError)
+        self.assertRegex(str(result), "target is busy")
 
     def test_a_failure_its_bytes_do_not_decide_is_run_once_more_and_the_judgement_goes_on(self):
         clock = relay.wall_of(MANIFEST["build_seconds"])

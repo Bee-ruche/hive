@@ -11,10 +11,15 @@ Format read by the harness (folder mounted on /inputs):
 """
 
 import collections
+import contextlib
 import os
 import re
+import signal
+import stat
 import subprocess
 import sys
+import tempfile
+import time
 
 from reading import JudgeError
 
@@ -63,21 +68,111 @@ def perturb(rng, files, prefix=None):
     return result
 
 
-def load_corpus(tooling, generator, folder, name_prefix="k"):
-    """Runs the BASE's corpus generator (python, on the host), then reads the files produced, sorted.
+# The corpus's generator and folder: plain relative paths under bee/ (the base's own, which no candidate changes: the judge
+# compares the whole of bee/), no link at any level. The generator's time; the corpus's files and bytes read at most.
+CORPUS_PATH = re.compile(r"bee(?:/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}){1,16}")
+GENERATOR_SECONDS = 900
+GENERATOR_SAID = 64 << 20  # the most its error stream may hold while it runs
+CORPUS_FILES, CORPUS_BYTES = 4096, 512 << 20
 
-    Returns [(name, bytes)] with neutral names (k000, k001…): the harness does not see the original names."""
+
+def _within_bee(tooling, relative, what):
+    """tooling/relative, when relative is a plain path under bee/ and no part of it, the last included, is a link; else
+    JudgeError (the base or its plugin is wrong). The path itself may be missing (None then)."""
+    if not isinstance(relative, str) or not CORPUS_PATH.fullmatch(relative):
+        raise JudgeError(f"the corpus's {what}: a plain relative path under bee/ (letters, digits, « _ . - »)")
+    path = tooling
+    for part in relative.split("/"):
+        path = os.path.join(path, part)
+        try:
+            mode = os.lstat(path).st_mode
+        except FileNotFoundError:
+            return None
+        except OSError as error:  # (a file where a folder is named, a folder it cannot read: the base's)
+            raise JudgeError(f"the corpus's {what}: {relative} cannot be reached ({error.strerror or error})") from None
+        if stat.S_ISLNK(mode):
+            raise JudgeError(f"the corpus's {what}: {relative} goes through a link")
+    return path
+
+
+def run_generator(tooling, generator, seconds=GENERATOR_SECONDS):
+    """The base's generator, a python script, run on the host from the base's folder: no standard input, its output
+    dropped, its error stream in a file of its own (GENERATOR_SAID bytes at most) whose end is kept for the message, no
+    PYTHON* variable in its environment or in that of anything it starts, no user site, no bytecode written. It runs in a process group of its own, ended when the generator ends (what it left running), at
+    `seconds`, or when the judge itself stops; the group is ended before the generator is reaped, so that its number is
+    still its own. A failure is the base's (JudgeError)."""
+    path = _within_bee(tooling, generator, "generator")
+    if path is None or not stat.S_ISREG(os.lstat(path).st_mode):
+        raise JudgeError(f"the corpus's generator: {generator} is not a file of the base")
+    with tempfile.TemporaryFile() as said:
+        p = None
+        try:
+            # (no PYTHON* variable for the generator nor for any program it starts: -E alone holds for it only)
+            environment = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+            p = subprocess.Popen([sys.executable, "-E", "-s", "-B", path], cwd=tooling, stdin=subprocess.DEVNULL, env=environment,
+                                 stdout=subprocess.DEVNULL, stderr=said, start_new_session=True)
+            deadline = time.monotonic() + seconds
+            # (WNOWAIT: the generator's end seen, and it left unreaped until its group is ended)
+            while os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is None:
+                if time.monotonic() > deadline:
+                    raise subprocess.TimeoutExpired(path, seconds)
+                if os.fstat(said.fileno()).st_size > GENERATOR_SAID:
+                    raise JudgeError(f"corpus generator wrote more than {GENERATOR_SAID} bytes on its error stream")
+                time.sleep(0.05)
+        except BaseException as error:  # its time, or the judge's own stop: the generator and what it started end first
+            if p is not None:
+                with contextlib.suppress(OSError):
+                    os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+            if isinstance(error, subprocess.TimeoutExpired):
+                raise JudgeError(f"corpus generator stopped at its time bound ({seconds} s)") from None
+            raise
+        with contextlib.suppress(OSError):
+            os.killpg(p.pid, signal.SIGKILL)  # (anything it left running in its group)
+        code = p.wait()
+        if code != 0:
+            said.seek(max(0, os.fstat(said.fileno()).st_size - 4096))
+            raise JudgeError("corpus generator failed: " + said.read(4096).decode("utf-8", "replace")[-1000:])
+
+
+def load_corpus(tooling, generator, folder, name_prefix="k"):
+    """Runs the BASE's corpus generator (python, on the host: run_generator), then reads the files produced, sorted.
+
+    Returns [(name, bytes)] with neutral names (k000, k001…): the harness does not see the original names. The folder is
+    read without following any link (a link or a special file in it is the base's error), CORPUS_FILES files and
+    CORPUS_BYTES bytes at most."""
     if generator:
-        r = subprocess.run([sys.executable, os.path.join(tooling, generator)], capture_output=True, text=True, cwd=tooling)
-        if r.returncode != 0:
-            raise JudgeError("corpus generator failed: " + r.stderr[-1000:])
-    root = os.path.join(tooling, folder)
-    files = []
+        run_generator(tooling, generator)
+    root = _within_bee(tooling, folder, "folder")
+    if root is None or not stat.S_ISDIR(os.lstat(root).st_mode):
+        raise JudgeError(f"the corpus's folder: {folder} is not a folder of the base")
+    files, total = [], 0
     for path, folders, names in os.walk(root):
         folders.sort()
+        for n in sorted(folders):
+            if os.path.islink(os.path.join(path, n)):
+                raise JudgeError(f"the corpus's folder holds a link: {os.path.relpath(os.path.join(path, n), tooling)}")
         for n in sorted(names):
-            with open(os.path.join(path, n), "rb") as f:
-                files.append((f"{name_prefix}{len(files):03d}", f.read()))
+            fd = None
+            try:
+                fd = os.open(os.path.join(path, n), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                st = os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode):
+                    raise OSError("not a regular file")
+                total += st.st_size
+                if len(files) >= CORPUS_FILES or total > CORPUS_BYTES:
+                    raise JudgeError(f"the corpus is larger than {CORPUS_FILES} files or {CORPUS_BYTES} bytes")
+                with os.fdopen(fd, "rb") as f:
+                    fd = None
+                    data = f.read(st.st_size + 1)
+            except OSError as error:
+                raise JudgeError(f"the corpus's file {os.path.relpath(os.path.join(path, n), tooling)} cannot be read: {error}") from None
+            finally:
+                if fd is not None:
+                    os.close(fd)
+            if len(data) != st.st_size:
+                raise JudgeError(f"the corpus's file {os.path.relpath(os.path.join(path, n), tooling)} changed while read")
+            files.append((f"{name_prefix}{len(files):03d}", data))
     if not files:
         raise JudgeError("empty corpus")
     return files

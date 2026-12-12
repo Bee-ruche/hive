@@ -56,20 +56,30 @@ def exact_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) <= EXACT_MOST  # (NaN and infinities fail it too)
 
 
+class NotExact(ValueError):
+    """An exact figure that is not exact (exact_test); `side`: the variant that did not give one and the same number, A
+    checked first."""
+
+    def __init__(self, side, message):
+        super().__init__(message)
+        self.side = side
+
+
 def exact_test(values_a, values_b, direction, repetitions):
     """The verdict on an EXACT figure (a plugin's EXACT: deterministic, the same at every run), with no statistical test.
 
     Each variant must give a number at each of the `repetitions` measured repetitions, and the same number every time: a
-    figure missing, not a number, or that differs from one repetition to the next is not exact, and ValueError says so (the
-    judge's error, never the candidate's acceptance). B is better beyond doubt when its one value is better than A's one
-    value in the figure's direction, worse when A's is better; equal values are neither."""
+    figure missing, not a number, or that differs from one repetition to the next is not exact, and NotExact says so and
+    for which variant, A checked first (never the candidate's acceptance: the judge tells A's, the plugin's or the judge's
+    error, from B's own doing once A gave its one number). B is better beyond doubt when its one value is better than A's
+    one value in the figure's direction, worse when A's is better; equal values are neither."""
     if direction not in ("higher", "lower"):
         raise ValueError(f"direction {direction!r}: higher or lower")
     for label, values in (("A", values_a), ("B", values_b)):
         if len(values) != repetitions or not all(exact_number(v) for v in values):
-            raise ValueError(f"{label} did not give a number at each of the {repetitions} repetitions")
+            raise NotExact(label, f"{label} did not give a number at each of the {repetitions} repetitions")
         if len(set(values)) != 1:
-            raise ValueError(f"{label} gave {len(set(values))} different values over the repetitions (an exact figure gives one)")
+            raise NotExact(label, f"{label} gave {len(set(values))} different values over the repetitions (an exact figure gives one)")
     a, b = values_a[0], values_b[0]
     better = (b > a) if direction == "higher" else (b < a)
     worse = (b < a) if direction == "higher" else (b > a)
@@ -124,7 +134,8 @@ def show_table(report):
             verdict = "DEGRADATION beyond the noise"
         else:
             verdict = "within the noise"
-        lines.append(f"{name:26s} {a['median']:12.3f} {b['median']:12.3f} {gain:>8s}  "
+        median_b = "-" if b["median"] is None else f"{b['median']:.3f}"  # (B may give no value where A gives one)
+        lines.append(f"{name:26s} {a['median']:12.3f} {median_b:>12s} {gain:>8s}  "
                       f"{s['b_wins']:>3d}/{s['useful_pairs']:<4d}  {verdict}"
                       + (f" ({s['ties']} ties set aside)" if s["ties"] else ""))
     for name, m in (report.get("instructions") or {}).items():
