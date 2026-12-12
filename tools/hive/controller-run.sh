@@ -83,7 +83,13 @@ main() {
   [ -f "$settings" ] || stop "no tools/hive/controller-settings.json in the hive's clone"
   model="$(grep -a -m 1 -E '^model_routine=[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$' "$base.conf" 2>/dev/null | cut -d= -f2)"
   mkdir -p "$base.session-work" && [ ! -L "$base.session-work" ] || stop "$base.session-work is not a folder of the controller's"
-  ( cd "$base.session-work" && exec "$ai" -p "$prompt" --settings "$settings" ${model:+--model "$model"} ) < /dev/null > "$base.reply" 2>&1 &
+  # (its settings alone: --setting-sources local in a folder that holds none, so neither the person's user-level settings nor
+  # a project's reach it, only an organisation's managed ones, which no flag removes; every call outside its rules refused,
+  # never asked (dontAsk); its built-in tools named; no MCP server. The rules: the settings file's own allow list.)
+  mapfile -t rules < <(sed -n '/"allow": \[/,/\]/p' "$settings" | grep -o '"[A-Z][A-Za-z]*([^"]*)"' | tr -d '"')
+  [ "${#rules[@]}" -gt 0 ] || stop "tools/hive/controller-settings.json allows nothing this script reads"
+  ( cd "$base.session-work" && exec "$ai" -p "$prompt" --settings "$settings" --setting-sources local --permission-mode dontAsk \
+      --strict-mcp-config --tools "Read,Edit,Bash" --allowedTools "${rules[@]}" ${model:+--model "$model"} ) < /dev/null > "$base.reply" 2>&1 &
   SESSION_PID=$!
   waited=0
   while kill -0 "$SESSION_PID" 2> /dev/null && [ "$waited" -lt "$SESSION_SECONDS" ]; do sleep 1; waited=$((waited + 1)); done

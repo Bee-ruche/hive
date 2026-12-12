@@ -30454,7 +30454,7 @@ sys.exit(done.returncode)
 
     def test_where_the_controller_runs_it_publishes_only_what_its_check_and_its_reviewer_passed(self):
         S, PT, other = self.S, self.PT, "4" * 40
-        world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}": {**self.own_run(), "status": "ahead",
+        world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}": {**self.own_run(), "status": "ahead", "total_commits": 2,
                                                                         "commits": [{"sha": other}, {"sha": S}]}})
         conf = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n"}
         checked = {f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n"}
@@ -30476,6 +30476,13 @@ sys.exit(done.returncode)
                 self.assertEqual(said.split(":")[0], expected, said)
                 if not expected.startswith("OPENED"):
                     self.assertEqual(self.writes(asked), [], "nothing opened")
+        many = {**world, f"GET repos/{self.P}/compare/{PT}...{S}": {**self.own_run(), "status": "ahead", "total_commits": 300,
+                                                                   "commits": [{"sha": other}, {"sha": S}]}}
+        self.assertEqual(self.publish(many, "--project", self.P, "--sha", S, controller={**conf, **checked, **reviewed})[1].split(":")[0],
+                         f"PERSON publish commit={S} state=too-many total=300", "a range not read whole: never published")
+        ordered = {**world, f"GET repos/{self.P}/contents/hive/controller.json?ref=stable": {"type": "file"}}
+        self.assertEqual(self.publish(ordered, "--project", self.P, "--sha", S)[1].split(":")[0],
+                         f"CANNOT publish commit={S} state=no-controller-here", "a project with a controller: no publication from a machine without its config")
 
     def test_it_opens_the_branch_and_the_pull_request_at_the_commit_given(self):
         code, said, asked = self.publish(self.world(), "--project", self.P, "--sha", self.S)
@@ -32043,6 +32050,15 @@ print("{}")
         self.assertEqual(self.tick()[1].split(":")[0], "CANNOT hive", "objects borrowed from elsewhere")
         alternates.unlink()
         self.assertEqual(self.tick()[0], 10)
+        clone = self.dir / "hive"
+        replaced = sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip()
+        sh("git", "replace", replaced, self.old, cwd=clone)
+        self.assertEqual(self.tick()[1].split(":")[0], "CANNOT hive", "a replace ref: an object standing in for another")
+        sh("git", "replace", "-d", replaced, cwd=clone)
+        (clone / ".git/shallow").write_text(self.old + "\n")
+        self.assertEqual(self.tick()[1].split(":")[0], "CANNOT hive", "a shallow history")
+        (clone / ".git/shallow").unlink()
+        self.assertEqual(self.tick()[0], 10)
 
     def test_the_tick_acts_only_as_the_advised_commits_own_script(self):
         self.tick()
@@ -32123,6 +32139,11 @@ print("{}")
         self.assertEqual(code, 10, (out, err))
         self.assertEqual(self.file("daily"), None, "not stamped")
         self.assertRegex(self.file("daily-tried"), r"\A[0-9]{9,11}\n\Z", "tried again an hour later")
+        (self.dir / "bee-ruche__toy.daily-tried").write_text(f"{int(time.time()) - 3700}\n")
+        code, out, err = self.tick(more={"FAKE_DOCTOR_CANNOT": "1"})
+        self.assertEqual(self.file("daily"), time.strftime("%Y-%m-%d") + "\n", "the same checks unseen again: the day read")
+        self.assertIn("NOTE doctor cannot=1", self.file("out"), "said as a NOTE, not a failure every hour")
+        self.assertNotIn("CANNOT doctor", self.file("out"))
 
     def test_a_tick_past_its_time_is_killed(self):
         self.conf(tick_timeout="12")
@@ -32165,6 +32186,9 @@ class TestTheRevert(unittest.TestCase):
         self.accepted = sh("git", "rev-parse", "HEAD", cwd=work).stdout.strip()
         sh("git", "push", "--quiet", str(self.upstream), "stable", "main", cwd=work)
         self.work = work
+        self.failed = self.home / ".hive/controller/bee-ruche__toy.checked" / f"{self.accepted}-{'1' * 12}"
+        self.failed.parent.mkdir()
+        self.failed.write_text("fail unit-differs\n")
         (self.home / ".gitconfig").write_text(f'[url "{self.upstream}"]\n\tinsteadOf = https://github.com/{self.P}\n'
                                               f'[filter "steal"]\n\tsmudge = touch {self.tmp / "a filter ran"}\n')
 
@@ -32186,6 +32210,9 @@ class TestTheRevert(unittest.TestCase):
 
     def test_it_reverts_by_plumbing_with_fixed_words(self):
         self.world()
+        self.failed.write_text("pass ok\n")
+        self.assertEqual(self.revert(), (2, f"REFUSED revert commit={self.accepted} state=not-failed: the tick's private check holds no FAIL of this commit: nothing to revert"))
+        self.failed.write_text("fail unit-differs\n")
         code, said = self.revert()
         self.assertEqual((code, said.split(":")[0]), (0, f"OPENED revert pr=40 commit={self.accepted}"), said)
         branch = f"revert/{self.accepted}"
@@ -32247,8 +32274,9 @@ class TestTheRoles(unittest.TestCase):
         (self.home / ".gitconfig").write_text(f'[url "{upstream}"]\n\tinsteadOf = https://github.com/{self.P}\n')
 
     def role(self, said, *argv):
+        (self.home / ".hive/controller/bee-ruche__toy.conf").write_text("ai=ai\nmodel_reviewer=claude-opus-5-5\n")
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), "FAKE_SAID": said}
-        ran = subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/role.sh"), *argv, "--ai", "ai"], env=env, capture_output=True,
+        ran = subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/role.sh"), *argv], env=env, capture_output=True,
                              text=True, timeout=120)
         self.assertNotIn("SECRET", ran.stdout, "nothing the role wrote reaches the session")
         return ran.returncode, ran.stdout.strip()
@@ -32263,6 +32291,9 @@ class TestTheRoles(unittest.TestCase):
         self.assertIn("/read/guide.md", asked, "its fixed guide, copied where it may read it")
         self.assertIn("/read/diff.txt", asked, "the diff role.sh made for it")
         self.assertIn("--settings", asked, "its own rights")
+        for flag in ("--setting-sources\nlocal\n", "--permission-mode\ndontAsk\n", "--strict-mcp-config\n", "--tools\nRead\n", "--model\nclaude-opus-5-5\n"):
+            self.assertIn(flag, asked, "its settings alone, every call outside its rules refused, its tools named, the config's model")
+        self.assertEqual(self.role(answer % (self.C, "pass", "ok"), *argv, "--ai", "SECRET")[0], 2, "no AI chosen on its command line")
         self.assertNotIn(str(self.tmp / "toy"), (self.tmp / "where").read_text(), "run in a folder of its own, no project's")
         for bad, why in ((answer % ("d" * 40, "pass", "ok"), "another commit"), (answer % (self.C, "pass", "diff-doubt"), "pass with a doubt"),
                          (answer % (self.C, "pass", "ok") + "\nSECRET", "words after it"), (answer % (self.C, "maybe", "ok"), "a verdict off the list"),
@@ -32273,6 +32304,9 @@ class TestTheRoles(unittest.TestCase):
                 self.assertEqual((code, said.split(":")[0]), (2, "CANNOT role reviewer"), said)
         code, said = self.role(answer % (self.C, "fail", "sources-doubt"), *argv)
         self.assertEqual((self.home / ".hive/controller/bee-ruche__toy.reviewed" / self.C).read_text(), "fail sources-doubt\n", "a hold is kept")
+        code, said = self.role(answer % (self.C, "pass", "ok"), *argv)
+        self.assertEqual(code, 2, "a held commit is never read again into a pass: the person releases it")
+        self.assertEqual((self.home / ".hive/controller/bee-ruche__toy.reviewed" / self.C).read_text(), "fail sources-doubt\n")
 
     def test_the_pin_reader_and_the_cutter_are_read_by_their_schemas(self):
         pin = ("pin-reader", "--project", self.P, "--from", self.F, "--to", self.T, "--why", "hole", "--pin", "ask")
@@ -32729,8 +32763,11 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         (called,) = self.told()
         self.assertEqual(called[0], "-p")
         prompt = called[1]
-        self.assertEqual(called[2:], ["--settings", str(self.hive / "tools/hive/controller-settings.json"), "--model", "claude-sonnet-5-5"],
-                         "the hive's settings for this session alone, and the config's model")
+        allowed = json.loads((REGISTRY / "tools/hive/controller-settings.json").read_text())["permissions"]["allow"]
+        self.assertEqual(called[2:], ["--settings", str(self.hive / "tools/hive/controller-settings.json"), "--setting-sources", "local",
+                                      "--permission-mode", "dontAsk", "--strict-mcp-config", "--tools", "Read,Edit,Bash", "--allowedTools", *allowed,
+                                      "--model", "claude-sonnet-5-5"],
+                         "the hive's settings alone (no user-level or project settings), every call outside them refused, the config's model")
         rules = json.loads((REGISTRY / "tools/hive/controller-settings.json").read_text())["permissions"]
         self.assertFalse([rule for rule in rules["allow"] if rule.startswith("Bash(") and not rule.startswith("Bash(bash ~/.hive/controller/hive/tools/hive/")],
                          "no command but the hive's own scripts")
