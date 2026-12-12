@@ -13993,6 +13993,8 @@ DUE_WORKFLOW = re.compile(r"[A-Za-z0-9._-]{1,100}\.ya?ml\Z")
 DUE_JOBS = ("plan", "record", "judge", "apply")  # the run's four jobs, in their order (.github/workflows/run.yml)
 DUE_FAILED = ("failure", "timed_out", "startup_failure", "cancelled", "action_required")  # a run's conclusions to look at
 DUE_GREEN = ("success", "neutral", "skipped")  # a check's conclusions that let a pull request through
+DUE_ASK_MOST = 40  # the most questions one call of due with --answers names as ASK lines (the tick asks them, then calls again)
+DUE_HOWS = ("ok", "bound", "absent", "error")  # how an answer of --answers says GitHub answered (due_github's own words)
 
 
 def due_since(value):
@@ -14010,11 +14012,71 @@ def due_key(value):
     return value
 
 
+def due_askable(project):
+    """The questions due asks GitHub, as a pattern of their paths for the project named as due was given it (its owner
+    and name exactly, as due writes them in its questions), and nothing else: what --answers may name as an ASK line,
+    and what the tick's host asks with its own gh (tools/hive/due-tick.sh holds the same pattern, and the tests hold the
+    two to each other)."""
+    name = re.escape(project)
+    value = r"[A-Za-z0-9._/%-]{1,600}"
+    return re.compile(rf"repos/{name}/(?:actions/runs/[0-9]{{1,20}}/jobs\?per_page=100|pulls/[0-9]{{1,10}}"
+                      rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&per_page=100&page=[0-9]{{1,2}}"
+                      rf"|actions/workflows/[A-Za-z0-9._-]{{1,100}}(?:/runs\?branch={value}&per_page=[0-9]{{1,3}})?"
+                      rf"|pulls\?state=open&base={value}&head=[A-Za-z0-9._/%:-]{{1,700}}&per_page=100)\Z")
+
+
+class DueAnswers:
+    """GitHub's answers handed to due as files (--answers <folder>), by the tick on a machine whose own gh asked them
+    (tools/hive/due-tick.sh --gh): no account, no token and no network for due itself. One file per question, named by the
+    SHA-256 of its path, whose first line says how GitHub answered (ok, bound, absent, error: DUE_HOWS) and whose rest is
+    the answer's JSON, as gh gave it. A question with no file yet is « missing » (a CANNOT, never nothing), and is named
+    on an ASK line (at most DUE_ASK_MOST) for the tick to ask before it calls due again: due asks its questions one
+    after another, each from the answers of the ones before."""
+
+    def __init__(self, folder, project):
+        try:
+            plain = stat.S_ISDIR(os.lstat(folder).st_mode) and os.path.realpath(folder) == os.path.normpath(os.path.abspath(folder))
+        except OSError:
+            plain = False
+        if not plain:
+            raise HiveError("--answers: a folder of this machine (not a link), as the tick makes it")
+        self.folder, self.askable, self.wanted = folder, due_askable(project), []
+
+    def answer(self, path):
+        if not self.askable.match(path):
+            return "error", None  # (a question due does not ask: never named for the tick to ask, never read)
+        name = os.path.join(self.folder, hashlib.sha256(path.encode()).hexdigest())
+        try:
+            if not stat.S_ISREG(os.lstat(name).st_mode):
+                return "error", None
+            with open(name, "rb") as f:
+                raw = f.read(DUE_ANSWER_BYTES + 16)
+        except FileNotFoundError:
+            if path not in self.wanted:
+                self.wanted.append(path)
+            return "missing", None
+        except OSError:
+            return "error", None
+        how, _, body = raw.partition(b"\n")
+        how = how.decode("ascii", "replace").strip()
+        if how not in DUE_HOWS or len(body) > DUE_ANSWER_BYTES:
+            return "error", None
+        if how != "ok":
+            return how, None
+        try:
+            return "ok", json.loads(body.decode("utf-8"))
+        except (ValueError, RecursionError):
+            return "error", None
+
+
 def due_github(path, use_gh=False):
     """(how, data) for GitHub's answer at https://api.github.com/<path>: ("ok", the JSON), ("bound", None) for its bound
     on questions (60 an hour with no account), ("absent", None) for a 404, ("error", None) for anything else. With no
     account by default; with use_gh, the caller's own gh (its account, read by gh from its own configuration: due
-    reads no token and hands none to anything). Replaced in the tests."""
+    reads no token and hands none to anything); with use_gh a DueAnswers, the answers the tick's host asked
+    ("missing" for one not asked yet). Replaced in the tests."""
+    if isinstance(use_gh, DueAnswers):
+        return use_gh.answer(path)
     if use_gh:
         found = shutil.which("gh")
         if not found or not os.path.isabs(found):
@@ -14354,6 +14416,10 @@ def cmd_due(args):
     project, repo = repository_of(args), args.repo
     if len(args.told) > DUE_TOLD_MOST:
         raise HiveError(f"--told: {DUE_TOLD_MOST} keys at most")
+    if args.answers is not None:
+        if args.gh or args.offline:
+            raise HiveError("--answers is a source of GitHub's answers of its own: not with --gh or --offline")
+        args.gh = DueAnswers(args.answers, project)
     saved = os.environ.get("GIT_NO_LAZY_FETCH")
     os.environ["GIT_NO_LAZY_FETCH"] = "1"  # (as the doctor: no object is fetched as it is read)
     try:
@@ -14366,6 +14432,9 @@ def cmd_due(args):
             os.environ["GIT_NO_LAZY_FETCH"] = saved
     # (a reading that failed printed less than it would have: every key given is kept, so that nothing handled wakes again)
     kept = [key for key in dict.fromkeys(args.told) if key in out.keys or "CANNOT" in out.levels]
+    if isinstance(args.gh, DueAnswers):  # (the questions still to ask, for the tick's host: then due again, with their answers)
+        for path in args.gh.wanted[:DUE_ASK_MOST]:
+            print(f"ASK {path}")
     print("NEXT" + (f" --since {since}" if since is not None else "") + "".join(f" --told {key}" for key in kept))
     if any(level == "DUE" for level in out.levels):
         sys.exit(DUE_ACT)
@@ -14639,7 +14708,7 @@ def due(out, args, project, repo):
     elif pins:
         out.say("CANNOT", "pin", hint="the hive's own clone here cannot tell how far the pin is behind its main (fetch Bee-ruche/hive's main)")
     if asked:
-        out.say("NOTE", "asked", [("questions", len(asked)), ("account", "gh" if args.gh else "none")])
+        out.say("NOTE", "asked", [("questions", len(asked)), ("account", "host" if isinstance(args.gh, DueAnswers) else "gh" if args.gh else "none")])
     untold = [line for line, _, _ in trouble if f"trouble:{line}" not in out.told]
     return min(untold) - 1 if untold else count
 
@@ -19388,6 +19457,8 @@ def main(argv=None):
                                                      "(60 questions an hour)")
     p.add_argument("--offline", action="store_true", help="ask GitHub's API nothing: no window, no pull request, no run read (what the "
                                                           "clone alone says)")
+    p.add_argument("--answers", help="a folder of GitHub's answers the tick's host asked with its own gh (tools/hive/due-tick.sh --gh): "
+                                     "due reads them and asks GitHub nothing; a question not answered yet is a CANNOT and an ASK line")
     p.set_defaults(run=cmd_due)
     p = sub.add_parser("bootstrap", help="what the hive recommends for a project of a kind, a judge and a way of opening: settings, practices "
                                          "and options, read from the hive's own lists; nothing run, nothing written (docs/architect.md)")

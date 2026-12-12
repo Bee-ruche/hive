@@ -430,8 +430,13 @@ So keep the projects you tick times the questions a tick asks within 60 an hour,
 ticking every 20 minutes ask 3 × N questions an hour when quiet, and about 15 × N with one publication open each, so
 four projects every 20 minutes (12 to 60) are at the edge, and every 30 minutes (8 to 40) are not; count three to seven
 more a tick for each further publication open. When a tick says
-`CANNOT github answer=bound`, tick less often. On Linux, `hive.py due --gh` asks with your own `gh` (its account's
-limit, 5,000 an hour) in place of the tick's container.
+`CANNOT github answer=bound`, tick less often, or give the tick `--gh`: GitHub is then asked with this machine's own
+`gh`, signed in as your account (its limit, 5,000 questions an hour), on this machine and never in the container. The
+container clones once and stays for the tick; `due` runs in it with `--answers` (the answers as files: no token, no
+`gh`, no question of its own), names on `ASK` lines the questions it still needs, which `gh` asks here once each is
+held to the pattern of `due`'s own questions, and runs again with them: two to four calls of `due` a tick, six at
+most. The answers of the last tick stay in `~/.hive/due/<owner>__<name>.answers/`. On Linux, `hive.py due --gh`
+asks with your own `gh` directly.
 
 **The routine**: a scheduled task of your AI, at about the pace of your project's run and never more often than its
 `next_minutes`, whose prompt is this (write your project on its first line):
