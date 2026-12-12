@@ -212,6 +212,31 @@ own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <mer
     ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"$4\"${5:+ and .head.sha == \"$5\"}) | \"\(.number) \(.merged_at // \"\")\""
 }
 
+# Where the project's controller runs on this machine (~/.hive/controller/<owner>__<name>.conf), a publication is the
+# controller's: only a commit the tick's own private check passed against this published tip (.checked) and the reviewer
+# passed (.reviewed, written by role.sh), and none whose range holds a commit a check failed or the reviewer held, until
+# the person releases it (controller.sh release, with their yes at their terminal).
+controller_gate() {  # controller_gate COMMIT: returns where no controller runs here, or the publication may go on; else ends
+  local base said commits c
+  [ -n "${HOME:-}" ] || return 0
+  base="$HOME/.hive/controller/${lower/\//__}"
+  [ -f "$base.conf" ] || return 0
+  said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
+  [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \
+    || line REFUSED publish "commit=$1 state=unchecked" "the controller's tick holds no pass of the private check for this commit against the published tip: the next tick checks it" 2
+  said=""; [ ! -f "$base.reviewed/$1" ] || IFS= read -r said < "$base.reviewed/$1"
+  [ "$said" = "pass ok" ] || line REFUSED publish "commit=$1 state=unreviewed" "the reviewer has not passed this commit (role.sh reviewer)" 2
+  ask commits compare "repos/$project/compare/$published_tip...$1" '[.commits[].sha] | join(" ")'
+  for c in $commits; do
+    [[ "$c" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2
+    [ ! -e "$base.released/$c" ] || continue
+    if grep -q -s -E '^fail ' "$base.checked/$c"-*; then said=fail
+    elif [ -f "$base.reviewed/$c" ] && { IFS= read -r said < "$base.reviewed/$c"; [ "$said" != "pass ok" ]; }; then said=held
+    else continue; fi
+    line PERSON publish "commit=$1 state=$said held=$c" "a commit of this publication was held (its check failed, or the reviewer held it): the person reads it, then releases it (controller.sh release)" 10
+  done
+}
+
 if [ -n "$sha" ]; then
   compare held "$sha" "$hive_tip"
   case "$held" in identical|ahead) ;; *) refused "--sha: the hive's branch ($hive) does not hold $sha: give the commit of that branch the private check passed" ;; esac
@@ -219,6 +244,7 @@ if [ -n "$sha" ]; then
   case "$done_" in
     identical|behind) ;;  # (published already: the step after is to bring the published branch to the hive's)
     *)
+      controller_gate "$sha"  # (before opening, and before each merge: what a later check or the reviewer held stops it)
       own_pulls listed open "$published" "publish/$sha" "$sha"
       pull="${listed%%$'\n'*}"
       pull="${pull%% *}"

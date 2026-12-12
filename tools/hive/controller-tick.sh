@@ -29,7 +29,8 @@
 # Needs bash (Git Bash on Windows, Terminal on macOS, Linux), git, Docker and gh. Every line runs from inside main, which
 # bash reads whole before it runs it: the checkout below rewrites this very file. tools/hive/test_hive.py
 # (TestTheControllerTick) runs it with stand-ins for docker and gh.
-{ builtin set +x +v +a; } 2>/dev/null
+{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null  # (not BASH_XTRACEFD: unsetting it closes the descriptor it names, stdout itself if 1)  # (SHELLOPTS and
+# BASHOPTS are read-only: the options a caller's would bring are the ones turned off here)
 STALE_MINUTES=20  # a lock older than this is a tick that died holding it: taken over (a tick holds it seconds, a first build minutes)
 
 move() {  # move FROM TO: a rename, tried five times a second apart (on Windows a folder another process reads in cannot be
@@ -66,8 +67,8 @@ refresh_lock() {  # refresh_lock LOCK: the lock's time made now, if it is still 
   return 0
 }
 
-take_lock() {  # take_lock LOCK TOKEN: 0 once LOCK is ours (its owner file says TOKEN); 1 after STALE_MINUTES + 1 of waiting
-  local lock="$1" token="$2" waited=0 aside seen
+take_lock() {  # take_lock LOCK TOKEN MOST: 0 once LOCK is ours (its owner file says TOKEN); 1 after MOST seconds of waiting
+  local lock="$1" token="$2" most="$3" waited=0 aside seen
   for aside in "$lock".stale.* "$lock".give.*; do  # (folders an earlier tick set aside and could not remove, a day old: removed)
     [ -d "$aside" ] && [ -n "$(find "$aside" -maxdepth 0 -mmin +1440 2>/dev/null)" ] && remove "$aside"
   done
@@ -88,7 +89,7 @@ take_lock() {  # take_lock LOCK TOKEN: 0 once LOCK is ours (its owner file says 
       fi
     fi
     waited=$((waited + 2))
-    [ "$waited" -le $(( (STALE_MINUTES + 1) * 60 )) ] || return 1
+    [ "$waited" -le "$most" ] || return 1
     sleep 2
   done
 }
@@ -125,10 +126,12 @@ sha256_of() {  # sha256_of TEXT: its SHA-256 (sha256sum, or shasum on macOS)
 ask_github() {  # ask_github GH PATH FILE DEADLINE: one GET by this machine's gh, written as due reads an answer (DueAnswers):
   # how, then the body; gh killed past DEADLINE (seconds since the epoch: status 4, nothing written)
   local body="$3.body" said how pid ended
+  set -m  # (its own process group: gh and what it starts are killed together past the deadline)
   ( cd "${3%/*}" && "$1" api --method GET "$2" 2> "$3.said" < /dev/null | head -c $((ANSWER_BYTES + 1)) > "$body"; exit "${PIPESTATUS[0]}" ) &
   pid=$!
+  set +m
   while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$4" ]; do sleep 1; done
-  if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$body" "$3.said"; return 4; fi
+  if kill -0 "$pid" 2>/dev/null; then kill_group "$pid"; rm -f "$body" "$3.said"; return 4; fi
   wait "$pid"; ended=$?
   if [ "$ended" = 0 ] && [ "$(wc -c < "$body" | tr -d ' ')" -le "$ANSWER_BYTES" ]; then how=ok
   else
@@ -157,6 +160,11 @@ exec_bounded() {  # exec_bounded DEADLINE NAME OUT ERR IN ARG…: docker exec, k
   wait "$pid"; code=$?
 }
 
+# The private check's words (docs/controller.md, "The private check, run by the tick"): a reason off these lists is no word.
+CHECK_PASSES="ok"
+CHECK_FAILS="unit-differs"
+CHECK_CANNOTS="arguments|not-filled|same-paths|bounds|no-docker-or-git|docker-context|docker-host|docker-unsteady|no-controller-folder|no-log|no-work-folder|clone|commit-not-fetched|no-common-history|diff|empty-range|unmapped-path|unit-name|no-unit|same-path-absent|sandbox-changed|held-out-missing|held-out-changed|archive|no-sandbox|sandbox-build|unit-unchecked|nothing-run|out-of-time"
+CUT_WAKE_SECONDS=3600  # an open cut's pull request wakes the session once an hour at most
 CONF_BYTES=8192      # the config: the most it may weigh
 CHECK_BYTES=1048576  # the private check
 JOURNAL_BYTES=1048576
@@ -164,9 +172,10 @@ OUT_BYTES=4194304    # due's lines, as the tick keeps them
 DAILY_RETRY=3600     # a day's items that could not be read are tried again an hour later, not at every tick
 
 # What the traps clean, whatever stops the tick (globals: a trap runs after main has returned).
-TICK_WORK="" TICK_LOCK="" TICK_TOKEN="" TICK_BUSY="" TICK_CONTAINER="" QUIET=0
+TICK_WORK="" TICK_LOCK="" TICK_TOKEN="" TICK_BUSY="" TICK_CONTAINER="" QUIET=0 TICK_START="" TICK_DEADLINE=""
+BUSY_MINUTES=150  # above the longest tick (twice tick_timeout, two hours at most): a busy mark older is a dead tick's
 WAKE=0 TOLD_LINE=""  # (three failed ticks in a row wake the session once: beat)
-PAUSED=no PUBLISH=yes ORDERS_REFUSED="" CHECKED=""  # (the orders as the container read them; the private check's word)
+PAUSED=no PUBLISH=yes ORDERS_REFUSED="" CHECKED="" UNTOLD=""  # (the orders as the container read them; the private check's word)
 FAILS_TO_WAKE=3
 
 cleanup() {
@@ -189,7 +198,7 @@ run_due() {  # run_due DAILY (main's variables): due in one container kept for t
   : > "$out"; : > "$err"
   answers="$TICK_WORK/answers"
   mkdir "$answers" || { code=2; return; }
-  deadline=$(( $(date +%s) + seconds ))
+  deadline=$(( $(date +%s) + $(upto "$seconds") ))
   TICK_CONTAINER="$name"
   MSYS_NO_PATHCONV=1 docker run --pull=never --rm -d --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
     --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
@@ -209,7 +218,9 @@ mkdir /tmp/answers'
   # default where the file does not name it; a file the controller does not take, or none, and nothing is done.
   exec_bounded "$deadline" "$name" "$TICK_WORK/orders.said" "$err" /dev/null "$name" sh -c \
     'timeout -k 10 "$LIMIT" python3 -I /tmp/hive/tools/hive/hive.py orders --project "$PROJECT" --repo /tmp/repo > /tmp/orders.txt; ended=$?; head -c 8192 /tmp/orders.txt; exit "$ended"'
-  [ "$code" = 0 ] || { tidy; ORDERS_REFUSED="$(grep -a -m 1 -E '^CANNOT orders: [ -~]{1,240}$' "$TICK_WORK/orders.said" || true)"; code=2; return; }
+  # (fixed words only: what hive.py orders says of the file names keys and values someone wrote; the doctor's line says the rest)
+  [ "$code" = 0 ] || { tidy; grep -a -q -E '^CANNOT orders: ' "$TICK_WORK/orders.said" \
+    && ORDERS_REFUSED="CANNOT orders: hive/controller.json on the published branch does not read as the controller's orders (the doctor's line controller says why)"; code=2; return; }
   orders_read || { tidy; code=2; return; }
   if [ "$PAUSED" = yes ]; then tidy; code=0; return; fi
   asked=0 round=0 code_due=2
@@ -278,7 +289,7 @@ private_check() {  # private_check COMMIT PUBLISHED: the private check (the very
   # COMMIT by this tick, its word read here, never by a session: « pass|fail|cannot <code> », kept in .checked/ by the
   # commit and the published tip it was held against (a cannot an hour alone), all of it forgotten when the digest
   # changes (another check, another config); sets CHECKED
-  local sha="$1" kept="$base.checked/$1-${2:0:12}" first ended said
+  local sha="$1" kept="$base.checked/$1-${2:0:12}" first ended said was="" listed run first_word=""
   CHECKED=""
   [ -d "$base.checked" ] && [ ! -L "$base.checked" ] && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" = "$digest" ] \
     || { rm -rf "$base.checked" && mkdir "$base.checked" && printf '%s\n' "$digest" > "$base.checked/digest"; } || return 0
@@ -287,22 +298,41 @@ private_check() {  # private_check COMMIT PUBLISHED: the private check (the very
     if [[ "$said" =~ ^(pass|fail)\ [a-z0-9-]{1,40}$ ]] || { [[ "$said" =~ ^cannot\ [a-z0-9-]{1,40}$ ]] && [ -z "$(find "$kept" -maxdepth 0 -mmin +60 2>/dev/null)" ]; }; then
       CHECKED="$said"; return 0
     fi
+    was="$said"
   fi
   chmod u+x "$TICK_WORK/check" 2>/dev/null
   # (no credential of the controller's reaches it: it runs strangers' code through the person's own command)
-  # (its output to a file, never a pipe: a child it leaves behind holds no pipe the tick would wait on; read bounded after)
-  (cd "$TICK_WORK" && bounded_run "$seconds" env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
-     "$TICK_WORK/check" "$sha" "$2" < /dev/null > "$TICK_WORK/check.said" 2> /dev/null)
-  ended=$?
-  first="$(head -c 4096 "$TICK_WORK/check.said" | head -n 1 | tr -d '\r')"
-  case "$ended:$first" in
-    0:PASS\ *) [[ "$first" =~ ^PASS\ ([a-z0-9-]{1,40})$ ]] && CHECKED="pass ${BASH_REMATCH[1]}" ;;
-    1:FAIL\ *) [[ "$first" =~ ^FAIL\ ([a-z0-9-]{1,40})$ ]] && CHECKED="fail ${BASH_REMATCH[1]}" ;;
-    2:CANNOT\ *) [[ "$first" =~ ^CANNOT\ ([a-z0-9-]{1,40})$ ]] && CHECKED="cannot ${BASH_REMATCH[1]}" ;;
-    124:*) CHECKED="cannot out-of-time" ;;
-  esac
-  [ -n "$CHECKED" ] || CHECKED="cannot unreadable"  # (an exit code and a first line that do not agree: never a pass)
+  # (its word to a file the tick names, its third argument; what it prints goes nowhere: a child it leaves behind holds no
+  # pipe the tick would wait on, and no project's text reaches the word; read bounded after)
+  # (a FAIL is checked once more at once: a revert follows a fail, never a hiccup of Docker's; two FAILs in a row are one,
+  # a FAIL then anything else is cannot docker-unsteady)
+  for run in 1 2; do
+    CHECKED=""
+    rm -f "$TICK_WORK/check.word"
+    (cd "$TICK_WORK" && bounded_run "$seconds" env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
+       "$TICK_WORK/check" "$sha" "$2" "$TICK_WORK/check.word" < /dev/null > /dev/null 2>&1)
+    ended=$?
+    if [ "$ended" = 124 ]; then  # (past its time: its labelled containers go with it, whatever it left)
+      listed="$(bounded_run 30 docker ps -a -q --filter "label=hive-check-of=${lower/\//__}" < /dev/null 2>/dev/null)"
+      # shellcheck disable=SC2086
+      [ -z "$listed" ] || bounded_run 60 docker rm -f $listed < /dev/null > /dev/null 2>&1
+    fi
+    first="$( { [ -f "$TICK_WORK/check.word" ] && [ ! -L "$TICK_WORK/check.word" ] && head -c 200 "$TICK_WORK/check.word"; } | head -n 1 | tr -d '\r')"
+    case "$ended:$first" in
+      0:PASS\ *) [[ "$first" =~ ^PASS\ ($CHECK_PASSES)$ ]] && CHECKED="pass ${BASH_REMATCH[1]}" ;;
+      1:FAIL\ *) [[ "$first" =~ ^FAIL\ ($CHECK_FAILS)$ ]] && CHECKED="fail ${BASH_REMATCH[1]}" ;;
+      2:CANNOT\ *) [[ "$first" =~ ^CANNOT\ ($CHECK_CANNOTS)$ ]] && CHECKED="cannot ${BASH_REMATCH[1]}" ;;
+      124:*) CHECKED="cannot out-of-time" ;;
+    esac
+    [ -n "$CHECKED" ] || CHECKED="cannot unreadable"  # (an exit code and a word that do not agree, a reason off the list: never a pass)
+    if [ "$run" = 1 ] && [[ "$CHECKED" =~ ^fail\  ]]; then first_word="$CHECKED"; continue; fi
+    break
+  done
+  [ -z "$first_word" ] || [ "$CHECKED" = "$first_word" ] || CHECKED="cannot docker-unsteady"
   printf '%s\n' "$CHECKED" | put "$kept"
+  # A word that was cannot, and is now pass or fail: the acceptance the session told the person of wakes it again.
+  # (the key is taken out of the arguments the tick writes from due's NEXT line, below)
+  if [[ "$was" =~ ^cannot\  && ! "$CHECKED" =~ ^cannot\  ]]; then UNTOLD="accept:${sha:0:12}"; fi
 }
 
 digest_of() {  # digest_of FOLDER: the SHA-256 of the config and the check as FOLDER holds their copies, each framed by its name
@@ -322,7 +352,7 @@ digest_of() {  # digest_of FOLDER: the SHA-256 of the config and the check as FO
 take_copy() {  # take_copy FILE COPY MOST: a plain file (no link), MOST bytes at most, copied once: all that is read of it from then on
   [ -e "$1" ] || [ -L "$1" ] || return 0
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
-  head -c $(($3 + 1)) < "$1" > "$2" || return 1
+  bounded_run 30 sh -c 'head -c "$1" < "$2" > "$3"' take_copy $(($3 + 1)) "$1" "$2" < /dev/null || return 1  # (a pipe planted there blocks nothing)
   [ "$(wc -c < "$2" | tr -d ' ')" -le "$3" ]
 }
 
@@ -330,7 +360,8 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state
+  local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile
+  TICK_START="$(date +%s)"
   while [ $# -gt 0 ]; do
     case "$1" in
       --digest) [ $# -ge 2 ] || { echo "--digest needs the digest the schedule entry carries: stop" >&2; return 2; }; given="$2"; shift 2 ;;
@@ -357,10 +388,17 @@ main() {
   for variable in "$notes.args" "$notes.daily" "$notes.daily-tried" "$notes.fails"; do [ ! -L "$variable" ] || rm -f "$variable"; done
   TOLD_LINE="$(head -n 1 "$notes.args" 2>/dev/null)"
   # One tick of this project at a time (a tick longer than the pace, a scheduler that starts another): a later one waits.
+  # (a tick lasts twice its tick_timeout at most, two hours: a mark older than BUSY_MINUTES is a tick that died holding it,
+  # which the person removes once they see no tick runs; never taken over by a tick, which cannot tell)
   if [ "$print" = 0 ]; then
     if ! mkdir "$base.busy" 2>/dev/null; then
-      if [ -n "$(find "$base.busy" -maxdepth 0 -mmin +120 2>/dev/null)" ]; then rm -rf "$base.busy"; fi  # (a tick lasts an hour at most)
-      mkdir "$base.busy" 2>/dev/null || { echo "WAIT busy: another tick of this project goes ($base.busy)"; return 11; }
+      if [ -n "$(find "$base.busy" -maxdepth 0 -mmin +"$BUSY_MINUTES" 2>/dev/null)" ]; then
+        refuse "busy" "$base.busy is older than a tick lasts ($BUSY_MINUTES minutes): a tick died holding it; once no tick of this project runs, remove it"
+        return 2
+      fi
+      echo "WAIT busy: another tick of this project goes ($base.busy)"
+      beat 11 busy
+      return 11
     fi
     printf '%s\n' "$$" > "$base.busy/owner"; TICK_BUSY="$base.busy"
     for variable in "$dir"/.tick.*; do  # (folders of ticks stopped by a kill a trap could not see, a day old)
@@ -368,6 +406,9 @@ main() {
     done
   fi
   TICK_WORK="$(mktemp -d "$dir/.tick.XXXXXX")" || { TICK_WORK=""; refuse "conf" "no room in $dir"; return 2; }
+  mkdir "$TICK_WORK/no-hooks" && : > "$TICK_WORK/no-config" || { refuse "conf" "no room in $dir"; return 2; }
+  # The very bytes bash read of this script, as git names them: held below to the advised commit's own.
+  self_blob="$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git hash-object --no-filters -- "${BASH_SOURCE[0]}" 2>/dev/null)"
   # 1. The two files, each read once: the digest is of these copies, and the copies alone are read from now on.
   take_copy "$conf_file" "$TICK_WORK/conf" "$CONF_BYTES" && [ -f "$TICK_WORK/conf" ] || { refuse "conf" "the config $conf_file is missing, not a plain file, or too long"; return 2; }
   private_check="$(grep -a -m 1 '^private_check=' "$TICK_WORK/conf" | cut -d= -f2-)"; private_check="${private_check%$'\r'}"
@@ -379,9 +420,11 @@ main() {
   [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { refuse "conf" "the digest could not be made"; return 2; }
   [ "$print" = 1 ] || [ "$digest" = "$given" ] || { refuse "conf" "the config or the private check are not those the schedule entry names (their digest changed): the person changes them with tools/hive/controller.sh set, then installs the new entry"; return 2; }
   # No variable of the caller's that would send gh or Docker elsewhere or trace them (gh's config folder: the config's alone).
-  for variable in $(compgen -e); do case "$variable" in GIT_*) unset "$variable" ;; esac; done
-  unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_FORCE_TTY GH_PAGER PAGER CLICOLOR_FORCE GH_CONFIG_DIR \
-    SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE OPENSSL_CONF CURL_CA_BUNDLE REQUESTS_CA_BUNDLE
+  # (gh's tokens too: the account gh answers as is the one its config folder holds, the config's gh_config_dir, never a
+  # token of the caller's environment; Docker's settings are this person's own, ~/.docker, its context checked below)
+  for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
+  builtin unset GH_HOST GH_REPO GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_FORCE_TTY GH_PAGER PAGER \
+    CLICOLOR_FORCE GH_CONFIG_DIR DOCKER_CONFIG SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE OPENSSL_CONF CURL_CA_BUNDLE REQUESTS_CA_BUNDLE
   export LC_ALL=C GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
   # The config: key=value lines, each key once and of its own pattern; unknown keys refused.
   seen_keys=" "
@@ -417,7 +460,11 @@ main() {
   done
   case "$memory" in *k) megabytes=$(( 10#${memory%k} / 1024 )) ;; *m) megabytes=$(( 10#${memory%m} )) ;; *g) megabytes=$(( 10#${memory%g} * 1024 )) ;; esac
   [ "$megabytes" -ge 1500 ] || { refuse "conf" "docker_memory: 1500m at least"; return 2; }
-  if [ "$print" = 1 ]; then printf 'digest %s\n' "$digest"; return 0; fi  # (printed for a config that holds, alone)
+  if [ "$print" = 1 ]; then  # (printed for a config that holds, alone, and to a person at a terminal: controller.sh asks their yes)
+    { : < /dev/tty; } 2>/dev/null || { echo "CANNOT tty: the digest is printed at the person's own terminal alone (controller.sh digest)"; return 2; }
+    printf 'digest %s\n' "$digest"; return 0
+  fi
+  TICK_DEADLINE=$(( TICK_START + 2 * seconds ))  # (the whole tick's: the image's build and due's run, each bounded by tick_timeout)
   [ -z "${DOCKER_CONTEXT:-}" ] || { refuse "docker" "DOCKER_CONTEXT is set: the controller talks to this machine's own Docker"; return 2; }
   case "${DOCKER_HOST:-}" in ""|unix://*|npipe://*) ;; *) refuse "docker" "DOCKER_HOST names a daemon that is not this machine's own"; return 2 ;; esac
   hive="${hive_clone:-$dir/hive}"
@@ -432,44 +479,60 @@ main() {
   [ "$(printf '%s' "$login" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$account" | tr '[:upper:]' '[:lower:]')" ] \
     || { refuse "account" "gh does not answer as the config's account (gh auth status; the config's gh_config_dir)"; return 2; }
   command -v docker > /dev/null 2>&1 || { refuse "docker" "docker is not on this PATH"; return 2; }
+  endpoint="$(bounded_run 30 docker context inspect --format '{{.Endpoints.docker.Host}}' < /dev/null 2>/dev/null)"
+  case "$endpoint" in unix://*|npipe://*) ;; *) refuse "docker" "Docker's current context names no daemon of this machine's own (docker context use default)"; return 2 ;; esac
   bounded_run 30 docker version --format '{{.Server.Version}}' < /dev/null > /dev/null 2>&1 || { refuse "docker" "Docker does not answer (the person starts it)"; return 2; }
   listed="$(bounded_run 30 docker ps -q < /dev/null 2>/dev/null)" || { refuse "docker" "Docker does not list its containers"; return 2; }
   count="$(printf '%s\n' "$listed" | grep -c . || true)"
   if [ "$count" -ge "$max_containers" ]; then
     printf 'WAIT docker running=%s most=%s: the machine runs as many containers as the config allows: the next tick goes on\n' "$count" "$max_containers" | put "$notes.out"
-    beat 11; return 11
+    beat 11 docker; return 11
   fi
   # 3. The hive at the commit it advises, in the controller's own clone (one it made: never a clone of someone's work), one
   # tick at a time, taken from the hive's own address whatever the clone's settings say.
   [ ! -L "$hive" ] || { refuse "hive" "the hive's clone is a link"; return 2; }
   TICK_LOCK="$dir/hive.lock" TICK_TOKEN="$$-$RANDOM$RANDOM-$(date +%s)"
-  take_lock "$TICK_LOCK" "$TICK_TOKEN" || { TICK_TOKEN=""; refuse "lock" "another tick held $TICK_LOCK too long"; return 2; }
+  take_lock "$TICK_LOCK" "$TICK_TOKEN" "$(upto $(( (STALE_MINUTES + 1) * 60 )))" || { TICK_TOKEN=""; refuse "lock" "another tick held $TICK_LOCK too long"; return 2; }
+  # (the hive's own address; HIVE_CONTROLLER_ORIGIN is the hive's tests' alone, never a schedule entry's)
+  origin="${HIVE_CONTROLLER_ORIGIN:-https://github.com/Bee-ruche/hive}"
   if [ ! -d "$hive/.git" ]; then
     [ ! -e "$hive" ] || { refuse "hive" "$hive is there and is no clone of the controller's: name another hive_clone"; return 2; }
-    bounded_run "$seconds" git clone --quiet --no-checkout https://github.com/Bee-ruche/hive "$hive" < /dev/null > /dev/null 2>&1 \
+    bounded_run "$seconds" env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git -c core.hooksPath="$TICK_WORK/no-hooks" \
+      clone --quiet --no-checkout "$origin" "$hive" < /dev/null > /dev/null 2>&1 \
       && : > "$hive/.git/hive-controller-clone" || { refuse "hive" "the hive could not be cloned"; return 2; }
   fi
   [ -f "$hive/.git/hive-controller-clone" ] || { refuse "hive" "$hive is not a clone the controller made (its work would be reset): name another hive_clone"; return 2; }
-  bounded_run "$seconds" git -C "$hive" fetch --quiet https://github.com/Bee-ruche/hive main < /dev/null > /dev/null 2>&1 \
-    || { refuse "hive" "the hive could not be fetched"; return 2; }
-  main_tip="$(git -C "$hive" rev-parse --verify --quiet 'FETCH_HEAD^{commit}')" || { refuse "hive" "the hive's main does not read"; return 2; }
-  pins="$(git -C "$hive" show "$main_tip:hive/pins.json" 2>/dev/null | head -c 65536)"
-  advised="$(printf '%s' "$pins" | tr -d ' \r\n\t' | grep -o -E '"advised":"[0-9a-f]{40}"' | head -n 1 | cut -d'"' -f4)"
-  [[ "$advised" =~ ^[0-9a-f]{40}$ ]] && [ "$(printf '%s' "$pins" | tr -d ' \r\n\t' | grep -o -E '"advised":' | wc -l | tr -d ' ')" = 1 ] \
-    || { refuse "advised" "hive/pins.json on the hive's main names no one advised commit"; return 2; }
-  git -C "$hive" merge-base --is-ancestor "$advised" "$main_tip" 2>/dev/null || { refuse "advised" "the advised commit is not one of the hive's main"; return 2; }
-  git -C "$hive" cat-file -e "$advised:tools/hive/controller-tick.sh" 2>/dev/null \
+  clone_config_holds || { refuse "hive" "$hive's own git settings hold more than a clone writes (a hook path, an fsmonitor, an include, alternates): the tick takes none; remove the clone, the next tick makes it again"; return 2; }
+  bounded_run "$seconds" hgit fetch --quiet "$origin" main < /dev/null > /dev/null 2>&1 || { refuse "hive" "the hive could not be fetched"; return 2; }
+  main_tip="$(hgit rev-parse --verify --quiet 'FETCH_HEAD^{commit}')" || { refuse "hive" "the hive's main does not read"; return 2; }
+  # (read as JSON at its top level; a commit that holds this very script: the one bash is running, its bytes held below)
+  advised="$(hgit show "$main_tip:hive/pins.json" 2>/dev/null | head -c 65536 | pins_advised)"
+  [[ "$advised" =~ ^[0-9a-f]{40}$ ]] || { refuse "advised" "hive/pins.json on the hive's main names no one advised commit"; return 2; }
+  hgit merge-base --is-ancestor "$advised" "$main_tip" 2>/dev/null || { refuse "advised" "the advised commit is not one of the hive's main"; return 2; }
+  tool_blob="$(hgit rev-parse --verify --quiet "$advised:tools/hive/controller-tick.sh" 2>/dev/null)" \
     || { refuse "advised" "the hive advises a commit older than its controller: the controller waits until the hive advises one that holds it"; return 2; }
-  git -C "$hive" checkout --quiet --force --detach "$advised" && git -C "$hive" clean -ffdx --quiet || { refuse "hive" "the advised commit could not be checked out"; return 2; }
+  hgit checkout --quiet --force --detach "$advised" && hgit clean -ffdx --quiet || { refuse "hive" "the advised commit could not be checked out"; return 2; }
+  if [ "$self_blob" != "$tool_blob" ]; then  # (this tick is not the advised one: the clone held another, now reset; nothing acted on)
+    printf 'WAIT tick hive=%s: this tick ran another script than the advised commit'"'"'s (the clone is now at it): the next tick runs the advised one\n' "$advised" | put "$notes.out"
+    commit="$advised"; beat 11; return 11
+  fi
   refresh_lock "$TICK_LOCK"
-  commit="$advised" image="hive-tool:$(git -C "$hive" rev-parse "$advised:tools/hive/Dockerfile" 2>/dev/null)"
-  [[ "$image" =~ ^hive-tool:[0-9a-f]{40}$ ]] || { refuse "hive" "the advised commit holds no tool image"; return 2; }
-  if ! bounded_run 30 docker image inspect "$image" < /dev/null > /dev/null 2>&1; then
-    git -C "$hive" show "$advised:tools/hive/Dockerfile" > "$TICK_WORK/Dockerfile" \
-      && bounded_run "$seconds" docker build --tag "$image" - < "$TICK_WORK/Dockerfile" > "$TICK_WORK/build" 2>&1
+  commit="$advised" dockerfile="$(hgit rev-parse --verify --quiet "$advised:tools/hive/Dockerfile" 2>/dev/null)"
+  [[ "$dockerfile" =~ ^[0-9a-f]{40}$ ]] || { refuse "hive" "the advised commit holds no tool image"; return 2; }
+  # The tool image: built here with its Dockerfile's id as a label, its own id kept; one of that name the tick did not build
+  # (another label, another id) is built again, never used.
+  image="hive-tool:$dockerfile" record="$dir/hive-tool.$dockerfile.id"
+  [ ! -L "$record" ] || rm -f "$record"
+  have="$(bounded_run 30 docker image inspect --format '{{.Id}} {{index .Config.Labels "org.bee-ruche.hive-tool"}}' "$image" < /dev/null 2>/dev/null)"
+  if [ -z "$have" ] || [ "$have" != "$(head -n 1 "$record" 2>/dev/null) $dockerfile" ]; then
+    hgit show "$advised:tools/hive/Dockerfile" > "$TICK_WORK/Dockerfile" \
+      && bounded_run "$seconds" docker build --label "org.bee-ruche.hive-tool=$dockerfile" --tag "$image" - < "$TICK_WORK/Dockerfile" > "$TICK_WORK/build" 2>&1
     variable=$?
     put "$notes.build" < "$TICK_WORK/build"
     [ "$variable" = 0 ] || { refuse "docker" "the tool image could not be built (its output: $notes.build)"; return 2; }
+    have="$(bounded_run 30 docker image inspect --format '{{.Id}} {{index .Config.Labels "org.bee-ruche.hive-tool"}}' "$image" < /dev/null 2>/dev/null)"
+    [[ "$have" =~ ^sha256:[0-9a-f]{64}\ $dockerfile$ ]] || { refuse "docker" "the tool image built does not read back with its label"; return 2; }
+    printf '%s\n' "${have%% *}" | put "$record"
   fi
   give_lock "$TICK_LOCK" "$TICK_TOKEN"; TICK_TOKEN=""
   # 4. due, with the day's items once a day (tried again an hour later when they could not be read).
@@ -505,14 +568,22 @@ main() {
         case "$cut_state" in open|closed|merged) ;; *) cut_state=unread ;; esac
       fi
       level=DUE
-      case " $TOLD_LINE " in *" --told cut:$cut_pr:$cut_state "*) level=HELD ;; *) code=10 ;; esac
+      case " $TOLD_LINE " in *" --told cut:$cut_pr:$cut_state "*) level=HELD ;; esac
+      # (an open cut whose checks run would wake the session at every tick: it is stepped once an hour while it stays open)
+      if [ "$level" = DUE ] && [ "$cut_state" = open ] && [ ! -L "$notes.cut-woke" ] \
+        && [[ "$(head -n 1 "$notes.cut-woke" 2>/dev/null)" =~ ^cut:$cut_pr:open\ ([0-9]{9,11})$ ]] \
+        && [ $(( $(date +%s) - BASH_REMATCH[1] )) -lt "$CUT_WAKE_SECONDS" ]; then
+        level=WAIT
+      fi
+      if [ "$level" = DUE ]; then code=10; printf 'cut:%s:%s %s\n' "$cut_pr" "$cut_state" "$(date +%s)" | put "$notes.cut-woke"; fi
       printf '%s cut key=cut:%s:%s pr=%s commit=%s state=%s: a cut'"'"'s pull request: cutter.sh merge steps it\n' "$level" "$cut_pr" "$cut_state" \
         "$cut_pr" "$cut_sha" "$cut_state" >> "$TICK_WORK/out"
     fi
   fi
   # The private check of the newest acceptance due, run here (never by a session, which reads only its word in the .out). Only
   # the tick's own NOTE check line counts: any other is taken out first.
-  grep -a -v '^NOTE check ' "$TICK_WORK/out" > "$TICK_WORK/out.clean"; mv -f "$TICK_WORK/out.clean" "$TICK_WORK/out"
+  # (in every spacing and case, and no carriage return left in any line: what the session reads as the check's word is the tick's alone)
+  tr -d '\r' < "$TICK_WORK/out" | grep -a -v -i -E '^[[:space:]]*NOTE[[:space:]]+check' > "$TICK_WORK/out.clean"; mv -f "$TICK_WORK/out.clean" "$TICK_WORK/out"
   if [ "$code" = 10 ] && [ "$PUBLISH" = yes ] && [ -f "$TICK_WORK/check" ]; then
     accept="$(grep -a -m 1 -E '^DUE accept key=accept:[0-9a-f]{12} task=[^ ]+ commit=[0-9a-f]{40} ' "$TICK_WORK/out")"
     if [[ "$accept" =~ ^DUE\ accept\ key=accept:([0-9a-f]{12})\ task=[^\ ]+\ commit=([0-9a-f]{40})\  ]] && [ "${BASH_REMATCH[2]:0:12}" = "${BASH_REMATCH[1]}" ]; then
@@ -531,10 +602,14 @@ main() {
         grep -a -E '^(DUE|HELD|WAIT|NOTE|CANNOT|NEXT)' "$TICK_WORK/out"; } | put "$notes.out" ;;
   esac
   next="$(grep -a '^NEXT' "$notes.out" | tail -n 1)"; next="${next#NEXT}"
-  [ -z "$next" ] || printf '%s\n' "${next# }" | put "$notes.args"
+  next="${next# }"
+  if [ -n "$UNTOLD" ]; then next=" $next "; next="${next// --told $UNTOLD / }"; next="${next# }"; next="${next% }"; fi
+  [ -z "$next" ] || printf '%s\n' "$next" | put "$notes.args"
   if [ "$daily" = 1 ]; then
     case "$code" in
-      0|10|11) printf '%s\n' "$today" | put "$notes.daily" ;;
+      0|10|11)  # (a doctor or a count that could not be read today is no day read: tried again an hour later)
+        if grep -a -q -E '^CANNOT (doctor|measure) ' "$notes.out"; then date +%s | put "$notes.daily-tried"
+        else printf '%s\n' "$today" | put "$notes.daily"; fi ;;
       *) date +%s | put "$notes.daily-tried" ;;
     esac
   fi
@@ -552,13 +627,14 @@ refuse() {  # refuse WHAT HINT: the tick's own CANNOT line, in the .out the sess
   beat 2
 }
 
-beat() {  # beat CODE: the heartbeat (one line, replaced) and the journal (one line added; a megabyte, then the one before kept as .1);
+beat() {  # beat CODE [KIND]: the heartbeat (one line, replaced) and the journal (one line added; a megabyte, then the one before kept as .1);
   # and the failed ticks counted: the third in a row puts DUE tick first in the .out and wakes the session (WAKE), once, until
   # the session tells its key (--told tick:<the first failure's time> in .args) or a tick ends well
   local at due_lines cannot_lines count=0 first told=""
   at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  case "$1" in
-    0|10|11) rm -f "$notes.fails" ;;
+  case "$1:${2:-}" in
+    11:busy) ;;  # (another tick goes: its own heartbeat follows, the count is its)
+    0:*|10:*|11:) rm -f "$notes.fails" ;;
     *)
       [ ! -f "$notes.fails" ] || read -r count first told < "$notes.fails"
       [[ "${count:-}" =~ ^[0-9]{1,6}$ && "${first:-}" =~ ^[0-9]{9,11}$ ]] || { count=0 first="$(date +%s)" told=""; }
@@ -566,12 +642,18 @@ beat() {  # beat CODE: the heartbeat (one line, replaced) and the journal (one l
       case " $TOLD_LINE " in *" --told tick:$first "*) told=told ;; esac
       printf '%s %s %s\n' "$count" "$first" "$told" | put "$notes.fails"
       if [ "$count" -ge "$FAILS_TO_WAKE" ] && [ "$told" != told ]; then
-        { printf 'DUE tick key=tick:%s failed=%s: the last %s ticks failed (the CANNOT lines say why): tell the person\n' "$first" "$count" "$count"
+        { printf 'DUE tick key=tick:%s failed=%s: the last %s ticks failed or waited on Docker (the CANNOT and WAIT lines say why): tell the person\n' "$first" "$count" "$count"
           cat "$notes.out" 2>/dev/null; } > "$notes.out.wake" && put "$notes.out" < "$notes.out.wake"; rm -f "$notes.out.wake"
         WAKE=1
       fi ;;
   esac
-  printf 'at=%s code=%s digest=%s machine=%s hive=%s\n' "$at" "$1" "${digest:-none}" "${machine_id:-none}" "${commit:-none}" | put "$notes.heartbeat"
+  local was_digest="none" was_hive="none" was_machine="none" was
+  if [ -z "${digest:-}" ] && was="$(head -n 1 "$notes.heartbeat" 2>/dev/null)"; then  # (a tick that read nothing: the last tick's facts kept)
+    [[ "$was" =~ \ digest=([0-9a-f]{64})\  ]] && was_digest="${BASH_REMATCH[1]}"
+    [[ "$was" =~ \ machine=([0-9a-f]{32})\  ]] && was_machine="${BASH_REMATCH[1]}"
+    [[ "$was" =~ \ hive=([0-9a-f]{40})$ ]] && was_hive="${BASH_REMATCH[1]}"
+  fi
+  printf 'at=%s code=%s digest=%s machine=%s hive=%s\n' "$at" "$1" "${digest:-$was_digest}" "${machine_id:-$was_machine}" "${commit:-$was_hive}" | put "$notes.heartbeat"
   [ ! -L "$notes.journal" ] || rm -f "$notes.journal"
   if [ -f "$notes.journal" ] && [ "$(wc -c < "$notes.journal" | tr -d ' ')" -ge "$JOURNAL_BYTES" ]; then mv -f "$notes.journal" "$notes.journal.1"; fi
   due_lines="$(grep -a -c '^DUE ' "$notes.out" 2>/dev/null)"; cannot_lines="$(grep -a -c '^CANNOT ' "$notes.out" 2>/dev/null)"
@@ -579,22 +661,83 @@ beat() {  # beat CODE: the heartbeat (one line, replaced) and the journal (one l
 }
 
 bounded_run() {  # bounded_run SECONDS COMMAND…: the command (its input and output as the caller gives them), killed past SECONDS (124)
+  # with what it started (its own process group), and never past the tick's own deadline
   local seconds_="$1" pid_ waited_=0
   shift
+  seconds_="$(upto "$seconds_")"
+  set -m
   "$@" &
   pid_=$!
+  set +m
   while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do sleep 1; waited_=$((waited_ + 1)); done
-  if kill -0 "$pid_" 2>/dev/null; then
-    kill "$pid_" 2>/dev/null; sleep 2; kill -KILL "$pid_" 2>/dev/null  # (a command that would not stop on TERM: killed)
-    wait "$pid_" 2>/dev/null; return 124
-  fi
+  if kill -0 "$pid_" 2>/dev/null; then kill_group "$pid_"; return 124; fi
   wait "$pid_"
 }
 
-for imported in $(compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy main refuse beat bounded_run tidy orders_read private_check " in
+kill_group() {  # kill_group PID: the process group PID leads, TERM then KILL (the process alone where groups are not had)
+  kill -TERM -- "-$1" 2>/dev/null || kill -TERM "$1" 2>/dev/null
+  sleep 1
+  kill -KILL -- "-$1" 2>/dev/null || kill -KILL "$1" 2>/dev/null
+  wait "$1" 2>/dev/null
+}
+
+upto() {  # upto SECONDS: SECONDS, or what is left of the tick's own time if that is less (1 at least)
+  local left_
+  [ -n "${TICK_DEADLINE:-}" ] || { printf '%s' "$1"; return 0; }
+  left_=$(( TICK_DEADLINE - $(date +%s) ))
+  [ "$left_" -ge 1 ] || left_=1
+  if [ "$left_" -lt "$1" ]; then printf '%s' "$left_"; else printf '%s' "$1"; fi
+}
+
+hgit() {  # hgit ARG…: git in the hive's clone with no configuration but the clone's own (held to its keys: clone_config_holds),
+  # no hook, no fsmonitor: a file written there or in the person's git settings neither runs nor redirects anything
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git -c core.hooksPath="$TICK_WORK/no-hooks" -c core.fsmonitor=false \
+    -c core.untrackedCache=false -C "$hive" "$@"
+}
+
+clone_config_holds() {  # clone_config_holds: status 0 when the hive's clone's own git settings hold only what git's clone writes
+  # (core's plain keys, the origin, the branch it checked out), and no alternates: what else a file there could set (a hook path, an fsmonitor,
+  # an include, a filter, objects borrowed from elsewhere) is never taken
+  local keys
+  [ ! -e "$hive/.git/objects/info/alternates" ] && [ ! -L "$hive/.git/config" ] || return 1
+  keys="$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git config --file "$hive/.git/config" --list 2>/dev/null)" || return 1
+  ! printf '%s\n' "$keys" | grep . | cut -d= -f1 | grep -q -v -x -E \
+    'core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\.origin\.(url|fetch)|branch\.[A-Za-z0-9._/-]+\.(remote|merge)|extensions\.objectformat'
+}
+
+pins_advised() {  # pins_advised: the value of the key « advised » of the JSON object on the standard input, read at its top
+  # level alone (a key of that name inside another object or a list is not it), printed if the object names it once
+  LC_ALL=C awk '{ text = text $0 "\n" }
+  END {
+    n = length(text); depth = 0; i = 1; count = 0; value = ""; wantkey = 0; key = ""; afterkey = 0; forvalue = 0
+    while (i <= n) {
+      c = substr(text, i, 1)
+      if (c == "\"") {
+        j = i + 1; s = ""
+        while (j <= n) { d = substr(text, j, 1); if (d == "\\") { s = s substr(text, j, 2); j += 2; continue }; if (d == "\"") break; s = s d; j++ }
+        if (j > n) { print ""; exit }
+        if (depth >= 1 && kind[depth] == "o" && wantkey) { key = s; wantkey = 0; afterkey = (depth == 1) }
+        else { if (forvalue && key == "advised") { count++; value = s }; forvalue = 0 }
+        i = j + 1; continue
+      }
+      if (c == ":") { if (afterkey) { forvalue = 1; afterkey = 0 }; i++; continue }
+      if (c == "{" || c == "[") {
+        if (forvalue && key == "advised") { count++; value = "" }
+        forvalue = 0; depth++; kind[depth] = (c == "{") ? "o" : "a"; wantkey = (c == "{"); i++; continue
+      }
+      if (c == "}" || c == "]") { depth--; wantkey = 0; forvalue = 0; i++; continue }
+      if (c == ",") { wantkey = (depth >= 1 && kind[depth] == "o"); forvalue = 0; i++; continue }
+      if (forvalue && c !~ /[ \t\r\n]/) { if (key == "advised") { count++; value = "" }; forvalue = 0 }
+      i++
+    }
+    if (count == 1 && depth == 0) print value; else print ""
+  }'
+}
+
+for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy main refuse beat bounded_run tidy orders_read private_check kill_group upto hgit clone_config_holds pins_advised " in
     *" $imported "*) ;;
-    *) unset -f "$imported" ;;
+    *) builtin unset -f "$imported" ;;
   esac
 done
 main "$@"; code=$?

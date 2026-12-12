@@ -5,7 +5,8 @@
 #   controller.sh set <owner/name> <key>=<value>    one key of the config changed (an empty value takes an optional key out)
 #   controller.sh show <owner/name>                 the config, the orders the last tick read, its last ticks, what is due
 #
-# set shows the change, has the tick's own rules check the new config (controller-tick.sh --print-digest), and writes it
+# set shows the change, asks the person's own yes, typed at their terminal (/dev/tty: an AI's shell, a schedule has none, and a
+# yes an AI relays is not one), has the tick's own rules check the new config (controller-tick.sh --print-digest), and writes it
 # only if they hold; it then prints the new digest and the schedule's command line that carries it. The schedule entry the
 # person installed carries the old one, so a scheduled tick refuses with CANNOT conf until the person installs the new
 # entry (with the AI scheduler, a change of the scheduled task, which the app asks the person for): nothing repairs that
@@ -13,15 +14,23 @@
 #
 # Run it from the controller's clone of the hive (~/.hive/controller/hive): it calls controller-tick.sh beside it.
 # tools/hive/test_hive.py (TestTheControllerTool) runs it.
-{ builtin set +x +v +a; } 2>/dev/null
-builtin unset BASH_ENV ENV CDPATH
+{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null  # (not BASH_XTRACEFD: unsetting it closes the descriptor it names, stdout itself if 1)
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 set -u
 export LC_ALL=C
 
 stop() { echo "controller.sh: $1" >&2; exit 2; }
 
-[ $# -ge 2 ] || stop "controller.sh digest|set|show <owner/name> [<key>=<value>]"
+confirm() {  # confirm WHAT: the person's own yes, typed at their terminal; no terminal (an AI's shell, a schedule): refused
+  local said=""
+  { exec 3<> /dev/tty; } 2> /dev/null || stop "$1 asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
+  printf '%s\nType yes to go on: ' "$1" >&3
+  IFS= read -r said <&3 || said=""
+  exec 3>&-
+  [ "$said" = yes ] || stop "not confirmed: nothing changed"
+}
+
+[ $# -ge 2 ] || stop "controller.sh digest|set|show|release <owner/name> [<key>=<value>|<commit>]"
 command="$1" project="$2"
 shift 2
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
@@ -48,6 +57,7 @@ case "$command" in
   digest)
     [ $# -eq 0 ] || stop "digest takes the project alone"
     found="$(digest)" || exit 2
+    confirm "The digest of $conf and of the private check it names, for the schedule entry you install."
     printf 'digest %s\n' "$found"
     printf 'the schedule (os-scheduler): bash %s/controller-run.sh %s --digest %s\n' "$here" "$project" "$found"
     printf 'the tick alone (ai-scheduler, step 0 of the prompt): bash %s %s --digest %s\n' "$tick" "$project" "$found" ;;
@@ -60,21 +70,34 @@ case "$command" in
     before="$(grep -a -m 1 "^$key=" "$conf" | tr -d '\r')"
     after=""; [ -z "$value" ] || after="$key=$value"
     [ "$before" != "$after" ] || { echo "$key: already ${after:-absent}: nothing changes"; exit 0; }
-    # The new config, made beside the old one and put in its place by a rename; the old one kept to put back.
-    { grep -a -v "^$key=" "$conf" | tr -d '\r'; [ -z "$after" ] || printf '%s\n' "$after"; } > "$conf.new.$$" || stop "the new config could not be written"
-    cp -p "$conf" "$conf.previous" && mv -f "$conf.new.$$" "$conf" || { rm -f "$conf.new.$$"; stop "the new config could not be put in place"; }
+    echo "in $conf:"
+    echo "  - ${before:-$key (absent)}"
+    echo "  + ${after:-$key (absent)}"
+    confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
+    # One set at a time; the new config made beside the old one and put in its place by a rename; the old one kept to put back.
+    mkdir "$base.set-lock" 2> /dev/null || stop "another set of this project goes ($base.set-lock: remove it if none does)"
+    trap 'rm -f "${new:-}"; rmdir "$base.set-lock" 2> /dev/null' EXIT
+    new="$(mktemp "$conf.new.XXXXXX")" || stop "the new config could not be written"
+    { grep -a -v "^$key=" "$conf" | tr -d '\r'; [ -z "$after" ] || printf '%s\n' "$after"; } > "$new" || stop "the new config could not be written"
+    cp -p "$conf" "$conf.previous" && mv -f "$new" "$conf" || stop "the new config could not be put in place"
     if ! found="$(digest)"; then
       mv -f "$conf.previous" "$conf"
       stop "the tick's rules refuse it (its line above): the config is as it was"
     fi
-    echo "changed in $conf:"
-    echo "  - ${before:-$key (absent)}"
-    echo "  + ${after:-$key (absent)}"
+    echo "changed in $conf."
     printf 'new digest %s\n' "$found"
     echo "the scheduled tick now refuses (CANNOT conf) until the person puts the new digest in its entry:"
     printf '  os-scheduler: bash %s/controller-run.sh %s --digest %s\n' "$here" "$project" "$found"
     printf '  ai-scheduler: step 0 of the task'"'"'s prompt: bash %s %s --digest %s\n' "$tick" "$project" "$found"
     echo "(to go back: mv $conf.previous $conf, and the old entry holds again)" ;;
+  release)  # (a commit a check failed or the reviewer held, which the person read: publish.sh may publish past it again)
+    [ $# -eq 1 ] && [[ "$1" =~ ^[0-9a-f]{40}$ ]] || stop "release takes the commit, forty hexadecimal digits"
+    held="$(head -n 1 "$base.reviewed/$1" 2>/dev/null)"
+    [ -n "$held" ] || held="$(cat "$base.checked/$1"-* 2>/dev/null | head -n 1)"
+    echo "the commit $1: ${held:-nothing held by this machine}"
+    confirm "This releases it: publish.sh then publishes past it, as if its check and its reviewer had passed it."
+    mkdir -p "$base.released" && [ ! -L "$base.released" ] && : > "$base.released/$1" || stop "it could not be written"
+    echo "released: $1" ;;
   show)
     [ $# -eq 0 ] || stop "show takes the project alone"
     # In plain words first: when it last ran and whether that is late, what it may do alone, what waits for the person.
@@ -125,5 +148,5 @@ case "$command" in
       found="$({ grep -a -E '^(WAIT|CANNOT) ' "$base.out"; grep -a -E '^(DUE|HELD) ' "$base.out"; } | head -n 40 | tr -c '\n\40-\176' '?' | cut -c1-200)"
       if [ -n "$found" ]; then echo "$found"; else echo "nothing"; fi
     else echo "no tick yet"; fi ;;
-  *) stop "a command controller.sh does not have (digest, set, show)" ;;
+  *) stop "a command controller.sh does not have (digest, set, show, release)" ;;
 esac

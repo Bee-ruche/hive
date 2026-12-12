@@ -512,7 +512,7 @@ the controller does not take stops it (`CANNOT orders`), and the doctor says so 
 ### `publish`
 - **What it does:** lets the controller publish an accepted commit whose private check passed, and merge its pull request between runs.
 - **Default:** `yes`.
-- **How the bootstrap chooses it:** `yes` once the private check is written and tested (section 11, step 4); `no` while the project has none.
+- **How the bootstrap chooses it:** `no` when it first writes the orders (section 11, step 3: no private check exists yet); once the private check gives `PASS` and `FAIL` where it should (step 4), it proposes `yes` by a second pull request, which the person merges or not. The default, `yes`, is what the controller takes when the file does not name the key: the bootstrap always names it.
 - **When to change it:** `no` when you want to read every publication yourself.
 - **What changing it risks:** with `no`, accepted work waits for you, and the backlog may run dry while it waits.
 - **Where it is explained:** [controller.md](controller.md), "What the session does for each item" (`accept`, `publish`, `sync`).

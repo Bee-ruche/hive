@@ -50,17 +50,20 @@ each file once, computes the digest of those very bytes (each framed by its name
 file is not an absent one), and reads nothing else of them; it copies what it read to
 `~/.hive/controller/<owner>__<name>.seen/`, which is what the session reads. The session never writes either file.
 
-The person changes the config at any time, with the tool beside the tick (or by asking their AI, which runs it at
-their word and shows them its output):
+The person changes the config at any time, with the tool beside the tick, in their own terminal:
 
 ```bash
 bash ~/.hive/controller/hive/tools/hive/controller.sh set <owner/name> pace_minutes=30
 ```
 
-It shows the change, has the tick's own rules check the new config, writes it only if they hold (the old one kept as
-`.conf.previous`), and prints the new digest and the schedule's command that carries it ("The schedule", below): the
-person puts the new digest in their entry (a change of their scheduler; with the AI scheduler, a change of the scheduled
-task, which the app asks them for). `controller.sh digest <owner/name>` prints the digest as the files are now, and `controller.sh show <owner/name>`
+It shows the change and asks the person's own yes, typed at their terminal (`/dev/tty`): where there is none (an AI's
+shell, a schedule) it refuses, and a yes an AI relays is not one. Their AI may prepare the command and say what it
+changes; the person runs it. It then has the tick's own rules check the new config, writes it only if they hold (the
+old one kept as `.conf.previous`, one `set` at a time), and prints the new digest and the schedule's command that
+carries it ("The schedule", below): the person puts the new digest in their entry (a change of their scheduler; with the
+AI scheduler, a change of the scheduled task, which the app asks them for). `controller.sh digest <owner/name>` prints
+the digest as the files are now, after the same yes at the terminal (the tick's own `--print-digest` prints it at a
+terminal alone), and `controller.sh show <owner/name>`
 the config, the orders the last tick read, its last ticks and what is due. The standing orders are not on the machine:
 they are the project's own, `hive/controller.json` on its published branch, changed by a pull request the person merges.
 
@@ -70,24 +73,34 @@ they are the project's own, `hive/controller.json` on its published branch, chan
 bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <the digest>
 ```
 
-One tick of a project at a time: a tick that finds another going (a mark `<owner>__<name>.busy`, taken over after two
-hours) ends with `WAIT busy` and 11, writing nothing. Each tick, in order:
+One tick of a project at a time: a tick that finds another going (a mark `<owner>__<name>.busy`) ends with `WAIT busy`
+and 11, writing its heartbeat and nothing else. A whole tick lasts twice `tick_timeout` at most (the image's build and
+due's run), each command killed past its time with what it started (its process group); a mark older than 150 minutes
+is therefore a tick that died holding it: `CANNOT busy`, until the person removes it. Each tick, in order:
 
 1. The config and the private check, read once, their digest held to `--digest`, and the config held to its keys.
 2. This machine: `gh` (the config's, with its config folder) answers as the config's account; Docker answers within 30
-   seconds and runs fewer containers than the config allows. No variable of the caller's that would send `gh` to
-   another host or trace it is kept (`GH_HOST`, `GH_REPO`, `GH_DEBUG`, CA bundles, key logs), nor any of git's; Docker
-   is this machine's own (`DOCKER_HOST` local, no `DOCKER_CONTEXT`).
+   seconds and runs fewer containers than the config allows (else `WAIT docker`, which counts toward the three ticks in
+   a row that wake the person, as a failure does). No variable of the caller's that would send `gh` to another host,
+   give it another account or trace it is kept (`GH_HOST`, `GH_REPO`, `GH_TOKEN`, `GITHUB_TOKEN`, `GH_DEBUG`, CA bundles,
+   key logs): the account is the one the config's `gh_config_dir` holds. Nor any of git's; Docker is this machine's own
+   (`DOCKER_HOST` local, no `DOCKER_CONTEXT` or `DOCKER_CONFIG`, and the current context's endpoint a local socket or pipe).
 3. The hive, in its own clone, at the commit `hive/pins.json` advises on the hive's main (`advised`): forty hexadecimal
    digits, a commit of main, and one that holds this script. Never a moving main: `advised` is a reviewed commit the
    hive's maintainers move on purpose. Until the hive advises a commit that holds the controller, the tick says
-   `CANNOT advised` and acts on nothing. The clone is fetched from the hive's own address, whatever its settings say;
-   one tick at a time takes it and builds the tool image (a lock); every fetch and build is bounded by `tick_timeout`.
+   `CANNOT advised` and acts on nothing. `hive/pins.json` is read as JSON, its top-level `advised` alone. The clone is
+   fetched from the hive's own address, with git given no settings but the clone's own, no hook and no fsmonitor; the
+   clone's own settings may hold only what `git clone` writes, and no alternates (else `CANNOT hive`). Once at the advised
+   commit, the tick holds the very bytes it is running to that commit's `controller-tick.sh`: another script (the clone
+   held an older or a changed one, now reset) acts on nothing (`WAIT tick`, 11), and the next tick runs the advised one.
+   One tick at a time takes the clone and builds the tool image (a lock), labelled with its Dockerfile's id, its own id
+   kept: an image of that name the tick did not build is built again. Every fetch and build is bounded by `tick_timeout`.
 4. `hive.py due` in the tool image, with GitHub asked by this machine's `gh` (`--answers`, as
    [architect.md](architect.md) says of the tick's `--gh`): no token and no `gh` in the container. Once a day, at
    `daily_hour` or later, with `--daily` (a day whose items could not be read is tried again an hour later):
    - `DUE doctor key=doctor:<check>:<word>` for each check the doctor's whole reading (with `--network`) says MISSING or
-     WRONG, eight at most (a NOTE says how many more), and a NOTE when it could not see some checks;
+     WRONG, eight at most (a NOTE says how many more); when it could not see some checks (but the repository's
+     settings, which need an account), `CANNOT doctor`, and the day is read again an hour later;
    - `DUE report key=report:<day>`: the day's short report to the person (the day in UTC);
    - `DUE measure key=measure:<n>` once ten more acceptances were made (a proposal to measure the tip again).
    A key of these the session told stays told between two daily ticks, as long as the item stays the same.
@@ -104,8 +117,16 @@ line, `CANNOT due code=<n>`, and never reads as nothing due; the session reads i
 build), `.heartbeat`, `.journal`.
 
 **Exit code**: 0 nothing; 10 something to do (wake the session); 11 only to wait (a check running, a window closed, no
-room for a container); 2 not read or refused (the `.out` holds the CANNOT line that says which: `orders`, `conf`,
-`check`, `account`, `docker`, `advised`, `hive`, `lock`, `args`, or due's own); 3 a clone failed; 4 out of its time.
+room for a container, another tick going, a tick that was not the advised one); 2 not read or refused (the `.out` holds
+the CANNOT line that says which: `orders`, `conf`, `check`, `account`, `docker`, `advised`, `hive`, `lock`, `busy`,
+`args`, or due's own); 3 a clone failed; 4 out of its time.
+
+**What these guards are for.** They hold against errors and against text that steers an AI: a session misled by what
+it read, a file left half-written, a setting changed by mistake, a tick that died. The digest, the person's yes at their
+terminal, the scrubbed git and the tick's check of its own bytes make such a slip fail loudly rather than act. They do
+not hold against an AI or a program that sets out to attack the machine it runs on, with a shell as the person's
+account: that one could write the person's scheduler or their terminal itself. An AI given a shell on this machine is
+trusted not to do that, as the person's own tools are.
 
 ## The pace
 
@@ -139,7 +160,8 @@ GitHub notifies.
   <owner/name> --digest <digest> --path <docker's folder> --path <the AI's folder>`. cron's PATH is short
   (`/usr/bin:/bin`; `~` there is the person's folder, a space in it no harm): the folders are `dirname "$(command -v docker)"` and `dirname "$(command -v claude)"`, read in the
   person's own shell. `*/<pace>` keeps an even pace only when the pace divides 60 (5, 10, 15, 20, 30, 60): for another
-  pace, list the minutes (`7,52`), or take the nearest that divides 60.
+  pace, list the minutes (`7,52`), or take the nearest that divides 60; above 60, a whole number of hours, its
+  line `<minute> */<hours> * * *` (`*/<pace>` in the minutes' field never goes past 59).
 - **launchd** (macOS): a LaunchAgent in `~/Library/LaunchAgents/`, `StartInterval` the pace in seconds, and
   `ProgramArguments` the words of the command one by one, each its own string (`/bin/bash`, the script's whole path,
   the project, `--digest`, the digest, `--path`, a folder…): no quoting at all.
@@ -155,26 +177,25 @@ GitHub notifies.
 In the `ai-scheduler` mode the AI's own scheduler runs a short session at each pace: its prompt is the session's below,
 step 0 included, with the project and the digest written in, a change of the scheduled task the app asks the person for.
 
-**The session's rights.** The headless AI runs with an allow-list the person installs in their AI's own settings (the
-bootstrap writes it and shows it whole), never with a flag that skips the AI's permissions. It holds what the prompt and
-the roles name, and nothing more:
+**The session's rights.** The hive's own settings file, [`tools/hive/controller-settings.json`](../tools/hive/controller-settings.json),
+given to this session alone with `--settings` by `controller-run.sh`, which runs it in a folder of its own that holds no
+project (`<owner>__<name>.session-work`): no project's settings are read, and none of these rules is the person's
+user-level settings', which every other session of theirs would inherit. Never a flag that skips the AI's permissions.
+It allows, and a headless session is refused everything else:
 
-- reading the files of `~/.hive/controller/` and of the hive's clone;
-- writing two files only: `~/.hive/controller/<owner>__<name>.args` and `<owner>__<name>.journal`;
-- running `bash ~/.hive/controller/hive/tools/hive/publish.sh …` and `bash ~/.hive/controller/hive/tools/hive/cutter.sh …`;
-- `gh` for the project's pull requests (`gh pr view`, `gh pr list`, `gh pr create`, `gh pr comment`), with the config's
-  `gh` and its config folder;
-- `git` in the project's clone `~/.hive/controller/<owner>__<name>.repo` (fetch, diff, log, revert, push to a branch
-  that is not the published one);
-- `docker run` of the hive's tool image, for the reviewer's `hive.py notes`;
-- its roles: subagents, or the same AI's headless sessions.
+- reading the hive's clone and the controller's own files (`.out`, `.heartbeat`, `.journal`, `.args`, `.seen/orders`),
+  never the config, the private check or its work folders;
+- editing two files: `<owner>__<name>.args` and `<owner>__<name>.journal`;
+- running the hive's own scripts, each by its whole command: `controller-tick.sh` (the `ai-scheduler` mode's step 0),
+  `role.sh`, `publish.sh`, `cutter.sh merge` and `revert.sh`; never `controller.sh` (the person's), and no `git`, `gh`,
+  `docker` or other command of its own: what needs them is done by those scripts, which check every value they take.
 
-For Claude Code, in the person's `~/.claude/settings.json`, `permissions.allow` gives these as
-`Read(~/.hive/controller/**)`, `Edit(~/.hive/controller/<owner>__<name>.args)`,
-`Edit(~/.hive/controller/<owner>__<name>.journal)`, `Bash(bash ~/.hive/controller/hive/tools/hive/publish.sh:*)`,
-`Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh:*)`, `Bash(gh pr view:*)`, `Bash(gh pr list:*)`,
-`Bash(gh pr create:*)`, `Bash(gh pr comment:*)`, `Bash(git -C ~/.hive/controller/<owner>__<name>.repo:*)`, and
-`Bash(docker run:*)`; a command outside them is refused, and the session tells the person, by step 3 of its prompt.
+The roles run with narrower rights still, each a settings file `role.sh` writes for it: the reviewer and the pin reader
+read the files `role.sh` made for them and nothing else; the cutter runs `cutter.sh` and writes in its own folder.
+
+In the `ai-scheduler` mode the AI's own scheduled task runs the session: its settings are the scheduled task's, which the
+app keeps; the bootstrap gives it the same rules (the file above) and no other, and says so to the person. Not tried for
+real yet: a headless `claude -p` under these rules, and the `ai-scheduler` mode.
 
 ## The standing orders
 
@@ -201,7 +222,7 @@ key or a value below it does not read), gets `CANNOT orders`, and nothing is don
 | `recut_released` | `ask`, `yes` | a task every member gave back: `ask`, the person decides; `yes`, the cutter decides by its guide (one account's give-backs: it reports, cuts nothing) |
 | `records_cross` | `yes`, `no` | at each cut, the tasks the charter's rule gives for the cases an accepted result beats |
 | `regressions` | `yes`, `no` | at each cut, a task for each acceptance an older judge let through that the current one finds worse |
-| `pin` | `ask`, `yes` | a newer hive: `ask`, the pin reader's reading told to the person; `yes`, the pin's pull request opened as well, for the person to merge |
+| `pin` | `ask`, `yes` | a newer hive: `ask`, the pin reader's reading told to the person; `yes`, a safe advised pin told as ready to take, with the lines its pull request moves (the person opens and merges it) |
 | `measure` | `ask`, `no` | `ask`: a new measure of the tip proposed to the person |
 | `alarm_hours` | `6`, 1 to 168 | the watchdog's bound, on GitHub: an item due longer opens the issue « Hive: action due » |
 | `report` | `daily`, `off` | one short report a day; what is the person's is told at once whatever this says |
@@ -214,52 +235,68 @@ the judge, the goals, invitations, and the merge of any change of `.github/`.
 
 The private check is a command of the person's machine, outside the repository, covered by the digest: the config's
 `private_check`. When the tick ends with 10 on an `accept` item and `publish` is `yes`, the tick itself runs the very
-bytes the digest holds (its copy of that tick) on the newest accepted commit, `<check> <commit> <published>`, with none of the
-controller's credentials in its environment, killed past `tick_timeout`, and writes its word on a line of the `.out`
+bytes the digest holds (its copy of that tick) on the newest accepted commit, `<check> <commit> <published> <word file>`,
+with none of the controller's credentials in its environment, killed with its process group past `tick_timeout` (and
+then every container labelled `hive-check-of=<owner>__<name>` removed), and writes its word on a line of the `.out`
 (any other line of that shape is taken out first):
 
 ```text
 NOTE check commit=<40 hex> result=pass|fail|cannot reason=<code>: the private check of that commit, run by the tick
 ```
 
-The command is run as `<check> <commit> <published>`: the accepted commit, and the published branch's tip the tick read
-with the orders. Its contract: it checks the work the range brings (`git diff <published>...<commit>`: an empty range is
-`CANNOT`), with cases or data the bees never saw (seeds it draws itself, more cases than the bee's own check, or a
-held-out file whose SHA-256 it holds); it runs the project's code only in a container with no network, no token and no
-capability, as an unprivileged user, the commit's tree read-only; it builds the sandbox's image only from the published
-branch's files, and refuses (`CANNOT`) a commit that changes the sandbox or the paths the project protects; it ends with
-0 (passes), 1 (fails) or 2 (could not check), and prints first `PASS <code>`, `FAIL <code>` or `CANNOT <code>`
-(lower-case letters, digits and `-`, 40 at most). It never passes on to its own output what the project's code prints
-(that goes to its log, `<owner>__<name>.check-log`), it works in a folder of its own, never the tick's, and it stops
-and removes, when it ends or is sent TERM, every container it starts (each named, with `--init` and a bound on its
-processes). An exit code and a first line that do not agree, or a check out of its time, are `cannot`: never a pass.
-The word is kept in `~/.hive/controller/<owner>__<name>.checked/` by the commit and the published tip it was held
-against (a `cannot` an hour alone, then the check runs again), all of it forgotten when the digest changes. No session
-runs the check or relays its word: a session reads the `NOTE check` line of the `.out`.
+The command is run as `<check> <commit> <published> <word file>`: the accepted commit, the published branch's tip the
+tick read with the orders, and the file it writes its word to. Its contract: it checks the work the range brings
+(`git diff <published>...<commit>`: an empty range is `CANNOT`), with cases or data the bees never saw (seeds it draws
+itself, more cases than the bee's own check, or a held-out file whose SHA-256 it holds); it runs the unit's code only in
+a container with no network, no token and no capability, as an unprivileged user, that code's tree read-only, and never
+where the expected answers, the held-out file or the comparison are; it builds the sandbox's image only from the
+published branch's files, and refuses (`CANNOT`) a commit that changes the sandbox or the paths the project protects; it
+ends with 0 (passes), 1 (fails) or 2 (could not check), and writes its word to its word file, one line: `PASS ok`,
+`FAIL unit-differs`, or `CANNOT <reason>`, the reason one of the tick's closed list (`CHECK_CANNOTS` in
+`controller-tick.sh`). What it prints is read by no one (the project's output goes to its log,
+`<owner>__<name>.check-log`); it works in a folder of its own, never the tick's, and it stops and removes, when it ends,
+is sent TERM or passes a unit's bound, every container it starts (each labelled, named, with `--init` and bounds). An
+exit code and a word that do not agree, a reason off the list, or a check out of its time, are `cannot`: never a pass.
+The tick checks a FAIL once more at once (a FAIL then anything else is `cannot docker-unsteady`). The word is kept in
+`~/.hive/controller/<owner>__<name>.checked/` by the commit and the published tip it was held against (a `cannot` an
+hour alone, then the check runs again; a `cannot` the session told the person of that then passes or fails wakes it
+again), all of it forgotten when the digest changes. No session runs the check or relays its word: a session reads the
+`NOTE check` line of the `.out`.
 
 **The skeleton.** [`tools/hive/private-check.sh`](../tools/hive/private-check.sh) keeps that contract. It is one
 self-contained file in two parts.
 
 The hive's part is the same for every project:
-- its own bare clone of the project, fetched from GitHub;
-- the range: every changed path must be a unit's or one the check may leave, else `CANNOT unmapped-path`;
+- its own bare clone of the project, fetched from GitHub, git given no settings but its own;
+- the range: every changed path must be a unit's or one `IGNORED` names, else `CANNOT unmapped-path`;
 - the paths to hold compared with the published branch's;
 - the held-out file, copied and held to its digest;
 - the image, built from the published branch's sandbox once per version of it;
+- a probe of Docker (`docker info`) before and after each unit: a daemon that drops in between is
+  `CANNOT docker-unsteady`, never a FAIL;
 - each container labelled, named, bounded, and removed on TERM or past `UNIT_SECONDS`, together with what an earlier
   check killed past the tick's time left behind;
-- the log.
+- the log, bounded.
 
-The bootstrap fills the project's part:
+The bootstrap fills the project's part, and the person reads it whole and types their yes to it at their terminal when
+they name it in the config (`controller.sh set … private_check=…` shows it): it runs on their machine.
 - `PROJECT`, `SANDBOX_DIR` and `SAME_PATHS`;
-- `IGNORED`: the changed paths no unit owns that the check may leave, such as `hive/*`;
+- `IGNORED`: the changed paths no unit owns that the check may leave, named one by one (`hive/tasks.jsonl
+  hive/backlog.jsonl`), never a pattern that would hide `hive/project.json` or `hive/controller.json`;
 - the held-out file, if any, and its SHA-256;
 - the bounds;
 - `unit_of`: the unit a changed path belongs to;
-- `check_unit`: one unit. It runs the project's code only through `sandbox`, or through `sandbox_held` where the code
-  must read the held-out file at `/held-out`. Each sandbox shows the commit's tree at `/work` and the published tip's at
-  `/base`, both read-only, and returns 0, 1, or 2 for anything else (Docker that could not run it, a container killed, out
-  of memory or out of its time): a FAIL is never what is not the unit's. Seeds come from `seed`.
+- `check_unit`: one unit, in three steps of two kinds of container, which share three folders of the check's:
+  - `sandbox_trusted`: the published tip's tree at `/base` (read-only), no unit's code; it makes the cases in `/in`
+    and keeps the expected answers in `/keep`, and alone sees the held-out file (`/held-out`);
+  - `sandbox`: the commit's tree at `/work` (read-only), the cases at `/in` (read-only), and `/out` to write its answers
+    in; nothing else: no expected answer, no held-out file, no comparison;
+  - `sandbox_trusted` again, which compares `/out` with `/keep` and writes its word, `same` or `differs`, to
+    `/keep/word`. `verdict` reads it: `same` is 0, `differs` 1, anything else (no word, a container that failed to
+    start or was killed) 2. A FAIL is the comparer's own word, never a container's exit code.
+
+  Each container call returns 0, 1, or 2 for anything else. Seeds come from `seed`. A unit for which no container ran,
+  or one whose call failed while `check_unit` still says it holds, is `CANNOT`.
 
 Left unfilled, the check says `CANNOT not-filled`. The judge itself does not run off Linux: it mounts memory file systems,
 as root or through `sudo -n`. So the check is built around the project's own sandbox, as its bees' check is, with what
@@ -268,22 +305,19 @@ tick runs it, or keep `tick_timeout` above that build.
 
 **A recipe for each kind of judge** (what `check_unit` fills):
 
-| Kind | What `check_unit` runs in the sandbox | With this skeleton | Tried for real |
+| Kind | What `check_unit` runs | With this skeleton | Tried for real |
 | --- | --- | --- | --- |
-| `reference` | The project's own reference tools, as its bee check runs them (built from the commit's tree, whose reference files are the published ones): the unit's cases drawn by the project's generator on a seed of `seed`, ten times the count its manifest gives, answered by the reference and by the unit's driver, built three times on seeds of its own; `cmp` of the answers. A unit that does not build or answers otherwise: 1. | yes | yes: inihRustBee, 12 December 2026 (below) |
-| `common` | The commit's program (`/work`) and the published tip's (`/base`), each built and run in one `sandbox_held` call on the held-out inputs, their outputs compared byte for byte within that call, as the judge compares them with the base. Different outputs: 1. | yes, if both builds and the comparison fit in one call (no folder is shared between two calls) | no |
-| `relay` | The commit's two phases on each held-out file: the first phase's message, then the second phase given that message alone, its output compared with the file. Not the file back: 1. | no: the second phase must run where the file is not, which takes a folder shared between two calls; until the skeleton has one, the person writes this check by hand to the same contract | no |
-| `proof` | The hive's proof checker on the unit's file (`tools/hive/proof_check.sh`), its exit code read as that file says: 0 holds, 1 refused, any other could not check. | no: the proof checker's image is the hive's, not the project's sandbox; until the skeleton builds it, the person writes this check by hand to the same contract | no |
+| `reference` | Trusted: the project's reference tools from `/base` (built from the published tree, whose reference files are the commit's too), the unit's cases drawn by its generator on a seed of `seed`, ten times the count its manifest gives, into `/in`, and the reference's answers into `/keep`. The unit: its driver built from `/work` on a seed of its own, run on `/in`, its answers into `/out`. Trusted: `cmp`, its word into `/keep/word`. Three builds. | yes | yes: inihRustBee, 12 December 2026 (below) |
+| `common` | Trusted: the held-out inputs copied into `/in`, and the published tip's program built from `/base` and run on them into `/keep`. The unit: the commit's program built from `/work` and run on `/in` into `/out`. Trusted: outputs compared byte for byte, as the judge compares them with the base. | yes | no |
+| `relay` | The unit, twice: its first phase on each file of `/in` (copied there by the trusted step) into `/out`, then its second phase given that message alone (a fresh container, `/in` holding the messages alone); trusted: the second phase's output compared with the held-out file. | not yet: two calls of the unit's need a second exchange; until the skeleton has one, the person writes this check by hand to the same contract | no |
+| `proof` | The hive's proof checker on the unit's file (`tools/hive/proof_check.sh`), its exit code read as that file says: 0 holds, 1 refused, any other could not check. | not yet: the proof checker's image is the hive's, not the project's sandbox; until the skeleton builds it, the person writes this check by hand to the same contract | no |
 
 For `inihRustBee` (`reference`), the filled part is `PROJECT="laruche-architect/inihRustBee"`,
-`SANDBOX_DIR="bee/sandbox"`, `SAME_PATHS` the paths its `hive/project.json` protects that the check reads, `IGNORED="hive/*"`,
-`unit_of` the leaves `port/src/<leaf>.rs` (not `lib.rs`), and `check_unit` the loop of its `bee/check.sh` with the count and the
-seeds of the check's own. Run on this machine (Windows 11, Git Bash, Docker Desktop) on the acceptance of `inih-0002`
-(`264ef1e`, against its parent): `PASS ok`, the leaf `rstrip` holding on 30,000 cases for each of three builds, in 470
-seconds with the image's first build and 44 once it is built; on a commit that breaks the same leaf (tabs left at
-the end): `FAIL unit-differs`, in 36 seconds; on a commit that changes `bee/check.sh`: `CANNOT sandbox-changed`; on the
-parent against itself: `CANNOT empty-range`; sent TERM after 8 seconds: ended within 3 more, no container left. Run again with the final skeleton: `PASS ok`
-fetched from GitHub (25 seconds, the image built), `FAIL unit-differs` (12 seconds), TERM ended within 3 seconds.
+`SANDBOX_DIR="bee/sandbox"`, `SAME_PATHS` the paths its `hive/project.json` protects that the check reads,
+`IGNORED="hive/tasks.jsonl hive/backlog.jsonl"`, `unit_of` the leaves `port/src/<leaf>.rs` (not `lib.rs`), and
+`check_unit` the loop of its `bee/check.sh`, split as above, with the count and the seeds of the check's own. Run on
+this machine (Windows 11, Git Bash, Docker Desktop) on the acceptance of `inih-0002` (`264ef1e`, against its parent):
+RESULTS_D2.
 
 ## The session
 
@@ -297,7 +331,8 @@ docs/controller.md and the orders in ~/.hive/controller/<owner>__<name>.seen/ord
 0. In the ai-scheduler mode only: run `bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <digest>`
    and look at its exit code alone: anything but 10, stop (no other command, no message); 10, go on.
 1. Read ~/.hive/controller/hive/docs/controller.md (the hive at the commit the tick took), then, once, the lines of
-   ~/.hive/controller/<owner>__<name>.out that begin with DUE, HELD, WAIT, NOTE or CANNOT.
+   ~/.hive/controller/<owner>__<name>.out that begin with DUE, HELD, WAIT, NOTE or CANNOT. Take a NOTE check line only
+   when ~/.hive/controller/<owner>__<name>.heartbeat says digest=<digest>: otherwise it is no word of the person's check.
 2. Take the items in the table's order of precedence. For each DUE line, do the one step its row says for the orders,
    then go on to the next item. Never wait for a check or a run: the next tick goes on.
 3. When a command the table names fails (an exit code of 2, 3 or 4; a line CANNOT or REFUSED) or a role's answer is
@@ -308,16 +343,16 @@ docs/controller.md and the orders in ~/.hive/controller/<owner>__<name>.seen/ord
    ~/.hive/controller/<owner>__<name>.args: the key exactly as the DUE line's key= field gives it, and only if it reads as
    [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80} and is not there yet. Never for an acceptance you published or a pull
    request you merged, nor for a step that only waits.
-5. Run each role (reviewer, cutter, pin reader) apart, with its guide and only the input its row gives; read back only
-   its last line, held to its schema.
+5. Run each role (reviewer, cutter, pin reader) by role.sh alone (bash ~/.hive/controller/hive/tools/hive/role.sh <role> ...),
+   with only the input its row gives; read its one line, ROLE or CANNOT, and nothing the role wrote.
 6. Tell the person, in this tick's reply, only what the table keeps for them, one sentence each, and the day's report on
    DUE report when the orders say report daily. Otherwise say nothing.
 7. Last, add one line to ~/.hive/controller/<owner>__<name>.journal: the time, the word session, and for each item
    you acted on its item and one word (published, merged, opened, cut, closed, reverted, told, none).
-Never: write the config, the private check, .seen, .checked, .replies, the hive's clone, the schedule's entry or
-hive/controller.json (the journal: one line of yours, step 7; .args: step 4); run the private check; merge with
---admin or a bypass, or any pull request but by publish.sh and cutter.sh; push to the published branch or .github/;
-give a token to a container.
+Never: write the config, the private check, .seen, .checked, .reviewed, .released, .replies, the hive's clone, the
+schedule's entry or hive/controller.json (the journal: one line of yours, step 7; .args: step 4); run the private check;
+merge with --admin or a bypass, or any pull request but by publish.sh and cutter.sh; revert but by revert.sh; push to
+the published branch or .github/; give a token to a container.
 ```
 
 **Its environment.** The hive: `~/.hive/controller/hive` at the commit the tick took (its scripts, this document, the
@@ -346,46 +381,70 @@ In this order of precedence. The key is the item's `key=`. "Tell" is one sentenc
 
 | Item | Orders | The one step |
 | --- | --- | --- |
-| `cut` | `cut=yes` | The tick's own item, while the cutter's pull request stands (its key holds its state on GitHub: `open`, `merged`, `closed`, so a change wakes you again): first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no `--told`: it is stepped again at the next tick). `READY`, `PERSON`, `CANNOT`: tell. |
+| `cut` | `cut=yes` | The tick's own item, while the cutter's pull request stands (its key holds its state on GitHub: `open`, `merged`, `closed`, so a change wakes you again): first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no `--told`: it is stepped again; while it stays open, the tick wakes you for it once an hour, a `WAIT cut` line in between). `READY`, `PERSON`, `CANNOT`: tell. |
 | `cut` | `cut=no` | `cutter.sh merge`, which merges nothing: tell its word. |
 | `tick` | any | Tell: the controller's last ticks failed, with the `.out`'s CANNOT line. |
-| `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=pass`: the reviewer (below); its `pass`: `publish.sh --sha <commit>`; its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, open the revert by pull request (below), then tell; otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell. |
+| `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=pass`: `role.sh reviewer --project <owner/name> --commit <commit>`; its `verdict=pass`: `publish.sh --sha <commit>` (which holds the commit to the gate below); its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, `revert.sh --project <owner/name> --sha <commit>` (below), then tell; otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell. |
 | `accept` | `publish=no` | Tell. |
 | `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
 | `publish`, `sync` | `publish=no` | Tell. |
 | `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. |
-| `backlog` | `cut=yes` | When no `cut` item is in the `.out` (no cut's pull request open): the cutter, its item `backlog`. Its `opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
+| `backlog` | `cut=yes` | When no `cut` item is in the `.out` (no cut's pull request open): `role.sh cutter --project <owner/name> --item backlog --records-cross <order> --regressions <order>`. Its `outcome=opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
 | `stuck` | `cut=yes` | As `backlog`, its item the task. |
 | `released` | `recut_released=yes` | As `backlog`, its item the task. |
 | `backlog`, `stuck` | `cut=no` | Tell. |
 | `released` | `recut_released=ask` | Tell. |
-| `pin` | any | The pin reader (below). Tell its verdict and reasons. With `pin=yes`, `why=advised` and its verdict `safe`, it also opens the pin's pull request: tell its number too. |
+| `pin` | any | `role.sh pin-reader --project <owner/name> --from <pin> --to <commit> --why <why> --pin <order>` (below). Tell its verdict and reasons. With `pin=yes`, `why=advised` and its verdict `safe`, tell too that the pin is ready to take: the commit, and the lines its pull request moves (the person opens and merges it: a change of `.github/`). |
 | `doctor` | any | Tell the check and its word (the doctor says what to mend; the settings are the person's). |
 | `measure` | `measure=ask` | Tell: the tip has moved far enough to measure again (`hive.py measure`, on a Linux machine with Docker). `measure=no`: `--told` alone. |
 | `plan-complete`, `stale`, `trouble`, `run-failed`, `lost` | any | Tell, with the item's fields. |
 | `report` | `report=daily` | Last: one short report in plain words, of this shape: « Today on <project>: <n> ticks, <m> of them woke me (the journal's lines of the day). I did: <what the journal's session lines of the day say: published, merged, cut, closed, or nothing>. Waiting for you: <the `HELD` items, one line each, or nothing>. » `report=off`: `--told` alone. |
 
-**The revert** (`accept`, `result=fail`, `revert=yes`, `pending=1`): in the project's own clone, a branch
-`revert/<commit>` from the hive's branch with `git revert --no-edit <commit>`, pushed, and a pull request to the hive's
-branch titled `Revert <commit's first 12>: the private check failed`, whose body is that title alone; nothing of the
-commit's own words is copied anywhere. The person merges it, and then cuts the task again. With `pending` above 1 the
-failure may lie in an older acceptance: tell the person, revert nothing.
+**The revert** (`accept`, `result=fail`, `revert=yes`, `pending=1`): `bash ~/.hive/controller/hive/tools/hive/revert.sh
+--project <owner/name> --sha <commit>`. It makes the revert with git's plumbing alone, in a bare clone of its own: its tree
+the commit's first parent's, its one parent the commit, its message fixed (« Revert <12>: the private check failed »),
+nothing checked out, no filter or hook run, no word of the commit's own read, printed or copied; only while the hive's
+branch is that very commit's tree (else `PERSON state=moved`: the person reverts what must be). It pushes the branch
+`revert/<commit>` with `gh`'s own account and opens the pull request to the hive's branch, its title and body fixed. The
+person merges it, and then cuts the task again. With `pending` above 1 the failure may lie in an older acceptance: tell
+the person, revert nothing.
+
+**Who merges what.** `publish.sh` and `cutter.sh` merge nothing that changes `.github/`, `hive/project.json` or
+`hive/controller.json`, and `cutter.sh` nothing but the tasks and the backlog; the revert's and the pin's pull requests
+are merged by no tool at all. The session's "Never" says the same. That is a rule of the hive's own tools: the account
+the controller uses is the person's own, which GitHub lets merge. What stops it there is the person's choice, made once:
+- **a second account for the controller** (its `gh_config_dir`), a collaborator with write rights alone, which the
+  repository's rulesets do not let merge the paths above: the controller then cannot, whatever it is told;
+- **or a ruleset on the published and the hive's branches** that asks for a review of those paths by another login than
+  the controller's (`docs/hosting.md`, "The repository's settings").
+Without either, the hive's tools and the session's rules are the barrier, and nothing more.
+
+**The publication gate.** Where the controller runs the project on this machine (its config there), `publish.sh` opens
+or merges a publication only for a commit whose private check the tick passed against the published tip (`.checked/`)
+and that the reviewer passed (`.reviewed/<commit>`, written by `role.sh`), and none whose range holds a commit a check
+failed or the reviewer held (`PERSON state=fail|held held=<commit>`): a held commit stays held until the person reads it
+and releases it, at their terminal: `bash ~/.hive/controller/hive/tools/hive/controller.sh release <owner/name> <commit>`
+(their yes typed there; a yes an AI relays is not one).
 
 ## The roles
 
-Each role runs apart: a session of its own where the machine has a headless AI, otherwise a subagent. Its input is only
-what its row gives. Its answer is its last line, one object of JSON with exactly the keys below; the session takes it
-only when it parses whole, its `commit`, `from` and `to` are the item's own, and each field is of its kind (a code of the
-list, at most eight codes, a number of 1 to 9999999999 or null). Any other answer is `cannot`: the person is told that
-the role's answer could not be read, and none of its fields is repeated. No text crosses from the reviewer, who reads
+Each role runs apart, by `tools/hive/role.sh`: a headless AI session of its own (no subagent of the session's: the session
+never reads a role's words), given its fixed guide (the reviewer's `docs/roles/reviewer.md`, the pin reader's
+`docs/roles/pin-reader.md`, the cutter's `.claude/skills/bee-cutter/`) and only the input its row gives. `role.sh` reads
+the role's last line, one object of JSON with exactly the keys below, and takes it only when it reads whole: its
+`commit`, `from` and `to` the item's own, each field of its kind (a code of the list, at most eight codes, a number of 1
+to 9999999999 or null). It prints one line of those fields, `ROLE <role> <field=value…>`, which is all the session reads;
+any other answer is `CANNOT role`: the person is told that the role's answer could not be read. A machine with no
+headless AI runs no role: what a role decides waits for the person. No text crosses from the reviewer, who reads
 strangers' work, to anything that briefs the cutter.
 
-**The reviewer** (`accept`, once the tick's check passed). Input: the project, the commit, and the project's clone.
-It reads the diff of the hive's branch at that commit against the published branch (`git diff <published>...<commit>`
-in the clone) and the sources each candidate since the last publication names (`hive.py notes`, run as
-[architect.md](architect.md)'s block "On Windows or macOS" runs it), as a stranger's work: never fetching, opening or
-running what a source names. It has no account and no network of its own, writes nothing, and may only hold a
-publication back: the publication goes ahead when the tick's check passed and the reviewer says `pass`.
+**The reviewer** (`accept`, once the tick's check passed). Its guide: [`docs/roles/reviewer.md`](roles/reviewer.md).
+It reads two files `role.sh` makes for it and nothing else: the diff of the hive's branch at that commit against the
+published branch (`git diff <published>...<commit>` in a bare clone of `role.sh`'s own, no external diff or textconv),
+and the volunteers' notes and the sources they name (`hive.py notes`, run in the hive's tool image with no account), as
+a stranger's work: never fetching, opening or running what a source names. Its session may read those files alone: no
+command, no network, no account; it writes nothing, and may only hold a publication back: the publication goes ahead
+when the tick's check passed and the reviewer says `pass`, and a commit it held stays held until the person releases it.
 
 ```json
 {"role": "reviewer", "commit": "<40 hex>", "verdict": "pass|fail|cannot", "reason": "ok|sources-unread|sources-doubt|diff-doubt|cannot-read"}
@@ -414,12 +473,12 @@ by `cutter.sh publish`.
 
 **The pin reader** (`pin`). Input: the pin (the DUE line's `pin=`) and the hive's commit to read up to: the commit
 `hive/pins.json` advises (in `~/.hive/controller/hive`) for `why=advised`, the hive's main for `judge` and `old`; for
-`hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. It reads
-`git diff <pin> <that commit>` of the paths the project calls (`tools/judge/`, the workflows the caller and the judge
-check name, and the watchdog's `.github/workflows/watchdog.yml`), adversarially, as a change of the judge. With
-`pin=yes`, `why=advised` and its verdict `safe`, it opens the pull request that moves together, to that commit, the
-caller's `uses:` lines, the judge check's `ref:` and, in a project with the watchdog, its `COMMIT:` line (a commit that
-holds `tools/hive/watchdog.sh`), which the person merges.
+`hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. Its guide:
+[`docs/roles/pin-reader.md`](roles/pin-reader.md). It reads the one file `role.sh` makes for it, the hive's
+`git diff <pin> <that commit>` of what the project calls (`tools/judge/`, `.github/workflows/`, `tools/hive/watchdog.sh`,
+`examples/project/`), adversarially, as a change of the judge; no command, no network, no account. It opens nothing: the
+pin's pull request (the caller's `uses:` lines, the judge check's `ref:` and, with the watchdog, its `COMMIT:` line, moved
+together to a commit that holds `tools/hive/watchdog.sh`) is the person's to open and merge, a change of `.github/`.
 
 ```json
 {"role": "pin-reader", "from": "<40 hex>", "to": "<40 hex>", "verdict": "safe|concern", "reasons": ["none"], "pr": null}

@@ -100,7 +100,7 @@ architect read so:
 - **Every change to the files of `<published>` and `<branch>` goes by pull request** on `<PROJECT>`, never by a
   direct push. "Show the architect each file" is the pull request. It is merged as the person's brief says, after the
   reads and checks it names. The session approves no review of its own pull request. One that changes `.github/`
-  (the pin) or `hive/project.json` is merged by the person, or by the session only where their brief says it may
+  (the pin), `hive/project.json` or `hive/controller.json` is merged by the person, or by the session only where their brief says it may
   merge that one: never by a bypass of a rule, nor on its own approval; where a rule would block it, the person
   merges. Making a branch this guide names (`<branch>` from `<published>`, `hive-state`) is a push, with the
   person's yes; a pull request's own branch (`cutter/<the date>`, `publish/<sha>`) is part of that pull request.
@@ -132,7 +132,7 @@ architect read so:
   `tools/hive/publish.sh --sha <that commit>`, which opens `publish/<sha>` and its pull request, merges it plainly with
   `--merge` once green, mergeable and between runs (never `--admin`, never by a bypass of `<published>`'s rule), then brings `<published>` into `<branch>`, one step per call. The
   session passes `--merge` only where the person's brief lets it merge publications; a pull request that changes
-  `.github/` or `hive/project.json` (`state=person`) waits for the person, as above, and the session tells them. A commit
+  `.github/`, `hive/project.json` or `hive/controller.json` (`state=person`) waits for the person, as above, and the session tells them. A commit
   that fails the check is reverted on `<branch>` by pull request, its subject written as a new task ("9. What stays the
   architect's work"), and nothing after it is published until the revert lands. The session tells the person, in its
   tick's reply, only what needs their answer (a PERSON or stuck pull request, a task released by all, a pin, a lost commit,
@@ -986,24 +986,31 @@ install it.
 3. **The orders.** Propose each order with its default and one line on why for this project (`docs/controller.md`,
    "The standing orders"; `docs/settings-guide.md`): `publish` no until the private check of step 4 runs (then the
    architect chooses); `records_cross` on for a records judge, off otherwise; `measure` ask; `pin` ask; `alarm_hours` 6
-   (a working day's morning sees what waited the night). The architect answers « oui » to the set, or changes one.
-   Write `hive/controller.json`, show it whole, and open its pull request on `<published>`, which the person merges (a
-   change of the controller's orders is theirs, as the settings are).
-4. **The private check.** Copy the skeleton, `cp ~/.hive/controller/hive/tools/hive/private-check.sh
-   ~/.hive/controller/<owner>__<name>.check`, and fill its part between the two FILLED lines alone, by the recipe of
-   the project's kind (`docs/controller.md`, "The private check, run by the tick"): the project, its sandbox's folder,
-   the paths it protects that the check reads, `IGNORED` (the changed paths no unit owns, such as `hive/*`), `unit_of`
-   from the charter's units, `check_unit` around the project's own sandbox and its bee check, with more cases than the bee's and seeds from `seed`; for a kind that compares
-   outputs, a held-out file the architect keeps off the repository, its SHA-256 written in. Show the filled part whole
-   and say in one line each why it checks what the charter's procedure asks. Name it in the config
-   (`controller.sh set <owner/name> private_check=<its whole path>`), and run it with the architect, as the tick runs
-   it, on the last acceptance against the published branch's tip (`PASS`, 0), and on a commit known to be wrong:
-   one of the project's, or one you make in a scratch clone that breaks the same unit (`FAIL`, 1). For that one, set git's
-   `url.<that clone>.insteadOf https://github.com/<owner/name>` in a scratch HOME, and keep Docker's own settings (`~/.docker`)
-   reachable there. Its first build of the sandbox's image takes minutes, which this run spends once, before any tick. A
-   kind the skeleton does not yet serve (`docs/controller.md` says which) gets a check written by hand to the same
-   contract. Then print the digest again (`controller.sh digest <owner/name>`): it covers the check, and the entry
-   of step 5 carries this one. Without a check, every acceptance is told to the person (`publish` stays `no`).
+   (a working day's morning sees what waited the night). Write all eleven keys in the file, each with its value said
+   (`publish`, `revert`, `cut`, `recut_released`, `records_cross`, `regressions`, `pin`, `measure`, `report`, `paused`,
+   `alarm_hours`), never one left to its default unsaid, and show the file whole: the architect's « oui » is to what runs.
+   Then open its pull request on `<published>`, which the person merges (a change of the controller's orders is theirs,
+   as the settings are).
+4. **The private check.** When the hive's clone at the advised commit holds no `tools/hive/private-check.sh`, stop here
+   and say so: the check waits for a hive that holds its skeleton. Otherwise copy it,
+   `cp ~/.hive/controller/hive/tools/hive/private-check.sh ~/.hive/controller/<owner>__<name>.check`, and fill its part
+   between the two FILLED lines alone, by the recipe of the project's kind (`docs/controller.md`, "The private check,
+   run by the tick"): the project, its sandbox's folder, the paths it protects that the check reads, `IGNORED` (the
+   changed paths no unit owns that the check may leave, named one by one: `hive/tasks.jsonl hive/backlog.jsonl`, never a
+   pattern that would hide `hive/project.json` or `hive/controller.json`), `unit_of` from the charter's units,
+   `check_unit` around the project's own sandbox and its bee check (the unit's code in `sandbox`, the cases, the
+   expected answers and the comparison in `sandbox_trusted`, which alone sees the held-out file), more cases than the
+   bee's and seeds from `seed`. That part runs on the person's machine: the person reads it whole and types their yes to
+   it, at their terminal, when they name it in the config (`controller.sh set <owner/name> private_check=<its whole
+   path>`, which shows it); a yes an AI relays is not one. Run it with the architect, as the tick runs it, on the last
+   acceptance against the published branch's tip (`PASS`, 0), and on a commit known to be wrong: one of the project's,
+   or one you make in a scratch clone that breaks the same unit (`FAIL`, 1). For that one, set git's
+   `url.<that clone>.insteadOf https://github.com/<owner/name>` in a scratch HOME, and keep Docker's own settings
+   (`~/.docker`) reachable there. Its first build of the sandbox's image takes minutes, which this run spends once,
+   before any tick. A kind the skeleton does not yet serve (`docs/controller.md` says which) gets a check written by
+   hand to the same contract. Then print the digest again (`controller.sh digest <owner/name>`): it covers the check,
+   and the entry of step 5 carries this one. Then propose `publish: yes` by a second pull request on the orders, which
+   the person merges or not. Without a check, `publish` stays `no` and every acceptance is told to the person.
 5. **The schedule**, in the cheapest mode the machine offers (`docs/controller.md`, "The schedule": the entries of
    cron, launchd and the Task Scheduler, word for word):
    - **the system's scheduler and a headless AI** (a quiet tick costs no model call): print the one entry for the
@@ -1011,9 +1018,10 @@ install it.
      `bash ~/.hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest <digest>` (with `--path` for the
      folders of step 1 where the scheduler's PATH lacks them): it runs the tick, and the session only when the tick
      ends with 10, its prompt read from the hive's own `docs/controller.md`. Never write the prompt, nor a script of
-     your own, into the entry or a file: the entry holds nothing else. Write the session's allow-list
-     (`docs/controller.md`, "The session's rights") in the AI's own settings form, show it whole, and let the person
-     install it: never a flag that skips the AI's permissions;
+     your own, into the entry or a file: the entry holds nothing else. The session's rights are the hive's own
+     settings file, which `controller-run.sh` gives it (`docs/controller.md`, "The session's rights"): show it to the
+     person, and add nothing of it to their user-level settings, which every other session of theirs would inherit;
+     never a flag that skips the AI's permissions;
    - **the AI's own scheduler** (each tick one short session): create the task with the person's yes, its prompt the
      session's, step 0 included, its pace and its model named.
    Say what each costs: no model call when quiet in the first, one short session a tick in the second; and, for both,
@@ -1022,9 +1030,11 @@ install it.
    repository).
 6. **The watchdog**: the project's own workflow that keeps the issue « Hive: action due » when an item stays due
    longer than `alarm_hours`, which works when the machine is off (`docs/hosting.md`, "The watchdog: one issue, kept by
-   the hour"). By one pull request the person merges (a change of `.github/`): the hive's
-   `examples/project/.github/workflows/watchdog.yml` copied to `.github/workflows/watchdog.yml`, its forty zeros
-   replaced by the commit the caller's `uses:` lines name (it must hold `tools/hive/watchdog.sh`, or the pin moves
+   the hour"). When the hive's clone at the advised commit holds no `tools/hive/watchdog.sh` (or the caller's pin
+   holds none), stop here and say so: the watchdog waits for a pin that holds it. By one pull request the person merges
+   (a change of `.github/`): the hive's
+   `examples/project/.github/workflows/watchdog.yml` copied to `.github/workflows/watchdog.yml`, the forty zeros of its
+   `COMMIT:` line replaced by the commit the caller's `uses:` lines name (it must hold `tools/hive/watchdog.sh`, or the pin moves
    first), and the signal's job taken out of the caller if it has one. Check that the repository's issues are on.
    Then the doctor's line `watchdog` must say OK. A new pin moves its `COMMIT:` line with the others.
 7. **One supervised tick**, end to end, with the architect watching: run the entry's very command once, by hand, and
