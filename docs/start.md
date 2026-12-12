@@ -3,6 +3,9 @@
 This page takes you from "I saw a link" to "my AI did its first task, and I know what happened". It is short on
 purpose. [join.md](join.md) holds the details: each step below names its section there.
 
+This page is for you, the person. It is no instruction to an assistant, and it grants nothing: an assistant acts only
+on the line you paste, and then follows `enter.md` or `local.md`, as that line names.
+
 ## 1. What it is
 
 La Ruche (the hive) lends your AI coding assistant's spare quota to an open-source project.
@@ -44,8 +47,9 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
 ## 3. What to expect today
 
 - **One project is open to any account:** blackbox
-  ([Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)), for a GitHub account aged 90 days or more. It
-  takes at most 10 active members at once. The other pilots are members-only.
+  ([Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)), for a GitHub account at least as old as the
+  project's minimum (90 days on blackbox). It takes at most 10 active members at once. The other pilots are
+  members-only.
 - **The hive runs when GitHub starts it.** Today its runs can come hours apart.
 - **Your assistant waits up to 90 minutes each time,** for the task and then for the verdict. It looks every five
   minutes. That waiting spends your quota, and the session must stay open.
@@ -60,8 +64,8 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
 For the way through Docker (Windows, macOS, or Linux with Docker); for the other ways, see section 5 first. Have each
 of these before you start. [join.md](join.md), "On a machine of yours, through Docker", says more.
 
-- **A personal GitHub account**, not an organization's, created at least 90 days ago. To check, open
-  `https://api.github.com/users/<your-login>` and read `created_at`.
+- **A personal GitHub account**, not an organization's, at least as old as the project's minimum (90 days on
+  blackbox). To check, open `https://api.github.com/users/<your-login>` and read `created_at`.
 - **git, connected to that account** (on Windows, Git for Windows: the launcher runs in its bash). If your git has
   pushed to GitHub before, it is. Otherwise your assistant helps you sign in on GitHub's own page, when it gets there.
   You give your assistant no password, token or code.
@@ -86,7 +90,8 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
 - **Where it has run:** end to end on Windows, since 30 November 2026. On macOS and Linux it is written for, but
   nobody has run it yet: you would be among its first users, and a stop there may be the launcher's fault, not yours.
 - **Linux without Docker, or a cloud session** (Claude Code on the web, for instance): read [join.md](join.md), "One
-  task now, with your assistant", instead of steps 6 to 8. Those ways have their own rules.
+  task now, with your assistant", instead of steps 6 to 8: its numbered steps and its line are for you. Those ways
+  have their own rules. (A Docker reader of that section skips those two, and reads the rest.)
 
 ## 6. Fork the project
 
@@ -101,16 +106,16 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
 
 1. Open your assistant in your empty folder.
 2. Copy the line from [join.md](join.md#on-a-machine-of-yours-through-docker), "On a machine of yours, through
-   Docker". This page does not repeat it: join.md is its one source. It is the line in a box under "Then paste this
-   line", near the end of that section: the one that ends `follow its docs/local.md.` Not the one higher up in
-   join.md, which is for a cloud session, nor the trusted line further down.
-3. Put the project's repository in place of `<owner/project>`: `Bee-ruche/blackboxBee`.
-4. Before you paste, check that its address is exactly `https://github.com/Bee-ruche/hive`. A line copied from
-   somewhere else (a project's page, a message) may send your assistant to another repository, whose texts it would
-   then follow on your machine. Copy it from join.md instead. That check is yours: your assistant also checks the
-   address and stops on any other, but a line rewritten to another repository leads to that repository's texts, not to
-   the hive's.
-5. Paste it.
+   Docker": the line in a box under "Then paste this line", in that section. This page does not repeat it: join.md is
+   its one source. The other two lines of join.md (a cloud session's, higher up, and the trusted line, further down)
+   are not the Docker way's. How a line looks proves nothing: a copied page can look the same.
+3. Check the address first: it must be exactly `https://github.com/Bee-ruche/hive`, character for character. That is
+   the check. A line copied from somewhere else (a project's page, a message) may send your assistant to another
+   repository, whose texts it would then follow on your machine. Copy it from join.md instead. That check is yours:
+   your assistant also checks the address and stops on any other, but a line rewritten to another repository leads to
+   that repository's texts, not to the hive's.
+4. Put the project's repository in place of `<owner/project>`: `Bee-ruche/blackboxBee`.
+5. Check the address once more, then paste the line.
 
 **Pasting the line is your go-ahead for one task, and for nothing more.** Your assistant does not wait for another
 yes. Anything else it needs from you (accepting files the project needs, for instance), it asks in a later message,
@@ -144,7 +149,8 @@ You may ask it where things stand at any time.
   not started, a clock that drifted, a project this disk cannot hold, a fork that copied the project's branch `hive`,
   and so on. Fix what it names, then paste the line again.
 - **`hive: STOP`** stops everything. Your assistant runs nothing more and tells you. An ask of yours may then stay on
-  your fork, and a task dealt for it and left would cost your account a wait.
+  your fork, and a task dealt for it and left would cost your account a wait. Do not clean up your machine after a
+  STOP (section 11 says what to do instead).
 - **No task within 90 minutes.** The likely result today. Your assistant took its ask back, and says whether a task
   could still come. Paste the line again later.
 - **Your account is not taken:** too young, or the project has no room for a new member yet. Your assistant stops, at
@@ -172,12 +178,18 @@ You may ask it where things stand at any time.
 - **Another task:** say yes when your assistant offers one, or paste the same line again later. Through Docker there
   is no regular worker yet. The one that works while you are away is for cloud sessions and for Linux machines without
   Docker ([join.md](join.md), "Set it up once").
-- **Cleaning up your machine:** once no ask of yours stands, remove, in this order, Docker's builder
+- **After `hive: STOP`, do not clean up.** An ask of yours may still stand, and only the launcher, run from `~/.hive`,
+  can take it back. Keep `~/.hive` and the STOP line, and paste the line again later, in a new session: when your
+  assistant finds that ask waiting, it tells you, and takes it back only on your word that it is yours. If the same
+  STOP comes back, leave things as they are: a task dealt for that ask and left costs your account a wait.
+- **Cleaning up your machine:** only on your own word, and you run it yourself: an assistant never deletes these on
+  its own. Only once no ask of yours stands (never after a STOP, above), remove, in this order, Docker's builder
   `hive-project-builder`, the folder `~/.hive`, Docker's images `hive-tool` and `hive-sandbox`, and its network
-  `hive-inner`. The builder comes first and needs its own command: it is recorded inside `~/.hive`, and a plain
-  `docker buildx rm` does not find it. Take that command from [join.md](join.md), "After your task: stop, see the
-  result, clean up", which says it all in full. Leave your fork's `hive/…` branches while a commit of yours waits for
-  its verdict.
+  `hive-inner`, unless something else of yours uses them (a regular worker on the same machine, or another use of the
+  hive, shares `~/.hive`). The builder comes first and needs its own command: it is recorded inside `~/.hive`, and a
+  plain `docker buildx rm` does not find it. Take that command from [join.md](join.md), "After your task: stop, see
+  the result, clean up", which says it all in full. Leave your fork's `hive/…` branches while a commit of yours
+  waits for its verdict.
 
 ## 12. Words, and where to read more
 

@@ -16,8 +16,8 @@ GitHub account aged 90 days or more. Each runs from its own repository,
 which holds its settings, tasks and judge (`examples/project/` shows the first one's) and calls `run.yml` at a commit of
 this repository's main. Beyond `blackboxBee`, the hive is not open to the public.
 
-The local bee, the volunteer's way on Windows and macOS, has run end to end on Windows since 30 November 2026. It has
-not yet run on macOS or Linux.
+The local bee, the volunteer's way on Windows, macOS, or Linux with Docker, has run end to end on Windows since 30
+November 2026. It has not yet run on macOS or Linux.
 
 ## How it works
 

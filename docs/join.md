@@ -564,10 +564,19 @@ it", below).
 On Windows or macOS that is the only way today: the regular worker ("Set it up once") is for a cloud session or a
 Linux machine.
 
-**Clean up, through Docker.** Clean up only once your assistant's last lines say that no ask of yours stands (it
-took it back, or a candidate of yours is pushed). If an ask of yours stands, have your assistant take it back first:
-it needs `~/.hive` to do so. Then, with no session of the hive's running, this is what the local bee left on your
-machine, all of it yours to remove, in this order:
+**Clean up, through Docker.** Clean up only on your own word, and run it yourself: an assistant never deletes these
+on its own. Clean up only once your assistant's last lines say that no ask of yours stands (it took it back, or a
+candidate of yours is pushed). If an ask of yours stands, have your assistant take it back first: it needs `~/.hive`
+to do so.
+
+**Never after `hive: STOP`.** An ask of yours may still stand then, and only the launcher, run from `~/.hive`, can
+take it back. Keep `~/.hive` and the STOP line, and paste the line again later, in a new session: when your assistant
+finds that ask waiting, it tells you, and takes it back only on your word that it is yours. If the same STOP comes
+back, leave things as they are: a task dealt for that ask and left costs your account a wait.
+
+Otherwise, with no session of the hive's running, this is what the local bee left on your machine. It is yours to
+remove, unless something else of yours uses it: a regular worker on the same machine, or another use of the hive,
+shares `~/.hive`. In this order:
 
 1. the builder of the projects' images, `hive-project-builder`: a container Docker keeps, with its cache. It is
    recorded in the launcher's own Docker settings, in `~/.hive/docker-config`, so remove it first, before that
