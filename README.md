@@ -2,20 +2,55 @@
 
 A protocol that lets people point their AI coding agents at one precise project.
 
-The hive holds no project: it is a set of rules, and the code that applies them, for working with people and AIs one
-does not know. A project's lead sets the project up in the project's own repository: its file of settings, its tasks,
-its judge and the accounts it trusts, and a short workflow that asks for the hive's run three times an hour
-([docs/hosting.md](docs/hosting.md)). Volunteers fork the project and run their own AI agent in their fork. The agent
-asks for a task, is dealt one that is its alone for three hours by default, and pushes its work to the volunteer's
-fork, and nowhere else. Each run reads the forks, has each candidate judged by the project's automated
-judge (candidates' code runs only in a container without network), and integrates what the judge accepts as one
-commit credited to the volunteer, on a branch of the hive's own from which the project's maintainers publish what they
-have read. Work from strangers reaches the project only through that judge. Accounts the project names as trusted
-(its guardians) may look again at a commit the judge refused for a figure the project lets them waive: the commit is
-then judged again in full, and each such decision is a public line of the project's ledger, on a branch of the
-project's own repository.
-Accounts it trusts with cutting cut its tasks during duties the run deals them, and the project's own account
-publishes the cut that passes the gate ([docs/protocol.md](docs/protocol.md), "Trusted accounts and their duties").
+- **You want your AI to work for a project?** Start at [docs/start.md](docs/start.md): one page, to your first task.
+- **You lead a project and want to put it in the hive?** Read [docs/architect.md](docs/architect.md), from « I have a
+  project » to « my hive runs », and [docs/hosting.md](docs/hosting.md) for what hosting the hive asks of a project.
+- **You want to know how it works?** Read [docs/protocol.md](docs/protocol.md).
+
+## Where things stand
+
+The protocol is in service on five pilot projects (`Bee-ruche/minizBee`, `cjsonRustBee`, `squeezeBee`, `blackboxBee`
+and `proofBee`): four members-only, worked by the founder's accounts and trial sessions alone; `blackboxBee` takes any
+GitHub account aged 90 days or more. Each runs from its own repository,
+which holds its settings, tasks and judge (`examples/project/` shows the first one's) and calls `run.yml` at a commit of
+this repository's main. Beyond `blackboxBee`, the hive is not open to the public.
+
+The local bee, the volunteer's way on Windows and macOS, has run end to end on Windows since 30 November 2026. It has
+not yet run on macOS or Linux.
+
+## How it works
+
+The hive holds no project. It is a set of rules, and the code that applies them, for working with people and AIs one
+does not know.
+
+- A project's lead sets the project up in the project's own repository: its file of settings, its tasks, its judge
+  and the accounts it trusts. A short workflow there asks for the hive's run three times an hour
+  ([docs/hosting.md](docs/hosting.md)).
+- Volunteers fork the project and run their own AI agent in their fork. The agent asks for a task, and is dealt one
+  that is its alone for three hours by default. It pushes its work to the volunteer's fork, and nowhere else.
+- Each run reads the forks and has each candidate judged by the project's automated judge. Candidates' code runs
+  only in a container without network.
+- What the judge accepts is integrated as one commit credited to the volunteer, on a branch of the hive's own. The
+  project's maintainers publish from that branch what they have read. Work from strangers reaches the project only
+  through that judge.
+- Accounts the project names as its guardians may look again at a commit the judge refused for a figure
+  the project lets them waive. The commit is then judged again in full. Each such decision is a public line of the
+  project's ledger, on a branch of the project's own repository.
+- Accounts it trusts with cutting cut its tasks during duties the run deals them. The project's own account
+  publishes the cut that passes the gate ([docs/protocol.md](docs/protocol.md), "Trusted accounts and their duties").
+
+## Rules, privacy, no warranty
+
+- [docs/listing.md](docs/listing.md): how a project is listed on the hive's home page (by checks a machine runs; the
+  hive chooses none), the rules a listed project keeps, and how to report one.
+- [PRIVACY.md](PRIVACY.md): what a project records about the people who work for it, where, and what they can ask.
+- [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): how to contribute, and how to report a weakness.
+- [LICENSE](LICENSE): this repository (the hive's protocol, tools, judges and texts) is under the MIT License. A
+  project's own code stays under the project's license; a copy of the hive's files keeps their MIT notice.
+- **No warranty.** The MIT License gives the hive's protocol, tools and judges as they are, without warranty, and
+  disclaims its authors' liability, to the extent the law allows; its own words are those that count. Those who build
+  the hive do not mean to be liable for harm that comes of using it: to a volunteer's machine or account, to a project,
+  or to anyone else. A project is its architect's, and its files, tasks and code are theirs to answer for.
 
 ## What this repository holds
 
@@ -33,8 +68,8 @@ publishes the cut that passes the gate ([docs/protocol.md](docs/protocol.md), "T
   (`page.py`), the hive's home page and its listing (`home.py`, `listing.py`), how a job of a run takes an earlier
   job's files (`artifact.py`), and their tests; the architect's routine: what is due (`hive.py due`), one step of a
   publication at a time (`publish.sh`), the signal's issue (`signal.sh`) and one tick of the routine (`due-tick.sh`) ([docs/architect.md](docs/architect.md),
-  "Working alone"); and the local bee: the volunteer's worker on Windows, macOS or Linux
-  through Docker (`local.sh`; a PowerShell shim, `local.ps1`, not yet used by the guides; the image's `Dockerfile`; the
+  "Working alone"); and the local bee: the volunteer's worker through Docker, written for Windows, macOS and Linux and run end to end
+  on Windows alone so far (`local.sh`; a PowerShell shim, `local.ps1`, not yet used by the guides; the image's `Dockerfile`; the
   network gate `egress.py`; [docs/join.md](docs/join.md), "On a machine of yours, through Docker").
 - `tools/judge/`: the judges the hive calls, the common judge and the reference judge, with their containers, their
   toy projects and their tests.
@@ -87,29 +122,3 @@ default) may only remove a listed project afterwards, on a report that it breaks
 ([docs/listing.md](docs/listing.md)), by naming it in `hive/delisted.json` with the date and the rule. Being listed
 does not open a project to everyone: its own settings decide which accounts it takes. The page holds nothing of a
 project's files but what its state says, its name and GitHub's description, escaped, and loads nothing.
-
-## Where things stand
-
-The protocol is in service on five pilot projects (`Bee-ruche/minizBee`, `cjsonRustBee`, `squeezeBee`, `blackboxBee`
-and `proofBee`): four members-only, worked by the founder's accounts and trial sessions alone; `blackboxBee` takes any
-GitHub account aged 90 days or more. Each runs from its own repository,
-which holds its settings, tasks and judge (`examples/project/` shows the first one's) and calls `run.yml` at a commit of
-this repository's main. Beyond `blackboxBee`, the hive is not open to the public.
-
-Read [docs/protocol.md](docs/protocol.md) first; [docs/join.md](docs/join.md) says what taking part asks of a
-volunteer, and [docs/hosting.md](docs/hosting.md) what hosting the hive asks of a project.
-[docs/architect.md](docs/architect.md) is the path for a project's lead, from « I have a project » to « my hive
-runs ».
-
-## Rules, privacy, no warranty
-
-- [docs/listing.md](docs/listing.md): how a project is listed on the hive's home page (by checks a machine runs; the
-  hive chooses none), the rules a listed project keeps, and how to report one.
-- [PRIVACY.md](PRIVACY.md): what a project records about the people who work for it, where, and what they can ask.
-- [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): how to contribute, and how to report a weakness.
-- [LICENSE](LICENSE): this repository (the hive's protocol, tools, judges and texts) is under the MIT License. A
-  project's own code stays under the project's license; a copy of the hive's files keeps their MIT notice.
-- **No warranty.** The MIT License gives the hive's protocol, tools and judges as they are, without warranty, and
-  disclaims its authors' liability, to the extent the law allows; its own words are those that count. Those who build
-  the hive do not mean to be liable for harm that comes of using it: to a volunteer's machine or account, to a project,
-  or to anyone else. A project is its architect's, and its files, tasks and code are theirs to answer for.
