@@ -290,10 +290,11 @@ private_check() {  # private_check COMMIT PUBLISHED: the private check (the very
   fi
   chmod u+x "$TICK_WORK/check" 2>/dev/null
   # (no credential of the controller's reaches it: it runs strangers' code through the person's own command)
+  # (its output to a file, never a pipe: a child it leaves behind holds no pipe the tick would wait on; read bounded after)
   (cd "$TICK_WORK" && bounded_run "$seconds" env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
-     "$TICK_WORK/check" "$sha" < /dev/null 2> /dev/null | head -c 4096 > "$TICK_WORK/check.said"; exit "${PIPESTATUS[0]}")
+     "$TICK_WORK/check" "$sha" < /dev/null > "$TICK_WORK/check.said" 2> /dev/null)
   ended=$?
-  first="$(head -n 1 "$TICK_WORK/check.said" | tr -d '\r')"
+  first="$(head -c 4096 "$TICK_WORK/check.said" | head -n 1 | tr -d '\r')"
   case "$ended:$first" in
     0:PASS\ *) [[ "$first" =~ ^PASS\ ([a-z0-9-]{1,40})$ ]] && CHECKED="pass ${BASH_REMATCH[1]}" ;;
     1:FAIL\ *) [[ "$first" =~ ^FAIL\ ([a-z0-9-]{1,40})$ ]] && CHECKED="fail ${BASH_REMATCH[1]}" ;;
@@ -329,7 +330,7 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed accept cut_pull level
+  local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state
   while [ $# -gt 0 ]; do
     case "$1" in
       --digest) [ $# -ge 2 ] || { echo "--digest needs the digest the schedule entry carries: stop" >&2; return 2; }; given="$2"; shift 2 ;;
@@ -496,10 +497,17 @@ main() {
   cut_pull="$HOME/.hive/cutter/${lower/\//__}/pull"
   if [ "$code" = 0 ] || [ "$code" = 11 ] || [ "$code" = 10 ]; then
     if [ -f "$cut_pull" ] && [ ! -L "$cut_pull" ] && [[ "$(head -c 100 "$cut_pull")" =~ ^([1-9][0-9]{0,9}|pending)\ ([0-9a-f]{40}) ]]; then
+      cut_pr="${BASH_REMATCH[1]}" cut_sha="${BASH_REMATCH[2]}" cut_state=pending
+      # Its state on GitHub, in the key: a pull request a person merged or closed after the session told it wakes it again,
+      # so that cutter.sh merge says so and frees the next cut.
+      if [ "$cut_pr" != pending ]; then
+        cut_state="$(bounded_run 60 "$gh" api --method GET "repos/$project/pulls/$cut_pr" --jq 'if .merged then "merged" else .state end' < /dev/null 2>/dev/null)"
+        case "$cut_state" in open|closed|merged) ;; *) cut_state=unread ;; esac
+      fi
       level=DUE
-      case " $TOLD_LINE " in *" --told cut:${BASH_REMATCH[1]} "*) level=HELD ;; *) code=10 ;; esac
-      printf '%s cut key=cut:%s pr=%s commit=%s: a cut'"'"'s pull request is open: cutter.sh merge steps it\n' "$level" "${BASH_REMATCH[1]}" \
-        "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >> "$TICK_WORK/out"
+      case " $TOLD_LINE " in *" --told cut:$cut_pr:$cut_state "*) level=HELD ;; *) code=10 ;; esac
+      printf '%s cut key=cut:%s:%s pr=%s commit=%s state=%s: a cut'"'"'s pull request: cutter.sh merge steps it\n' "$level" "$cut_pr" "$cut_state" \
+        "$cut_pr" "$cut_sha" "$cut_state" >> "$TICK_WORK/out"
     fi
   fi
   # The private check of the newest acceptance due, run here (never by a session, which reads only its word in the .out). Only
