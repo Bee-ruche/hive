@@ -317,7 +317,7 @@ EOF
   return "$code"
 }
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable ask_github exec_bounded tick_with_answers bounded main " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded tick_with_answers bounded main " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac
