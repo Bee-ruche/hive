@@ -878,6 +878,16 @@ the architect's account, which may change the published branch: the project's tr
 gate, the bound on each cycle and one commit to go back are what hold if it errs. A project that wants a person to
 read each cut before it lands says so in its charter: the cutter then opens a pull request instead of publishing.
 
+On any machine with Docker, Windows and macOS included, the architect's cutter runs its cycle with
+[`tools/hive/cutter.sh`](../tools/hive/cutter.sh) (the guide's "On any machine with Docker"): the tally, the outline,
+the deterministic cut, the doctor and the gate run in the hive's tool image, as the architect's tick runs `due`, with no
+credential in the container; this machine's own git makes the commit, with git's plumbing, of the very bytes the gate
+checked, on the commit it checked, and pushes it to a branch `cutter/<commit>`, and `gh` opens its pull request. It
+publishes by a pull request always, one at a time, merged plainly by `cutter.sh merge --merge` once green and between
+runs, after the gate held it once more, where the architect lets the cutter merge its cuts, and by the person otherwise.
+A cut whose published commit is no longer the tip, or that the gate now refuses, is closed and made again at the next
+cycle. A trusted account's cut duty still runs on Linux.
+
 Or on a trusted account's side: an account the project trusts with `cut` cuts during the duties the hive deals it
 ([protocol.md](protocol.md), "Trusted accounts and their duties"). Its agent runs the same guide, from a clone of
 the project and one of its own fork, every hour while it works for the project. It pushes its cut to its own fork,

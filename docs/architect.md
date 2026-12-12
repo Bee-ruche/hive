@@ -640,7 +640,7 @@ memory, and is removed as it ends.
 **Not yet possible off Linux**, and what is missing:
 - `hive.py measure`: it starts the judge's own containers, so it needs Docker and root or `sudo` without a password
   on the machine that runs it; the tool's container has neither. Run it on a Linux machine with Docker.
-- The cutter's check and publication (`cut-check`, the commit and the push of the cutter's guide): they need the
-  proposal written on your machine shown to the tool, then your own git's push, and no launcher does both yet (the
-  local bee's launcher, `tools/hive/local.sh`, runs the worker's commands alone). Schedule the cutter where it runs
-  on Linux ([cutter.md](cutter.md), "Where the cutter runs").
+- A trusted account's cut duty (`hive duty` and its push to the account's fork): Linux only. The architect's own
+  cutter runs anywhere Docker does: [`tools/hive/cutter.sh`](../tools/hive/cutter.sh) runs its read, its gate and its
+  publication by a pull request ([cutter.md](cutter.md), "Where the cutter runs"; the cutter's guide, "On any machine
+  with Docker").
