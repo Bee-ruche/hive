@@ -29731,7 +29731,7 @@ class TestWhatIsDue(Base):
             return reading
         with mock.patch.object(hive, "doctor", unseen("caller")):
             code, lines = self.due("--daily")
-        self.assertIn(("CANNOT", "doctor"), [(word, item) for word, item, _ in self.items(lines)], lines)
+        self.assertIn(("CANNOT", "doctor", {"cannot": "1", "checks": "caller"}), self.items(lines), "which checks, named: the tick tells one from another")
         with mock.patch.object(hive, "doctor", unseen(hive.REPOSITORY_SETTINGS[0][0])):
             code, lines = self.due("--daily")
         self.assertNotIn(("CANNOT", "doctor"), [(word, item) for word, item, _ in self.items(lines)], "a repository's setting needs an account")
@@ -31539,7 +31539,7 @@ if code == 1:
 print("NOTE asked questions=1 account=host")
 print("DUE backlog key=backlog:4:1 left=4 lines=1 floor=12: write the next lines")
 if os.environ.get("FAKE_DOCTOR_CANNOT") and "--daily" in given:
-    print("CANNOT doctor cannot=1: checks the doctor could not see today")
+    print("CANNOT doctor cannot=1 checks=" + os.environ["FAKE_DOCTOR_CANNOT"] + ": checks the doctor could not see today")
 print("NEXT --since 7")
 sys.exit(code)
 '''
@@ -31810,6 +31810,10 @@ print("{}")
         (clone / ".git/shallow").write_text(self.old + "\n")
         self.assertEqual(self.tick()[1].split(":")[0], "CANNOT hive", "a shallow history")
         (clone / ".git/shallow").unlink()
+        (clone / ".git/info").mkdir(exist_ok=True)
+        (clone / ".git/info/grafts").write_text(self.old + "\n")
+        self.assertEqual(self.tick()[1].split(":")[0], "CANNOT hive", "grafts: a history other than the commits'")
+        (clone / ".git/info/grafts").unlink()
         self.assertEqual(self.tick()[0], 10)
 
     def test_the_tick_acts_only_as_the_advised_commits_own_script(self):
@@ -31892,10 +31896,18 @@ print("{}")
         self.assertEqual(self.file("daily"), None, "not stamped")
         self.assertRegex(self.file("daily-tried"), r"\A[0-9]{9,11}\n\Z", "tried again an hour later")
         (self.dir / "bee-ruche__toy.daily-tried").write_text(f"{int(time.time()) - 3700}\n")
-        code, out, err = self.tick(more={"FAKE_DOCTOR_CANNOT": "1"})
+        code, out, err = self.tick(more={"FAKE_DOCTOR_CANNOT": "other"})
+        self.assertEqual(self.file("daily"), None, "another check unseen: not the same, the day still unread")
+        self.assertIn("CANNOT doctor cannot=1 checks=other", self.file("out"))
+        (self.dir / "bee-ruche__toy.daily-tried").write_text(f"{int(time.time()) - 3700}\n")
+        code, out, err = self.tick(more={"FAKE_DOCTOR_CANNOT": "other"})
         self.assertEqual(self.file("daily"), time.strftime("%Y-%m-%d") + "\n", "the same checks unseen again: the day read")
-        self.assertIn("NOTE doctor cannot=1", self.file("out"), "said as a NOTE, not a failure every hour")
+        self.assertIn("NOTE doctor cannot=1 checks=other", self.file("out"), "said as a NOTE, not a failure every hour")
         self.assertNotIn("CANNOT doctor", self.file("out"))
+        for name in ("daily", "daily-tried"):  # (another day, on which the doctor sees everything: what it could not see is forgotten)
+            (self.dir / f"bee-ruche__toy.{name}").unlink()
+        self.tick()
+        self.assertEqual(self.file("daily-unseen"), None)
 
     def test_a_tick_past_its_time_is_killed(self):
         self.conf(tick_timeout="12")

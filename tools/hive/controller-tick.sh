@@ -465,12 +465,13 @@ main() {
       0|10|11)  # (a doctor or a count that could not be read today is no day read: tried again an hour later)
         # (a doctor that could not see the same checks the day before as well, once tried again: no failure of today's,
         # a NOTE, and the day read; anything else it could not see: tried again an hour later)
-        unseen="$(grep -a -m 1 -E '^CANNOT doctor ' "$notes.out" | cut -d: -f1)"
+        unseen="$(grep -a -m 1 -E '^CANNOT doctor ' "$notes.out")"; unseen="${unseen%%: *}"   # (its count and the checks' names)
         if grep -a -q -E '^CANNOT measure ' "$notes.out"; then date +%s | put "$notes.daily-tried"
         elif [ -n "$unseen" ] && [ "$unseen" != "$(head -n 1 "$notes.daily-unseen" 2>/dev/null)" ]; then
           printf '%s\n' "$unseen" | put "$notes.daily-unseen"; date +%s | put "$notes.daily-tried"
         else
-          [ -z "$unseen" ] || sed 's/^CANNOT doctor /NOTE doctor /' "$notes.out" | put "$notes.out"
+          # (a day the doctor saw everything forgets what it could not see before)
+          if [ -z "$unseen" ]; then rm -f "$notes.daily-unseen"; else sed 's/^CANNOT doctor /NOTE doctor /' "$notes.out" | put "$notes.out"; fi
           printf '%s\n' "$today" | put "$notes.daily"
         fi ;;
       *) date +%s | put "$notes.daily-tried" ;;
@@ -559,13 +560,14 @@ hgit() {  # hgit ARG…: git in the hive's clone with no configuration but the c
 }
 
 clone_config_holds() {  # clone_config_holds: status 0 when the hive's clone's own git settings hold only what git's clone writes
-  # (core's plain keys, the origin, the branch it checked out), no alternates, no shallow history, no replace refs: what else a file there could set (a hook path, an fsmonitor,
+  # (core's plain keys, the origin, the branch it checked out), no alternates, no shallow history, no grafts, no replace refs: what else a file there could set (a hook path, an fsmonitor,
   # an include, a filter, objects borrowed from elsewhere) is never taken
-  local keys
-  [ ! -e "$hive/.git/objects/info/alternates" ] && [ ! -e "$hive/.git/shallow" ] && [ ! -L "$hive/.git/config" ] || return 1
-  # (no replace refs: an object standing in for another; none read, and none may be there)
-  [ -z "$(GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git -C "$hive" for-each-ref --count=1 refs/replace 2>/dev/null)" ] \
-    && ! grep -q -s ' refs/replace/' "$hive/.git/packed-refs" || return 1
+  local keys replaced
+  [ ! -e "$hive/.git/objects/info/alternates" ] && [ ! -e "$hive/.git/shallow" ] && [ ! -e "$hive/.git/info/grafts" ] \
+    && [ ! -L "$hive/.git/config" ] || return 1
+  # (no replace refs: an object standing in for another; none read, and none may be there; a git that cannot list them refuses)
+  replaced="$(GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git -C "$hive" for-each-ref --count=1 refs/replace 2>/dev/null)" \
+    && [ -z "$replaced" ] && ! grep -q -s ' refs/replace/' "$hive/.git/packed-refs" || return 1
   keys="$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git config --file "$hive/.git/config" --list 2>/dev/null)" || return 1
   ! printf '%s\n' "$keys" | grep . | cut -d= -f1 | grep -q -v -x -E \
     'core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\.origin\.(url|fetch)|branch\.[A-Za-z0-9._/-]+\.(remote|merge)|extensions\.objectformat'

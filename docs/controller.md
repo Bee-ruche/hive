@@ -93,7 +93,7 @@ no tick ran for that long: `rm -r ~/.hive/controller/<owner>__<name>.busy`. Each
    hive's maintainers move on purpose. Until the hive advises a commit that holds the controller, the tick says
    `CANNOT advised` and acts on nothing. `hive/pins.json` is read as JSON, its top-level `advised` alone. The clone is
    fetched from the hive's own address, with git given no settings but the clone's own, no hook and no fsmonitor; the
-   clone's own settings may hold only what `git clone` writes, and no alternates, shallow history or replace refs (else
+   clone's own settings may hold only what `git clone` writes, and no alternates, shallow history, grafts or replace refs (else
    `CANNOT hive`; replace refs are never read). Once at the advised commit, the tick holds the very bytes it is running
    to that commit's `controller-tick.sh`: another script (the clone held an older or a changed one, now reset) acts on
    nothing (`WAIT tick`, 11, counted with the failures), and the next tick runs the advised one. That check runs inside
@@ -105,7 +105,7 @@ no tick ran for that long: `rm -r ~/.hive/controller/<owner>__<name>.busy`. Each
    `daily_hour` or later, with `--daily` (a day whose items could not be read is tried again an hour later):
    - `DUE doctor key=doctor:<check>:<word>` for each check the doctor's whole reading (with `--network`) says MISSING or
      WRONG, eight at most (a NOTE says how many more); when it could not see some checks (but the repository's
-     settings, which need an account), `CANNOT doctor`, and the day is read again an hour later (the same checks unseen again then: a `NOTE doctor`, and the day read);
+     settings, which need an account), `CANNOT doctor`, and the day is read again an hour later (the same checks, by name, unseen again then: a `NOTE doctor`, and the day read; a day it sees them all forgets them);
    - `DUE report key=report:<day>`: the day's short report to the person (the day in UTC);
    - `DUE measure key=measure:<n>` once ten more acceptances were made (a proposal to measure the tip again).
    A key of these the session told stays told between two daily ticks, as long as the item stays the same.
