@@ -17,8 +17,8 @@
 #   4. both done: DONE.
 # --own: the publication's pull request says the architect is also the member whose work it publishes (the owner as its
 # own bee).
-# A pull request whose files include .github/ or hive/project.json is never merged here: the person merges it. Nor is
-# one a person closed: no other is opened for the same commit.
+# A pull request whose files include .github/, hive/project.json or hive/controller.json is never merged here: the person
+# merges it. Nor is one a person closed: no other is opened for the same commit.
 #
 # It needs bash (3.2 or later: Git Bash on Windows, macOS, Linux), and gh signed in as the architect's account (gh reads
 # its own token: this script reads none, prints none, and passes none to anything). It asks GitHub's API alone: no
@@ -193,7 +193,7 @@ step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine'
     checks|mergeable|window|moved)
       line WAIT "$item" "pr=$pr commit=$head state=$state" "call again at the next tick" 11 ;;
     person)
-      line PERSON "$item" "pr=$pr commit=$head state=person" "it changes .github/ or hive/project.json (or its files could not all be listed): the person merges it" 10 ;;
+      line PERSON "$item" "pr=$pr commit=$head state=person" "it changes .github/, hive/project.json or hive/controller.json (or its files could not all be listed): the person merges it" 10 ;;
     *)
       line PERSON "$item" "pr=$pr commit=$head state=$state" "a person looks: the pull request's page says why" 10 ;;
   esac
@@ -240,7 +240,7 @@ EOF
       elif [ "$made" != "$sha" ]; then
         line PERSON publish "commit=$sha state=branch" "a branch publish/$sha is at another commit: a person looks" 10
       fi
-      body="Publication of the hive's branch ($hive) at $sha, after the architect's private check of that commit (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly at that commit once its checks are green and no run of the hive goes; a change of .github/ or hive/project.json is merged by a person."
+      body="Publication of the hive's branch ($hive) at $sha, after the architect's private check of that commit (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly at that commit once its checks are green and no run of the hive goes; a change of .github/, hive/project.json or hive/controller.json is merged by a person."
       [ "$own" = 0 ] || body="$body The architect is also the member whose work this publishes (the owner as its own bee): the architect's own read and private check stood for a stranger's."
       open_pull number publish "publish/$sha" "$published" "$sha" "Publish the hive's branch at ${sha:0:12}" "$body"
       line OPENED publish "pr=$number commit=$sha" "call again at the next tick: it merges once the checks are green" 0 ;;
@@ -254,7 +254,7 @@ own_pulls listed open "$hive" "$published"
 pull="${listed%%$'\n'*}"
 pull="${pull%% *}"
 if [ -z "$pull" ]; then
-  body="The published branch ($published) brought into the hive's branch ($hive), as every commit of it is (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly once its checks are green and no run of the hive goes; a change of .github/ or hive/project.json is merged by a person."
+  body="The published branch ($published) brought into the hive's branch ($hive), as every commit of it is (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly once its checks are green and no run of the hive goes; a change of .github/, hive/project.json or hive/controller.json is merged by a person."
   open_pull number sync "$published" "$hive" "$published_tip" "Bring $published into $hive" "$body"
   line OPENED sync "pr=$number commit=$published_tip" "call again at the next tick: it merges once the checks are green" 0
 fi

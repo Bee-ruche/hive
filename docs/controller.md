@@ -152,9 +152,10 @@ the judge, the goals, invitations, and the merge of any change of `.github/`.
 ## The private check, run by the tick
 
 The private check is a command of the person's machine, outside the repository, covered by the digest: the config's
-`private_check`. When the tick ends with 10 on an `accept` item and `publish` is `yes`, the tick itself runs its copy
-(`.seen/check`) on the newest accepted commit, `<check> <commit>`, bounded by `tick_timeout`, and writes its word on a
-line of the `.out`:
+`private_check`. When the tick ends with 10 on an `accept` item and `publish` is `yes`, the tick itself runs the very
+bytes the digest holds (its copy of that tick) on the newest accepted commit, `<check> <commit>`, with none of the
+controller's credentials in its environment, killed past `tick_timeout`, and writes its word on a line of the `.out`
+(any other line of that shape is taken out first):
 
 ```text
 NOTE check commit=<40 hex> result=pass|fail|cannot reason=<code>: the private check of that commit, run by the tick
@@ -163,9 +164,11 @@ NOTE check commit=<40 hex> result=pass|fail|cannot reason=<code>: the private ch
 The command's contract (provisional until the hive's own writer of it lands): it runs the project's code only in a
 container with no network and no token, compares against the published tip, ends with 0 (passes), 1 (fails) or 2
 (could not run), and prints first `PASS <code>`, `FAIL <code>` or `CANNOT <code>` (lower-case letters, digits and `-`,
-40 at most). An exit code and a first line that do not agree, or a check out of its time, are `cannot`: never a pass.
-The word is kept by commit in `~/.hive/controller/<owner>__<name>.checked/` (a `cannot` an hour alone, then the check
-runs again). No session runs the check or relays its word: a session reads the `NOTE check` line.
+40 at most). It never passes on to its own output what the project's code prints, and it stops and removes, within its
+time, every process and container it starts. An exit code and a first line that do not agree, or a check out of its
+time, are `cannot`: never a pass. The word is kept in `~/.hive/controller/<owner>__<name>.checked/` by the commit and
+the published tip it was held against (a `cannot` an hour alone, then the check runs again), all of it forgotten when
+the digest changes. No session runs the check or relays its word: a session reads the `NOTE check` line of the `.out`.
 
 ## The session
 
@@ -184,7 +187,8 @@ docs/controller.md and the orders in ~/.hive/controller/<owner>__<name>.seen/ord
    then go on to the next item. Never wait for a check or a run: the next tick goes on.
 3. When a command the table names fails (an exit code of 2, 3 or 4; a line CANNOT or REFUSED) or a role's answer is
    `cannot` or does not read as its schema: tell the person in one sentence (the command or role, its first word and
-   its state= field, nothing else of it), add the item's key to .args (step 4), and go on to the next item.
+   its state= field, nothing else of it), add the item's key to .args (step 4), and go on to the next item. The item
+   then wakes no one until it changes: the person, told, decides whether to try it again.
 4. Once an item waits on the person, add " --told <its key>" at the end of the one line of
    ~/.hive/controller/<owner>__<name>.args: the key exactly as the DUE line's key= field gives it, and only if it reads as
    [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80} and is not there yet. Never for an acceptance you published or a pull
@@ -224,14 +228,15 @@ In this order of precedence. The key is the item's `key=`. "Tell" is one sentenc
 
 | Item | Orders | The one step |
 | --- | --- | --- |
-| (a cut's pull request open) | `cut=yes` | Before any item, every tick: `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it. `PERSON`, `CANNOT`: tell (its key: `cut:<pr>`). With `cut=no`: `cutter.sh merge`, which merges nothing, and tell its `READY`. |
+| `cut` | `cut=yes` | The tick's own item, while a cut's pull request is open: first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no `--told`: it is stepped again at the next tick). `READY`, `PERSON`, `CANNOT`: tell. |
+| `cut` | `cut=no` | `cutter.sh merge`, which merges nothing: tell its word. |
 | `tick` | any | Tell: the controller's last ticks failed, with the `.out`'s CANNOT line. |
 | `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=pass`: the reviewer (below); its `pass`: `publish.sh --sha <commit>`; its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, open the revert by pull request (below), then tell; otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell. |
 | `accept` | `publish=no` | Tell. |
-| `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when `~/.hive/controller/<owner>__<name>.checked/<commit>` begins with `pass` (the tick's word on it); otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
+| `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
 | `publish`, `sync` | `publish=no` | Tell. |
 | `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. |
-| `backlog` | `cut=yes` | When no cut's pull request is open (the first row said `DONE`): the cutter, its item `backlog`. Its `opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
+| `backlog` | `cut=yes` | When no `cut` item is in the `.out` (no cut's pull request open): the cutter, its item `backlog`. Its `opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
 | `stuck` | `cut=yes` | As `backlog`, its item the task. |
 | `released` | `recut_released=yes` | As `backlog`, its item the task. |
 | `backlog`, `stuck` | `cut=no` | Tell. |

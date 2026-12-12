@@ -200,11 +200,15 @@ bounded() { timeout -k 10 "$LIMIT" "$@"; code=$?; [ "$code" != 124 ] && [ "$code
 bounded git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
 bounded git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 13
 mkdir /tmp/answers'
-  [ "$code" = 0 ] || { code_due="$code"; code=0; tidy; return; }
+  if [ "$code" != 0 ]; then  # (the clones failed, or ran out of time: a failed tick, never a quiet one)
+    tidy
+    case "$code" in 4|124|137|14) code=4 ;; 13) code=3 ;; *) code=2 ;; esac
+    return
+  fi
   # The standing orders, as hive/controller.json says them on the published branch (hive.py orders): every order, its
   # default where the file does not name it; a file the controller does not take, or none, and nothing is done.
   exec_bounded "$deadline" "$name" "$TICK_WORK/orders.said" "$err" /dev/null "$name" sh -c \
-    'timeout -k 10 "$LIMIT" python3 -I /tmp/hive/tools/hive/hive.py orders --project "$PROJECT" --repo /tmp/repo | head -c 8192'
+    'timeout -k 10 "$LIMIT" python3 -I /tmp/hive/tools/hive/hive.py orders --project "$PROJECT" --repo /tmp/repo > /tmp/orders.txt; ended=$?; head -c 8192 /tmp/orders.txt; exit "$ended"'
   [ "$code" = 0 ] || { tidy; ORDERS_REFUSED="$(grep -a -m 1 -E '^CANNOT orders: [ -~]{1,240}$' "$TICK_WORK/orders.said" || true)"; code=2; return; }
   orders_read || { tidy; code=2; return; }
   if [ "$PAUSED" = yes ]; then tidy; code=0; return; fi
@@ -255,28 +259,39 @@ orders_read() {  # the orders the container printed, held to their shape (one li
     key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
     case "$keys" in *" $key "*) ORDERS_REFUSED="CANNOT orders: the orders could not be read"; return 1 ;; esac
     keys="$keys$key "
+    case "$key:$value" in  # (hive.py's own values, held here again: a value it never prints is no order)
+      publish:yes|publish:no|revert:yes|revert:no|cut:yes|cut:no|records_cross:yes|records_cross:no|regressions:yes|regressions:no) ;;
+      recut_released:ask|recut_released:yes|pin:ask|pin:yes|measure:ask|measure:no|report:daily|report:off|paused:no|paused:yes) ;;
+      alarm_hours:*) [[ "$value" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$value" -le 168 ] || { ORDERS_REFUSED="CANNOT orders: the orders could not be read"; return 1; } ;;
+      *) ORDERS_REFUSED="CANNOT orders: the orders could not be read"; return 1 ;;
+    esac
     case "$key" in paused) PAUSED="$value" ;; publish) PUBLISH="$value" ;; esac
   done <<LINES
 $(tail -n +2 "$said")
 LINES
-  case "$keys" in *" publish "*" paused "*) ;; *) ORDERS_REFUSED="CANNOT orders: the orders could not be read"; return 1 ;; esac
+  [ "$keys" = " publish revert cut recut_released records_cross regressions pin measure report paused alarm_hours " ] \
+    || { ORDERS_REFUSED="CANNOT orders: the orders could not be read (not every order, in hive.py's order)"; return 1; }
   tail -n +2 "$said" | sed 's/^ORDER //' | put "$base.seen/orders"
 }
 
-private_check() {  # private_check COMMIT: the private check (the digest's own copy, .seen/check) run on COMMIT by this tick, its
-  # word read here, never by a session: « pass|fail|cannot <code> », kept by commit in .checked/ (a cannot an hour alone);
-  # sets CHECKED
-  local sha="$1" kept="$base.checked/$1" first ended said
+private_check() {  # private_check COMMIT PUBLISHED: the private check (the very bytes the digest holds, $TICK_WORK/check) run on
+  # COMMIT by this tick, its word read here, never by a session: « pass|fail|cannot <code> », kept in .checked/ by the
+  # commit and the published tip it was held against (a cannot an hour alone), all of it forgotten when the digest
+  # changes (another check, another config); sets CHECKED
+  local sha="$1" kept="$base.checked/$1-${2:0:12}" first ended said
   CHECKED=""
-  [ -d "$base.checked" ] && [ ! -L "$base.checked" ] || { rm -rf "$base.checked"; mkdir "$base.checked"; } || return 0
+  [ -d "$base.checked" ] && [ ! -L "$base.checked" ] && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" = "$digest" ] \
+    || { rm -rf "$base.checked" && mkdir "$base.checked" && printf '%s\n' "$digest" > "$base.checked/digest"; } || return 0
   if [ -f "$kept" ] && [ ! -L "$kept" ]; then
     said="$(head -n 1 "$kept")"
     if [[ "$said" =~ ^(pass|fail)\ [a-z0-9-]{1,40}$ ]] || { [[ "$said" =~ ^cannot\ [a-z0-9-]{1,40}$ ]] && [ -z "$(find "$kept" -maxdepth 0 -mmin +60 2>/dev/null)" ]; }; then
       CHECKED="$said"; return 0
     fi
   fi
-  chmod u+x "$base.seen/check" 2>/dev/null
-  (cd "$TICK_WORK" && bounded_run "$seconds" "$base.seen/check" "$sha" < /dev/null 2> "$TICK_WORK/check.err" | head -c 4096 > "$TICK_WORK/check.said"; exit "${PIPESTATUS[0]}")
+  chmod u+x "$TICK_WORK/check" 2>/dev/null
+  # (no credential of the controller's reaches it: it runs strangers' code through the person's own command)
+  (cd "$TICK_WORK" && bounded_run "$seconds" env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
+     "$TICK_WORK/check" "$sha" < /dev/null 2> /dev/null | head -c 4096 > "$TICK_WORK/check.said"; exit "${PIPESTATUS[0]}")
   ended=$?
   first="$(head -n 1 "$TICK_WORK/check.said" | tr -d '\r')"
   case "$ended:$first" in
@@ -314,7 +329,7 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed accept
+  local next megabytes count listed accept cut_pull level
   while [ $# -gt 0 ]; do
     case "$1" in
       --digest) [ $# -ge 2 ] || { echo "--digest needs the digest the schedule entry carries: stop" >&2; return 2; }; given="$2"; shift 2 ;;
@@ -476,12 +491,25 @@ main() {
     printf 'NOTE paused: the orders say paused yes: nothing is read or done until the person changes them\n' | put "$notes.out"
     beat 0; echo "paused"; return 0
   fi
-  # The private check of the newest acceptance due, run here (never by a session, which reads only its word in the .out).
-  if [ "$code" = 10 ] && [ "$PUBLISH" = yes ] && [ -f "$base.seen/check" ]; then
-    accept="$(grep -a -m 1 -E '^DUE accept key=accept:[0-9a-f]{12} ' "$TICK_WORK/out" | grep -o -E ' commit=[0-9a-f]{40}( |:)' | head -n 1)"
-    accept="${accept# commit=}"; accept="${accept:0:40}"
-    if [[ "$accept" =~ ^[0-9a-f]{40}$ ]]; then
-      private_check "$accept"
+  # A cut's pull request the cutter opened and nobody merged yet: an item of the tick's own (DUE cut), so that the session
+  # steps it even when due has nothing else to say.
+  cut_pull="$HOME/.hive/cutter/${lower/\//__}/pull"
+  if [ "$code" = 0 ] || [ "$code" = 11 ] || [ "$code" = 10 ]; then
+    if [ -f "$cut_pull" ] && [ ! -L "$cut_pull" ] && [[ "$(head -c 100 "$cut_pull")" =~ ^([1-9][0-9]{0,9}|pending)\ ([0-9a-f]{40}) ]]; then
+      level=DUE
+      case " $TOLD_LINE " in *" --told cut:${BASH_REMATCH[1]} "*) level=HELD ;; *) code=10 ;; esac
+      printf '%s cut key=cut:%s pr=%s commit=%s: a cut'"'"'s pull request is open: cutter.sh merge steps it\n' "$level" "${BASH_REMATCH[1]}" \
+        "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >> "$TICK_WORK/out"
+    fi
+  fi
+  # The private check of the newest acceptance due, run here (never by a session, which reads only its word in the .out). Only
+  # the tick's own NOTE check line counts: any other is taken out first.
+  grep -a -v '^NOTE check ' "$TICK_WORK/out" > "$TICK_WORK/out.clean"; mv -f "$TICK_WORK/out.clean" "$TICK_WORK/out"
+  if [ "$code" = 10 ] && [ "$PUBLISH" = yes ] && [ -f "$TICK_WORK/check" ]; then
+    accept="$(grep -a -m 1 -E '^DUE accept key=accept:[0-9a-f]{12} task=[^ ]+ commit=[0-9a-f]{40} ' "$TICK_WORK/out")"
+    if [[ "$accept" =~ ^DUE\ accept\ key=accept:([0-9a-f]{12})\ task=[^\ ]+\ commit=([0-9a-f]{40})\  ]] && [ "${BASH_REMATCH[2]:0:12}" = "${BASH_REMATCH[1]}" ]; then
+      accept="${BASH_REMATCH[2]}"
+      private_check "$accept" "$(head -n 1 "$TICK_WORK/orders.said" | grep -o -E 'published=[0-9a-f]{40}' | cut -d= -f2)"
       [ -z "$CHECKED" ] || printf 'NOTE check commit=%s result=%s reason=%s: the private check of that commit, run by the tick\n' \
         "$accept" "${CHECKED%% *}" "${CHECKED#* }" >> "$TICK_WORK/out"
     fi
@@ -548,7 +576,10 @@ bounded_run() {  # bounded_run SECONDS COMMAND…: the command (its input and ou
   "$@" &
   pid_=$!
   while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do sleep 1; waited_=$((waited_ + 1)); done
-  if kill -0 "$pid_" 2>/dev/null; then kill "$pid_" 2>/dev/null; wait "$pid_" 2>/dev/null; return 124; fi
+  if kill -0 "$pid_" 2>/dev/null; then
+    kill "$pid_" 2>/dev/null; sleep 2; kill -KILL "$pid_" 2>/dev/null  # (a command that would not stop on TERM: killed)
+    wait "$pid_" 2>/dev/null; return 124
+  fi
   wait "$pid_"
 }
 

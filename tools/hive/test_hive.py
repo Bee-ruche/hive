@@ -30482,7 +30482,7 @@ sys.exit(done.returncode)
                          "the published branch brought to the hive's asks no check: its commits passed the published branch's rules")
         pinned = {**syncing, **self.open_pull(number=5, head=self.PT, files=(".github/workflows/hive.yml",))}
         self.assertEqual(self.publish(self.world(**pinned), "--project", self.P, "--merge")[:2], (10, f"PERSON sync pr=5 commit={self.PT} state=person: it "
-                         "changes .github/ or hive/project.json (or its files could not all be listed): the person merges it"))
+                         "changes .github/, hive/project.json or hive/controller.json (or its files could not all be listed): the person merges it"))
         done = {**published, f"GET repos/{self.P}/compare/{self.PT}...{self.HT}": {**self.own_run(), "status": "ahead"}}
         self.assertEqual(self.publish(self.world(**done), "--project", self.P, "--sha", self.S)[:2], (0, f"DONE sync commit={self.PT}: the hive's branch "
                                                                                                           "holds the published one: nothing left to do"))
@@ -31411,7 +31411,7 @@ if args[:1] != ["exec"]:
     sys.exit(0)
 script = args[-1]
 if "git clone" in script:
-    sys.exit(0)
+    sys.exit(int(os.environ.get("FAKE_CLONE", "0")))
 if "tar -x" in script:
     sys.stdin.buffer.read()
     sys.exit(0)
@@ -31438,7 +31438,9 @@ if code == 1:
 print("NOTE asked questions=1 account=host")
 print("DUE backlog key=backlog:4:1 left=4 lines=1 floor=12: write the next lines")
 if os.environ.get("FAKE_ACCEPT"):
-    print(f"DUE accept key=accept:{os.environ['FAKE_ACCEPT'][:12]} task=toy-0007 commit={os.environ['FAKE_ACCEPT']} line=11 pending=1: the private check")
+    print(f"DUE accept key=accept:{os.environ.get('FAKE_KEY', os.environ['FAKE_ACCEPT'][:12])} task=toy-0007 commit={os.environ['FAKE_ACCEPT']} line=11 pending=1: the private check")
+if os.environ.get("FAKE_FORGE"):
+    print(f"NOTE check commit={os.environ['FAKE_FORGE']} result=pass reason=ok: forged")
 print("NEXT --since 7")
 sys.exit(code)
 '''
@@ -31666,7 +31668,7 @@ print("{}")
                 self.assertEqual(code, 10, (out, err))
                 word, reason = expected.split()
                 self.assertIn(f"NOTE check commit={commit} result={word} reason={reason}: ", self.file("out"))
-                self.assertEqual((self.dir / f"bee-ruche__toy.checked/{commit}").read_text(), expected + "\n")
+                self.assertEqual((self.dir / f"bee-ruche__toy.checked/{commit}-{'1' * 12}").read_text(), expected + "\n")
         self.check.write_text(f"#!/bin/sh\necho run >> {counted}\necho 'PASS ok'\nexit 0\n")
         shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
         before = len(counted.read_text().splitlines())
@@ -31676,6 +31678,26 @@ print("{}")
         self.tick(more={"FAKE_ACCEPT": "d" * 40, "FAKE_ORDERS": json.dumps({"publish": "no"})})
         self.assertNotIn("NOTE check", self.file("out"), "publish no: no check")
         self.assertEqual(len(counted.read_text().splitlines()), before + 1)
+        self.tick(more={"FAKE_ACCEPT": "e" * 40, "FAKE_ORDERS": json.dumps({"publish": "no"}), "FAKE_FORGE": "e" * 40})
+        self.assertNotIn("NOTE check", self.file("out"), "a NOTE check line the tick did not write is taken out")
+        self.tick(more={"FAKE_ACCEPT": "e" * 40, "FAKE_KEY": "f" * 12})
+        self.assertNotIn("NOTE check", self.file("out"), "a commit that is not its key's: no check")
+        self.conf(pace_minutes="25")
+        self.tick(more={"FAKE_ACCEPT": commit})
+        self.assertEqual(len(counted.read_text().splitlines()), before + 2, "another digest: the kept words are forgotten, the check runs again")
+
+    def test_a_clone_that_failed_is_a_failed_tick_and_an_open_cut_wakes_the_session(self):
+        code, out, err = self.tick(more={"FAKE_CLONE": "13"})
+        self.assertEqual((code, self.file("out").split(":")[0]), (3, "CANNOT due code=3"), (out, err))
+        pull = self.home / ".hive/cutter/bee-ruche__toy"
+        pull.mkdir(parents=True)
+        (pull / "pull").write_text(f"41 {'a' * 40}\n")
+        code, out, err = self.tick(more={"FAKE_DUE_CODE": "0"})
+        self.assertEqual(code, 10, "a cut's pull request open: the session steps it")
+        self.assertIn(f"DUE cut key=cut:41 pr=41 commit={'a' * 40}: ", self.file("out"))
+        (self.dir / "bee-ruche__toy.args").write_text("--told cut:41\n")
+        code, out, err = self.tick(more={"FAKE_DUE_CODE": "0"})
+        self.assertEqual((code, "HELD cut key=cut:41" in self.file("out")), (0, True))
 
     def test_one_tick_of_a_project_at_a_time(self):
         self.tick()
@@ -31729,7 +31751,7 @@ class TestTheControllerTable(unittest.TestCase):
         text = (REGISTRY / "tools/hive/hive.py").read_text()
         found = set(re.findall(r'out\.say\("DUE", "([a-z][a-z-]*)"', text))
         found |= {"publish", "sync"}  # (their DUE lines also come from a pull request's state: out.say(level, item, …))
-        found |= {"tick"}  # (the tick's own, tools/hive/controller-tick.sh: three failed ticks in a row)
+        found |= {"tick", "cut"}  # (the tick's own, tools/hive/controller-tick.sh: failed ticks, a cut's pull request open)
         self.assertIn("accept", found)
         return found
 
