@@ -2255,6 +2255,13 @@ class TestExactThroughTheJudge(unittest.TestCase):
             stats.show_table(report_)
         return shown.getvalue()
 
+    def test_the_table_shows_a_figure_B_gives_no_value_of(self):
+        """A throughput is None when its processor time reads 0: the table says « - » for B, and the judgement goes on."""
+        metrics = judge.metrics_section([("throughput", "higher", "MB/s")], (), {"A": [{"throughput": 2.0}] * 3,
+                                                                                  "B": [{"throughput": None}] * 3}, [], 3)
+        line = [l for l in self.table({"metrics": metrics}).splitlines() if l.startswith("throughput")]
+        self.assertRegex(line[0], r"^throughput +2\.000 +- +- ")
+
 
 class TestReport(unittest.TestCase):
     """report.py (ruche-0038): the report's figures are read strictly, and the report itself within bounds."""

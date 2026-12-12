@@ -69,6 +69,7 @@ GRACE = 30               # a container ends itself this many seconds after its t
 OVERHEAD = 10            # seconds counted for one container's start and end: allowed on top of its bound for Docker's start-up (launch)
 SEED = re.compile(r"[0-9a-f]{64}")
 STATE = {}               # what the report says of a judgement that stops: the step, the seed
+SHARED = []              # the manifest's reference paths a candidate's build also gets (shared_with_skeleton), said after the outcome
 
 
 class TipFault(JudgeError):
@@ -304,11 +305,22 @@ def only_the_unit_differs(tip, candidate, files):
 
 @contextlib.contextmanager
 def bounded_folder(path, megabytes):
-    """A folder a container may write in, of bounded size: a memory file system of its own, gone when the step ends
-    (container.bounded: a failure to give it back is an error after a step that went well, and is said in the log, never
-    put in the place of the outcome, after a step that stopped)."""
-    with container.bounded(path, megabytes, 16384) as folder:
-        yield folder
+    """A folder a container may write in, of bounded size: a memory file system of its own, gone when the step ends. A
+    failure to give it back is an error after a step that went well; after a step that stopped (a refusal, an error, the
+    judge's stop), it is said in the log, and the step's own outcome stands (as container.bounded does)."""
+    os.mkdir(path)
+    container.mount_point("mount", "-t", "tmpfs", "-o", f"size={megabytes}m,nr_inodes=16384,mode=0777,nosuid,nodev", "tmpfs", path)
+    try:
+        yield path
+    except BaseException:
+        try:
+            container.mount_point("umount", path)
+            os.rmdir(path)
+        except (JudgeError, OSError) as error:
+            log(f"a bounded folder could not be given back ({clean(str(error), 300)}): the judgement's own outcome stands")
+        raise
+    container.mount_point("umount", path)
+    os.rmdir(path)
 
 
 def launch(docker, command, mounts, pids, seconds, blame, what, entry=None):
@@ -503,6 +515,7 @@ def judge(args, work):
     needed = budget(manifest)
     if needed > args.budget:
         raise JudgeError(f"the manifest's bounds add up to {needed} s, above the {args.budget} s a judgement of this project is given")
+    SHARED[:] = shared_with_skeleton(manifest)
     tip_is_ready(args.tip, unit["files"])
     judgement = Judgement(image_of(manifest), manifest, work)
     if not args.tip_itself:  # what can be told of a candidate without running anything is told first
@@ -629,6 +642,7 @@ def main(argv=None):
     work = tempfile.mkdtemp(prefix="reference-", dir=args.workdir)
     os.chmod(work, 0o755)
     signal.signal(signal.SIGTERM, stopped)  # (told to stop: what it mounted unmounted, its containers and folder removed)
+    SHARED.clear()
     try:
         figures = judge(args, work)
     finally:
@@ -638,9 +652,8 @@ def main(argv=None):
             shutil.rmtree(work, ignore_errors=True)
     write_report(args.json, {"kind": "reference", "code": 0, "unit": args.unit, **STATE, **figures})
     log(f"correct: {figures}")
-    shared = shared_with_skeleton(read_manifest(args.tip))  # (said after the outcome: a stop's reason stays the first line)
-    if shared:
-        log("note: the manifest's reference paths also in a candidate's build (the skeleton), each to be meant: " + ", ".join(shared))
+    if SHARED:  # (said after the outcome: a stop's reason stays the first line)
+        log("note: the manifest's reference paths also in a candidate's build (the skeleton), each to be meant: " + ", ".join(SHARED))
     return 0
 
 

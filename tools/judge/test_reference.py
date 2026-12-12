@@ -595,6 +595,24 @@ class TestToldToStop(Base):
         self.assertFalse(folder.exists())
         installed.assert_called_once_with(reference.signal.SIGTERM, reference.signal.SIG_IGN)
 
+    def test_a_folder_not_given_back_keeps_a_stopped_steps_outcome_and_is_an_error_after_one_that_went_well(self):
+        folder = self.root / "out"
+
+        def busy(*command, timeout=None):
+            if command[0] == "umount":
+                raise JudgeError("umount of a folder failed: target is busy")
+        with mock.patch.object(reference.container, "mount_point", side_effect=busy):
+            refusal = Refusal("the candidate's own")
+            with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(Refusal) as raised:
+                with reference.bounded_folder(str(folder), 16):
+                    raise refusal
+            self.assertIs(raised.exception, refusal)
+            self.assertIn("a bounded folder could not be given back", said.getvalue())
+            folder.rmdir()
+            with self.assertRaisesRegex(JudgeError, "target is busy"):
+                with reference.bounded_folder(str(folder), 16):
+                    pass
+
     def test_main_installs_it_before_judging(self):
         before = reference.signal.getsignal(reference.signal.SIGTERM)
         self.addCleanup(reference.signal.signal, reference.signal.SIGTERM, before)

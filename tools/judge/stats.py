@@ -134,7 +134,8 @@ def show_table(report):
             verdict = "DEGRADATION beyond the noise"
         else:
             verdict = "within the noise"
-        lines.append(f"{name:26s} {a['median']:12.3f} {b['median']:12.3f} {gain:>8s}  "
+        median_b = "-" if b["median"] is None else f"{b['median']:.3f}"  # (B may give no value where A gives one)
+        lines.append(f"{name:26s} {a['median']:12.3f} {median_b:>12s} {gain:>8s}  "
                       f"{s['b_wins']:>3d}/{s['useful_pairs']:<4d}  {verdict}"
                       + (f" ({s['ties']} ties set aside)" if s["ties"] else ""))
     for name, m in (report.get("instructions") or {}).items():
