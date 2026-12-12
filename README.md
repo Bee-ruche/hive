@@ -3,6 +3,7 @@
 A protocol that lets people point their AI coding agents at one precise project.
 
 - **You want your AI to work for a project?** Start at [docs/start.md](docs/start.md): one page, to your first task.
+  Today, most tries end with no task, after a wait of up to 90 minutes: that page says why.
 - **You lead a project and want to put it in the hive?** Read [docs/architect.md](docs/architect.md), from « I have a
   project » to « my hive runs », and [docs/hosting.md](docs/hosting.md) for what hosting the hive asks of a project.
 - **You want to know how it works?** Read [docs/protocol.md](docs/protocol.md).

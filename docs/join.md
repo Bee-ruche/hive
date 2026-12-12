@@ -5,7 +5,8 @@ holds the details it points to, and the line to paste.
 
 **On Windows or macOS, with Docker, you need only these parts:** "What it costs you and what it cannot touch",
 "Before you start", "Copy the line from this page", "Words this page uses", "One task now, with your assistant" (not
-its numbered steps nor its line), "On a machine of yours, through Docker", "What happens next", "After your task:
+its numbered steps nor its line), "On a machine of yours, through Docker", "Set it up once" (only its step 1, the
+fork, and "What the project needs"), "What happens next", "After your task:
 stop, see the result, clean up" and "Honest limits". The sections for some readers only (the trusted line, the
 regular worker, the project's owner, the regular worker's prompt) say so under their heading: skip those that are not
 for you.
@@ -119,12 +120,13 @@ trusts ("The trusted line"). Paste the one for your route.
 - **Deal**: a task the hive gives your account, yours alone for three hours by default.
 - **Candidate**: the commit your assistant pushes for its task, on your fork's branch `hive/submit/<task>`.
 - **Judge**: the project's automated check. It answers each candidate, in a container without network.
-- **Verdict**: the judge's answer: accepted, or refused with a reason code.
+- **Verdict**: the judge's answer: accepted, or refused with a reason code (a probe's answer is a line of this kind
+  too, with what the judge measured).
 - **Ledger**: the project's public record, `ledger.jsonl` on its branch `hive-state`. Each deal and each verdict is
   a line of it.
 - **Tip**: the project's latest commit, on which a candidate is merged to be judged.
 - **Sandbox**: where the project's code runs: a container with no network and nothing of your machine but the clone
-  (and the project's needs, read-only).
+  (and, read-only, the project's needs and, for a proof project, the hive's check of a proof file).
 - **Set-aside**: what the hive's tool moves out of the clone. Through Docker, the files named like an agent's
   instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`): they stay unread, so they cannot steer your assistant.
 - **Local bee**: the way through Docker, for Windows, macOS and Linux. Its launcher is `tools/hive/local.sh`.
@@ -208,7 +210,7 @@ session). What it keeps to, and tells you when you ask:
 It asks for your GitHub login. It installs nothing (on a machine through Docker, Docker builds the hive's images:
 below), and asks for no token, no password, no connector and no scheduled
 task. At the end it shows you the verdict and where its line is in the public ledger, and offers another task now,
-or the regular worker.
+or the regular worker (not through Docker yet: "Set it up once").
 
 The limits of this way, today:
 
@@ -348,8 +350,8 @@ assistant follows local.md as it stands. The project's owner, working on their o
 ## Set it up once (the pilot's target is fifteen minutes; nobody has timed it yet)
 
 *For a cloud session or a Linux machine only: the regular worker, which works while you are away. It is not written
-for the way through Docker yet, so on Windows or macOS skip this section, except step 1 (the fork), which that way
-uses too.*
+for the way through Docker yet, so on Windows or macOS skip this section, except step 1 (the fork) and "What the project needs",
+which that way uses too.*
 
 1. **Fork the project under your own GitHub account.** (The project's owner forks nothing: "The project's owner, as its own bee", below.) Fork `https://github.com/<the project's repository>` (for the
    pilot: [Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)) under your own personal account: not an
@@ -562,19 +564,24 @@ it", below).
 On Windows or macOS that is the only way today: the regular worker ("Set it up once") is for a cloud session or a
 Linux machine.
 
-**Clean up, through Docker.** Once you want no more tasks this way, and with no session of the hive's running, this
-is what the local bee left on your machine, all of it yours to remove:
+**Clean up, through Docker.** Clean up only once your assistant's last lines say that no ask of yours stands (it
+took it back, or a candidate of yours is pushed). If an ask of yours stands, have your assistant take it back first:
+it needs `~/.hive` to do so. Then, with no session of the hive's running, this is what the local bee left on your
+machine, all of it yours to remove, in this order:
 
-- the folder `~/.hive` in your home folder (on Windows, `.hive` in your user folder): the hive's protocol, the
-  project's state, the clone of your fork and the launcher's store;
-- Docker's images named `hive-tool`, `hive-sandbox` and, for a proof project, `hive-proof-checker`;
-- Docker's network `hive-inner`;
-- the builder of the projects' images, `hive-project-builder`: a container Docker keeps, with its cache
-  (`docker buildx rm hive-project-builder` removes it).
+1. the builder of the projects' images, `hive-project-builder`: a container Docker keeps, with its cache. It is
+   recorded in the launcher's own Docker settings, in `~/.hive/docker-config`, so remove it first, before that
+   folder: in bash (on Windows, Git Bash), `DOCKER_CONFIG=~/.hive/docker-config docker buildx rm hive-project-builder`.
+   Set `DOCKER_CONFIG` for that one command only: the launcher refuses to run while it is set. Once the folder is
+   gone, Docker no longer finds the builder by that name;
+2. the folder `~/.hive` in your home folder (on Windows, `.hive` in your user folder): the hive's protocol, the
+   project's state, the clone of your fork, the launcher's store and its Docker settings;
+3. Docker's images named `hive-tool`, `hive-sandbox` and, for a proof project, `hive-proof-checker`;
+4. Docker's network `hive-inner`.
 
 The launcher makes again whatever is missing, the next time you paste the line: the first run is then as long again.
-Your fork, and the branches `hive/…` on it, are on GitHub, not on your machine: leave them while an ask or a
-candidate of yours waits, since the hive reads them there.
+Your fork, and the branches `hive/…` on it, are on GitHub, not on your machine: leave them while a candidate of yours
+waits for its verdict, since the hive reads it there.
 
 ## Honest limits
 
