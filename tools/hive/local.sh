@@ -1514,6 +1514,11 @@ protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made:
     if [ "$kind" = made ] && [ -n "$TIP" ] && same_as_tip "$path"; then kind=tip; fi
     # (The tip's own stay in the clone where the last start recorded that the user trusts the project, or owns it:
     # ASIDE_OFF, docs/trusted.md. What a command in the sandbox made or changed goes out of it all the same.)
+    # A pass in tip mode checks nothing of them, and needs not: no command in the sandbox can be writing then. The mark
+    # (PUT_BACK_MARK, « made <commit> <container> ») is written before the sandbox's container is made and cleared only
+    # once that container is gone, as Docker says, and the clone is listed in made mode; while it stands, the next
+    # command removes that container and lists the clone in made mode first (pending_aside). Whoever changes that order
+    # makes this pass keep what a command in the sandbox wrote.
     if [ "$kind" = tip ] && [ -n "$ASIDE_OFF" ]; then continue; fi
     count=$((count + 1))
     if [ "$kind" = tip ]; then
@@ -1818,10 +1823,14 @@ sandbox_run() {  # <docker create's words…>: the container SANDBOXING created 
   SANDBOX_CLIENT=$!
   # (The watchdog holds none of the client's outputs, and takes its sleep away with it when it is stopped. Past the
   # bound: the container removed by its name, even if the launcher was killed with no trap run meanwhile, which ends its
-  # client. It kills no process: a number it kept may be another program's by then.)
+  # client. It kills no process: a number it kept may be another program's by then. A Docker that does not answer is
+  # asked again, three times in all, CONTAINER_SECONDS apart.)
   ( sleeping=""; trap '[ -z "$sleeping" ] || kill "$sleeping" 2>/dev/null; exit 0' TERM
     sleep "$((SANDBOX_SECONDS + CONTAINER_SECONDS))" & sleeping=$!; wait "$sleeping"; sleeping=""
-    remove_sandbox_container "$SANDBOXING" ) < /dev/null > /dev/null 2>&1 &
+    for try in 1 2 3; do
+      ( remove_sandbox_container "$SANDBOXING" ); [ $? -le 1 ] && break  # (removed, or none: done; a stop: again)
+      [ "$try" -eq 3 ] || { sleep "$CONTAINER_SECONDS" & sleeping=$!; wait "$sleeping"; sleeping=""; }
+    done ) < /dev/null > /dev/null 2>&1 &
   SANDBOX_DOG=$!
   wait "$SANDBOX_CLIENT"
   code=$?

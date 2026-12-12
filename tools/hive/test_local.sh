@@ -195,6 +195,8 @@ case "${1:-}" in
       exit 0 ;;
   ps) # (Those containers, by an exact name, an id, or labels; STUB_PS_FAIL: Docker does not answer.)
       [ -z "${STUB_PS_FAIL:-}" ] || exit 1
+      # (Docker not answering as many times as ps-fails says, then answering again.)
+      if [ -s "$S/ps-fails" ] && [ "$(cat "$S/ps-fails")" -gt 0 ]; then echo $(( $(cat "$S/ps-fails") - 1 )) > "$S/ps-fails"; exit 1; fi
       shift; want_name="" want_id="" want_labels=""
       while [ $# -gt 0 ]; do
         case "$1" in
@@ -1243,6 +1245,23 @@ check "a launcher killed with no trap run: its watchdog outlives it and removes 
    && grep -qx "made $DEEP_TIP $CONTAINER" "$PUT_BACK_MARK"'
 [ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
 rm -f "$STUB_DIR/container.$CONTAINER" "$STUB_DIR/labels.$CONTAINER" "$STUB_DIR/id.$CONTAINER" "$PUT_BACK_MARK" "$CLONE/src/CLAUDE.md"
+# The same, Docker not answering the watchdog's first look: it asks again CONTAINER_SECONDS later (the tests' copy: 3 s)
+# and removes the container then.
+printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+rm -f "$STUB_DIR/in-sandbox" "$STUB_DIR/ps-fails"; : > "$STUB_DIR/calls"
+(cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_SANDBOX_LOOP=src/CLAUDE.md bash "$LAUNCHER" sandbox --project Bee-ruche/toy --login alice -- make \
+  < /dev/null > "$T/out" 2> "$T/err") &
+killed=$!
+for i in $(seq 300); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
+kill -9 "$killed" 2>/dev/null; wait "$killed" 2>/dev/null
+echo 1 > "$STUB_DIR/ps-fails"
+LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(cut -d' ' -f3 "$PUT_BACK_MARK" 2>/dev/null)
+CONTAINER_ID=$(printf '%s' "$CONTAINER" | sha256sum | cut -c1-64)
+for i in $(seq 150); do [ -n "$LOOPER" ] && ! kill -0 "$LOOPER" 2>/dev/null && break; sleep 0.2; done
+check "the watchdog, Docker not answering its first look: asked again, the container removed by its name" eval \
+  '[ -n "$LOOPER" ] && ! kill -0 "$LOOPER" 2>/dev/null && [ "$(cat "$STUB_DIR/ps-fails")" = 0 ] && grep -qx "rm -f $CONTAINER_ID" "$STUB_DIR/calls"'
+[ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
+rm -f "$STUB_DIR/ps-fails" "$STUB_DIR/container.$CONTAINER" "$STUB_DIR/labels.$CONTAINER" "$STUB_DIR/id.$CONTAINER" "$PUT_BACK_MARK" "$CLONE/src/CLAUDE.md"
 # The launcher stopped with its trap run (TERM, as an assistant's tool ends a command) while its command runs on: the
 # container outlives its client, so leave removes it first, by its name, and waits for it, then lists the clone: nothing
 # it writes after is left there, and the mark goes only then.
