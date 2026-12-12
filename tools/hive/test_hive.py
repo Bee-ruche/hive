@@ -32885,7 +32885,7 @@ class TestTheControllerTool(unittest.TestCase):
         filled.write_text(filled.read_text() + "# a line written after the person's yes\n")
         code, out, err = self.tool("digest", self.P)
         self.assertEqual(code, 2, "the check changed since the person read it: no digest")
-        self.assertIn("changed since you read it", err)
+        self.assertIn("changed since", err, "refused: by controller.sh, or first by the tick its digest asks")
 
     def test_release_is_the_persons_at_their_terminal(self):
         commit = "d" * 40
