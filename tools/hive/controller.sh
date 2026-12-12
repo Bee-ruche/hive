@@ -20,6 +20,8 @@ set -u
 export LC_ALL=C
 
 stop() { echo "controller.sh: $1" >&2; exit 2; }
+file_sha256() { if command -v sha256sum > /dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi | cut -c1-64; }
+confirmed_sha() { local line=""; [ ! -f "$base.check-confirmed" ] || IFS= read -r line < "$base.check-confirmed"; printf '%s' "$line"; }
 
 confirm() {  # confirm WHAT: the person's own yes, typed at their terminal; no terminal (an AI's shell, a schedule): refused
   local said=""
@@ -56,6 +58,10 @@ digest() {  # the tick's own reading: its digest line, or its CANNOT line and th
 case "$command" in
   digest)
     [ $# -eq 0 ] || stop "digest takes the project alone"
+    check="$(grep -a -m 1 '^private_check=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
+    if [ -n "$check" ] && [ -f "$base.check-confirmed" ] && [ "$(file_sha256 "$check" 2>/dev/null)" != "$(confirmed_sha)" ]; then
+      stop "the private check changed since you read it: controller.sh set $project private_check=$check shows it again, for your yes"
+    fi
     found="$(digest)" || exit 2
     confirm "The digest of $conf and of the private check it names, for the schedule entry you install."
     printf 'digest %s\n' "$found"
@@ -69,27 +75,66 @@ case "$command" in
     [ -f "$conf" ] && [ ! -L "$conf" ] || stop "no config at $conf (a plain file): the bootstrap writes it"
     before="$(grep -a -m 1 "^$key=" "$conf" | tr -d '\r')"
     after=""; [ -z "$value" ] || after="$key=$value"
-    [ "$before" != "$after" ] || { echo "$key: already ${after:-absent}: nothing changes"; exit 0; }
+    shown=""
+    if [ "$key" = private_check ] && [ -n "$value" ]; then  # (the bytes shown are the bytes kept: a copy read once)
+      [ -f "$value" ] && [ ! -L "$value" ] || stop "private_check: $value is not a plain file of this machine"
+      shown="$(mktemp "$base.check-shown.XXXXXX")" && cp "$value" "$shown" || { rm -f "${shown:-}"; stop "private_check: $value could not be read"; }
+      trap 'rm -f "$shown"' EXIT
+      # (the same path, its bytes changed since the person's yes: read again, not "nothing changes")
+      [ "$before" != "$after" ] || [ "$(file_sha256 "$shown")" != "$(confirmed_sha)" ] || { echo "$key: already $after, read as it is: nothing changes"; exit 0; }
+    else
+      [ "$before" != "$after" ] || { echo "$key: already ${after:-absent}: nothing changes"; exit 0; }
+    fi
     echo "in $conf:"
     echo "  - ${before:-$key (absent)}"
     echo "  + ${after:-$key (absent)}"
+    if [ "$key" = private_check ] && [ -n "$value" ]; then  # (it runs on this machine: the person reads what they say yes to)
+      # (the project's part alone when the rest is the hive's skeleton beside this script, byte for byte; else the whole)
+      if grep -q -E '^# -+ FILLED by the bootstrap' "$shown" && grep -q -E '^# -+ FILLED \(end\)' "$shown" && [ -f "$here/private-check.sh" ] \
+         && cmp -s <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$shown") \
+                   <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$here/private-check.sh"); then
+        echo "the part of $value written for this project, which runs on this machine (the rest is the hive's skeleton):"
+        sed -n '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/p' "$shown" | head -n 400 | tr -c '\n\t -~' '?'
+        lines="$(sed -n '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/p' "$shown" | wc -l | tr -d ' ')"
+        [ "${lines:-0}" -le 400 ] || echo "(and $((lines - 400)) more lines of it, not shown here: read them in $value before your yes)"
+      else
+        echo "the whole of $value, which runs on this machine:"
+        head -n 400 "$shown" | tr -c '\n\t -~' '?'
+        lines="$(wc -l < "$shown" | tr -d ' ')"
+        [ "${lines:-0}" -le 400 ] || echo "(and $((lines - 400)) more lines, not shown here: read them in $value before your yes)"
+      fi
+    fi
     confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
     # One set at a time; the new config made beside the old one and put in its place by a rename; the old one kept to put back.
     mkdir "$base.set-lock" 2> /dev/null || stop "another set of this project goes ($base.set-lock: remove it if none does)"
-    trap 'rm -f "${new:-}"; rmdir "$base.set-lock" 2> /dev/null' EXIT
+    trap 'rm -f "${new:-}" "${shown:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
     new="$(mktemp "$conf.new.XXXXXX")" || stop "the new config could not be written"
     { grep -a -v "^$key=" "$conf" | tr -d '\r'; [ -z "$after" ] || printf '%s\n' "$after"; } > "$new" || stop "the new config could not be written"
-    cp -p "$conf" "$conf.previous" && mv -f "$new" "$conf" || stop "the new config could not be put in place"
+    # (the private check the person read and said yes to: the SHA-256 of the bytes shown, which digest and the tick hold it
+    # to; put in place with the config, and put back with it)
+    had_record=0; [ ! -f "$base.check-confirmed" ] || { cp -p "$base.check-confirmed" "$base.check-confirmed.previous" && had_record=1; } \
+      || stop "the private check's record could not be kept"
+    if [ -n "$shown" ]; then
+      sum="$(file_sha256 "$shown")"; [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || stop "the private check's SHA-256 could not be made"
+      printf '%s\n' "$sum" > "$base.check-confirmed.new" && mv -f "$base.check-confirmed.new" "$base.check-confirmed" \
+        || stop "the private check's SHA-256 could not be kept"
+    fi
+    if ! { cp -p "$conf" "$conf.previous" && mv -f "$new" "$conf"; }; then
+      if [ "$had_record" = 1 ]; then mv -f "$base.check-confirmed.previous" "$base.check-confirmed"; else rm -f "$base.check-confirmed"; fi
+      stop "the new config could not be put in place"
+    fi
     if ! found="$(digest)"; then
       mv -f "$conf.previous" "$conf"
+      if [ "$had_record" = 1 ]; then mv -f "$base.check-confirmed.previous" "$base.check-confirmed"; else rm -f "$base.check-confirmed"; fi
       stop "the tick's rules refuse it (its line above): the config is as it was"
     fi
+    rm -f "$base.check-confirmed.previous"
     echo "changed in $conf."
     printf 'new digest %s\n' "$found"
     echo "the scheduled tick now refuses (CANNOT conf) until the person puts the new digest in its entry:"
     printf '  os-scheduler: bash %s/controller-run.sh %s --digest %s\n' "$here" "$project" "$found"
     printf '  ai-scheduler: step 0 of the task'"'"'s prompt: bash %s %s --digest %s\n' "$tick" "$project" "$found"
-    echo "(to go back: mv $conf.previous $conf, and the old entry holds again)" ;;
+    echo "(to go back: mv $conf.previous $conf, and the old entry holds again; a private check changed: set it again, for your yes)" ;;
   release)  # (a commit a check failed or the reviewer held, which the person read: publish.sh may publish past it again)
     [ $# -eq 1 ] && [[ "$1" =~ ^[0-9a-f]{40}$ ]] || stop "release takes the commit, forty hexadecimal digits"
     held="$(head -n 1 "$base.reviewed/$1" 2>/dev/null)"

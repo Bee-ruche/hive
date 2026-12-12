@@ -984,20 +984,34 @@ install it.
    above it that divides 60 for cron), `tick_timeout` (`900`: the image's first build takes minutes), and the values of
    step 1. Then `bash ~/.hive/controller/hive/tools/hive/controller.sh digest <owner/name>`: its rules must hold.
 3. **The orders.** Propose each order with its default and one line on why for this project (`docs/controller.md`,
-   "The standing orders"; `docs/settings-guide.md`): `publish` no until the private check of step 4 passes its runs (then
-   proposed `yes` by a second pull request, step 4, which the person merges or not); `records_cross` on for a records judge, off otherwise; `measure` ask; `pin` ask; `alarm_hours` 6
+   "The standing orders"; `docs/settings-guide.md`): `publish` no (no private check exists yet; once the check gives
+   `PASS` and `FAIL` where it should, step 4, `yes` is proposed by a second pull request, which the person merges or not);
+   `records_cross` on for a records judge, off otherwise; `measure` ask; `pin` ask; `alarm_hours` 6
    (a working day's morning sees what waited the night). Write all eleven keys in the file, each with its value said
    (`publish`, `revert`, `cut`, `recut_released`, `records_cross`, `regressions`, `pin`, `measure`, `report`, `paused`,
    `alarm_hours`), never one left to its default unsaid, and show the file whole: the architect's « oui » is to what runs.
    Then open its pull request on `<published>`, which the person merges (a change of the controller's orders is theirs,
    as the settings are).
-4. **The private check.** Write the command (outside the repository) that checks an accepted commit as the charter's
-   procedure says, by the contract `docs/controller.md` gives ("The private check, run by the tick"); name it in the
-   config (`controller.sh set <owner/name> private_check=<its whole path>`); run it on the current tip (it must print
-   `PASS` and end with 0) and, where the project has one, on a commit known to be wrong (`FAIL`, 1). Then print the
-   digest again (`controller.sh digest <owner/name>`): it covers the check, and the entry of step 5 carries this one.
-   Then propose `publish: yes` by a second pull request on the orders, which the person merges or not. Without a
-   check, `publish` stays `no` and every acceptance is told to the person.
+4. **The private check.** When the hive's clone at the advised commit holds no `tools/hive/private-check.sh`, stop here
+   and say so: the check waits for a hive that holds its skeleton. Otherwise copy it,
+   `cp ~/.hive/controller/hive/tools/hive/private-check.sh ~/.hive/controller/<owner>__<name>.check`, and fill its part
+   between the two FILLED lines alone, by the recipe of the project's kind (`docs/controller.md`, "The private check,
+   run by the tick"): the project, its sandbox's folder, the paths it protects that the check reads, `IGNORED` (the
+   changed paths no unit owns that the check may leave, named one by one: `hive/tasks.jsonl hive/backlog.jsonl`, never a
+   pattern that would hide `hive/project.json` or `hive/controller.json`), `unit_of` from the charter's units,
+   `check_unit` around the project's own sandbox and its bee check (the unit's code in `sandbox`, the cases, the
+   expected answers and the comparison in `sandbox_trusted`, which alone sees the held-out file), more cases than the
+   bee's and seeds from `seed`. That part runs on the person's machine: the person reads it whole and types their yes to
+   it, at their terminal, when they name it in the config (`controller.sh set <owner/name> private_check=<its whole
+   path>`, which shows it); a yes an AI relays is not one. Run it with the architect, as the tick runs it, on the last
+   acceptance against the published branch's tip (`PASS`, 0), and on a commit known to be wrong: one of the project's,
+   or one you make in a scratch clone that breaks the same unit (`FAIL`, 1). For that one, set git's
+   `url.<that clone>.insteadOf https://github.com/<owner/name>` in a scratch HOME, and keep Docker's own settings
+   (`~/.docker`) reachable there. Its first build of the sandbox's image takes minutes, which this run spends once,
+   before any tick. A kind the skeleton does not yet serve (`docs/controller.md` says which) gets a check written by
+   hand to the same contract. Then print the digest again (`controller.sh digest <owner/name>`): it covers the check,
+   and the entry of step 5 carries this one. Then propose `publish: yes` by a second pull request on the orders, which
+   the person merges or not. Without a check, `publish` stays `no` and every acceptance is told to the person.
 5. **The schedule**, in the cheapest mode the machine offers (`docs/controller.md`, "The schedule": the entries of
    cron, launchd and the Task Scheduler, word for word):
    - **the system's scheduler and a headless AI** (a quiet tick costs no model call): print the one entry for the

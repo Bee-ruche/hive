@@ -32502,6 +32502,246 @@ class TestTheStandingOrders(unittest.TestCase):
                 self.assertEqual(hive.due_touches(str(repo), base, head), person, path)
 
 
+class TestThePrivateCheck(unittest.TestCase):
+    """tools/hive/private-check.sh (docs/controller.md, "The private check, run by the tick"): the skeleton, its part filled
+    as the bootstrap fills it, run with bash in a HOME of the test's own. The project on « GitHub » is a repository of the
+    test's (url.insteadOf); docker is a stand-in that logs its arguments, says what the project printed, writes the
+    trusted comparison's word where /keep is mounted (FAKE_WORD), and ends each run with FAKE_RUN_CODE (the unit's own
+    runs with FAKE_UNIT_CODE when given)."""
+
+    SKELETON = REGISTRY / "tools/hive/private-check.sh"
+    DOCKER = r'''#!/usr/bin/env python3
+import json, os, sys, time
+fake = os.environ["FAKE"]
+args = sys.argv[1:]
+with open(os.path.join(fake, "docker.log"), "a") as log:
+    log.write(json.dumps(args) + "\n")
+if args[:2] == ["image", "inspect"]:
+    sys.exit(int(os.environ.get("FAKE_IMAGE_MISSING", "0")))
+if args[:1] == ["info"]:
+    counted = os.path.join(fake, "info-count")
+    n = int(open(counted).read()) + 1 if os.path.exists(counted) else 1
+    open(counted, "w").write(str(n))
+    sys.exit(1 if str(n) == os.environ.get("FAKE_INFO_FAILS_AT") else 0)
+running = os.path.join(fake, "running")
+def names():
+    return open(running).read().split() if os.path.exists(running) else []
+if args[:1] == ["ps"]:  # (every container « running » holds, whatever the filter: one check's at a time here)
+    print("\n".join(names()))
+    sys.exit(0)
+if args[:2] == ["rm", "-f"]:
+    with open(running, "w") as f:
+        f.write("\n".join(n for n in names() if n not in args[2:]))
+    sys.exit(0)
+if args[:1] == ["run"]:
+    name = args[args.index("--name") + 1]
+    with open(running, "a") as f:
+        f.write(name + "\n")
+    print("the project's own output, which never reaches the check's")
+    mounts = {a.split(",target=")[1].split(",")[0]: a.split("source=")[1].split(",")[0] for a in args if a.startswith("type=bind,")}
+    unit = "/work" in mounts
+    if unit and os.environ.get("FAKE_PLANT"):  # (the unit's code leaves a link where its answers go: to what it must never read)
+        os.symlink("/held-out", os.path.join(mounts["/out"], "answers"))
+    if not unit and "/keep" in mounts and any("/keep/word" in a for a in args) and os.environ.get("FAKE_WORD", "same") != "none":
+        open(os.path.join(mounts["/keep"], "word"), "w").write(os.environ.get("FAKE_WORD", "same") + "\n")
+    time.sleep(int(os.environ.get("FAKE_RUN_SLEEP", "0")))
+    with open(running, "w") as f:
+        f.write("\n".join(n for n in names() if n != name))
+    sys.exit(int(os.environ.get("FAKE_UNIT_CODE", os.environ.get("FAKE_RUN_CODE", "0")) if unit else os.environ.get("FAKE_RUN_CODE", "0")))
+sys.exit(0)
+'''
+    FILLED = '''PROJECT="Owner/toy"
+SANDBOX_DIR="bee/sandbox"
+SAME_PATHS="bee"
+IGNORED="hive/tasks.jsonl notes/a.md"
+HELD_OUT="HELD"
+HELD_OUT_SHA256="DIGEST"
+MEMORY="1g" CPUS="1" PIDS="64" UNIT_SECONDS="UNIT_SECONDS_HERE"
+unit_of() {
+  printf '%s\\n' "$1" | sed -n 's#^port/src/\\([a-z0-9_]*\\)\\.rs$#\\1#p'
+}
+check_unit() {
+  sandbox_trusted sh -c 'echo cases > /in/cases; cp /held-out /keep/expected' cases "$1" "$(seed)" || return 2
+  sandbox sh -c 'cat /in/cases > /out/answers' unit "$1" "$(seed)"
+  sandbox_trusted sh -c 'if cmp -s /keep/expected /out/answers; then echo same; else echo differs; fi > /keep/word' compare "$1" || return 2
+  verdict
+}'''
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="private-check-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home, self.bin, self.repo = self.tmp / "home", self.tmp / "bin", self.tmp / "toy"
+        (self.home / ".hive/controller").mkdir(parents=True)
+        self.bin.mkdir()
+        (self.bin / "docker").write_text(self.DOCKER)
+        os.chmod(self.bin / "docker", 0o755)
+        (self.repo / "bee/sandbox").mkdir(parents=True)
+        (self.repo / "port/src").mkdir(parents=True)
+        (self.repo / "bee/sandbox/Dockerfile").write_text("FROM scratch\n")
+        (self.repo / "port/src/lib.rs").write_text("// lib\n")
+        sh("git", "init", "--quiet", "-b", "main", str(self.repo), cwd=self.tmp)
+        self.published = self.commit("published")
+        (self.repo / "port/src/rstrip.rs").write_text("// the leaf\n")
+        self.accepted = self.commit("a leaf")
+        (self.repo / "bee/sandbox/Dockerfile").write_text("FROM scratch\nRUN true\n")
+        self.sandboxed = self.commit("a change of the sandbox")
+        (self.home / ".gitconfig").write_text(f'[url "{self.repo}"]\n\tinsteadOf = https://github.com/Owner/toy\n')
+        self.held = self.tmp / "held-out.bin"
+        self.held.write_bytes(b"held out\n")
+        self.fill()
+
+    def commit(self, message):
+        sh("git", "add", "-A", cwd=self.repo)
+        sh("git", "commit", "--quiet", "-m", message, cwd=self.repo)
+        return sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+
+    def fill(self, filled=None, digest=None, same="bee", seconds="1200"):
+        text = self.SKELETON.read_text()
+        start, end = text.index("\n", text.index("FILLED by the bootstrap")) + 1, text.index("\n# ---", text.index("FILLED by the bootstrap"))
+        filled = (filled or self.FILLED).replace("HELD_OUT=\"HELD\"", f'HELD_OUT="{self.held}"').replace(
+            "DIGEST", digest or hashlib.sha256(self.held.read_bytes()).hexdigest()).replace(
+            "UNIT_SECONDS_HERE", seconds).replace('SAME_PATHS="bee"', f'SAME_PATHS="{same}"')
+        self.check = self.tmp / "toy.check"
+        self.check.write_text(text[:start] + filled + text[end:])
+        os.chmod(self.check, 0o755)
+
+    def run_check(self, *argv, more=None, wait=True):
+        """(exit code, its word file's text, what it printed) of one run, as the tick runs it: its word to a file."""
+        word = self.tmp / "word"
+        word.unlink(missing_ok=True)
+        argv = (*argv, str(word)) if len(argv) == 2 else argv
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), **(more or {})}
+        if not wait:
+            return subprocess.Popen([shutil.which("bash"), str(self.check), *argv], env=env, cwd=str(self.tmp), stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True)
+        ran = subprocess.run([shutil.which("bash"), str(self.check), *argv], env=env, cwd=str(self.tmp), capture_output=True, text=True, timeout=120)
+        self.assertEqual(ran.stdout, "", "what it prints is read by no one: it prints nothing")
+        return ran.returncode, word.read_text() if word.exists() else "", ran.stderr
+
+    def docker_calls(self):
+        log = self.tmp / "docker.log"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def test_its_word_is_the_comparers_own_and_its_exit_code_agrees(self):
+        code, word, err = self.run_check(self.accepted, self.published)
+        self.assertEqual((code, word), (0, "PASS ok\n"), err)
+        code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_WORD": "differs"})
+        self.assertEqual((code, word), (1, "FAIL unit-differs\n"), "a FAIL is the trusted comparison's own word")
+        for more, why in (({"FAKE_RUN_CODE": "125"}, "Docker that could not run it"), ({"FAKE_RUN_CODE": "137"}, "a kill"),
+                          ({"FAKE_WORD": "none"}, "no word written"), ({"FAKE_WORD": "maybe"}, "another word"),
+                          ({"FAKE_UNIT_CODE": "1"}, "the unit's call failed, and the comparison says the same"),
+                          ({"FAKE_INFO_FAILS_AT": "2"}, "Docker dropped during the unit"),
+                          ({"FAKE_PLANT": "1"}, "a link planted in /out, which the trusted side would follow")):
+            with self.subTest(why=why):
+                (self.tmp / "info-count").unlink(missing_ok=True)
+                code, word, err = self.run_check(self.accepted, self.published, more=more)
+                self.assertEqual(code, 2, (why, word, err))
+                self.assertTrue(word.startswith("CANNOT "), (why, word))
+                self.assertNotIn("FAIL", word, "never a FAIL for what is not the unit's")
+        code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_UNIT_CODE": "1", "FAKE_WORD": "differs"})
+        self.assertEqual((code, word), (1, "FAIL unit-differs\n"), "a unit that fails to build and answers nothing: the comparer says so")
+        log = (self.home / ".hive/controller/owner__toy.check-log").read_text()
+        self.assertIn("the project's own output", log)
+        self.assertEqual(sorted(p.name for p in (self.home / ".hive/controller").iterdir()),
+                         ["owner__toy.check-clone", "owner__toy.check-log"], "its work folder removed")
+
+    def test_the_units_code_and_the_comparison_never_share_a_container(self):
+        self.run_check(self.accepted, self.published, more={"FAKE_IMAGE_MISSING": "1"})
+        calls = self.docker_calls()
+        builds = [c for c in calls if c[:1] == ["build"]]
+        self.assertEqual(len(builds), 1, "the image built once, from the published branch's sandbox")
+        self.assertTrue(builds[0][-1].endswith("/published/bee/sandbox"), builds[0])
+        cases, unit, compare = [c for c in calls if c[:1] == ["run"]]
+        for run in (cases, unit, compare):
+            for words in (["--network", "none"], ["--cap-drop", "ALL"], ["--user", "65534:65534"], ["--pids-limit", "64"], ["--init"],
+                          ["--read-only"], ["--memory", "1g"], ["--memory-swap", "1g"], ["--label", "hive-check-of=owner__toy"]):
+                self.assertIn(" ".join(words), " ".join(run))
+            self.assertTrue(run[run.index("--name") + 1].startswith("hive-check-"))
+        targets = lambda run: {a.split(",target=")[1] for a in run if a.startswith("type=bind,")}
+        self.assertEqual(targets(unit), {"/work,readonly", "/in,readonly", "/out"}, "the unit: its tree, the cases, its answers; nothing else")
+        for trusted in (cases, compare):
+            self.assertEqual(targets(trusted), {"/base,readonly", "/in", "/keep", "/out,readonly", "/held-out,readonly"},
+                             "the trusted side: the published tree, the expected answers, the held-out file, the unit's answers read-only")
+        self.assertEqual(unit[-3:-1], ["unit", "rstrip"])
+        self.assertRegex(unit[-1], r"^[0-9a-f]{64}$", "a seed drawn by the check")
+        self.assertFalse(any("GH_TOKEN" in " ".join(c) for c in calls))
+        self.assertGreaterEqual(len([c for c in calls if c[:1] == ["info"]]), 2, "Docker probed before and after the unit")
+
+    def test_every_changed_path_is_a_units_or_one_it_names(self):
+        for name, word in (("hive/tasks.jsonl", None), ("port/src/lib2.rs", None), ("README.md", "unmapped-path"),
+                           ("hive/controller.json", "unmapped-path"), ("hive/project.json", "unmapped-path"),
+                           ("port/src/a b.rs", "unmapped-path"), ("port/src/café.rs", "unmapped-path"), ("port/src/*.rs", "unmapped-path")):
+            with self.subTest(name=name):
+                sh("git", "checkout", "--quiet", "-B", "trial", self.accepted, cwd=self.repo)
+                (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+                (self.repo / name).write_text("changed\n")
+                commit = self.commit(name)
+                code, said, err = self.run_check(commit, self.published)
+                self.assertEqual((code, said), (0, "PASS ok\n") if word is None else (2, f"CANNOT {word}\n"), err)
+        units = [c[-2] for c in self.docker_calls() if c[:1] == ["run"] and c[-3] == "unit"]
+        self.assertEqual(sorted(set(units)), ["lib2", "rstrip"], "each unit checked, the ignored path checked by none")
+
+    def test_what_it_refuses_to_check(self):
+        for argv, more, filled, digest, word in (
+                ((self.sandboxed, self.published), {}, None, None, "sandbox-changed"),
+                ((self.published, self.published), {}, None, None, "empty-range"),
+                ((self.accepted, "0" * 40), {}, None, None, "commit-not-fetched"),
+                ((self.accepted, "x", str(self.tmp / "word")), {}, None, None, "arguments"),
+                ((self.accepted.upper(), self.published), {}, None, None, "arguments"),
+                ((self.accepted, self.published), {}, None, "0" * 64, "held-out-changed"),
+                ((self.accepted, self.published), {}, "", None, "not-filled"),
+                ((self.accepted, self.published), {"DOCKER_CONTEXT": "remote"}, None, None, "docker-context"),
+                ((self.accepted, self.published), {"FAKE_IMAGE_MISSING": "1"}, None, None, None)):
+            with self.subTest(word=word):
+                if filled == "":
+                    self.check.write_text(self.SKELETON.read_text())
+                else:
+                    self.fill(digest=digest)
+                code, said, err = self.run_check(*argv, more=more)
+                if word is None:
+                    self.assertEqual((code, said), (0, "PASS ok\n"))
+                else:
+                    self.assertEqual((code, said), (2, f"CANNOT {word}\n"), err)
+        self.fill(same="bee/nowhere")
+        self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT same-path-absent\n"), "a path to hold that names nothing")
+        self.fill(same="bee bee/sandbox\tx")
+        self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT same-paths\n"))
+        self.fill(filled=self.FILLED.replace("  sandbox_trusted sh -c 'echo cases", "  return 0\n  sandbox_trusted sh -c 'echo cases"))
+        self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT nothing-run\n"), "a unit no container ran: never a pass")
+        self.fill(filled=self.FILLED.replace("  sandbox_trusted sh -c 'echo cases", "  sandbox sh -c true only \"$1\"; return 0\n  sandbox_trusted sh -c 'echo cases"))
+        self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT unit-unchecked\n"), "no trusted comparison read same: never a pass")
+        shutil.rmtree(self.home / ".hive/controller/owner__toy.check-clone", ignore_errors=True)
+        (self.home / ".hive/controller/owner__toy.check-clone").mkdir()
+        self.fill()
+        self.assertEqual(self.run_check(self.accepted, self.published)[:2], (0, "PASS ok\n"), "an empty folder at the clone's name: made a bare clone")
+
+    def test_sent_term_or_past_its_bound_it_removes_its_containers_at_once(self):
+        ran = self.run_check(self.accepted, self.published, more={"FAKE_RUN_SLEEP": "60"}, wait=False)
+        for _ in range(100):
+            if any(c[:1] == ["run"] for c in self.docker_calls()):
+                break
+            time.sleep(0.1)
+        started = time.monotonic()
+        ran.terminate()
+        out, err = ran.communicate(timeout=30)
+        self.assertLess(time.monotonic() - started, 10, "a TERM is handled at once, not once the container has ended")
+        self.assertEqual((ran.returncode, out), (2, ""))
+        (run,) = [c for c in self.docker_calls() if c[:1] == ["run"]]
+        self.assertIn(["rm", "-f", run[run.index("--name") + 1]], self.docker_calls())
+        self.assertFalse([p for p in (self.home / ".hive/controller").iterdir() if ".check-work." in p.name])
+        self.fill(seconds="2")
+        started = time.monotonic()
+        code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_RUN_SLEEP": "30"})
+        self.assertEqual((code, word), (2, "CANNOT unit-unchecked\n"), "past UNIT_SECONDS: never a FAIL")
+        self.assertLess(time.monotonic() - started, 20)
+        (self.tmp / "running").write_text("hive-check-1-left\n")
+        (self.home / ".hive/controller/owner__toy.check-work.left").mkdir()
+        self.fill()
+        self.assertEqual(self.run_check(self.accepted, self.published)[:2], (0, "PASS ok\n"))
+        self.assertIn(["rm", "-f", "hive-check-1-left"], self.docker_calls(), "what a check killed past the tick's time left, removed")
+        self.assertFalse((self.home / ".hive/controller/owner__toy.check-work.left").exists())
+
+
 class TestTheControllerRun(unittest.TestCase):
     """tools/hive/controller-run.sh (docs/controller.md, "The schedule"): the one command of the schedule's entry. It runs
     the tick beside it and wakes the headless AI only on 10, with the prompt of docs/controller.md read from its own clone,
@@ -32618,6 +32858,7 @@ class TestTheControllerTool(unittest.TestCase):
         TestTheControllerTick.setUp(self)
         shutil.copy(REGISTRY / "tools/hive/controller.sh", self.tmp / "controller.sh")
         shutil.copy(TestTheControllerTick.SCRIPT, self.tmp / "controller-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/private-check.sh", self.tmp / "private-check.sh")  # (the skeleton the shown check is held to)
 
     def tool(self, *argv, answer="yes\n", tty=True):
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
@@ -32668,6 +32909,47 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertIn("not confirmed", err)
         code, out, err = self.tool("digest", self.P, tty=False)
         self.assertEqual((code, re.search(r"[0-9a-f]{64}", out)), (2, None), "no digest printed to a shell with no terminal")
+
+    def test_naming_a_private_check_shows_the_person_what_runs_on_their_machine(self):
+        skeleton = (REGISTRY / "tools/hive/private-check.sh").read_text()
+        filled = self.tmp / "toy.check"
+        filled.write_text(skeleton.replace('PROJECT=""', 'PROJECT="Bee-ruche/toy"  # written for this project'))
+        code, out, err = self.tool("set", self.P, f"private_check={filled}")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn('PROJECT="Bee-ruche/toy"  # written for this project', out, "the part written for the project, shown before the yes")
+        self.assertNotIn("stop_containers()", out, "the hive's own part is not what the person is asked about")
+        record = self.dir / "bee-ruche__toy.check-confirmed"
+        self.assertEqual(record.read_text().strip(), hashlib.sha256(filled.read_bytes()).hexdigest(), "the bytes shown, kept")
+        code, out, err = self.tool("digest", self.P)
+        self.assertEqual(code, 0, ("the bytes the person read: the digest is printed", out, err))
+        code, out, err = self.run_tick(self.P, "--digest", self.digest())
+        self.assertNotIn("CANNOT check", out + err, "the bytes the person read: the tick runs them")
+        code, out, err = self.tool("set", self.P, f"private_check={filled}")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("nothing changes", out, "the same path and the same bytes: no new yes asked")
+        filled.write_text(filled.read_text() + "# a line written after the person's yes\n")
+        code, out, err = self.tool("digest", self.P)
+        self.assertEqual(code, 2, "the check changed since the person read it: no digest")
+        self.assertIn("changed since you read it", err, "controller.sh's own refusal, before the tick is asked")
+        code, out, err = self.run_tick(self.P, "--digest", "0" * 64)
+        self.assertIn("CANNOT check", out + err, "nor does the tick run other bytes than those read")
+        code, out, err = self.tool("set", self.P, f"private_check={filled}")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("a line written after the person's yes", out, "the same path, its bytes changed: shown again for a yes")
+        self.assertEqual(record.read_text().strip(), hashlib.sha256(filled.read_bytes()).hexdigest())
+        self.assertEqual(self.tool("digest", self.P)[0], 0, "read again and said yes to: the digest is printed")
+        # A set the tick's rules refuse: the config, and the record of the check, as they were.
+        kept, conf_before = record.read_text(), self.file("conf")
+        other = self.tmp / "other.check"
+        other.write_text(filled.read_text() + "#\n" * (1 << 19))  # (past the tick's bound: its rules refuse it)
+        code, out, err = self.tool("set", self.P, f"private_check={other}")
+        self.assertEqual(code, 2, (out, err))
+        self.assertEqual((record.read_text(), self.file("conf")), (kept, conf_before), "a refused set changes neither")
+        self.assertEqual(self.tool("digest", self.P)[0], 0, "and the check read before still holds")
+        long = self.tmp / "long.check"  # (a project's part longer than the view: what is not shown is said)
+        long.write_text(skeleton.replace('PROJECT=""', 'PROJECT="Bee-ruche/toy"' + "\n# a line of the project's" * 450))
+        code, out, err = self.tool("set", self.P, f"private_check={long}")
+        self.assertIn("more lines of it, not shown here", out, (code, err))
 
     def test_release_is_the_persons_at_their_terminal(self):
         commit = "d" * 40
