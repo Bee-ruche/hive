@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# The person's tool for the controller's config on this machine (docs/controller.md, "The machine's config"):
+#
+#   controller.sh digest <owner/name>               the digest of the config and the private check as they are now
+#   controller.sh set <owner/name> <key>=<value>    one key of the config changed (an empty value takes an optional key out)
+#   controller.sh show <owner/name>                 the config, the orders the last tick read, its last ticks, what is due
+#
+# set shows the change, has the tick's own rules check the new config (controller-tick.sh --print-digest), and writes it
+# only if they hold; it then prints the new digest and the tick's command line that carries it. The schedule entry the
+# person installed carries the old one, so a scheduled tick refuses with CANNOT conf until the person installs the new
+# entry (with the AI scheduler, a change of the scheduled task, which the app asks the person for): nothing repairs that
+# by itself. The controller's session never runs set: it is the person's, or their AI's at their word.
+#
+# Run it from the controller's clone of the hive (~/.hive/controller/hive): it calls controller-tick.sh beside it.
+# tools/hive/test_hive.py (TestTheControllerTool) runs it.
+{ builtin set +x +v +a; } 2>/dev/null
+builtin unset BASH_ENV ENV CDPATH
+for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
+set -u
+export LC_ALL=C
+
+stop() { echo "controller.sh: $1" >&2; exit 2; }
+
+[ $# -ge 2 ] || stop "controller.sh digest|set|show <owner/name> [<key>=<value>]"
+command="$1" project="$2"
+shift 2
+[[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
+  || stop "the project as owner/name"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || stop "the folder of this script cannot be found"
+tick="$here/controller-tick.sh"
+[ -f "$tick" ] || stop "no controller-tick.sh beside this script"
+lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
+[ -n "${HOME:-}" ] && [ -d "$HOME" ] || stop "HOME is not a folder"
+dir="$HOME/.hive/controller"
+[ -d "$dir" ] && [ ! -L "$dir" ] && [ ! -L "$HOME/.hive" ] || stop "no $dir (a folder of this machine's own): the bootstrap makes it"
+base="$dir/${lower/\//__}"
+conf="$base.conf"
+
+digest() {  # the tick's own reading: its digest line, or its CANNOT line and the status 2
+  local said
+  said="$(bash "$tick" "$project" --print-digest 2>&1)"
+  if [[ "$said" =~ ^digest\ ([0-9a-f]{64})$ ]]; then printf '%s' "${BASH_REMATCH[1]}"; return 0; fi
+  printf '%s\n' "$said" | head -n 3 >&2
+  return 2
+}
+
+case "$command" in
+  digest)
+    [ $# -eq 0 ] || stop "digest takes the project alone"
+    found="$(digest)" || exit 2
+    printf 'digest %s\n' "$found"
+    printf 'the tick: bash %s %s --digest %s\n' "$tick" "$project" "$found" ;;
+  set)
+    [ $# -eq 1 ] || stop "set takes one <key>=<value>"
+    [[ "$1" =~ ^([a-z_]{1,32})=([^[:cntrl:]]{0,400})$ ]] || stop "a change is <key>=<value>, on one line"
+    key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+    [ "$key" != project ] && [ "$key" != machine_id ] || stop "$key is the bootstrap's, drawn once: it is not changed"
+    [ -f "$conf" ] && [ ! -L "$conf" ] || stop "no config at $conf (a plain file): the bootstrap writes it"
+    before="$(grep -a -m 1 "^$key=" "$conf" | tr -d '\r')"
+    after=""; [ -z "$value" ] || after="$key=$value"
+    [ "$before" != "$after" ] || { echo "$key: already ${after:-absent}: nothing changes"; exit 0; }
+    # The new config, made beside the old one and put in its place by a rename; the old one kept to put back.
+    { grep -a -v "^$key=" "$conf" | tr -d '\r'; [ -z "$after" ] || printf '%s\n' "$after"; } > "$conf.new.$$" || stop "the new config could not be written"
+    cp -p "$conf" "$conf.previous" && mv -f "$conf.new.$$" "$conf" || { rm -f "$conf.new.$$"; stop "the new config could not be put in place"; }
+    if ! found="$(digest)"; then
+      mv -f "$conf.previous" "$conf"
+      stop "the tick's rules refuse it (its line above): the config is as it was"
+    fi
+    echo "changed in $conf:"
+    echo "  - ${before:-$key (absent)}"
+    echo "  + ${after:-$key (absent)}"
+    printf 'new digest %s\n' "$found"
+    echo "the scheduled tick now refuses (CANNOT conf) until the person installs its new entry, which carries:"
+    printf '  bash %s %s --digest %s\n' "$tick" "$project" "$found"
+    echo "(to go back: mv $conf.previous $conf, and the old entry holds again)" ;;
+  show)
+    [ $# -eq 0 ] || stop "show takes the project alone"
+    echo "== the config ($conf)"
+    if [ -f "$conf" ]; then tr -d '\r' < "$conf" | grep -a -v '^#'; else echo "none: the bootstrap writes it"; fi
+    echo "== its digest now"
+    found="$(digest 2>&1)" && echo "$found" || { echo "$found"; echo "(the tick refuses this config)"; }
+    echo "== the orders, as the last tick read them on the published branch"
+    if [ -f "$base.seen/orders" ]; then cat "$base.seen/orders"; else echo "none read yet"; fi
+    echo "== the last tick (time, exit code, digest, machine, the hive's commit)"
+    if [ -f "$base.heartbeat" ]; then cat "$base.heartbeat"; else echo "none yet"; fi
+    echo "== the last ticks (time, code, items due, failures, the day's items read)"
+    if [ -f "$base.journal" ]; then tail -n 10 "$base.journal"; else echo "none yet"; fi
+    echo "== what is due now (the session acts on it; what is the person's it tells them)"
+    if [ -f "$base.out" ]; then grep -a -E '^(DUE|HELD|WAIT|CANNOT) ' "$base.out" | cut -c1-200 || echo "nothing"; else echo "no tick yet"; fi ;;
+  *) stop "a command controller.sh does not have (digest, set, show)" ;;
+esac

@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # One tick of a project's controller, tier 1 (docs/controller.md): no model, no token in any container. Run by the person's
-# schedule entry, which carries the digest of the machine's config, the standing orders and the private check:
+# schedule entry, which carries the digest of the machine's config and of the private check:
 #
 #   bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <sha256>
 #   bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --print-digest    (the digest the files have now)
 #
 # Each tick:
 #   1. reads ~/.hive/controller/<owner>__<name>.conf (the machine's facts, the bootstrap's: key=value lines, each held to
-#      its own pattern), the orders (<owner>__<name>.orders) and the private check the config names, once each, and the
-#      digest of those very bytes must be the one the schedule entry carries (a change is the person's: they edit the
-#      file, print the new digest and install the new entry); copies of what it read go to <owner>__<name>.seen/, which
-#      the controller's session reads, never the files themselves;
+#      its own pattern) and the private check the config names, once each, and the digest of those very bytes must be
+#      the one the schedule entry carries (a change is the person's: tools/hive/controller.sh set, then the new entry);
+#      copies of what it read go to <owner>__<name>.seen/, which the controller's session reads, never the files;
 #   2. holds this machine to the config: gh (the config's path, its config folder) answers as the config's account,
 #      Docker answers within 30 seconds and runs fewer containers than the config allows (else WAIT, nothing done);
 #   3. takes the hive into its own clone (hive_clone, ~/.hive/controller/hive unless the config says another) at the
@@ -158,7 +157,7 @@ exec_bounded() {  # exec_bounded DEADLINE NAME OUT ERR IN ARG…: docker exec, k
   wait "$pid"; code=$?
 }
 
-CONF_BYTES=8192      # the config, the orders: the most either may weigh
+CONF_BYTES=8192      # the config: the most it may weigh
 CHECK_BYTES=1048576  # the private check
 JOURNAL_BYTES=1048576
 OUT_BYTES=4194304    # due's lines, as the tick keeps them
@@ -235,12 +234,12 @@ LIST
   esac
 }
 
-digest_of() {  # digest_of FOLDER: the SHA-256 of the config, the orders and the check as FOLDER holds their copies, each framed by
-  # its name and its length (or « absent »): no two sets of files give the same framing
+digest_of() {  # digest_of FOLDER: the SHA-256 of the config and the check as FOLDER holds their copies, each framed by its name
+  # and its length (or « absent »): no two sets of files give the same framing
   local part file
   {
-    printf 'hive-controller-digest 1\n'
-    for part in conf orders check; do
+    printf 'hive-controller-digest 2\n'
+    for part in conf check; do
       file="$1/$part"
       if [ -f "$file" ]; then printf '%s %s\n' "$part" "$(wc -c < "$file" | tr -d ' ')"; cat "$file"; printf '\n'
       else printf '%s absent\n' "$part"; fi
@@ -257,7 +256,7 @@ take_copy() {  # take_copy FILE COPY MOST: a plain file (no link), MOST bytes at
 }
 
 main() {
-  local variable project="" given="" print=0 dir lower base conf_file orders_file digest key value line seen_keys code
+  local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
   local next megabytes count listed paused
@@ -280,7 +279,7 @@ main() {
   done
   [ -d "$dir" ] || { echo "no $dir: the bootstrap writes the controller's files there (docs/controller.md): stop" >&2; return 2; }
   base="$dir/${lower/\//__}" notes="$dir/${lower/\//__}"
-  conf_file="$base.conf" orders_file="$base.orders"
+  conf_file="$base.conf"
   trap cleanup EXIT
   trap 'cleanup; exit 4' TERM INT
   # The names the tick reads are its own: a link planted at one is removed, and read as nothing (never followed).
@@ -298,25 +297,21 @@ main() {
     done
   fi
   TICK_WORK="$(mktemp -d "$dir/.tick.XXXXXX")" || { TICK_WORK=""; refuse "conf" "no room in $dir"; return 2; }
-  # 1. The three files, each read once: the digest is of these copies, and the copies alone are read from now on.
+  # 1. The two files, each read once: the digest is of these copies, and the copies alone are read from now on.
   take_copy "$conf_file" "$TICK_WORK/conf" "$CONF_BYTES" && [ -f "$TICK_WORK/conf" ] || { refuse "conf" "the config $conf_file is missing, not a plain file, or too long"; return 2; }
-  take_copy "$orders_file" "$TICK_WORK/orders" "$CONF_BYTES" || { refuse "orders" "the orders $orders_file are not a plain file, or too long"; return 2; }
   private_check="$(grep -a -m 1 '^private_check=' "$TICK_WORK/conf" | cut -d= -f2-)"; private_check="${private_check%$'\r'}"
   if [ -n "$private_check" ]; then
     case "$private_check" in /*|[A-Za-z]:/*) ;; *) refuse "conf" "private_check: a whole path"; return 2 ;; esac
     take_copy "$private_check" "$TICK_WORK/check" "$CHECK_BYTES" && [ -f "$TICK_WORK/check" ] || { refuse "check" "the private check the config names is missing, not a plain file, or too long"; return 2; }
   fi
   digest="$(digest_of "$TICK_WORK")"
-  [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { refuse "orders" "the digest could not be made"; return 2; }
-  if [ "$print" = 1 ]; then printf 'digest %s\n' "$digest"; return 0; fi
-  [ "$digest" = "$given" ] || { refuse "orders" "the config, the orders or the private check are not those the schedule entry names (their digest changed): the person prints the new digest and installs the new entry"; return 2; }
+  [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { refuse "conf" "the digest could not be made"; return 2; }
+  [ "$print" = 1 ] || [ "$digest" = "$given" ] || { refuse "conf" "the config or the private check are not those the schedule entry names (their digest changed): the person changes them with tools/hive/controller.sh set, then installs the new entry"; return 2; }
   # No variable of the caller's that would send gh or Docker elsewhere or trace them (gh's config folder: the config's alone).
   for variable in $(compgen -e); do case "$variable" in GIT_*) unset "$variable" ;; esac; done
   unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_FORCE_TTY GH_PAGER PAGER CLICOLOR_FORCE GH_CONFIG_DIR \
     SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE OPENSSL_CONF CURL_CA_BUNDLE REQUESTS_CA_BUNDLE
   export LC_ALL=C GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
-  [ -z "${DOCKER_CONTEXT:-}" ] || { refuse "docker" "DOCKER_CONTEXT is set: the controller talks to this machine's own Docker"; return 2; }
-  case "${DOCKER_HOST:-}" in ""|unix://*|npipe://*) ;; *) refuse "docker" "DOCKER_HOST names a daemon that is not this machine's own"; return 2 ;; esac
   # The config: key=value lines, each key once and of its own pattern; unknown keys refused.
   seen_keys=" "
   while IFS= read -r line || [ -n "$line" ]; do
@@ -351,6 +346,9 @@ main() {
   done
   case "$memory" in *k) megabytes=$(( 10#${memory%k} / 1024 )) ;; *m) megabytes=$(( 10#${memory%m} )) ;; *g) megabytes=$(( 10#${memory%g} * 1024 )) ;; esac
   [ "$megabytes" -ge 1500 ] || { refuse "conf" "docker_memory: 1500m at least"; return 2; }
+  if [ "$print" = 1 ]; then printf 'digest %s\n' "$digest"; return 0; fi  # (printed for a config that holds, alone)
+  [ -z "${DOCKER_CONTEXT:-}" ] || { refuse "docker" "DOCKER_CONTEXT is set: the controller talks to this machine's own Docker"; return 2; }
+  case "${DOCKER_HOST:-}" in ""|unix://*|npipe://*) ;; *) refuse "docker" "DOCKER_HOST names a daemon that is not this machine's own"; return 2 ;; esac
   hive="${hive_clone:-$dir/hive}"
   # The standing orders (docs/controller.md, "The standing orders"): the person's words, key=value lines, each key once and
   # of its own values; a key not written takes its default. The session reads the copy, held here first.
@@ -373,7 +371,6 @@ main() {
   fi
   # What the controller's session reads: the copies the digest holds, never the files themselves.
   rm -rf "$base.seen" && mkdir "$base.seen" && cp "$TICK_WORK/conf" "$base.seen/conf" \
-    && { [ ! -f "$TICK_WORK/orders" ] || cp "$TICK_WORK/orders" "$base.seen/orders"; } \
     && { [ ! -f "$TICK_WORK/check" ] || cp "$TICK_WORK/check" "$base.seen/check"; } \
     || { refuse "conf" "$base.seen could not be written"; return 2; }
   if [ "$paused" = yes ]; then  # (the person's pause: the tick reads nothing more, and wakes no one)

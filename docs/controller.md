@@ -43,17 +43,26 @@ pattern and refuses a key it does not know, one said twice, or one missing.
 
 ## The digest
 
-The config, the standing orders (`~/.hive/controller/<owner>__<name>.orders`) and the private check are the person's.
-The session they govern could change them, so the schedule entry the person installs carries their digest, and a tick
-whose files do not have it acts on nothing (`CANNOT orders`, exit 2). The tick reads each file once, computes the
-digest of those very bytes (each framed by its name and length, or as absent: an empty file is not an absent one), and
-reads nothing else of them; it copies what it read to `~/.hive/controller/<owner>__<name>.seen/`, which is what the
-session reads. The session never writes any of these files. To change one, the person edits it, prints the new digest,
-and installs the new entry:
+The config and the private check are the person's, and stay on their machine. The session they govern could change
+them, so the schedule entry the person installs carries their digest, and a tick whose files do not have it acts on
+nothing (`CANNOT conf`, exit 2): a scheduled tick, which nobody watches, never repairs that by itself. The tick reads
+each file once, computes the digest of those very bytes (each framed by its name and length, or as absent: an empty
+file is not an absent one), and reads nothing else of them; it copies what it read to
+`~/.hive/controller/<owner>__<name>.seen/`, which is what the session reads. The session never writes either file.
+
+The person changes the config at any time, with the tool beside the tick (or by asking their AI, which runs it at
+their word and shows them its output):
 
 ```bash
-bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --print-digest
+bash ~/.hive/controller/hive/tools/hive/controller.sh set <owner/name> pace_minutes=30
 ```
+
+It shows the change, has the tick's own rules check the new config, writes it only if they hold (the old one kept as
+`.conf.previous`), and prints the new digest and the tick's command line that carries it: the person installs that
+entry (a change of their scheduler; with the AI scheduler, a change of the scheduled task, which the app asks them
+for). `controller.sh digest <owner/name>` prints the digest as the files are now, and `controller.sh show <owner/name>`
+the config, the orders the last tick read, its last ticks and what is due. The standing orders are not on the machine:
+they are the project's own, `hive/controller.json` on its published branch, changed by a pull request the person merges.
 
 ## The tick
 
@@ -64,7 +73,7 @@ bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest
 One tick of a project at a time: a tick that finds another going (a mark `<owner>__<name>.busy`, taken over after two
 hours) ends with `WAIT busy` and 11, writing nothing. Each tick, in order:
 
-1. The three files, read once, and their digest held to `--digest`.
+1. The config and the private check, read once, their digest held to `--digest`, and the config held to its keys.
 2. This machine: `gh` (the config's, with its config folder) answers as the config's account; Docker answers within 30
    seconds and runs fewer containers than the config allows. No variable of the caller's that would send `gh` to
    another host or trace it is kept (`GH_HOST`, `GH_REPO`, `GH_DEBUG`, CA bundles, key logs), nor any of git's; Docker

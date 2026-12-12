@@ -31522,19 +31522,24 @@ print("{}")
         self.assertEqual(len(self.file("journal").splitlines()), 2)
         self.assertEqual({entry["args"][3] for entry in map(json.loads, (self.tmp / "gh.log").read_text().splitlines())}, {"user"})
 
-    def test_the_digest_holds_the_config_the_orders_and_the_check_each_framed(self):
+    def test_the_digest_holds_the_config_and_the_check_each_framed(self):
         first = self.digest()
-        (self.dir / "bee-ruche__toy.orders").write_text("")
+        self.check.write_text("")
         empty = self.digest()
-        (self.dir / "bee-ruche__toy.orders").write_text("publish=yes\n")
-        orders = self.digest()
+        self.conf(private_check=None)
+        absent = self.digest()
+        self.conf()
         self.check.write_text("#!/bin/sh\nexit 1\n")
         check = self.digest()
-        self.assertEqual(len({first, empty, orders, check}), 4, "an absent file is not an empty one, and each byte counts")
+        self.conf(pace_minutes="30")
+        conf = self.digest()
+        self.assertEqual(len({first, empty, absent, check, conf}), 5, "an absent check is not an empty one, and each byte counts")
+        (self.dir / "bee-ruche__toy.orders").write_text("publish=no\n")
+        self.assertEqual(self.digest(), conf, "a file of the machine's beside them is in no digest: the orders are the repository's")
         code, out, err = self.run_tick(self.P, "--digest", first)
-        self.assertEqual((code, out.splitlines()[0].split(":")[0]), (2, "CANNOT orders"), (out, err))
+        self.assertEqual((code, out.splitlines()[0].split(":")[0]), (2, "CANNOT conf"), (out, err))
         self.assertEqual(self.docker_calls("version"), [], "a digest that does not hold: nothing run")
-        self.assertTrue(self.file("out").startswith("CANNOT orders:"))
+        self.assertTrue(self.file("out").startswith("CANNOT conf:"))
         self.assertIn("code=2", self.file("heartbeat"))
 
     def test_the_config_is_held_to_its_keys_and_patterns(self):
@@ -31734,6 +31739,59 @@ class TestTheControllerTable(unittest.TestCase):
         for key, values in read.items():
             with self.subTest(order=key):
                 self.assertEqual(documented[key], values)
+class TestTheControllerTool(unittest.TestCase):
+    """tools/hive/controller.sh (docs/controller.md, "The machine's config"): the person's tool for the config. set shows
+    the change, has the tick's own rules check it, writes it only if they hold, and prints the new digest; the entry that
+    carries the old one is then refused (CANNOT conf) until the person installs the new one. Run as TestTheControllerTick
+    runs the tick, from a clone of the hive that holds both scripts."""
+
+    def setUp(self):
+        TestTheControllerTick.setUp(self)
+        shutil.copy(REGISTRY / "tools/hive/controller.sh", self.tmp / "controller.sh")
+        shutil.copy(TestTheControllerTick.SCRIPT, self.tmp / "controller-tick.sh")
+
+    def tool(self, *argv):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp)}
+        ran = subprocess.run([shutil.which("bash"), str(self.tmp / "controller.sh"), *argv], env=env, capture_output=True, text=True, timeout=120)
+        return ran.returncode, ran.stdout, ran.stderr
+
+    run_tick, digest, conf, pins = TestTheControllerTick.run_tick, TestTheControllerTick.digest, TestTheControllerTick.conf, TestTheControllerTick.pins
+    SCRIPT, P, DOCKER, GH = TestTheControllerTick.SCRIPT, TestTheControllerTick.P, TestTheControllerTick.DOCKER, TestTheControllerTick.GH
+    file, docker_calls = TestTheControllerTick.file, TestTheControllerTick.docker_calls
+
+    def test_set_changes_one_key_and_the_old_entry_is_refused_until_the_new_one(self):
+        old = self.digest()
+        code, out, err = self.tool("set", self.P, "pace_minutes=30")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("  - pace_minutes=20\n  + pace_minutes=30\n", out)
+        new = re.search(r"new digest ([0-9a-f]{64})", out).group(1)
+        self.assertNotEqual(new, old)
+        self.assertIn(f"--digest {new}", out)
+        self.assertIn("pace_minutes=30\n", self.file("conf"))
+        code, out, err = self.run_tick(self.P, "--digest", old)
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "the scheduled entry with the old digest is refused, never repaired")
+        code, out, err = self.run_tick(self.P, "--digest", new)
+        self.assertEqual(code, 10, (out, err))
+
+    def test_set_writes_nothing_the_ticks_rules_refuse(self):
+        before = self.file("conf")
+        for change in ("pace_minutes=1", "colour=blue", "project=Bee-ruche/other", "machine_id=" + "1" * 32, "pace_minutes"):
+            with self.subTest(change=change):
+                code, out, err = self.tool("set", self.P, change)
+                self.assertEqual(code, 2, (out, err))
+                self.assertEqual(self.file("conf"), before, "the config as it was")
+        code, out, err = self.tool("set", self.P, "daily_hour=")
+        self.assertEqual(code, 0, (out, err))
+        self.assertNotIn("daily_hour", self.file("conf"), "an empty value takes an optional key out")
+
+    def test_show_says_where_things_stand(self):
+        self.run_tick(self.P, "--digest", self.digest())
+        code, out, err = self.tool("show", self.P)
+        self.assertEqual(code, 0, (out, err))
+        for part in ("== the config", "account=architect", "== its digest now", "== the last tick", "code=10", "== what is due now", "DUE backlog"):
+            self.assertIn(part, out)
+        code, out, err = self.tool("digest", self.P)
+        self.assertEqual((code, out.splitlines()[0]), (0, f"digest {self.digest()}"))
 
 
 class TestTheTick(unittest.TestCase):
