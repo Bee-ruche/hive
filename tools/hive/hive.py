@@ -11675,7 +11675,7 @@ def doctor(args, repository, repo, listed, out=None):
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("judges", doctor_judges), ("tasks", doctor_tasks),
                         ("goals-require", doctor_goals),
-                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("plan-complete", doctor_plan_complete), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
+                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians)):
         guarded(out, check, step, seen)
@@ -12000,6 +12000,65 @@ def doctor_caller(out, seen):
         out.say("NOTE", "caller", f"{len(calls) - CALLERS_SHOWN} more workflow job(s) call the hive's run, not shown here")
     doctor_next(out, seen, calls)
     doctor_signal(out, seen, calls)
+    doctor_watchdog(out, seen, calls)
+
+
+WATCHDOG_FILE = ".github/workflows/watchdog.yml"
+WATCHDOG = "docs/hosting.md, \"The watchdog\"; docs/controller.md"
+WATCHDOG_COMMIT = re.compile(r"""\s*COMMIT:\s*["']?([0-9a-f]{40})["']?\s*(?:#.*)?""")
+WATCHDOG_GUARD = re.compile(r"""\s*if:\s*github\.ref\s*==\s*'refs/heads/([^'\s]{1,200})'\s*(?:#.*)?""")
+WATCHDOG_RIGHT = re.compile(r"""\s+([a-z-]{1,40}):\s*(read|write|none)\s*(?:#.*)?""")
+
+
+def doctor_watchdog(out, seen, calls):
+    """The project's watchdog (WATCHDOG): its own workflow, .github/workflows/watchdog.yml on the published branch, which
+    keeps the issue « Hive: action due » by the hour, apart from the run. Read as text, never run: NOTE when it is absent;
+    WRONG when its COMMIT is not the commit the caller pins the run at, when its « if: » names another branch than the
+    published one, when its job is given another right than contents: read and issues: write, or when a workflow of the
+    published branch still calls the signal (two writers of one issue)."""
+    raw = blob_at(seen.repo, seen.commit, WATCHDOG_FILE, most=SETTINGS_BYTES)
+    if raw is None:
+        out.say("NOTE", "watchdog", f"no {WATCHDOG_FILE}: nothing tells the person, while the machine is off, of an item due for long ({WATCHDOG})")
+        return
+    lines = raw.decode("utf-8", errors="replace").splitlines()
+    commits = [m.group(1) for m in map(WATCHDOG_COMMIT.fullmatch, lines) if m]
+    guards = [m.group(1) for m in map(WATCHDOG_GUARD.fullmatch, lines) if m]
+    rights = {m.group(1): m.group(2) for m in map(WATCHDOG_RIGHT.fullmatch, lines) if m}
+    pins = {ref for _, ref, _, _, _ in calls}
+    if len(commits) != 1:
+        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: one COMMIT line of forty hexadecimal digits ({WATCHDOG})")
+    elif commits[0] not in pins:
+        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE} runs the hive at {commits[0]}, and the caller at {', '.join(sorted(pins)) or 'no commit'}: "
+                                     f"a new pin moves them together ({WATCHDOG})")
+    elif guards != [seen.published]:
+        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: its job's guard names {', '.join(guards) or 'no branch'}: give it "
+                                     f"if: github.ref == 'refs/heads/{seen.published}' ({WATCHDOG})")
+    elif rights != {"contents": "read", "issues": "write"}:
+        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: its job is given {', '.join(f'{k}: {v}' for k, v in sorted(rights.items())) or 'no right'}: "
+                                     f"give it contents: read and issues: write, and nothing else ({WATCHDOG})")
+    elif next_jobs_of(seen.repo, seen.commit, uses=CALLER_SIGNAL):
+        out.say("WRONG", "watchdog", f"a workflow of {seen.published} still calls the signal (signal.yml): two writers of one issue; take "
+                                     f"the signal's job out ({WATCHDOG})")
+    else:
+        out.say("OK", "watchdog", f"{WATCHDOG_FILE} keeps the issue \"Hive: action due\" by the hour, at {commits[0]}")
+
+
+def doctor_controller(out, seen):
+    """The project's standing orders for its controller (docs/controller.md, "The standing orders"): hive/controller.json on
+    the published branch, as hive.py orders reads it. NOTE when it is absent (no controller acts on the project), WRONG
+    when the controller would not take it (CANNOT orders at every tick), OK with what it lets the controller do alone."""
+    raw = blob_at(seen.repo, seen.commit, CONTROLLER_FILE, most=CONTROLLER_BYTES + 1)
+    if raw is None:
+        out.say("NOTE", "controller", f"no {CONTROLLER_FILE}: no controller acts on the project (the architect's guide, section 11)")
+        return
+    orders, problem = controller_orders(raw)
+    if problem:
+        out.say("WRONG", "controller", f"{CONTROLLER_FILE}: {problem}: the controller acts on nothing until it is mended (docs/controller.md)")
+        return
+    alone = [key for key in ("publish", "revert", "cut", "records_cross", "regressions") if orders[key] == "yes"]
+    alone += [key for key in ("recut_released", "pin") if orders[key] == "yes"]
+    out.say("OK", "controller", f"{CONTROLLER_FILE}: alone it may {', '.join(alone) or 'nothing'}; alarm after {orders['alarm_hours']} hours"
+            + ("; paused" if orders["paused"] == "yes" else ""))
 
 
 def doctor_next(out, seen, calls):

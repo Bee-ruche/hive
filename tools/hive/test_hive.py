@@ -21890,6 +21890,39 @@ class TestTheDoctor(Base):
         self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "plan_complete": "yes"}})
         self.assertIn("cutter.plan_complete: true", self.text(self.doctor()[1], "settings"))
 
+    def watchdog(self, commit=None, branch="stable", rights="      contents: read\n      issues: write\n"):
+        """The project's watchdog as examples/project/.github/workflows/watchdog.yml gives it, the lines the doctor reads."""
+        return (f"name: Hive watchdog\non:\n  schedule:\n    - cron: \"41 * * * *\"\npermissions: {{}}\njobs:\n  watchdog:\n"
+                f"    if: github.ref == 'refs/heads/{branch}'\n    runs-on: ubuntu-24.04\n    permissions:\n{rights}    steps:\n"
+                f"      - name: The hive's code\n        env:\n          COMMIT: \"{commit or self.hive_commit}\"\n        run: echo\n")
+
+    def test_the_watchdog_runs_the_callers_commit_on_its_branch_with_two_rights(self):
+        """watchdog (docs/hosting.md): optional, a NOTE without it; with it, OK when it runs the hive at the caller's commit,
+        on the published branch, with contents: read and issues: write alone, and no signal beside it; WRONG otherwise."""
+        self.healthy()
+        self.assertEqual(self.word(self.doctor()[1], "watchdog"), "NOTE")
+        self.published_file(".github/workflows/watchdog.yml", self.watchdog())
+        self.assertEqual(self.word(self.doctor()[1], "watchdog"), "OK", self.doctor()[1])
+        for text, why in ((self.watchdog(commit="0" * 40), "another commit"), (self.watchdog(branch="main"), "another branch"),
+                          (self.watchdog(rights="      contents: write\n      issues: write\n"), "a right to write the code"),
+                          (self.watchdog(rights="      issues: write\n"), "a right missing"),
+                          (self.watchdog().replace("COMMIT", "NOT_COMMIT"), "no COMMIT line")):
+            with self.subTest(why=why):
+                self.published_file(".github/workflows/watchdog.yml", text)
+                self.assertEqual(self.word(self.doctor()[1], "watchdog"), "WRONG", why)
+
+    def test_the_controllers_orders_are_read_as_the_controller_reads_them(self):
+        """controller (docs/controller.md, "The standing orders"): NOTE when hive/controller.json is absent, WRONG when the
+        controller would not take it, OK with what it lets the controller do alone."""
+        self.healthy()
+        self.assertEqual(self.word(self.doctor()[1], "controller"), "NOTE")
+        self.published_file("hive/controller.json", json.dumps({"publish": "yes", "cut": "no", "alarm_hours": 12}))
+        said = self.said(self.doctor()[1], "controller")
+        self.assertEqual(said[0][0], "OK", said)
+        self.assertIn("alone it may publish, revert, records_cross, regressions; alarm after 12 hours", said[0][1])
+        self.published_file("hive/controller.json", json.dumps({"publish": "maybe"}))
+        self.assertEqual(self.said(self.doctor()[1], "controller")[0][0], "WRONG")
+
     def test_the_job_that_keeps_the_issue_is_checked_beside_the_run(self):
         """signal (docs/hosting.md, "The signal: one issue, kept by the run"): optional, so a caller without the job says a
         NOTE. With it: OK when it names the run's own commit, which holds signal.yml, is guarded on the run's branch with

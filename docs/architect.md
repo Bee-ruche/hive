@@ -9,6 +9,32 @@ What a project holds is in [hosting.md](hosting.md); this page does not repeat i
 account aged 90 days or more ([join.md](join.md)). You can set a project up and run it with your own account as its only
 volunteer; inviting other people, and opening a project to any account, wait for the founder's word.
 
+## Your path, in five steps
+
+| Step | What happens | What you decide | About how long | What your AI does |
+| --- | --- | --- | --- | --- |
+| 1. Does it fit? | A few questions on the work and how a machine could judge it | Whether to go on | 10 minutes | Asks, reads your repository, says plainly when the hive would cost more than the work |
+| 2. The judge | The judge chosen and written, its step and bounds measured | The goal, the kind of judge, the figures | 1 to 3 hours | Proposes the kind and its settings with a reason each, writes the files, runs the doctor and the measure |
+| 3. The files and the first run | The settings, the charter, the first tasks, the repository's settings, one run with your account as the only volunteer | Each default it proposes (one « oui » per step), what you click on GitHub's site | 1 to 2 hours, then a run | Writes and checks every file, prints the list of clicks, reads the run with you |
+| 4. The controller | A tick on your machine that keeps the project moving, your standing orders, the watchdog | What it may do alone, the pace, the models | 30 minutes | Detects your machine, writes the config, proposes the orders, prints the scheduler's line for you to install |
+| 5. Inviting | People join, or the project opens to any account | Whom to invite | Waits on the founder's word | Prepares the settings; invites and writes to no one |
+
+At every step your AI proposes a value for each choice, from its reading of your project and your machine, with one
+line on why; you answer « oui » to the set, or name the one to change. Every setting, its default and what changing it
+risks is in [settings-guide.md](settings-guide.md) (your AI opens it when you ask for « options avancées »); the
+controller's own are in [controller.md](controller.md).
+
+**What you need**: a public repository on GitHub of your own (or your organization's), `git`, Docker, GitHub's `gh`
+signed in as the account that will publish, and a bash: Git Bash on Windows, Terminal on macOS. Python is needed only
+on Linux; elsewhere the hive's tool runs in its own container.
+
+| Where | Linux | Windows (Git Bash) | macOS |
+| --- | --- | --- | --- |
+| The doctor, the tally, a dry cut | yes | in the tool's container ("On Windows or macOS") | in the tool's container, not yet tried |
+| The cutter | yes | `tools/hive/cutter.sh` | `tools/hive/cutter.sh`, not yet tried |
+| The controller | yes, not yet tried on a real tick | yes | not yet tried |
+| `hive measure` (step 2) | yes, with Docker and root or sudo | no: a Linux machine or a Linux virtual machine | no: the same |
+
 ## Is the hive the right tool for this?
 
 The hive pays when the work can be cut into many pieces, each a task a machine judges alone: volunteers' agents take
@@ -250,7 +276,7 @@ judge that refuses your own honest work is mended before anyone else is asked in
 On the founder's word: the `invitation` preset (people you know, trusted: "Three levels of trust", below), the invited accounts' numbers in `members.only`, the most active members
 your project takes (`members.most_active`: the preset says 10; the smaller of it and what your guardians cover binds, so with
 guardians set it above their cover, or null), guardians where your judge gives a figure they may
-waive ([guardians.md](guardians.md)), your cutter scheduled once a day
+waive ([guardians.md](guardians.md)), your cutter run by your controller when the backlog runs low
 ([cutter.md](cutter.md), "Where the cutter runs"; its prompt says whether your pinned commit holds probes), and
 [join.md](join.md), which you send to the people you invite.
 
@@ -363,6 +389,32 @@ it what pasting it does, and that it is for a project one trusts. A text you may
   hive a project runs"); copy again `suspects.py` and `analysis.py` of the new commit where your check keeps them
   ([common-judge.md](common-judge.md), "Seeing the suspects before submitting"); stop it by disabling the workflow or
   with `"paused": true` ("Stopping the hive").
+
+### Your controller
+
+Once your first run has worked, your AI installs your project's controller with you ([controller.md](controller.md);
+its guide, section 11): from then on the project moves on without your prompting it. What it is, in short:
+
+- **A tick, on your machine**, every `pace_minutes` (20 to 30 minutes for most projects), run by your scheduler. It
+  reads what is due on your project and wakes your AI only when there is something to do; a quiet tick costs no model
+  call where your machine has a headless AI.
+- **Your AI, woken by it**, acts by your standing orders: it publishes accepted work whose private check passed, runs
+  the cutter when the backlog runs low, merges its own pull requests between runs, and tells you the rest, one sentence
+  each, with one short report a day.
+- **Your orders**, `hive/controller.json` on your published branch: what it may do alone (publish, revert, cut, …) and
+  what it keeps for you (a new pin, a task every member gave back, a new measure). You change one by a pull request you
+  merge, or by asking your AI, which opens it for you.
+- **Your machine's config**, `~/.hive/controller/<owner>__<name>.conf`: the account, gh, Docker's limits, the pace,
+  the models. You change it with `controller.sh set <owner/name> <key>=<value>` (or ask your AI): it shows the change
+  and prints the new line for your scheduler, which you install; until then the scheduled tick refuses to run.
+- **Where it stands**: `bash ~/.hive/controller/hive/tools/hive/controller.sh show <owner/name>`.
+- **The watchdog**, on GitHub: an issue « Hive: action due » opens when an item stays due longer than `alarm_hours`,
+  so you hear of a controller that stopped (a machine off, Docker down) even while your machine is off.
+- **Pausing it**: `"paused": "yes"` in your orders, or your scheduler's entry disabled. Removing it: the scheduler's
+  entry, then `~/.hive/controller/`.
+
+Never the controller's, whatever your orders say: your repository's settings, `hive/project.json`,
+`hive/controller.json`, the judge, the goals, inviting, and the merge of any change of `.github/`.
 
 ### Working alone
 

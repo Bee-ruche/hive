@@ -536,8 +536,9 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
 
 ## The loop
 
-Once a day, by the architect's agent; a whole cycle (cut, publish, deal, judge, read) takes a day or more, since
-GitHub starts a project's run a few times a day ([hosting.md](hosting.md), "GitHub starts it when it can").
+When the project's controller finds the backlog low ([controller.md](controller.md)), or once a day by the architect's
+agent where no controller runs; a whole cycle (cut, publish, deal, judge, read) takes a day or more, since GitHub
+starts a project's run a few times a day ([hosting.md](hosting.md), "GitHub starts it when it can").
 
 1. **The tally** reads the ledger and the tasks, and gives numbers and ids, no text. Its `tip` is the judge's report
    on the project's latest accepted candidate: the task, the instant of its line, whether a guardian's ruling
@@ -871,8 +872,8 @@ hive reads; it is sent nothing, and it posts nothing for anyone.
 
 ## Where the cutter runs
 
-On the architect's side: the cutter is a scheduled agent of the architect's own, run with the architect's own
-subscription, like a volunteer's worker ([join.md](join.md)), with a guide of its own in
+On the architect's side: the cutter is an agent of the architect's own, run by the project's controller when the
+backlog runs low ([controller.md](controller.md)), with the architect's own subscription, like a volunteer's worker ([join.md](join.md)), with a guide of its own in
 `.claude/skills/bee-cutter/`. The hive holds no key and no secret for it, and pays for nothing. It publishes with
 the architect's account, which may change the published branch: the project's trusted base decides alone, and the
 gate, the bound on each cycle and one commit to go back are what hold if it errs. A project that wants a person to

@@ -75,6 +75,33 @@ case "$command" in
     echo "(to go back: mv $conf.previous $conf, and the old entry holds again)" ;;
   show)
     [ $# -eq 0 ] || stop "show takes the project alone"
+    # In plain words first: when it last ran and whether that is late, what it may do alone, what waits for the person.
+    pace="$(grep -a -m 1 '^pace_minutes=' "$conf" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
+    at="$(grep -a -o -E '^at=[0-9TZ:-]{20}' "$base.heartbeat" 2>/dev/null | cut -d= -f2)"
+    code="$(grep -a -o -E ' code=[0-9]{1,3} ' "$base.heartbeat" 2>/dev/null | tr -d ' ' | cut -d= -f2)"
+    if [ -z "$at" ]; then echo "Your controller for $project has not ticked yet."
+    else
+      then_="$(date -u -d "$at" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2>/dev/null)"
+      if [[ "$then_" =~ ^[0-9]+$ && "$pace" =~ ^[0-9]+$ ]]; then
+        ago=$(( ($(date -u +%s) - then_) / 60 ))
+        late="on time"; [ "$ago" -le $((2 * pace + 10)) ] || late="LATE: more than twice the pace (is the machine on, Docker up, the schedule installed?)"
+        echo "Your controller for $project last ticked $ago minutes ago (every $pace minutes): $late."
+      else echo "Your controller for $project last ticked at $at."; fi
+      case "$code" in
+        0|11) echo "That tick found nothing for it to do." ;;
+        10) echo "That tick found work, and woke the session." ;;
+        *) echo "That tick failed (exit $code): the lines below say why." ;;
+      esac
+    fi
+    if [ -f "$base.seen/orders" ]; then
+      alone="$(grep -E '^(publish|revert|cut|records_cross|regressions|recut_released|pin)=yes$' "$base.seen/orders" | cut -d= -f1 | tr '\n' ' ')"
+      echo "Alone, it may: ${alone:-nothing}(the project's hive/controller.json, changed by a pull request you merge)."
+      ! grep -q -x 'paused=yes' "$base.seen/orders" || echo "It is PAUSED by your orders."
+    fi
+    if [ -f "$base.out" ]; then
+      echo "Waiting for you: $(grep -a -c '^HELD ' "$base.out") item(s) already told to you; $(grep -a -c '^DUE ' "$base.out") item(s) for the session at its next wake."
+    fi
+    echo
     echo "== the config ($conf)"
     if [ -f "$conf" ]; then tr -d '\r' < "$conf" | grep -a -v '^#'; else echo "none: the bootstrap writes it"; fi
     echo "== its digest now"

@@ -7,7 +7,8 @@ description: Cut a hive project's work into tasks, for its architect. In a clone
 
 You are the cutter of one hive project, run for its **architect**, the person who leads it: you write the tasks
 volunteers' agents do. One run is one cycle: read, cut, check, publish, report; then stop. The next run starts
-fresh. A cycle a day is enough for the architect's own cutting: the hive deals and judges a few times a day (a
+fresh. The project's controller runs you when the backlog runs low (docs/controller.md); without one, a cycle a day
+is enough for the architect's own cutting: the hive deals and judges a few times a day (a
 trusted account's duty asks one look an hour, and the publisher one run per `trusted.cut_hours`: their sections
 say so). The design is in
 `docs/cutter.md` of the hive's protocol; read its sections "The loop" and "The gate" once.

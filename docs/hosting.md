@@ -124,6 +124,13 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   kept by the run"): the same commit as the run's job, one that holds `signal.yml`, the same guard as `next-run` asks,
   `needs:` naming the run's job, and `permissions:` giving `issues: write` and no other right to write. Anything else
   is WRONG (a guard written otherwise, CANNOT). It is optional: a caller without it says a NOTE.
+- `watchdog`, the project's own workflow `.github/workflows/watchdog.yml`, which keeps the issue « Hive: action due » by
+  the hour, apart from the run: NOTE when it is absent; WRONG when its `COMMIT:` is not the commit the caller pins the run
+  at, when its `if:` names another branch than the published one, when its job is given another right than
+  `contents: read` and `issues: write`, or when a workflow still calls the signal (two writers of one issue).
+- `controller`, the project's standing orders for its controller, `hive/controller.json` ([controller.md](controller.md),
+  "The standing orders"): NOTE when it is absent (no controller acts on the project), WRONG when the controller would not
+  take it (it would act on nothing), OK with what it lets the controller do alone.
 - `judge-check`, for each workflow of the published branch that checks out `Bee-ruche/hive` (`repository:`): the
   project's check of its judge ([common-judge.md](common-judge.md), "The project's judge check"). Its `ref:` is the
   third line that names the hive's commit: none, the forty zeros, something other than a full commit id, or another
