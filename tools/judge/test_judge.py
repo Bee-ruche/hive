@@ -721,7 +721,18 @@ class TestCorpus(unittest.TestCase):
                                          "import helper\nassert sys.stdin.read() == ''\nos.makedirs('bee/corpus/data/b', exist_ok=True)\n"
                                          "open('bee/corpus/data/b/z', 'wb').write(helper.WORDS[1])\nopen('bee/corpus/data/a', 'wb').write(helper.WORDS[0])\n"
                                          "print('a line of its own')\n")
-        self.assertEqual(inputs.load_corpus(self.base, "bee/corpus/make.py", "bee/corpus/data"), [("k000", b"one"), ("k001", b"two")])
+        given, other = os.pipe()  # (the judge's own standard input holds bytes: the generator reads none of them)
+        os.write(other, b"bytes the generator is not given")
+        os.close(other)
+        kept = os.dup(0)
+        os.dup2(given, 0)
+        os.close(given)
+        try:
+            found = inputs.load_corpus(self.base, "bee/corpus/make.py", "bee/corpus/data")
+        finally:
+            os.dup2(kept, 0)
+            os.close(kept)
+        self.assertEqual(found, [("k000", b"one"), ("k001", b"two")])
         self.assertFalse(os.path.exists(os.path.join(self.base, "bee", "corpus", "__pycache__")), "no bytecode written")
         self.write("bee/corpus/kept/x", "x")
         self.assertEqual(inputs.load_corpus(self.base, None, "bee/corpus/kept", "q"), [("q000", b"x")])
