@@ -414,15 +414,17 @@ branch is that very commit's tree (else `PERSON state=moved`: the person reverts
 person merges it, and then cuts the task again. With `pending` above 1 the failure may lie in an older acceptance: tell
 the person, revert nothing.
 
-**Who merges what.** `publish.sh` and `cutter.sh` merge nothing that changes `.github/`, `hive/project.json` or
-`hive/controller.json`, and `cutter.sh` nothing but the tasks and the backlog; the revert's and the pin's pull requests
-are merged by no tool at all. The session's "Never" says the same. That is a rule of the hive's own tools: the account
-the controller uses is the person's own, which GitHub lets merge. What stops it there is the person's choice, made once:
-- **a second account for the controller** (its `gh_config_dir`), a collaborator with write rights alone, which the
-  repository's rulesets do not let merge the paths above: the controller then cannot, whatever it is told;
-- **or a ruleset on the published and the hive's branches** that asks for a review of those paths by another login than
-  the controller's (`docs/hosting.md`, "The repository's settings").
-Without either, the hive's tools and the session's rules are the barrier, and nothing more.
+**Who merges what.** `publish.sh` and `cutter.sh` are the only scripts of the hive that merge, and they refuse, by path,
+any pull request that changes `.github/`, `hive/project.json` or `hive/controller.json` (`cutter.sh` merges nothing but
+the tasks and the backlog); the revert's and the pin's pull requests are merged by no script at all. The controller's
+headless session runs those scripts and nothing else of the kind: its rights (`tools/hive/controller-settings.json`,
+"The session's rights" above) let it run the hive's own scripts by their whole commands, and no `gh`, `git` or `docker`
+of its own. That is the barrier, the scripts and the session's rights together, and it is aimed at one thing: text that
+steers the controller's AI (a candidate, a note, a pull request read as an instruction). It is not aimed at the
+architect: the controller is theirs, it runs with their own account, and that account may merge anything GitHub lets it.
+A separate account for the controller, or a ruleset that asks another login's review of those paths, adds a barrier
+GitHub itself holds; it is an advanced option of the settings guide (`docs/settings-guide.md`, "A second account for
+the controller"), never a default, and the bootstrap does not ask for it.
 
 **The publication gate.** Where the controller runs the project on this machine (its config there), `publish.sh` opens
 or merges a publication only for a commit whose private check the tick passed against the published tip (`.checked/`)

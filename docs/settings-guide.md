@@ -620,3 +620,20 @@ value once it has checked it on the machine ([controller.md](controller.md), "Th
 | `private_check` | The private check's command | Written and tested in section 11, step 4 | Without it, every acceptance is told to you |
 | `machine_id` | This machine's id | Drawn once; never changed | — |
 | `daily_hour` | The local hour of the day's items | 6 | Any hour you like the report |
+
+## A second account for the controller (advanced)
+
+Not a default, and the bootstrap never asks for it. The controller is the architect's own: it runs with their account,
+which may merge anything GitHub lets it. Against text that steers the controller's AI (a candidate, a note, a pull
+request read as an instruction), the barrier is the hive's own: its merging scripts refuse every pull request that
+changes `.github/`, `hive/project.json` or `hive/controller.json`, and the controller's session may run those scripts and
+nothing of the kind of its own ([controller.md](controller.md), "Who merges what"). An architect who wants GitHub itself
+to hold that line as well may add one of these:
+
+- **A second account for the controller**: a collaborator of the repository with write rights alone, signed in to
+  `gh` in a folder of its own (the config's `gh_config_dir` and `account`; its git credentials in `git_home`). With a
+  ruleset that lets no one but the architect merge the paths above, the controller then cannot merge them, whatever it
+  is told. What it costs: a second GitHub account to keep, and its sign-in on the machine.
+- **A ruleset that asks another login's review** of the pull requests that change those paths, on the published branch
+  and on the hive's: a merge of them then waits for a person other than the controller's account. What it costs: the
+  architect reviews each such pull request themselves, which they do anyway.

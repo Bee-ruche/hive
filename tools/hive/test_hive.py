@@ -31179,6 +31179,11 @@ sys.exit(int(mode("code", "0")))
         pr = self.merged_world(cut)[f"GET repos/{P}/pulls/40"]
         self.assertEqual(step(10, f"PERSON cut pr=40 commit={cut} state=person", **beyond,
                               **{f"GET repos/{P}/pulls/40": {**pr, "changed_files": 2}}), [])
+        for person in (".github/workflows/hive.yml", "hive/controller.json"):  # (the person's paths: never merged by cutter.sh)
+            with self.subTest(person=person):
+                files = {f"GET repos/{P}/pulls/40/files?per_page=100": [{"filename": "hive/tasks.jsonl"}, {"filename": person}]}
+                self.assertEqual(step(10, f"PERSON cut pr=40 commit={cut} state=person", **files,
+                                      **{f"GET repos/{P}/pulls/40": {**pr, "changed_files": 2}}), [])
         self.assertEqual(step(10, f"PERSON cut pr=40 commit={cut} state=moved", **{f"GET repos/{P}/pulls/40": {**pr, "head": {**pr["head"], "sha": "9" * 40}}}), [])
         (self.tmp / "again").write_text("BEYOND")
         self.assertEqual(step(10, f"PERSON cut pr=40 commit={cut} state=person"), [], "the commit itself changes more: never merged")
@@ -32165,6 +32170,7 @@ class TestTheRevert(unittest.TestCase):
                          f"Revert {self.accepted[:12]}: the private check failed")
         self.assertFalse((self.tmp / "a filter ran").exists(), "nothing checked out, no filter run")
         asked = [json.loads(line) for line in (self.tmp / "gh.log").read_text().splitlines()]
+        self.assertEqual([w for w in TestThePublishStep.writes(asked) if w[0] == "PUT"], [], "revert.sh merges nothing: the person does")
         (post,) = [w for w in TestThePublishStep.writes(asked) if w[0] == "POST"]
         title = f"Revert {self.accepted[:12]}: the private check failed"
         self.assertEqual(post, ("POST", f"repos/{self.P}/pulls", sorted([f"title={title}", f"head={branch}", "base=main", f"body={title}"])))
@@ -32383,6 +32389,9 @@ class TestTheStandingOrders(unittest.TestCase):
         self.assertIn(hive.CONTROLLER_FILE, hive.DUE_PERSON_PATHS)
         text = (REGISTRY / "tools/hive/publish.sh").read_text()
         self.assertIn(r"hive/(project|controller)\.json", text, "publish.sh leaves it to a person too")
+        merging = sorted(path.name for path in (REGISTRY / "tools/hive").glob("*.sh")
+                         if re.search(r"--method PUT \"repos/\$project/pulls/\$[a-z]+/merge\"", path.read_text()))
+        self.assertEqual(merging, ["cutter.sh", "publish.sh"], "no other script of the hive merges a pull request (revert, pin: the person)")
         repo = Path(tempfile.mkdtemp(prefix="touches-"))
         self.addCleanup(shutil.rmtree, repo, True)
         sh("git", "init", "--quiet", "-b", "main", str(repo), cwd=repo)
