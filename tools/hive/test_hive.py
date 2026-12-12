@@ -31857,6 +31857,15 @@ class TestTheControllerTable(unittest.TestCase):
         held = re.search(r'\[ "\$keys" = " ([a-z_ ]+) " \]', tick).group(1).split()
         self.assertEqual(held, list(hive.controller_orders(None)[0]), "the tick refuses orders in any other order or set: hive.py orders prints them so")
 
+    def test_the_watchdog_reads_alarm_hours_within_the_orders_own_bounds(self):
+        watchdog = (REGISTRY / "tools/hive/watchdog.sh").read_text()
+        default, most = re.search(r"^HOURS=([0-9]+) HOURS_MOST=([0-9]+) ", watchdog, re.M).groups()
+        self.assertEqual((int(default), 1, int(most)), hive.CONTROLLER_ALARM, "one file, one reading: the watchdog and the controller")
+        for value, taken in ((1, True), (168, True), (169, False), (0, False), (6.0, False), (True, False), ("6", False)):
+            with self.subTest(value=value):
+                orders, problem = hive.controller_orders(json.dumps({"alarm_hours": value}).encode())
+                self.assertEqual(problem is None, taken, problem)
+
     def test_the_orders_the_document_lists_are_those_hive_reads(self):
         text = self.DOC.read_text()
         table = text.split("## The standing orders", 1)[1].split("\n## ", 1)[0]
