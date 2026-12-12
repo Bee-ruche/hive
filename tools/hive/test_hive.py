@@ -31802,6 +31802,15 @@ print("{}")
         self.assertEqual(self.tick()[1].split(":")[0], "CANNOT hive", "objects borrowed from elsewhere")
         alternates.unlink()
         self.assertEqual(self.tick()[0], 10)
+        clone = self.dir / "hive"
+        replaced = sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip()
+        sh("git", "replace", replaced, self.old, cwd=clone)
+        self.assertEqual(self.tick()[1].split(":")[0], "CANNOT hive", "a replace ref: an object standing in for another")
+        sh("git", "replace", "-d", replaced, cwd=clone)
+        (clone / ".git/shallow").write_text(self.old + "\n")
+        self.assertEqual(self.tick()[1].split(":")[0], "CANNOT hive", "a shallow history")
+        (clone / ".git/shallow").unlink()
+        self.assertEqual(self.tick()[0], 10)
 
     def test_the_tick_acts_only_as_the_advised_commits_own_script(self):
         self.tick()
@@ -31882,6 +31891,11 @@ print("{}")
         self.assertEqual(code, 10, (out, err))
         self.assertEqual(self.file("daily"), None, "not stamped")
         self.assertRegex(self.file("daily-tried"), r"\A[0-9]{9,11}\n\Z", "tried again an hour later")
+        (self.dir / "bee-ruche__toy.daily-tried").write_text(f"{int(time.time()) - 3700}\n")
+        code, out, err = self.tick(more={"FAKE_DOCTOR_CANNOT": "1"})
+        self.assertEqual(self.file("daily"), time.strftime("%Y-%m-%d") + "\n", "the same checks unseen again: the day read")
+        self.assertIn("NOTE doctor cannot=1", self.file("out"), "said as a NOTE, not a failure every hour")
+        self.assertNotIn("CANNOT doctor", self.file("out"))
 
     def test_a_tick_past_its_time_is_killed(self):
         self.conf(tick_timeout="12")

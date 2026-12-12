@@ -263,7 +263,7 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed endpoint self_blob tool_blob have record origin dockerfile
+  local next megabytes count listed endpoint self_blob tool_blob have record origin dockerfile unseen
   TICK_START="$(date +%s)"
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -288,7 +288,7 @@ main() {
   trap cleanup EXIT
   trap 'cleanup; exit 4' TERM INT
   # The names the tick reads are its own: a link planted at one is removed, and read as nothing (never followed).
-  for variable in "$notes.args" "$notes.daily" "$notes.daily-tried" "$notes.fails"; do [ ! -L "$variable" ] || rm -f "$variable"; done
+  for variable in "$notes.args" "$notes.daily" "$notes.daily-tried" "$notes.daily-unseen" "$notes.fails"; do [ ! -L "$variable" ] || rm -f "$variable"; done
   TOLD_LINE="$(head -n 1 "$notes.args" 2>/dev/null)"
   # One tick of this project at a time (a tick longer than the pace, a scheduler that starts another): a later one waits.
   # (a tick lasts twice its tick_timeout at most, two hours: a mark older than BUSY_MINUTES is a tick that died holding it,
@@ -350,6 +350,7 @@ main() {
       pace_minutes) [[ "$value" =~ ^[0-9]{1,4}$ ]] && [ "$value" -ge 5 ] && [ "$value" -le 1440 ] || { refuse "conf" "pace_minutes: 5 to 1440"; return 2; }; pace="$value" ;;
       mode) case "$value" in os-scheduler|ai-scheduler) mode="$value" ;; *) refuse "conf" "mode: os-scheduler or ai-scheduler"; return 2 ;; esac ;;
       model_routine|model_cutter|model_reviewer) [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || { refuse "conf" "$key: a model's name"; return 2; } ;;
+      ai) [[ "$value" =~ ^((/|[A-Za-z]:/)[^\"\'\`\$;\&\|\<\>]+|[A-Za-z0-9._-]{1,64})$ ]] && [ "${#value}" -le 400 ] || { refuse "conf" "ai: the headless AI's command, a name on the PATH or a whole path"; return 2; } ;;
       hive_clone) [[ "$value" =~ ^(/|[A-Za-z]:/)[^\"\'\`\$\;\&\|\<\>]+$ ]] && [ "${#value}" -le 400 ] || { refuse "conf" "hive_clone: a whole path"; return 2; }; hive_clone="$value" ;;
       tick_timeout) [[ "$value" =~ ^[1-9][0-9]{1,3}$ ]] && [ "$value" -le 3600 ] || { refuse "conf" "tick_timeout: a whole number of seconds, 10 to 3600"; return 2; }; seconds="$value" ;;
       private_check) ;;  # (read above, its file in the digest)
@@ -404,7 +405,7 @@ main() {
       && : > "$hive/.git/hive-controller-clone" || { refuse "hive" "the hive could not be cloned"; return 2; }
   fi
   [ -f "$hive/.git/hive-controller-clone" ] || { refuse "hive" "$hive is not a clone the controller made (its work would be reset): name another hive_clone"; return 2; }
-  clone_config_holds || { refuse "hive" "$hive's own git settings hold more than a clone writes (a hook path, an fsmonitor, an include, alternates): the tick takes none; remove the clone, the next tick makes it again"; return 2; }
+  clone_config_holds || { refuse "hive" "$hive's own git settings hold more than a clone writes (a hook path, an fsmonitor, an include, alternates, a shallow history, replace refs): the tick takes none; remove the clone, the next tick makes it again"; return 2; }
   bounded_run "$seconds" hgit fetch --quiet "$origin" main < /dev/null > /dev/null 2>&1 || { refuse "hive" "the hive could not be fetched"; return 2; }
   main_tip="$(hgit rev-parse --verify --quiet 'FETCH_HEAD^{commit}')" || { refuse "hive" "the hive's main does not read"; return 2; }
   # (read as JSON at its top level; a commit that holds this very script: the one bash is running, its bytes held below)
@@ -416,7 +417,7 @@ main() {
   hgit checkout --quiet --force --detach "$advised" && hgit clean -ffdx --quiet || { refuse "hive" "the advised commit could not be checked out"; return 2; }
   if [ "$self_blob" != "$tool_blob" ]; then  # (this tick is not the advised one: the clone held another, now reset; nothing acted on)
     printf 'WAIT tick hive=%s: this tick ran another script than the advised commit'"'"'s (the clone is now at it): the next tick runs the advised one\n' "$advised" | put "$notes.out"
-    commit="$advised"; beat 11; return 11
+    commit="$advised"; beat 11 tick; return 11  # (counted with the failures: three in a row wake the person)
   fi
   refresh_lock "$TICK_LOCK"
   commit="$advised" dockerfile="$(hgit rev-parse --verify --quiet "$advised:tools/hive/Dockerfile" 2>/dev/null)"
@@ -462,8 +463,16 @@ main() {
   if [ "$daily" = 1 ]; then
     case "$code" in
       0|10|11)  # (a doctor or a count that could not be read today is no day read: tried again an hour later)
-        if grep -a -q -E '^CANNOT (doctor|measure) ' "$notes.out"; then date +%s | put "$notes.daily-tried"
-        else printf '%s\n' "$today" | put "$notes.daily"; fi ;;
+        # (a doctor that could not see the same checks the day before as well, once tried again: no failure of today's,
+        # a NOTE, and the day read; anything else it could not see: tried again an hour later)
+        unseen="$(grep -a -m 1 -E '^CANNOT doctor ' "$notes.out" | cut -d: -f1)"
+        if grep -a -q -E '^CANNOT measure ' "$notes.out"; then date +%s | put "$notes.daily-tried"
+        elif [ -n "$unseen" ] && [ "$unseen" != "$(head -n 1 "$notes.daily-unseen" 2>/dev/null)" ]; then
+          printf '%s\n' "$unseen" | put "$notes.daily-unseen"; date +%s | put "$notes.daily-tried"
+        else
+          [ -z "$unseen" ] || sed 's/^CANNOT doctor /NOTE doctor /' "$notes.out" | put "$notes.out"
+          printf '%s\n' "$today" | put "$notes.daily"
+        fi ;;
       *) date +%s | put "$notes.daily-tried" ;;
     esac
   fi
@@ -545,15 +554,18 @@ upto() {  # upto SECONDS: SECONDS, or what is left of the tick's own time if tha
 
 hgit() {  # hgit ARG…: git in the hive's clone with no configuration but the clone's own (held to its keys: clone_config_holds),
   # no hook, no fsmonitor: a file written there or in the person's git settings neither runs nor redirects anything
-  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git -c core.hooksPath="$TICK_WORK/no-hooks" -c core.fsmonitor=false \
-    -c core.untrackedCache=false -C "$hive" "$@"
+  GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git -c core.hooksPath="$TICK_WORK/no-hooks" \
+    -c core.fsmonitor=false -c core.untrackedCache=false -C "$hive" "$@"
 }
 
 clone_config_holds() {  # clone_config_holds: status 0 when the hive's clone's own git settings hold only what git's clone writes
-  # (core's plain keys, the origin, the branch it checked out), and no alternates: what else a file there could set (a hook path, an fsmonitor,
+  # (core's plain keys, the origin, the branch it checked out), no alternates, no shallow history, no replace refs: what else a file there could set (a hook path, an fsmonitor,
   # an include, a filter, objects borrowed from elsewhere) is never taken
   local keys
-  [ ! -e "$hive/.git/objects/info/alternates" ] && [ ! -L "$hive/.git/config" ] || return 1
+  [ ! -e "$hive/.git/objects/info/alternates" ] && [ ! -e "$hive/.git/shallow" ] && [ ! -L "$hive/.git/config" ] || return 1
+  # (no replace refs: an object standing in for another; none read, and none may be there)
+  [ -z "$(GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git -C "$hive" for-each-ref --count=1 refs/replace 2>/dev/null)" ] \
+    && ! grep -q -s ' refs/replace/' "$hive/.git/packed-refs" || return 1
   keys="$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git config --file "$hive/.git/config" --list 2>/dev/null)" || return 1
   ! printf '%s\n' "$keys" | grep . | cut -d= -f1 | grep -q -v -x -E \
     'core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\.origin\.(url|fetch)|branch\.[A-Za-z0-9._/-]+\.(remote|merge)|extensions\.objectformat'
@@ -589,11 +601,16 @@ pins_advised() {  # pins_advised: the value of the key « advised » of the JSON
 }
 
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy main refuse beat bounded_run bounded kill_group upto hgit clone_config_holds pins_advised " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy main entry refuse beat bounded_run bounded kill_group upto hgit clone_config_holds pins_advised " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac
 done
-main "$@"; code=$?
-[ "$WAKE" = 0 ] || code=10
-exit "$code"
+entry() {  # (all of the script's own work in functions, its last line one call: bash has read it whole before the checkout
+  # rewrites the file, and reads nothing of it after)
+  local code
+  main "$@"; code=$?
+  [ "$WAKE" = 0 ] || code=10
+  exit "$code"
+}
+entry "$@"

@@ -25,7 +25,7 @@ confirm() {  # confirm WHAT: the person's own yes, typed at their terminal; no t
   local said=""
   { exec 3<> /dev/tty; } 2> /dev/null || stop "$1 asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
   printf '%s\nType yes to go on: ' "$1" >&3
-  IFS= read -r said <&3 || said=""
+  IFS= read -r -t 600 said <&3 || said=""  # (ten minutes, then no yes: a prompt left alone blocks nothing)
   exec 3>&-
   [ "$said" = yes ] || stop "not confirmed: nothing changed"
 }
