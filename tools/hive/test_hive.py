@@ -30608,6 +30608,9 @@ fake = os.environ["FAKE"]
 args = sys.argv[1:]
 with open(os.path.join(fake, "docker.log"), "a") as log:
     log.write(json.dumps(args) + "\n")
+if args[:2] == ["context", "inspect"]:
+    print(os.environ.get("FAKE_CONTEXT", "npipe:////./pipe/docker_engine"))
+    sys.exit(0)
 if args[:1] != ["run"]:
     sys.exit(0)
 data = sys.stdin.buffer.read()
@@ -30643,9 +30646,9 @@ def digest(name):
 if "HEAD_SHA" in script:
     said = mode("again", "pass")
     if said in ("ABSENT", "BEYOND"):
-        print(said)
+        print(f"== {said}")
         sys.exit(0)
-    print(f"PARENT {published if said != 'stale' else '9' * 40}")
+    print(f"== PARENT {published if said != 'stale' else '9' * 40}")
     if said == "refuse":
         print("REFUSED toy-0009: a task that a live deal holds is closed")
         print("== 1")
@@ -30762,7 +30765,7 @@ sys.exit(int(mode("code", "0")))
             (read / name).write_text(text)
         code, said = self.cut("read", "--project", self.P)
         self.assertEqual((code, said.split(":")[0]), (0, "READ cut tally=0 outline=0 cut=0 doctor=1"))
-        folder = self.home / ".hive/cutter/Bee-ruche__toy/read"
+        folder = self.home / ".hive/cutter/bee-ruche__toy/read"
         self.assertEqual(sorted(os.listdir(folder)), ["codes.txt", "cut.json", "doctor.txt", "outline.jsonl", "proposal.jsonl", "tally.json"])
         self.assertEqual((folder / "cut.json").read_text(), '{"left": 3}\n')
         run = self.docker_runs()[-1]
@@ -30842,7 +30845,7 @@ sys.exit(int(mode("code", "0")))
         self.assertIn(f"head=cutter/{cut}", writes[0][2])
         self.assertIn("base=stable", writes[0][2])
         self.assertIn("title=Tasks: 1 new, 0 closed", writes[0][2])
-        self.assertEqual((self.home / ".hive/cutter/Bee-ruche__toy/pull").read_text(), f"40 {cut}\n")
+        self.assertEqual((self.home / ".hive/cutter/bee-ruche__toy/pull").read_text(), f"40 {cut}\n")
         code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message))
         self.assertEqual((code, said.split(":")[0]), (11, f"WAIT cut pr=40 commit={cut} state=open"), "one cut at a time")
 
@@ -30880,7 +30883,10 @@ sys.exit(int(mode("code", "0")))
                 f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&per_page=100&page=1": {"workflow_runs": [
                     {"head_repository": {"full_name": P}, "head_branch": f"cutter/{cut}", "pull_requests": [{"number": 40}], "workflow_id": 4,
                      "run_number": 1, "status": "completed", "conclusion": "success"}]},
-                f"GET repos/{P}/commits/{cut}": {"parents": [{"sha": self.tip}]}, **more}
+                f"GET repos/{P}/commits/{cut}": {"parents": [{"sha": self.tip}]},
+                f"PUT repos/{P}/pulls/40/merge": {"merged": True, "sha": "d" * 40},
+                f"GET repos/{P}/git/commits/{'d' * 40}": {"tree": {"sha": "e" * 40}, "parents": [{"sha": self.tip}, {"sha": cut}]},
+                f"GET repos/{P}/git/commits/{cut}": {"tree": {"sha": "e" * 40}}, **more}
 
     def opened(self):
         self.world()
@@ -30900,7 +30906,7 @@ sys.exit(int(mode("code", "0")))
         self.assertIn(f"HEAD_SHA={cut}", self.docker_runs()[-1], "the gate once more, on the pull request's own commit")
         self.assertEqual(self.gh_writes()[1:], [("PUT", f"repos/{self.P}/pulls/40/merge", ["merge_method=merge", f"sha={cut}"]),
                                                 ("DELETE", f"repos/{self.P}/git/refs/heads/cutter/{cut}", [])])
-        self.assertFalse((self.home / ".hive/cutter/Bee-ruche__toy/pull").exists())
+        self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/pull").exists())
 
     def test_merge_waits_hands_over_or_closes_a_cut_it_cannot_merge(self):
         cut = self.opened()
@@ -30935,7 +30941,7 @@ sys.exit(int(mode("code", "0")))
         (self.tmp / "again").write_text("refuse")
         self.assertEqual(step(10, f"CLOSED cut pr=40 commit={cut} state=refused"),
                          [("PATCH", f"repos/{P}/pulls/40", ["state=closed"]), ("DELETE", f"repos/{P}/git/refs/heads/cutter/{cut}", [])])
-        self.assertFalse((self.home / ".hive/cutter/Bee-ruche__toy/pull").exists(), "closed: the next cut is made afresh")
+        self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/pull").exists(), "closed: the next cut is made afresh")
 
     def test_a_cut_whose_published_commit_moved_is_closed_to_be_made_again(self):
         cut = self.opened()
@@ -30953,6 +30959,81 @@ sys.exit(int(mode("code", "0")))
             **closed, "head": {**closed["head"], "sha": cut, "ref": f"cutter/{cut}"}, "state": "closed", "merged": False}}))
         self.assertEqual((code, said.split(":")[0]), (10, f"PERSON cut pr=40 commit={cut} state=closed"))
 
+    def test_publish_holds_the_message_to_the_gates_counts_and_to_plain_words(self):
+        for text, why in ((b"Tasks: 1 new, 0 closed\nmore title\n", "a title of one line"), (b"Tasks: 1 new, 0 closed\n\nthanks @someone\n", "no mention"),
+                          (b"Tasks: 1 new, 0 closed\n\nas in #12\n", "no issue's link"), (b"Tasks: 2 new, 0 closed\n\ntoy-0002 (new)\n", "the gate's counts")):
+            with self.subTest(why=why):
+                self.message.write_bytes(text)
+                code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message))
+                self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"), said)
+                self.assertEqual(sh("git", "for-each-ref", "--format=%(refname)", cwd=self.upstream).stdout.split(), ["refs/heads/stable"])
+
+    def test_publish_commits_the_backlog_too_byte_for_byte(self):
+        backlog = self.tmp / "backlog.jsonl"
+        backlog.write_bytes(b'{"id": "toy-0003", "needs": ["toy-0002"]}\r\n')
+        self.message.write_text("Tasks: 1 new, 0 closed; backlog: 1 planned\n\ntoy-0003 (backlog): after toy-0002\n")
+        code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--backlog", str(backlog), "--message", str(self.message))
+        self.assertEqual(code, 0, said)
+        cut = said.split("commit=")[1][:40]
+        self.assertEqual(sorted(sh("git", "diff-tree", "--no-renames", "--name-only", "-r", self.tip, cut, cwd=self.upstream).stdout.split()),
+                         ["hive/backlog.jsonl", "hive/tasks.jsonl"])
+        blob = subprocess.run(["git", "cat-file", "blob", f"{cut}:hive/backlog.jsonl"], cwd=self.upstream, capture_output=True, check=True).stdout
+        self.assertEqual(blob, backlog.read_bytes(), "a CR LF kept as given: the bytes the gate checked")
+
+    def test_one_call_at_a_time_and_only_this_machines_docker(self):
+        lock = self.home / ".hive/cutter/bee-ruche__toy/lock"
+        lock.mkdir(parents=True)
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal))
+        self.assertEqual((code, said.split(":")[0]), (11, "WAIT cut state=busy"))
+        self.assertTrue(lock.is_dir(), "another call's lock is never removed while it is fresh")
+        lock.rmdir()
+        code, said = self.cut("check", "--project", "BEE-RUCHE/Toy", "--proposal", str(self.proposal), lines=3)
+        self.assertEqual(code, 0, said)
+        self.assertFalse(lock.exists(), "given back as the call ends")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), more={"FAKE_CONTEXT": "tcp://elsewhere:2376"})
+        self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"))
+        for project in ("Bee-ruche/toy.GIT", "Bee-ruche/.."):
+            code, said = self.cut("check", "--project", project, "--proposal", str(self.proposal))
+            self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"), project)
+
+    def test_a_cut_whose_pull_request_github_never_named_is_found_by_its_branch(self):
+        cut = self.opened()
+        pull = self.home / ".hive/cutter/bee-ruche__toy/pull"
+        pull.write_text(f"pending {cut}\n")
+        P = self.P
+        listed = f"GET repos/{P}/pulls?state=all&base=stable&head=Bee-ruche:cutter/{cut}&per_page=100"
+        world = self.merged_world(cut, **{listed: [{"number": 40, "head": {"ref": f"cutter/{cut}", "sha": cut, "repo": {"full_name": P}}}]})
+        code, said = self.cut("merge", "--project", P, world=world)
+        self.assertEqual((code, said.split(":")[0], pull.read_text()), (10, f"READY cut pr=40 commit={cut}", f"40 {cut}\n"))
+        pull.write_text(f"pending {cut}\n")
+        code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{listed: []}))
+        self.assertEqual((code, said.split(":")[0], pull.exists()), (10, f"PERSON cut commit={cut} state=pending", False))
+
+    def test_the_merge_is_held_to_the_tip_right_before_it_and_read_back_after_it(self):
+        P = self.P
+        cut = self.opened()
+        moving = {f"GET repos/{P}/branches/stable": {"__seq__": [{"commit": {"sha": self.tip}}, {"commit": {"sha": "9" * 40}}]}}
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **moving))
+        self.assertEqual((code, said.split(":")[0]), (10, f"CLOSED cut pr=40 commit={cut} state=stale"), "moved between the gate and the merge")
+        self.assertNotIn("PUT", [m for m, _, _ in self.gh_writes()])
+        for name in os.listdir(self.tmp):
+            if name.startswith("seq-"):
+                os.unlink(self.tmp / name)
+        cut = self.opened()
+        other = {f"GET repos/{P}/git/commits/{'d' * 40}": {"tree": {"sha": "f" * 40}, "parents": [{"sha": "9" * 40}, {"sha": cut}]}}
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **other))
+        self.assertEqual((code, said.split(":")[0]), (10, f"PERSON cut pr=40 commit={cut} state=merged-moved"))
+        cut = self.opened()
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **{f"PUT repos/{P}/pulls/40/merge": {"merged": False}}))
+        self.assertEqual((code, said.split(":")[0]), (2, f"CANNOT cut pr=40 commit={cut}"))
+        self.assertTrue((self.home / ".hive/cutter/bee-ruche__toy/pull").exists(), "not merged: still its own")
+        pr = self.merged_world(cut)[f"GET repos/{P}/pulls/40"]
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **{f"GET repos/{P}/pulls/40": {**pr, "draft": True}}))
+        self.assertEqual((code, said.split(":")[0]), (10, f"PERSON cut pr=40 commit={cut} state=draft"))
+        moved_and_closed = {**pr, "state": "closed", "merged": True, "head": {**pr["head"], "sha": "9" * 40}}
+        code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{f"GET repos/{P}/pulls/40": moved_and_closed}))
+        self.assertEqual((code, said.split(":")[0]), (0, f"DONE cut pr=40 commit={cut}"), "whatever a person pushed, a closed pull request frees the next cut")
+
     def test_a_container_past_its_time_is_killed(self):
         code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), "--timeout", "2", more={"FAKE_SLEEP": "30"}, quiet=False)
         self.assertEqual((code, said.split(":")[0]), (4, "CANNOT cut"))
@@ -30961,7 +31042,7 @@ sys.exit(int(mode("code", "0")))
         log = (self.tmp / "docker.log").read_text()
         self.assertIn(json.dumps(["kill", name]), log)
         self.assertIn(json.dumps(["rm", "-f", name]), log)
-        self.assertEqual([n for n in os.listdir(self.home / ".hive/cutter/Bee-ruche__toy") if n.startswith(".work")], [], "its files removed")
+        self.assertEqual([n for n in os.listdir(self.home / ".hive/cutter/bee-ruche__toy") if n.startswith(".work")], [], "its files removed")
 
 
 class TestTheTick(unittest.TestCase):

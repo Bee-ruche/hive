@@ -42,11 +42,13 @@
 { builtin set +x +v +a; } 2>/dev/null
 builtin unset BASH_ENV ENV CDPATH
 builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
-builtin unset SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE REQUESTS_CA_BUNDLE  # (gh and git keep the system's own trust: a push carries the account)
+# gh and git keep the system's own trust: a push carries the account. (A proxy the machine names is kept: its traffic is
+# TLS from end to end with that trust, and an architect behind one needs it.)
+builtin unset SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE REQUESTS_CA_BUNDLE
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
 set -u
-export LC_ALL=C GIT_TERMINAL_PROMPT=0
+export LC_ALL=C GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never  # (no prompt, in a terminal or a window: a routine has no one to answer)
 
 STREAM_BYTES=67108864  # the most the container's answer may weigh (read: its files as one tar)
 FILE_BYTES=16777216    # a proposed file, as hive.py reads one at most (SETTINGS_BYTES)
@@ -60,23 +62,23 @@ refused() { line REFUSED "" "$1" 2; }
 
 [ $# -ge 1 ] || refused "say what to do: cutter.sh read|check|publish|merge --project <owner/name> …"
 COMMAND="$1"; shift
-case "$COMMAND" in read|check|publish|merge) ;; *) refused "$COMMAND: not a command of cutter.sh (read, check, publish, merge)" ;; esac
+case "$COMMAND" in read|check|publish|merge) ;; *) refused "not a command of cutter.sh (read, check, publish, merge)" ;; esac
 project="" proposal="" backlog="" message="" merge=0 workflow="hive.yml"
 cpus="2" memory="2g" seconds="900"
 while [ $# -gt 0 ]; do
   case "$1" in
     --project|--proposal|--backlog|--message|--workflow|--cpus|--memory|--timeout)
-      [ $# -ge 2 ] || refused "$1 needs a value"
+      [ $# -ge 2 ] || refused "an option given no value"
       case "$1" in
         --project) project="$2" ;; --proposal) proposal="$2" ;; --backlog) backlog="$2" ;; --message) message="$2" ;;
         --workflow) workflow="$2" ;; --cpus) cpus="$2" ;; --memory) memory="$2" ;; --timeout) seconds="$2" ;;
       esac
       shift 2 ;;
     --merge) merge=1; shift ;;
-    *) refused "$1: not a word cutter.sh $COMMAND reads" ;;
+    *) refused "a word cutter.sh $COMMAND does not read (cutter.sh read|check|publish|merge --project <owner/name> …)" ;;
   esac
 done
-[[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.git$ && ! "$project" =~ /\.+$ ]] \
+[[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
   || refused "--project: the project's repository on GitHub, owner/name"
 [[ "$cpus" =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ && ! "$cpus" =~ ^0*(\.0*)?$ ]] || refused "--cpus: a number of CPUs above 0, such as 2 or 1.5"
 [[ "$memory" =~ ^[0-9]{1,6}[kmg]$ ]] || refused "--memory: a size, such as 2g or 1500m"
@@ -97,13 +99,19 @@ lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 
 # This machine's folders: ~/.hive/cutter/<owner>__<name>, made here, never through a link.
 [ -n "${HOME:-}" ] && [ -d "$HOME" ] || refused "HOME is not a folder"
-for folder in "$HOME/.hive" "$HOME/.hive/cutter" "$HOME/.hive/cutter/${project/\//__}"; do
-  [ ! -L "$folder" ] || refused "$folder is a link: the cutter's files go in a folder of this machine's own"
+notes="$HOME/.hive/cutter/${lower/\//__}"  # (by the name in lower case: GitHub's names are one in any case)
+for folder in "$HOME/.hive" "$HOME/.hive/cutter" "$notes"; do
+  [ ! -L "$folder" ] || refused "a folder of ~/.hive/cutter is a link: the cutter's files go in folders of this machine's own"
   [ -d "$folder" ] || mkdir "$folder" 2>/dev/null || line CANNOT "" "$folder could not be made" 2
 done
-notes="$HOME/.hive/cutter/${project/\//__}"
-work="$(mktemp -d "$notes/.work.XXXXXX")" || line CANNOT "" "no room for this call's files in $notes" 2
-trap 'rm -rf "$work"' EXIT
+# One call at a time for a project (two publications at once would open two cuts): a folder made at once, or a wait.
+lock="$notes/lock"
+if ! mkdir "$lock" 2>/dev/null; then
+  [ -n "$(find "$lock" -maxdepth 0 -mmin +120 2>/dev/null)" ] && rm -rf "$lock" && mkdir "$lock" 2>/dev/null \
+    || line WAIT "state=busy" "another call of cutter.sh for this project goes ($lock): call again later" 11
+fi
+work="$(mktemp -d "$notes/.work.XXXXXX")" || { rmdir "$lock"; line CANNOT "" "no room for this call's files in $notes" 2; }
+trap 'rm -rf "$work"; rmdir "$lock" 2>/dev/null' EXIT
 
 digest() {  # digest FILE: its SHA-256, 64 lower-case hexadecimal digits (sha256sum, or shasum on macOS)
   local said
@@ -115,9 +123,9 @@ digest() {  # digest FILE: its SHA-256, 64 lower-case hexadecimal digits (sha256
 
 copy_in() {  # copy_in FILE NAME: a plain file of this machine, at most FILE_BYTES, copied once into the input folder; its
   # copy is all that is read from then on (checked, sent and committed: the same bytes)
-  [ -f "$1" ] && [ ! -L "$1" ] || refused "$1: not a plain file (a link, a folder or nothing)"
-  head -c $((FILE_BYTES + 1)) < "$1" > "$work/in/$2" || line CANNOT "" "$1 could not be read" 2
-  [ "$(wc -c < "$work/in/$2" | tr -d ' ')" -le "$FILE_BYTES" ] || refused "$1 is larger than the hive reads ($FILE_BYTES bytes)"
+  [ -f "$1" ] && [ ! -L "$1" ] || refused "a file given is not a plain file (a link, a folder or nothing)"
+  head -c $((FILE_BYTES + 1)) < "$1" > "$work/in/$2" || line CANNOT "" "a file given could not be read" 2
+  [ "$(wc -c < "$work/in/$2" | tr -d ' ')" -le "$FILE_BYTES" ] || refused "a file given is larger than the hive reads ($FILE_BYTES bytes)"
 }
 
 # The hive: the clone this script runs from, at its commit, which the container takes from GitHub; its image built here.
@@ -126,6 +134,9 @@ hive_commit="$(git -C "$here" rev-parse --verify --quiet 'HEAD^{commit}')" && [[
   || line CANNOT "" "the hive's clone this script runs from does not read (run it from a clone of the hive)" 2
 docker="$(command -v docker)" || line CANNOT "" "docker is not on this PATH" 2
 case "$docker" in /*|[A-Za-z]:*) ;; *) line CANNOT "" "docker is not found at a whole path on this PATH" 2 ;; esac
+# Docker's own context (~/.docker/config.json may name one): this machine's daemon alone.
+endpoint="$("$docker" context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null | head -n 1)" || endpoint=""
+case "$endpoint" in ""|unix://*|npipe://*) ;; *) refused "Docker's current context names a daemon that is not this machine's own" ;; esac
 image="hive-tool:$(git -C "$here" rev-parse HEAD:tools/hive/Dockerfile 2>/dev/null)"
 [[ "$image" =~ ^hive-tool:[0-9a-f]{40}$ ]] || line CANNOT "" "the hive's clone holds no tools/hive/Dockerfile" 2
 
@@ -158,7 +169,6 @@ tool() {  # tool SCRIPT OUT ERR [NAME=VALUE…]: the script and $work/in's files
     line CANNOT "" "the container ran out of its $seconds seconds and was killed" 4
   fi
   wait "$pid"; code=$?
-  trap 'rm -rf "$work"' EXIT
   trap - TERM INT
   case "$code" in
     13) line CANNOT "" "a clone in the container failed (what it said: $err)" 3 ;;
@@ -179,7 +189,8 @@ cd /tmp/repo'
 CHECK="$START"'
 set -- --project "$PROJECT" --repo . --state /tmp/state --proposal /tmp/in/proposal.jsonl
 [ ! -f /tmp/in/backlog.jsonl ] || set -- "$@" --backlog /tmp/in/backlog.jsonl
-hive cut-check "$@" 2>&1; echo "== $?"'
+hive cut-check "$@" > /tmp/gate.txt 2>&1; ended=$?
+head -c 4194304 /tmp/gate.txt; echo; echo "== $ended"'
 
 gate() {  # gate OUT: cut-check run on $work/in; sets checked (its CHECKED line) or ends: REFUSED lines printed, exit 1
   local out="$1" said ending got told
@@ -206,9 +217,13 @@ gate() {  # gate OUT: cut-check run on $work/in; sets checked (its CHECKED line)
   [ "$ending" = "== 0" ] && [ "$got" = 1 ] && printf '%s\n' "$said" | grep -q '^PASSED ' \
     || line CANNOT "" "the gate neither passed nor refused the proposal (what the container said: $notes/gate.err)" 2
   checked="$(printf '%s\n' "$said" | grep -E '^CHECKED ')"
-  [[ "$checked" =~ ^CHECKED\ [0-9a-f]{64}\ against\ [0-9a-f]{40}(\;\ backlog\ [0-9a-f]{64})?(\;\ [^\;]*)*$ ]] \
-    || line CANNOT "" "the gate's CHECKED line is not of the shape cut-check prints" 2
+  local shape='^CHECKED [0-9a-f]{64} against [0-9a-f]{40}(; backlog [0-9a-f]{64})?(; shown to fail at the tip[^;]{1,2000}){0,2}$'
+  [[ "$checked" =~ $shape ]] || line CANNOT "" "the gate's CHECKED line is not of the shape cut-check prints" 2
   passed="$(printf '%s\n' "$said" | grep -E '^PASSED ')"
+  shape='^PASSED ([0-9]{1,6}) new, ([0-9]{1,6}) closed; [ -~]{1,300}$'
+  [[ "$passed" =~ $shape ]] \
+    || line CANNOT "" "the gate's PASSED line is not of the shape cut-check prints" 2
+  passed_new="${BASH_REMATCH[1]}" passed_closed="${BASH_REMATCH[2]}"
 }
 
 held_to() {  # held_to CHECKED: the line names the very bytes of $work/in (the proposal's SHA-256, and the backlog's, or none)
@@ -217,9 +232,11 @@ held_to() {  # held_to CHECKED: the line names the very bytes of $work/in (the p
   [ "${1:8:64}" = "$tasks" ] || line CANNOT "" "the gate checked other bytes than the proposal's" 2
   if [ -f "$work/in/backlog.jsonl" ]; then
     backlog_sum="$(digest "$work/in/backlog.jsonl")" || line CANNOT "" "the backlog's SHA-256 could not be made" 2
-    [[ "$1" == *"; backlog $backlog_sum"* ]] || line CANNOT "" "the gate checked other bytes than the backlog's" 2
+    # (« CHECKED <64> against <40> » is 121 characters; the backlog's part, when there is one, comes next, whole)
+    [ "${1:121:10}" = "; backlog " ] && [ "${1:131:64}" = "$backlog_sum" ] \
+      || line CANNOT "" "the gate checked other bytes than the backlog's" 2
   else
-    [[ "$1" != *"; backlog "* ]] || line CANNOT "" "the gate names a backlog that was not given" 2
+    [ "${1:121:10}" != "; backlog " ] || line CANNOT "" "the gate names a backlog that was not given" 2
   fi
 }
 
@@ -283,15 +300,26 @@ branch_name "$published" || line CANNOT "asked=repository" "the published branch
 ask published_tip branch "repos/$project/branches/$published" .commit.sha
 [[ "$published_tip" =~ ^[0-9a-f]{40}$ ]] || line CANNOT "asked=branch" "a branch's commit of a shape this script does not read" 2
 
-pull_file="$notes/pull"  # « <number> <commit> »: the cut's pull request this script opened, while it is open
+# « <number> <commit> »: the cut's pull request this script opened, while it is open; « pending <commit> » from the push of
+# its branch until GitHub names its pull request (a call stopped between the two: merge finds it by its branch).
+pull_file="$notes/pull"
 read_pull() {  # sets pull and head from the file, or leaves them empty
   pull="" head=""
   [ -e "$pull_file" ] || return 0
   [ -f "$pull_file" ] && [ ! -L "$pull_file" ] || line CANNOT "" "$pull_file is not a plain file" 2
   local said
   said="$(head -c 100 "$pull_file")"
-  [[ "$said" =~ ^([1-9][0-9]{0,9})\ ([0-9a-f]{40})$ ]] || line CANNOT "" "$pull_file is not of the shape this script writes" 2
+  [[ "$said" =~ ^([1-9][0-9]{0,9}|pending)\ ([0-9a-f]{40})$ ]] || line CANNOT "" "$pull_file is not of the shape this script writes" 2
   pull="${BASH_REMATCH[1]}" head="${BASH_REMATCH[2]}"
+}
+bounded() {  # bounded SECONDS COMMAND…: the command, killed past SECONDS (a fetch or a push that hangs blocks no later call)
+  local seconds_="$1" pid_ waited_=0
+  shift
+  "$@" < /dev/null &
+  pid_=$!
+  while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do sleep 1; waited_=$((waited_ + 1)); done
+  if kill -0 "$pid_" 2>/dev/null; then kill "$pid_" 2>/dev/null; wait "$pid_" 2>/dev/null; return 124; fi
+  wait "$pid_"
 }
 read_pull
 
@@ -300,16 +328,20 @@ if [ "$COMMAND" = publish ]; then
   copy_in "$proposal" proposal.jsonl
   [ -z "$backlog" ] || copy_in "$backlog" backlog.jsonl
   # The message: the cutter's own words, plain ASCII, its title « Tasks: … », and no line of the hive's markers.
-  [ -f "$message" ] && [ ! -L "$message" ] || refused "--message: $message is not a plain file"
-  head -c $((MESSAGE_BYTES + 1)) < "$message" > "$work/message.txt" || line CANNOT "" "$message could not be read" 2
+  [ -f "$message" ] && [ ! -L "$message" ] || refused "--message: not a plain file"
+  head -c $((MESSAGE_BYTES + 1)) < "$message" > "$work/message.txt" || line CANNOT "" "the message could not be read" 2
   [ "$(wc -c < "$work/message.txt" | tr -d ' ')" -le "$MESSAGE_BYTES" ] || refused "--message: longer than $MESSAGE_BYTES bytes"
   [ "$(tr -d ' -~\n' < "$work/message.txt" | wc -c | tr -d ' ')" = 0 ] || refused "--message: a byte that is not printable ASCII (or a line's end)"
   title="$(head -n 1 "$work/message.txt")"
   [[ "$title" =~ ^Tasks:\ [0-9]{1,4}\ new,\ [0-9]{1,4}\ closed(\;\ backlog:\ [0-9]{1,4}\ planned)?$ ]] \
     || refused "--message: its first line is « Tasks: <n> new, <m> closed » (then « ; backlog: <k> planned »), as the cutter's guide says"
+  [ "$(sed -n 2p "$work/message.txt")" = "" ] || refused "--message: its second line is empty (the title is one line)"
   ! grep -q -i -E '^[[:space:]]*hive-' "$work/message.txt" || refused "--message: a line beginning with « Hive- » is the hive's own marker"
+  ! grep -q -E '@|#[0-9]' "$work/message.txt" || refused "--message: no « @ » and no « #<number> » (GitHub would notify an account or link an issue)"
   gate "$work/check.out"
   held_to "$checked"
+  [[ "$title" == "Tasks: $passed_new new, $passed_closed closed"* ]] \
+    || refused "--message: its title says other counts than the gate's (PASSED $passed_new new, $passed_closed closed)"
   commit="${checked#* against }"; commit="${commit:0:40}"
   [ "$commit" = "$published_tip" ] || line WAIT "commit=$commit published=$published_tip state=moved" "the published branch moved since the gate read it: run the cutter again" 11
   login="$("$gh" api --method GET user --jq .login 2>/dev/null)" || line CANNOT "asked=user" "gh does not say which account it is signed in as" 2
@@ -320,8 +352,8 @@ if [ "$COMMAND" = publish ]; then
   [ ! -L "$bare" ] || refused "$bare is a link"
   [ -d "$bare" ] || git init --quiet --bare "$bare" || line CANNOT "" "$bare could not be made" 2
   in_bare() { git --git-dir="$bare" "$@"; }
-  in_bare fetch --quiet --no-tags --depth 1 "https://github.com/$project" "+refs/heads/$published:refs/hive/published" \
-    || line CANNOT "" "git could not fetch the published branch" 2
+  bounded 600 git --git-dir="$bare" fetch --quiet --no-tags --depth 1 "https://github.com/$project" "+refs/heads/$published:refs/hive/published" \
+    || line CANNOT "" "git could not fetch the published branch (in ten minutes)" 2
   [ "$(in_bare rev-parse --verify --quiet 'refs/hive/published^{commit}')" = "$commit" ] \
     || line WAIT "commit=$commit state=moved" "the published branch moved since the gate read it: run the cutter again" 11
   index="$work/index"
@@ -342,17 +374,22 @@ if [ "$COMMAND" = publish ]; then
   ! grep -q -v -x -E 'hive/(tasks|backlog)\.jsonl' "$work/changed" || line CANNOT "" "the commit changes a file beyond the two" 2
   in_bare cat-file blob "$cut:hive/tasks.jsonl" > "$work/committed" && [ "$(digest "$work/committed")" = "${checked:8:64}" ] \
     || line CANNOT "" "the commit's tasks file is not the bytes the gate checked" 2
+  if [ -f "$work/in/backlog.jsonl" ]; then
+    in_bare cat-file blob "$cut:hive/backlog.jsonl" > "$work/committed" && [ "$(digest "$work/committed")" = "${checked:131:64}" ] \
+      || line CANNOT "" "the commit's backlog is not the bytes the gate checked" 2
+  fi
   # The gate again, on the state taken again (a deal made since): the same CHECKED line, or nothing is pushed.
   first="$checked"
   gate "$work/again.out"
   [ "$checked" = "$first" ] || line WAIT "commit=$commit state=again" "the gate's second reading differs from the first (the published branch or the state moved): run the cutter again" 11
-  in_bare push --quiet "https://github.com/$project" "$cut:refs/heads/cutter/$cut" \
-    || line CANNOT "commit=$cut" "git could not push the branch cutter/$cut (a ruleset may restrict its creation: docs/architect.md, \"Who pushes and merges\")" 2
+  printf 'pending %s\n' "$cut" > "$pull_file" || line CANNOT "commit=$cut" "$pull_file could not be written" 2
+  bounded 600 git --git-dir="$bare" push --quiet "https://github.com/$project" "$cut:refs/heads/cutter/$cut" \
+    || { rm -f "$pull_file"; line CANNOT "commit=$cut" "git could not push the branch cutter/$cut (a ruleset may restrict its creation: docs/architect.md, \"Who pushes and merges\")" 2; }
   body="$(tail -n +2 "$work/message.txt")
 
 Opened by tools/hive/cutter.sh: the cutter's gate (hive.py cut-check) passed these two files twice, the second time on the state taken again, against $commit ($passed). cutter.sh merge holds them to the gate once more and merges this pull request plainly at its commit, once its checks are green and no run of the hive goes."
   number="$("$gh" api --method POST "repos/$project/pulls" -f "title=$title" -f "head=cutter/$cut" -f "base=$published" -f "body=$body" --jq .number 2>/dev/null)" \
-    || line CANNOT "commit=$cut" "GitHub did not open the pull request (the branch cutter/$cut is pushed: open it by hand, or delete the branch)" 2
+    || line CANNOT "commit=$cut" "GitHub did not open the pull request: cutter.sh merge looks for it, or says what to do" 2
   [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT "commit=$cut" "GitHub's answer named no pull request" 2
   printf '%s %s\n' "$number" "$cut" > "$pull_file" || line CANNOT "pr=$number commit=$cut" "$pull_file could not be written" 2
   line OPENED "pr=$number commit=$cut" "cutter.sh merge merges it once its checks are green and no run goes" 0
@@ -361,6 +398,22 @@ fi
 # merge: one step of the cut's own pull request.
 [ -n "$pull" ] || line DONE "" "no cut's pull request open (cutter.sh publish opens one)" 0
 forget() { rm -f "$pull_file"; }
+gone() {  # gone: the cut's branch deleted, or a word that it could not be (a person deletes it)
+  "$gh" api --method DELETE "repos/$project/git/refs/heads/cutter/$head" > /dev/null 2>&1 \
+    || printf -v kept ' (its branch cutter/%s could not be deleted: a person deletes it)' "$head"
+}
+kept=""
+if [ "$pull" = pending ]; then  # (a call stopped between the push and GitHub's answer: its pull request found by its branch)
+  ask found pulls "repos/$project/pulls?state=all&base=$published&head=$owner:cutter/$head&per_page=100" \
+    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"cutter/$head\" and .head.sha == \"$head\") | .number"
+  found="${found%%$'\n'*}"
+  if ! [[ "$found" =~ ^[1-9][0-9]{0,9}$ ]]; then
+    forget
+    line PERSON "commit=$head state=pending" "its branch cutter/$head was pushed and no pull request opened: delete the branch, or open its pull request" 10
+  fi
+  pull="$found"
+  printf '%s %s\n' "$pull" "$head" > "$pull_file" || line CANNOT "pr=$pull commit=$head" "$pull_file could not be written" 2
+fi
 
 window() {  # status 0 when no run of the caller's workflow plans, records, judges or writes (as tools/hive/publish.sh reads it)
   local runs id status jobs
@@ -388,13 +441,13 @@ ask detail pull "repos/$project/pulls/$pull" \
 IFS=$'\t' read -r open merged draft mergeable merge_state at ref repo base changed old <<EOF
 $detail
 EOF
-[ "${at:-}" = "$head" ] && [ "${ref:-}" = "cutter/$head" ] && [ "${repo:-}" = "$lower" ] && [ "${base:-}" = "$published" ] \
-  || line PERSON "pr=$pull commit=$head state=moved" "the cut's pull request is no longer the one this script opened: a person looks" 10
-if [ "${open:-}" != open ]; then
+if [ "${open:-}" != open ]; then  # (closed or merged, whatever a person did to it: the next cut is made afresh)
   forget
-  [ "${merged:-}" = true ] && line DONE "pr=$pull commit=$head" "the cut is merged" 0
+  [ "${merged:-}" = true ] && line DONE "pr=$pull commit=$head" "the cut's pull request is merged" 0
   line PERSON "pr=$pull commit=$head state=closed" "a person closed the cut's pull request: the next cut is made afresh" 10
 fi
+[ "${at:-}" = "$head" ] && [ "${ref:-}" = "cutter/$head" ] && [ "${repo:-}" = "$lower" ] && [ "${base:-}" = "$published" ] \
+  || line PERSON "pr=$pull commit=$head state=moved" "the cut's pull request is no longer the one this script opened: a person merges or closes it" 10
 [ "$draft" != true ] || line PERSON "pr=$pull commit=$head state=draft" "a person made it a draft" 10
 ask files files "repos/$project/pulls/$pull/files?per_page=100" '.[] | "\(.filename)\t\(.previous_filename // "")"'
 count="$(printf '%s\n' "$files" | grep -c . || true)"
@@ -404,9 +457,9 @@ count="$(printf '%s\n' "$files" | grep -c . || true)"
 close_it() {  # close_it STATE HINT: the cut's own pull request closed and its branch deleted (it is made again afresh)
   "$gh" api --method PATCH "repos/$project/pulls/$pull" -f state=closed > /dev/null 2>&1 \
     || line CANNOT "pr=$pull commit=$head" "GitHub did not close the pull request" 2
-  "$gh" api --method DELETE "repos/$project/git/refs/heads/cutter/$head" > /dev/null 2>&1 || true
+  gone
   forget
-  line CLOSED "pr=$pull commit=$head state=$1" "$2" 10
+  line CLOSED "pr=$pull commit=$head state=$1" "$2$kept" 10
 }
 
 # Its checks: the workflow runs this pull request started on its head (from the project's own repository, its branch
@@ -453,26 +506,31 @@ window || line WAIT "pr=$pull commit=$head state=window" "a run of the hive goes
 # The gate once more, on the pull request's own commit, in the container: it must rest on the published tip alone, change
 # the two files alone (plain files), and pass the gate against that tip.
 AGAIN="$START"'
-git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || { echo "ABSENT"; exit 0; }
-parent=$(git rev-list --parents --max-count=1 "$HEAD_SHA" | cut -d" " -f2-)
-echo "PARENT $parent"
-git diff-tree --no-renames --name-only -r "$parent" "$HEAD_SHA" | grep -q -v -x -E "hive/(tasks|backlog)\.jsonl" && { echo "BEYOND"; exit 0; }
+git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || { echo "== ABSENT"; exit 0; }
+parent=$(git rev-list --parents --max-count=1 "$HEAD_SHA" | cut -d" " -f2-) || { echo "== BEYOND"; exit 0; }
+echo "== PARENT $parent"
+changed=$(git diff-tree --no-renames --name-only -r "$parent" "$HEAD_SHA") || { echo "== BEYOND"; exit 0; }
+printf "%s\n" "$changed" | grep -q -v -x -E "(hive/(tasks|backlog)\.jsonl)?" && { echo "== BEYOND"; exit 0; }
 for name in tasks backlog; do
   mode=$(git ls-tree "$HEAD_SHA" -- "hive/$name.jsonl" | cut -c1-11)
-  case "$name:$mode" in tasks:"100644 blob"|backlog:"100644 blob"|backlog:) ;; *) echo "BEYOND"; exit 0 ;; esac
+  case "$name:$mode" in tasks:"100644 blob"|backlog:"100644 blob"|backlog:) ;; *) echo "== BEYOND"; exit 0 ;; esac
 done
-git cat-file blob "$HEAD_SHA:hive/tasks.jsonl" > /tmp/in/proposal.jsonl || { echo "BEYOND"; exit 0; }
+git cat-file blob "$HEAD_SHA:hive/tasks.jsonl" > /tmp/in/proposal.jsonl || { echo "== BEYOND"; exit 0; }
 if ! git diff --quiet "$parent" "$HEAD_SHA" -- hive/backlog.jsonl; then
-  git cat-file blob "$HEAD_SHA:hive/backlog.jsonl" > /tmp/in/backlog.jsonl || { echo "BEYOND"; exit 0; }
+  git cat-file blob "$HEAD_SHA:hive/backlog.jsonl" > /tmp/in/backlog.jsonl || { echo "== BEYOND"; exit 0; }
 fi
 set -- --project "$PROJECT" --repo . --state /tmp/state --proposal /tmp/in/proposal.jsonl
 [ ! -f /tmp/in/backlog.jsonl ] || set -- "$@" --backlog /tmp/in/backlog.jsonl
-hive cut-check "$@" 2>&1; echo "== $?"'
+hive cut-check "$@" > /tmp/gate.txt 2>&1; ended=$?
+head -c 4194304 /tmp/gate.txt; echo; echo "== $ended"'
 tool "$AGAIN" "$work/again.out" "$notes/merge.err" "HEAD_SHA=$head"
 [ "$code" = 0 ] || line CANNOT "pr=$pull commit=$head" "the container ended with $code" 2
-! grep -a -q -x 'ABSENT' "$work/again.out" || line WAIT "pr=$pull commit=$head state=fetch" "the container's clone does not hold the cut's commit yet: call again at the next tick" 11
-! grep -a -q -x 'BEYOND' "$work/again.out" || line PERSON "pr=$pull commit=$head state=person" "its commit changes more than the two plain files: a person looks" 10
-[ "$(grep -a -c -x "PARENT $published_tip" "$work/again.out")" = 1 ] || close_it stale "the published branch moved since the cut was checked: closed; cut again"
+# (its first line is the script's own word, before any line of the gate's)
+first="$(head -n 1 "$work/again.out")"
+[ "$first" != "== ABSENT" ] || line WAIT "pr=$pull commit=$head state=fetch" "the container's clone does not hold the cut's commit yet: call again at the next tick" 11
+[ "$first" != "== BEYOND" ] && [ "$(sed -n 2p "$work/again.out")" != "== BEYOND" ] \
+  || line PERSON "pr=$pull commit=$head state=person" "its commit changes more than the two plain files: a person looks" 10
+[ "$first" = "== PARENT $published_tip" ] || close_it stale "the published branch moved since the cut was checked: closed; cut again"
 if grep -a -q '^REFUSED ' "$work/again.out"; then
   grep -a '^REFUSED ' "$work/again.out" | head -n 200
   close_it refused "the gate refuses the cut now (a deal made since, or the published tasks moved): closed; cut again"
@@ -482,8 +540,19 @@ again="$(grep -a -E '^CHECKED ' "$work/again.out")"
   && [[ "$again" =~ ^CHECKED\ [0-9a-f]{64}\ against\ $published_tip(\;.*)?$ ]] \
   || line CANNOT "pr=$pull commit=$head" "the gate neither passed nor refused the cut once more" 2
 window || line WAIT "pr=$pull commit=$head state=window" "a run of the hive began: call again at the next tick" 11  # (read again right before the merge)
-done_="$("$gh" api --method PUT "repos/$project/pulls/$pull/merge" -f merge_method=merge -f "sha=$head" --jq .merged 2>/dev/null)" || done_=""
-[ "$done_" = true ] || line CANNOT "pr=$pull commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick" 2
-"$gh" api --method DELETE "repos/$project/git/refs/heads/cutter/$head" > /dev/null 2>&1 || true
+# The published branch read again right before the merge (GitHub's merge pins the pull request's head, not its base): still
+# the commit the cut rests on, or the cut is made again.
+ask still branch "repos/$project/branches/$published" .commit.sha
+[ "$still" = "$published_tip" ] || close_it stale "the published branch moved since the cut was checked: closed; cut again"
+merged="$("$gh" api --method PUT "repos/$project/pulls/$pull/merge" -f merge_method=merge -f "sha=$head" --jq '"\(.merged) \(.sha)"' 2>/dev/null)" || merged=""
+[[ "$merged" =~ ^true\ ([0-9a-f]{40})$ ]] || line CANNOT "pr=$pull commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick" 2
+made="${BASH_REMATCH[1]}"
 forget
-line MERGED "pr=$pull commit=$head" "the cut is published" 0
+# What GitHub made: a merge commit whose first parent is the tip the gate held it to and whose files are the cut's own. A
+# commit that landed in between, merged in with it, is told to the person at once.
+ask shape commit "repos/$project/git/commits/$made" '"\(.tree.sha) \([.parents[].sha] | join(","))"'
+ask cut_tree commit "repos/$project/git/commits/$head" .tree.sha
+[ "$shape" = "$cut_tree $published_tip,$head" ] \
+  || line PERSON "pr=$pull commit=$head state=merged-moved" "merged, but the published branch had moved between the last reading and the merge: a person reads the published tasks at $made" 10
+gone
+line MERGED "pr=$pull commit=$head" "the cut is published$kept" 0

@@ -421,7 +421,11 @@ holds no credential; nothing of this machine is shown to it but the files you pr
    `WAIT` (checks running, a run of the hive going: call again later), `READY` (without `--merge`), `MERGED` (the gate
    held once more to the pull request's own commit, then a plain merge at that commit, never `--admin`, never a bypass),
    `CLOSED` (the published branch moved since the cut, or the gate now refuses it: the pull request is closed, and the
-   next cycle cuts afresh), `PERSON` (a person looks: why in `state=`). Without `--merge`, nothing is merged.
+   next cycle cuts afresh), `PERSON` (a person looks: why in `state=`). Without `--merge`, nothing is merged. Where a
+   person merges the cuts, still run `cutter.sh merge --project <PROJECT>` at the start of each cycle: once the pull
+   request is merged or closed, it says so (`DONE`, or `PERSON … state=closed`) and frees the next cut. A cut merged
+   while the published branch moved in the same instant is said as `PERSON … state=merged-moved`: a person reads the
+   published tasks.
 
 Exit codes: 0 done (READ, PASSED, OPENED, MERGED, DONE), 1 the gate refuses, 10 READY, CLOSED or PERSON, 11 WAIT, 2 a
 command line it does not take or a step that could not be done (CANNOT: Docker, gh, git, GitHub), 3 a clone in the
