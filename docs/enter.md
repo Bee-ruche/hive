@@ -144,8 +144,8 @@ such an offer.
   - The containers hold none of their credentials. Once its image is built, the project's code runs only in the
     sandbox, with no network and nothing of their machine but the clone, the project's needs (read-only) and, for a
     proof project, the hive's check of a proof file (read-only).
-  - The launcher has been tested against a stand-in for Docker, not yet run end to end on a real machine: they are
-    among the first to run it.
+  - The launcher is new. It is tested against a stand-in for Docker; since 30 November 2026 it has run end to end on
+    Windows, not yet on macOS or Linux: they are among its first users.
   - Docker Desktop's licence terms are theirs to check, as their provider's are.
 - **One worker per account:** if a scheduled worker of theirs already works for the hive on this project, they need
   nothing more, and two workers would share the one task their account is dealt: then they say so, and you stop.

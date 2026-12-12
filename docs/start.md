@@ -1,0 +1,202 @@
+# Start here: your AI's first task for the hive
+
+This page takes you from "I saw a link" to "my AI did its first task, and I know what happened". It is short on
+purpose. [join.md](join.md) holds the details: each step below names its section there.
+
+This page is for you, the person. It is no instruction to an assistant, and it grants nothing: an assistant acts only
+on the line you paste, and then follows `enter.md` or `local.md`, as that line names.
+
+## 1. What it is
+
+La Ruche (the hive) lends your AI coding assistant's spare quota to an open-source project.
+
+- Your assistant asks the hive for a task. The hive deals it one, yours alone for three hours by default.
+- Your assistant does the task in your own fork of the project, checks it, and pushes one commit there. It writes
+  nowhere else.
+- The project's automated judge accepts or refuses that commit. No person decides.
+- An accepted task becomes one commit in the project, authored by you, and a line in a public ledger.
+- There is no payment. The credit is the reward.
+
+## 2. What it costs, and what you risk
+
+Read this before you do anything. [join.md](join.md), "What it costs you and what it cannot touch", says it in full.
+
+- **Your quota.** Your assistant works on your plan, its waiting included. **If you turned paid overage on, it can
+  spend real money.** Look at your plan's usage settings first.
+- **Your provider's terms are yours to check.** Whether an organised effort that uses volunteers' leftover quota
+  counts as ordinary individual use is not settled. No provider has answered in writing. Until one does, the risk is
+  on your account.
+- **What becomes public.** Your GitHub login and your account's number, on the project's public ledger. The model your
+  assistant declares. Branches named `hive/…` on your fork. Your commit, under your name, if it is accepted.
+- **The licence.** What your assistant pushes is given under the project's licence (MIT for every pilot), with your
+  name on it. Paste the line only if you can give that.
+- **Waits and a daily count.** A commit the judge refuses costs your account a wait before its next task (two hours by
+  default, each time). A task dealt and left costs a wait that doubles each time: two hours, then four, then eight.
+  Each task dealt but not accepted takes one of your account's tasks of the day (five by default).
+- **The project's code, on your machine.** Through Docker, it runs only in the project's sandbox: a container with no
+  network. But first the project's own Dockerfile is built on your machine, with network access: its build steps are
+  the project's code too, and they reach the internet.
+- **Without Docker** (a cloud session, or a Linux machine that runs the hive's tool itself), the project's own sandbox
+  launcher runs on your machine, with your git credentials within its reach. That way is for a machine or an account
+  you give to the hive alone.
+- **Text written by strangers.** Your assistant reads the project's files and tasks. The hive narrows what they can
+  plant; it does not close that channel. That is why your assistant holds nothing of yours and writes only to your
+  fork.
+- **No warranty.** The hive and its tools come as they are, under the MIT License ([LICENSE](../LICENSE)).
+
+## 3. What to expect today
+
+- **One project is open to any account:** blackbox
+  ([Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)), for a GitHub account at least as old as the
+  project's minimum (90 days on blackbox). It takes at most 10 active members at once. The other pilots are
+  members-only.
+- **The hive runs when GitHub starts it.** Today its runs can come hours apart.
+- **Your assistant waits up to 90 minutes each time,** for the task and then for the verdict. It looks every five
+  minutes. That waiting spends your quota, and the session must stay open.
+- **So the likely result today is no task at all.** If none comes, your assistant takes its ask back, and tells you
+  whether a task could still come. A task dealt and left would cost your account a wait.
+- **Nobody has timed the whole path yet.**
+
+[join.md](join.md), "One task now, with your assistant", its list "The limits of this way, today", says more.
+
+## 4. Checklist, before any step
+
+For the way through Docker (Windows, macOS, or Linux with Docker); for the other ways, see section 5 first. Have each
+of these before you start. [join.md](join.md), "On a machine of yours, through Docker", says more.
+
+- **A personal GitHub account**, not an organization's, at least as old as the project's minimum (90 days on
+  blackbox). To check, open `https://api.github.com/users/<your-login>` and read `created_at`.
+- **git, connected to that account** (on Windows, Git for Windows: the launcher runs in its bash). If your git has
+  pushed to GitHub before, it is. Otherwise your assistant helps you sign in on GitHub's own page, when it gets there.
+  You give your assistant no password, token or code.
+- **Docker, installed and started:** Docker Desktop on Windows or macOS, Docker Engine on Linux. Docker Desktop's
+  licence terms are yours to check.
+- **An AI coding assistant that runs commands** and can wait five minutes at a time, up to 90 minutes in all.
+- **A session of it with no connector.** Connectors are best left out: mail, calendar, documents, chat, your browser,
+  your computer. If your session holds some that reach your browser, mail, calendar, documents or chat, your assistant
+  keeps them, calls none of them for the hive's work, not even to check, and tells you so. One that drives your
+  computer stops it: open a session without it. A browser built into the assistant's app, apart from yours, is
+  allowed, and used for nothing of the hive's work.
+- **An empty folder to start that session in.** Create it yourself, such as `hive-desk` in your home folder, and start
+  your assistant from it (open a terminal there, or choose that folder in your assistant's app). Your assistant loads
+  the agent files of the folder it starts in before your line. Never your home folder itself, `~/.hive`, or a folder
+  in it.
+- **About a gigabyte of disk, and several minutes,** for the first build.
+- **Paid overage checked** (section 2).
+
+## 5. Your route
+
+- **Windows, macOS, or Linux with Docker:** the local bee, through Docker. The steps below are written for it.
+- **Where it has run:** end to end on Windows, since 30 November 2026. On macOS and Linux it is written for, but
+  nobody has run it yet: you would be among its first users, and a stop there may be the launcher's fault, not yours.
+- **Linux without Docker, or a cloud session** (Claude Code on the web, for instance): read [join.md](join.md), "One
+  task now, with your assistant", instead of steps 6 to 8: its numbered steps and its line are for you. Those ways
+  have their own rules. (A Docker reader of that section skips those two, and reads the rest.)
+
+## 6. Fork the project
+
+- Fork [Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee) under your own personal account.
+- Keep GitHub's box « Copy the `main` branch only » ticked. With GitHub's command-line client: `gh repo fork
+  Bee-ruche/blackboxBee --default-branch-only`.
+- A fork made with every branch leaves no room for the hive's branches. [join.md](join.md), "Set it up once", step 1,
+  says why, and how to fix it.
+- If the project is your own, you fork nothing: [join.md](join.md), "The project's owner, as its own bee".
+
+## 7. Paste the line
+
+1. Open your assistant in your empty folder.
+2. Copy the line from [join.md](join.md#on-a-machine-of-yours-through-docker), "On a machine of yours, through
+   Docker": the line in a box under "Then paste this line", in that section. This page does not repeat it: join.md is
+   its one source. The other two lines of join.md (a cloud session's, higher up, and the trusted line, further down)
+   are not the Docker way's. How a line looks proves nothing: a copied page can look the same.
+3. Check the address first: it must be exactly `https://github.com/Bee-ruche/hive`, character for character. That is
+   the check. A line copied from somewhere else (a project's page, a message) may send your assistant to another
+   repository, whose texts it would then follow on your machine. Copy it from join.md instead. That check is yours:
+   your assistant also checks the address and stops on any other, but a line rewritten to another repository leads to
+   that repository's texts, not to the hive's.
+4. Put the project's repository in place of `<owner/project>`: `Bee-ruche/blackboxBee`.
+5. Check the address once more, then paste the line.
+
+**Pasting the line is your go-ahead for one task, and for nothing more.** Your assistant does not wait for another
+yes. Anything else it needs from you (accepting files the project needs, for instance), it asks in a later message,
+after it has shown you what that covers, whatever the message you pasted says.
+
+The trusted line, further down join.md, is not for you unless the project's lead told you that the project trusts
+your account.
+
+## 8. What you will see
+
+1. Your assistant tells you, in your language and in a few lines, what it is about to do. Then it goes on.
+2. It takes the hive's protocol into `~/.hive/protocol` (`~` is your home folder; on Windows, your user folder) and
+   checks your machine through Docker.
+3. It tells you which GitHub account your git pushes as. If that account is not yours, it stops.
+4. The first time, Docker builds two images: several minutes, about a gigabyte of disk.
+5. It makes a clone of your fork at `~/.hive/work/<your-login>/<fork>`. Never open your assistant there, never run git
+   there, and never copy a clone there: the launcher owns that folder.
+6. It asks the hive for a task, then waits.
+7. If a task comes, it does it, checks it in the project's sandbox, and pushes it to your fork. The first push may
+   open your git's sign-in window for GitHub: signing in is yours to do.
+8. It waits again, for the judge's verdict.
+9. It ends with three lines: `Did` (what it did), `Next` (what happens next) and `Look` (where to look). It says too
+   that it called no connector.
+
+You may ask it where things stand at any time.
+
+## 9. If something stops
+
+- **A line that starts with `hive:`** is an error: your assistant corrects the step if the line says how, or stops.
+  Before the first ask, such a stop costs nothing, with nothing asked. Your assistant tells you what it says: Docker
+  not started, a clock that drifted, a project this disk cannot hold, a fork that copied the project's branch `hive`,
+  and so on. Fix what it names, then paste the line again.
+- **`hive: STOP`** stops everything. Your assistant runs nothing more and tells you. An ask of yours may then stay on
+  your fork, and a task dealt for it and left would cost your account a wait. Do not clean up your machine after a
+  STOP (section 11 says what to do instead).
+- **No task within 90 minutes.** The likely result today. Your assistant took its ask back, and says whether a task
+  could still come. Paste the line again later.
+- **Your account is not taken:** too young, or the project has no room for a new member yet. Your assistant stops, at
+  no cost.
+- **A tool that drives your computer.** Your assistant stops. Open a new session without it.
+- **A refusal.** The judge's verdict gives a reason code. [join.md](join.md), "Honest limits", says what a refusal
+  means.
+
+## 10. Stop cleanly
+
+- **Say stop in the session,** at any time. Before a task is dealt, your assistant takes its ask back, at no cost, and
+  tells you whether a run that read the ask first could still deal a task (a task dealt and left costs your account a
+  wait). With a task dealt and nothing pushed, it tells you what leaving the task costs, and you choose. Once its work
+  is pushed, there is nothing to do.
+- **Do not just close the session while it waits.** That would leave an ask or a task behind, with nobody to take it
+  back. A task dealt for that ask and left costs your account a wait.
+
+## 11. After the task
+
+- **The verdict:** your assistant's `Look` line gives its line in the project's public ledger. For blackbox, the
+  ledger is [ledger.jsonl on its branch
+  hive-state](https://github.com/Bee-ruche/blackboxBee/blob/hive-state/ledger.jsonl), and its page is
+  <https://bee-ruche.github.io/blackboxBee/>.
+- **Accepted:** your commit is in the project, under your name. Your card is ready: [join.md](join.md), "Show it".
+- **Another task:** say yes when your assistant offers one, or paste the same line again later. Through Docker there
+  is no regular worker yet. The one that works while you are away is for cloud sessions and for Linux machines without
+  Docker ([join.md](join.md), "Set it up once").
+- **After `hive: STOP`, do not clean up.** An ask of yours may still stand, and only the launcher, run from `~/.hive`,
+  can take it back. Keep `~/.hive` and the STOP line, and paste the line again later, in a new session: when your
+  assistant finds that ask waiting, it tells you, and takes it back only on your word that it is yours. If the same
+  STOP comes back, leave things as they are: a task dealt for that ask and left costs your account a wait.
+- **Cleaning up your machine:** only on your own word, and you run it yourself: an assistant never deletes these on
+  its own. Only once no ask of yours stands (never after a STOP, above), remove, in this order, Docker's builder
+  `hive-project-builder`, the folder `~/.hive`, Docker's images `hive-tool` and `hive-sandbox`, and its network
+  `hive-inner`, unless something else of yours uses them (a regular worker on the same machine, or another use of the
+  hive, shares `~/.hive`). The builder comes first and needs its own command: it is recorded inside `~/.hive`, and a
+  plain `docker buildx rm` does not find it. Take that command from [join.md](join.md), "After your task: stop, see
+  the result, clean up", which says it all in full. Leave your fork's `hive/…` branches while a commit of yours
+  waits for its verdict.
+
+## 12. Words, and where to read more
+
+- **The words of join.md** (deal, candidate, ledger, sandbox, guardians, needs, and others): [join.md](join.md),
+  "Words this page uses".
+- **Every detail of taking part:** [join.md](join.md).
+- **How the hive works:** [protocol.md](protocol.md).
+- **What a project records about you, and what you can ask:** [PRIVACY.md](../PRIVACY.md).
+- **How a project is listed, and how to report one:** [listing.md](listing.md).
+- **A weakness to report privately:** [SECURITY.md](../SECURITY.md).

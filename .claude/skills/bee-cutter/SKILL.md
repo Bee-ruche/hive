@@ -396,7 +396,9 @@ For the architect's own account. Every rule above holds; only the commands chang
 `bash ~/.hive/protocol/tools/hive/cutter.sh`, run from the clone the block of "The run" takes (its commit is the one the
 container runs). It needs bash, git, Docker, and, to publish, `gh` signed in as the architect's account. On Windows, that bash is Git
 Bash (Git for Windows): open « Git Bash » from the Start menu; PowerShell's `bash` may be WSL's, which `cutter.sh`
-refuses, as it refuses Cygwin's. On macOS, Terminal. git pushes the cut with `gh`'s own credential helper, so the
+refuses, as it refuses Cygwin's. An architect who works inside WSL on purpose (a Linux of WSL2, with its own HOME, `gh`
+signed in there, git, and Docker Desktop's WSL integration) is refused too, and says so to run it:
+`HIVE_IN_WSL=yes bash ~/.hive/protocol/tools/hive/cutter.sh …`. On macOS, Terminal. git pushes the cut with `gh`'s own credential helper, so the
 account `gh` is signed in as is the one that pushes, opens and merges: give it the right to push to the project. The hive's tool runs in its image, as the
 architect's tick runs it: the container takes the hive, the project and its state from GitHub, with no account, and
 holds no credential; nothing of this machine is shown to it but the files you propose, on its standard input.
