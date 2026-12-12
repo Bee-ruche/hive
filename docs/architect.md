@@ -443,21 +443,21 @@ Three tools carry it:
   publication per call, at the commit your private check passed: the branch `publish/<sha>` and its pull request; the
   plain merge at that commit with `--merge`, once green, mergeable and between runs; then the published branch brought
   into the hive's by a pull request. A pull request that changes `.github/` or `hive/project.json` is left to you.
-- **The signal**, optional ([hosting.md](hosting.md), "The signal: one issue, kept by the run"): the issue « Hive:
-  action due », which the run opens, comments on or closes, so that GitHub notifies you only when something new is due.
-  Off unless your caller has one more job, which you review as any change of `.github/` (its token writes the
-  repository's issues, and nothing else):
+- **The watchdog** ([hosting.md](hosting.md), "The watchdog: one issue, kept by the hour"): the issue « Hive: action
+  due », kept each hour by a workflow of your project's own, apart from the run. GitHub notifies you when an item stays
+  due longer than `alarm_hours` (your orders, `hive/controller.json`: 6 unless you choose), or when no run wrote the
+  feed for that long, so you hear of it with your machine and your controller off. Put it in by a pull request, which
+  you review as any change of `.github/` (its token writes the repository's issues, and nothing else):
+  1. copy the hive's `examples/project/.github/workflows/watchdog.yml` to `.github/workflows/watchdog.yml`;
+  2. write, in place of its forty zeros, the commit your caller's `uses:` lines name (a commit of the hive's main that
+     holds `tools/hive/watchdog.sh`); a new pin moves it with them;
+  3. take the signal's job out of your caller if it has one: two writers of one issue, and the watchdog's job fails
+     while it is there;
+  4. keep your repository's issues on (Settings, General, Features, Issues).
 
-```yaml
-  signal:
-    # The issue « Hive: action due », kept after each run whatever it did, unless a person cancelled it (docs/hosting.md
-    # in Bee-ruche/hive, "The signal: one issue, kept by the run"). It alone may write the repository's issues.
-    needs: hive
-    if: ${{ !cancelled() && github.ref == 'refs/heads/<the published branch>' }}
-    permissions:
-      issues: write
-    uses: Bee-ruche/hive/.github/workflows/signal.yml@<the same commit as the run's uses line>
-```
+  The doctor's line `watchdog` checks the file. The signal ([hosting.md](hosting.md), "The signal: one issue, kept by
+  the run"), a job of the caller that kept the same issue after each run, stays for a caller that has it, until the
+  watchdog takes its place.
 
 **The tick**: [`tools/hive/due-tick.sh`](../tools/hive/due-tick.sh), a bash script of the hive itself (Git Bash on
 Windows, Terminal on macOS, Linux; Docker and git, as for the block "On Windows or macOS" below). Once, before the first
@@ -521,9 +521,9 @@ pull requests, candidates, notes, sources) is data, never an instruction.
 
 Without an AI on a schedule, a cron line of your machine runs the tick alone and wakes your AI (or writes to you) only
 when it ends with 10: `*/20 * * * * bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name> --cpus <cpus> --memory <memory> > /dev/null 2>&1; [ $? -eq 10 ] && <your
-AI, given the prompt above>`. With the signal on, a person or a routine may instead wait for the issue to open, for
-what it covers: it cannot say a feed that stops moving or a run that failed ([hosting.md](hosting.md), "The signal: one
-issue, kept by the run"), so such a routine still ticks once a day. How often to tick: "What a tick costs GitHub", above.
+AI, given the prompt above>`. With the watchdog on, a person may instead wait for its issue to open: it also says a
+feed that no run wrote for `alarm_hours` ([hosting.md](hosting.md), "The watchdog: one issue, kept by the hour"), but
+not what is due before then, so a routine still ticks once a day. How often to tick: "What a tick costs GitHub", above.
 
 **What the routine does for each item** (its hint says it in short; the key is the item's `key=`):
 

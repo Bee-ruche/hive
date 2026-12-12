@@ -579,7 +579,7 @@ the controller does not take stops it (`CANNOT orders`), and the doctor says so 
 - **How the bootstrap chooses it:** `6`, how long an item may wait unseen for most projects: what waited the night is told in the morning, and a pace of 20 to 30 minutes has a dozen ticks to handle it first.
 - **When to change it:** lower to hear sooner of a stopped controller; higher to be told less often.
 - **What changing it risks:** too low, notices for items the controller was about to handle; too high, a stopped controller noticed late.
-- **Where it is explained:** [hosting.md](hosting.md), "The watchdog".
+- **Where it is explained:** [hosting.md](hosting.md), "The watchdog: one issue, kept by the hour".
 
 ### `report`
 - **What it does:** `daily`, one short report a day; `off`, none. What is yours is told at once either way.

@@ -21565,6 +21565,7 @@ class TestTheDoctor(Base):
         shutil.copy(REGISTRY / ".github/workflows/page.yml", folder / ".github/workflows/page.yml")
         shutil.copy(REGISTRY / ".github/workflows/next.yml", folder / ".github/workflows/next.yml")
         shutil.copy(REGISTRY / ".github/workflows/signal.yml", folder / ".github/workflows/signal.yml")
+        shutil.copy(REGISTRY / "tools/hive/watchdog.sh", folder / "tools/hive/watchdog.sh")
         sh("git", "add", "-A", cwd=folder)
         sh("git", "commit", "--quiet", "-m", "the hive", cwd=folder)
         pinned = sh("git", "rev-parse", "HEAD", cwd=folder).stdout.strip()
@@ -21893,33 +21894,41 @@ class TestTheDoctor(Base):
         self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "plan_complete": "yes"}})
         self.assertIn("cutter.plan_complete: true", self.text(self.doctor()[1], "settings"))
 
-    def watchdog(self, commit=None, branch="stable", rights="      contents: read\n      issues: write\n"):
-        """The project's watchdog as examples/project/.github/workflows/watchdog.yml gives it, the lines the doctor reads."""
+    def watchdog(self, commit=None, branch=None, rights="      issues: write\n"):
+        """The project's watchdog as examples/project/.github/workflows/watchdog.yml gives it, the lines the doctor reads
+        (with a job's guard on `branch` when one is given: the example's job has none)."""
+        guard = f"    if: github.ref == 'refs/heads/{branch}'\n" if branch else ""
         return (f"name: Hive watchdog\non:\n  schedule:\n    - cron: \"41 * * * *\"\npermissions: {{}}\njobs:\n  watchdog:\n"
-                f"    if: github.ref == 'refs/heads/{branch}'\n    runs-on: ubuntu-24.04\n    permissions:\n{rights}    steps:\n"
+                f"{guard}    runs-on: ubuntu-24.04\n    permissions:\n{rights}    steps:\n"
                 f"      - name: The hive's code\n        env:\n          COMMIT: \"{commit or self.hive_commit}\"\n        run: echo\n")
 
     def test_the_watchdog_runs_the_callers_commit_on_its_branch_with_two_rights(self):
         """watchdog (docs/hosting.md): optional, a NOTE without it; with it, OK when it runs the hive at the caller's commit,
-        on the published branch, with contents: read and issues: write alone, and no signal beside it; WRONG otherwise."""
+        at a commit that holds watchdog.sh, with issues: write alone, no guard but on the published branch, and no signal beside
+        it; WRONG otherwise. The example itself, its pin and branch written in, reads OK."""
         self.healthy()
         self.assertEqual(self.word(self.doctor()[1], "watchdog"), "NOTE")
         self.published_file(".github/workflows/watchdog.yml", self.watchdog())
         self.assertEqual(self.word(self.doctor()[1], "watchdog"), "OK", self.doctor()[1])
-        for text, why in ((self.watchdog(commit="0" * 40), "another commit"), (self.watchdog(branch="main"), "another branch"),
+        example = (REGISTRY / "examples/project/.github/workflows/watchdog.yml").read_text().replace("0" * 40, self.hive_commit)
+        self.published_file(".github/workflows/watchdog.yml", example)
+        self.assertEqual(self.said(self.doctor()[1], "watchdog")[0][0], "OK", "the example, its pin written in")
+        self.published_file(".github/workflows/watchdog.yml", self.watchdog(branch="stable"))
+        self.assertEqual(self.word(self.doctor()[1], "watchdog"), "OK", "a guard on the published branch is no fault")
+        for text, why in ((self.watchdog(commit="0" * 40), "another commit"), (self.watchdog(commit=self.old_pin), "a commit without watchdog.sh"),
+                          (self.watchdog(branch="main"), "a guard on another branch"),
                           (self.watchdog(rights="      contents: write\n      issues: write\n"), "a right to write the code"),
-                          (self.watchdog(rights="      issues: write\n"), "a right missing"),
+                          (self.watchdog(rights="      contents: read\n      issues: write\n"), "a right beyond the issues"),
+                          (self.watchdog(rights="      contents: read\n"), "the issues' right missing"),
                           (self.watchdog().replace("COMMIT", "NOT_COMMIT"), "no COMMIT line"),
                           (self.watchdog() + "  other:\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: write\n    steps:\n      - run: echo\n",
                            "a second job after it, with a right to write the code"),
                           (self.watchdog().replace("jobs:\n", "jobs:\n  first:\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: write\n"
                                                               "    steps:\n      - run: echo\n"), "a first job before it, whose rights it would hide"),
                           (self.watchdog(rights="").replace("    permissions:\n", "    permissions: write-all\n"), "write-all"),
-                          (self.watchdog(rights="").replace("    permissions:\n", "    permissions: {contents: read, issues: write}\n"),
+                          (self.watchdog(rights="").replace("    permissions:\n", "    permissions: {issues: write}\n"),
                            "rights written in another of YAML's forms"),
-                          (self.watchdog(rights="      contents: read\n      issues: write\n      actions: write\n"), "a third right"),
-                          (self.watchdog().replace("    if: github.ref", "    #").replace("        run: echo\n",
-                                                   "        if: github.ref == 'refs/heads/stable'\n        run: echo\n"), "a guard on a step, not on the job")):
+                          (self.watchdog(rights="      issues: write\n      actions: write\n"), "a second right")):
             with self.subTest(why=why):
                 self.published_file(".github/workflows/watchdog.yml", text)
                 self.assertEqual(self.word(self.doctor()[1], "watchdog"), "WRONG", why)
@@ -31901,6 +31910,15 @@ class TestTheControllerTable(unittest.TestCase):
         tick = (REGISTRY / "tools/hive/controller-tick.sh").read_text()
         held = re.search(r'\[ "\$keys" = " ([a-z_ ]+) " \]', tick).group(1).split()
         self.assertEqual(held, list(hive.controller_orders(None)[0]), "the tick refuses orders in any other order or set: hive.py orders prints them so")
+
+    def test_the_watchdog_reads_alarm_hours_within_the_orders_own_bounds(self):
+        watchdog = (REGISTRY / "tools/hive/watchdog.sh").read_text()
+        default, most = re.search(r"^HOURS=([0-9]+) HOURS_MOST=([0-9]+) ", watchdog, re.M).groups()
+        self.assertEqual((int(default), 1, int(most)), hive.CONTROLLER_ALARM, "one file, one reading: the watchdog and the controller")
+        for value, taken in ((1, True), (168, True), (169, False), (0, False), (6.0, False), (True, False), ("6", False)):
+            with self.subTest(value=value):
+                orders, problem = hive.controller_orders(json.dumps({"alarm_hours": value}).encode())
+                self.assertEqual(problem is None, taken, problem)
 
     def test_the_orders_the_document_lists_are_those_hive_reads(self):
         text = self.DOC.read_text()

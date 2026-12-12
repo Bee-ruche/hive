@@ -12004,7 +12004,8 @@ def doctor_caller(out, seen):
 
 
 WATCHDOG_FILE = ".github/workflows/watchdog.yml"
-WATCHDOG = "docs/hosting.md, \"The watchdog\"; docs/controller.md"
+WATCHDOG = "docs/hosting.md, \"The watchdog: one issue, kept by the hour\""
+WATCHDOG_SCRIPT = "tools/hive/watchdog.sh"  # in the hive's own tree, at the commit the watchdog names
 WATCHDOG_COMMIT = re.compile(r"""\s*COMMIT:\s*["']?([0-9a-f]{40})["']?\s*(?:#.*)?""")
 WATCHDOG_GUARD = re.compile(r"""\s*if:\s*github\.ref\s*==\s*'refs/heads/([^'\s]{1,200})'\s*(?:#.*)?""")
 
@@ -12043,9 +12044,10 @@ def doctor_watchdog(out, seen, calls):
     """The project's watchdog (WATCHDOG): its own workflow, .github/workflows/watchdog.yml on the published branch, which
     keeps the issue « Hive: action due » by the hour, apart from the run. Read as text, never run, by its jobs (as the
     caller's are read): NOTE when it is absent; WRONG when it has not exactly one job, when its COMMIT is not the commit
-    the caller pins the run at, when its job's « if: » names another branch than the published one, when its job is not
-    given exactly contents: read and issues: write as a block of its own, or when a workflow of the published branch
-    still calls the signal (two writers of one issue). Its triggers (« on: ») are not read."""
+    the caller pins the run at, or a commit that holds no tools/hive/watchdog.sh, when its job's « if: », if it has one,
+    names another branch than the published one (the example's job has none: its first step checks the default branch
+    itself), when its job is not given exactly issues: write as a block of its own, or when a workflow of the published
+    branch still calls the signal (two writers of one issue). Its triggers (« on: ») are not read."""
     raw = blob_at(seen.repo, seen.commit, WATCHDOG_FILE, most=SETTINGS_BYTES)
     if raw is None:
         out.say("NOTE", "watchdog", f"no {WATCHDOG_FILE}: nothing tells the person, while the machine is off, of an item due for long ({WATCHDOG})")
@@ -12069,14 +12071,17 @@ def doctor_watchdog(out, seen, calls):
     elif commits[0] not in pins:
         out.say("WRONG", "watchdog", f"{WATCHDOG_FILE} runs the hive at {commits[0]}, and the caller at {', '.join(sorted(pins)) or 'no commit'}: "
                                      f"a new pin moves them together ({WATCHDOG})")
-    elif guard is None or guard.group(1) != seen.published:
-        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: its job's guard names {guard.group(1) if guard else 'no branch'}: give it "
-                                     f"if: github.ref == 'refs/heads/{seen.published}' ({WATCHDOG})")
-    elif granted is None or granted[1] or rights != {"contents": "read", "issues": "write"}:
+    elif lacks_next(seen.registry, commits[0], WATCHDOG_SCRIPT):
+        out.say("WRONG", "watchdog", f"the commit {commits[0]} holds no {WATCHDOG_SCRIPT}: the watchdog's job fails each hour; move the pin to a "
+                                     f"commit of the hive's main that holds it ({WATCHDOG})")
+    elif guard is not None and guard.group(1) != seen.published:
+        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: its job's guard names {guard.group(1)}, not {seen.published}: take the guard out, as the "
+                                     f"example's job has none ({WATCHDOG})")
+    elif granted is None or granted[1] or rights != {"issues": "write"}:
         given = safe_text(granted[1], 40) if granted is not None and granted[1] else \
             ", ".join(f"{k}: {safe_text(v, 20)}" for k, v in sorted(rights.items())) or "no right of its own"
         out.say("WRONG", "watchdog", f"{WATCHDOG_FILE}: its job is given {given}: give it, as a block of its own, "
-                                     f"contents: read and issues: write, and nothing else ({WATCHDOG})")
+                                     f"issues: write, and nothing else ({WATCHDOG})")
     elif next_jobs_of(seen.repo, seen.commit, uses=CALLER_SIGNAL):
         out.say("WRONG", "watchdog", f"a workflow of {seen.published} still calls the signal (signal.yml): two writers of one issue; take "
                                      f"the signal's job out ({WATCHDOG})")

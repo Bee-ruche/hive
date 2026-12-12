@@ -1021,8 +1021,12 @@ install it.
    CPUs and memory for some seconds each tick, and the watchdog's run each hour on GitHub Actions (free for a public
    repository).
 6. **The watchdog**: the project's own workflow that keeps the issue « Hive: action due » when an item stays due
-   longer than `alarm_hours`, which works when the machine is off (`docs/hosting.md`, "The watchdog"): its file by a
-   pull request, a change of `.github/` the person merges.
+   longer than `alarm_hours`, which works when the machine is off (`docs/hosting.md`, "The watchdog: one issue, kept by
+   the hour"). By one pull request the person merges (a change of `.github/`): the hive's
+   `examples/project/.github/workflows/watchdog.yml` copied to `.github/workflows/watchdog.yml`, its forty zeros
+   replaced by the commit the caller's `uses:` lines name (it must hold `tools/hive/watchdog.sh`, or the pin moves
+   first), and the signal's job taken out of the caller if it has one. Check that the repository's issues are on.
+   Then the doctor's line `watchdog` must say OK. A new pin moves its `COMMIT:` line with the others.
 7. **One supervised tick**, end to end, with the architect watching: run the entry's very command once, by hand, and
    read the tick's exit code, its `.out`, what the session did or would do (the table of `docs/controller.md`), and that
    nothing was merged that the orders do not allow. Then hand them one page, kept as
