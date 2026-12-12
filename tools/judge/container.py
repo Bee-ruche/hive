@@ -12,8 +12,8 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -324,9 +324,25 @@ def remove_tree(path, quiet=False):
         return
     failed = []
 
-    def keep(_function, where, error):
-        failed.append(f"{where}: {error[1] if isinstance(error, tuple) else error}")
-    shutil.rmtree(path, **({"onexc": keep} if sys.version_info >= (3, 12) else {"onerror": keep}))
+    def keep(where, error):
+        failed.append(f"{where}: {error}")
+    # One folder at a time from a list, never by recursion: a tree of any depth is removed (or said) the same way. A link
+    # is removed as itself, never followed.
+    pending = [(path, False)]
+    while pending:
+        where, emptied = pending.pop()
+        try:
+            if emptied:
+                os.rmdir(where)
+            elif not stat.S_ISDIR(os.lstat(where).st_mode):
+                os.unlink(where)
+            else:
+                with os.scandir(where) as entries:
+                    inside = [(e.path, False) for e in entries]
+                pending.append((where, True))
+                pending.extend(inside)
+        except OSError as error:
+            keep(where, error)
     if failed:
         message = f"{len(failed)} path(s) of the work folder could not be removed (first: {clean(failed[0], 300)})"
         if not quiet:

@@ -346,13 +346,16 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
     if os.path.islink(obj_folder) or not os.path.isdir(obj_folder):
         raise failure(f"{label}: no obj/ folder after the build")
     objects = []
-    for n in sorted(os.listdir(obj_folder)):
-        st = os.lstat(os.path.join(obj_folder, n))
-        if not n.endswith(".o"):
-            continue
-        if not OBJECT.fullmatch(n) or not stat.S_ISREG(st.st_mode):
-            raise failure(f"{label}: invalid object in obj/: {clean(n, 80)}")
-        objects.append(n)
+    try:  # (a folder the build left unreadable is the build's failure, as a missing one is)
+        for n in sorted(os.listdir(obj_folder)):
+            st = os.lstat(os.path.join(obj_folder, n))
+            if not n.endswith(".o"):
+                continue
+            if not OBJECT.fullmatch(n) or not stat.S_ISREG(st.st_mode):
+                raise failure(f"{label}: invalid object in obj/: {clean(n, 80)}")
+            objects.append(n)
+    except OSError as error:
+        raise failure(f"{label}: obj/ cannot be read: {clean(error.strerror or str(error), 80)}") from None
     expected, duplicates = expected_objects(sources)
     if duplicates:
         raise failure(f"{label}: translation units of the same name (only one object possible in obj/): "
@@ -791,8 +794,10 @@ def judged(args, parser, beginning):
             variants = {v: variant(builds[v], os.path.join(workdir, f"variant-{v}")) for v in "AB"}
         log("A and B compiled in the container")
 
-        suspects = analysis.analyse(surveys["A"], surveys["B"], texts_of(source_a), texts_of(source_b),
+        texts = {"A": texts_of(source_a), "B": texts_of(source_b)}
+        suspects = analysis.analyse(surveys["A"], surveys["B"], texts["A"], texts["B"],
                                     prefixes=plugin.PREFIXES, allowed_set=getattr(plugin, "ALLOWED", ()), located_most=SUSPICIOUS_MAX)
+        same_code, texts = texts["A"] == texts["B"], None  # (B's judged files the base's own: the hive's question about the tip)
         architecture = platform.machine().lower()
         if architecture not in ANALYSED_ARCHITECTURES:
             # analysis.py knows only x86-64 instructions: elsewhere, the disassembly is not analyzed.
@@ -911,7 +916,8 @@ def judged(args, parser, beginning):
         # never beyond the noise (its value is the same at every repetition, which the sign test would take for a sure gain),
         # unless the plugin declares it exact (EXACT: metrics_section).
         without_measurement = sorted((set(fixed["A"]) | set(fixed["B"])) - timed)
-        report["metrics"] = metrics_section(plugin.METRICS, exact, measurements, without_measurement, args.repetitions)
+        report["metrics"] = metrics_section(plugin.METRICS, exact, measurements, without_measurement, args.repetitions,
+                                            same_code=same_code)
         for name, metric in report["metrics"].items():
             report["measurements"]["A"][name] = metric["A"]["median"]
             report["measurements"]["B"][name] = metric["B"]["median"]
@@ -1002,12 +1008,12 @@ def judged(args, parser, beginning):
 
 EXACT_METHOD = ("an exact figure (the plugin's EXACT) takes no statistical test: A must give one and the same number at every measured "
                 "repetition, or the judge stops with an error (code 2: never an acceptance); then B must too, or B is refused (code 1, "
-                "its own outputs give the figure); B is better beyond doubt when "
+                "its own outputs give the figure; an error when B's judged files are A's own); B is better beyond doubt when "
                 "its value is better than A's. A figure no scenario returns is read on verification alone, one run of each variant, "
                 "the same value at every repetition")
 
 
-def metrics_section(metrics, exact, measurements, without_measurement, repetitions):
+def metrics_section(metrics, exact, measurements, without_measurement, repetitions, same_code=False):
     """judge.json's « metrics »: for each of the plugin's METRICS (name, direction, unit), A's and B's values over the measured
     repetitions (`measurements`: {variant: [{name: value}], one per repetition}), the median gain, and whether B is better or
     worse beyond the noise.
@@ -1015,7 +1021,8 @@ def metrics_section(metrics, exact, measurements, without_measurement, repetitio
     A measured figure takes the sign test (stats.sign_test); a fixed figure no scenario returns (`without_measurement`, read on
     verification alone) is never beyond the noise, the same value at every repetition. A figure the plugin declares EXACT takes
     stats.exact_test instead, whether a scenario returns it or not: one number for A and one for B at every repetition, else
-    JudgeError; B better than A, or worse, is then certain. Its entry says « exact »: true (false for every other)."""
+    JudgeError, or B's refusal when A gave its one number and B's judged files are not A's own (`same_code` False); B better
+    than A, or worse, is then certain. Its entry says « exact »: true (false for every other)."""
     section = {}
     for name, direction, unit in metrics:
         values_a = [m.get(name) for m in measurements["A"]]
@@ -1025,7 +1032,7 @@ def metrics_section(metrics, exact, measurements, without_measurement, repetitio
             try:
                 verdict = stats.exact_test(values_a, values_b, direction, repetitions)
             except stats.NotExact as error:
-                if error.side == "B":  # (A gave one and the same number each time: what B's own outputs give is B's)
+                if error.side == "B" and not same_code:  # (A gave one number each time, and B's code is its own: B's doing)
                     raise Refusal(f"the exact figure {clean(name, 60)}: {error}") from None
                 raise JudgeError(f"the exact figure {clean(name, 60)} is not exact: {error}: the plugin or the judge is wrong") from None
             except ValueError as error:

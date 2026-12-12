@@ -500,10 +500,6 @@ def judge(args, work):
     unit = manifest["units"][args.unit]
     if sorted(args.task_file or []) != sorted(unit["files"]):
         raise JudgeError("the task's files are not exactly its unit's files")
-    shared = shared_with_skeleton(manifest)
-    if shared:
-        log("note: the manifest's reference paths also in a candidate's build (the skeleton), each to be meant: "
-            + ", ".join(shared))
     needed = budget(manifest)
     if needed > args.budget:
         raise JudgeError(f"the manifest's bounds add up to {needed} s, above the {args.budget} s a judgement of this project is given")
@@ -642,6 +638,9 @@ def main(argv=None):
             shutil.rmtree(work, ignore_errors=True)
     write_report(args.json, {"kind": "reference", "code": 0, "unit": args.unit, **STATE, **figures})
     log(f"correct: {figures}")
+    shared = shared_with_skeleton(read_manifest(args.tip))  # (said after the outcome: a stop's reason stays the first line)
+    if shared:
+        log("note: the manifest's reference paths also in a candidate's build (the skeleton), each to be meant: " + ", ".join(shared))
     return 0
 
 

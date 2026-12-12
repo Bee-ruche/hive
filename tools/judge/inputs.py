@@ -18,7 +18,8 @@ import signal
 import stat
 import subprocess
 import sys
-import threading
+import tempfile
+import time
 
 from reading import JudgeError
 
@@ -91,26 +92,25 @@ def _within_bee(tooling, relative, what):
     return path
 
 
-def _tail(stream, kept, most=4096):
-    for block in iter(lambda: stream.read(1 << 16), b""):
-        kept += block
-        del kept[:-most]
-
-
 def run_generator(tooling, generator, seconds=GENERATOR_SECONDS):
     """The base's generator, a python script, run on the host from the base's folder: no standard input, its output
-    dropped, the end of its error stream kept for the message, its own process group ended at `seconds` (and if the judge
-    itself stops), and no PYTHON* variable, user site or bytecode written. A failure is the base's (JudgeError)."""
+    dropped, its error stream in a file of its own whose end is kept for the message, and no PYTHON* variable, user site
+    or bytecode written. It runs in a process group of its own, ended when the generator ends (what it left running), at
+    `seconds`, or when the judge itself stops; the group is ended before the generator is reaped, so that its number is
+    still its own. A failure is the base's (JudgeError)."""
     path = _within_bee(tooling, generator, "generator")
     if path is None or not stat.S_ISREG(os.lstat(path).st_mode):
         raise JudgeError(f"the corpus's generator: {generator} is not a file of the base")
-    kept = bytearray()
-    with subprocess.Popen([sys.executable, "-E", "-s", "-B", path], cwd=tooling, stdin=subprocess.DEVNULL,
-                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True) as p:
-        reader = threading.Thread(target=_tail, args=(p.stderr, kept), daemon=True)
-        reader.start()
+    with tempfile.TemporaryFile() as said:
+        p = subprocess.Popen([sys.executable, "-E", "-s", "-B", path], cwd=tooling, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=said, start_new_session=True)
         try:
-            code = p.wait(timeout=seconds)
+            deadline = time.monotonic() + seconds
+            # (WNOWAIT: the generator's end seen, and it left unreaped until its group is ended)
+            while os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is None:
+                if time.monotonic() > deadline:
+                    raise subprocess.TimeoutExpired(path, seconds)
+                time.sleep(0.05)
         except BaseException as error:  # its time, or the judge's own stop: the generator and what it started end first
             with contextlib.suppress(OSError):
                 os.killpg(p.pid, signal.SIGKILL)
@@ -118,12 +118,12 @@ def run_generator(tooling, generator, seconds=GENERATOR_SECONDS):
             if isinstance(error, subprocess.TimeoutExpired):
                 raise JudgeError(f"corpus generator stopped at its time bound ({seconds} s)") from None
             raise
-        finally:
-            with contextlib.suppress(OSError):
-                os.killpg(p.pid, signal.SIGKILL)  # (anything it left running in its group)
-            reader.join(5)
-    if code != 0:
-        raise JudgeError("corpus generator failed: " + bytes(kept).decode("utf-8", "replace")[-1000:])
+        with contextlib.suppress(OSError):
+            os.killpg(p.pid, signal.SIGKILL)  # (anything it left running in its group)
+        code = p.wait()
+        if code != 0:
+            said.seek(max(0, os.fstat(said.fileno()).st_size - 4096))
+            raise JudgeError("corpus generator failed: " + said.read(4096).decode("utf-8", "replace")[-1000:])
 
 
 def load_corpus(tooling, generator, folder, name_prefix="k"):

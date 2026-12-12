@@ -325,7 +325,8 @@ For each of them (`judge.metrics_section`, `stats.exact_test`):
   time. A figure missing, not a number, or that differs from one repetition to the next is not exact, and the judge never
   accepts. A is read first: when A's figure is not exact, the judge stops with an error (code 2: the tip, the plugin or the
   judge is wrong), and the hive counts that failure as any other (it asks about the tip itself). When A gave its one number
-  and B's figure is not exact, B is refused (code 1): the figure comes from B's own outputs.
+  and B's figure is not exact, B is refused (code 1): the figure comes from B's own outputs. When B's judged files are
+  A's own (the hive's question about the tip itself), that is an error (code 2) instead.
 - B is better beyond doubt (`beyond_noise`) when its value is better than A's in the figure's direction, worse
   (`degradation_beyond_noise`) when A's is better; equal values are neither. No test, no threshold: one repetition is enough
   (`judge.repetitions` may be 1 for a project whose only proofs are exact figures; its timed figures then never pass the

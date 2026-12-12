@@ -660,6 +660,10 @@ class TestExactFigures(unittest.TestCase):
                 self.section(a, b)
             with self.subTest(a=b, b=b), self.assertRaisesRegex(reading.JudgeError, "the exact figure frames is not exact: A "):
                 self.section(b, b)  # (A first: whatever B gives, A's own failure is never B's refusal)
+            with self.subTest(a=a, b=b, same_code=True), \
+                    self.assertRaisesRegex(reading.JudgeError, "the exact figure frames is not exact: B ") as raised:
+                judge.metrics_section(self.METRICS, ("frames",), {"A": a, "B": b}, [], 3, same_code=True)  # (the tip against itself)
+            self.assertIs(type(raised.exception), reading.JudgeError)
         with self.assertRaisesRegex(reading.JudgeError, "A did not give a number at each of the 3 repetitions"):
             self.section(a[:2], [{"frames": 9}] * 2)  # (fewer values than the repetitions, on both sides alike)
         with self.assertRaisesRegex(ValueError, "direction"):
@@ -778,6 +782,29 @@ class TestCorpus(unittest.TestCase):
         else:
             self.fail("the generator's child is still running")
 
+    def test_what_the_generator_leaves_running_neither_stays_in_its_group_nor_holds_the_judge(self):
+        """A child left in the generator's group is ended once it ends; one that left the group (a session of its own) and
+        keeps the error stream open does not hold the judge."""
+        self.write("bee/corpus/leaves.py", "import subprocess, sys\n"
+                                           "child = subprocess.Popen(['sleep', '60'])\nopen('child', 'w').write(str(child.pid))\n"
+                                           "subprocess.Popen(['sleep', '30'], start_new_session=True, stderr=sys.stderr)\n")
+        start = time.monotonic()
+        inputs.run_generator(self.base, "bee/corpus/leaves.py", seconds=20)
+        self.assertLess(time.monotonic() - start, 10)
+        with open(os.path.join(self.base, "child")) as f:
+            child = int(f.read())
+        for _ in range(50):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            with open(f"/proc/{child}/stat") as f:
+                if f.read().split(") ")[-1].startswith("Z"):
+                    break
+            time.sleep(0.1)
+        else:
+            self.fail("the generator's child is still running")
+
     def test_a_failing_generator_says_the_end_of_its_error_stream(self):
         self.write("bee/corpus/fail.py", "import sys\nsys.stderr.write('x' * 100000 + 'the last words')\nsys.exit(3)\n")
         with self.assertRaisesRegex(reading.JudgeError, "corpus generator failed: x+the last words$") as raised:
@@ -857,19 +884,39 @@ class TestBoundedFolders(unittest.TestCase):
     def test_what_cannot_be_removed_is_an_error_or_said_when_an_outcome_is_in_flight(self):
         path = os.path.join(self.dir, "work")
         os.makedirs(os.path.join(path, "left"))
+        with open(os.path.join(path, "left", "kept"), "w") as f:
+            f.write("x")
+        unlink = os.unlink
 
-        def failing(folder, **handler):
-            (function,) = handler.values()
-            function(os.rmdir, os.path.join(folder, "left"), PermissionError(13, "Permission denied"))
-        with mock.patch.object(container.shutil, "rmtree", side_effect=failing):
-            with self.assertRaisesRegex(reading.JudgeError, r"1 path\(s\) of the work folder could not be removed \(first: .*left: "):
-                container.remove_tree(path)
+        def failing(where, *args, **kwargs):
+            if where.endswith("kept"):
+                raise PermissionError(13, "Permission denied")
+            return unlink(where, *args, **kwargs)
+        with mock.patch.object(container.os, "unlink", side_effect=failing):
+            with self.assertRaisesRegex(reading.JudgeError, r"3 path\(s\) of the work folder could not be removed \(first: .*kept: "):
+                container.remove_tree(path)  # (the file, then its folder and the work folder, not empty)
             with contextlib.redirect_stderr(io.StringIO()) as said:
                 container.remove_tree(path, quiet=True)
             self.assertIn("could not be removed", said.getvalue())
         container.remove_tree(path)
         self.assertFalse(os.path.exists(path))
         container.remove_tree(path)  # (nothing there: nothing to do)
+
+    def test_a_tree_of_any_depth_and_its_links_removed_none_followed(self):
+        path, outside = os.path.join(self.dir, "work"), os.path.join(self.dir, "outside")
+        os.makedirs(outside)
+        with open(os.path.join(outside, "kept"), "w") as f:
+            f.write("x")
+        deep = path
+        os.makedirs(path)
+        for _ in range(1500):  # (deeper than the interpreter's recursion limit)
+            deep = os.path.join(deep, "d")
+            os.mkdir(deep)
+        os.symlink(outside, os.path.join(deep, "folder-link"))
+        os.symlink(os.path.join(outside, "kept"), os.path.join(path, "file-link"))
+        container.remove_tree(path)
+        self.assertFalse(os.path.lexists(path))
+        self.assertEqual(os.listdir(outside), ["kept"])
 
     @unittest.skipIf(os.geteuid() == 0, "root removes whatever the modes")
     def test_a_folder_the_judge_cannot_empty_is_an_error(self):
@@ -2665,6 +2712,26 @@ class TestTheBasesFailuresAndTheTime(unittest.TestCase):
                 with self.subTest(size=size):
                     found = judge.build(self.Stand(leave(size)), plugin, sources, TOY, os.path.join(self.dir, f"b{size}"), "B", self.dir)
                     self.assertEqual(found["located"], said)
+
+    def test_an_obj_folder_the_build_left_unreadable_is_the_builds_failure(self):
+        plugin = toy_plugin.Project({})
+        sources = judge.copy_sources(TOY, os.path.join(self.dir, "sources"), plugin.SOURCES, plugin.REQUIRED_SOURCES)
+
+        def left(command, mounts):
+            folders = {target: host for host, target, _ in mounts}
+            os.makedirs(os.path.join(folders["/output"], "obj"), exist_ok=True)
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+        listdir = os.listdir
+
+        def unreadable(where, *args):
+            if str(where).endswith("obj"):
+                raise PermissionError(13, "Permission denied")
+            return listdir(where, *args)
+        for label, kind in (("A", judge.TipFault), ("B", reading.Refusal)):
+            with self.subTest(label=label), mock.patch.object(judge.os, "listdir", side_effect=unreadable), \
+                    self.assertRaisesRegex(kind, f"^{label}: obj/ cannot be read: Permission denied") as raised:
+                judge.build(self.Stand(left), plugin, sources, TOY, os.path.join(self.dir, f"o{label}"), label, self.dir)
+            self.assertIs(type(raised.exception), kind)
 
     def test_a_build_or_its_surveys_failing_or_stopped_at_its_time(self):
         """A's: the tip's fault; B's: a refusal; Docker's own failure: the machine's. Each under a clock inside, 30 s after
