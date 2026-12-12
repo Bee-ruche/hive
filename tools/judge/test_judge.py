@@ -874,7 +874,7 @@ class TestBoundedFolders(unittest.TestCase):
                 if busy[0]:
                     raise reading.JudgeError("umount of a folder failed: target is busy")
                 for name in os.listdir(command[-1]):
-                    shutil.rmtree(os.path.join(command[-1], name))
+                    os.remove(os.path.join(command[-1], name))  # (a memory file system's files, gone with it)
         mounted = {path}
         with mock.patch.object(container, "mount_point", side_effect=mount_point), \
                 mock.patch.object(container.os.path, "ismount", side_effect=lambda p: p in mounted), \
