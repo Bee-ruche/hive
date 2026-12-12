@@ -317,7 +317,12 @@ For `inihRustBee` (`reference`), the filled part is `PROJECT="laruche-architect/
 `IGNORED="hive/tasks.jsonl hive/backlog.jsonl"`, `unit_of` the leaves `port/src/<leaf>.rs` (not `lib.rs`), and
 `check_unit` the loop of its `bee/check.sh`, split as above, with the count and the seeds of the check's own. Run on
 this machine (Windows 11, Git Bash, Docker Desktop) on the acceptance of `inih-0002` (`264ef1e`, against its parent):
-RESULTS_D2.
+`PASS ok`, fetched from GitHub, the leaf `rstrip`
+holding on 30,000 cases for each of three builds (nine containers: cases, answers, comparison), in 99 seconds with the
+image built; on a commit that breaks the same leaf (tabs left at the end): `FAIL unit-differs`, the comparer's word, in
+44 seconds; sent TERM after 8 seconds: ended within 3 more, no container left. Earlier, on the skeleton before this
+shape: `CANNOT sandbox-changed` on a commit that changes `bee/check.sh`, `CANNOT empty-range` on the parent against
+itself.
 
 ## The session
 

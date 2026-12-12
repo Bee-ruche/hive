@@ -73,6 +73,16 @@ case "$command" in
     echo "in $conf:"
     echo "  - ${before:-$key (absent)}"
     echo "  + ${after:-$key (absent)}"
+    if [ "$key" = private_check ] && [ -n "$value" ]; then  # (it runs on this machine: the person reads what they say yes to)
+      [ -f "$value" ] && [ ! -L "$value" ] || stop "private_check: $value is not a plain file of this machine"
+      if grep -q -E '^# -+ FILLED by the bootstrap' "$value" && grep -q -E '^# -+ FILLED \(end\)' "$value"; then
+        echo "the part of $value written for this project, which runs on this machine (the rest is the hive's skeleton):"
+        sed -n '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/p' "$value" | head -n 400 | tr -c '\n\t -~' '?'
+      else
+        echo "the whole of $value, which runs on this machine:"
+        head -n 400 "$value" | tr -c '\n\t -~' '?'
+      fi
+    fi
     confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
     # One set at a time; the new config made beside the old one and put in its place by a rename; the old one kept to put back.
     mkdir "$base.set-lock" 2> /dev/null || stop "another set of this project goes ($base.set-lock: remove it if none does)"
