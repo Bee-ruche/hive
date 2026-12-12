@@ -30,7 +30,7 @@
 # Every line runs from inside main, which bash reads whole before it runs it: the fetch below rewrites this very file, and
 # what runs is the tick that began. tools/hive/test_hive.py (TestTheTick) runs it with stand-ins for docker.
 
-{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV BASH_XTRACEFD CDPATH; } 2>/dev/null  # (no trace of the
+{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null  # (not BASH_XTRACEFD: unsetting it closes the descriptor it names, stdout itself if 1)  # (no trace of the
 # caller's shell: gh's answers are no one's to print; SHELLOPTS and BASHOPTS are read-only: the options they bring are off here)
 STALE_MINUTES=20  # a lock older than this is a tick that died holding it: taken over (a tick holds it seconds, a first build minutes)
 
