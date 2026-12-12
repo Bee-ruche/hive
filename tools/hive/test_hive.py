@@ -29665,6 +29665,35 @@ class TestWhatIsDue(Base):
         self.assertEqual(answers.answer(f"repos/{self.PROJECT}/pulls/1"), ("missing", None))
         self.assertEqual(answers.wanted, [f"repos/{self.PROJECT}/pulls/1"])
 
+    def test_the_daily_items_are_the_doctors_failures_the_report_and_a_measure_every_ten_acceptances(self):
+        self.quiet_project()
+        refused = mock.patch.object(hive.urllib.request, "urlopen", side_effect=urllib.error.URLError("no network in the tests"))
+        with refused:
+            out = io.StringIO()
+            with mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
+                try:
+                    hive.main(["doctor", "--project", self.PROJECT, "--repo", str(self.clone()), "--registry", str(self.registry), "--network"])
+                except SystemExit:
+                    pass
+            failing = sorted({(line.split(":")[0].split(" ")[1], line.split(" ")[0]) for line in out.getvalue().splitlines()
+                              if line.split(" ")[0] in ("MISSING", "WRONG")})
+            code, lines = self.due("--daily")
+        doctor = [(fields["check"], fields["word"]) for _, item, fields in self.items(lines, "DUE") if item == "doctor"]
+        self.assertTrue(failing, "the test's project lacks something the doctor reads (a charter, a judge check): the lines are compared on it")
+        self.assertEqual(doctor, failing[:hive.DUE_SAME_MOST], "the doctor's own MISSING and WRONG, one line a check")
+        self.assertIn(("DUE", "report", {"key": "report:2026-11-12", "day": "2026-11-12"}), self.items(lines))
+        self.assertFalse([line for line in lines if line.startswith("DECIDE")], "none of the doctor's own lines")
+        self.assertNotIn("measure", [item for _, item, _ in self.items(lines)], "fewer than ten acceptances")
+        self.assertEqual(code, hive.DUE_ACT)
+        commit = self.accepted_commit()
+        self.state_branch("".join(self.verdict(f"toy-{n:04d}", commit) for n in range(1, 13)), {"generated_at": NOW})
+        with refused:
+            code, lines = self.due("--daily", "--told", "report:2026-11-12")
+        self.assertIn(("DUE", "measure", {"key": "measure:10", "accepted": "12"}), self.items(lines))
+        self.assertIn(("HELD", "report", {"key": "report:2026-11-12", "day": "2026-11-12"}), self.items(lines), "told: held for the day")
+        code, lines = self.due()
+        self.assertEqual([item for _, item, _ in self.items(lines) if item in ("report", "measure", "doctor")], [], "without --daily, none")
+
     def test_a_quiet_project_ends_with_zero_and_asks_github_two_questions(self):
         self.quiet_project()
         code, lines = self.due()
@@ -30864,6 +30893,213 @@ print(json.dumps({"asked": path}))
                 bash = subprocess.run([shutil.which("bash"), "-c", function + '\naskable "$1" "$2"', "-", P, path], capture_output=True, timeout=30)
                 self.assertEqual(bash.returncode == 0, bool(hive.due_askable(P).match(path)), path)
         self.assertTrue(hive.due_askable(P).match(paths[0]) and not hive.due_askable(P).match(paths[8]))
+
+
+class TestTheControllerTick(unittest.TestCase):
+    """tools/hive/controller-tick.sh (docs/controller.md): tier 1 of a project's controller, run with bash in a HOME of the
+    test's own. The hive on « GitHub » is a bare repository of the test's (url.insteadOf in the HOME's git settings), whose
+    main holds hive/pins.json; docker and gh are stand-ins: docker plays due (its lines, and the arguments it was given),
+    gh answers as an account and logs its questions."""
+
+    SCRIPT = REGISTRY / "tools/hive/controller-tick.sh"
+    P = "Bee-ruche/toy"
+    DOCKER = r'''#!/usr/bin/env python3
+import json, os, sys, time
+fake = os.environ["FAKE"]
+args = sys.argv[1:]
+with open(os.path.join(fake, "docker.log"), "a") as log:
+    log.write(json.dumps(args) + "\n")
+if args[:1] == ["version"]:
+    sys.exit(int(os.environ.get("FAKE_DOCKER_DOWN", "0")))
+if args[:1] == ["ps"]:
+    print("\n".join(f"c{n}" for n in range(int(os.environ.get("FAKE_RUNNING", "1")))))
+    sys.exit(0)
+if args[:1] != ["exec"]:
+    sys.exit(0)
+script = args[-1]
+if "git clone" in script:
+    sys.exit(0)
+if "tar -x" in script:
+    sys.stdin.buffer.read()
+    sys.exit(0)
+if os.environ.get("FAKE_SLEEP"):
+    time.sleep(int(os.environ["FAKE_SLEEP"]))
+given = next(a for a in args if a.startswith("ARGS="))
+with open(os.path.join(fake, "due.log"), "a") as log:
+    log.write(given + "\n")
+print("NOTE asked questions=1 account=host")
+print("DUE backlog key=backlog:4:1 left=4 lines=1 floor=12: write the next lines")
+print("NEXT --since 7")
+sys.exit(10)
+'''
+    GH = r'''#!/usr/bin/env python3
+import json, os, sys
+fake = os.environ["FAKE"]
+with open(os.path.join(fake, "gh.log"), "a") as log:
+    log.write(json.dumps({"args": sys.argv[1:], "config": os.environ.get("GH_CONFIG_DIR")}) + "\n")
+if sys.argv[1:4] == ["api", "--method", "GET"] and sys.argv[4] == "user":
+    print(os.environ.get("FAKE_LOGIN", "architect"))
+    sys.exit(0)
+print("{}")
+'''
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="controller-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home, self.bin = self.tmp / "home", self.tmp / "bin"
+        self.home.mkdir()
+        self.bin.mkdir()
+        for name, text in (("docker", self.DOCKER), ("gh", self.GH)):
+            (self.bin / name).write_text(text)
+            os.chmod(self.bin / name, 0o755)
+        # The hive: a first commit without the controller, the advised one with it, then main moved on past it.
+        seed, self.origin = self.tmp / "hive-seed", self.tmp / "hive.git"
+        (seed / "tools/hive").mkdir(parents=True)
+        (seed / "hive").mkdir()
+        (seed / "tools/hive/Dockerfile").write_text("FROM scratch\n")
+        sh("git", "init", "--quiet", "-b", "main", str(seed), cwd=self.tmp)
+        sh("git", "add", "-A", cwd=seed)
+        sh("git", "commit", "--quiet", "-m", "before the controller", cwd=seed)
+        self.old = sh("git", "rev-parse", "HEAD", cwd=seed).stdout.strip()
+        shutil.copy(self.SCRIPT, seed / "tools/hive/controller-tick.sh")
+        sh("git", "add", "-A", cwd=seed)
+        sh("git", "commit", "--quiet", "-m", "the controller", cwd=seed)
+        self.advised = sh("git", "rev-parse", "HEAD", cwd=seed).stdout.strip()
+        self.seed = seed
+        self.pins(self.advised)
+        sh("git", "clone", "--quiet", "--bare", str(seed), str(self.origin), cwd=self.tmp)
+        (self.home / ".gitconfig").write_text(f'[url "{self.origin}"]\n\tinsteadOf = https://github.com/Bee-ruche/hive\n')
+        self.dir = self.home / ".hive/controller"
+        self.dir.mkdir(parents=True)
+        self.check = self.tmp / "check.sh"
+        self.check.write_text("#!/bin/sh\nexit 0\n")
+        self.conf()
+
+    def pins(self, advised, push=False):
+        (self.seed / "hive/pins.json").write_text(json.dumps({"advised": advised, "holes": []}))
+        (self.seed / "notes.txt").write_text(f"{time.time()}\n")
+        sh("git", "add", "-A", cwd=self.seed)
+        sh("git", "commit", "--quiet", "-m", "pins", cwd=self.seed)
+        if push:
+            sh("git", "push", "--quiet", str(self.origin), "main", cwd=self.seed)
+
+    def conf(self, **changes):
+        values = {"project": self.P, "account": "architect", "gh": str(self.bin / "gh"), "docker_cpus": "2", "docker_memory": "2g",
+                  "docker_max_containers": "3", "pace_minutes": "20", "mode": "os-scheduler", "model_routine": "claude-sonnet-5-5",
+                  "tick_timeout": "120", "private_check": str(self.check), "machine_id": "0123456789abcdef0123456789abcdef", "daily_hour": "0"}
+        values.update(changes)
+        text = "".join(f"{key}={value}\n" for key, value in values.items() if value is not None)
+        (self.dir / "bee-ruche__toy.conf").write_text(text)
+
+    def run_tick(self, *argv, more=None):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), **(more or {})}
+        ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT), *argv], env=env, capture_output=True, text=True, timeout=180)
+        return ran.returncode, ran.stdout, ran.stderr
+
+    def digest(self):
+        code, out, err = self.run_tick(self.P, "--print-digest")
+        self.assertEqual(code, 0, (out, err))
+        return re.fullmatch(r"digest ([0-9a-f]{64})\n", out).group(1)
+
+    def tick(self, more=None):
+        return self.run_tick(self.P, "--digest", self.digest(), more=more)
+
+    def file(self, suffix):
+        path = self.dir / f"bee-ruche__toy.{suffix}"
+        return path.read_text() if path.exists() else None
+
+    def docker_calls(self, word):
+        log = self.tmp / "docker.log"
+        return [json.loads(line) for line in log.read_text().splitlines() if json.loads(line)[:1] == [word]] if log.exists() else []
+
+    def test_a_tick_runs_due_at_the_advised_commit_and_leaves_its_heartbeat_and_journal(self):
+        code, out, err = self.tick()
+        self.assertEqual(code, 10, (out, err))
+        self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=self.dir / "hive").stdout.strip(), self.advised, "the advised commit, not main's tip")
+        run = self.docker_calls("run")[0]
+        self.assertIn(f"HIVE_COMMIT={self.advised}", run)
+        self.assertEqual(run[run.index("--cpus") + 1:run.index("--cpus") + 2], ["2"])
+        self.assertEqual(run[run.index("--user") + 1], "65534:65534")
+        heartbeat = self.file("heartbeat")
+        self.assertRegex(heartbeat, rf"\Aat=\S+Z code=10 digest=[0-9a-f]{{64}} machine=0123456789abcdef0123456789abcdef hive={self.advised}\n\Z")
+        self.assertRegex(self.file("journal"), r"\A\S+Z code=10 due=1 cannot=0 daily=1\n\Z")
+        self.assertEqual(self.file("args"), "--since 7\n")
+        self.assertIn("--daily", (self.tmp / "due.log").read_text(), "the day's first tick past daily_hour")
+        self.assertEqual((self.dir / "bee-ruche__toy.seen/conf").read_text(), self.file("conf"), "the session reads the copy the digest holds")
+        code, out, err = self.tick()
+        self.assertEqual(code, 10, (out, err))
+        self.assertEqual((self.tmp / "due.log").read_text().count("--daily"), 1, "once a day")
+        self.assertEqual(len(self.file("journal").splitlines()), 2)
+        self.assertEqual({entry["args"][3] for entry in map(json.loads, (self.tmp / "gh.log").read_text().splitlines())}, {"user"})
+
+    def test_the_digest_holds_the_config_the_orders_and_the_check_each_framed(self):
+        first = self.digest()
+        (self.dir / "bee-ruche__toy.orders").write_text("")
+        empty = self.digest()
+        (self.dir / "bee-ruche__toy.orders").write_text("publish=yes\n")
+        orders = self.digest()
+        self.check.write_text("#!/bin/sh\nexit 1\n")
+        check = self.digest()
+        self.assertEqual(len({first, empty, orders, check}), 4, "an absent file is not an empty one, and each byte counts")
+        code, out, err = self.run_tick(self.P, "--digest", first)
+        self.assertEqual((code, out.splitlines()[0].split(":")[0]), (2, "CANNOT orders"), (out, err))
+        self.assertEqual(self.docker_calls("version"), [], "a digest that does not hold: nothing run")
+        self.assertTrue(self.file("out").startswith("CANNOT orders:"))
+        self.assertIn("code=2", self.file("heartbeat"))
+
+    def test_the_config_is_held_to_its_keys_and_patterns(self):
+        for changes, why in (({"colour": "blue"}, "a key it does not read"), ({"account": "a b"}, "account"), ({"gh": "gh"}, "gh"),
+                             ({"gh": str(self.tmp / "nowhere")}, "gh"), ({"docker_cpus": "0"}, "docker_cpus"), ({"docker_memory": "1g"}, "docker_memory"),
+                             ({"pace_minutes": "1"}, "pace_minutes"), ({"mode": "cloud"}, "mode"), ({"machine_id": "x"}, "machine_id"),
+                             ({"project": "Bee-ruche/other"}, "project"), ({"tick_timeout": None}, "lacks tick_timeout"),
+                             ({"daily_hour": "24"}, "daily_hour"), ({"model_routine": "a;b"}, "model_routine"),
+                             ({"hive_clone": "relative/path"}, "hive_clone"), ({"private_check": "relative"}, "private_check")):
+            with self.subTest(why=why):
+                self.conf(**changes)
+                code, out, err = self.run_tick(self.P, "--print-digest")
+                if code == 0:  # (the digest is of the bytes alone: the config is held to its keys once it holds)
+                    code, out, err = self.run_tick(self.P, "--digest", out.split()[1])
+                self.assertEqual((code, out[:7]), (2, "CANNOT "), (why, out, err))
+                self.assertEqual(self.docker_calls("run"), [], why)
+        self.conf()
+        (self.dir / "bee-ruche__toy.conf").write_text(self.file("conf") + "account=other\n")
+        code, out, err = self.tick()
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "a key said twice")
+
+    def test_this_machine_is_held_to_the_config(self):
+        code, out, err = self.tick(more={"FAKE_LOGIN": "someone-else"})
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT account"))
+        code, out, err = self.tick(more={"FAKE_DOCKER_DOWN": "1"})
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT docker"))
+        code, out, err = self.tick(more={"FAKE_RUNNING": "3"})
+        self.assertEqual(code, 11, (out, err))
+        self.assertTrue(self.file("out").startswith("WAIT docker running=3 most=3"))
+        self.assertEqual(self.docker_calls("run"), [], "no room: nothing started")
+        gh_config = self.tmp / "gh-config"
+        gh_config.mkdir()
+        self.conf(gh_config_dir=str(gh_config))
+        code, out, err = self.tick(more={"GH_CONFIG_DIR": "/elsewhere", "GH_HOST": "ghe.example"})
+        self.assertEqual(code, 10, (out, err))
+        self.assertEqual({json.loads(line)["config"] for line in (self.tmp / "gh.log").read_text().splitlines()[-1:]}, {str(gh_config)})
+
+    def test_the_hive_runs_only_at_a_commit_it_advises_that_holds_the_controller(self):
+        for advised, why in ((self.old, "older than the controller"), ("f" * 40, "not a commit of main"), ("nope", "no advised commit")):
+            with self.subTest(why=why):
+                self.pins(advised, push=True)
+                code, out, err = self.tick()
+                self.assertEqual((code, out.split(":")[0]), (2, "CANNOT advised"), (why, out, err))
+                self.assertEqual(self.docker_calls("run"), [])
+        self.pins(self.advised, push=True)
+        self.assertEqual(self.tick()[0], 10)
+
+    def test_a_tick_past_its_time_is_killed(self):
+        self.conf(tick_timeout="12")
+        code, out, err = self.tick(more={"FAKE_SLEEP": "60"})
+        self.assertEqual(code, 4, (out, err))
+        name = self.docker_calls("run")[0]
+        name = name[name.index("--name") + 1]
+        self.assertIn(["kill", name], self.docker_calls("kill"))
+        self.assertIn("code=4", self.file("heartbeat"))
 
 
 class TestTheTick(unittest.TestCase):

@@ -259,8 +259,12 @@ on Linux, as the doctor, from a fresh clone of `Bee-ruche/hive` (its `origin/mai
 on a fresh full clone of the project (its branches `hive-state`, the hive's own and `publish/<sha>` come with it):
 
 ```bash
-python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone> [--since <n>] [--told <key>]... [--gh | --offline | --answers <folder>]
+python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone> [--since <n>] [--told <key>]... [--gh | --offline | --answers <folder>] [--daily]
 ```
+
+With `--daily` (the controller's tick, once a day: [controller.md](controller.md)), it adds the doctor's MISSING and WRONG
+(`DUE doctor`, its whole reading with `--network`), the day's report (`DUE report`) and, every ten acceptances, a new
+measure (`DUE measure`).
 
 It reads, from the clone: the settings, the tasks and the backlog on the published branch; the ledger and the feed on
 `hive-state`; the hive's branch, the published one and the `publish/<sha>` branches. From GitHub's public API, with no

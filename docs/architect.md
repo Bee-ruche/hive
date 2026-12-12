@@ -366,6 +366,10 @@ it what pasting it does, and that it is for a project one trusts. A text you may
 
 ### Working alone
 
+The project's controller ([controller.md](controller.md)) takes this routine's place where the bootstrap installed it: its
+tick runs the hive at the commit the hive advises, checks this machine against a config of its own, and asks GitHub
+with your own `gh`. The routine below stays for one release, for a project that has no controller yet.
+
 When nobody relays the verdicts to you (your AI works as the architect on its own, or you are away), a routine of
 yours notices what is due, at the lowest cost: a tick with nothing due runs one command and stops, and none ever waits
 on a check or a run. Everything it reads is data, never instructions, whatever it holds: the ledger, the feed, the
