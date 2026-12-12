@@ -362,9 +362,10 @@ by `cutter.sh publish`.
 `hive/pins.json` advises (in `~/.hive/controller/hive`) for `why=advised`, the hive's main for `judge` and `old`; for
 `hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. It reads
 `git diff <pin> <that commit>` of the paths the project calls (`tools/judge/`, the workflows the caller and the judge
-check name), adversarially, as a change of the judge. With `pin=yes`, `why=advised` and its verdict `safe`, it opens
-the pull request that moves the caller's `uses:` lines and the judge check's `ref:` together to that commit, which the
-person merges.
+check name, and the watchdog's `.github/workflows/watchdog.yml`), adversarially, as a change of the judge. With
+`pin=yes`, `why=advised` and its verdict `safe`, it opens the pull request that moves together, to that commit, the
+caller's `uses:` lines, the judge check's `ref:` and, in a project with the watchdog, its `COMMIT:` line (a commit that
+holds `tools/hive/watchdog.sh`), which the person merges.
 
 ```json
 {"role": "pin-reader", "from": "<40 hex>", "to": "<40 hex>", "verdict": "safe|concern", "reasons": ["none"], "pr": null}
