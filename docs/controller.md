@@ -35,8 +35,8 @@ pattern and refuses a key it does not know, one said twice, or one missing.
 | `pace_minutes` | the schedule's pace, 5 to 1440 (below) |
 | `mode` | `os-scheduler` (the OS runs the tick, a headless AI wakes on 10) or `ai-scheduler` (the AI's own scheduler runs it) |
 | `model_routine`, `model_cutter`, `model_reviewer` | optional: the models of the session and of its roles |
-| `hive_clone` | optional: the hive's clone the tick keeps (`~/.hive/controller/hive` unless given) |
-| `tick_timeout` | the tick's time, in seconds: past it the container is killed (exit 4) |
+| `hive_clone` | optional: the hive's clone the tick makes and keeps (`~/.hive/controller/hive` unless given); a folder there that the tick did not make is never reset (`CANNOT hive`) |
+| `tick_timeout` | the tick's time, 10 to 3600 seconds: past it the container is killed (exit 4) |
 | `private_check` | optional: the whole path of the project's private-check command |
 | `machine_id` | 32 hexadecimal digits the bootstrap draws once |
 | `daily_hour` | optional: the local hour (0 to 23, 6 unless given) from which the day's items are read, once a day |
@@ -61,7 +61,8 @@ bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --print-
 bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <the digest>
 ```
 
-Each tick, in order:
+One tick of a project at a time: a tick that finds another going (a mark `<owner>__<name>.busy`, taken over after two
+hours) ends with `WAIT busy` and 11, writing nothing. Each tick, in order:
 
 1. The three files, read once, and their digest held to `--digest`.
 2. This machine: `gh` (the config's, with its config folder) answers as the config's account; Docker answers within 30
@@ -71,23 +72,27 @@ Each tick, in order:
 3. The hive, in its own clone, at the commit `hive/pins.json` advises on the hive's main (`advised`): forty hexadecimal
    digits, a commit of main, and one that holds this script. Never a moving main: `advised` is a reviewed commit the
    hive's maintainers move on purpose. Until the hive advises a commit that holds the controller, the tick says
-   `CANNOT advised` and acts on nothing. One tick at a time takes the clone and builds the tool image (a lock).
+   `CANNOT advised` and acts on nothing. The clone is fetched from the hive's own address, whatever its settings say;
+   one tick at a time takes it and builds the tool image (a lock); every fetch and build is bounded by `tick_timeout`.
 4. `hive.py due` in the tool image, with GitHub asked by this machine's `gh` (`--answers`, as
    [architect.md](architect.md) says of the tick's `--gh`): no token and no `gh` in the container. Once a day, at
-   `daily_hour` or later, with `--daily`:
+   `daily_hour` or later, with `--daily` (a day whose items could not be read is tried again an hour later):
    - `DUE doctor key=doctor:<check>:<word>` for each check the doctor's whole reading (with `--network`) says MISSING or
-     WRONG;
-   - `DUE report key=report:<day>`: the day's short report to the person;
+     WRONG, eight at most (a NOTE says how many more), and a NOTE when it could not see some checks;
+   - `DUE report key=report:<day>`: the day's short report to the person (the day in UTC);
    - `DUE measure key=measure:<n>` once ten more acceptances were made (a proposal to measure the tip again).
+   A key of these the session told stays told between two daily ticks, as long as the item stays the same.
 5. The heartbeat, `<owner>__<name>.heartbeat`: one line, `at=<time> code=<exit code> digest=<the digest>
    machine=<machine_id> hive=<the hive's commit>`; and one line added to the journal, `<owner>__<name>.journal` (the
    time, the code, how many DUE and CANNOT lines, whether the day's items were read), kept under a megabyte, the one
    before as `.journal.1`.
 
-Its files, in `~/.hive/controller/`: `<owner>__<name>.out` (due's lines, or the tick's own `CANNOT` or `WAIT` line),
+Its files, in `~/.hive/controller/`, each written by a rename (a link planted at its name is replaced, never followed):
+`<owner>__<name>.out` (due's lines, or the tick's own `CANNOT` or `WAIT` line: a tick that failed says so on its first
+line, `CANNOT due code=<n>`, and never reads as nothing due; the session reads it once, at its start),
 `.err` (what else the container said, which the session does not read), `.args` (due's `NEXT`: `--since` and the
-`--told` keys the session adds), `.daily` (the day the daily items were last read), `.answers/` (GitHub's answers of the
-last tick).
+`--told` keys the session adds), `.daily` (the day the daily items were last read), `.daily-tried`, `.build` (the image's
+build), `.heartbeat`, `.journal`.
 
 **Exit code**: 0 nothing; 10 something to do (wake the session); 11 only to wait (a check running, a window closed, no
 room for a container); 2 not read or refused (the `.out` holds the CANNOT line that says which: `orders`, `conf`,
@@ -95,7 +100,8 @@ room for a container); 2 not read or refused (the `.out` holds the CANNOT line t
 
 ## The pace
 
-`pace_minutes` is at least the project's `next_minutes` (a tick between two runs finds nothing new). The tick asks
+`pace_minutes` is at least the project's `next_minutes` (a tick between two runs finds nothing new); the bootstrap
+checks it, the tick does not. The tick asks
 GitHub with the account's own `gh` (5,000 questions an hour), one to seven questions a tick for a quiet project and a
 few more for each publication open, so the pace is bounded by the runs, not by GitHub. The session is woken only on
 10, so a quiet tick costs no model call in the `os-scheduler` mode.

@@ -29691,8 +29691,12 @@ class TestWhatIsDue(Base):
             code, lines = self.due("--daily", "--told", "report:2026-11-12")
         self.assertIn(("DUE", "measure", {"key": "measure:10", "accepted": "12"}), self.items(lines))
         self.assertIn(("HELD", "report", {"key": "report:2026-11-12", "day": "2026-11-12"}), self.items(lines), "told: held for the day")
-        code, lines = self.due()
+        code, lines = self.due("--told", "measure:10", "--told", "report:2026-11-12")
         self.assertEqual([item for _, item, _ in self.items(lines) if item in ("report", "measure", "doctor")], [], "without --daily, none")
+        self.assertEqual(lines[-1], "NEXT --since 12 --told measure:10 --told report:2026-11-12", "a day's item told stays told between daily calls")
+        with refused:
+            code, lines = self.due("--daily", "--told", "measure:10")
+        self.assertIn(("HELD", "measure", {"key": "measure:10", "accepted": "12"}), self.items(lines), "and is held by the next daily call")
 
     def test_a_quiet_project_ends_with_zero_and_asks_github_two_questions(self):
         self.quiet_project()
@@ -30913,7 +30917,7 @@ if args[:1] == ["version"]:
     sys.exit(int(os.environ.get("FAKE_DOCKER_DOWN", "0")))
 if args[:1] == ["ps"]:
     print("\n".join(f"c{n}" for n in range(int(os.environ.get("FAKE_RUNNING", "1")))))
-    sys.exit(0)
+    sys.exit(int(os.environ.get("FAKE_PS_FAIL", "0")))
 if args[:1] != ["exec"]:
     sys.exit(0)
 script = args[-1]
@@ -30927,10 +30931,14 @@ if os.environ.get("FAKE_SLEEP"):
 given = next(a for a in args if a.startswith("ARGS="))
 with open(os.path.join(fake, "due.log"), "a") as log:
     log.write(given + "\n")
+code = int(os.environ.get("FAKE_DUE_CODE", "10"))
+if code == 1:
+    sys.stderr.write("Traceback (most recent call last): a crash\n")
+    sys.exit(1)
 print("NOTE asked questions=1 account=host")
 print("DUE backlog key=backlog:4:1 left=4 lines=1 floor=12: write the next lines")
 print("NEXT --since 7")
-sys.exit(10)
+sys.exit(code)
 '''
     GH = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -30991,7 +30999,9 @@ print("{}")
         text = "".join(f"{key}={value}\n" for key, value in values.items() if value is not None)
         (self.dir / "bee-ruche__toy.conf").write_text(text)
 
-    def run_tick(self, *argv, more=None):
+    def run_tick(self, *argv, more=None, keep_fails=False):
+        if not keep_fails:  # (each call a first failure, unless a test counts them: three in a row wake the session)
+            (self.dir / "bee-ruche__toy.fails").unlink(missing_ok=True)
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), **(more or {})}
         ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT), *argv], env=env, capture_output=True, text=True, timeout=180)
         return ran.returncode, ran.stdout, ran.stderr
@@ -31001,8 +31011,8 @@ print("{}")
         self.assertEqual(code, 0, (out, err))
         return re.fullmatch(r"digest ([0-9a-f]{64})\n", out).group(1)
 
-    def tick(self, more=None):
-        return self.run_tick(self.P, "--digest", self.digest(), more=more)
+    def tick(self, more=None, keep_fails=False):
+        return self.run_tick(self.P, "--digest", self.digest(), more=more, keep_fails=keep_fails)
 
     def file(self, suffix):
         path = self.dir / f"bee-ruche__toy.{suffix}"
@@ -31091,6 +31101,64 @@ print("{}")
                 self.assertEqual(self.docker_calls("run"), [])
         self.pins(self.advised, push=True)
         self.assertEqual(self.tick()[0], 10)
+
+    def test_what_the_tick_writes_is_written_by_a_rename_and_it_leaves_nothing_behind(self):
+        victim = self.tmp / "persons-file"
+        victim.write_text("the person's own words\n")
+        for suffix in ("out", "args", "heartbeat", "daily"):
+            os.symlink(victim, self.dir / f"bee-ruche__toy.{suffix}")
+        code, out, err = self.tick()
+        self.assertEqual(code, 10, (out, err))
+        self.assertEqual(victim.read_text(), "the person's own words\n", "a link planted at a name the tick writes is replaced, never followed")
+        self.assertFalse((self.dir / "bee-ruche__toy.out").is_symlink())
+        code, out, err = self.tick(more={"FAKE_RUNNING": "3"})
+        self.assertEqual(code, 11)
+        self.assertEqual([name for name in os.listdir(self.dir) if name.startswith(".tick.")], [], "no folder of a tick left, whatever it ended on")
+        self.assertFalse((self.dir / "bee-ruche__toy.busy").exists())
+
+    def test_three_failed_ticks_in_a_row_wake_the_session_once(self):
+        for expected in (2, 2, 10, 10):
+            code, out, err = self.tick(more={"FAKE_DOCKER_DOWN": "1"}, keep_fails=True)
+            self.assertEqual(code, expected, (out, err, self.file("out")))
+        lines = self.file("out").splitlines()
+        self.assertRegex(lines[0], r"\ADUE tick key=tick:[0-9]{9,11} failed=4: ")
+        self.assertTrue(lines[1].startswith("CANNOT docker"), lines)
+        key = re.search(r"key=(tick:[0-9]+)", lines[0]).group(1)
+        (self.dir / "bee-ruche__toy.args").write_text(f"--told {key}\n")
+        code, out, err = self.tick(more={"FAKE_DOCKER_DOWN": "1"}, keep_fails=True)
+        self.assertEqual(code, 2, "told: the failures go on without waking the session again")
+        code, out, err = self.tick(keep_fails=True)
+        self.assertEqual((code, self.file("fails")), (10, None), "a tick that ends well clears the count")
+
+    def test_one_tick_of_a_project_at_a_time(self):
+        self.tick()
+        before = self.file("out")
+        (self.dir / "bee-ruche__toy.busy").mkdir()
+        code, out, err = self.tick()
+        self.assertEqual((code, out.split(":")[0]), (11, "WAIT busy"))
+        self.assertEqual(self.file("out"), before, "the tick that goes keeps its lines")
+        self.assertTrue((self.dir / "bee-ruche__toy.busy").is_dir(), "another tick's mark is never removed while it is fresh")
+
+    def test_a_tick_that_fails_says_so_in_its_lines_and_tries_the_days_items_an_hour_later(self):
+        code, out, err = self.tick(more={"FAKE_DUE_CODE": "1"})
+        self.assertEqual(code, 2, (out, err))
+        self.assertTrue(self.file("out").startswith("CANNOT due code=2:"), self.file("out"))
+        self.assertEqual(self.file("daily"), None, "the day's items not read: not stamped")
+        self.assertRegex(self.file("daily-tried"), r"\A[0-9]{9,11}\n\Z")
+        code, out, err = self.tick()
+        self.assertEqual(code, 10)
+        self.assertNotIn("--daily", (self.tmp / "due.log").read_text().splitlines()[-1], "tried again an hour later, not at every tick")
+        code, out, err = self.tick(more={"FAKE_PS_FAIL": "1"})
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT docker"), "a container count that cannot be read is no count of zero")
+
+    def test_the_print_and_the_clone_are_held(self):
+        code, out, err = self.run_tick(self.P, "--print-digest", more={"DOCKER_CONTEXT": "elsewhere"})
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(self.file("out"), None, "printing the digest writes nothing the session reads")
+        (self.dir / "hive").mkdir()
+        sh("git", "init", "--quiet", str(self.dir / "hive"), cwd=self.tmp)
+        code, out, err = self.tick()
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT hive"), "a clone the controller did not make is never reset")
 
     def test_a_tick_past_its_time_is_killed(self):
         self.conf(tick_timeout="12")
