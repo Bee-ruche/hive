@@ -989,12 +989,19 @@ install it.
    (a working day's morning sees what waited the night). The architect answers « oui » to the set, or changes one.
    Write `hive/controller.json`, show it whole, and open its pull request on `<published>`, which the person merges (a
    change of the controller's orders is theirs, as the settings are).
-4. **The private check.** Write the command (outside the repository) that checks an accepted commit as the charter's
-   procedure says, by the contract `docs/controller.md` gives ("The private check, run by the tick"); name it in the
-   config (`controller.sh set <owner/name> private_check=<its whole path>`); run it on the current tip (it must print
-   `PASS` and end with 0) and, where the project has one, on a commit known to be wrong (`FAIL`, 1). Then print the
-   digest again (`controller.sh digest <owner/name>`): it covers the check, and the entry of step 5 carries this one.
-   Without a check, every acceptance is told to the person.
+4. **The private check.** Copy the skeleton, `cp ~/.hive/controller/hive/tools/hive/private-check.sh
+   ~/.hive/controller/<owner>__<name>.check`, and fill its part between the two FILLED lines alone, by the recipe of
+   the project's kind (`docs/controller.md`, "The private check, run by the tick"): the project, its sandbox's folder,
+   the paths it protects that the check reads, `units_of` from the charter's units, `check_unit` around the project's
+   own sandbox and its bee check, with more cases than the bee's and seeds from `seed`; for a kind that compares
+   outputs, a held-out file the architect keeps off the repository, its SHA-256 written in. Show the filled part whole
+   and say in one line each why it checks what the charter's procedure asks. Name it in the config
+   (`controller.sh set <owner/name> private_check=<its whole path>`), and run it with the architect, as the tick runs
+   it, on the last acceptance against the published commit before it (`PASS`, 0) and on a commit known to be wrong:
+   one of the project's, or one you make in a scratch clone that breaks the same unit (`FAIL`, 1), with git's
+   `url.<that clone>.insteadOf https://github.com/<owner/name>` in a scratch HOME. Its first build of the sandbox's image
+   takes minutes. Then print the digest again (`controller.sh digest <owner/name>`): it covers the check, and the entry
+   of step 5 carries this one. Without a check, every acceptance is told to the person (`publish` stays `no`).
 5. **The schedule**, in the cheapest mode the machine offers (`docs/controller.md`, "The schedule": the entries of
    cron, launchd and the Task Scheduler, word for word):
    - **the system's scheduler and a headless AI** (a quiet tick costs no model call): print the one entry for the

@@ -292,7 +292,7 @@ private_check() {  # private_check COMMIT PUBLISHED: the private check (the very
   # (no credential of the controller's reaches it: it runs strangers' code through the person's own command)
   # (its output to a file, never a pipe: a child it leaves behind holds no pipe the tick would wait on; read bounded after)
   (cd "$TICK_WORK" && bounded_run "$seconds" env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
-     "$TICK_WORK/check" "$sha" < /dev/null > "$TICK_WORK/check.said" 2> /dev/null)
+     "$TICK_WORK/check" "$sha" "$2" < /dev/null > "$TICK_WORK/check.said" 2> /dev/null)
   ended=$?
   first="$(head -c 4096 "$TICK_WORK/check.said" | head -n 1 | tr -d '\r')"
   case "$ended:$first" in

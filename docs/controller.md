@@ -214,7 +214,7 @@ the judge, the goals, invitations, and the merge of any change of `.github/`.
 
 The private check is a command of the person's machine, outside the repository, covered by the digest: the config's
 `private_check`. When the tick ends with 10 on an `accept` item and `publish` is `yes`, the tick itself runs the very
-bytes the digest holds (its copy of that tick) on the newest accepted commit, `<check> <commit>`, with none of the
+bytes the digest holds (its copy of that tick) on the newest accepted commit, `<check> <commit> <published>`, with none of the
 controller's credentials in its environment, killed past `tick_timeout`, and writes its word on a line of the `.out`
 (any other line of that shape is taken out first):
 
@@ -222,14 +222,47 @@ controller's credentials in its environment, killed past `tick_timeout`, and wri
 NOTE check commit=<40 hex> result=pass|fail|cannot reason=<code>: the private check of that commit, run by the tick
 ```
 
-The command's contract (provisional until the hive's own writer of it lands): it runs the project's code only in a
-container with no network and no token, compares against the published tip, ends with 0 (passes), 1 (fails) or 2
-(could not run), and prints first `PASS <code>`, `FAIL <code>` or `CANNOT <code>` (lower-case letters, digits and `-`,
-40 at most). It never passes on to its own output what the project's code prints, and it stops and removes, within its
-time, every process and container it starts. An exit code and a first line that do not agree, or a check out of its
-time, are `cannot`: never a pass. The word is kept in `~/.hive/controller/<owner>__<name>.checked/` by the commit and
-the published tip it was held against (a `cannot` an hour alone, then the check runs again), all of it forgotten when
-the digest changes. No session runs the check or relays its word: a session reads the `NOTE check` line of the `.out`.
+The command is run as `<check> <commit> <published>`: the accepted commit, and the published branch's tip the tick read
+with the orders. Its contract: it checks the work the range brings (`git diff <published>...<commit>`: an empty range is
+`CANNOT`), with cases or data the bees never saw (seeds it draws itself, more cases than the bee's own check, or a
+held-out file whose SHA-256 it holds); it runs the project's code only in a container with no network, no token and no
+capability, as an unprivileged user, the commit's tree read-only; it builds the sandbox's image only from the published
+branch's files, and refuses (`CANNOT`) a commit that changes the sandbox or the paths the project protects; it ends with
+0 (passes), 1 (fails) or 2 (could not check), and prints first `PASS <code>`, `FAIL <code>` or `CANNOT <code>`
+(lower-case letters, digits and `-`, 40 at most). It never passes on to its own output what the project's code prints
+(that goes to its log, `<owner>__<name>.check-log`), it works in a folder of its own, never the tick's, and it stops
+and removes, when it ends or is sent TERM, every container it starts (each named, with `--init` and a bound on its
+processes). An exit code and a first line that do not agree, or a check out of its time, are `cannot`: never a pass.
+The word is kept in `~/.hive/controller/<owner>__<name>.checked/` by the commit and the published tip it was held
+against (a `cannot` an hour alone, then the check runs again), all of it forgotten when the digest changes. No session
+runs the check or relays its word: a session reads the `NOTE check` line of the `.out`.
+
+**The skeleton.** [`tools/hive/private-check.sh`](../tools/hive/private-check.sh) keeps that contract: one
+self-contained file, the hive's part the same for every project (its own bare clone of the project, fetched from
+GitHub; the range; the protected paths compared; the held-out file's digest; the image built from the published
+branch's sandbox, once per version of it; each container named and killed on TERM; the log), and a part the bootstrap
+fills for the project: its `PROJECT`, `SANDBOX_DIR` and `SAME_PATHS`, the held-out file if any, `units_of` (the units
+the changed paths name) and `check_unit` (one unit, run only through `sandbox`, its seeds from `seed`). Unfilled, it
+says `CANNOT not-filled`. The judge itself does not run off Linux (it mounts memory file systems, as root or through
+`sudo -n`), so the check is built around the project's own sandbox, as its bees' check is, with what the bees never see.
+
+**A recipe for each kind of judge** (the part `check_unit` fills):
+
+| Kind | What `check_unit` runs in the sandbox | Tried for real |
+| --- | --- | --- |
+| `reference` | The project's own reference tools, as its bee check runs them (built from the commit's tree, whose reference files are the published ones): the unit's cases drawn by the project's generator on a seed of `seed`, ten times the count its manifest gives, answered by the reference and by the unit's driver, built three times on seeds of its own; `cmp` of the answers. A unit that does not build or answers otherwise: 1. | yes: inihRustBee, 12 December 2026 (below) |
+| `common` | The commit's program and the published tip's, built in the sandbox, run on the held-out inputs (`/held-out`); their outputs compared byte for byte, as the judge compares them with the base. Different outputs: 1. | no |
+| `relay` | The commit's two phases on each held-out file: the first phase's message, then the second phase given that message alone; its output compared with the file. Not the file back: 1. | no |
+| `proof` | The hive's proof checker on the unit's file (`sh /hive/proof-check.sh <statement>`, `tools/hive/proof_check.sh`), its exit code read as that file says: 0 holds, 1 refused, any other could not check. | no |
+
+For `inihRustBee` (`reference`), the filled part is `PROJECT="laruche-architect/inihRustBee"`,
+`SANDBOX_DIR="bee/sandbox"`, `SAME_PATHS` the paths its `hive/project.json` protects that the check reads, `units_of`
+the leaves `port/src/<leaf>.rs` (not `lib.rs`), and `check_unit` the loop of its `bee/check.sh` with the count and the
+seeds of the check's own. Run on this machine (Windows 11, Git Bash, Docker Desktop) on the acceptance of `inih-0002`
+(`264ef1e`, against its parent): `PASS ok`, the leaf `rstrip` holding on 30,000 cases for each of three builds, in 470
+seconds with the image's first build and 44 once it is built; on a commit that breaks the same leaf (tabs left at
+the end): `FAIL unit-differs`, in 36 seconds; on a commit that changes `bee/check.sh`: `CANNOT sandbox-changed`; on the
+parent against itself: `CANNOT empty-range`; sent TERM after 8 seconds: ended within 2 more, no container left.
 
 ## The session
 
