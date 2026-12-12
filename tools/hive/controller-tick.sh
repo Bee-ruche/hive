@@ -29,7 +29,7 @@
 # Needs bash (Git Bash on Windows, Terminal on macOS, Linux), git, Docker and gh. Every line runs from inside main, which
 # bash reads whole before it runs it: the checkout below rewrites this very file. tools/hive/test_hive.py
 # (TestTheControllerTick) runs it with stand-ins for docker and gh.
-{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV BASH_XTRACEFD CDPATH; } 2>/dev/null  # (SHELLOPTS and
+{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null  # (not BASH_XTRACEFD: unsetting it closes the descriptor it names, stdout itself if 1)  # (SHELLOPTS and
 # BASHOPTS are read-only: the options a caller's would bring are the ones turned off here)
 STALE_MINUTES=20  # a lock older than this is a tick that died holding it: taken over (a tick holds it seconds, a first build minutes)
 

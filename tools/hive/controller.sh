@@ -14,7 +14,7 @@
 #
 # Run it from the controller's clone of the hive (~/.hive/controller/hive): it calls controller-tick.sh beside it.
 # tools/hive/test_hive.py (TestTheControllerTool) runs it.
-{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV BASH_XTRACEFD CDPATH; } 2>/dev/null
+{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null  # (not BASH_XTRACEFD: unsetting it closes the descriptor it names, stdout itself if 1)
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 set -u
 export LC_ALL=C
