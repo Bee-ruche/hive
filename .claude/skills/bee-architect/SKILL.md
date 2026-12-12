@@ -100,7 +100,7 @@ architect read so:
 - **Every change to the files of `<published>` and `<branch>` goes by pull request** on `<PROJECT>`, never by a
   direct push. "Show the architect each file" is the pull request. It is merged as the person's brief says, after the
   reads and checks it names. The session approves no review of its own pull request. One that changes `.github/`
-  (the pin) or `hive/project.json` is merged by the person, or by the session only where their brief says it may
+  (the pin), `hive/project.json` or `hive/controller.json` is merged by the person, or by the session only where their brief says it may
   merge that one: never by a bypass of a rule, nor on its own approval; where a rule would block it, the person
   merges. Making a branch this guide names (`<branch>` from `<published>`, `hive-state`) is a push, with the
   person's yes; a pull request's own branch (`cutter/<the date>`, `publish/<sha>`) is part of that pull request.
@@ -132,7 +132,7 @@ architect read so:
   `tools/hive/publish.sh --sha <that commit>`, which opens `publish/<sha>` and its pull request, merges it plainly with
   `--merge` once green, mergeable and between runs (never `--admin`, never by a bypass of `<published>`'s rule), then brings `<published>` into `<branch>`, one step per call. The
   session passes `--merge` only where the person's brief lets it merge publications; a pull request that changes
-  `.github/` or `hive/project.json` (`state=person`) waits for the person, as above, and the session tells them. A commit
+  `.github/`, `hive/project.json` or `hive/controller.json` (`state=person`) waits for the person, as above, and the session tells them. A commit
   that fails the check is reverted on `<branch>` by pull request, its subject written as a new task ("9. What stays the
   architect's work"), and nothing after it is published until the revert lands. The session tells the person, in its
   tick's reply, only what needs their answer (a PERSON or stuck pull request, a task released by all, a pin, a lost commit,

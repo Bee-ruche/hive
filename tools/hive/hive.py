@@ -14336,7 +14336,7 @@ def due_newest_over(runs, at):
 def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at, checked=True, ref=None):
     """(level, state) of one of the routine's own pull requests (a publication, or the published branch brought into the
     hive's branch): DUE ready (green, mergeable, window open), WAIT (checks running, mergeability not computed yet,
-    window closed), DUE stuck with why (a person's: a .github/ or hive/project.json file, a check failed, a conflict, a
+    window closed), DUE stuck with why (a person's: a .github/, hive/project.json or hive/controller.json file, a check failed, a conflict, a
     rule or review that blocks it, no check at all after DUE_NO_CHECK_MINUTES, a draft), or None when it cannot be read.
     Its checks are the workflow runs this pull request started on its head commit (event pull_request, from the project's own
     repository and branch `ref`, naming this pull request), the latest of each workflow: never the hive's own runs, which
@@ -14647,8 +14647,8 @@ def due_daily(out, args, project, repo):
     else:
         unseen = sorted({check for word, check in found.said if word == "CANNOT"} - {check for check, _ in REPOSITORY_SETTINGS})
         if unseen:
-            out.say("NOTE", "doctor", [("cannot", len(unseen))], "checks the doctor could not see today (GitHub's answers with no "
-                    "account, a file it could not read): its own reading names them")
+            out.say("CANNOT", "doctor", [("cannot", len(unseen))], "checks the doctor could not see today (GitHub's answers with no "
+                    "account, a file it could not read): the day is not read; the tick reads it again an hour later")
         failing = sorted({(check, word) for word, check in found.said if word in ("MISSING", "WRONG")})
         for check, word in failing[:DUE_SAME_MOST]:
             out.say("DUE", "doctor", [("check", check), ("word", word)], "the doctor finds the project lacks or holds wrongly what this check "
@@ -14825,7 +14825,7 @@ def due(out, args, project, repo):
             continue
         level, what = state
         hint = {"ready": "green and mergeable, the window open: publish.sh --sha <commit> --merge merges it",
-                "person": "it changes .github/ or hive/project.json: the person merges it"}.get(what, "the person looks: publish.sh says the same"
+                "person": "it changes .github/, hive/project.json or hive/controller.json: the person merges it"}.get(what, "the person looks: publish.sh says the same"
                                                                                                  if level == "DUE" else "come back at the next tick")
         out.say(level, "publish", [("pr", pull["number"]), ("commit", sha), ("state", what)], hint,
                 key=f"publish:{pull['number']}:{what}" if level == "DUE" else None)
