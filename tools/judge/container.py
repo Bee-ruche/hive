@@ -50,6 +50,8 @@ BUILD_PAUSES = (30, 90)
 # the one in flight when the judge was stopped included), on the monotonic clock: judge.py tells by them whether a judgement
 # that ran out of its time ran out of it on the candidate's doing (judge.too_slow).
 SPENT = {}
+# The bounded folders not given back while an outcome was in flight (container.bounded): given back again (give_back_left).
+LEFT = []
 
 
 @contextlib.contextmanager
@@ -282,7 +284,8 @@ def give_back(root, quiet=False, mounted=True, what="an execution's tmpfs", then
     """An execution's tmpfs unmounted at once (never detached: one still in use is an error, ruche-0117) and its folder
     removed. With an exception already in flight (`quiet`), a failure here is said in the log and replaces nothing (a
     refusal stays a refusal, the judge's stop its stop); the folder then stays, and the next launch gives it back first
-    (`mounted` False: unmounted only if it still is), or stops with the error. (`what`, `then`: the log's words.)"""
+    (`mounted` False: unmounted only if it still is), or stops with the error. (`what`, `then`: the log's words.) True when
+    given back."""
     try:
         if mounted or os.path.ismount(root):
             mount_point("umount", root)
@@ -291,6 +294,8 @@ def give_back(root, quiet=False, mounted=True, what="an execution's tmpfs", then
         if not quiet:
             raise
         log(f"{what} could not be given back ({clean(str(error), 300)}): {then}")
+        return False
+    return True
 
 
 @contextlib.contextmanager
@@ -311,9 +316,22 @@ def bounded(path, megabytes, inodes=16384, what="a bounded folder"):
     try:
         yield path
     except BaseException:
-        give_back(path, quiet=True, what=what, then="the judgement's own outcome stands")
+        if not give_back(path, quiet=True, what=what, then="the judgement's own outcome stands; given back again before the work "
+                         "folder is removed"):
+            LEFT.append((path, what))
         raise
     give_back(path, what=what)
+
+
+def give_back_left(quiet=False):
+    """The bounded folders that could not be given back while an outcome was in flight (bounded), given back now, before
+    the work folder they lie in is removed, as an execution's tmpfs is at the next launch: a failure again is an error, or
+    said in the log with an outcome in flight (`quiet`), and that folder is then left as it is (remove_tree never enters a
+    folder still mounted)."""
+    while LEFT:
+        path, what = LEFT.pop()
+        if os.path.lexists(path):
+            give_back(path, quiet=quiet, mounted=False, what=what, then="left mounted")
 
 
 def remove_tree(path, quiet=False):
@@ -336,6 +354,8 @@ def remove_tree(path, quiet=False):
                 os.rmdir(where)
             elif not stat.S_ISDIR(os.lstat(where).st_mode):
                 os.unlink(where)
+            elif os.path.ismount(where):  # (a memory file system still mounted: never entered, said)
+                raise OSError(f"{where} is still mounted")
             else:
                 with os.scandir(where) as entries:
                     inside = [(e.path, False) for e in entries]

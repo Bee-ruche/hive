@@ -761,6 +761,25 @@ class TestCorpus(unittest.TestCase):
             with self.subTest(folder=folder), self.assertRaisesRegex(reading.JudgeError, "the corpus's folder"):
                 inputs.load_corpus(self.base, None, folder)
 
+    def test_no_python_variable_reaches_the_generator_or_what_it_starts(self):
+        self.write("bee/corpus/env.py", "import os, subprocess, sys\n"
+                                        "open('mine', 'w').write(' '.join(sorted(k for k in os.environ if k.startswith('PYTHON'))))\n"
+                                        "subprocess.run([sys.executable, '-c', \"import os; open('child', 'w').write(' '.join(sorted("
+                                        "k for k in os.environ if k.startswith('PYTHON'))))\"], check=True)\n")
+        with mock.patch.dict(os.environ, {"PYTHONPATH": "/elsewhere", "PYTHONSTARTUP": "/elsewhere/start.py", "PYTHONHOME_X": "x",
+                                          "BEE_KEPT": "kept"}):
+            inputs.run_generator(self.base, "bee/corpus/env.py", seconds=30)
+        for name in ("mine", "child"):
+            with open(os.path.join(self.base, name)) as f:
+                self.assertEqual(f.read(), "", name)
+
+    def test_a_path_through_a_file_is_the_bases_error(self):
+        self.write("bee/corpus/make.py", "")
+        with self.assertRaisesRegex(reading.JudgeError, r"the corpus's generator: bee/corpus/make\.py/x cannot be reached"):
+            inputs.load_corpus(self.base, "bee/corpus/make.py/x", "bee/corpus")
+        with self.assertRaisesRegex(reading.JudgeError, r"the corpus's folder: bee/corpus/make\.py/data cannot be reached"):
+            inputs.load_corpus(self.base, None, "bee/corpus/make.py/data")
+
     def test_a_link_at_any_level_is_the_bases_error(self):
         self.write("elsewhere/make.py", "")
         self.write("elsewhere/data/x", "x")
@@ -844,6 +863,58 @@ class TestBoundedFolders(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="bee-bounded-")
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        container.LEFT.clear()
+        self.addCleanup(container.LEFT.clear)
+
+    def test_a_folder_left_mounted_with_an_outcome_in_flight_is_given_back_before_the_work_folder_goes(self):
+        path, busy = os.path.join(self.dir, "build-B"), [True]
+
+        def mount_point(*command, timeout=None):
+            if command[0] == "umount":
+                if busy[0]:
+                    raise reading.JudgeError("umount of a folder failed: target is busy")
+                for name in os.listdir(command[-1]):
+                    shutil.rmtree(os.path.join(command[-1], name))
+        mounted = {path}
+        with mock.patch.object(container, "mount_point", side_effect=mount_point), \
+                mock.patch.object(container.os.path, "ismount", side_effect=lambda p: p in mounted), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            with self.assertRaises(reading.Refusal):
+                with container.bounded(path, 16, what="B's build folder"):
+                    with open(os.path.join(path, "left"), "w") as f:
+                        f.write("x")
+                    raise reading.Refusal("B's own")
+            self.assertEqual(container.LEFT, [(path, "B's build folder")])
+            with self.assertRaisesRegex(reading.JudgeError, r"2 path\(s\) of the work folder could not be removed \(first: .*is still mounted"):
+                container.remove_tree(self.dir)  # (never entered while mounted: what it holds is not touched)
+            self.assertTrue(os.path.exists(os.path.join(path, "left")))
+            container.give_back_left(quiet=True)  # (still busy: said, left as it is)
+            self.assertIn("B's build folder could not be given back", said.getvalue())
+            container.LEFT.append((path, "B's build folder"))
+            with self.assertRaisesRegex(reading.JudgeError, "target is busy"):
+                container.give_back_left()
+            busy[0] = False
+            container.LEFT.append((path, "B's build folder"))
+            container.give_back_left()
+            mounted.clear()
+        self.assertEqual(container.LEFT, [])
+        self.assertFalse(os.path.exists(path))
+
+    def test_the_judges_clean_up_gives_back_what_was_left_first(self):
+        work = os.path.join(self.dir, "work")
+        path = os.path.join(work, "build-B")
+        os.makedirs(path)
+        asked, mounted = [], {path}
+
+        def mount_point(*command, timeout=None):
+            asked.append(command)
+            mounted.discard(command[-1])
+        container.LEFT.append((path, "B's build folder"))
+        with mock.patch.object(container, "mount_point", side_effect=mount_point), \
+                mock.patch.object(container.os.path, "ismount", side_effect=lambda p: p in mounted):
+            judge.cleared(False, work)
+        self.assertEqual(asked, [("umount", path)])
+        self.assertFalse(os.path.exists(work))
 
     @staticmethod
     def played(asked, failing=()):

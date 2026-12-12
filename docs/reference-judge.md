@@ -140,10 +140,10 @@ file, never a path of `reference` or `skeleton`, never under `bee/`, never anoth
 a unit's.
 
 A path of `reference` that is also in `skeleton` (the same path, one under the other, or one holding the other) is
-given to every candidate's build too. Projects share such paths on purpose: the drivers' headers, the build scripts, the
-original sources a port links against. Keep the reference code itself in `reference` only. The judge names the shared
-paths in its log after each judgement it completes (`reference.shared_with_skeleton`), so that the project's architect confirms each one
-is intended.
+given to every candidate's build too: what it holds is visible to the candidate's build. Projects share such paths on
+purpose: the drivers' headers, the build scripts, the original sources a port links against. Keep the reference code
+itself in `reference` only. The judge names the shared paths in its log at the end of every judgement, whatever its
+outcome (`reference.shared_with_skeleton`), so that the project's architect confirms each one is intended.
 
 ## What the project's programs are given
 

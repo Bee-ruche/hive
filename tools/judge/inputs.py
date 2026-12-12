@@ -88,6 +88,8 @@ def _within_bee(tooling, relative, what):
             mode = os.lstat(path).st_mode
         except FileNotFoundError:
             return None
+        except OSError as error:  # (a file where a folder is named, a folder it cannot read: the base's)
+            raise JudgeError(f"the corpus's {what}: {relative} cannot be reached ({error.strerror or error})") from None
         if stat.S_ISLNK(mode):
             raise JudgeError(f"the corpus's {what}: {relative} goes through a link")
     return path
@@ -95,8 +97,8 @@ def _within_bee(tooling, relative, what):
 
 def run_generator(tooling, generator, seconds=GENERATOR_SECONDS):
     """The base's generator, a python script, run on the host from the base's folder: no standard input, its output
-    dropped, its error stream in a file of its own (GENERATOR_SAID bytes at most) whose end is kept for the message, and no PYTHON* variable, user site
-    or bytecode written. It runs in a process group of its own, ended when the generator ends (what it left running), at
+    dropped, its error stream in a file of its own (GENERATOR_SAID bytes at most) whose end is kept for the message, no
+    PYTHON* variable in its environment or in that of anything it starts, no user site, no bytecode written. It runs in a process group of its own, ended when the generator ends (what it left running), at
     `seconds`, or when the judge itself stops; the group is ended before the generator is reaped, so that its number is
     still its own. A failure is the base's (JudgeError)."""
     path = _within_bee(tooling, generator, "generator")
@@ -105,7 +107,9 @@ def run_generator(tooling, generator, seconds=GENERATOR_SECONDS):
     with tempfile.TemporaryFile() as said:
         p = None
         try:
-            p = subprocess.Popen([sys.executable, "-E", "-s", "-B", path], cwd=tooling, stdin=subprocess.DEVNULL,
+            # (no PYTHON* variable for the generator nor for any program it starts: -E alone holds for it only)
+            environment = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+            p = subprocess.Popen([sys.executable, "-E", "-s", "-B", path], cwd=tooling, stdin=subprocess.DEVNULL, env=environment,
                                  stdout=subprocess.DEVNULL, stderr=said, start_new_session=True)
             deadline = time.monotonic() + seconds
             # (WNOWAIT: the generator's end seen, and it left unreaped until its group is ended)

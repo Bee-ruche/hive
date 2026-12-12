@@ -85,7 +85,7 @@ PREFIX = re.compile(r"[A-Za-z][A-Za-z0-9]{0,30}_")  # a word followed by « _ »
 ALLOWED_MAX = 64
 SUSPICIOUS_MAX = 100  # judge.json lists at most this many suspicious constructs and counts the rest (suspicious_constructs_omitted)
 # Each variant's build writes on a memory file system of its own (container.bounded): at most this many megabytes and files.
-BUILD_MB, BUILD_FILES = 2048, 65536
+BUILD_MB, BUILD_FILES = 1024, 65536  # (at most two at once, A's and B's, both gone before any execution)
 # The most read of B's listing with line numbers (located.txt): it only says where a hit is, and a longer one says nothing.
 LOCATED_MOST = 32 << 20
 # Kinds of suspicious construct, the most serious first: judge.json lists them in this order, and counts each kind (ruche-0117).
@@ -628,6 +628,7 @@ def erase(*groups):
 def cleared(keep, workdir, quiet=False):
     """The work folder at the judgement's end: kept with --keep (its builds' memory file systems already given back), else
     removed, and what cannot be removed is an error (container.remove_tree; `quiet`: an outcome is already in flight)."""
+    container.give_back_left(quiet)  # (a build folder not given back while an outcome was in flight: given back now)
     if keep:
         log(f"work folder kept: {workdir}")
     else:
@@ -774,6 +775,7 @@ def judged(args, parser, beginning):
     if not (args.source_a and args.source_b):
         parser.error("--source-a and --source-b are required")
     sides = tuple(plugin.SIDES)
+    container.LEFT.clear()  # (this judgement's own: none left from another in the same process)
     workdir = tempfile.mkdtemp(prefix="bee-judge-", dir=args.workdir)
     os.chmod(workdir, 0o755)
     try:

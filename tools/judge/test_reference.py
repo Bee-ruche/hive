@@ -575,6 +575,9 @@ class TestWhatFailsOnTheTipsSide(Base):
                 report = json.loads(out.read_text())
                 self.assertEqual((ended.exception.code, report["code"], report.get("fault")), (code, code, fault))
                 self.assertTrue(report["reason"].startswith(said) and err.getvalue().startswith(said), report["reason"])
+                # whatever the outcome, the paths the candidate's build also gets are named after the reason
+                self.assertEqual(err.getvalue().splitlines()[-1], "judge: note: the manifest's reference paths also in a candidate's "
+                                 "build (the skeleton), visible to it, each to be meant: bee/reference, harness")
 
 
 class TestToldToStop(Base):

@@ -512,6 +512,7 @@ def judge(args, work):
     """One judgement, step by step (docs/reference-judge.md). Returns the report's figures; Refusal: code 1; JudgeError: code 2."""
     STATE["step"] = 1
     manifest = read_manifest(args.tip)
+    SHARED[:] = shared_with_skeleton(manifest)
     if not NAME.fullmatch(args.unit or "") or args.unit not in manifest["units"]:
         raise JudgeError("the task names no unit of the project's manifest")
     unit = manifest["units"][args.unit]
@@ -520,7 +521,6 @@ def judge(args, work):
     needed = budget(manifest)
     if needed > args.budget:
         raise JudgeError(f"the manifest's bounds add up to {needed} s, above the {args.budget} s a judgement of this project is given")
-    SHARED[:] = shared_with_skeleton(manifest)
     tip_is_ready(args.tip, unit["files"])
     judgement = Judgement(image_of(manifest), manifest, work)
     if not args.tip_itself:  # what can be told of a candidate without running anything is told first
@@ -657,15 +657,23 @@ def main(argv=None):
             shutil.rmtree(work, ignore_errors=True)
     write_report(args.json, {"kind": "reference", "code": 0, "unit": args.unit, **STATE, **figures})
     log(f"correct: {figures}")
-    if SHARED:  # (said after the outcome: a stop's reason stays the first line)
-        log("note: the manifest's reference paths also in a candidate's build (the skeleton), each to be meant: " + ", ".join(SHARED))
+    say_shared()
     return 0
+
+
+def say_shared():
+    """The manifest's reference paths a candidate's build also gets, said after the outcome whatever it is (a stop's reason
+    stays the first line): so that the project's architect sees each one at every judgement."""
+    if SHARED:
+        log("note: the manifest's reference paths also in a candidate's build (the skeleton), visible to it, each to be meant: "
+            + ", ".join(SHARED))
 
 
 def stop(code, message, json_path, fault=None):
     """The judge stops (1 refused, 2 failure to judge): the reason on the error output, and in the report."""
     message = plain(message, 4000)  # (one line, no mention, no link: whatever the reason quotes)
     print(message, file=sys.stderr)
+    say_shared()
     try:
         write_report(json_path, {"kind": "reference", "code": code, "reason": message, **({"fault": fault} if fault else {}), **STATE})
     except (OSError, ValueError):
@@ -685,3 +693,7 @@ if __name__ == "__main__":
         sys.exit(stop(2, f"judge: failure to judge: {clean(str(error), 2000)}", where))
     except Exception:  # noqa: BLE001 — a defect of the judge itself: never a success, never a raw trace
         sys.exit(stop(2, "judge: internal error: " + clean(traceback.format_exc(), 3000), where))
+    except SystemExit as ended:  # (told to stop: SIGTERM, code 2; main said it already after a judgement it completed)
+        if ended.code not in (0, None):
+            say_shared()
+        raise
