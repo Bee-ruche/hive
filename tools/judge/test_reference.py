@@ -168,6 +168,19 @@ class TestTheManifest(Base):
                          (["port/upper.c"], ["harness/blank_unit.c"], 2, "common"))
         self.assertEqual(reference.read_manifest(str(TOY)), manifest)
 
+    def test_the_reference_paths_a_candidates_build_also_gets_are_named(self):
+        """shared_with_skeleton: each reference path that is a skeleton path, lies under one or holds one; the toy shares
+        its harness and its build scripts' folder, never its original."""
+        self.assertEqual(reference.shared_with_skeleton(reference.check_manifest(MANIFEST)), ["bee/reference", "harness"])
+        for skeleton, shared in ((["harness/unit_driver.c", "bee/reference/build-unit"], ["bee/reference", "harness"]),
+                                 (["reference", "bee/reference/build-unit"], ["bee/reference", "reference"]),
+                                 (["reference/original.c", "bee/reference/build-unit"], ["bee/reference", "reference"]),
+                                 (["harnessed", "bee/reference/build-unit"], ["bee/reference"])):
+            with self.subTest(skeleton=skeleton):
+                self.assertEqual(reference.shared_with_skeleton({"reference": MANIFEST["reference"], "skeleton": skeleton}), shared)
+        self.assertEqual(reference.shared_with_skeleton({"reference": ["ref", "bee/reference/build-reference"],
+                                                         "skeleton": ["harness", "bee/reference/build-unit"]}), [])
+
     def test_anything_else_is_a_failure_to_judge(self):
         unit = MANIFEST["units"]["upper"]
         for wrong in ([], "x", {}, {**MANIFEST, "extra": 1}, {k: v for k, v in MANIFEST.items() if k != "runs"},
@@ -562,6 +575,9 @@ class TestWhatFailsOnTheTipsSide(Base):
                 report = json.loads(out.read_text())
                 self.assertEqual((ended.exception.code, report["code"], report.get("fault")), (code, code, fault))
                 self.assertTrue(report["reason"].startswith(said) and err.getvalue().startswith(said), report["reason"])
+                # whatever the outcome, the paths the candidate's build also gets are named after the reason
+                self.assertEqual(err.getvalue().splitlines()[-1], "judge: note: the manifest's reference paths also in a candidate's "
+                                 "build (the skeleton), visible to it, each to be meant: bee/reference, harness")
 
 
 class TestToldToStop(Base):
@@ -581,6 +597,30 @@ class TestToldToStop(Base):
         self.assertEqual(asked[1][-1], str(folder))
         self.assertFalse(folder.exists())
         installed.assert_called_once_with(reference.signal.SIGTERM, reference.signal.SIG_IGN)
+
+    def test_a_folder_not_given_back_keeps_a_stopped_steps_outcome_and_is_an_error_after_one_that_went_well(self):
+        folder = self.root / "out"
+
+        def busy(*command, timeout=None):
+            if command[0] == "umount":
+                raise JudgeError("umount of a folder failed: target is busy")
+        with mock.patch.object(reference.container, "mount_point", side_effect=busy):
+            refusal = Refusal("the candidate's own")
+            with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(Refusal) as raised:
+                with reference.bounded_folder(str(folder), 16):
+                    raise refusal
+            self.assertIs(raised.exception, refusal)
+            self.assertIn("a bounded folder could not be given back", said.getvalue())
+            folder.rmdir()
+            with self.assertRaisesRegex(JudgeError, "target is busy"):
+                with reference.bounded_folder(str(folder), 16):
+                    pass
+        folder.rmdir()
+        with mock.patch.object(reference.container, "mount_point", side_effect=JudgeError("mount failed")), \
+                self.assertRaisesRegex(JudgeError, "mount failed"):
+            with reference.bounded_folder(str(folder), 16):
+                self.fail("entered")
+        self.assertFalse(folder.exists(), "a folder whose mount failed is not left")
 
     def test_main_installs_it_before_judging(self):
         before = reference.signal.getsignal(reference.signal.SIGTERM)
