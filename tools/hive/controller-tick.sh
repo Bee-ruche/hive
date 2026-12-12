@@ -550,13 +550,13 @@ hgit() {  # hgit ARG…: git in the hive's clone with no configuration but the c
 }
 
 clone_config_holds() {  # clone_config_holds: status 0 when the hive's clone's own git settings hold only what git's clone writes
-  # (core's plain keys, the origin, its main), and no alternates: what else a file there could set (a hook path, an fsmonitor,
+  # (core's plain keys, the origin, the branch it checked out), and no alternates: what else a file there could set (a hook path, an fsmonitor,
   # an include, a filter, objects borrowed from elsewhere) is never taken
   local keys
   [ ! -e "$hive/.git/objects/info/alternates" ] && [ ! -L "$hive/.git/config" ] || return 1
   keys="$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git config --file "$hive/.git/config" --list 2>/dev/null)" || return 1
   ! printf '%s\n' "$keys" | grep . | cut -d= -f1 | grep -q -v -x -E \
-    'core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\.origin\.(url|fetch)|branch\.main\.(remote|merge)|extensions\.objectformat'
+    'core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\.origin\.(url|fetch)|branch\.[A-Za-z0-9._/-]+\.(remote|merge)|extensions\.objectformat'
 }
 
 pins_advised() {  # pins_advised: the value of the key « advised » of the JSON object on the standard input, read at its top
