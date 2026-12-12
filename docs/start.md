@@ -173,9 +173,11 @@ You may ask it where things stand at any time.
   is no regular worker yet. The one that works while you are away is for cloud sessions and for Linux machines without
   Docker ([join.md](join.md), "Set it up once").
 - **Cleaning up your machine:** once no ask of yours stands, remove, in this order, Docker's builder
-  `hive-project-builder` (first: it is recorded inside `~/.hive`), the folder `~/.hive`, Docker's images `hive-tool`
-  and `hive-sandbox`, and its network `hive-inner`. Leave your fork's `hive/…` branches while a commit of yours
-  waits for its verdict. [join.md](join.md), "After your task: stop, see the result, clean up", says it in full.
+  `hive-project-builder`, the folder `~/.hive`, Docker's images `hive-tool` and `hive-sandbox`, and its network
+  `hive-inner`. The builder comes first and needs its own command: it is recorded inside `~/.hive`, and a plain
+  `docker buildx rm` does not find it. Take that command from [join.md](join.md), "After your task: stop, see the
+  result, clean up", which says it all in full. Leave your fork's `hive/…` branches while a commit of yours waits for
+  its verdict.
 
 ## 12. Words, and where to read more
 
