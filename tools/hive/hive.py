@@ -14019,7 +14019,7 @@ def due_askable(project):
     two to each other)."""
     name = re.escape(project)
     value = r"[A-Za-z0-9._/%-]+"  # (no count above 255: the tick's bash on Windows takes none; the whole is 2000 at most)
-    return re.compile(rf"(?=[\s\S]{{1,2000}}\Z)repos/{name}/(?:actions/runs/[0-9]{{1,20}}/jobs\?per_page=100|pulls/[0-9]{{1,10}}"
+    return re.compile(rf"(?=[\s\S]{{1,2000}}\Z)(?![\s\S]*:(?:owner|repo|branch)(?![A-Za-z0-9_]))repos/{name}/(?:actions/runs/[0-9]{{1,20}}/jobs\?per_page=100|pulls/[0-9]{{1,10}}"
                       rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&per_page=100&page=[0-9]{{1,2}}"
                       rf"|actions/workflows/[A-Za-z0-9._-]{{1,100}}(?:/runs\?branch={value}&per_page=[0-9]{{1,3}})?"
                       rf"|pulls\?state=open&base={value}&head=[A-Za-z0-9._/%:-]+&per_page=100)\Z")
@@ -14537,7 +14537,7 @@ def due(out, args, project, repo):
         out.say("CANNOT", "window", hint="no workflow of the published branch calls the hive's run at a commit: run the doctor")
         online = False
     if online:
-        how, data = due_api(asked, f"repos/{project}/actions/workflows/{workflow}/runs?branch={seen.published}&per_page={DUE_RUNS}", args.gh)
+        how, data = due_api(asked, f"repos/{project}/actions/workflows/{workflow}/runs?branch={urllib.parse.quote(seen.published, safe='/')}&per_page={DUE_RUNS}", args.gh)
         runs = data.get("workflow_runs") if how == "ok" and isinstance(data, dict) else None
         if isinstance(runs, list):
             window, newest = due_window(out, project, workflow, runs, asked, args.gh, at)

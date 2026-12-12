@@ -22,13 +22,15 @@
 # of its time and was killed; any other failure (bad arguments, Docker down, a crash, a container killed) is 2.
 #
 # Needs bash (Git Bash on Windows, Terminal on macOS, Linux), git and Docker; with --gh, gh signed in (this script reads no
-# token and passes none to anything). The container has the network (it clones, and, without --gh, asks GitHub's public
-# API with no account) and holds no credential; it runs the hive's own tool as no one in particular (65534), never the
-# project's code, read-only but for a /tmp in memory.
+# token itself: gh uses its own sign-in, and no variable of the caller's that would send it to another host or trace it).
+# The container has the network (it clones, and, without --gh, asks GitHub's public API with no account) and holds no
+# credential; it runs the hive's own tool as no one in particular (65534), never the project's code, read-only but for a
+# /tmp in memory.
 #
 # Every line runs from inside main, which bash reads whole before it runs it: the fetch below rewrites this very file, and
 # what runs is the tick that began. tools/hive/test_hive.py (TestTheTick) runs it with stand-ins for docker.
 
+{ builtin set +x +v; } 2>/dev/null  # (no trace of the caller's shell: gh's answers are no one's to print)
 STALE_MINUTES=20  # a lock older than this is a tick that died holding it: taken over (a tick holds it seconds, a first build minutes)
 
 move() {  # move FROM TO: a rename, tried five times a second apart (on Windows a folder another process reads in cannot be
@@ -110,6 +112,8 @@ ANSWER_BYTES=8388608  # --gh: the most one answer may weigh (due's own bound, DU
 askable() {  # askable PROJECT PATH: status 0 when PATH is a question due asks of PROJECT (hive.py due_askable: the same pattern)
   local name="${1//./\\.}" value='[A-Za-z0-9._/%-]+'  # (no count above 255: Git Bash's regular expressions take none)
   [ "${#2}" -le 2000 ] || return 1
+  # (gh fills :owner, :repo and :branch, ended by a character that is not a word's, from the folder it runs in: never in a question)
+  [[ ! "$2" =~ :(owner|repo|branch)($|[^A-Za-z0-9_]) ]] || return 1
   [[ "$2" =~ ^repos/$name/(actions/runs/[0-9]{1,20}/jobs\?per_page=100|pulls/[0-9]{1,10}|actions/runs\?head_sha=[0-9a-f]{40}\&event=pull_request\&branch=$value\&per_page=100\&page=[0-9]{1,2}|actions/workflows/[A-Za-z0-9._-]{1,100}(/runs\?branch=$value\&per_page=[0-9]{1,3})?|pulls\?state=open\&base=$value\&head=[A-Za-z0-9._/%:-]+\&per_page=100)$ ]]
 }
 
@@ -119,10 +123,15 @@ sha256_of() {  # sha256_of TEXT: its SHA-256 (sha256sum, or shasum on macOS)
   printf '%s' "${said%% *}"
 }
 
-ask_github() {  # ask_github GH PATH FILE: one GET by this machine's gh, written as due reads an answer (DueAnswers): how, then the body
-  local body="$3.body" said how
-  "$1" api --method GET "$2" 2> "$3.said" | head -c $((ANSWER_BYTES + 1)) > "$body"
-  if [ "${PIPESTATUS[0]}" = 0 ] && [ "$(wc -c < "$body" | tr -d ' ')" -le "$ANSWER_BYTES" ]; then how=ok
+ask_github() {  # ask_github GH PATH FILE DEADLINE: one GET by this machine's gh, written as due reads an answer (DueAnswers):
+  # how, then the body; gh killed past DEADLINE (seconds since the epoch: status 4, nothing written)
+  local body="$3.body" said how pid ended
+  ( cd "${3%/*}" && "$1" api --method GET "$2" 2> "$3.said" < /dev/null | head -c $((ANSWER_BYTES + 1)) > "$body"; exit "${PIPESTATUS[0]}" ) &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$4" ]; do sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$body" "$3.said"; return 4; fi
+  wait "$pid"; ended=$?
+  if [ "$ended" = 0 ] && [ "$(wc -c < "$body" | tr -d ' ')" -le "$ANSWER_BYTES" ]; then how=ok
   else
     said="$(head -c 4096 "$3.said" | tr '[:upper:]' '[:lower:]')"
     case "$said" in *"rate limit"*) how=bound ;; *"http 404"*) how=absent ;; *) how=error ;; esac
@@ -153,17 +162,17 @@ tick_with_answers() {  # tick_with_answers (main's variables): --gh. One contain
   # --timeout), that clones once; due called in it up to ASK_ROUNDS times with --answers, each time given every answer
   # this machine's gh asked for the ASK lines of the call before. No token, no gh in the container: files alone.
   local gh deadline answers round asked path file code_due
+  : > "$notes.out"; : > "$notes.err"  # (whatever stops this tick early: never the lines, nor the NEXT, of the tick before)
   gh="$(command -v gh)" || { echo "gh is not on this PATH: --gh asks with this machine's gh, signed in: stop" >&2; return 2; }
   case "$gh" in /*|[A-Za-z]:*) ;; *) echo "gh is not found at a whole path on this PATH: stop" >&2; return 2 ;; esac
   answers="$notes.answers"
   rm -rf "$answers" && mkdir "$answers" || { echo "$answers could not be made: stop" >&2; return 2; }
   deadline=$(( $(date +%s) + seconds ))
   trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; exit 4' TERM INT
-  : > "$notes.err"
   MSYS_NO_PATHCONV=1 docker run --pull=never --rm -d --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
     --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
     -e HOME=/tmp -e PROJECT="$project" -e HIVE_COMMIT="$commit" -e LIMIT="$seconds" -w /tmp "$image" sleep "$seconds" \
-    > /dev/null 2>> "$notes.err" || { echo "the container could not be started (what Docker said: $notes.err)"; return 2; }
+    > /dev/null 2>> "$notes.err" || { trap - TERM INT; echo "the container could not be started (what Docker said: $notes.err)"; return 2; }
   exec_bounded "$deadline" "$name" "$notes.out" "$notes.err" /dev/null "$name" sh -c '
 bounded() { timeout -k 10 "$LIMIT" "$@"; code=$?; [ "$code" != 124 ] && [ "$code" != 137 ] || exit 14; return "$code"; }
 bounded git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
@@ -173,6 +182,7 @@ mkdir /tmp/answers'
   while [ "$code" = 0 ]; do
     round=$((round + 1))
     # The answers so far, as one tar on the container's standard input, in place of the ones before.
+    rm -f "$answers.tar"
     tar -c -f "$answers.tar" -C "$answers" . 2>> "$notes.err" || { code=2; break; }
     exec_bounded "$deadline" "$name" /dev/null "$notes.err" "$answers.tar" "$name" sh -c 'rm -rf /tmp/answers && mkdir /tmp/answers && tar -x -f - -C /tmp/answers'
     [ "$code" = 0 ] || break
@@ -183,11 +193,12 @@ mkdir /tmp/answers'
     [ "$round" -lt "$ASK_ROUNDS" ] || break
     grep -a -q '^ASK ' "$notes.out" || break
     while read -r _ path; do
+      path="${path%$'\r'}"
       askable "$project" "$path" || { echo "an ASK line names a question due does not ask: not asked" >> "$notes.err"; continue; }
       [ "$asked" -lt "$ASK_MOST" ] || break
       file="$answers/$(sha256_of "$path")"
       [ -e "$file" ] && continue
-      ask_github "$gh" "$path" "$file"
+      ask_github "$gh" "$path" "$file" "$deadline" || { code=4; break; }
       asked=$((asked + 1))
     done <<EOF
 $(grep -a '^ASK ' "$notes.out" | head -n 40)
@@ -209,6 +220,10 @@ main() {
   local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-900}"
   local megabytes notes args code next hive commit image lock token name pid elapsed gh=0
   for variable in $(compgen -e); do case "$variable" in GIT_*) unset "$variable" ;; esac; done
+  # gh asks github.com with its own sign-in and the system's trust: no other host, repository, certificate, key log or trace
+  # taken from the caller's environment (a proxy the machine names is kept: TLS from end to end).
+  unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_FORCE_TTY GH_PAGER PAGER CLICOLOR_FORCE \
+    SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE OPENSSL_CONF CURL_CA_BUNDLE REQUESTS_CA_BUNDLE
   [ -z "${DOCKER_CONTEXT:-}" ] || { echo "DOCKER_CONTEXT is set: the tick talks to this machine's own Docker; unset it: stop" >&2; return 2; }
   case "${DOCKER_HOST:-}" in
     ""|unix://*|npipe://*) ;;

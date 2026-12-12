@@ -30725,7 +30725,7 @@ for question in questions:
 if asks:
     print("CANNOT github asked=x answer=missing: could not be read")
     for ask in asks:
-        print(f"ASK {ask}")
+        print(f"ASK {ask}" + ("\r" if os.environ.get("FAKE_CR") else ""))
     print("NEXT --since 7")
     sys.exit(2)
 print(f"NOTE asked questions={len(questions)} account=host")
@@ -30734,9 +30734,14 @@ sys.exit(int(os.environ.get("FAKE_CODE", "10")))
 '''
     GH = r'''#!/usr/bin/env python3
 import json, os, sys
+import time
 fake = os.environ["FAKE"]
 with open(os.path.join(fake, "gh.log"), "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\n")
+with open(os.path.join(fake, "gh.env"), "a") as log:
+    log.write(json.dumps({name: os.environ[name] for name in ("GH_HOST", "GH_DEBUG", "SSL_CERT_FILE", "GH_TOKEN") if name in os.environ}) + "\n")
+if os.environ.get("FAKE_GH_SLEEP"):
+    time.sleep(int(os.environ["FAKE_GH_SLEEP"]))
 path = sys.argv[-1]
 fails = json.loads(os.environ.get("FAKE_GH_FAIL", "{}"))
 if path in fails:
@@ -30812,11 +30817,31 @@ print(json.dumps({"asked": path}))
         code, out, err, log = self.gh_tick(more={"FAKE_CLONE": "13"})
         self.assertEqual((code, self.asked()), (3, []), (out, err))
 
-    def test_without_gh_on_its_path_it_stops(self):
+    def test_without_gh_on_its_path_it_stops_and_keeps_its_notes(self):
+        (self.home / ".hive/due").mkdir(parents=True, exist_ok=True)
+        (self.home / ".hive/due/Bee-ruche__toy.args").write_text("--since 3 --told pin:aaaaaaaaaaaa\n")
+        (self.home / ".hive/due/Bee-ruche__toy.out").write_text("DUE accept key=accept:aaaaaaaaaaaa\nNEXT --since 9\n")
         code, out, err, log = self.tick("Bee-ruche/toy", "--gh", more={"FAKE_QUESTIONS": "[]", "PATH": f"{self.bin}:/usr/bin:/bin"})
         self.assertEqual(code, 2, (out, err))
         self.assertIn("gh is not on this PATH", err)
         self.assertNotIn("run ", log)
+        self.assertEqual((self.notes("out"), self.notes("args")), ("", "--since 3 --told pin:aaaaaaaaaaaa\n"),
+                         "a tick stopped early leaves no line of the tick before, and its notes as they were")
+
+    def test_a_gh_that_hangs_is_bounded_by_the_ticks_time(self):
+        (self.bin / "gh").write_text(self.GH)
+        os.chmod(self.bin / "gh", 0o755)
+        code, out, err, log = self.tick("Bee-ruche/toy", "--gh", "--timeout", "6", more={"FAKE_QUESTIONS": json.dumps(self.Q), "FAKE_GH_SLEEP": "60"})
+        self.assertEqual(code, 4, (out, err))
+        name = re.search(r"--name (hive-tick-[A-Za-z0-9-]+)", log).group(1)
+        self.assertIn(f"rm -f {name}", log)
+
+    def test_gh_takes_nothing_of_the_callers_environment_that_sends_it_elsewhere(self):
+        code, out, err, log = self.gh_tick(more={"GH_HOST": "ghe.example", "GH_DEBUG": "api", "SSL_CERT_FILE": "/tmp/mitm.pem", "FAKE_CR": "1"})
+        self.assertEqual(code, 10, (out, err))
+        seen = [json.loads(line) for line in (self.tmp / "gh.env").read_text().splitlines()]
+        self.assertEqual(seen, [{}, {}], "no host, trace or certificate of the caller's reaches gh")
+        self.assertEqual(len(self.asked()), 2, "an ASK line ended by a CR is the same question")
 
     def test_the_ticks_pattern_is_dues_own(self):
         """askable (the tick's bash) and due_askable (hive.py) agree on the questions due asks and on others."""
@@ -30829,6 +30854,8 @@ print(json.dumps({"asked": path}))
                  f"repos/{P}/actions/runs?head_sha={'a' * 39}&event=pull_request&branch=x&per_page=100&page=1", "user",
                  f"repos/{P}/actions/workflows/hive.yml/runs?branch=st$able&per_page=20", f"repos/{P}/pulls/12 ", f" repos/{P}/pulls/12",
                  f"repos/{P}/pulls?state=open&base={'b' * 1500}&head=Bee-ruche:{'h' * 400}&per_page=100",
+                 f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:repo-x&per_page=100", f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:branch&per_page=100",
+                 f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:repository&per_page=100", f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:owner_2&per_page=100",
                  f"repos/{P}/pulls?state=open&base={'b' * 1700}&head=Bee-ruche:{'h' * 400}&per_page=100"]
         text = self.SCRIPT.read_text()
         function = re.search(r"^askable\(\) \{.*?^\}", text, re.M | re.S).group(0)
