@@ -268,7 +268,9 @@ ends with 0 (passes), 1 (fails) or 2 (could not check), and writes its word to i
 `<owner>__<name>.check-log`); it works in a folder of its own, never the tick's, and it stops and removes, when it ends,
 is sent TERM or passes a unit's bound, every container it starts (each labelled, named, with `--init` and bounds). An
 exit code and a word that do not agree, a reason off the list, or a check out of its time, are `cannot`: never a pass.
-The tick checks a FAIL once more at once (a FAIL then anything else is `cannot docker-unsteady`). The word is kept in
+The tick checks a FAIL once more at once (a FAIL then anything else is `cannot docker-unsteady`); a check that fails a
+good commit every time is the person\x27s to see: they read it, close the revert, and release the commit (`controller.sh
+release`). The word is kept in
 `~/.hive/controller/<owner>__<name>.checked/` by the commit and the published tip it was held against (a `cannot` an
 hour alone, then the check runs again; a `cannot` the session told the person of that then passes or fails wakes it
 again), all of it forgotten when the digest changes. No session runs the check or relays its word: a session reads the
@@ -302,7 +304,8 @@ they name it in the config (`controller.sh set … private_check=…` shows it):
     and keeps the expected answers in `/keep`, and alone sees the held-out file (`/held-out`);
   - `sandbox`: the commit's tree at `/work` (read-only), the cases at `/in` (read-only), and `/out` to write its answers
     in; nothing else: no expected answer, no held-out file, no comparison;
-  - `sandbox_trusted` again, which compares `/out` with `/keep` and writes its word, `same` or `differs`, to
+  - `sandbox_trusted` again, which compares `/out` (a copy the check made of what the unit left: plain files alone, a
+    link or any other kind of file refused, bounded in count and size) with `/keep` and writes its word, `same` or `differs`, to
     `/keep/word`. `verdict` reads it: `same` is 0, `differs` 1, anything else (no word, a container that failed to
     start or was killed) 2. A FAIL is the comparer's own word, never a container's exit code.
 
