@@ -1,0 +1,4 @@
+NOTE read published=98303a98af5b4fd4a8d85289f32469ba7c743baa branch=264ef1e5293285c104ed6a34e1da06b39488e963 state=74f648fe0e49cfd3e4d5042dff62604dd304f68e lines=12 since=10
+DUE publish key=publish:41:ready pr=41 commit=3f2a9c1d0b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b state=ready: publish.sh --sha <commit> --merge merges it
+NOTE asked questions=3 account=host
+NEXT --since 12

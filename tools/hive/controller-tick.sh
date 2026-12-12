@@ -260,7 +260,7 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file orders_file digest key value line seen_keys code
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed
+  local next megabytes count listed paused
   while [ $# -gt 0 ]; do
     case "$1" in
       --digest) [ $# -ge 2 ] || { echo "--digest needs the digest the schedule entry carries: stop" >&2; return 2; }; given="$2"; shift 2 ;;
@@ -352,11 +352,34 @@ main() {
   case "$memory" in *k) megabytes=$(( 10#${memory%k} / 1024 )) ;; *m) megabytes=$(( 10#${memory%m} )) ;; *g) megabytes=$(( 10#${memory%g} * 1024 )) ;; esac
   [ "$megabytes" -ge 1500 ] || { refuse "conf" "docker_memory: 1500m at least"; return 2; }
   hive="${hive_clone:-$dir/hive}"
+  # The standing orders (docs/controller.md, "The standing orders"): the person's words, key=value lines, each key once and
+  # of its own values; a key not written takes its default. The session reads the copy, held here first.
+  paused=no seen_keys=" "
+  if [ -f "$TICK_WORK/orders" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="${line%$'\r'}"
+      case "$line" in ""|"#"*) continue ;; esac
+      [[ "$line" =~ ^([a-z_]{1,32})=([a-z0-9]{1,8})$ ]] || { refuse "orders" "a line of the orders is not key=value"; return 2; }
+      key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+      case "$seen_keys" in *" $key "*) refuse "orders" "the orders say $key twice"; return 2 ;; esac
+      seen_keys="$seen_keys$key "
+      case "$key:$value" in
+        publish:yes|publish:no|revert:yes|revert:no|cut:yes|cut:no|records_cross:yes|records_cross:no|regressions:yes|regressions:no) ;;
+        recut_released:ask|recut_released:yes|pin:ask|pin:yes|measure:ask|measure:no|report:daily|report:off|paused:no) ;;
+        paused:yes) paused=yes ;;
+        *) refuse "orders" "the orders hold a key or a value the controller does not read ($key)"; return 2 ;;
+      esac
+    done < "$TICK_WORK/orders"
+  fi
   # What the controller's session reads: the copies the digest holds, never the files themselves.
   rm -rf "$base.seen" && mkdir "$base.seen" && cp "$TICK_WORK/conf" "$base.seen/conf" \
     && { [ ! -f "$TICK_WORK/orders" ] || cp "$TICK_WORK/orders" "$base.seen/orders"; } \
     && { [ ! -f "$TICK_WORK/check" ] || cp "$TICK_WORK/check" "$base.seen/check"; } \
     || { refuse "conf" "$base.seen could not be written"; return 2; }
+  if [ "$paused" = yes ]; then  # (the person's pause: the tick reads nothing more, and wakes no one)
+    printf 'NOTE paused: the orders say paused=yes: nothing is read or done until the person changes them\n' | put "$notes.out"
+    beat 0; return 0
+  fi
   # 2. This machine: gh answers as the account, Docker answers and has room.
   [ -z "$gh_config_dir" ] || export GH_CONFIG_DIR="$gh_config_dir"
   login="$(bounded_run 60 "$gh" api --method GET user --jq .login < /dev/null 2>/dev/null)"

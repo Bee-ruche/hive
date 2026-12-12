@@ -31610,6 +31610,24 @@ print("{}")
         code, out, err = self.tick(keep_fails=True)
         self.assertEqual((code, self.file("fails")), (10, None), "a tick that ends well clears the count")
 
+    def test_the_orders_are_held_to_their_keys_and_a_pause_wakes_no_one(self):
+        orders = self.dir / "bee-ruche__toy.orders"
+        orders.write_text("publish=yes\r\nrevert=no\n# the person's note\ncut=yes\npin=ask\nreport=off\n")
+        code, out, err = self.tick()
+        self.assertEqual(code, 10, (out, err))
+        self.assertEqual((self.dir / "bee-ruche__toy.seen/orders").read_text(), orders.read_text(), "the session reads the copy the digest holds")
+        for text, why in (("publish=maybe\n", "a value it does not take"), ("alarm_hours=6\n", "the watchdog's, not the machine's"),
+                          ("publish=yes\npublish=no\n", "twice"), ("publish yes\n", "not key=value"), ("settings=yes\n", "never the controller's")):
+            with self.subTest(why=why):
+                orders.write_text(text)
+                code, out, err = self.tick()
+                self.assertEqual((code, out.split(":")[0]), (2, "CANNOT orders"), (why, out))
+        before = (len(self.docker_calls("run")), len(self.docker_calls("version")))
+        orders.write_text("paused=yes\n")
+        code, out, err = self.tick()
+        self.assertEqual((code, self.file("out").split(":")[0]), (0, "NOTE paused"))
+        self.assertEqual((len(self.docker_calls("run")), len(self.docker_calls("version"))), before, "paused: nothing run, Docker not even asked")
+
     def test_one_tick_of_a_project_at_a_time(self):
         self.tick()
         before = self.file("out")
@@ -31648,6 +31666,74 @@ print("{}")
         name = name[name.index("--name") + 1]
         self.assertIn(["kill", name], self.docker_calls("kill"))
         self.assertIn("code=4", self.file("heartbeat"))
+
+
+class TestTheControllerTable(unittest.TestCase):
+    """docs/controller.md against the code it directs: every item due can print has a row in the session's table and a
+    fixture of tools/hive/controller-fixtures/ (one tick's lines, for rehearsing the table); every fixture's lines are of
+    due's shape; and the orders the document lists are those the tick reads, with the same values."""
+
+    DOC = REGISTRY / "docs/controller.md"
+    FIXTURES = REGISTRY / "tools/hive/controller-fixtures"
+
+    def items_due_prints(self):
+        text = (REGISTRY / "tools/hive/hive.py").read_text()
+        found = set(re.findall(r'out\.say\("DUE", "([a-z][a-z-]*)"', text))
+        found |= {"publish", "sync"}  # (their DUE lines also come from a pull request's state: out.say(level, item, …))
+        found |= {"tick"}  # (the tick's own, tools/hive/controller-tick.sh: three failed ticks in a row)
+        self.assertIn("accept", found)
+        return found
+
+    def rows(self):
+        text = self.DOC.read_text()
+        table = text.split("## What the session does for each item", 1)[1].split("\n## ", 1)[0]
+        names = set()
+        for line in table.splitlines():
+            if line.startswith("| `"):
+                names |= set(re.findall(r"`([a-z][a-z-]*)`", line.split("|")[1]))
+        return names
+
+    def test_every_item_due_prints_has_a_row_and_a_fixture(self):
+        rows = self.rows()
+        fixtures = {}
+        for path in sorted(self.FIXTURES.glob("*.out")):
+            for line in path.read_text().splitlines():
+                if line.startswith("DUE "):
+                    fixtures.setdefault(line.split(" ")[1], []).append(path.name)
+        for item in sorted(self.items_due_prints()):
+            with self.subTest(item=item):
+                self.assertIn(item, rows, "a row of the table says what the session does for it")
+                self.assertIn(item, fixtures, "a fixture rehearses it")
+        self.assertLessEqual(set(fixtures), self.items_due_prints(), "no fixture of an item due never prints")
+
+    def test_the_fixtures_are_lines_of_dues_shape(self):
+        shape = re.compile(TestWhatIsDue.SIGNAL_SHAPE)
+        for path in sorted(self.FIXTURES.glob("*.out")):
+            for line in path.read_text().splitlines():
+                with self.subTest(fixture=path.name, line=line[:60]):
+                    if line.startswith("NEXT"):
+                        continue
+                    self.assertRegex(line, shape)
+                    key = re.search(r" key=(\S+)", line)
+                    if line.startswith("DUE "):
+                        self.assertTrue(key and hive.DUE_KEY.match(key.group(1)), line)
+
+    def test_the_orders_the_document_lists_are_those_the_tick_reads(self):
+        text = self.DOC.read_text()
+        table = text.split("## The standing orders", 1)[1].split("\n## ", 1)[0]
+        documented = {}
+        for line in table.splitlines():
+            cells = line.split("|")
+            if line.startswith("| `") and len(cells) > 3:
+                documented[cells[1].strip().strip("`")] = set(re.findall(r"`([a-z0-9]+)`", cells[2]))
+        tick = (REGISTRY / "tools/hive/controller-tick.sh").read_text()
+        read = {}
+        for key, value in re.findall(r"\b([a-z_]+):([a-z0-9]+)(?=[|)])", tick.split("# The standing orders", 1)[1].split("done < ", 1)[0]):
+            read.setdefault(key, set()).add(value)
+        self.assertEqual(set(documented), set(read))
+        for key, values in read.items():
+            with self.subTest(order=key):
+                self.assertEqual(documented[key], values)
 
 
 class TestTheTick(unittest.TestCase):
