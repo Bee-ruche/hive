@@ -196,7 +196,7 @@ if [ -f "$out" ] && [ ! -L "$out" ]; then
   while IFS= read -r said || [ -n "$said" ]; do
     if [ "${#said}" -gt 1200 ] || ! [[ "$said" =~ ^(DUE|HELD|WAIT|NOTE|CANNOT)\ [a-z][a-z-]{0,23}(\ [a-z_]{1,24}=[A-Za-z0-9._:+-]+){0,8}(:\ [^\`@#]*)?$ ]] \
         || ! [[ "$said" =~ ^[\ -~]*$ ]]; then
-      case "$said" in ""|"NEXT "*) ;; *) odd=$((odd + 1)) ;; esac  # (any other line counts: a level misspelt is never dropped unseen)
+      case "$said" in ""|NEXT|"NEXT "*) ;; *) odd=$((odd + 1)) ;; esac  # (any other line counts: a level misspelt is never dropped unseen)
       continue
     fi
     case "$said" in

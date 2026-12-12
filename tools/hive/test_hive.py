@@ -30921,6 +30921,13 @@ class TestTheWatchdog(unittest.TestCase):
         _, said, writes, _ = self.watch(self.issue(body=body), self.READ + "NEXT --since 12\n", code="0")
         self.assertEqual(([f.get("state") for _, _, f in writes], "Nothing is due." in writes[0][2]["body"]), (["closed"], True))
 
+    def test_the_first_hour_with_a_feed_already_stale_leaves_the_issue_open(self):
+        made = self.T - 8 * self.H
+        _, said, writes, _ = self.watch({self.ISSUES: []}, self.READ + "NEXT --since 12\n", code="0", facts=f"hours=6 from=default\nfeed={made}\nsignal=no\n")
+        self.assertEqual([(m, p) for m, p, _ in writes], [("POST", f"repos/{self.P}/issues")], "made, and left open: it is the notice")
+        self.assertEqual(self.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys=stale:{made}/{made}/said -->"])
+        self.assertIn("issue 41 opened", said)
+
     def test_alarm_hours_is_the_orders_and_a_value_unread_is_said(self):
         due = self.READ + self.ACCEPT + "\nNEXT --since 12\n"
         key = f"accept:{self.A[:12]}"
@@ -30963,7 +30970,7 @@ class TestTheWatchdog(unittest.TestCase):
                 self.assertEqual(self.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys={item}/{self.T} {key}/{self.T - 3 * self.H} -->"])
                 self.assertIn(f"KEPT {key}: not read this hour", writes[0][2]["body"])
         _, _, writes, _ = self.watch(self.issue(f"cannot:ledger/{self.T - 6 * self.H} {key}/{self.T - 3 * self.H}"),
-                                     self.READ + "CANNOT ledger state=none: the ledger cannot be read or counted: run the doctor\nNEXT --since 0\n", code="2")
+                                     "CANNOT ledger state=none: the ledger cannot be read or counted: run the doctor\nNEXT\n", code="2")
         self.assertEqual([m for m, _, _ in writes], ["POST", "PATCH"], "a reading that fails for alarm_hours speaks")
         self.assertEqual(self.block(writes[0][2]["body"])[0], "CANNOT ledger state=none: the ledger cannot be read or counted: run the doctor")
         for case, facts in (("no file", None), ("another shape", "hours=6 from=default\nfeed=x\nsignal=no\n"), ("two lines", "hours=6 from=default\nsignal=no\n")):
@@ -31189,6 +31196,23 @@ class TestTheWatchdogOnDuesOwnLines(TestWhatIsDue):
         _, _, writes, _ = watch.watch(watch.issue(f"{key}/{TestTheWatchdog.T}"), due, code=str(code), facts=facts, now=TestTheWatchdog.T + 6 * 3600)
         self.assertEqual([m for m, _, _ in writes], ["POST", "PATCH"], "the comment, then the text")
         self.assertIn(key, writes[0][2]["body"])
+
+    @unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
+    def test_a_ledger_due_cannot_read_is_its_one_item(self):
+        """due's own lines when the ledger does not read, with no --since: CANNOT ledger, then a bare NEXT; the watchdog
+        keeps cannot:ledger alone (the bare NEXT is no line of another shape), and never closes as nothing due."""
+        self.quiet_project()
+        self.state_branch('{"type": "verdict"}\nnot json\n{"type": "deal"}\n', {"generated_at": NOW})
+        clone = self.clone()
+        code, lines = self.due(clone=clone, offline=True)
+        self.assertEqual((code, lines[-1]), (2, "NEXT"), lines)
+        watch = TestTheWatchdog("test_it_says_no_secret_even_traced")
+        watch.addCleanup = self.addCleanup  # (its folders taken away with this test's)
+        facts = watch.read(clone)
+        _, _, writes, _ = watch.watch(watch.issue("", state="closed"), "\n".join(lines) + "\n", code=str(code), facts=facts)
+        self.assertEqual([(m, sorted(f)) for m, _, f in writes], [("PATCH", ["body"])])
+        self.assertEqual(watch.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys=cannot:ledger/{TestTheWatchdog.T} -->"])
+        self.assertNotIn("cannot:shape", writes[0][2]["body"])
 
 
 for _inherited in [name for name in dir(TestWhatIsDue) if name.startswith("test")]:
