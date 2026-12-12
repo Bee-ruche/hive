@@ -50,17 +50,19 @@ each file once, computes the digest of those very bytes (each framed by its name
 file is not an absent one), and reads nothing else of them; it copies what it read to
 `~/.hive/controller/<owner>__<name>.seen/`, which is what the session reads. The session never writes either file.
 
-The person changes the config at any time, with the tool beside the tick (or by asking their AI, which runs it at
-their word and shows them its output):
+The person changes the config at any time, with the tool beside the tick, in their own terminal:
 
 ```bash
 bash ~/.hive/controller/hive/tools/hive/controller.sh set <owner/name> pace_minutes=30
 ```
 
-It shows the change, has the tick's own rules check the new config, writes it only if they hold (the old one kept as
-`.conf.previous`), and prints the new digest and the tick's command line that carries it: the person installs that
+It shows the change and asks the person's own yes, typed at their terminal (`/dev/tty`): where there is none (an AI's
+shell, a schedule) it refuses, and a yes an AI relays is not one. Their AI may prepare the command and say what it
+changes; the person runs it. It then has the tick's own rules check the new config, writes it only if they hold (the
+old one kept as `.conf.previous`, one `set` at a time), and prints the new digest and the tick's command line that carries it: the person installs that
 entry (a change of their scheduler; with the AI scheduler, a change of the scheduled task, which the app asks them
-for). `controller.sh digest <owner/name>` prints the digest as the files are now, and `controller.sh show <owner/name>`
+for). `controller.sh digest <owner/name>` prints the digest as the files are now, after the same yes at the terminal (the
+tick's own `--print-digest` prints it at a terminal alone), and `controller.sh show <owner/name>`
 the config, the orders the last tick read, its last ticks and what is due. The standing orders are not on the machine:
 they are the project's own, `hive/controller.json` on its published branch, changed by a pull request the person merges.
 
@@ -70,24 +72,34 @@ they are the project's own, `hive/controller.json` on its published branch, chan
 bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <the digest>
 ```
 
-One tick of a project at a time: a tick that finds another going (a mark `<owner>__<name>.busy`, taken over after two
-hours) ends with `WAIT busy` and 11, writing nothing. Each tick, in order:
+One tick of a project at a time: a tick that finds another going (a mark `<owner>__<name>.busy`) ends with `WAIT busy`
+and 11, writing its heartbeat and nothing else. A whole tick lasts twice `tick_timeout` at most (the image's build and
+due's run), each command killed past its time with what it started (its process group); a mark older than 150 minutes
+is therefore a tick that died holding it: `CANNOT busy`, until the person removes it. Each tick, in order:
 
 1. The config and the private check, read once, their digest held to `--digest`, and the config held to its keys.
 2. This machine: `gh` (the config's, with its config folder) answers as the config's account; Docker answers within 30
-   seconds and runs fewer containers than the config allows. No variable of the caller's that would send `gh` to
-   another host or trace it is kept (`GH_HOST`, `GH_REPO`, `GH_DEBUG`, CA bundles, key logs), nor any of git's; Docker
-   is this machine's own (`DOCKER_HOST` local, no `DOCKER_CONTEXT`).
+   seconds and runs fewer containers than the config allows (else `WAIT docker`, which counts toward the three ticks in
+   a row that wake the person, as a failure does). No variable of the caller's that would send `gh` to another host,
+   give it another account or trace it is kept (`GH_HOST`, `GH_REPO`, `GH_TOKEN`, `GITHUB_TOKEN`, `GH_DEBUG`, CA bundles,
+   key logs): the account is the one the config's `gh_config_dir` holds. Nor any of git's; Docker is this machine's own
+   (`DOCKER_HOST` local, no `DOCKER_CONTEXT` or `DOCKER_CONFIG`, and the current context's endpoint a local socket or pipe).
 3. The hive, in its own clone, at the commit `hive/pins.json` advises on the hive's main (`advised`): forty hexadecimal
    digits, a commit of main, and one that holds this script. Never a moving main: `advised` is a reviewed commit the
    hive's maintainers move on purpose. Until the hive advises a commit that holds the controller, the tick says
-   `CANNOT advised` and acts on nothing. The clone is fetched from the hive's own address, whatever its settings say;
-   one tick at a time takes it and builds the tool image (a lock); every fetch and build is bounded by `tick_timeout`.
+   `CANNOT advised` and acts on nothing. `hive/pins.json` is read as JSON, its top-level `advised` alone. The clone is
+   fetched from the hive's own address, with git given no settings but the clone's own, no hook and no fsmonitor; the
+   clone's own settings may hold only what `git clone` writes, and no alternates (else `CANNOT hive`). Once at the advised
+   commit, the tick holds the very bytes it is running to that commit's `controller-tick.sh`: another script (the clone
+   held an older or a changed one, now reset) acts on nothing (`WAIT tick`, 11), and the next tick runs the advised one.
+   One tick at a time takes the clone and builds the tool image (a lock), labelled with its Dockerfile's id, its own id
+   kept: an image of that name the tick did not build is built again. Every fetch and build is bounded by `tick_timeout`.
 4. `hive.py due` in the tool image, with GitHub asked by this machine's `gh` (`--answers`, as
    [architect.md](architect.md) says of the tick's `--gh`): no token and no `gh` in the container. Once a day, at
    `daily_hour` or later, with `--daily` (a day whose items could not be read is tried again an hour later):
    - `DUE doctor key=doctor:<check>:<word>` for each check the doctor's whole reading (with `--network`) says MISSING or
-     WRONG, eight at most (a NOTE says how many more), and a NOTE when it could not see some checks;
+     WRONG, eight at most (a NOTE says how many more); when it could not see some checks (but the repository's
+     settings, which need an account), `CANNOT doctor`, and the day is read again an hour later;
    - `DUE report key=report:<day>`: the day's short report to the person (the day in UTC);
    - `DUE measure key=measure:<n>` once ten more acceptances were made (a proposal to measure the tip again).
    A key of these the session told stays told between two daily ticks, as long as the item stays the same.
@@ -104,8 +116,16 @@ line, `CANNOT due code=<n>`, and never reads as nothing due; the session reads i
 build), `.heartbeat`, `.journal`.
 
 **Exit code**: 0 nothing; 10 something to do (wake the session); 11 only to wait (a check running, a window closed, no
-room for a container); 2 not read or refused (the `.out` holds the CANNOT line that says which: `orders`, `conf`,
-`check`, `account`, `docker`, `advised`, `hive`, `lock`, `args`, or due's own); 3 a clone failed; 4 out of its time.
+room for a container, another tick going, a tick that was not the advised one); 2 not read or refused (the `.out` holds
+the CANNOT line that says which: `orders`, `conf`, `check`, `account`, `docker`, `advised`, `hive`, `lock`, `busy`,
+`args`, or due's own); 3 a clone failed; 4 out of its time.
+
+**What these guards are for.** They hold against errors and against text that steers an AI: a session misled by what
+it read, a file left half-written, a setting changed by mistake, a tick that died. The digest, the person's yes at their
+terminal, the scrubbed git and the tick's check of its own bytes make such a slip fail loudly rather than act. They do
+not hold against an AI or a program that sets out to attack the machine it runs on, with a shell as the person's
+account: that one could write the person's scheduler or their terminal itself. An AI given a shell on this machine is
+trusted not to do that, as the person's own tools are.
 
 ## The pace
 
