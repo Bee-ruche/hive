@@ -30233,6 +30233,8 @@ while i < len(args):
     else:
         sys.exit(5)
 answer = world.get(f"{method} {path}")
+if answer is None and os.environ.get("FAKE_BRANCH_LANDED") and "/branches/cutter/" in path:  # (a push GitHub took, whatever git said)
+    answer = {"commit": {"sha": path.rsplit("/", 1)[1]}}
 if isinstance(answer, dict) and "__seq__" in answer:  # (answers that change from one question to the next)
     count = os.path.join(fake, "seq-" + "".join(c if c.isalnum() else "_" for c in path))
     asked = int(open(count).read()) if os.path.exists(count) else 0
@@ -30719,6 +30721,12 @@ with open(os.path.join(fake, "docker.log"), "a") as log:
 if args[:2] == ["context", "inspect"]:
     print(os.environ.get("FAKE_CONTEXT", "npipe:////./pipe/docker_engine"))
     sys.exit(0)
+if args[:2] == ["image", "inspect"] and os.environ.get("FAKE_NO_IMAGE"):
+    sys.exit(1)
+if args[:1] == ["build"]:
+    sys.stdin.buffer.read()
+    print("Step 1/1 : FROM scratch\nERROR: failed to solve: no space left on device")
+    sys.exit(int(os.environ.get("FAKE_BUILD_FAIL", "0")))
 if args[:1] != ["run"]:
     sys.exit(0)
 data = sys.stdin.buffer.read()
@@ -31144,6 +31152,45 @@ sys.exit(int(mode("code", "0")))
         moved_and_closed = {**pr, "state": "closed", "merged": True, "head": {**pr["head"], "sha": "9" * 40}}
         code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{f"GET repos/{P}/pulls/40": moved_and_closed}))
         self.assertEqual((code, said.split(":")[0]), (0, f"DONE cut pr=40 commit={cut}"), "whatever a person pushed, a closed pull request frees the next cut")
+
+    def test_what_it_refuses_where_it_runs_and_what_it_says_when_github_or_docker_falter(self):
+        code, said = self.cut("read", "--project", self.P, more={"WSL_DISTRO_NAME": "Ubuntu"})
+        self.assertEqual((code, said), (2, "REFUSED cut: this is WSL's bash (PowerShell's « bash » may start it): run cutter.sh in Git Bash (Git for Windows)"))
+        code, said = self.cut("read", "--project", self.P, more={"FAKE_NO_IMAGE": "1", "FAKE_BUILD_FAIL": "1"})
+        self.assertEqual(code, 2, said)
+        self.assertIn("the hive's tool image could not be built: Step 1/1 : FROM scratch ERROR: failed to solve: no space left on device", said)
+        self.message.write_bytes(b"Tasks: 1 new, 0 closed\r\n\r\ntoy-0002 (new)\r\n")
+        code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message))
+        self.assertEqual((code, said), (2, "REFUSED cut: --message: its lines end with CR LF (as Windows writes them): save it with LF alone"))
+
+    def test_a_push_that_fails_is_forgotten_only_once_github_says_no_branch_landed(self):
+        self.world()
+        hook = self.upstream / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        os.chmod(hook, 0o755)
+        pull = self.home / ".hive/cutter/bee-ruche__toy/pull"
+        code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message), quiet=False)
+        self.assertEqual((code, said.split(":")[0].split(" commit=")[0], "state=" in said.split(":")[0], pull.exists()), (2, "CANNOT cut", False, False),
+                         "GitHub says there is no branch: nothing to look for")
+        self.assertIn("gh's account must be able to push to the project", said)
+        code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message), quiet=False,
+                              more={"FAKE_BRANCH_LANDED": "1"})
+        cut = said.split("commit=")[1][:40]
+        self.assertEqual((code, said.split(":")[0], pull.read_text()), (2, f"CANNOT cut commit={cut} state=pending", f"pending {cut}\n"),
+                         "GitHub holds the branch: kept, for merge to find its pull request")
+
+    def test_only_skipped_checks_are_no_green_and_an_unread_merge_is_still_merged(self):
+        cut = self.opened()
+        P = self.P
+        skipped = {f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&per_page=100&page=1": {"workflow_runs": [
+            {"head_repository": {"full_name": P}, "head_branch": f"cutter/{cut}", "pull_requests": [{"number": 40}], "workflow_id": w,
+             "run_number": 1, "status": "completed", "conclusion": end} for w, end in ((4, "skipped"), (5, "neutral"))]}}
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **skipped))
+        self.assertEqual((code, said.split(":")[0]), (10, f"PERSON cut pr=40 commit={cut} state=no-success"))
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **{f"GET repos/{P}/git/commits/{'d' * 40}": {"__fail__": 1}}))
+        self.assertEqual((code, said.split(":")[0]), (0, f"MERGED cut pr=40 commit={cut} state=shape-unread"))
+        self.assertIn("merged as " + "d" * 40, said)
+        self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/pull").exists())
 
     def test_a_container_past_its_time_is_killed(self):
         code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), "--timeout", "2", more={"FAKE_SLEEP": "30"}, quiet=False)
