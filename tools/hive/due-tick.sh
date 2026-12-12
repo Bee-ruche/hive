@@ -30,7 +30,8 @@
 # Every line runs from inside main, which bash reads whole before it runs it: the fetch below rewrites this very file, and
 # what runs is the tick that began. tools/hive/test_hive.py (TestTheTick) runs it with stand-ins for docker.
 
-{ builtin set +x +v; } 2>/dev/null  # (no trace of the caller's shell: gh's answers are no one's to print)
+{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV BASH_XTRACEFD CDPATH; } 2>/dev/null  # (no trace of the
+# caller's shell: gh's answers are no one's to print; SHELLOPTS and BASHOPTS are read-only: the options they bring are off here)
 STALE_MINUTES=20  # a lock older than this is a tick that died holding it: taken over (a tick holds it seconds, a first build minutes)
 
 move() {  # move FROM TO: a rename, tried five times a second apart (on Windows a folder another process reads in cannot be
@@ -219,10 +220,10 @@ main() {
   # No variable of git's (as tools/hive/local.sh), and only this machine's own Docker daemon.
   local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-900}"
   local megabytes notes args code next hive commit image lock token name pid elapsed gh=0
-  for variable in $(compgen -e); do case "$variable" in GIT_*) unset "$variable" ;; esac; done
+  for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
   # gh asks github.com with its own sign-in and the system's trust: no other host, repository, certificate, key log or trace
   # taken from the caller's environment (a proxy the machine names is kept: TLS from end to end).
-  unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_FORCE_TTY GH_PAGER PAGER CLICOLOR_FORCE \
+  builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_FORCE_TTY GH_PAGER PAGER CLICOLOR_FORCE \
     SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE OPENSSL_CONF CURL_CA_BUNDLE REQUESTS_CA_BUNDLE
   [ -z "${DOCKER_CONTEXT:-}" ] || { echo "DOCKER_CONTEXT is set: the tick talks to this machine's own Docker; unset it: stop" >&2; return 2; }
   case "${DOCKER_HOST:-}" in
@@ -315,4 +316,10 @@ EOF
   if [ "$code" = 3 ]; then echo "a clone failed: what the container said is in $notes.err"; else echo "due ended with $code: its lines are in $notes.out"; fi
   return "$code"
 }
+for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
+  case " move put_back remove refresh_lock take_lock give_lock askable ask_github exec_bounded tick_with_answers bounded main " in
+    *" $imported "*) ;;
+    *) builtin unset -f "$imported" ;;
+  esac
+done
 main "$@"; exit $?
