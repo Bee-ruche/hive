@@ -132,7 +132,7 @@ EOF
   if ! [[ "$changed" =~ ^[0-9]{1,6}$ ]]; then state=person; return; fi
   ask files files "repos/$project/pulls/$pr/files?per_page=100" '.[] | "\(.filename)\t\(.previous_filename // "")"'
   count="$(printf '%s\n' "$files" | grep -c . || true)"
-  protected="$(printf '%s\n' "$files" | grep -c -E '(^|'$'\t'')(\.github/|hive/project\.json('$'\t''|$))' || true)"  # (a file's name, or its name before a rename)
+  protected="$(printf '%s\n' "$files" | grep -c -E '(^|'$'\t'')(\.github/|hive/(project|controller)\.json('$'\t''|$))' || true)"  # (a file's name, or its name before a rename)
   if [ "$count" != "$changed" ] || [ "$protected" != 0 ]; then state=person; return; fi  # (a list cut short, or a person's files)
   # Its checks: the workflow runs this pull request started on its head commit (from the project's own repository and the
   # branch publish/<sha>, naming this pull request), the latest of each workflow: never the hive's own runs, which name the

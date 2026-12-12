@@ -431,6 +431,7 @@ ALWAYS_PROTECTED = ("hive/**",)  # at the root: the hive's own files in a projec
 # (settings_in). Who can write that branch can change them; no contribution can (ALWAYS_PROTECTED).
 PROJECT_FILE = "hive/project.json"
 TASKS_FILE = "hive/tasks.jsonl"
+CONTROLLER_FILE = "hive/controller.json"  # the project's standing orders for its controller (docs/controller.md)
 SETTINGS_BYTES = 16 << 20  # either of the two files larger than this is not read
 # The project's state (the ledger, the feed...): the files of one branch of the project's own repository, at its root,
 # written by the run's steps that write (record, apply) and by nothing else of the hive's (save_state).
@@ -13989,7 +13990,7 @@ DUE_PIN_PATHS = ("tools/judge/", ".github/workflows/run.yml", ".github/workflows
 DUE_FIELD_MOST = 120  # the longest value of a field due prints whole
 DUE_RUN_PAGES = 5  # the pages of a pull request's workflow runs due reads (100 each, by its branch), its own picked out of them
 DUE_TROUBLE = ("judge_failed", "push_refused", "not_answered")  # refusals that end in the hive's or the judge's trouble, not the member's
-DUE_PERSON_PATHS = (".github/", PROJECT_FILE)  # a pull request whose files include these is merged by a person (docs/architect.md)
+DUE_PERSON_PATHS = (".github/", PROJECT_FILE, CONTROLLER_FILE)  # a pull request whose files include these is merged by a person
 DUE_KEY = re.compile(r"[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}\Z")
 DUE_WORKFLOW = re.compile(r"[A-Za-z0-9._-]{1,100}\.ya?ml\Z")
 DUE_JOBS = ("plan", "record", "judge", "apply")  # the run's four jobs, in their order (.github/workflows/run.yml)
@@ -14293,7 +14294,7 @@ def due_touches(repo, base, head):
     if listed.returncode != 0:
         return None
     names = [name.decode("utf-8", "replace") for name in listed.stdout.split(b"\0") if name]
-    return any(name.startswith(DUE_PERSON_PATHS[0]) or name == DUE_PERSON_PATHS[1] for name in names)
+    return any(name.startswith(DUE_PERSON_PATHS[0]) or name in DUE_PERSON_PATHS[1:] for name in names)
 
 
 def due_rev_set(repo, *revisions):
@@ -14450,6 +14451,73 @@ def cmd_due(args):
     if "CANNOT" in out.levels:
         sys.exit(2)
     sys.exit(DUE_WAIT if "WAIT" in out.levels else 0)
+
+
+# The project's standing orders (docs/controller.md, "The standing orders"): hive/controller.json on the published branch,
+# changed by a pull request a person merges. Each order and its values, the first its default.
+CONTROLLER_ORDERS = {"publish": ("yes", "no"), "revert": ("yes", "no"), "cut": ("yes", "no"), "recut_released": ("ask", "yes"),
+                     "records_cross": ("yes", "no"), "regressions": ("yes", "no"), "pin": ("ask", "yes"), "measure": ("ask", "no"),
+                     "report": ("daily", "off"), "paused": ("no", "yes")}
+CONTROLLER_ALARM = (6, 1, 168)  # alarm_hours: its default, its least and its most (the watchdog reads the same file)
+CONTROLLER_BYTES = 65536
+
+
+def controller_orders(raw):
+    """(orders, problem): the standing orders as hive/controller.json's bytes say them (None: no file, every default), each
+    order given its default when the file does not name it; or (None, a sentence) for a file the controller does not
+    take: not an object of JSON, a key said twice, a key or a value it does not read."""
+    orders = {key: values[0] for key, values in CONTROLLER_ORDERS.items()}
+    orders["alarm_hours"] = CONTROLLER_ALARM[0]
+    if raw is None:
+        return orders, None
+    if len(raw) > CONTROLLER_BYTES:
+        return None, f"larger than {CONTROLLER_BYTES} bytes"
+
+    def pairs(items):
+        seen = {}
+        for key, value in items:
+            if key in seen:
+                raise ValueError("a key said twice")
+            seen[key] = value
+        return seen
+    try:
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs)
+    except (ValueError, RecursionError) as error:
+        return None, f"not an object of JSON ({safe_text(error, 60)})"
+    if not isinstance(data, dict):
+        return None, "not an object of JSON"
+    for key, value in data.items():
+        if key == "alarm_hours":
+            if type(value) is not int or not CONTROLLER_ALARM[1] <= value <= CONTROLLER_ALARM[2]:
+                return None, f"alarm_hours: a whole number of hours, {CONTROLLER_ALARM[1]} to {CONTROLLER_ALARM[2]}"
+        elif key in CONTROLLER_ORDERS:
+            if value not in CONTROLLER_ORDERS[key]:
+                return None, f"{key}: {' or '.join(CONTROLLER_ORDERS[key])}"
+        else:
+            return None, f"a key the controller does not read ({safe_text(key, 40)}): the settings, the judge, the goals and invitations are never its"
+        orders[key] = value
+    return orders, None
+
+
+def cmd_orders(args):
+    """The project's standing orders for its controller, as hive/controller.json says them on the published branch of a
+    fresh clone (--repo, its origin's branches as its last fetch left them): ORDERS published=<commit>, then one line
+    ORDER <key>=<value> for each order, its default where the file does not name it. A file the controller does not take
+    is CANNOT orders, and the command ends with 2: the controller then acts on nothing."""
+    repository_of(args)
+    branches, published = remote_branches(args.repo)
+    if published is None:
+        print("CANNOT orders: the clone does not name the branch its origin publishes")
+        sys.exit(2)
+    commit = branches[published]
+    raw = blob_at(args.repo, commit, CONTROLLER_FILE, most=CONTROLLER_BYTES + 1)
+    orders, problem = controller_orders(raw)
+    if problem:
+        print(bounded_line(f"CANNOT orders: {CONTROLLER_FILE} at {commit}: {problem}"))
+        sys.exit(2)
+    print(f"ORDERS published={commit} file={'yes' if raw is not None else 'none'}")
+    for key, value in orders.items():
+        print(f"ORDER {key}={value}")
 
 
 def due_daily(out, args, project, repo):
@@ -19519,6 +19587,11 @@ def main(argv=None):
     p.add_argument("--answers", help="a folder of GitHub's answers the tick's host asked with its own gh (tools/hive/due-tick.sh --gh): "
                                      "due reads them and asks GitHub nothing; a question not answered yet is a CANNOT and an ASK line")
     p.set_defaults(run=cmd_due)
+    p = sub.add_parser("orders", help="the project's standing orders for its controller, as hive/controller.json says them on the published "
+                                      "branch (docs/controller.md): ORDER lines, each order's default where the file does not name it")
+    p.add_argument("--project", required=True, help="the project's repository (owner/name)")
+    p.add_argument("--repo", required=True, help="a fresh clone of the project, its branches under refs/remotes/origin")
+    p.set_defaults(run=cmd_orders)
     p = sub.add_parser("bootstrap", help="what the hive recommends for a project of a kind, a judge and a way of opening: settings, practices "
                                          "and options, read from the hive's own lists; nothing run, nothing written (docs/architect.md)")
     p.add_argument("--registry", default=str(Path(__file__).resolve().parents[2]),
