@@ -31260,6 +31260,18 @@ class TestTheScriptsRegularExpressions(unittest.TestCase):
                     with self.subTest(script=script.name, line=number):
                         self.assertLessEqual(int(high), 255, text)
 
+    def test_a_script_that_drops_its_callers_functions_keeps_every_one_of_its_own(self):
+        """A script that unsets the functions its caller's environment brought, but those it names, names every function it
+        defines: one it forgets is unset too, and the script stops where it calls it (due-tick.sh's sha256_of, once)."""
+        for script in sorted((REGISTRY / "tools/hive").glob("*.sh")):
+            text = script.read_text()
+            kept = re.search(r'  case " ([a-z0-9_ ]+) " in\n    \*" \$imported "\*\) ;;', text)
+            if not kept:
+                continue
+            with self.subTest(script=script.name):
+                defined = set(re.findall(r"^\s*([a-z_][a-z0-9_]*)\(\) *\{", text, re.M))
+                self.assertLessEqual(defined, set(kept.group(1).split()), "every function it defines is one it keeps")
+
 
 class TestTheTickAsksWithGh(unittest.TestCase):
     """tools/hive/due-tick.sh --gh: GitHub asked with this machine's own gh, never in the container. One container is kept
