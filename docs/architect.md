@@ -449,7 +449,7 @@ Three tools carry it:
   feed for that long, so you hear of it with your machine and your controller off. Put it in by a pull request, which
   you review as any change of `.github/` (its token writes the repository's issues, and nothing else):
   1. copy the hive's `examples/project/.github/workflows/watchdog.yml` to `.github/workflows/watchdog.yml`;
-  2. write, in place of its forty zeros, the commit your caller's `uses:` lines name (a commit of the hive's main that
+  2. write, on its `COMMIT:` line, in place of the forty zeros there, the commit your caller's `uses:` lines name (a commit of the hive's main that
      holds `tools/hive/watchdog.sh`); a new pin moves it with them;
   3. take the signal's job out of your caller if it has one: two writers of one issue, and the watchdog's job fails
      while it is there;

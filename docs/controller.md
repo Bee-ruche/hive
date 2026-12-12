@@ -160,7 +160,8 @@ GitHub notifies.
   <owner/name> --digest <digest> --path <docker's folder> --path <the AI's folder>`. cron's PATH is short
   (`/usr/bin:/bin`; `~` there is the person's folder, a space in it no harm): the folders are `dirname "$(command -v docker)"` and `dirname "$(command -v claude)"`, read in the
   person's own shell. `*/<pace>` keeps an even pace only when the pace divides 60 (5, 10, 15, 20, 30, 60): for another
-  pace, list the minutes (`7,52`), or take the nearest that divides 60.
+  pace, list the minutes (`7,52`), or take the nearest that divides 60; above 60, a whole number of hours, its
+  line `<minute> */<hours> * * *` (`*/<pace>` in the minutes' field never goes past 59).
 - **launchd** (macOS): a LaunchAgent in `~/Library/LaunchAgents/`, `StartInterval` the pace in seconds, and
   `ProgramArguments` the words of the command one by one, each its own string (`/bin/bash`, the script's whole path,
   the project, `--digest`, the digest, `--path`, a folder…): no quoting at all.
@@ -176,26 +177,25 @@ GitHub notifies.
 In the `ai-scheduler` mode the AI's own scheduler runs a short session at each pace: its prompt is the session's below,
 step 0 included, with the project and the digest written in, a change of the scheduled task the app asks the person for.
 
-**The session's rights.** The headless AI runs with an allow-list the person installs in their AI's own settings (the
-bootstrap writes it and shows it whole), never with a flag that skips the AI's permissions. It holds what the prompt and
-the roles name, and nothing more:
+**The session's rights.** The hive's own settings file, [`tools/hive/controller-settings.json`](../tools/hive/controller-settings.json),
+given to this session alone with `--settings` by `controller-run.sh`, which runs it in a folder of its own that holds no
+project (`<owner>__<name>.session-work`): no project's settings are read, and none of these rules is the person's
+user-level settings', which every other session of theirs would inherit. Never a flag that skips the AI's permissions.
+It allows, and a headless session is refused everything else:
 
-- reading the files of `~/.hive/controller/` and of the hive's clone;
-- writing two files only: `~/.hive/controller/<owner>__<name>.args` and `<owner>__<name>.journal`;
-- running `bash ~/.hive/controller/hive/tools/hive/publish.sh …` and `bash ~/.hive/controller/hive/tools/hive/cutter.sh …`;
-- `gh` for the project's pull requests (`gh pr view`, `gh pr list`, `gh pr create`, `gh pr comment`), with the config's
-  `gh` and its config folder;
-- `git` in the project's clone `~/.hive/controller/<owner>__<name>.repo` (fetch, diff, log, revert, push to a branch
-  that is not the published one);
-- `docker run` of the hive's tool image, for the reviewer's `hive.py notes`;
-- its roles: subagents, or the same AI's headless sessions.
+- reading the hive's clone and the controller's own files (`.out`, `.heartbeat`, `.journal`, `.args`, `.seen/orders`),
+  never the config, the private check or its work folders;
+- editing two files: `<owner>__<name>.args` and `<owner>__<name>.journal`;
+- running the hive's own scripts, each by its whole command: `controller-tick.sh` (the `ai-scheduler` mode's step 0),
+  `role.sh`, `publish.sh`, `cutter.sh merge` and `revert.sh`; never `controller.sh` (the person's), and no `git`, `gh`,
+  `docker` or other command of its own: what needs them is done by those scripts, which check every value they take.
 
-For Claude Code, in the person's `~/.claude/settings.json`, `permissions.allow` gives these as
-`Read(~/.hive/controller/**)`, `Edit(~/.hive/controller/<owner>__<name>.args)`,
-`Edit(~/.hive/controller/<owner>__<name>.journal)`, `Bash(bash ~/.hive/controller/hive/tools/hive/publish.sh:*)`,
-`Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh:*)`, `Bash(gh pr view:*)`, `Bash(gh pr list:*)`,
-`Bash(gh pr create:*)`, `Bash(gh pr comment:*)`, `Bash(git -C ~/.hive/controller/<owner>__<name>.repo:*)`, and
-`Bash(docker run:*)`; a command outside them is refused, and the session tells the person, by step 3 of its prompt.
+The roles run with narrower rights still, each a settings file `role.sh` writes for it: the reviewer and the pin reader
+read the files `role.sh` made for them and nothing else; the cutter runs `cutter.sh` and writes in its own folder.
+
+In the `ai-scheduler` mode the AI's own scheduled task runs the session: its settings are the scheduled task's, which the
+app keeps; the bootstrap gives it the same rules (the file above) and no other, and says so to the person. Not tried for
+real yet: a headless `claude -p` under these rules, and the `ai-scheduler` mode.
 
 ## The standing orders
 

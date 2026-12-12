@@ -21587,6 +21587,8 @@ class TestTheDoctor(Base):
         shutil.copy(REGISTRY / ".github/workflows/next.yml", folder / ".github/workflows/next.yml")
         shutil.copy(REGISTRY / ".github/workflows/signal.yml", folder / ".github/workflows/signal.yml")
         shutil.copy(REGISTRY / "tools/hive/watchdog.sh", folder / "tools/hive/watchdog.sh")
+        (folder / "examples/project/.github/workflows").mkdir(parents=True)
+        shutil.copy(REGISTRY / "examples/project/.github/workflows/watchdog.yml", folder / "examples/project/.github/workflows/watchdog.yml")
         sh("git", "add", "-A", cwd=folder)
         sh("git", "commit", "--quiet", "-m", "the hive", cwd=folder)
         pinned = sh("git", "rev-parse", "HEAD", cwd=folder).stdout.strip()
@@ -21929,14 +21931,19 @@ class TestTheDoctor(Base):
         it; WRONG otherwise. The example itself, its pin and branch written in, reads OK."""
         self.healthy()
         self.assertEqual(self.word(self.doctor()[1], "watchdog"), "NOTE")
-        self.published_file(".github/workflows/watchdog.yml", self.watchdog())
-        self.assertEqual(self.word(self.doctor()[1], "watchdog"), "OK", self.doctor()[1])
-        example = (REGISTRY / "examples/project/.github/workflows/watchdog.yml").read_text().replace("0" * 40, self.hive_commit)
+        example = (REGISTRY / "examples/project/.github/workflows/watchdog.yml").read_text().replace(f'COMMIT: "{"0" * 40}"', f'COMMIT: "{self.hive_commit}"')
         self.published_file(".github/workflows/watchdog.yml", example)
-        self.assertEqual(self.said(self.doctor()[1], "watchdog")[0][0], "OK", "the example, its pin written in")
-        self.published_file(".github/workflows/watchdog.yml", self.watchdog(branch="stable"))
-        self.assertEqual(self.word(self.doctor()[1], "watchdog"), "OK", "a guard on the published branch is no fault")
-        for text, why in ((self.watchdog(commit="0" * 40), "another commit"), (self.watchdog(commit=self.old_pin), "a commit without watchdog.sh"),
+        self.assertEqual(self.said(self.doctor()[1], "watchdog")[0], ("OK", f".github/workflows/watchdog.yml keeps the issue \"Hive: action due\" by "
+                                                                          f"the hour, at {self.hive_commit}"), "the example, its pin written in")
+        self.published_file(".github/workflows/watchdog.yml", example.replace("\n", "\r\n"))
+        self.assertEqual(self.word(self.doctor()[1], "watchdog"), "OK", "the example with Windows' line ends")
+        for text, why in ((example.replace("  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n"), "a trigger of its own"),
+                          (example.replace("    runs-on: ubuntu-24.04\n", "    if: false\n    runs-on: ubuntu-24.04\n"), "a guard that never runs it"),
+                          (example.replace("bash protocol/tools/hive/watchdog.sh write", "bash protocol/tools/hive/watchdog.sh write; curl example.invalid"),
+                           "a step of its own beside the token"),
+                          (example.replace("  schedule:\n    - cron: \"41 * * * *\"\n", ""), "no schedule"),
+                          (self.watchdog(), "the lines the doctor once read alone, not the example"),
+                          (self.watchdog(commit="0" * 40), "another commit"), (self.watchdog(commit=self.old_pin), "a commit without watchdog.sh"),
                           (self.watchdog(branch="main"), "a guard on another branch"),
                           (self.watchdog(rights="      contents: write\n      issues: write\n"), "a right to write the code"),
                           (self.watchdog(rights="      contents: read\n      issues: write\n"), "a right beyond the issues"),
@@ -21953,8 +21960,6 @@ class TestTheDoctor(Base):
             with self.subTest(why=why):
                 self.published_file(".github/workflows/watchdog.yml", text)
                 self.assertEqual(self.word(self.doctor()[1], "watchdog"), "WRONG", why)
-        self.published_file(".github/workflows/watchdog.yml", self.watchdog().replace("\n", "\r\n").replace("COMMIT:", "#\x85x\n          COMMIT:"))
-        self.assertEqual(self.word(self.doctor()[1], "watchdog"), "OK", "line breaks as YAML reads them: \\r\\n, and no break at \\x85")
 
     def test_the_controllers_orders_are_read_as_the_controller_reads_them(self):
         """controller (docs/controller.md, "The standing orders"): NOTE when hive/controller.json is absent, WRONG when the
@@ -32418,6 +32423,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         (self.hive / "tools/hive").mkdir(parents=True)
         (self.hive / "docs").mkdir()
         shutil.copy(REGISTRY / "tools/hive/controller-run.sh", self.hive / "tools/hive/controller-run.sh")
+        shutil.copy(REGISTRY / "tools/hive/controller-settings.json", self.hive / "tools/hive/controller-settings.json")
         shutil.copy(TestTheControllerTick.SCRIPT, self.hive / "tools/hive/controller-tick.sh")
         shutil.copy(REGISTRY / "docs/controller.md", self.hive / "docs/controller.md")
         (self.bin / "fake-ai").write_text(self.AI)
@@ -32428,7 +32434,8 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
     file = TestTheControllerTick.file
 
     def go(self, *argv, more=None):
-        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), **(more or {})}
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "HIVE_CONTROLLER_ORIGIN": str(self.origin), **(more or {})}
         ran = subprocess.run([shutil.which("bash"), str(self.hive / "tools/hive/controller-run.sh"), *argv], env=env,
                              capture_output=True, text=True, timeout=180)
         return ran.returncode, ran.stdout, ran.stderr
@@ -32446,6 +32453,12 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         (called,) = self.told()
         self.assertEqual(called[0], "-p")
         prompt = called[1]
+        self.assertEqual(called[2:], ["--settings", str(self.hive / "tools/hive/controller-settings.json"), "--model", "claude-sonnet-5-5"],
+                         "the hive's settings for this session alone, and the config's model")
+        rules = json.loads((REGISTRY / "tools/hive/controller-settings.json").read_text())["permissions"]
+        self.assertFalse([rule for rule in rules["allow"] if rule.startswith("Bash(") and not rule.startswith("Bash(bash ~/.hive/controller/hive/tools/hive/")],
+                         "no command but the hive's own scripts")
+        self.assertIn("Bash(bash ~/.hive/controller/hive/tools/hive/controller.sh:*)", rules["deny"], "never the person's tool")
         guide = (REGISTRY / "docs/controller.md").read_text()
         block = guide.split("## The session\n", 1)[1].split("```text\n", 1)[1].split("\n```\n", 1)[0]
         self.assertEqual(prompt, block.replace("<owner/name>", self.P).replace("<owner>__<name>", "bee-ruche__toy").replace("<digest>", digest),

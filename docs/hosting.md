@@ -128,8 +128,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   is WRONG (a guard written otherwise, CANNOT). It is optional: a caller without it says a NOTE.
 - `watchdog`, the project's own workflow `.github/workflows/watchdog.yml`, which keeps the issue « Hive: action due » by
   the hour, apart from the run: NOTE when it is absent; WRONG when its `COMMIT:` is not the commit the caller pins the run
-  at, when its `if:` names another branch than the published one, when its job is given another right than
-  `contents: read` and `issues: write`, or when a workflow still calls the signal (two writers of one issue).
+  at or one that holds no `tools/hive/watchdog.sh`, when the file differs from the hive's example at that commit beyond
+  its `COMMIT:` line (its triggers, its steps, a guard, its rights: `issues: write` alone), or when a workflow still calls
+  the signal (two writers of one issue).
 - `controller`, the project's standing orders for its controller, `hive/controller.json` ([controller.md](controller.md),
   "The standing orders"): NOTE when it is absent (no controller acts on the project), WRONG when the controller would not
   take it (it would act on nothing), OK with what it lets the controller do alone.

@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(~/.hive/controller/hive/**)",
+      "Read(~/.hive/controller/*.out)",
+      "Read(~/.hive/controller/*.heartbeat)",
+      "Read(~/.hive/controller/*.journal)",
+      "Read(~/.hive/controller/*.args)",
+      "Read(~/.hive/controller/*.seen/orders)",
+      "Edit(~/.hive/controller/*.args)",
+      "Edit(~/.hive/controller/*.journal)",
+      "Bash(bash ~/.hive/controller/hive/tools/hive/controller-tick.sh:*)",
+      "Bash(bash ~/.hive/controller/hive/tools/hive/role.sh:*)",
+      "Bash(bash ~/.hive/controller/hive/tools/hive/publish.sh:*)",
+      "Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh merge:*)",
+      "Bash(bash ~/.hive/controller/hive/tools/hive/revert.sh:*)"
+    ],
+    "deny": [
+      "WebFetch",
+      "WebSearch",
+      "Bash(bash ~/.hive/controller/hive/tools/hive/controller.sh:*)",
+      "Read(~/.hive/controller/*.conf)",
+      "Read(~/.hive/controller/*.check)",
+      "Read(~/.hive/controller/*.check-work*/**)"
+    ]
+  }
+}

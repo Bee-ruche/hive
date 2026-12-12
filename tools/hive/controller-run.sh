@@ -20,10 +20,12 @@
 builtin unset BASH_ENV ENV CDPATH
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 
+SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it)
+
 main() {
   set -u
   export LC_ALL=C
-  local project digest="" ai=claude here tick guide lower dir base pid prompt code reply
+  local project digest="" ai=claude here tick guide lower dir base pid prompt code reply settings model waited
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -74,8 +76,23 @@ main() {
   [[ "$prompt" != *"<owner"* && "$prompt" != *"<digest>"* ]] || stop "the session prompt holds a place-holder this script does not fill"
 
   command -v "$ai" > /dev/null 2>&1 || stop "$ai is not on this PATH: give its folder with --path, or its whole path with --ai"
-  reply="$("$ai" -p "$prompt" < /dev/null 2>&1)"
-  code=$?
+  # Its rights: the hive's settings for this session alone (tools/hive/controller-settings.json, given with --settings), in a
+  # folder of its own that holds no project, so that no project's settings, and nothing of the person's other sessions,
+  # are this session's; and none of these rules is the person's user-level settings'. Its model: the config's model_routine.
+  settings="$here/controller-settings.json"
+  [ -f "$settings" ] || stop "no tools/hive/controller-settings.json in the hive's clone"
+  model="$(grep -a -m 1 -E '^model_routine=[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$' "$base.conf" 2>/dev/null | cut -d= -f2)"
+  mkdir -p "$base.session-work" && [ ! -L "$base.session-work" ] || stop "$base.session-work is not a folder of the controller's"
+  ( cd "$base.session-work" && exec "$ai" -p "$prompt" --settings "$settings" ${model:+--model "$model"} ) < /dev/null > "$base.reply" 2>&1 &
+  SESSION_PID=$!
+  waited=0
+  while kill -0 "$SESSION_PID" 2> /dev/null && [ "$waited" -lt "$SESSION_SECONDS" ]; do sleep 1; waited=$((waited + 1)); done
+  if kill -0 "$SESSION_PID" 2> /dev/null; then  # (a session past its time: stopped, and the lock it held let go by the trap)
+    kill -TERM "$SESSION_PID" 2> /dev/null; sleep 5; kill -KILL "$SESSION_PID" 2> /dev/null
+    echo "(the session ran out of its $SESSION_SECONDS seconds and was stopped)" >> "$base.reply"
+  fi
+  wait "$SESSION_PID"; code=$?
+  reply="$(head -c 200000 "$base.reply")"
   {
     printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
     printf '%s\n' "$reply" | head -n 200 | cut -c1-500

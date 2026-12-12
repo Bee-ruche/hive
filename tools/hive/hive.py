@@ -12006,6 +12006,7 @@ def doctor_caller(out, seen):
 WATCHDOG_FILE = ".github/workflows/watchdog.yml"
 WATCHDOG = "docs/hosting.md, \"The watchdog: one issue, kept by the hour\""
 WATCHDOG_SCRIPT = "tools/hive/watchdog.sh"  # in the hive's own tree, at the commit the watchdog names
+WATCHDOG_EXAMPLE = "examples/project/.github/workflows/watchdog.yml"  # the file a project copies, at that same commit
 WATCHDOG_COMMIT = re.compile(r"""\s*COMMIT:\s*["']?([0-9a-f]{40})["']?\s*(?:#.*)?""")
 WATCHDOG_GUARD = re.compile(r"""\s*if:\s*github\.ref\s*==\s*'refs/heads/([^'\s]{1,200})'\s*(?:#.*)?""")
 
@@ -12085,8 +12086,24 @@ def doctor_watchdog(out, seen, calls):
     elif next_jobs_of(seen.repo, seen.commit, uses=CALLER_SIGNAL):
         out.say("WRONG", "watchdog", f"a workflow of {seen.published} still calls the signal (signal.yml): two writers of one issue; take "
                                      f"the signal's job out ({WATCHDOG})")
+    elif (example := watchdog_example(seen.registry, commits[0])) is not None and \
+            re.sub(r"(COMMIT:\s*[\"']?)[0-9a-f]{40}", lambda m: m.group(1) + "0" * 40, "\n".join(lines)) != example:
+        out.say("WRONG", "watchdog", f"{WATCHDOG_FILE} differs from the hive's example at {commits[0]} beyond its COMMIT line (its triggers, "
+                                     f"its steps, a guard, its rights): copy {WATCHDOG_EXAMPLE} of that commit again, and write the pin in it ({WATCHDOG})")
     else:
-        out.say("OK", "watchdog", f"{WATCHDOG_FILE} keeps the issue \"Hive: action due\" by the hour, at {commits[0]}")
+        out.say("OK", "watchdog", f"{WATCHDOG_FILE} keeps the issue \"Hive: action due\" by the hour, at {commits[0]}"
+                + ("" if watchdog_example(seen.registry, commits[0]) is not None else
+                   ": its lines read alone (the hive's clone here does not hold its example at that commit)"))
+
+
+def watchdog_example(registry, commit):
+    """The hive's example watchdog at `commit`, its line breaks as YAML reads them, or None when the hive's clone here does
+    not hold it (a clone without that commit, or a commit older than the watchdog)."""
+    try:
+        raw = blob_at(registry, commit, WATCHDOG_EXAMPLE, most=SETTINGS_BYTES)
+    except (HiveError, OSError, TypeError, ValueError):
+        return None
+    return None if raw is None else raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
 
 
 def doctor_controller(out, seen):
