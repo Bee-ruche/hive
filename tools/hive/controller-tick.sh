@@ -415,6 +415,10 @@ main() {
   if [ -n "$private_check" ]; then
     case "$private_check" in /*|[A-Za-z]:/*) ;; *) refuse "conf" "private_check: a whole path"; return 2 ;; esac
     take_copy "$private_check" "$TICK_WORK/check" "$CHECK_BYTES" && [ -f "$TICK_WORK/check" ] || { refuse "check" "the private check the config names is missing, not a plain file, or too long"; return 2; }
+    # (the bytes the person read and said yes to, when controller.sh set named it: never other bytes)
+    if [ -f "$base.check-confirmed" ] && [ "$( { if command -v sha256sum > /dev/null 2>&1; then sha256sum; else shasum -a 256; fi; } < "$TICK_WORK/check" | cut -c1-64)" != "$(head -n 1 "$base.check-confirmed")" ]; then
+      refuse "check" "the private check changed since the person read it and said yes (controller.sh set private_check=… shows it again)"; return 2
+    fi
   fi
   digest="$(digest_of "$TICK_WORK")"
   [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { refuse "conf" "the digest could not be made"; return 2; }

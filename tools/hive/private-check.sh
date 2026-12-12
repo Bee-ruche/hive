@@ -148,14 +148,14 @@ main() {
     printf '== %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$unit" >> "$LOG"
     docker_steady || { word CANNOT docker-unsteady; return; }
     fresh
-    before="$SANDBOX_COUNT" CALL_FAILED=0
+    before="$SANDBOX_COUNT" CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0
     check_unit "$unit" >> "$LOG" 2>&1
     code=$?
     docker_steady || { word CANNOT docker-unsteady; return; }
     bound_log
     [ "$SANDBOX_COUNT" -gt "$before" ] || { word CANNOT nothing-run; return; }   # (no container ran: never a pass)
     case "$code" in
-      0) [ "$CALL_FAILED" = 0 ] || { word CANNOT unit-unchecked; return; } ;;   # (a call failed, and the unit still holds?)
+      0) [ "$CALL_FAILED" = 0 ] && [ "$TRUSTED_RUNS" -gt 0 ] && [ "$VERDICT_SAME" = 1 ] || { word CANNOT unit-unchecked; return; } ;;   # (a call failed, no comparison, no « same » read: no pass)
       1) failed="$unit"; break ;;
       *) word CANNOT unit-unchecked; return ;;
     esac
@@ -179,11 +179,29 @@ sandbox_trusted() {  # sandbox_trusted COMMAND…: the published tip's tree at /
 verdict() {  # verdict: the trusted comparison's own word, /keep/word: same 0, differs 1, anything else (none, another) 2
   local said=""
   [ -f "$EXCHANGE/keep/word" ] && [ ! -L "$EXCHANGE/keep/word" ] && IFS= read -r said < "$EXCHANGE/keep/word"
-  case "$said" in same) return 0 ;; differs) return 1 ;; *) return 2 ;; esac
+  case "$said" in same) VERDICT_SAME=1; return 0 ;; differs) return 1 ;; *) return 2 ;; esac
+}
+
+safe_out() {  # safe_out: the unit's /out copied to out.safe: directories and plain files alone (no link, no device, no pipe),
+  # OUT_FILES_MOST files and OUT_BYTES_MOST bytes at most; status 1 for anything else
+  local entry rel count=0 size=0 one
+  chmod -R u+w "$EXCHANGE/out.safe" 2>/dev/null; rm -rf "$EXCHANGE/out.safe"; mkdir "$EXCHANGE/out.safe" || return 1
+  while IFS= read -r -d '' entry; do
+    rel="${entry#"$EXCHANGE/out/"}"
+    if [ -L "$entry" ]; then return 1
+    elif [ -d "$entry" ]; then mkdir -p "$EXCHANGE/out.safe/$rel" || return 1
+    elif [ -f "$entry" ]; then
+      one="$(wc -c < "$entry" | tr -d ' ')"; count=$((count + 1)) size=$((size + one))
+      [ "$count" -le "$OUT_FILES_MOST" ] && [ "$size" -le "$OUT_BYTES_MOST" ] || return 1
+      cp "$entry" "$EXCHANGE/out.safe/$rel" || return 1
+    else return 1; fi
+  done < <(find "$EXCHANGE/out" -mindepth 1 -print0 2>/dev/null)
+  chmod -R a+rX "$EXCHANGE/out.safe" 2>/dev/null
+  return 0
 }
 
 fresh() {  # fresh: the exchange emptied (/in, /out, /keep), for a unit or a build of its own
-  chmod -R u+w "$EXCHANGE" 2>/dev/null; rm -rf "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep"
+  chmod -R u+w "$EXCHANGE" 2>/dev/null; rm -rf "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" "$EXCHANGE/out.safe"
   mkdir "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" && chmod 777 "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep"
   # (777 for the containers' user 65534, inside a work folder of 700: no other account of the machine reaches them)
 }
@@ -196,10 +214,15 @@ run_container() {
             --mount "type=bind,source=$(host_path "$EXCHANGE/in"),target=/in,readonly"
             --mount "type=bind,source=$(host_path "$EXCHANGE/out"),target=/out" -w /work)
   else
+    # (what the unit's code wrote, copied out here first: plain files alone, a link or any other kind of file refused,
+    # bounded in count and size; the trusted side reads that copy, never what the unit left; its word made afresh)
+    rm -f "$EXCHANGE/keep/word"
+    safe_out || { CALL_FAILED=1; return 2; }
+    TRUSTED_RUNS=$((TRUSTED_RUNS + 1))
     mounts=(--mount "type=bind,source=$(host_path "$PUBLISHED_TREE"),target=/base,readonly"
             --mount "type=bind,source=$(host_path "$EXCHANGE/in"),target=/in"
             --mount "type=bind,source=$(host_path "$EXCHANGE/keep"),target=/keep"
-            --mount "type=bind,source=$(host_path "$EXCHANGE/out"),target=/out,readonly" -w /base)
+            --mount "type=bind,source=$(host_path "$EXCHANGE/out.safe"),target=/out,readonly" -w /base)
     [ -z "$HELD_OUT" ] || mounts+=(--mount "type=bind,source=$(host_path "$WORK/held-out"),target=/held-out,readonly")
   fi
   aside "$UNIT_SECONDS" docker run --rm --name "$name" --label "$LABEL" --init --pids-limit "$PIDS" --memory "$MEMORY" \
@@ -229,12 +252,15 @@ aside() {  # aside SECONDS COMMAND…: the command in the background, its output
 }
 
 bounded() {  # bounded SECONDS COMMAND…: the command, its input and output the caller's, killed past SECONDS (124)
+  # with what it started (its own process group)
   local seconds="$1" pid waited=0
   shift
+  set -m
   "$@" &
   pid=$! ASIDE_PID=$!
+  set +m
   while kill -0 "$pid" 2>/dev/null; do
-    [ "$waited" -lt "$seconds" ] || { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 124; }
+    [ "$waited" -lt "$seconds" ] || { kill -TERM -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 124; }
     sleep 1 & wait $!
     waited=$((waited + 1))
   done
@@ -283,6 +309,7 @@ stop_all() {  # every container this check started, removed in one call; what it
   [ -z "${WORK:-}" ] || { cd / 2>/dev/null; chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"; WORK=""; }
 }
 
-SANDBOX_COUNT=0 CALL_FAILED=0 ASIDE_PID="" WORK="" TREE="" PUBLISHED_TREE="" EXCHANGE="" IMAGE="" LOG="" RUN_ID="" LABEL="" WORD_FILE=""
+SANDBOX_COUNT=0 CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0 ASIDE_PID="" WORK="" TREE="" PUBLISHED_TREE="" EXCHANGE="" IMAGE="" LOG="" RUN_ID="" LABEL="" WORD_FILE=""
 LOG_MOST=33554432  # the log's most, 32 MiB: past it, its newest mebibyte is kept
+OUT_FILES_MOST=10000 OUT_BYTES_MOST=1073741824  # what the unit may leave in /out for the trusted side: files, bytes
 main "$@"; exit

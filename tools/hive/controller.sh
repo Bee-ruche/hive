@@ -20,6 +20,7 @@ set -u
 export LC_ALL=C
 
 stop() { echo "controller.sh: $1" >&2; exit 2; }
+file_sha256() { if command -v sha256sum > /dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi | cut -c1-64; }
 
 confirm() {  # confirm WHAT: the person's own yes, typed at their terminal; no terminal (an AI's shell, a schedule): refused
   local said=""
@@ -57,6 +58,10 @@ case "$command" in
   digest)
     [ $# -eq 0 ] || stop "digest takes the project alone"
     found="$(digest)" || exit 2
+    check="$(grep -a -m 1 '^private_check=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
+    if [ -n "$check" ] && [ -f "$base.check-confirmed" ] && [ "$(file_sha256 "$check" 2>/dev/null)" != "$(head -n 1 "$base.check-confirmed")" ]; then
+      stop "the private check changed since you read it: controller.sh set $project private_check=$check shows it again, for your yes"
+    fi
     confirm "The digest of $conf and of the private check it names, for the schedule entry you install."
     printf 'digest %s\n' "$found"
     printf 'the schedule (os-scheduler): bash %s/controller-run.sh %s --digest %s\n' "$here" "$project" "$found"
@@ -84,6 +89,9 @@ case "$command" in
       fi
     fi
     confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
+    # (the private check the person read and said yes to: its bytes' SHA-256, which digest and the tick hold it to)
+    if [ "$key" = private_check ] && [ -n "$value" ]; then file_sha256 "$value" > "$base.check-confirmed.new" && mv -f "$base.check-confirmed.new" "$base.check-confirmed" \
+      || stop "the private check's SHA-256 could not be kept"; fi
     # One set at a time; the new config made beside the old one and put in its place by a rename; the old one kept to put back.
     mkdir "$base.set-lock" 2> /dev/null || stop "another set of this project goes ($base.set-lock: remove it if none does)"
     trap 'rm -f "${new:-}"; rmdir "$base.set-lock" 2> /dev/null' EXIT

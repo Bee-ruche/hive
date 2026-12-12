@@ -32476,6 +32476,8 @@ if args[:1] == ["run"]:
     print("the project's own output, which never reaches the check's")
     mounts = {a.split(",target=")[1].split(",")[0]: a.split("source=")[1].split(",")[0] for a in args if a.startswith("type=bind,")}
     unit = "/work" in mounts
+    if unit and os.environ.get("FAKE_PLANT"):  # (the unit's code leaves a link where its answers go: to what it must never read)
+        os.symlink("/held-out", os.path.join(mounts["/out"], "answers"))
     if not unit and "/keep" in mounts and any("/keep/word" in a for a in args) and os.environ.get("FAKE_WORD", "same") != "none":
         open(os.path.join(mounts["/keep"], "word"), "w").write(os.environ.get("FAKE_WORD", "same") + "\n")
     time.sleep(int(os.environ.get("FAKE_RUN_SLEEP", "0")))
@@ -32564,7 +32566,8 @@ check_unit() {
         for more, why in (({"FAKE_RUN_CODE": "125"}, "Docker that could not run it"), ({"FAKE_RUN_CODE": "137"}, "a kill"),
                           ({"FAKE_WORD": "none"}, "no word written"), ({"FAKE_WORD": "maybe"}, "another word"),
                           ({"FAKE_UNIT_CODE": "1"}, "the unit's call failed, and the comparison says the same"),
-                          ({"FAKE_INFO_FAILS_AT": "2"}, "Docker dropped during the unit")):
+                          ({"FAKE_INFO_FAILS_AT": "2"}, "Docker dropped during the unit"),
+                          ({"FAKE_PLANT": "1"}, "a link planted in /out, which the trusted side would follow")):
             with self.subTest(why=why):
                 (self.tmp / "info-count").unlink(missing_ok=True)
                 code, word, err = self.run_check(self.accepted, self.published, more=more)
@@ -32641,6 +32644,8 @@ check_unit() {
         self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT same-paths\n"))
         self.fill(filled=self.FILLED.replace("  sandbox_trusted sh -c 'echo cases", "  return 0\n  sandbox_trusted sh -c 'echo cases"))
         self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT nothing-run\n"), "a unit no container ran: never a pass")
+        self.fill(filled=self.FILLED.replace("  sandbox_trusted sh -c 'echo cases", "  sandbox sh -c true only \"$1\"; return 0\n  sandbox_trusted sh -c 'echo cases"))
+        self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT unit-unchecked\n"), "no trusted comparison read same: never a pass")
         shutil.rmtree(self.home / ".hive/controller/owner__toy.check-clone", ignore_errors=True)
         (self.home / ".hive/controller/owner__toy.check-clone").mkdir()
         self.fill()
@@ -32838,6 +32843,12 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual(code, 0, (out, err))
         self.assertIn('PROJECT="Bee-ruche/toy"  # written for this project', out, "the part written for the project, shown before the yes")
         self.assertNotIn("stop_containers()", out, "the hive's own part is not what the person is asked about")
+        self.conf(private_check=str(filled))
+        code, out, err = self.tool("set", self.P, f"private_check={filled}")
+        filled.write_text(filled.read_text() + "# a line written after the person's yes\n")
+        code, out, err = self.tool("digest", self.P)
+        self.assertEqual(code, 2, "the check changed since the person read it: no digest")
+        self.assertIn("changed since you read it", err)
 
     def test_release_is_the_persons_at_their_terminal(self):
         commit = "d" * 40
