@@ -635,9 +635,10 @@ class Judgement:
             m = self.timed(self.bare, ["/chrono/gate", f"/in/{name}", f"/out/{wanted}", "/program/run", phase], self.sees(root), 2,
                            seconds, cpu_most, blame, what)
             written = left(os.path.join(root, "out"), wanted, most, blame, f"{what}: /out/{wanted}")
-        finally:
-            container.mount_point("umount", root)
-            os.rmdir(root)
+        except BaseException:  # (what is in flight, a refusal or the judge's stop, stays what it is: container.give_back)
+            container.give_back(root, quiet=True, what="a phase's memory file system", then="the judgement's own outcome stands")
+            raise
+        container.give_back(root, what="a phase's memory file system")
         if written is None:
             raise blame(f"{what} left no /out/{wanted}")
         return written, m
