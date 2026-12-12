@@ -1089,7 +1089,9 @@ within that bound notifies nobody.
 for every item newly due. The watchdog speaks each hour, for an item due too long. Both write the same issue, so a
 project has one or the other. A caller that has the signal's job takes it out (the job, with its `signal.yml` line) when
 it adds the watchdog. While a workflow of the published branch still calls `signal.yml`, the watchdog's job fails and
-writes nothing. The signal itself is unchanged, and keeps working for projects that call it.
+writes nothing. It also fails while a file of `.github/workflows/` named `*.yml` or `*.yaml` cannot be read (a link, a
+folder, more than a MiB), since it cannot tell then. It reads each such file line by line: a `uses:` split over two
+lines, or a copy of the signal under another name, is not seen. The signal itself is unchanged, and keeps working for projects that call it.
 
 **Setting it up.** It is a change of `.github/`, reviewed as any other:
 - copy [examples/project/.github/workflows/watchdog.yml](../examples/project/.github/workflows/watchdog.yml) to the
@@ -1104,7 +1106,7 @@ In its first hour it makes the issue, which GitHub notifies once, and closes it 
 that long. That one notice says the watchdog is in place.
 
 **`alarm_hours`.** It is read from `hive/controller.json` on the published branch: the standing orders, the person's file,
-changed only by a pull request they merge. It is a whole number of hours, from 1 to 168, and 6 when the file or the key
+changed only by a pull request they merge. The orders' other keys are the controller's, not the watchdog's. It is a whole number of hours, from 1 to 168, and 6 when the file or the key
 is absent. Any other value counts as 6, and a NOTE line in the issue's text says so. The file's text is never printed.
 
 **What it may do, and what it reads.** The job's token writes the repository's issues and reads its contents, nothing
@@ -1134,11 +1136,11 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
   nobody.
 - **A reading that failed:** it is an item of its own, due from the hour it was first seen. That is a CANNOT line of
   due's (`cannot:<item>`), due ending otherwise than it ends (`cannot:due`), a line of another shape (`cannot:shape`),
-  or a feed whose time is unreadable or more than an hour ahead (`cannot:feed`). The watchdog then keeps every key the
-  issue listed, with its instant, and shows each on a `KEPT` line. A failure never reads as « nothing due », and one
+  or a feed whose time is unreadable or more than an hour ahead (`cannot:feed`). A state branch with no `feed.json` yet is
+  quiet, as before a first run. The watchdog then keeps every key the issue listed, with its instant, and shows each on a `KEPT` line. A failure never reads as « nothing due », and one
   that lasts `alarm_hours` is said.
 - **What it cannot do fails its job:** GitHub not answering, an answer of another shape, more than 150 keys, or the signal
-  called beside it. The workflow's page shows the failure. GitHub may also e-mail the account the schedule is attributed
+  called beside it (or a workflow file it cannot read). The workflow's page shows the failure. GitHub may also e-mail the account the schedule is attributed
   to (the last to change its `cron:` line), as that account's notification settings say.
 
 **What it cannot say.**
@@ -1147,13 +1149,15 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
   That is a reminder to the person, whose they are.
 - **Troubles:** due's `trouble` is an event, not a state. Offline and with no `--since`, due prints none, and the
   watchdog never says one. The controller reads them.
+- **Keys that move:** a key that names a changing value (the backlog's counts, a run's id) is a new key when the value
+  changes, and its time starts again. A shortfall that moves every hour may never be said.
 - **Runs, pull requests and the window:** offline, due reads none of them. A failed run is no item here; a feed that
   stops moving is.
 - **A dead controller with nothing due:** it harms nothing, and nothing is said.
 - **GitHub's own schedule:** GitHub starts scheduled workflows when it can, so an hour may come late or be dropped. An
   item may be said some hours after `alarm_hours`. GitHub disables a public repository's schedules after 60 days without
-  activity. The runs' commits to `hive-state` keep it active, so that can happen only once the runs have stopped too,
-  and the stale feed has been said before.
+  activity. The runs' commits to `hive-state` are expected to count as activity (not yet seen for real). If they do,
+  that can happen only once the runs have stopped too, and the stale feed has been said long before.
 
 ## The project's page, after each run
 
