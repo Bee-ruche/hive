@@ -14018,11 +14018,11 @@ def due_askable(project):
     and what the tick's host asks with its own gh (tools/hive/due-tick.sh holds the same pattern, and the tests hold the
     two to each other)."""
     name = re.escape(project)
-    value = r"[A-Za-z0-9._/%-]{1,600}"
-    return re.compile(rf"repos/{name}/(?:actions/runs/[0-9]{{1,20}}/jobs\?per_page=100|pulls/[0-9]{{1,10}}"
+    value = r"[A-Za-z0-9._/%-]+"  # (no count above 255: the tick's bash on Windows takes none; the whole is 2000 at most)
+    return re.compile(rf"(?=[\s\S]{{1,2000}}\Z)repos/{name}/(?:actions/runs/[0-9]{{1,20}}/jobs\?per_page=100|pulls/[0-9]{{1,10}}"
                       rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&per_page=100&page=[0-9]{{1,2}}"
                       rf"|actions/workflows/[A-Za-z0-9._-]{{1,100}}(?:/runs\?branch={value}&per_page=[0-9]{{1,3}})?"
-                      rf"|pulls\?state=open&base={value}&head=[A-Za-z0-9._/%:-]{{1,700}}&per_page=100)\Z")
+                      rf"|pulls\?state=open&base={value}&head=[A-Za-z0-9._/%:-]+&per_page=100)\Z")
 
 
 class DueAnswers:

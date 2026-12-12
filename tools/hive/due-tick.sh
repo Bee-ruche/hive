@@ -108,8 +108,9 @@ ASK_MOST=120        # --gh: the most questions one tick asks GitHub
 ANSWER_BYTES=8388608  # --gh: the most one answer may weigh (due's own bound, DUE_ANSWER_BYTES)
 
 askable() {  # askable PROJECT PATH: status 0 when PATH is a question due asks of PROJECT (hive.py due_askable: the same pattern)
-  local name="${1//./\\.}" value='[A-Za-z0-9._/%-]{1,600}'
-  [[ "$2" =~ ^repos/$name/(actions/runs/[0-9]{1,20}/jobs\?per_page=100|pulls/[0-9]{1,10}|actions/runs\?head_sha=[0-9a-f]{40}\&event=pull_request\&branch=$value\&per_page=100\&page=[0-9]{1,2}|actions/workflows/[A-Za-z0-9._-]{1,100}(/runs\?branch=$value\&per_page=[0-9]{1,3})?|pulls\?state=open\&base=$value\&head=[A-Za-z0-9._/%:-]{1,700}\&per_page=100)$ ]]
+  local name="${1//./\\.}" value='[A-Za-z0-9._/%-]+'  # (no count above 255: Git Bash's regular expressions take none)
+  [ "${#2}" -le 2000 ] || return 1
+  [[ "$2" =~ ^repos/$name/(actions/runs/[0-9]{1,20}/jobs\?per_page=100|pulls/[0-9]{1,10}|actions/runs\?head_sha=[0-9a-f]{40}\&event=pull_request\&branch=$value\&per_page=100\&page=[0-9]{1,2}|actions/workflows/[A-Za-z0-9._-]{1,100}(/runs\?branch=$value\&per_page=[0-9]{1,3})?|pulls\?state=open\&base=$value\&head=[A-Za-z0-9._/%:-]+\&per_page=100)$ ]]
 }
 
 sha256_of() {  # sha256_of TEXT: its SHA-256 (sha256sum, or shasum on macOS)

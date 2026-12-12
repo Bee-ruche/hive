@@ -30827,7 +30827,9 @@ print(json.dumps({"asked": path}))
                  f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:stable&per_page=100", f"repos/{P.upper()}/pulls/12",
                  f"repos/{P}/pulls/12/merge", f"repos/{P}/pulls/12?x=1", f"repos/Bee-ruche/toyxjs/pulls/12", f"repos/{P}/pulls/12\n",
                  f"repos/{P}/actions/runs?head_sha={'a' * 39}&event=pull_request&branch=x&per_page=100&page=1", "user",
-                 f"repos/{P}/actions/workflows/hive.yml/runs?branch=st$able&per_page=20", f"repos/{P}/pulls/12 ", f" repos/{P}/pulls/12"]
+                 f"repos/{P}/actions/workflows/hive.yml/runs?branch=st$able&per_page=20", f"repos/{P}/pulls/12 ", f" repos/{P}/pulls/12",
+                 f"repos/{P}/pulls?state=open&base={'b' * 1500}&head=Bee-ruche:{'h' * 400}&per_page=100",
+                 f"repos/{P}/pulls?state=open&base={'b' * 1700}&head=Bee-ruche:{'h' * 400}&per_page=100"]
         text = self.SCRIPT.read_text()
         function = re.search(r"^askable\(\) \{.*?^\}", text, re.M | re.S).group(0)
         for path in paths:
