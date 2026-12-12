@@ -40,8 +40,10 @@ case "$gh" in *[\"\\\$\`]*) line CANNOT "commit=$sha" "gh's path holds a quote, 
 lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 bare="$HOME/.hive/controller/${lower/\//__}.revert.git"
 # (only an acceptance the tick's own private check failed: its word kept in .checked/, by the tick alone)
-grep -q -s -E '^fail ' "$HOME/.hive/controller/${lower/\//__}.checked/$sha"-* \
-  || line REFUSED "commit=$sha state=not-failed" "the tick's private check holds no FAIL of this commit: nothing to revert" 2
+# (its newest word, against whichever published tip: a FAIL against an old tip that a later check passed is no FAIL)
+newest="$(ls -t "$HOME/.hive/controller/${lower/\//__}.checked/$sha"-* 2>/dev/null | head -n 1)"
+[ -n "$newest" ] && grep -q -s -E '^fail ' "$newest" \
+  || line REFUSED "commit=$sha state=not-failed" "the tick's private check holds no FAIL of this commit as its last word: nothing to revert" 2
 short="${sha:0:12}"
 
 ask() {  # ask VAR PATH JQ: one GET by gh; its answer in VAR, or CANNOT

@@ -218,14 +218,18 @@ own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <mer
 # the person releases it (controller.sh release, with their yes at their terminal).
 controller_gate() {  # controller_gate COMMIT: returns where no controller runs here, or the publication may go on; else ends
   local base said commits c total
-  base="$HOME/.hive/controller/${lower/\//__}"
+  base="${HOME:-}/.hive/controller/${lower/\//__}"
   if [ -z "${HOME:-}" ] || [ ! -f "$base.conf" ]; then
     # (no controller here: the architect's own publication, unless the project has a controller, whose orders are on its
-    # published branch: then a publication is that controller's, made on its machine)
-    if "$gh" api --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq .type > /dev/null 2>&1; then
+    # published branch: then a publication is that controller's, made on its machine. Only GitHub's 404 says there is
+    # none: any other failure to ask is no answer)
+    if said="$("$gh" api --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq .type 2>&1)"; then
       line CANNOT publish "commit=$1 state=no-controller-here" "the project has a controller (hive/controller.json): its publications are made where its config is, by its tick and its session" 2
     fi
-    return 0
+    case "$said" in
+      *"HTTP 404"*) return 0 ;;
+      *) line CANNOT publish "commit=$1 state=controller-unread" "GitHub did not say whether the project has a controller (hive/controller.json): try again" 2 ;;
+    esac
   fi
   said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
   [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)

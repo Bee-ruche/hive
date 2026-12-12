@@ -14666,7 +14666,7 @@ def due_daily(out, args, project, repo):
     else:
         unseen = sorted({check for word, check in found.said if word == "CANNOT"} - {check for check, _ in REPOSITORY_SETTINGS})
         if unseen:
-            out.say("CANNOT", "doctor", [("cannot", len(unseen))], "checks the doctor could not see today (GitHub's answers with no "
+            out.say("CANNOT", "doctor", [("cannot", len(unseen)), ("checks", ",".join(unseen))], "checks the doctor could not see today (GitHub's answers with no "
                     "account, a file it could not read): the day is not read; the tick reads it again an hour later")
         failing = sorted({(check, word) for word, check in found.said if word in ("MISSING", "WRONG")})
         for check, word in failing[:DUE_SAME_MOST]:
