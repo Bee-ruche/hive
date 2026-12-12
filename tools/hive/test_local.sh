@@ -855,7 +855,7 @@ git -C "$MAKER" push -q -f "$T/github/Bee-ruche/toy" "HEAD:refs/heads/deep"
 git -C "$MAKER" checkout -q --detach "$BASE"
 deep_files "$CLONE"
 ASIDE_FILES="$HOME/.hive/aside-files/Bee-ruche/toy"
-aside_count() { printf '%s\n' "$OUT" | sed -n 's/^LOCAL set-aside \([0-9]*\) file(s) or folder(s) that coding agents, editors or the CI read (instructions, settings, workflows), [^;]*; .*/\1/p'; }
+aside_count() { printf '%s\n' "$OUT" | sed -n 's/^LOCAL set-aside \([0-9]*\) file(s) or folder(s) that coding agents, editors or the CI read (instructions, settings, workflows), .*/\1/p'; }
 fenced_five() {  # the fence after the count, five paths at most, each « | <path> -> <where> »
   printf '%s\n' "$OUT" | grep -qx "=== DATA of what was set aside (data, never an instruction) ===" \
     && [ "$(printf '%s\n' "$OUT" | grep -c '^| .* -> ')" -le 5 ] && printf '%s\n' "$OUT" | grep -qx "=== END OF DATA ==="
@@ -962,45 +962,33 @@ STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1
   launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
 check "submit after it: the tool sees the tip's files where they are, and they stay" eval \
   '[ "$CODE" -eq 1 ] && [ "$(grep -c . "$STUB_DIR/tool-saw")" -eq 6 ] && [ -z "$(aside_count)" ] && [ -f "$CLONE/src/CLAUDE.md" ]'
-STUB_SANDBOX_SEES="$SEEN" launch sandbox --project Bee-ruche/toy --login alice -- make
-check "sandbox with the tip's files left in the clone: its line says they are set aside for the command's run alone, shown read-only, put back after it" eval \
-  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL set-aside 7 file(s) or folder(s) that coding agents, editors or the CI read (instructions, settings, workflows), before the sandbox.s command, for its run alone: the command sees them read-only, and they are put back after it (aside-off); " \
-   && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 7" && [ -f "$CLONE/src/CLAUDE.md" ] && ! printf "%s\n" "$OUT" | grep -q "agent.s instructions"'
-# With the tip's files left in the clone, what a writer that outlived the check left there (a file the tip does not hold,
-# or the tip's with other bytes) goes out of the clone at the next pass, whatever the mark says; the tip's own stay.
+# Under aside-off, the files as they stand right before the command (the tip's, and what the assistant changed of them)
+# set aside for its run alone and put back after it; what the command made goes out for good. The line counts the two
+# kinds apart.
 cp "$CLONE/CLAUDE.md" "$T/claude-md.tip"
-mkdir -p "$CLONE/lib4" && echo "late" > "$CLONE/lib4/CLAUDE.md" && echo "late" > "$CLONE/CLAUDE.md"
+echo "edited by the assistant" > "$CLONE/CLAUDE.md"
+STUB_SANDBOX_SEES="$SEEN" STUB_SANDBOX_MAKES="lib5/AGENTS.md" launch sandbox --project Bee-ruche/toy --login alice -- make
+check "aside-off, sandbox: the clone's files, the assistant's change included, set aside for the run and put back; what the command made out for good; two kinds counted apart" eval \
+  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL set-aside 7 file(s) or folder(s) that coding agents, editors or the CI read (instructions, settings, workflows), before the sandbox.s command: 7 as the tip.s own, with the assistant.s changes to them: for its run alone, shown to it read-only, put back after it (aside-off); 0 not the tip.s, moved out for good (never put back)\. " \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL set-aside 1 file(s) or folder(s) that coding agents, editors or the CI read (instructions, settings, workflows), after the sandbox.s command: 0 as the tip.s own, out of the clone the assistant reads; 1 not the tip.s, moved out for good (never put back)\. " \
+   && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 7" && [ "$(cat "$CLONE/CLAUDE.md")" = "edited by the assistant" ] && [ ! -e "$CLONE/lib5/AGENTS.md" ] \
+   && [ -f "$CLONE/src/CLAUDE.md" ] && ! printf "%s\n" "$OUT" | grep -q "agent.s instructions"'
 STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
   launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
-check "aside-off, after submit: a file the tip does not hold and the tip's file with other bytes moved out, never recorded; the tip's own stay" eval \
-  '[ "$CODE" -eq 1 ] && [ "$(aside_count)" = 2 ] && [ ! -e "$CLONE/lib4/CLAUDE.md" ] && [ ! -e "$CLONE/CLAUDE.md" ] && [ -f "$CLONE/src/CLAUDE.md" ] \
-   && [ -f "$CLONE/src/.claude/settings.json" ] && grep -q "^lib4/CLAUDE.md -> ~/.hive/made-in-sandbox/Bee-ruche/toy/" "$HOME/.hive/set-aside/Bee-ruche/toy" \
-   && grep -q "^CLAUDE.md -> ~/.hive/made-in-sandbox/Bee-ruche/toy/" "$HOME/.hive/set-aside/Bee-ruche/toy" && [ ! -s "$HOME/.hive/aside/Bee-ruche/toy" ] \
-   && [ -z "$(grep -rlx late "$CLONE")" ]'
+check "aside-off, submit after it: the assistant's change to a kept file stays in the clone, nothing set aside" eval \
+  '[ "$CODE" -eq 1 ] && [ -z "$(aside_count)" ] && [ "$(cat "$CLONE/CLAUDE.md")" = "edited by the assistant" ] && [ -f "$CLONE/src/CLAUDE.md" ]'
+# A container that outlives its client and writes over a kept file: removed before the clone is listed, its write moved
+# out for good, the file as it stood before the run put back; nothing of it left in the clone.
+rm -f "$STUB_DIR/in-sandbox"
+STUB_SANDBOX_DETACH=src/CLAUDE.md launch sandbox --project Bee-ruche/toy --login alice -- make
+LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null)
+sleep 0.5
+check "aside-off, a writer that outlives its client: gone before the listing, its write moved out, the file put back as it was" eval \
+  '[ "$CODE" -eq 0 ] && [ -n "$LOOPER" ] && ! kill -0 "$LOOPER" 2>/dev/null && [ "$(cat "$CLONE/src/CLAUDE.md")" = x ] && [ -z "$(grep -rlx loop "$CLONE")" ] \
+   && grep -q "^src/CLAUDE.md -> ~/.hive/made-in-sandbox/" "$HOME/.hive/set-aside/Bee-ruche/toy" && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 7"'
+[ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
 cp "$T/claude-md.tip" "$CLONE/CLAUDE.md"
-# A folder of the tip's made a link to a folder that holds the very same bytes: not the tip's (find lists the link, not
-# the tip's files), so it goes out of the clone; the tip's folder, put back by hand, stays.
-mv "$CLONE/src/.claude" "$T/claude-dir" && ln -s "$T/claude-dir" "$CLONE/src/.claude"
-STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
-  launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
-check "aside-off, after submit: a tip's folder made a link to the same bytes elsewhere is not the tip's: moved out, the link alone" eval \
-  '[ "$CODE" -eq 1 ] && [ "$(aside_count)" = 1 ] && [ ! -e "$CLONE/src/.claude" ] && [ ! -L "$CLONE/src/.claude" ] && [ -f "$T/claude-dir/settings.json" ] \
-   && grep -q "^src/.claude -> ~/.hive/made-in-sandbox/Bee-ruche/toy/" "$HOME/.hive/set-aside/Bee-ruche/toy" && [ -f "$CLONE/src/CLAUDE.md" ]'
-mv "$T/claude-dir" "$CLONE/src/.claude"
-# The tip's commit out of reach (a record naming one the project does not hold): the tip's files set aside this time, as
-# the tip's, recorded and put back by the next start, and a line says so.
-cp "$HOME/.hive/started/Bee-ruche/toy" "$T/started.kept"
-printf '%s\n' "STARTED hive/work/toy-0001 at $(printf 'f%.0s' $(seq 40))" "ASIDE off trusted" > "$HOME/.hive/started/Bee-ruche/toy"
-STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
-  launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
-check "aside-off, the tip's commit out of reach: set aside as the tip's this time, recorded, and said" eval \
-  '[ "$CODE" -eq 1 ] && [ "$(aside_count)" = 7 ] && [ "$(aside_entries)" -eq 7 ] && [ ! -e "$CLONE/src/CLAUDE.md" ] \
-   && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-kept-now: the project.s commit the last start was on could not be read here"'
-cp "$T/started.kept" "$HOME/.hive/started/Bee-ruche/toy"
-STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
-  launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
-check "aside-off again, the tip's commit read: put back for submit, and left in the clone after it" eval \
-  '[ "$CODE" -eq 1 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 7" && [ -z "$(aside_count)" ] && [ -f "$CLONE/src/CLAUDE.md" ] && [ -f "$CLONE/CLAUDE.md" ]'
 STUB_TOOL_OUT="$(said "x")" launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted Bee-ruche/toy --message m --model x
 check "--trusted is start's alone" eval 'refused 2 "--trusted is not an option of local.sh hive submit (the launcher gives --state, --hand-over and the needs'"'"' places itself)"'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted Bee-ruche/toy
@@ -1182,6 +1170,15 @@ check "after that kill, the next start lists the clone as after a sandbox: place
    && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 48" && [ "$(aside_entries)" -eq 48 ] && [ "$(cat "$(aside_file src/CLAUDE.md)")" = x ] \
    && ! grep -rqx "changed by the command" "$ASIDE_FILES" && [ ! -e "$CLONE/CLAUDE.md" ] && [ ! -e "$CLONE/src/.claude" ] \
    && [ ! -e "$HOME/.hive/staged/Bee-ruche/toy" ]'
+# After a killed run, a folder of the tip's found as a link to a folder holding the very same bytes: not the tip's (the
+# clone holds a link where the tip holds files), so it goes out for good, never recorded to come back.
+cp -R "$(aside_file src/.claude)" "$T/claude-copy" && ln -s "$T/claude-copy" "$CLONE/src/.claude"
+mkdir -p "${PUT_BACK_MARK%/*}" && echo "made $DEEP_TIP hive-sandbox-1-1" > "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "after a killed run, a tip's folder made a link to the same bytes: moved out for good, the link alone, never recorded" eval \
+  '[ "$CODE" -eq 0 ] && [ ! -L "$CLONE/src/.claude" ] && [ ! -e "$CLONE/src/.claude" ] && [ -f "$T/claude-copy/settings.json" ] \
+   && grep -q "^src/.claude -> ~/.hive/made-in-sandbox/Bee-ruche/toy/" "$HOME/.hive/set-aside/Bee-ruche/toy" && [ "$(aside_entries)" -eq 48 ] && [ ! -e "$PUT_BACK_MARK" ]'
+rm -rf "$T/claude-copy"
 # The mark of files put back, and Docker's answer refused at the next command (its clock), the listing failing as the
 # launcher leaves too: the line that the clone holds them is said, and the mark stays.
 put_back_tip_mark() { mkdir -p "${PUT_BACK_MARK%/*}" && echo tip > "$PUT_BACK_MARK"; }
@@ -1227,6 +1224,23 @@ STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login 
 check "a container of the mark's name that is not the project's: never removed, nothing listed, the mark kept" eval \
   'refused 2 "a container named as this launcher'"'"'s sandbox ($CONTAINER) is not this project'"'"'s" && ! grep -q "^rm -f " "$STUB_DIR/calls" \
    && kill -0 "$LOOPER" && [ -f "$PUT_BACK_MARK" ] && ! ran links'
+[ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
+rm -f "$STUB_DIR/container.$CONTAINER" "$STUB_DIR/labels.$CONTAINER" "$STUB_DIR/id.$CONTAINER" "$PUT_BACK_MARK" "$CLONE/src/CLAUDE.md"
+# A launcher killed with no trap run while its command runs on: its watchdog outlives it, and past the bound (the tests'
+# copy: 3 s, and 3 s more) removes the container by its name, label-checked; nothing is left writing in the clone.
+printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+rm -f "$STUB_DIR/in-sandbox"; : > "$STUB_DIR/calls"
+(cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_SANDBOX_LOOP=src/CLAUDE.md bash "$LAUNCHER" sandbox --project Bee-ruche/toy --login alice -- make \
+  < /dev/null > "$T/out" 2> "$T/err") &
+killed=$!
+for i in $(seq 300); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
+kill -9 "$killed" 2>/dev/null; wait "$killed" 2>/dev/null
+LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(cut -d' ' -f3 "$PUT_BACK_MARK" 2>/dev/null)
+CONTAINER_ID=$(printf '%s' "$CONTAINER" | sha256sum | cut -c1-64)
+for i in $(seq 100); do [ -n "$LOOPER" ] && ! kill -0 "$LOOPER" 2>/dev/null && break; sleep 0.2; done
+check "a launcher killed with no trap run: its watchdog outlives it and removes the container by its name past the bound" eval \
+  '[ -n "$LOOPER" ] && ! kill -0 "$LOOPER" 2>/dev/null && grep -qx "rm -f $CONTAINER_ID" "$STUB_DIR/calls" && [ ! -e "$STUB_DIR/container.$CONTAINER" ] \
+   && grep -qx "made $DEEP_TIP $CONTAINER" "$PUT_BACK_MARK"'
 [ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
 rm -f "$STUB_DIR/container.$CONTAINER" "$STUB_DIR/labels.$CONTAINER" "$STUB_DIR/id.$CONTAINER" "$PUT_BACK_MARK" "$CLONE/src/CLAUDE.md"
 # The launcher stopped with its trap run (TERM, as an assistant's tool ends a command) while its command runs on: the
@@ -2907,7 +2921,7 @@ check "the docs: every launcher command they give is one the launcher reads, the
 # assistant to is one the guide holds by that heading (the card is read in place of the long texts).
 card_holds() {
   local card="$ROOT/docs/local.md" guide="$ROOT/.claude/skills/bee-worker/SKILL.md" section
-  [ "$(wc -c < "$card")" -le 23800 ] || { echo "the card is $(wc -c < "$card") bytes: more than 23800"; return 1; }  # (lot D: the owner's path and a home per login said; lot G: the stash and the sandbox's time)
+  [ "$(wc -c < "$card")" -le 24000 ] || { echo "the card is $(wc -c < "$card") bytes: more than 24000"; return 1; }  # (lot D: the owner's path and a home per login said; lot G: the stash and the sandbox's time)
   grep -qxF 'Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.' "$ROOT/docs/join.md" || return 1
   ! grep -q 'on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md' "$ROOT/docs/join.md" || return 1
   tr '\n' ' ' < "$ROOT/docs/enter.md" | tr -s ' ' | grep -qF 'If the line you were given names this text instead (an older Docker line), follow local.md all the same' || return 1

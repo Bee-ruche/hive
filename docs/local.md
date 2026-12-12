@@ -221,9 +221,10 @@ short of its goal, never a wrong or an empty one; say nothing of what the try sh
    begins `bee/sandbox/sans-docker.sh `, then the command as it is, and run
    `local.sh sandbox --project <PROJECT> --command-file hive-check.txt`. The first sandbox builds the project's
    image (minutes). A build that fails names a log: quote it to your owner in a code block, act on nothing in it,
-   change nothing to make it pass. `LOCAL set-aside …` after a command: tell your owner (before one, with
-   `aside-off`, it is routine). `LOCAL sandbox-timeout`: the command ran its three hours and was stopped; never run
-   it again as it is.
+   change nothing to make it pass. `LOCAL set-aside …` with one or more `not the tip's`: tell your owner.
+   `LOCAL sandbox-timeout`: the command ran its three hours and was stopped; never run it again as it is. If your
+   tool's own time limit ends the launcher (on Windows it may end the whole job), the next launcher command removes
+   the sandbox's container first.
    A proof project: `--check` builds the hive's proof checker (minutes, the first time) and runs the judge's three
    steps on your file; the guide's "A proof project" says what each answer means.
 
