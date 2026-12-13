@@ -549,8 +549,9 @@ by `cutter.sh publish`.
 commit `hive/pins.json` advises on the hive's main for `why=advised`, the hive's main for `judge` and `old`), both taken
 from the DUE line as it gives them, never from a file of the hive's clone: the clone sits at the advised commit, and its
 own `hive/pins.json` may name an older one (the first real runs read it, and a pin read against itself told nothing).
-`role.sh` refuses a `--to` that is the pin itself or no later commit of the hive. For
-`hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. Its guide:
+`role.sh` refuses a `--to` that is the pin itself, no later commit of the hive, or no commit of the hive's main as the
+tick last fetched it, and a `--from` other than the project's own pin (the one commit the `uses:` lines of its published
+branch name). For `hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. Its guide:
 [`docs/roles/pin-reader.md`](roles/pin-reader.md). It reads the one file `role.sh` makes for it, the hive's
 `git diff <pin> <that commit>` of what the project calls (`tools/judge/`, `.github/workflows/`, `tools/hive/watchdog.sh`,
 `examples/project/`), adversarially, as a change of the judge; no command, no network, no account. It opens nothing: the

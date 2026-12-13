@@ -32366,6 +32366,32 @@ print("{}")
             return found
         self.assertEqual(alive(), [], "no toucher outlives its tick")
 
+    def test_two_ticks_on_one_dead_mark_one_alone_takes_it(self):
+        # (two ticks at once on a dead tick's mark and a take-over's lock killed half-way: each may move the lock aside, one
+        # alone makes its own and takes the mark, the other waits)
+        self.tick()
+        busy = self.dir / "bee-ruche__toy.busy"
+        where = sh(shutil.which("bash"), "-c", 'printf "where=%s %s" "$(uname -n)" "$BASH"', cwd=self.tmp).stdout
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        lock = self.dir / f"bee-ruche__toy.busy-taking-{gone.pid}"
+        busy.mkdir()
+        (busy / "owner").write_text(f"{gone.pid}\n{where}\n")
+        lock.mkdir()
+        for folder, minutes in ((busy, 6), (lock, 3)):
+            os.utime(folder, (time.time() - minutes * 60, time.time() - minutes * 60))
+        self.confirm_check()
+        (self.dir / "bee-ruche__toy.fails").unlink(missing_ok=True)
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "HIVE_CONTROLLER_ORIGIN": str(self.origin), "FAKE_SLEEP": "3", "HIVE_TICK_TOUCH_SECONDS": "1"}
+        ticks = [subprocess.Popen([shutil.which("bash"), str(self.SCRIPT), self.P, "--digest", self.digest()], env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True) for _ in range(2)]
+        said = [tick.communicate(timeout=180) for tick in ticks]
+        waited = sorted("WAIT busy" in out for out, err in said)
+        self.assertEqual(waited, [False, True], said)
+        self.assertFalse(busy.exists(), "let go by the tick that took it")
+        self.assertEqual(list(self.dir.glob("bee-ruche__toy.busy-taking*")), [], "no lock left behind")
+
     def test_a_tick_killed_leaves_its_mark_untouched(self):
         # (a tick killed with its console, its trap never run: its toucher stops at its next round, and its mark goes still,
         # for the next tick to take over)
@@ -32563,6 +32589,8 @@ class TestTheRoles(unittest.TestCase):
         sh("git", "init", "--quiet", "--bare", "-b", "stable", str(upstream), cwd=self.tmp)
         work.mkdir()
         (work / "lib.c").write_text("int x;\n")
+        (work / ".github/workflows").mkdir(parents=True)  # (its caller, pinned to the hive's commit F)
+        (work / ".github/workflows/hive.yml").write_text(f"jobs:\n  hive:\n    uses: Bee-ruche/hive/.github/workflows/hive.yml@{self.F}\n")
         sh("git", "init", "--quiet", "-b", "stable", str(work), cwd=self.tmp)
         sh("git", "add", "-A", cwd=work)
         sh("git", "commit", "--quiet", "-m", "the project", cwd=work)
@@ -32574,11 +32602,11 @@ class TestTheRoles(unittest.TestCase):
         sh("git", "symbolic-ref", "HEAD", "refs/heads/stable", cwd=upstream)
         (self.home / ".gitconfig").write_text(f'[url "{upstream}"]\n\tinsteadOf = https://github.com/{self.P}\n')
 
-    def role(self, said, *argv, more=None):
+    def role(self, said, *argv, more=None, script=None):
         (self.home / ".hive/controller/bee-ruche__toy.conf").write_text("ai=ai\nmodel_reviewer=claude-opus-5-5\n")
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), "FAKE_SAID": said,
                **(more or {})}
-        ran = subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/role.sh"), *argv], env=env, capture_output=True,
+        ran = subprocess.run([shutil.which("bash"), str(script or REGISTRY / "tools/hive/role.sh"), *argv], env=env, capture_output=True,
                              text=True, timeout=120)
         self.assertNotIn("SECRET", ran.stdout, "nothing the role wrote reaches the session")
         return ran.returncode, ran.stdout.strip()
@@ -32648,6 +32676,12 @@ class TestTheRoles(unittest.TestCase):
                                        "--to", to, "--why", "advised", "--pin", "ask")
                 self.assertEqual(code, 2, told)
                 self.assertIn(refused, told)
+        code, told = self.role(said % ("d" * 40, self.T, "safe", '"none"', "null"), "pin-reader", "--project", self.P, "--from", "d" * 40,
+                               "--to", self.T, "--why", "advised", "--pin", "ask")
+        self.assertEqual(code, 2, told)
+        self.assertIn(f"--from is not the project's pin (the « uses: » lines of its published branch name: {self.F}", told,
+                      "no other start than the project's own pin: never the hive's first commit, to cap the diff")
+
         cut = ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "no")
         said = '{"role": "cutter", "outcome": "%s", "pr": %s, "codes": [%s]}'
         self.assertEqual(self.role(said % ("opened", "41", ""), *cut), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
@@ -32657,6 +32691,50 @@ class TestTheRoles(unittest.TestCase):
                 self.assertEqual(self.role(bad, *cut)[0], 2)
         self.assertEqual(self.role("", "cutter", "--project", self.P, "--item", "toy-0007; rm", "--records-cross", "yes", "--regressions", "no")[0], 2,
                          "an item that is not a task's id")
+
+
+    def test_the_pin_reader_reads_from_the_projects_pin_up_to_a_commit_of_the_hives_main(self):
+        # (a clone of the hive as the controller's: its main fetched by the tick (FETCH_HEAD), and a commit off it)
+        hive_dir = self.tmp / "hive"
+        (hive_dir / "tools/hive").mkdir(parents=True)
+        (hive_dir / "docs/roles").mkdir(parents=True)
+        shutil.copy(REGISTRY / "tools/hive/role.sh", hive_dir / "tools/hive/role.sh")
+        (hive_dir / "docs/roles/pin-reader.md").write_text("the pin reader's guide\n")
+        sh("git", "init", "--quiet", "-b", "main", str(hive_dir), cwd=self.tmp)
+        sh("git", "add", "-A", cwd=hive_dir)
+        sh("git", "commit", "--quiet", "-m", "the pin", cwd=hive_dir)
+        pin = sh("git", "rev-parse", "HEAD", cwd=hive_dir).stdout.strip()
+        (hive_dir / "tools/judge").mkdir()
+        (hive_dir / "tools/judge/judge.py").write_text("# the judge changes\n")
+        sh("git", "add", "-A", cwd=hive_dir)
+        sh("git", "commit", "--quiet", "-m", "advised", cwd=hive_dir)
+        advised = sh("git", "rev-parse", "HEAD", cwd=hive_dir).stdout.strip()
+        sh("git", "checkout", "--quiet", "-b", "aside", pin, cwd=hive_dir)
+        (hive_dir / "tools/judge").mkdir(exist_ok=True)
+        (hive_dir / "tools/judge/judge.py").write_text("# a judge off main\n")
+        sh("git", "add", "-A", cwd=hive_dir)
+        sh("git", "commit", "--quiet", "-m", "off main", cwd=hive_dir)
+        aside = sh("git", "rev-parse", "HEAD", cwd=hive_dir).stdout.strip()
+        sh("git", "checkout", "--quiet", "--detach", advised, cwd=hive_dir)
+        (hive_dir / ".git/FETCH_HEAD").write_text(f"{advised}\t\tbranch 'main' of https://github.com/Bee-ruche/hive\n")
+        work = self.tmp / "toy"
+        sh("git", "checkout", "--quiet", "stable", cwd=work)
+        (work / ".github/workflows/hive.yml").write_text(f"jobs:\n  hive:\n    uses: Bee-ruche/hive/.github/workflows/hive.yml@{pin}\n")
+        sh("git", "commit", "--quiet", "-am", "the pin", cwd=work)
+        sh("git", "push", "--quiet", str(self.tmp / "toy.git"), "stable", cwd=work)
+        said = '{"role": "pin-reader", "from": "%s", "to": "%s", "verdict": "concern", "reasons": ["judge-changed"], "pr": null}'
+        script = hive_dir / "tools/hive/role.sh"
+        code, told = self.role(said % (pin, advised), "pin-reader", "--project", self.P, "--from", pin, "--to", advised, "--why", "advised",
+                               "--pin", "ask", script=script)
+        self.assertEqual((code, told), (0, f"ROLE pin-reader from={pin} to={advised} verdict=concern reasons=judge-changed pr=null"))
+        code, told = self.role(said % (pin, aside), "pin-reader", "--project", self.P, "--from", pin, "--to", aside, "--why", "advised",
+                               "--pin", "ask", script=script)
+        self.assertEqual(code, 2, told)
+        self.assertIn("--to is not a commit of the hive's main as the tick last fetched it", told, "never a commit off main")
+        code, told = self.role(said % (advised, advised), "pin-reader", "--project", self.P, "--from", aside, "--to", advised, "--why", "advised",
+                               "--pin", "ask", script=script)
+        self.assertEqual(code, 2, told)
+        self.assertIn("--from is not the project's pin", told)
 
 
 class TestTheControllerTable(unittest.TestCase):

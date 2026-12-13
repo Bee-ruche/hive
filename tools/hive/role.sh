@@ -115,7 +115,22 @@ case "$role" in
       # (the pin and a later commit of the hive: the DUE line's pin= and to=. One commit read against itself says nothing of
       # a move: the first real runs read a clone's own hive/pins.json, which lags behind main's, and got that)
       [ "$from" != "$to" ] || cannot "--from and --to are one commit: nothing to read (the DUE line's pin= and to=)"
+      # (--from the project's own pin: the one commit the « uses: » lines of its published branch name, read here, so that
+      # no session points the reader at another start, the hive's first commit to cap the diff; --to a commit of the hive's
+      # main as the tick last fetched it, never one off it)
+      clone="$base.review.git"
+      [ -d "$clone" ] || plain init --quiet --bare "$clone" > /dev/null 2>&1 || cannot "its clone could not be made"
+      [ "$(plain --git-dir="$clone" rev-parse --is-bare-repository 2> /dev/null)" = true ] || cannot "$clone is not a bare clone of this script's"
+      published="$(timeout 120 git ls-remote --symref "https://github.com/$project" HEAD 2> /dev/null | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p')"
+      [[ "$published" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] || cannot "the project's published branch could not be read"
+      timeout 600 env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null --git-dir="$clone" fetch --quiet --no-tags "https://github.com/$project" \
+        "+refs/heads/$published:refs/heads/published" < /dev/null > /dev/null 2>&1 || cannot "the project could not be fetched"
+      pins="$(plain --git-dir="$clone" grep -h -o -i -E 'bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}' refs/heads/published \
+        -- .github/workflows 2> /dev/null | sed 's/.*@//' | sort -u | head -n 5)"
+      [ "$pins" = "$from" ] || cannot "--from is not the project's pin (the « uses: » lines of its published branch name: $(printf '%s' "${pins:-none}" | tr '\n' ' '))"
       plain -C "$hive_dir" merge-base --is-ancestor "$from" "$to" 2> /dev/null || cannot "--to is not a later commit of the hive than --from (the DUE line's to=)"
+      plain -C "$hive_dir" merge-base --is-ancestor "$to" FETCH_HEAD 2> /dev/null \
+        || cannot "--to is not a commit of the hive's main as the tick last fetched it (the DUE line's to=)"
       plain -C "$hive_dir" diff --no-ext-diff --no-textconv --stat --patch "$from" "$to" -- tools/judge .github/workflows tools/hive/watchdog.sh \
         examples/project 2> /dev/null | head -c 4194304 > "$work/read/diff.txt" || cannot "the hive's clone does not hold both commits"
       [ -s "$work/read/diff.txt" ] || printf '(no change of these paths between the two commits)\n' > "$work/read/diff.txt"
