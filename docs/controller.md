@@ -78,15 +78,17 @@ bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest
 
 One tick of a project at a time: a tick that finds another going (a mark `<owner>__<name>.busy`) ends with `WAIT busy`
 and 11, writing its heartbeat and nothing else. The mark holds its tick's process id, this machine's name (`uname -n`)
-and the bash that ran it, and its tick touches it each minute while it runs. A mark of this machine and this bash,
+and the bash that ran it, and its tick touches it each minute while it runs (150 minutes at most). A mark of this machine and this bash,
 untouched for 5 minutes, whose process this machine says is gone (a tick killed with the console that showed it, or by
 a logoff, its cleaning never run) is taken over by the next tick: two signs, since a process of another Windows session
 or an elevated one may not be seen at all. The take-over is made under a lock named for that owner
-(`.busy-taking-<id>`), so that of two ticks that saw the same dead owner one alone takes it. A link at any of these
+(`.busy-taking-<id>`), so that of two ticks that saw the same dead owner one alone takes it; a lock a take-over
+killed half-way left is removed by the ticks once a day old. A link at any of these
 names is never followed nor taken. A mark whose owner is not written yet, lives, or cannot be told (another machine,
 another bash) waits. A whole tick lasts twice `tick_timeout` at most (the image's build and due's run), each command
-killed past its time with what it started (its process group); a mark older than 150 minutes that no tick took over is
-therefore a tick that died holding it: `CANNOT busy`, until the person removes it, once `controller.sh show` says no
+killed past its time with what it started (its process group); a mark whose tick began more than 150 minutes ago (its
+owner file's time, which no touch moves), and that no tick took over, is therefore a tick that died or is stuck
+holding it: `CANNOT busy`, until the person removes it, once `controller.sh show` says no
 tick ran for that long: `rm -r ~/.hive/controller/<owner>__<name>.busy`. Each tick, in order:
 
 1. The config and the private check, read once, their digest held to `--digest`, and the config held to its keys.
@@ -212,8 +214,8 @@ session of theirs would inherit. Never a flag that skips the AI's permissions. I
   never the config, the private check or its work folders;
 - editing two files: `<owner>__<name>.args` and `<owner>__<name>.journal`;
 - running the hive's own scripts, each by its whole command: `role.sh`, `publish.sh`, `cutter.sh merge` and
-  `revert.sh`; never `controller-tick.sh` (the tick has run before the session wakes), never `controller.sh` (the
-  person's), and no `git`, `gh`,
+  `revert.sh`; never `controller-tick.sh` (the tick has run before `controller-run.sh` wakes this session; the
+  `ai-scheduler` mode's own rules add it, below), never `controller.sh` (the person's), and no `git`, `gh`,
   `docker` or other command of its own: what needs them is done by those scripts, which check every value they take.
 
 A rule matches a command as typed, from its first word: `bash ~/.hive/controller/hive/tools/hive/publish.sh …`, the `~`

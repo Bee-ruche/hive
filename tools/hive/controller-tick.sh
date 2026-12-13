@@ -185,7 +185,7 @@ cleanup() {
   [ -z "$TICK_CONTAINER" ] || { docker kill "$TICK_CONTAINER" > /dev/null 2>&1; docker rm -f "$TICK_CONTAINER" > /dev/null 2>&1; }
   [ -z "$TICK_TOKEN" ] || give_lock "$TICK_LOCK" "$TICK_TOKEN"
   [ -z "$TICK_WORK" ] || rm -rf "$TICK_WORK"
-  [ -z "$TICK_TOUCHER" ] || kill "$TICK_TOUCHER" 2>/dev/null
+  [ -z "$TICK_TOUCHER" ] || { kill "$TICK_TOUCHER" 2>/dev/null; wait "$TICK_TOUCHER" 2>/dev/null; }
   [ -z "$TICK_BUSY" ] || [ "$(head -n 1 "$TICK_BUSY/owner" 2>/dev/null)" != "$$" ] || rm -rf "$TICK_BUSY"
   TICK_CONTAINER="" TICK_TOKEN="" TICK_WORK="" TICK_BUSY="" TICK_TOUCHER=""
 }
@@ -391,7 +391,7 @@ take_busy() {
 }
 
 main() {
-  local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code
+  local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code every
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
   local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed
@@ -426,8 +426,15 @@ main() {
   # is taken over: take_busy. Any other waits: a tick touches its mark each minute and lasts two hours at most, and a mark
   # older than BUSY_MINUTES is a tick that died holding it, not taken, which the person removes once they see no tick runs)
   if [ "$print" = 0 ]; then
+    for variable in "$base.busy-taking" "$base".busy-taking-[0-9]*; do  # (take-overs stopped by a kill, a day old)
+      [ -d "$variable" ] && [ ! -L "$variable" ] && [ -n "$(find "$variable" -maxdepth 0 -mmin +1440 2>/dev/null)" ] && rm -rf "$variable"
+    done
     if ! mkdir "$base.busy" 2>/dev/null && ! take_busy "$base.busy"; then
-      if [ -n "$(find "$base.busy" -maxdepth 0 -mmin +"$BUSY_MINUTES" 2>/dev/null)" ]; then
+      # (its age from its owner file, written once when its tick began, which no touch moves: a tick held past its time,
+      # its mark touched, still comes to CANNOT busy)
+      variable="$base.busy"
+      [ ! -f "$base.busy/owner" ] || [ -L "$base.busy/owner" ] || variable="$base.busy/owner"
+      if [ -n "$(find "$variable" -maxdepth 0 -mmin +"$BUSY_MINUTES" 2>/dev/null)" ]; then
         refuse "busy" "$base.busy is older than a tick lasts ($BUSY_MINUTES minutes): a tick died holding it; once no tick of this project runs, remove it"
         return 2
       fi
@@ -436,14 +443,23 @@ main() {
       return 11
     fi
     printf '%s\nwhere=%s %s\n' "$$" "$(uname -n 2>/dev/null)" "$BASH" > "$base.busy/owner"; TICK_BUSY="$base.busy"
-    # (its mark touched each minute while this tick lives and owns it: a second sign of life, read by take_busy)
-    ( exec < /dev/null > /dev/null 2>&1
-      while kill -0 "$$" 2> /dev/null && [ ! -L "$base.busy" ] && [ "$(head -n 1 "$base.busy/owner" 2> /dev/null)" = "$$" ]; do
-        touch "$base.busy"; sleep 60
+    # (its mark touched each minute while this tick lives and owns it, BUSY_MINUTES at most: a second sign of life, read
+    # by take_busy. touch -c: never a file made where the mark was just removed. Its pause a child it waits for, so that
+    # stopped, it leaves none behind. HIVE_TICK_TOUCH_SECONDS is the hive's tests' alone, never a schedule entry's)
+    every=60
+    [[ "${HIVE_TICK_TOUCH_SECONDS:-}" =~ ^[1-9][0-9]?$ ]] && [ "$HIVE_TICK_TOUCH_SECONDS" -le 60 ] && every="$HIVE_TICK_TOUCH_SECONDS"
+    ( nap="" rounds=0
+      trap '[ -z "$nap" ] || kill "$nap" 2> /dev/null; exit 0' TERM
+      exec < /dev/null > /dev/null 2>&1
+      while [ "$rounds" -lt "$((BUSY_MINUTES * 60 / every))" ] && kill -0 "$$" 2> /dev/null && [ ! -L "$base.busy" ] \
+          && [ "$(head -n 1 "$base.busy/owner" 2> /dev/null)" = "$$" ]; do
+        touch -c "$base.busy"; rounds=$((rounds + 1))
+        sleep "$every" & nap=$!
+        wait "$nap"
       done ) &
     TICK_TOUCHER=$!
-    for variable in "$dir"/.tick.* "$base".busy-taking*; do  # (folders of ticks, and take-overs, stopped by a kill a trap could not see, a day old)
-      [ -d "$variable" ] && [ ! -L "$variable" ] && [ -n "$(find "$variable" -maxdepth 0 -mmin +1440 2>/dev/null)" ] && rm -rf "$variable"
+    for variable in "$dir"/.tick.*; do  # (folders of ticks stopped by a kill a trap could not see, a day old)
+      [ -d "$variable" ] && [ -n "$(find "$variable" -maxdepth 0 -mmin +1440 2>/dev/null)" ] && rm -rf "$variable"
     done
   fi
   TICK_WORK="$(mktemp -d "$dir/.tick.XXXXXX")" || { TICK_WORK=""; refuse "conf" "no room in $dir"; return 2; }

@@ -32199,6 +32199,7 @@ print("{}")
         (elsewhere / "owner").write_text(f"{gone.pid}\n{where}\n")
         os.utime(elsewhere, (old, old))
         busy.symlink_to(elsewhere)
+        os.utime(busy, (old, old), follow_symlinks=False)
         waits("a mark that is a link")
         self.assertEqual((elsewhere / "owner").read_text(), f"{gone.pid}\n{where}\n", "what it points at is left as it was")
         busy.unlink()
@@ -32206,6 +32207,57 @@ print("{}")
         (busy / "owner").symlink_to(elsewhere / "owner")
         os.utime(busy, (old, old), follow_symlinks=False)
         waits("an owner file that is a link")
+        (busy / "owner").unlink()
+        mark(os.getpid(), still=False)
+        os.utime(busy / "owner", (time.time() - 151 * 60, time.time() - 151 * 60))
+        code, out, err = self.tick()
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT busy"),
+                         "a tick stuck past its time, its mark touched: its age is its owner file's, which no touch moves")
+        shutil.rmtree(busy)
+        day = time.time() - 1441 * 60
+        dead, other = self.dir / "bee-ruche__toy.busy-taking-424242", self.dir / "bee-ruche__toy.busy-takingX"
+        for folder in (dead, other):
+            folder.mkdir()
+            os.utime(folder, (day, day))
+        self.tick()
+        self.assertEqual((dead.exists(), other.exists()), (False, True), "a take-over's lock a day old removed, nothing else")
+
+    def test_a_tick_touches_its_mark_while_it_runs_and_leaves_no_toucher(self):
+        self.tick()
+        busy = self.dir / "bee-ruche__toy.busy"
+        self.confirm_check()
+        (self.dir / "bee-ruche__toy.fails").unlink(missing_ok=True)
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "HIVE_CONTROLLER_ORIGIN": str(self.origin), "FAKE_SLEEP": "8", "HIVE_TICK_TOUCH_SECONDS": "1"}
+        script = str(self.SCRIPT)
+        ticking = subprocess.Popen([shutil.which("bash"), script, self.P, "--digest", self.digest()], env=env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            for _ in range(300):
+                if (busy / "owner").exists():
+                    break
+                time.sleep(0.1)
+            self.assertTrue((busy / "owner").exists(), "the tick holds its mark")
+            old = time.time() - 30 * 60
+            os.utime(busy, (old, old))
+            time.sleep(3)
+            self.assertGreater(busy.stat().st_mtime, time.time() - 60, "touched while its tick runs")
+        finally:
+            out, err = ticking.communicate(timeout=180)
+        self.assertNotIn("WAIT busy", out, err)
+        self.assertFalse(busy.exists(), "let go")
+
+        def alive():
+            found = []
+            for proc in Path("/proc").iterdir():
+                try:
+                    if proc.name.isdigit() and script in (proc / "cmdline").read_bytes().decode(errors="replace"):
+                        found.append(proc.name)
+                except OSError:
+                    pass
+            return found
+        self.assertEqual(alive(), [], "no toucher outlives its tick")
+
 
     def test_three_ticks_in_a_row_with_no_room_on_docker_wake_the_session(self):
         for n in (1, 2):
