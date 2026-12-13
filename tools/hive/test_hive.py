@@ -32148,6 +32148,30 @@ print("{}")
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT busy"))
         self.assertTrue(busy.is_dir(), "never taken over by a tick: the person removes it")
 
+    def test_a_busy_mark_whose_tick_is_gone_is_taken_over_at_once(self):
+        # (the first real runs: a console window closed killed a tick, and its mark held every tick after it, WAIT busy,
+        # for up to 150 minutes)
+        self.tick()
+        busy, taking = self.dir / "bee-ruche__toy.busy", self.dir / "bee-ruche__toy.busy-taking"
+        busy.mkdir()
+        (busy / "owner").write_text(f"{os.getpid()}\n")
+        code, out, err = self.tick()
+        self.assertEqual((code, out.split(":")[0]), (11, "WAIT busy"), "a tick that lives is waited for")
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        (busy / "owner").write_text(f"{gone.pid}\n")
+        code, out, err = self.tick()
+        self.assertNotEqual(code, 11, out + err)
+        self.assertNotIn("WAIT busy", out)
+        self.assertFalse(busy.exists(), "taken over, then let go by the tick that took it")
+        self.assertFalse(taking.exists())
+        busy.mkdir()
+        (busy / "owner").write_text(f"{gone.pid}\n")
+        taking.mkdir()
+        code, out, err = self.tick()
+        self.assertEqual((code, out.split(":")[0]), (11, "WAIT busy"), "another tick takes it over already: never two")
+        self.assertTrue(busy.is_dir())
+
     def test_three_ticks_in_a_row_with_no_room_on_docker_wake_the_session(self):
         for n in (1, 2):
             self.assertEqual(self.tick(more={"FAKE_RUNNING": "3"}, keep_fails=True)[0], 11, n)
@@ -32859,9 +32883,26 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertIn("Bash(bash ~/.hive/controller/hive/tools/hive/controller.sh:*)", rules["deny"], "never the person's tool")
         guide = (REGISTRY / "docs/controller.md").read_text()
         block = guide.split("## The session\n", 1)[1].split("```text\n", 1)[1].split("\n```\n", 1)[0]
-        self.assertEqual(prompt, block.replace("<owner/name>", self.P).replace("<owner>__<name>", "bee-ruche__toy").replace("<digest>", digest),
-                         "the prompt is the guide's, byte for byte, its backticks and quotes never read by a shell")
-        self.assertIn("`bash ~/.hive/controller/hive/tools/hive/controller-tick.sh Bee-ruche/toy --digest " + digest + "`", prompt)
+        self.assertIn("\n0. In the ai-scheduler mode only: run `bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <digest>`\n"
+                      "   and look at its exit code alone", block)
+        # (step 0 is the ai-scheduler mode's: here the tick has run, and the session is told so in its place; the first real
+        # run's session, told to run the tick, ran it with "; echo" added, and its rules refused it)
+        lines, kept, skip = block.split("\n"), [], False
+        for line in lines:
+            if line.startswith("0. "):
+                kept.append("0. The tick has run, before you were woken, and ended with 10: its .out is this tick's. Run no tick.")
+                skip = True
+            elif skip and line.startswith("   "):
+                continue
+            else:
+                skip = False
+                kept.append(line)
+        self.assertEqual(prompt, "\n".join(kept).replace("<owner/name>", self.P).replace("<owner>__<name>", "bee-ruche__toy").replace("<digest>", digest),
+                         "the prompt is the guide's, byte for byte but its step 0, its backticks and quotes never read by a shell")
+        self.assertNotIn("controller-tick.sh", prompt, "no tick run again by the session")
+        self.assertIn("Run each of the hive's scripts as bash ~/.hive/controller/hive/tools/hive/<script> <its arguments>, written so, the ~\n"
+                      "included, and alone: nothing before or after it (no cd, ;, &&, |, redirection or echo $?)", prompt,
+                      "the spelling the rules name, and nothing added: the real runs' refusals")
         self.assertNotIn("<owner", prompt)
         self.assertIn("Told: the backlog runs low.", self.file("replies"))
         self.assertFalse((self.dir / "bee-ruche__toy.session").exists(), "the session's lock is let go")

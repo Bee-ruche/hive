@@ -361,6 +361,23 @@ take_copy() {  # take_copy FILE COPY MOST: a plain file (no link), MOST bytes at
   [ "$(wc -c < "$2" | tr -d ' ')" -le "$3" ]
 }
 
+# A busy mark (main, "One tick of this project at a time") holds its tick's process id, its owner. take_busy MARK: when
+# this machine says that process is gone ("No such process": a tick killed with its console, its trap never run), the
+# mark is taken over (0), under a second mark (MARK-taking) so that two ticks never both take it. A mark with no owner
+# written yet, or whose owner lives or cannot be told, is not taken (1): its tick goes on.
+take_busy() {
+  local mark="$1" owner
+  owner="$(head -c 20 "$mark/owner" 2>/dev/null | tr -cd '0-9')"
+  [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && [[ "$(kill -0 "$owner" 2>&1)" == *"No such process"* ]] || return 1
+  mkdir "$mark-taking" 2>/dev/null || return 1
+  if [ "$(head -c 20 "$mark/owner" 2>/dev/null | tr -cd '0-9')" = "$owner" ] && rm -rf "$mark" && mkdir "$mark" 2>/dev/null; then
+    rmdir "$mark-taking" 2>/dev/null
+    return 0
+  fi
+  rmdir "$mark-taking" 2>/dev/null
+  return 1
+}
+
 main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
@@ -393,10 +410,11 @@ main() {
   for variable in "$notes.args" "$notes.daily" "$notes.daily-tried" "$notes.daily-first" "$notes.fails"; do [ ! -L "$variable" ] || rm -f "$variable"; done
   TOLD_LINE="$(head -n 1 "$notes.args" 2>/dev/null)"
   # One tick of this project at a time (a tick longer than the pace, a scheduler that starts another): a later one waits.
-  # (a tick lasts twice its tick_timeout at most, two hours: a mark older than BUSY_MINUTES is a tick that died holding it,
-  # which the person removes once they see no tick runs; never taken over by a tick, which cannot tell)
+  # (a mark whose owner is gone, a tick killed with its console, is taken over at once: take_busy. Any other waits: a tick
+  # lasts twice its tick_timeout at most, two hours, and a mark older than BUSY_MINUTES is a tick that died holding it with
+  # no owner told, which the person removes once they see no tick runs)
   if [ "$print" = 0 ]; then
-    if ! mkdir "$base.busy" 2>/dev/null; then
+    if ! mkdir "$base.busy" 2>/dev/null && ! take_busy "$base.busy"; then
       if [ -n "$(find "$base.busy" -maxdepth 0 -mmin +"$BUSY_MINUTES" 2>/dev/null)" ]; then
         refuse "busy" "$base.busy is older than a tick lasts ($BUSY_MINUTES minutes): a tick died holding it; once no tick of this project runs, remove it"
         return 2
@@ -767,7 +785,7 @@ pins_advised() {  # pins_advised: the value of the key « advised » of the JSON
 }
 
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy main entry refuse beat bounded_run bounded tidy orders_read private_check kill_group upto hgit clone_config_holds pins_advised " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded tidy orders_read private_check kill_group upto hgit clone_config_holds pins_advised " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac

@@ -6,7 +6,7 @@
 # It runs the tick beside it (controller-tick.sh, same project and digest) and, only when the tick ends with 10, wakes
 # the session: the headless AI (the config's ai; else --ai, or `claude`; it is called as `<command> -p <prompt>`) with the prompt
 # of docs/controller.md ("The session"), read from this very clone of the hive at the commit the tick took, the project
-# and the digest put in its place-holders. No prompt is ever written into a schedule entry or into a file of the
+# and the digest put in its place-holders, its step 0 (the ai-scheduler mode's) put as "the tick has run". No prompt is ever written into a schedule entry or into a file of the
 # person's: the entry carries the project, the digest and, where the scheduler's PATH lacks them, the folders of docker
 # and of the AI (--path, put first on PATH), and nothing that a shell would read twice.
 #
@@ -67,9 +67,13 @@ main() {
   printf '%s\n' "$$" > "$lock/pid" || stop "the session's lock cannot be written"
   trap 'rm -f "$RUN_LOCK/pid"; rmdir "$RUN_LOCK" 2> /dev/null' EXIT
 
-  # The prompt: the one text block of the guide's section "The session", as the tick's checkout left it.
+  # The prompt: the one text block of the guide's section "The session", as the tick's checkout left it, its step 0 (the
+  # ai-scheduler mode's: run the tick) put as one line: here the tick has run, and a session told to run it again would.
   [ -f "$guide" ] || stop "no docs/controller.md in the hive's clone"
-  prompt="$(awk '/^## /{inside = ($0 == "## The session")} inside && /^```text$/ {taking = 1; next} taking && /^```$/ {exit} taking {print}' "$guide")"
+  prompt="$(awk '/^## /{inside = ($0 == "## The session")} inside && /^```text$/ {taking = 1; next} taking && /^```$/ {exit}
+    taking && /^0\. / {print "0. The tick has run, before you were woken, and ended with 10: its .out is this tick'"'"'s. Run no tick."; skip = 1; next}
+    taking && skip && /^   / {next} taking {skip = 0; print}' "$guide")"
+  [[ "$prompt" == *"0. The tick has run"* && "$prompt" != *"0. In the ai-scheduler mode"* ]] || stop "docs/controller.md holds no session prompt this script can read"
   [ -n "$prompt" ] && [ "${#prompt}" -le 20000 ] || stop "docs/controller.md holds no session prompt this script can read"
   prompt="${prompt//<owner\/name>/$project}"
   prompt="${prompt//<owner>__<name>/${lower/\//__}}"
