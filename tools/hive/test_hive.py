@@ -30068,7 +30068,8 @@ class TestWhatIsDue(Base):
         with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-20T12:00:00Z"}):
             pin = [e for e in self.items(self.due()[1], "DUE") if e[1] == "pin"]
         self.assertEqual(pin, [("DUE", "pin", {"key": f"pin:old:{self.hive_commit[:12]}", "behind": "1", "days": "19", "pin": self.hive_commit,
-                                               "main": self.main, "why": "old"})], "fourteen days behind or more: due a look")
+                                               "main": self.main, "to": self.main, "why": "old"})],
+                         "fourteen days behind or more: due a look, read up to main")
         (self.registry / "tools/judge/a_judge_change.py").write_text("# the judge changes\n")
         sh("git", "add", "-A", cwd=self.registry)
         sh("git", "commit", "--quiet", "-m", "the judge changes", cwd=self.registry)
@@ -30154,7 +30155,18 @@ class TestWhatIsDue(Base):
         main = advise(json.dumps({"advised": self.main, "holes": []}))
         pin = [e for e in self.items(self.due()[1]) if e[1] == "pin"]
         self.assertEqual(pin, [("DUE", "pin", {"key": f"pin:advised:{self.main[:12]}", "behind": "2", "days": "11", "pin": self.hive_commit, "main": main,
-                                               "why": "advised"})])
+                                               "to": self.main, "why": "advised"})], "read up to the commit main's own file advises")
+        # (the controller's clone sits at the advised commit, whose own hive/pins.json lags behind main's: the first real runs
+        # read that file and gave the pin reader the pin against itself. to= is main's reading, whatever the work tree holds)
+        sh("git", "checkout", "--quiet", "--detach", self.hive_commit, cwd=self.registry)
+        try:
+            self.assertFalse((self.registry / "hive/pins.json").exists() and
+                             json.loads((self.registry / "hive/pins.json").read_text()).get("advised") == self.main,
+                             "the work tree's own file does not name main's advice")
+            lagging = [e[2] for e in self.items(self.due()[1]) if e[1] == "pin"]
+        finally:
+            sh("git", "checkout", "--quiet", "main", cwd=self.registry)
+        self.assertEqual([(item["why"], item["to"]) for item in lagging], [("advised", self.main)], "main's advice, not the work tree's")
         self.assertEqual(self.due("--told", f"pin:advised:{self.main[:12]}")[0], 0)
         advise(json.dumps({"advised": self.hive_commit, "holes": [self.hive_commit]}))
         self.assertEqual([(e[2]["why"], e[2]["key"]) for e in self.items(self.due()[1], "DUE") if e[1] == "pin"], [("hole", f"pin:hole:{self.hive_commit[:12]}")])
@@ -32233,33 +32245,41 @@ print("{}")
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT busy"))
         self.assertTrue(busy.is_dir(), "never taken over by a tick: the person removes it")
 
-    def test_a_busy_mark_whose_tick_is_gone_is_taken_over_at_once(self):
+    def test_a_busy_mark_whose_tick_is_gone_is_taken_over(self):
         # (the first real runs: a console window closed killed a tick, and its mark held every tick after it, WAIT busy,
-        # for up to 150 minutes. Taken over only when its owner is a process of this machine and of this bash, gone)
+        # for up to 150 minutes. Taken over only on two signs: its owner, a process of this machine and this bash, gone,
+        # and the mark its tick touches each minute untouched for five)
         self.tick()
-        busy, taking = self.dir / "bee-ruche__toy.busy", self.dir / "bee-ruche__toy.busy-taking"
-        where = sh(shutil.which("bash"), "-c", 'printf "where=%s %s" "$HOSTNAME" "$BASH"', cwd=self.tmp).stdout
+        busy = self.dir / "bee-ruche__toy.busy"
+        where = sh(shutil.which("bash"), "-c", 'printf "where=%s %s" "$(uname -n)" "$BASH"', cwd=self.tmp).stdout
         gone = subprocess.Popen(["true"])
         gone.wait()
+        lock = self.dir / f"bee-ruche__toy.busy-taking-{gone.pid}"
+        old = time.time() - 6 * 60
 
-        def mark(owner, second=where):
+        def mark(owner, second=where, still=True):
             busy.mkdir(exist_ok=True)
             (busy / "owner").write_text(f"{owner}\n{second}\n" if second is not None else f"{owner}\n")
+            os.utime(busy, (old, old) if still else None)
 
-        def waits(why):
-            code, out, err = self.tick()
+        quick = {"HIVE_TICK_TOUCH_SECONDS": "1"}  # (a round of a second: the pause before a take-over, a second and a half)
+
+        def waits(why, more=None):
+            code, out, err = self.tick(more={**quick, **(more or {})})
             self.assertEqual((code, out.split(":")[0]), (11, "WAIT busy"), why)
             self.assertTrue(busy.is_dir(), why)
 
         def taken(why):
-            code, out, err = self.tick()
+            code, out, err = self.tick(more=quick)
             self.assertNotIn("WAIT busy", out, why)
             self.assertNotIn("CANNOT", out, why)
             self.assertFalse(busy.exists(), "taken over, then let go by the tick that took it")
-            self.assertFalse(taking.exists(), why)
+            self.assertFalse(lock.exists(), why)
 
         mark(os.getpid())
         waits("a tick that lives is waited for")
+        mark(gone.pid, still=False)
+        waits("a mark touched within five minutes: its tick may live where this machine does not see it")
         mark(gone.pid, None)
         waits("an owner whose machine and bash are not told: its id may be another's")
         mark(gone.pid, "where=another-machine /usr/bin/bash")
@@ -32267,12 +32287,110 @@ print("{}")
         mark("")
         waits("no owner written yet: a tick that has just begun")
         mark(gone.pid)
-        taken("its owner gone")
+        lock.mkdir()
+        waits("another tick takes this very owner's mark over already: never two")
         mark(gone.pid)
-        taking.mkdir()
-        waits("another tick takes it over already: never two")
-        os.utime(taking, (time.time() - 3 * 60, time.time() - 3 * 60))
-        taken("a take-over that died two minutes ago and more is removed")
+        os.utime(lock, (time.time() - 3 * 60, time.time() - 3 * 60))
+        taken("a lock older than two minutes is a take-over killed half-way: moved aside, the mark taken")
+        self.assertEqual(list(self.dir.glob("bee-ruche__toy.busy-taking*")), [], "nothing of the dead lock left")
+        # (a machine that woke from sleep: the mark looks untouched until its toucher's next round, which the pause waits
+        # for; here a stand-in sleep touches the mark as that toucher would)
+        (self.bin / "sleep").write_text(f'#!/bin/sh\n[ -z "${{FAKE_WAKE_TOUCH:-}}" ] || [ "$1" != "${{FAKE_WAKE_ON:-}}" ] || touch "$FAKE_WAKE_TOUCH"\nexec {shutil.which("sleep")} "$@"\n')
+        os.chmod(self.bin / "sleep", 0o755)
+        mark(gone.pid)
+        waits("touched during the pause: a tick that lives where this machine does not see it", more={"FAKE_WAKE_TOUCH": str(busy), "HIVE_TICK_TOUCH_SECONDS": "2", "FAKE_WAKE_ON": "3"})
+        mark(gone.pid)
+        taken("its owner gone, its mark untouched")
+        # (links: never followed, never taken)
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "owner").write_text(f"{gone.pid}\n{where}\n")
+        os.utime(elsewhere, (old, old))
+        busy.symlink_to(elsewhere)
+        os.utime(busy, (old, old), follow_symlinks=False)
+        waits("a mark that is a link")
+        self.assertEqual((elsewhere / "owner").read_text(), f"{gone.pid}\n{where}\n", "what it points at is left as it was")
+        busy.unlink()
+        busy.mkdir()
+        (busy / "owner").symlink_to(elsewhere / "owner")
+        os.utime(busy, (old, old), follow_symlinks=False)
+        waits("an owner file that is a link")
+        (busy / "owner").unlink()
+        mark(os.getpid(), still=False)
+        os.utime(busy / "owner", (time.time() - 151 * 60, time.time() - 151 * 60))
+        code, out, err = self.tick()
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT busy"),
+                         "a tick stuck past its time, its mark touched: its age is its owner file's, which no touch moves")
+        shutil.rmtree(busy)
+        day = time.time() - 1441 * 60
+        dead, other = self.dir / "bee-ruche__toy.busy-taking-424242", self.dir / "bee-ruche__toy.busy-takingX"
+        for folder in (dead, other):
+            folder.mkdir()
+            os.utime(folder, (day, day))
+        self.tick()
+        self.assertEqual((dead.exists(), other.exists()), (False, True), "a take-over's lock a day old removed, nothing else")
+
+    def test_a_tick_touches_its_mark_while_it_runs_and_leaves_no_toucher(self):
+        self.tick()
+        busy = self.dir / "bee-ruche__toy.busy"
+        self.confirm_check()
+        (self.dir / "bee-ruche__toy.fails").unlink(missing_ok=True)
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "HIVE_CONTROLLER_ORIGIN": str(self.origin), "FAKE_SLEEP": "8", "HIVE_TICK_TOUCH_SECONDS": "1"}
+        script = str(self.SCRIPT)
+        ticking = subprocess.Popen([shutil.which("bash"), script, self.P, "--digest", self.digest()], env=env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            for _ in range(300):
+                if (busy / "owner").exists():
+                    break
+                time.sleep(0.1)
+            self.assertTrue((busy / "owner").exists(), "the tick holds its mark")
+            old = time.time() - 30 * 60
+            os.utime(busy, (old, old))
+            time.sleep(3)
+            self.assertGreater(busy.stat().st_mtime, time.time() - 60, "touched while its tick runs")
+        finally:
+            out, err = ticking.communicate(timeout=180)
+        self.assertNotIn("WAIT busy", out, err)
+        self.assertFalse(busy.exists(), "let go")
+
+        def alive():
+            found = []
+            for proc in Path("/proc").iterdir():
+                try:
+                    if proc.name.isdigit() and script in (proc / "cmdline").read_bytes().decode(errors="replace"):
+                        found.append(proc.name)
+                except OSError:
+                    pass
+            return found
+        self.assertEqual(alive(), [], "no toucher outlives its tick")
+
+    def test_a_tick_killed_leaves_its_mark_untouched(self):
+        # (a tick killed with its console, its trap never run: its toucher stops at its next round, and its mark goes still,
+        # for the next tick to take over)
+        self.tick()
+        busy = self.dir / "bee-ruche__toy.busy"
+        self.confirm_check()
+        (self.dir / "bee-ruche__toy.fails").unlink(missing_ok=True)
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "HIVE_CONTROLLER_ORIGIN": str(self.origin), "FAKE_SLEEP": "20", "HIVE_TICK_TOUCH_SECONDS": "1"}
+        ticking = subprocess.Popen([shutil.which("bash"), str(self.SCRIPT), self.P, "--digest", self.digest()], env=env,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(300):
+            if (busy / "owner").exists():
+                break
+            time.sleep(0.1)
+        self.assertTrue((busy / "owner").exists(), "the tick holds its mark")
+        time.sleep(1.5)
+        ticking.kill()
+        ticking.wait()
+        time.sleep(2.5)
+        old = time.time() - 30 * 60
+        os.utime(busy, (old, old))
+        time.sleep(3)
+        self.assertEqual(int(busy.stat().st_mtime), int(old), "no toucher left to touch it")
+
 
     def test_three_ticks_in_a_row_with_no_room_on_docker_wake_the_session(self):
         for n in (1, 2):
@@ -32522,6 +32640,14 @@ class TestTheRoles(unittest.TestCase):
                     said % (self.F, self.T, "safe", '"none"', "12"), said % (self.F, self.T, "safe", '"fine"', "null")):
             with self.subTest(bad=bad):
                 self.assertEqual(self.role(bad, *pin)[0], 2)
+        # (a pin read against itself says nothing of a move: the first real runs gave the reader a clone's own lagging
+        # hive/pins.json, and its « safe » meant nothing. --to is the DUE line's to=, a later commit of the hive)
+        for to, refused in ((self.F, "--from and --to are one commit"), (self.T, "--to is not a later commit of the hive")):
+            with self.subTest(to=to):
+                code, told = self.role(said % (self.F, to, "safe", '"none"', "null"), "pin-reader", "--project", self.P, "--from", self.F,
+                                       "--to", to, "--why", "advised", "--pin", "ask")
+                self.assertEqual(code, 2, told)
+                self.assertIn(refused, told)
         cut = ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "no")
         said = '{"role": "cutter", "outcome": "%s", "pr": %s, "codes": [%s]}'
         self.assertEqual(self.role(said % ("opened", "41", ""), *cut), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
@@ -32933,7 +33059,10 @@ with open(os.path.join(os.environ["FAKE"], "ai.log"), "a") as log:
 with open(os.path.join(os.environ["FAKE"], "gitbash"), "w") as kept:
     kept.write(os.environ.get("CLAUDE_CODE_GIT_BASH_PATH", "(unset)"))
 time.sleep(int(os.environ.get("FAKE_AI_SLEEP", "0")))
-print(os.environ.get("FAKE_AI_SAY", "Told: the backlog runs low."))
+if "FAKE_AI_SAY_FILE" in os.environ:
+    sys.stdout.write(open(os.environ["FAKE_AI_SAY_FILE"]).read())
+else:
+    print(os.environ.get("FAKE_AI_SAY", "Told: the backlog runs low."))
 sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
 '''
 
@@ -32983,6 +33112,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertFalse([rule for rule in rules["allow"] if rule.startswith("Bash(") and not rule.startswith("Bash(bash ~/.hive/controller/hive/tools/hive/")],
                          "no command but the hive's own scripts")
         self.assertIn("Bash(bash ~/.hive/controller/hive/tools/hive/controller.sh:*)", rules["deny"], "never the person's tool")
+        self.assertFalse([rule for rule in rules["allow"] if "controller-tick.sh" in rule], "no tick run by the session: it has run")
         guide = (REGISTRY / "docs/controller.md").read_text()
         block = guide.split("## The session\n", 1)[1].split("```text\n", 1)[1].split("\n```\n", 1)[0]
         self.assertIn("\n0. In the ai-scheduler mode only: run `bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <digest>`\n"
@@ -33040,6 +33170,11 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                                   "the person reads why in controller.sh show")
                 else:
                     self.assertNotIn("(the session had no shell", self.file("replies").split("\n== ")[0], "its last line alone")
+        long = self.tmp / "long-reply"
+        long.write_text("x" * 250000 + "\nCANNOT shell\n")
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY_FILE": str(long)})
+        self.assertEqual(code, 2, "the reply's last line read from its end, however long the reply")
+        self.assertIn("(the session had no shell", self.file("replies").split("\n== ")[0], "told in .replies all the same")
 
     def test_one_session_at_a_time(self):
         lock = self.dir / "bee-ruche__toy.session"
@@ -33088,6 +33223,7 @@ class TestTheControllerTool(unittest.TestCase):
         TestTheControllerTick.setUp(self)
         shutil.copy(REGISTRY / "tools/hive/controller.sh", self.tmp / "controller.sh")
         shutil.copy(TestTheControllerTick.SCRIPT, self.tmp / "controller-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/controller-settings.json", self.tmp / "controller-settings.json")
         shutil.copy(REGISTRY / "tools/hive/private-check.sh", self.tmp / "private-check.sh")  # (the skeleton the shown check is held to)
 
     def tool(self, *argv, answer="yes\n", tty=True):
@@ -33153,6 +33289,11 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual(record.read_text().strip(), hashlib.sha256(filled.read_bytes()).hexdigest(), "the bytes shown, kept")
         code, out, err = self.tool("digest", self.P)
         self.assertEqual(code, 0, ("the bytes the person read: the digest is printed", out, err))
+        (line,) = [line for line in out.splitlines() if line.startswith("the ai-scheduler task's rules, and no other: ")]
+        named = re.findall(r'"([^"]+)"', line)
+        allowed = json.loads((REGISTRY / "tools/hive/controller-settings.json").read_text())["permissions"]["allow"]
+        self.assertEqual(named, [*allowed, "Bash(bash ~/.hive/controller/hive/tools/hive/controller-tick.sh:*)"],
+                         "the ai-scheduler task's rules: the session's own, and the tick's, its step 0, which the file leaves out")
         code, out, err = self.run_tick(self.P, "--digest", self.digest())
         self.assertNotIn("CANNOT check", out + err, "the bytes the person read: the tick runs them")
         code, out, err = self.tool("set", self.P, f"private_check={filled}")

@@ -76,16 +76,21 @@ they are the project's own, `hive/controller.json` on its published branch, chan
 bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <the digest>
 ```
 
-One tick of a project at a time: a tick that finds another going (a mark `<owner>__<name>.busy`) ends with `WAIT
-busy` and 11, writing its heartbeat and nothing else. The mark holds its tick's process id, this machine's name and
-the bash that ran it: a mark of this machine and this bash whose process is gone (a tick killed with the console
-that showed it, or by a logoff, its cleaning never run) is taken over at once by the next tick, under a second
-mark (`.busy-taking`, a take-over's, removed past two minutes) so that two ticks never both take it. A mark whose
-owner is not written yet, lives, or cannot be told (another machine, another bash) waits. A whole tick lasts twice
-`tick_timeout` at most (the image's build and due's run), each command killed past its time with what it started
-(its process group); a mark older than 150 minutes that no tick took over is therefore a tick that died holding
-it: `CANNOT busy`, until the person removes it, once `controller.sh show` says no tick ran for that long: `rm -r
-~/.hive/controller/<owner>__<name>.busy` (and `.busy-taking`, if it is there). Each tick, in order:
+One tick of a project at a time: a tick that finds another going (a mark `<owner>__<name>.busy`) ends with `WAIT busy`
+and 11, writing its heartbeat and nothing else. The mark holds its tick's process id, this machine's name (`uname -n`)
+and the bash that ran it, and its tick touches it each minute while it runs (150 minutes at most). A mark of this machine and this bash,
+untouched for 5 minutes, whose process this machine says is gone (a tick killed with the console that showed it, or by
+a logoff, its cleaning never run) is taken over by the next tick: two signs, since a process of another Windows session
+or an elevated one may not be seen at all; both read again after a round and a half of touches (90 seconds), since on
+a machine that wakes from sleep every mark looks untouched until its toucher's next round. The take-over is made under
+a lock named for that owner (`.busy-taking-<id>`), so that of two ticks that saw the same dead owner one alone takes
+it; a lock older than two minutes is a take-over killed half-way (one takes milliseconds), moved aside by the next. A link at any of these
+names is never followed nor taken. A mark whose owner is not written yet, lives, or cannot be told (another machine,
+another bash) waits. A whole tick lasts twice `tick_timeout` at most (the image's build and due's run), each command
+killed past its time with what it started (its process group); a mark whose tick began more than 150 minutes ago (its
+owner file's time, which no touch moves), and that no tick took over, is therefore a tick that died or is stuck
+holding it: `CANNOT busy`, until the person removes it, once `controller.sh show` says no
+tick ran for that long: `rm -r ~/.hive/controller/<owner>__<name>.busy`. Each tick, in order:
 
 1. The config and the private check, read once, their digest held to `--digest`, and the config held to its keys.
 2. This machine: `gh` (the config's, with its config folder) answers as the config's account; Docker answers within 30
@@ -209,8 +214,9 @@ session of theirs would inherit. Never a flag that skips the AI's permissions. I
 - reading the hive's clone and the controller's own files (`.out`, `.heartbeat`, `.journal`, `.args`, `.seen/orders`),
   never the config, the private check or its work folders;
 - editing two files: `<owner>__<name>.args` and `<owner>__<name>.journal`;
-- running the hive's own scripts, each by its whole command: `controller-tick.sh` (the `ai-scheduler` mode's step 0),
-  `role.sh`, `publish.sh`, `cutter.sh merge` and `revert.sh`; never `controller.sh` (the person's), and no `git`, `gh`,
+- running the hive's own scripts, each by its whole command: `role.sh`, `publish.sh`, `cutter.sh merge` and
+  `revert.sh`; never `controller-tick.sh` (the tick has run before `controller-run.sh` wakes this session; the
+  `ai-scheduler` mode's own rules add it, below), never `controller.sh` (the person's), and no `git`, `gh`,
   `docker` or other command of its own: what needs them is done by those scripts, which check every value they take.
 
 A rule matches a command as typed, from its first word: `bash ~/.hive/controller/hive/tools/hive/publish.sh …`, the `~`
@@ -222,7 +228,9 @@ The roles run with narrower rights still, each a settings file `role.sh` writes 
 read the files `role.sh` made for them and nothing else; the cutter runs `cutter.sh` and writes in its own folder.
 
 In the `ai-scheduler` mode the AI's own scheduled task runs the session: its settings are the scheduled task's, which the
-app keeps; the bootstrap gives it the same rules (the file above) and no other, and says so to the person. Run for real
+app keeps; the bootstrap gives it the same rules (the file above) and one more, its step 0's,
+`Bash(bash ~/.hive/controller/hive/tools/hive/controller-tick.sh:*)`, and no other (`controller.sh digest` prints them
+all, for that task), and says so to the person. Run for real
 once so far, on Windows with Git installed for one person: that run found the case below. Not tried for real yet: the
 `ai-scheduler` mode.
 
@@ -455,7 +463,7 @@ In this order of precedence. The key is the item's `key=`. "Tell" is one sentenc
 | `released` | `recut_released=yes` | As `backlog`, its item the task. |
 | `backlog`, `stuck` | `cut=no` | Tell. |
 | `released` | `recut_released=ask` | Tell. |
-| `pin` | any | `role.sh pin-reader --project <owner/name> --from <pin> --to <commit> --why <why> --pin <order>` (below). Tell its verdict and reasons. With `pin=yes`, `why=advised` and its verdict `safe`, tell too that the pin is ready to take: the commit, and the lines its pull request moves (the person opens and merges it: a change of `.github/`). |
+| `pin` | any | `role.sh pin-reader --project <owner/name> --from <pin> --to <to> --why <why> --pin <order>`, `<pin>` and `<to>` the DUE line's own (below). Tell its verdict and reasons. With `pin=yes`, `why=advised` and its verdict `safe`, tell too that the pin is ready to take: the commit, and the lines its pull request moves (the person opens and merges it: a change of `.github/`). |
 | `doctor` | any | Tell the check and its word (the doctor says what to mend; the settings are the person's). |
 | `measure` | `measure=ask` | Tell: the tip has moved far enough to measure again (`hive.py measure`, on a Linux machine with Docker). `measure=no`: `--told` alone. |
 | `plan-complete`, `stale`, `trouble`, `run-failed`, `lost` | any | Tell, with the item's fields. |
@@ -537,8 +545,11 @@ by `cutter.sh publish`.
 `starving`, `no-charter`, `no-rule`, `at-the-floor`, `under-the-floor`, `signalled`, `not-shown-failing`,
 `shown-passing`, `files`, `gate`, `needs-closed`, `unit`, `alarms`, `one-account`, `judge-cannot-check`.
 
-**The pin reader** (`pin`). Input: the pin (the DUE line's `pin=`) and the hive's commit to read up to: the commit
-`hive/pins.json` advises (in `~/.hive/controller/hive`) for `why=advised`, the hive's main for `judge` and `old`; for
+**The pin reader** (`pin`). Input: the pin (the DUE line's `pin=`) and the hive's commit to read up to (its `to=`: the
+commit `hive/pins.json` advises on the hive's main for `why=advised`, the hive's main for `judge` and `old`), both taken
+from the DUE line as it gives them, never from a file of the hive's clone: the clone sits at the advised commit, and its
+own `hive/pins.json` may name an older one (the first real runs read it, and a pin read against itself told nothing).
+`role.sh` refuses a `--to` that is the pin itself or no later commit of the hive. For
 `hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. Its guide:
 [`docs/roles/pin-reader.md`](roles/pin-reader.md). It reads the one file `role.sh` makes for it, the hive's
 `git diff <pin> <that commit>` of what the project calls (`tools/judge/`, `.github/workflows/`, `tools/hive/watchdog.sh`,

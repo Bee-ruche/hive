@@ -1029,7 +1029,8 @@ install it.
      person, and add nothing of it to their user-level settings, which every other session of theirs would inherit;
      never a flag that skips the AI's permissions;
    - **the AI's own scheduler** (each tick one short session): create the task with the person's yes, its prompt the
-     session's, step 0 included, its pace and its model named.
+     session's, step 0 included, its pace and its model named, and its rules those `controller.sh digest` prints for it
+     (the hive's settings file's, and the tick's own, which that file leaves out), no other.
    Say what each costs: no model call when quiet in the first, one short session a tick in the second; and, for both,
    the image's build (a few minutes and about a gigabyte of disk, once per hive commit), a container of the config's
    CPUs and memory for some seconds each tick, and the watchdog's run each hour on GitHub Actions (free for a public
