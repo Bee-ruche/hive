@@ -128,15 +128,15 @@ main() {
   # run, never a quiet one, whatever its exit code; its reply kept all the same. The last line alone, so that a line of
   # someone else's text the session tells the person of cannot fail a run that did its work)
   noshell=0
-  last="$(head -c 200000 "$base.reply" | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1)"
+  last="$(tail -c 4096 "$base.reply" | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1)"
   if [[ "$last" =~ ^[[:space:]]*CANNOT\ shell[[:space:].]*$ ]]; then
     noshell=1
-    echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")" >> "$base.reply"
   fi
   reply="$(head -c 200000 "$base.reply")"
   {
     printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
     printf '%s\n' "$reply" | head -n 200 | cut -c1-500
+    [ "$noshell" = 0 ] || echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")"
     [ ! -f "$base.replies" ] || [ -L "$base.replies" ] || cat "$base.replies"
   } | head -n 400 > "$base.replies.new" && mv -f "$base.replies.new" "$base.replies"
   if [ "$noshell" = 1 ]; then

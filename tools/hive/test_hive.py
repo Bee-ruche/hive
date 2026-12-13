@@ -32148,18 +32148,22 @@ print("{}")
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT busy"))
         self.assertTrue(busy.is_dir(), "never taken over by a tick: the person removes it")
 
-    def test_a_busy_mark_whose_tick_is_gone_is_taken_over_at_once(self):
+    def test_a_busy_mark_whose_tick_is_gone_is_taken_over(self):
         # (the first real runs: a console window closed killed a tick, and its mark held every tick after it, WAIT busy,
-        # for up to 150 minutes. Taken over only when its owner is a process of this machine and of this bash, gone)
+        # for up to 150 minutes. Taken over only on two signs: its owner, a process of this machine and this bash, gone,
+        # and the mark its tick touches each minute untouched for five)
         self.tick()
-        busy, taking = self.dir / "bee-ruche__toy.busy", self.dir / "bee-ruche__toy.busy-taking"
-        where = sh(shutil.which("bash"), "-c", 'printf "where=%s %s" "$HOSTNAME" "$BASH"', cwd=self.tmp).stdout
+        busy = self.dir / "bee-ruche__toy.busy"
+        where = sh(shutil.which("bash"), "-c", 'printf "where=%s %s" "$(uname -n)" "$BASH"', cwd=self.tmp).stdout
         gone = subprocess.Popen(["true"])
         gone.wait()
+        lock = self.dir / f"bee-ruche__toy.busy-taking-{gone.pid}"
+        old = time.time() - 6 * 60
 
-        def mark(owner, second=where):
+        def mark(owner, second=where, still=True):
             busy.mkdir(exist_ok=True)
             (busy / "owner").write_text(f"{owner}\n{second}\n" if second is not None else f"{owner}\n")
+            os.utime(busy, (old, old) if still else None)
 
         def waits(why):
             code, out, err = self.tick()
@@ -32171,10 +32175,12 @@ print("{}")
             self.assertNotIn("WAIT busy", out, why)
             self.assertNotIn("CANNOT", out, why)
             self.assertFalse(busy.exists(), "taken over, then let go by the tick that took it")
-            self.assertFalse(taking.exists(), why)
+            self.assertFalse(lock.exists(), why)
 
         mark(os.getpid())
         waits("a tick that lives is waited for")
+        mark(gone.pid, still=False)
+        waits("a mark touched within five minutes: its tick may live where this machine does not see it")
         mark(gone.pid, None)
         waits("an owner whose machine and bash are not told: its id may be another's")
         mark(gone.pid, "where=another-machine /usr/bin/bash")
@@ -32182,12 +32188,24 @@ print("{}")
         mark("")
         waits("no owner written yet: a tick that has just begun")
         mark(gone.pid)
-        taken("its owner gone")
+        lock.mkdir()
+        waits("another tick takes this very owner's mark over already: never two")
+        lock.rmdir()
         mark(gone.pid)
-        taking.mkdir()
-        waits("another tick takes it over already: never two")
-        os.utime(taking, (time.time() - 3 * 60, time.time() - 3 * 60))
-        taken("a take-over that died two minutes ago and more is removed")
+        taken("its owner gone, its mark untouched")
+        # (links: never followed, never taken)
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "owner").write_text(f"{gone.pid}\n{where}\n")
+        os.utime(elsewhere, (old, old))
+        busy.symlink_to(elsewhere)
+        waits("a mark that is a link")
+        self.assertEqual((elsewhere / "owner").read_text(), f"{gone.pid}\n{where}\n", "what it points at is left as it was")
+        busy.unlink()
+        busy.mkdir()
+        (busy / "owner").symlink_to(elsewhere / "owner")
+        os.utime(busy, (old, old), follow_symlinks=False)
+        waits("an owner file that is a link")
 
     def test_three_ticks_in_a_row_with_no_room_on_docker_wake_the_session(self):
         for n in (1, 2):
@@ -32848,7 +32866,10 @@ with open(os.path.join(os.environ["FAKE"], "ai.log"), "a") as log:
 with open(os.path.join(os.environ["FAKE"], "gitbash"), "w") as kept:
     kept.write(os.environ.get("CLAUDE_CODE_GIT_BASH_PATH", "(unset)"))
 time.sleep(int(os.environ.get("FAKE_AI_SLEEP", "0")))
-print(os.environ.get("FAKE_AI_SAY", "Told: the backlog runs low."))
+if "FAKE_AI_SAY_FILE" in os.environ:
+    sys.stdout.write(open(os.environ["FAKE_AI_SAY_FILE"]).read())
+else:
+    print(os.environ.get("FAKE_AI_SAY", "Told: the backlog runs low."))
 sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
 '''
 
@@ -32898,6 +32919,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertFalse([rule for rule in rules["allow"] if rule.startswith("Bash(") and not rule.startswith("Bash(bash ~/.hive/controller/hive/tools/hive/")],
                          "no command but the hive's own scripts")
         self.assertIn("Bash(bash ~/.hive/controller/hive/tools/hive/controller.sh:*)", rules["deny"], "never the person's tool")
+        self.assertFalse([rule for rule in rules["allow"] if "controller-tick.sh" in rule], "no tick run by the session: it has run")
         guide = (REGISTRY / "docs/controller.md").read_text()
         block = guide.split("## The session\n", 1)[1].split("```text\n", 1)[1].split("\n```\n", 1)[0]
         self.assertIn("\n0. In the ai-scheduler mode only: run `bash ~/.hive/controller/hive/tools/hive/controller-tick.sh <owner/name> --digest <digest>`\n"
@@ -32955,6 +32977,11 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                                   "the person reads why in controller.sh show")
                 else:
                     self.assertNotIn("(the session had no shell", self.file("replies").split("\n== ")[0], "its last line alone")
+        long = self.tmp / "long-reply"
+        long.write_text("x" * 250000 + "\nCANNOT shell\n")
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY_FILE": str(long)})
+        self.assertEqual(code, 2, "the reply's last line read from its end, however long the reply")
+        self.assertIn("(the session had no shell", self.file("replies").split("\n== ")[0], "told in .replies all the same")
 
     def test_one_session_at_a_time(self):
         lock = self.dir / "bee-ruche__toy.session"
