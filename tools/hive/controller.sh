@@ -66,7 +66,13 @@ case "$command" in
     confirm "The digest of $conf and of the private check it names, for the schedule entry you install."
     printf 'digest %s\n' "$found"
     printf 'the schedule (os-scheduler): bash %s/controller-run.sh %s --digest %s\n' "$here" "$project" "$found"
-    printf 'the tick alone (ai-scheduler, step 0 of the prompt): bash %s %s --digest %s\n' "$tick" "$project" "$found" ;;
+    printf 'the tick alone (ai-scheduler, step 0 of the prompt): bash %s %s --digest %s\n' "$tick" "$project" "$found"
+    # (the ai-scheduler task's rules: the session's own, tools/hive/controller-settings.json's allow list, and the one rule
+    # that file leaves out, the tick's, its step 0: the session controller-run.sh wakes never runs the tick)
+    rules="$(awk '/"allow": *\[/ { on = 1; next } on && /^[[:space:]]*\],?[[:space:]]*$/ { exit } on' "$here/controller-settings.json" 2>/dev/null \
+      | grep -o '"[A-Z][A-Za-z]*([^"]*)"' | tr '\n' ' ')"
+    [ -n "$rules" ] || stop "no tools/hive/controller-settings.json beside this script: the ai-scheduler task's rules cannot be named"
+    printf 'the ai-scheduler task'"'"'s rules, and no other: %s"Bash(bash ~/.hive/controller/hive/tools/hive/controller-tick.sh:*)"\n' "$rules" ;;
   set)
     [ $# -eq 1 ] || stop "set takes one <key>=<value>"
     [ "${#1}" -le 440 ] && [[ "$1" =~ ^([a-z_]{1,32})=([^[:cntrl:]]*)$ ]] || stop "a change is <key>=<value>, on one line"

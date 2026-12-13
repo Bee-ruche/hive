@@ -32165,13 +32165,15 @@ print("{}")
             (busy / "owner").write_text(f"{owner}\n{second}\n" if second is not None else f"{owner}\n")
             os.utime(busy, (old, old) if still else None)
 
-        def waits(why):
-            code, out, err = self.tick()
+        quick = {"HIVE_TICK_TOUCH_SECONDS": "1"}  # (a round of a second: the pause before a take-over, a second and a half)
+
+        def waits(why, more=None):
+            code, out, err = self.tick(more={**quick, **(more or {})})
             self.assertEqual((code, out.split(":")[0]), (11, "WAIT busy"), why)
             self.assertTrue(busy.is_dir(), why)
 
         def taken(why):
-            code, out, err = self.tick()
+            code, out, err = self.tick(more=quick)
             self.assertNotIn("WAIT busy", out, why)
             self.assertNotIn("CANNOT", out, why)
             self.assertFalse(busy.exists(), "taken over, then let go by the tick that took it")
@@ -32190,7 +32192,16 @@ print("{}")
         mark(gone.pid)
         lock.mkdir()
         waits("another tick takes this very owner's mark over already: never two")
-        lock.rmdir()
+        mark(gone.pid)
+        os.utime(lock, (time.time() - 3 * 60, time.time() - 3 * 60))
+        taken("a lock older than two minutes is a take-over killed half-way: moved aside, the mark taken")
+        self.assertEqual(list(self.dir.glob("bee-ruche__toy.busy-taking*")), [], "nothing of the dead lock left")
+        # (a machine that woke from sleep: the mark looks untouched until its toucher's next round, which the pause waits
+        # for; here a stand-in sleep touches the mark as that toucher would)
+        (self.bin / "sleep").write_text(f'#!/bin/sh\n[ -z "${{FAKE_WAKE_TOUCH:-}}" ] || [ "$1" != "${{FAKE_WAKE_ON:-}}" ] || touch "$FAKE_WAKE_TOUCH"\nexec {shutil.which("sleep")} "$@"\n')
+        os.chmod(self.bin / "sleep", 0o755)
+        mark(gone.pid)
+        waits("touched during the pause: a tick that lives where this machine does not see it", more={"FAKE_WAKE_TOUCH": str(busy), "HIVE_TICK_TOUCH_SECONDS": "2", "FAKE_WAKE_ON": "3"})
         mark(gone.pid)
         taken("its owner gone, its mark untouched")
         # (links: never followed, never taken)
@@ -32257,6 +32268,31 @@ print("{}")
                     pass
             return found
         self.assertEqual(alive(), [], "no toucher outlives its tick")
+
+    def test_a_tick_killed_leaves_its_mark_untouched(self):
+        # (a tick killed with its console, its trap never run: its toucher stops at its next round, and its mark goes still,
+        # for the next tick to take over)
+        self.tick()
+        busy = self.dir / "bee-ruche__toy.busy"
+        self.confirm_check()
+        (self.dir / "bee-ruche__toy.fails").unlink(missing_ok=True)
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "HIVE_CONTROLLER_ORIGIN": str(self.origin), "FAKE_SLEEP": "20", "HIVE_TICK_TOUCH_SECONDS": "1"}
+        ticking = subprocess.Popen([shutil.which("bash"), str(self.SCRIPT), self.P, "--digest", self.digest()], env=env,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(300):
+            if (busy / "owner").exists():
+                break
+            time.sleep(0.1)
+        self.assertTrue((busy / "owner").exists(), "the tick holds its mark")
+        time.sleep(1.5)
+        ticking.kill()
+        ticking.wait()
+        time.sleep(2.5)
+        old = time.time() - 30 * 60
+        os.utime(busy, (old, old))
+        time.sleep(3)
+        self.assertEqual(int(busy.stat().st_mtime), int(old), "no toucher left to touch it")
 
 
     def test_three_ticks_in_a_row_with_no_room_on_docker_wake_the_session(self):
@@ -33082,6 +33118,7 @@ class TestTheControllerTool(unittest.TestCase):
         TestTheControllerTick.setUp(self)
         shutil.copy(REGISTRY / "tools/hive/controller.sh", self.tmp / "controller.sh")
         shutil.copy(TestTheControllerTick.SCRIPT, self.tmp / "controller-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/controller-settings.json", self.tmp / "controller-settings.json")
         shutil.copy(REGISTRY / "tools/hive/private-check.sh", self.tmp / "private-check.sh")  # (the skeleton the shown check is held to)
 
     def tool(self, *argv, answer="yes\n", tty=True):
@@ -33147,6 +33184,11 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual(record.read_text().strip(), hashlib.sha256(filled.read_bytes()).hexdigest(), "the bytes shown, kept")
         code, out, err = self.tool("digest", self.P)
         self.assertEqual(code, 0, ("the bytes the person read: the digest is printed", out, err))
+        (line,) = [line for line in out.splitlines() if line.startswith("the ai-scheduler task's rules, and no other: ")]
+        named = re.findall(r'"([^"]+)"', line)
+        allowed = json.loads((REGISTRY / "tools/hive/controller-settings.json").read_text())["permissions"]["allow"]
+        self.assertEqual(named, [*allowed, "Bash(bash ~/.hive/controller/hive/tools/hive/controller-tick.sh:*)"],
+                         "the ai-scheduler task's rules: the session's own, and the tick's, its step 0, which the file leaves out")
         code, out, err = self.run_tick(self.P, "--digest", self.digest())
         self.assertNotIn("CANNOT check", out + err, "the bytes the person read: the tick runs them")
         code, out, err = self.tool("set", self.P, f"private_check={filled}")

@@ -128,7 +128,9 @@ main() {
   # run, never a quiet one, whatever its exit code; its reply kept all the same. The last line alone, so that a line of
   # someone else's text the session tells the person of cannot fail a run that did its work)
   noshell=0
-  last="$(tail -c 4096 "$base.reply" | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1)"
+  # (its end alone, a line cut at the front left out: a reply longer than that is read from a whole line)
+  last="$( { if [ "$(wc -c < "$base.reply")" -le 4096 ]; then cat "$base.reply"; else tail -c 4096 "$base.reply" | sed 1d; fi; } \
+    | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1)"
   if [[ "$last" =~ ^[[:space:]]*CANNOT\ shell[[:space:].]*$ ]]; then
     noshell=1
   fi

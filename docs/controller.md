@@ -81,9 +81,10 @@ and 11, writing its heartbeat and nothing else. The mark holds its tick's proces
 and the bash that ran it, and its tick touches it each minute while it runs (150 minutes at most). A mark of this machine and this bash,
 untouched for 5 minutes, whose process this machine says is gone (a tick killed with the console that showed it, or by
 a logoff, its cleaning never run) is taken over by the next tick: two signs, since a process of another Windows session
-or an elevated one may not be seen at all. The take-over is made under a lock named for that owner
-(`.busy-taking-<id>`), so that of two ticks that saw the same dead owner one alone takes it; a lock a take-over
-killed half-way left is removed by the ticks once a day old. A link at any of these
+or an elevated one may not be seen at all; both read again after a round and a half of touches (90 seconds), since on
+a machine that wakes from sleep every mark looks untouched until its toucher's next round. The take-over is made under
+a lock named for that owner (`.busy-taking-<id>`), so that of two ticks that saw the same dead owner one alone takes
+it; a lock older than two minutes is a take-over killed half-way (one takes milliseconds), moved aside by the next. A link at any of these
 names is never followed nor taken. A mark whose owner is not written yet, lives, or cannot be told (another machine,
 another bash) waits. A whole tick lasts twice `tick_timeout` at most (the image's build and due's run), each command
 killed past its time with what it started (its process group); a mark whose tick began more than 150 minutes ago (its
@@ -228,7 +229,8 @@ read the files `role.sh` made for them and nothing else; the cutter runs `cutter
 
 In the `ai-scheduler` mode the AI's own scheduled task runs the session: its settings are the scheduled task's, which the
 app keeps; the bootstrap gives it the same rules (the file above) and one more, its step 0's,
-`Bash(bash ~/.hive/controller/hive/tools/hive/controller-tick.sh:*)`, and no other, and says so to the person. Run for real
+`Bash(bash ~/.hive/controller/hive/tools/hive/controller-tick.sh:*)`, and no other (`controller.sh digest` prints them
+all, for that task), and says so to the person. Run for real
 once so far, on Windows with Git installed for one person: that run found the case below. Not tried for real yet: the
 `ai-scheduler` mode.
 
