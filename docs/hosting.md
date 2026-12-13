@@ -232,11 +232,13 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   owner and a trusted account younger than the floor are not said in `members-age`, where the pin reads them.
 - `guardians`: what the file names (the settings' loader holds their rules).
 - `rulesets-branches`: CANNOT unless the command is given `--network`. With it, the repository's active rulesets on
-  branches (20 at most) are asked of GitHub's public API, with no account: WRONG when one restricts the creation or the
-  deletion of `publish/*` (`publish.sh`'s) or `cutter/*` (the cutter's) and does not leave it out, unless GitHub says
-  the account asking may bypass it (with no account, it cannot: the bypass list is shown to the repository's admins
-  alone, so the remedy it says is the exclusion, `refs/heads/publish/*` and `refs/heads/cutter/*`); OK when none does;
-  CANNOT when GitHub's answers cannot be read.
+  branches (20 at most, from one page of GitHub's list) are asked of GitHub's public API, with no account: a NOTE when
+  one restricts the creation or the deletion of `publish/*` (`publish.sh`'s) or `cutter/*` (the cutter's) and does not
+  leave it out, unless GitHub says the account asking may bypass it. Never WRONG: an account in the ruleset's bypass
+  list makes the branch all the same, and the bypass list is shown to the repository's admins alone, so the doctor
+  cannot tell; the remedy it says is the exclusion, `refs/heads/publish/*` and `refs/heads/cutter/*`. OK when none
+  restricts them; CANNOT when GitHub's answers cannot be read whole (a page full, a pattern with a class `[...]`). The
+  controller's daily reading does not retry it by the hour, as it does not the repository's other settings.
 - `actions-permissions`, `workflow-permissions`, `pull-requests` and `rulesets`: CANNOT. They are settings of the
   repository on GitHub, which the hive reads with no account ("The repository's settings", below).
 
@@ -723,7 +725,7 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
     [join.md](join.md), "The project's owner, as its own bee"). The branches the hive's tools make on the project and
     delete once merged are left out by pattern, in the ruleset's exclusions: `refs/heads/publish/*` (`publish.sh`, an
     architect working alone) and `refs/heads/cutter/*` (the cutter); a ruleset that restricts their creation refuses
-    them, which `hive.py doctor --network` says on its line `rulesets-branches`. The published branch's own rule is its architect's choice:
+    them (unless the account is in its bypass list), which `hive.py doctor --network` notes on its line `rulesets-branches`. The published branch's own rule is its architect's choice:
     [architect.md](architect.md), "6. The repository's settings", recommends one under which publishing is a plain
     merge, in place of "Restrict updates" there: updates only through a pull request whose check is green, with
     "Restrict deletions" and "Block force pushes";

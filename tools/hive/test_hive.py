@@ -27086,9 +27086,10 @@ class TestTheDoctorAndTheMembers(Base):
             "id": number, "name": name, "target": "branch", "enforcement": enforcement, "conditions": {"ref_name": {"include": include, "exclude": exclude}},
             "rules": [{"type": rule} for rule in rules], **({} if bypass is None else {"current_user_can_bypass": bypass})}
 
-    def test_a_ruleset_that_refuses_the_branches_the_hive_makes_is_wrong(self):
+    def test_a_ruleset_that_refuses_the_branches_the_hive_makes_is_said(self):
         # (the first real publication: "only the hive branches move", on ~ALL but main, hive and hive-state, restricted the
-        # creation of publish/<commit>, and publish.sh's branch was refused; nothing had said so before)
+        # creation of publish/<commit>, and publish.sh's branch was refused; nothing had said so before. A NOTE, never WRONG:
+        # an account in the ruleset's bypass list, which the doctor with no account cannot see, makes the branch all the same)
         self.healthy()
         self.members(None)
         code, lines = self.run_doctor()
@@ -27099,33 +27100,54 @@ class TestTheDoctorAndTheMembers(Base):
         self.ruleset(2, "hive and hive-state keep their history", ["refs/heads/hive", "refs/heads/hive-state"], [], ["non_fast_forward", "deletion"])
         self.ruleset(3, "main changes by pull request", ["~DEFAULT_BRANCH"], [], ["pull_request", "deletion", "non_fast_forward"])
         self.ruleset(4, "a rule tried, not enforced", ["~ALL"], [], ["creation"], enforcement="evaluate")
+        self.ruleset(5, "no force push anywhere", ["~ALL"], [], ["non_fast_forward", "update"])
         code, lines = self.run_doctor("--network")
         self.assertEqual((code, self.said(lines, "rulesets-branches")),
-                         (0, [("OK", "2 active ruleset(s) on branches read: none restricts the creation or deletion of publish/* or cutter/*")]), lines)
+                         (0, [("OK", "3 active ruleset(s) on branches read: none restricts the creation or deletion of publish/* or cutter/*")]), lines)
         self.ruleset(1, "only the hive branches move", ["~ALL"], ["refs/heads/main", "refs/heads/hive", "refs/heads/hive-state"],
                      ["creation", "update", "deletion"])
         code, lines = self.run_doctor("--network")
-        self.assertEqual(code, 1, lines)
-        self.assertEqual(self.said(lines, "rulesets-branches"), [("WRONG", "\"only the hive branches move\" restricts the creation and deletion of "
-                                                                           "publish/* (publish.sh's); \"only the hive branches move\" restricts the creation "
-                                                                           "and deletion of cutter/* (the cutter's): GitHub then refuses the branch the "
-                                                                           "hive's tool makes. Leave refs/heads/publish/* and refs/heads/cutter/* out of "
-                                                                           "that ruleset (its exclusions), or put the architect's account in its bypass "
-                                                                           "list, which GitHub shows its admins alone (docs/architect.md, \"Who pushes "
-                                                                           "and merges\")")])
-        for exclude, word in ((["refs/heads/publish/*", "refs/heads/cutter/*"], "OK"), (["refs/heads/publish/**", "refs/heads/cutter/**"], "OK"),
-                              (["refs/heads/*"], "WRONG"), (["refs/heads/publish/*"], "WRONG")):
+        self.assertEqual(code, 0, "a NOTE: the doctor cannot see a bypass list")
+        self.assertEqual(self.said(lines, "rulesets-branches"), [("NOTE", "\"only the hive branches move\" restricts the creation and deletion of "
+                                                                          "publish/* (publish.sh's); \"only the hive branches move\" restricts the creation "
+                                                                          "and deletion of cutter/* (the cutter's): GitHub refuses the branch the hive's "
+                                                                          "tool makes, unless the account that makes it is in that ruleset's bypass list, "
+                                                                          "which GitHub shows its admins alone (the doctor cannot see it, and says this "
+                                                                          "line while the rule covers them). Leave refs/heads/publish/* and "
+                                                                          "refs/heads/cutter/* out of that ruleset, in its exclusions (docs/architect.md, "
+                                                                          "\"Who pushes and merges\")")])
+        for exclude, said in ((["refs/heads/publish/*", "refs/heads/cutter/*"], None), (["refs/heads/publish/**", "refs/heads/cutter/**"], None),
+                              (["refs/heads/publish/*"], "cutter/*"), (["refs/heads/cutter/*"], "publish/*")):
             with self.subTest(exclude=exclude):
                 self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/main", *exclude]
                 code, lines = self.run_doctor("--network")
-                self.assertEqual(self.word(lines, "rulesets-branches"), word, lines)
+                if said is None:
+                    self.assertEqual(self.word(lines, "rulesets-branches"), "OK", lines)
+                else:
+                    text = self.text(lines, "rulesets-branches")
+                    self.assertIn(f"restricts the creation and deletion of {said} ", text)
+                    self.assertEqual(text.count("restricts the"), 1, "the one branch left in it, alone")
+        self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/*"]
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.text(lines, "rulesets-branches").count("restricts the"), 2, "refs/heads/* is one level: publish/<commit> is two")
         self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/main"]
-        self.github["repos/Bee-ruche/toy/rulesets/1"]["current_user_can_bypass"] = "always"
+        for bypass, word in (("always", "OK"), ("never", "NOTE"), ("pull_requests_only", "NOTE")):
+            with self.subTest(bypass=bypass):
+                self.github["repos/Bee-ruche/toy/rulesets/1"]["current_user_can_bypass"] = bypass
+                code, lines = self.run_doctor("--network")
+                self.assertEqual(self.word(lines, "rulesets-branches"), word, "GitHub says whether the account asking may bypass it")
+        del self.github["repos/Bee-ruche/toy/rulesets/1"]["current_user_can_bypass"]
+        self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/[mh]ain"]
         code, lines = self.run_doctor("--network")
-        self.assertEqual(self.word(lines, "rulesets-branches"), "OK", "an account GitHub says may bypass it")
-        self.github["repos/Bee-ruche/toy/rulesets/1"] = None
+        self.assertEqual(self.said(lines, "rulesets-branches"), [("CANNOT", "the ruleset 1 names branches by a class ([...]), which the doctor "
+                                                                            "does not read")])
+        self.github["repos/Bee-ruche/toy/rulesets/1"] = {"id": 7, "rules": [], "conditions": {"ref_name": {}}}
         code, lines = self.run_doctor("--network")
-        self.assertEqual(self.said(lines, "rulesets-branches"), [("CANNOT", "GitHub's answer about the ruleset 1 could not be read")])
+        self.assertEqual(self.said(lines, "rulesets-branches"), [("CANNOT", "GitHub's answer about the ruleset 1 could not be read")],
+                         "an answer about another ruleset is no answer")
+        self.github["repos/Bee-ruche/toy/rulesets?per_page=100"] = [{"id": n, "target": "branch", "enforcement": "active"} for n in range(100)]
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.said(lines, "rulesets-branches"), [("CANNOT", "100 rulesets or more: the doctor reads one page of GitHub's list")])
 
     def test_without_network_nothing_is_asked_and_the_doctor_says_so(self):
         self.healthy()

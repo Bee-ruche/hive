@@ -12663,6 +12663,7 @@ def doctor_github(path):
 HIVE_MADE_BRANCHES = (("publish/*", "refs/heads/publish/" + "0" * 40, "publish.sh"), ("cutter/*", "refs/heads/cutter/" + "0" * 40, "the cutter"))
 RULESET_BLOCKS = ("creation", "deletion")  # the rules that stop a branch being made, or removed once merged
 RULESETS_READ_MOST = 20  # the rulesets the doctor reads one by one (GitHub answers 60 questions an hour with no account)
+RULESETS_PAGE = 100  # one page of GitHub's list: a list that fills it may hold more
 WHO_PUSHES = "docs/architect.md, \"Who pushes and merges\""
 
 
@@ -12688,10 +12689,12 @@ def ruleset_names(pattern, ref):
 
 
 def doctor_rulesets(out, seen):
-    """With --network, the repository's active rulesets on branches, as GitHub's public API gives them (no account): WRONG
-    when one restricts the creation or the deletion of a branch the hive's tools make (HIVE_MADE_BRANCHES) and does not
-    leave it out, unless GitHub says the account asking may bypass it (an account the doctor has not: the bypass list is
-    shown to the repository's admins alone, so the remedy said is the exclusion). CANNOT when they cannot be read."""
+    """With --network, the repository's active rulesets on branches, as GitHub's public API gives them (no account): a
+    NOTE when one restricts the creation or the deletion of a branch the hive's tools make (HIVE_MADE_BRANCHES) and does
+    not leave it out, unless GitHub says the account asking may bypass it. Never WRONG: the bypass list, which the guide
+    also allows, is shown to the repository's admins alone, and a doctor with no account cannot tell that an account in
+    it makes the branch; the remedy said is the exclusion, which it can read. CANNOT when they cannot be read whole (a
+    list of RULESETS_PAGE or more, a pattern with a class)."""
     if seen.config is None:
         out.say("CANNOT", "rulesets-branches", "the settings do not load")
         return
@@ -12703,6 +12706,9 @@ def doctor_rulesets(out, seen):
     if not isinstance(listed, list):
         out.say("CANNOT", "rulesets-branches", "GitHub's list of the repository's rulesets could not be read (with no account, GitHub answers 60 "
                                                "questions an hour)")
+        return
+    if len(listed) >= RULESETS_PAGE:
+        out.say("CANNOT", "rulesets-branches", f"{len(listed)} rulesets or more: the doctor reads one page of GitHub's list")
         return
     active = [entry for entry in listed if isinstance(entry, dict) and type(entry.get("id")) is int and entry.get("target") == "branch"
               and entry.get("enforcement") == "active"]
@@ -12723,15 +12729,18 @@ def doctor_rulesets(out, seen):
         exclude = [p for p in names.get("exclude") or [] if isinstance(p, str)]
         if not blocks or ruleset.get("current_user_can_bypass") == "always":
             continue
+        if any("[" in p for p in include + exclude):
+            out.say("CANNOT", "rulesets-branches", f"the ruleset {entry['id']} names branches by a class ([...]), which the doctor does not read")
+            return
         for branches, ref, maker in HIVE_MADE_BRANCHES:
             if any(ruleset_names(p, ref) for p in include) and not any(ruleset_names(p, ref) for p in exclude):
                 name = safe_text(str(ruleset.get("name", entry["id"])))[:80]
                 found.append(f"\"{name}\" restricts the {' and '.join(blocks)} of {branches} ({maker}'s)")
     if found:
-        out.say("WRONG", "rulesets-branches", "; ".join(found) + ": GitHub then refuses the branch the hive's tool makes. Leave "
-                + " and ".join(f"refs/heads/{branches}" for branches, _, _ in HIVE_MADE_BRANCHES)
-                + " out of that ruleset (its exclusions), or put the architect's account in its bypass list, which GitHub shows its "
-                f"admins alone ({WHO_PUSHES})")
+        out.say("NOTE", "rulesets-branches", "; ".join(found) + ": GitHub refuses the branch the hive's tool makes, unless the account that "
+                "makes it is in that ruleset's bypass list, which GitHub shows its admins alone (the doctor cannot see it, and says this "
+                "line while the rule covers them). Leave " + " and ".join(f"refs/heads/{branches}" for branches, _, _ in HIVE_MADE_BRANCHES)
+                + f" out of that ruleset, in its exclusions ({WHO_PUSHES})")
     else:
         out.say("OK", "rulesets-branches", f"{len(active)} active ruleset(s) on branches read: none restricts the creation or deletion of "
                 + " or ".join(branches for branches, _, _ in HIVE_MADE_BRANCHES))
@@ -14744,7 +14753,9 @@ def due_daily(out, args, project, repo):
     if stopped:
         out.say("CANNOT", "doctor", [("error", stopped)], "the doctor's daily reading stopped: run it by hand")
     else:
-        unseen = sorted({check for word, check in found.said if word == "CANNOT"} - {check for check, _ in REPOSITORY_SETTINGS})
+        # (the repository's settings on GitHub, the rulesets read with no account among them, are not the day's reading: never
+        # retried by the hour, which would spend GitHub's sixty questions an hour again)
+        unseen = sorted({check for word, check in found.said if word == "CANNOT"} - {check for check, _ in REPOSITORY_SETTINGS} - {"rulesets-branches"})
         if unseen:
             out.say("CANNOT", "doctor", [("cannot", len(unseen)), ("checks", ",".join(unseen))], "checks the doctor could not see today (GitHub's answers with no "
                     "account, a file it could not read): the day is not read; the tick reads it again an hour later")

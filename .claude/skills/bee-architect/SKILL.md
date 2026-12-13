@@ -564,8 +564,9 @@ The doctor cannot see GitHub's settings. Write the architect a list for this rep
   the bypass list and GitHub Actions never. On `<branch>` and `hive-state`, another ruleset: "Block force pushes" and
   "Restrict deletions", and nothing that restricts their updates or asks for a pull request: the run writes them; on
   tags, "Restrict creations". A ruleset on all branches that leaves out only `<published>`, `<branch>` and
-  `hive-state` refuses `publish.sh` its first branch (the first real publication met it): `hive.py doctor --network`
-  says so on its line `rulesets-branches`, before any publication.
+  `hive-state` refuses `publish.sh` its first branch (the first real publication met it), unless the architect's
+  account is in its bypass list: `hive.py doctor --network` notes it on its line `rulesets-branches`, before any
+  publication, and cannot see a bypass list; the exclusions above are the way it can read.
 - **On `<published>`**: its protection is the architect's choice. No one else decides the repository's rules, the
   hive included. Recommend the rule that makes publication from `<branch>` a plain merge: `<published>` changes only
   through a pull request whose check is green ("Require a pull request before merging", with the code owners' review
