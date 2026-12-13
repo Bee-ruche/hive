@@ -463,7 +463,7 @@ In this order of precedence. The key is the item's `key=`. "Tell" is one sentenc
 | `released` | `recut_released=yes` | As `backlog`, its item the task. |
 | `backlog`, `stuck` | `cut=no` | Tell. |
 | `released` | `recut_released=ask` | Tell. |
-| `pin` | any | `role.sh pin-reader --project <owner/name> --from <pin> --to <commit> --why <why> --pin <order>` (below). Tell its verdict and reasons. With `pin=yes`, `why=advised` and its verdict `safe`, tell too that the pin is ready to take: the commit, and the lines its pull request moves (the person opens and merges it: a change of `.github/`). |
+| `pin` | any | `role.sh pin-reader --project <owner/name> --from <pin> --to <to> --why <why> --pin <order>`, `<pin>` and `<to>` the DUE line's own (below). Tell its verdict and reasons. With `pin=yes`, `why=advised` and its verdict `safe`, tell too that the pin is ready to take: the commit, and the lines its pull request moves (the person opens and merges it: a change of `.github/`). |
 | `doctor` | any | Tell the check and its word (the doctor says what to mend; the settings are the person's). |
 | `measure` | `measure=ask` | Tell: the tip has moved far enough to measure again (`hive.py measure`, on a Linux machine with Docker). `measure=no`: `--told` alone. |
 | `plan-complete`, `stale`, `trouble`, `run-failed`, `lost` | any | Tell, with the item's fields. |
@@ -545,8 +545,11 @@ by `cutter.sh publish`.
 `starving`, `no-charter`, `no-rule`, `at-the-floor`, `under-the-floor`, `signalled`, `not-shown-failing`,
 `shown-passing`, `files`, `gate`, `needs-closed`, `unit`, `alarms`, `one-account`, `judge-cannot-check`.
 
-**The pin reader** (`pin`). Input: the pin (the DUE line's `pin=`) and the hive's commit to read up to: the commit
-`hive/pins.json` advises (in `~/.hive/controller/hive`) for `why=advised`, the hive's main for `judge` and `old`; for
+**The pin reader** (`pin`). Input: the pin (the DUE line's `pin=`) and the hive's commit to read up to (its `to=`: the
+commit `hive/pins.json` advises on the hive's main for `why=advised`, the hive's main for `judge` and `old`), both taken
+from the DUE line as it gives them, never from a file of the hive's clone: the clone sits at the advised commit, and its
+own `hive/pins.json` may name an older one (the first real runs read it, and a pin read against itself told nothing).
+`role.sh` refuses a `--to` that is the pin itself or no later commit of the hive. For
 `hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. Its guide:
 [`docs/roles/pin-reader.md`](roles/pin-reader.md). It reads the one file `role.sh` makes for it, the hive's
 `git diff <pin> <that commit>` of what the project calls (`tools/judge/`, `.github/workflows/`, `tools/hive/watchdog.sh`,

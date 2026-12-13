@@ -112,6 +112,10 @@ case "$role" in
     input="the project $project; the commit $commit; the diff of the hive's branch at that commit against the published branch, $work/read/diff.txt; the volunteers' notes and the sources they name, $work/read/notes.txt (empty or absent: they could not be read)" ;;
   pin-reader)  # the hive's own diff between the pin and the commit to read up to, of what the project calls
     if [ "$why" = advised ] || [ "$why" = judge ] || [ "$why" = old ]; then
+      # (the pin and a later commit of the hive: the DUE line's pin= and to=. One commit read against itself says nothing of
+      # a move: the first real runs read a clone's own hive/pins.json, which lags behind main's, and got that)
+      [ "$from" != "$to" ] || cannot "--from and --to are one commit: nothing to read (the DUE line's pin= and to=)"
+      plain -C "$hive_dir" merge-base --is-ancestor "$from" "$to" 2> /dev/null || cannot "--to is not a later commit of the hive than --from (the DUE line's to=)"
       plain -C "$hive_dir" diff --no-ext-diff --no-textconv --stat --patch "$from" "$to" -- tools/judge .github/workflows tools/hive/watchdog.sh \
         examples/project 2> /dev/null | head -c 4194304 > "$work/read/diff.txt" || cannot "the hive's clone does not hold both commits"
       [ -s "$work/read/diff.txt" ] || printf '(no change of these paths between the two commits)\n' > "$work/read/diff.txt"

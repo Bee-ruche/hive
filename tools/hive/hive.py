@@ -14517,14 +14517,17 @@ def pin_reading(registry, pin, main, at):
         tree = git(registry, "rev-parse", "--verify", "--quiet", f"{main}:{path.rstrip('/')}", check=False).stdout.strip()
         trees.append(tree if is_sha(tree) else "none")
     digest = hashlib.sha256(" ".join(trees).encode()).hexdigest()[:12]
+    # (to=: the hive's commit the pin reader reads up to, named here, on main's own reading: the advised commit, or main; never
+    # read again from a clone that sits at the advised commit, whose own hive/pins.json may name an older one)
     fields = [("behind", int(behind)), ("days", days), ("pin", pin), ("main", main)]
     if held == 1:
         return due("advised", f"pin:advised:{advised[:12]}", f"the pin is older than the oldest the hive still advises ({PINS_FILE}: "
-                   f"{advised})", fields)
+                   f"{advised})", fields + [("to", advised)])
     if judged:
-        return due("judge", f"pin:judge:{pin[:12]}:{digest}", "the hive's main changed the judges or the workflows the project calls", fields)
+        return due("judge", f"pin:judge:{pin[:12]}:{digest}", "the hive's main changed the judges or the workflows the project calls",
+                   fields + [("to", main)])
     if days >= DUE_PIN_DAYS:
-        return due("old", f"pin:old:{pin[:12]}", f"the pin is {DUE_PIN_DAYS} days or more behind the hive's main", fields)
+        return due("old", f"pin:old:{pin[:12]}", f"the pin is {DUE_PIN_DAYS} days or more behind the hive's main", fields + [("to", main)])
     return {"level": "note", "why": None, "fields": fields, "key": None, "unread": unread,
             "hint": "the hive's main moved past the pin (tools or docs alone, and not long ago): nothing to do before a review"}
 

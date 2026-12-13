@@ -29995,7 +29995,8 @@ class TestWhatIsDue(Base):
         with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-20T12:00:00Z"}):
             pin = [e for e in self.items(self.due()[1], "DUE") if e[1] == "pin"]
         self.assertEqual(pin, [("DUE", "pin", {"key": f"pin:old:{self.hive_commit[:12]}", "behind": "1", "days": "19", "pin": self.hive_commit,
-                                               "main": self.main, "why": "old"})], "fourteen days behind or more: due a look")
+                                               "main": self.main, "to": self.main, "why": "old"})],
+                         "fourteen days behind or more: due a look, read up to main")
         (self.registry / "tools/judge/a_judge_change.py").write_text("# the judge changes\n")
         sh("git", "add", "-A", cwd=self.registry)
         sh("git", "commit", "--quiet", "-m", "the judge changes", cwd=self.registry)
@@ -30081,7 +30082,18 @@ class TestWhatIsDue(Base):
         main = advise(json.dumps({"advised": self.main, "holes": []}))
         pin = [e for e in self.items(self.due()[1]) if e[1] == "pin"]
         self.assertEqual(pin, [("DUE", "pin", {"key": f"pin:advised:{self.main[:12]}", "behind": "2", "days": "11", "pin": self.hive_commit, "main": main,
-                                               "why": "advised"})])
+                                               "to": self.main, "why": "advised"})], "read up to the commit main's own file advises")
+        # (the controller's clone sits at the advised commit, whose own hive/pins.json lags behind main's: the first real runs
+        # read that file and gave the pin reader the pin against itself. to= is main's reading, whatever the work tree holds)
+        sh("git", "checkout", "--quiet", "--detach", self.hive_commit, cwd=self.registry)
+        try:
+            self.assertFalse((self.registry / "hive/pins.json").exists() and
+                             json.loads((self.registry / "hive/pins.json").read_text()).get("advised") == self.main,
+                             "the work tree's own file does not name main's advice")
+            lagging = [e[2] for e in self.items(self.due()[1]) if e[1] == "pin"]
+        finally:
+            sh("git", "checkout", "--quiet", "main", cwd=self.registry)
+        self.assertEqual([(item["why"], item["to"]) for item in lagging], [("advised", self.main)], "main's advice, not the work tree's")
         self.assertEqual(self.due("--told", f"pin:advised:{self.main[:12]}")[0], 0)
         advise(json.dumps({"advised": self.hive_commit, "holes": [self.hive_commit]}))
         self.assertEqual([(e[2]["why"], e[2]["key"]) for e in self.items(self.due()[1], "DUE") if e[1] == "pin"], [("hole", f"pin:hole:{self.hive_commit[:12]}")])
@@ -32543,6 +32555,14 @@ class TestTheRoles(unittest.TestCase):
                     said % (self.F, self.T, "safe", '"none"', "12"), said % (self.F, self.T, "safe", '"fine"', "null")):
             with self.subTest(bad=bad):
                 self.assertEqual(self.role(bad, *pin)[0], 2)
+        # (a pin read against itself says nothing of a move: the first real runs gave the reader a clone's own lagging
+        # hive/pins.json, and its « safe » meant nothing. --to is the DUE line's to=, a later commit of the hive)
+        for to, refused in ((self.F, "--from and --to are one commit"), (self.T, "--to is not a later commit of the hive")):
+            with self.subTest(to=to):
+                code, told = self.role(said % (self.F, to, "safe", '"none"', "null"), "pin-reader", "--project", self.P, "--from", self.F,
+                                       "--to", to, "--why", "advised", "--pin", "ask")
+                self.assertEqual(code, 2, told)
+                self.assertIn(refused, told)
         cut = ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "no")
         said = '{"role": "cutter", "outcome": "%s", "pr": %s, "codes": [%s]}'
         self.assertEqual(self.role(said % ("opened", "41", ""), *cut), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
