@@ -32150,27 +32150,44 @@ print("{}")
 
     def test_a_busy_mark_whose_tick_is_gone_is_taken_over_at_once(self):
         # (the first real runs: a console window closed killed a tick, and its mark held every tick after it, WAIT busy,
-        # for up to 150 minutes)
+        # for up to 150 minutes. Taken over only when its owner is a process of this machine and of this bash, gone)
         self.tick()
         busy, taking = self.dir / "bee-ruche__toy.busy", self.dir / "bee-ruche__toy.busy-taking"
-        busy.mkdir()
-        (busy / "owner").write_text(f"{os.getpid()}\n")
-        code, out, err = self.tick()
-        self.assertEqual((code, out.split(":")[0]), (11, "WAIT busy"), "a tick that lives is waited for")
+        where = sh(shutil.which("bash"), "-c", 'printf "where=%s %s" "$HOSTNAME" "$BASH"', cwd=self.tmp).stdout
         gone = subprocess.Popen(["true"])
         gone.wait()
-        (busy / "owner").write_text(f"{gone.pid}\n")
-        code, out, err = self.tick()
-        self.assertNotEqual(code, 11, out + err)
-        self.assertNotIn("WAIT busy", out)
-        self.assertFalse(busy.exists(), "taken over, then let go by the tick that took it")
-        self.assertFalse(taking.exists())
-        busy.mkdir()
-        (busy / "owner").write_text(f"{gone.pid}\n")
+
+        def mark(owner, second=where):
+            busy.mkdir(exist_ok=True)
+            (busy / "owner").write_text(f"{owner}\n{second}\n" if second is not None else f"{owner}\n")
+
+        def waits(why):
+            code, out, err = self.tick()
+            self.assertEqual((code, out.split(":")[0]), (11, "WAIT busy"), why)
+            self.assertTrue(busy.is_dir(), why)
+
+        def taken(why):
+            code, out, err = self.tick()
+            self.assertNotIn("WAIT busy", out, why)
+            self.assertNotIn("CANNOT", out, why)
+            self.assertFalse(busy.exists(), "taken over, then let go by the tick that took it")
+            self.assertFalse(taking.exists(), why)
+
+        mark(os.getpid())
+        waits("a tick that lives is waited for")
+        mark(gone.pid, None)
+        waits("an owner whose machine and bash are not told: its id may be another's")
+        mark(gone.pid, "where=another-machine /usr/bin/bash")
+        waits("another machine's process: nothing this one can tell")
+        mark("")
+        waits("no owner written yet: a tick that has just begun")
+        mark(gone.pid)
+        taken("its owner gone")
+        mark(gone.pid)
         taking.mkdir()
-        code, out, err = self.tick()
-        self.assertEqual((code, out.split(":")[0]), (11, "WAIT busy"), "another tick takes it over already: never two")
-        self.assertTrue(busy.is_dir())
+        waits("another tick takes it over already: never two")
+        os.utime(taking, (time.time() - 3 * 60, time.time() - 3 * 60))
+        taken("a take-over that died two minutes ago and more is removed")
 
     def test_three_ticks_in_a_row_with_no_room_on_docker_wake_the_session(self):
         for n in (1, 2):

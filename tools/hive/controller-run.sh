@@ -73,7 +73,7 @@ main() {
   prompt="$(awk '/^## /{inside = ($0 == "## The session")} inside && /^```text$/ {taking = 1; next} taking && /^```$/ {exit}
     taking && /^0\. / {print "0. The tick has run, before you were woken, and ended with 10: its .out is this tick'"'"'s. Run no tick."; skip = 1; next}
     taking && skip && /^   / {next} taking {skip = 0; print}' "$guide")"
-  [[ "$prompt" == *"0. The tick has run"* && "$prompt" != *"0. In the ai-scheduler mode"* ]] || stop "docs/controller.md holds no session prompt this script can read"
+  [[ "$prompt" == *"0. The tick has run"* && "$prompt" != *"controller-tick.sh"* ]] || stop "docs/controller.md holds no session prompt this script can read"
   [ -n "$prompt" ] && [ "${#prompt}" -le 20000 ] || stop "docs/controller.md holds no session prompt this script can read"
   prompt="${prompt//<owner\/name>/$project}"
   prompt="${prompt//<owner>__<name>/${lower/\//__}}"

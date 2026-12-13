@@ -361,16 +361,21 @@ take_copy() {  # take_copy FILE COPY MOST: a plain file (no link), MOST bytes at
   [ "$(wc -c < "$2" | tr -d ' ')" -le "$3" ]
 }
 
-# A busy mark (main, "One tick of this project at a time") holds its tick's process id, its owner. take_busy MARK: when
-# this machine says that process is gone ("No such process": a tick killed with its console, its trap never run), the
-# mark is taken over (0), under a second mark (MARK-taking) so that two ticks never both take it. A mark with no owner
-# written yet, or whose owner lives or cannot be told, is not taken (1): its tick goes on.
+# A busy mark (main, "One tick of this project at a time") holds its tick's process id, its owner, on its first line, and
+# on its second where that id means something: this machine's name and the bash that ran the tick (an id of another
+# machine's, or of another bash's processes, says nothing here). take_busy MARK: when the mark's second line is this
+# tick's own and this machine says that process is gone ("No such process": a tick killed with its console, its trap
+# never run), the mark is taken over (0), under a second mark (MARK-taking) so that two ticks never both take it; a
+# MARK-taking older than two minutes is a take-over that died, removed. Any other mark is not taken (1): its tick goes on.
 take_busy() {
   local mark="$1" owner
-  owner="$(head -c 20 "$mark/owner" 2>/dev/null | tr -cd '0-9')"
-  [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && [[ "$(kill -0 "$owner" 2>&1)" == *"No such process"* ]] || return 1
-  mkdir "$mark-taking" 2>/dev/null || return 1
-  if [ "$(head -c 20 "$mark/owner" 2>/dev/null | tr -cd '0-9')" = "$owner" ] && rm -rf "$mark" && mkdir "$mark" 2>/dev/null; then
+  owner="$(head -n 1 "$mark/owner" 2>/dev/null | head -c 20 | tr -cd '0-9')"
+  [ -n "$owner" ] && [ "$(sed -n 2p "$mark/owner" 2>/dev/null)" = "where=${HOSTNAME:-?} $BASH" ] || return 1
+  [[ "$(LC_ALL=C kill -0 "$owner" 2>&1)" == *"No such process"* ]] || return 1
+  if ! mkdir "$mark-taking" 2>/dev/null; then
+    [ -n "$(find "$mark-taking" -maxdepth 0 -mmin +2 2>/dev/null)" ] && rmdir "$mark-taking" 2>/dev/null && mkdir "$mark-taking" 2>/dev/null || return 1
+  fi
+  if [ "$(head -n 1 "$mark/owner" 2>/dev/null | head -c 20 | tr -cd '0-9')" = "$owner" ] && rm -rf "$mark" && mkdir "$mark" 2>/dev/null; then
     rmdir "$mark-taking" 2>/dev/null
     return 0
   fi
@@ -423,7 +428,7 @@ main() {
       beat 11 busy
       return 11
     fi
-    printf '%s\n' "$$" > "$base.busy/owner"; TICK_BUSY="$base.busy"
+    printf '%s\nwhere=%s %s\n' "$$" "${HOSTNAME:-?}" "$BASH" > "$base.busy/owner"; TICK_BUSY="$base.busy"
     for variable in "$dir"/.tick.*; do  # (folders of ticks stopped by a kill a trap could not see, a day old)
       [ -d "$variable" ] && [ -n "$(find "$variable" -maxdepth 0 -mmin +1440 2>/dev/null)" ] && rm -rf "$variable"
     done
