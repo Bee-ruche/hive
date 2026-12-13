@@ -278,8 +278,11 @@ $listed
 EOF
       made="$("$gh" api --method GET "repos/$project/git/ref/heads/publish/$sha" --jq .object.sha 2>/dev/null)" || made=""
       if [ -z "$made" ]; then
-        "$gh" api --method POST "repos/$project/git/refs" -f "ref=refs/heads/publish/$sha" -f "sha=$sha" > /dev/null 2>&1 \
-          || line CANNOT publish "commit=$sha" "GitHub did not make the branch publish/$sha (a ruleset may restrict its creation: docs/architect.md, \"Who pushes and merges\")" 2
+        # (GitHub's own words kept, made plain and bounded: a ruleset's refusal says so, "Repository rule violations found")
+        if ! said="$("$gh" api --method POST "repos/$project/git/refs" -f "ref=refs/heads/publish/$sha" -f "sha=$sha" 2>&1 > /dev/null)"; then
+          said="$(printf '%s' "$said" | tr -c '[:print:]' ' ' | tr -s ' ')"; said="${said:0:300}"
+          line CANNOT publish "commit=$sha" "GitHub did not make the branch publish/$sha (it said: ${said:-nothing}): a ruleset may restrict the creation of publish/*; leave refs/heads/publish/* out of it, or put this account in its bypass list (docs/architect.md, \"Who pushes and merges\"; hive.py doctor --network says which ruleset: rulesets-branches)" 2
+        fi
       elif [ "$made" != "$sha" ]; then
         line PERSON publish "commit=$sha state=branch" "a branch publish/$sha is at another commit: a person looks" 10
       fi

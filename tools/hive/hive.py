@@ -11677,7 +11677,8 @@ def doctor(args, repository, repo, listed, out=None):
                         ("goals-require", doctor_goals),
                         ("goals-cases", doctor_cases), ("caller", doctor_caller), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
-                        ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians)):
+                        ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians),
+                        ("rulesets-branches", doctor_rulesets)):
         guarded(out, check, step, seen)
     for check, where in REPOSITORY_SETTINGS:
         out.say("CANNOT", check, f"a setting of the repository on GitHub, which the hive reads with no account: see {where} "
@@ -12645,7 +12646,7 @@ MEMBERS_ASKED_MOST = 20  # the listed accounts the doctor asks GitHub about with
 
 
 def doctor_github(path):
-    """GitHub's public answer at https://api.github.com/<path> (a fixed address, no account, no cookie), as JSON, or None
+    """GitHub's public answer at https://api.github.com/<path> (a fixed address, no account, no cookie), as JSON (an object or a list), or None
     when it cannot be had or read. Read by the doctor with --network alone (members_reach)."""
     try:
         request = urllib.request.Request(f"https://api.github.com/{path}", headers={"Accept": "application/vnd.github+json",
@@ -12654,7 +12655,86 @@ def doctor_github(path):
             data = json.loads(answer.read(1 << 20))
     except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException):
         return None
-    return data if isinstance(data, dict) else None
+    return data if isinstance(data, (dict, list)) else None
+
+
+# The branches the hive's tools make on the project's repository, each read as a name of its kind against the repository's
+# rulesets (doctor_rulesets): publish.sh's (an architect working alone, docs/architect.md, "Working alone") and the cutter's.
+HIVE_MADE_BRANCHES = (("publish/*", "refs/heads/publish/" + "0" * 40, "publish.sh"), ("cutter/*", "refs/heads/cutter/" + "0" * 40, "the cutter"))
+RULESET_BLOCKS = ("creation", "deletion")  # the rules that stop a branch being made, or removed once merged
+RULESETS_READ_MOST = 20  # the rulesets the doctor reads one by one (GitHub answers 60 questions an hour with no account)
+WHO_PUSHES = "docs/architect.md, \"Who pushes and merges\""
+
+
+def ruleset_names(pattern, ref):
+    """Whether a ruleset's ref pattern names `ref` (a full name, refs/heads/...), as GitHub reads its patterns: ~ALL every
+    branch; ~DEFAULT_BRANCH the default one, never a branch the hive makes; otherwise fnmatch, * and ? within one level
+    of the name, ** across levels."""
+    if pattern == "~ALL":
+        return True
+    if not isinstance(pattern, str) or pattern.startswith("~"):
+        return False
+    regex, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("**", i):
+            regex, i = regex + ".*", i + 2
+        elif pattern[i] == "*":
+            regex, i = regex + "[^/]*", i + 1
+        elif pattern[i] == "?":
+            regex, i = regex + "[^/]", i + 1
+        else:
+            regex, i = regex + re.escape(pattern[i]), i + 1
+    return re.fullmatch(regex, ref) is not None
+
+
+def doctor_rulesets(out, seen):
+    """With --network, the repository's active rulesets on branches, as GitHub's public API gives them (no account): WRONG
+    when one restricts the creation or the deletion of a branch the hive's tools make (HIVE_MADE_BRANCHES) and does not
+    leave it out, unless GitHub says the account asking may bypass it (an account the doctor has not: the bypass list is
+    shown to the repository's admins alone, so the remedy said is the exclusion). CANNOT when they cannot be read."""
+    if seen.config is None:
+        out.say("CANNOT", "rulesets-branches", "the settings do not load")
+        return
+    if not seen.network:
+        out.say("CANNOT", "rulesets-branches", "the repository's rulesets are not read: the doctor reads no address unless --network is given")
+        return
+    repo = seen.config["repo"]
+    listed = doctor_github(f"repos/{repo}/rulesets?per_page=100")
+    if not isinstance(listed, list):
+        out.say("CANNOT", "rulesets-branches", "GitHub's list of the repository's rulesets could not be read (with no account, GitHub answers 60 "
+                                               "questions an hour)")
+        return
+    active = [entry for entry in listed if isinstance(entry, dict) and type(entry.get("id")) is int and entry.get("target") == "branch"
+              and entry.get("enforcement") == "active"]
+    if len(active) > RULESETS_READ_MOST:
+        out.say("CANNOT", "rulesets-branches", f"{len(active)} active rulesets on branches: the doctor reads {RULESETS_READ_MOST} at most")
+        return
+    found = []
+    for entry in active:
+        ruleset = doctor_github(f"repos/{repo}/rulesets/{entry['id']}")
+        conditions = ruleset.get("conditions") if isinstance(ruleset, dict) else None
+        names = conditions.get("ref_name") if isinstance(conditions, dict) else None
+        rules = ruleset.get("rules") if isinstance(ruleset, dict) else None
+        if not isinstance(names, dict) or not isinstance(rules, list) or ruleset.get("id") != entry["id"]:
+            out.say("CANNOT", "rulesets-branches", f"GitHub's answer about the ruleset {entry['id']} could not be read")
+            return
+        blocks = sorted({rule.get("type") for rule in rules if isinstance(rule, dict)} & set(RULESET_BLOCKS))
+        include = [p for p in names.get("include") or [] if isinstance(p, str)]
+        exclude = [p for p in names.get("exclude") or [] if isinstance(p, str)]
+        if not blocks or ruleset.get("current_user_can_bypass") == "always":
+            continue
+        for branches, ref, maker in HIVE_MADE_BRANCHES:
+            if any(ruleset_names(p, ref) for p in include) and not any(ruleset_names(p, ref) for p in exclude):
+                name = safe_text(str(ruleset.get("name", entry["id"])))[:80]
+                found.append(f"\"{name}\" restricts the {' and '.join(blocks)} of {branches} ({maker}'s)")
+    if found:
+        out.say("WRONG", "rulesets-branches", "; ".join(found) + ": GitHub then refuses the branch the hive's tool makes. Leave "
+                + " and ".join(f"refs/heads/{branches}" for branches, _, _ in HIVE_MADE_BRANCHES)
+                + " out of that ruleset (its exclusions), or put the architect's account in its bypass list, which GitHub shows its "
+                f"admins alone ({WHO_PUSHES})")
+    else:
+        out.say("OK", "rulesets-branches", f"{len(active)} active ruleset(s) on branches read: none restricts the creation or deletion of "
+                + " or ".join(branches for branches, _, _ in HIVE_MADE_BRANCHES))
 
 
 OWN_PATH_MARKER = "def owner_pushed("  # in the hive's hive.py from the commit on that reads the owner's own branches (OWN_PREFIX)
