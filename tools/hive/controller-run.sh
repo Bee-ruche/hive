@@ -12,7 +12,8 @@
 #
 # One session at a time: while one is at work (its process alive), a run ticks but wakes no other. The session's reply
 # (what it tells the person) is kept at ~/.hive/controller/<owner>__<name>.replies, the last 400 lines, which
-# controller.sh show prints. It ends with the tick's code, or with the AI's when it woke one.
+# controller.sh show prints. It ends with the tick's code, or with the AI's when it woke one, or with 2 when the session
+# said it had no shell (its reply's last line CANNOT shell).
 #
 # bash reads a script as it runs it, and the tick checks out the hive's advised commit, which rewrites this very file:
 # all of it is in main, read whole before it runs. tools/hive/test_hive.py (TestTheControllerRun) runs it.
@@ -25,7 +26,7 @@ SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it
 main() {
   set -u
   export LC_ALL=C
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -82,6 +83,17 @@ main() {
     ai="$said_ai"
   fi
   command -v "$ai" > /dev/null 2>&1 || stop "$ai is not on this PATH: give its folder with --path, or its whole path with --ai"
+  # (on Windows, the session's shell: Claude Code runs its Bash tool with Git for Windows' bash, which it does not find by
+  # itself where Git is installed for one person, in %LOCALAPPDATA%\Programs\Git: without it the session has no shell and
+  # runs none of the hive's scripts. Where the person has named none, the bash that runs this very script, as Windows
+  # writes it, once it is a file; Git Bash and Cygwin known by bash's own OSTYPE, no command needed)
+  case "${OSTYPE:-}" in
+    msys*|cygwin*)
+      if [ -z "${CLAUDE_CODE_GIT_BASH_PATH:-}" ] && command -v cygpath > /dev/null 2>&1; then
+        gitbash="$(cygpath -w "$BASH" 2> /dev/null)"
+        [ -z "$gitbash" ] || [ ! -f "$gitbash" ] || export CLAUDE_CODE_GIT_BASH_PATH="$gitbash"
+      fi ;;
+  esac
   # Its rights: the hive's settings for this session alone (tools/hive/controller-settings.json, given with --settings), in a
   # folder of its own that holds no project, so that no project's settings, and nothing of the person's other sessions,
   # are this session's; and none of these rules is the person's user-level settings'. Its model: the config's model_routine.
@@ -108,12 +120,25 @@ main() {
     echo "(the session ran out of its $SESSION_SECONDS seconds and was stopped)" >> "$base.reply"
   fi
   wait "$SESSION_PID"; code=$?
+  # (a session with no tool to run a command says so by the prompt's one line, CANNOT shell, its reply's last: a failed
+  # run, never a quiet one, whatever its exit code; its reply kept all the same. The last line alone, so that a line of
+  # someone else's text the session tells the person of cannot fail a run that did its work)
+  noshell=0
+  last="$(head -c 200000 "$base.reply" | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1)"
+  if [[ "$last" =~ ^[[:space:]]*CANNOT\ shell[[:space:].]*$ ]]; then
+    noshell=1
+    echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")" >> "$base.reply"
+  fi
   reply="$(head -c 200000 "$base.reply")"
   {
     printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
     printf '%s\n' "$reply" | head -n 200 | cut -c1-500
     [ ! -f "$base.replies" ] || [ -L "$base.replies" ] || cat "$base.replies"
   } | head -n 400 > "$base.replies.new" && mv -f "$base.replies.new" "$base.replies"
+  if [ "$noshell" = 1 ]; then
+    echo "controller-run.sh: the session had no shell (CANNOT shell): nothing it was woken for was done" >&2
+    return 2
+  fi
   return "$code"
 }
 

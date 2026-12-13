@@ -69,6 +69,17 @@ case "$role" in
 esac
 [ -f "$hive_dir/$guide" ] || cannot "the hive's clone holds no $guide"
 command -v "$ai" > /dev/null 2>&1 || cannot "$ai is not on this PATH"
+# (on Windows, the role's shell (the cutter has one): Claude Code runs its Bash tool with Git for Windows' bash, which it does
+# not find by itself where Git is installed for one person, in %LOCALAPPDATA%\Programs\Git. Where the person has named
+# none, the bash that runs this very script, as Windows writes it, once it is a file; Git Bash and Cygwin known by
+# bash's own OSTYPE, no command needed)
+case "${OSTYPE:-}" in
+  msys*|cygwin*)
+    if [ -z "${CLAUDE_CODE_GIT_BASH_PATH:-}" ] && command -v cygpath > /dev/null 2>&1; then
+      gitbash="$(cygpath -w "$BASH" 2> /dev/null)"
+      [ -z "$gitbash" ] || [ ! -f "$gitbash" ] || export CLAUDE_CODE_GIT_BASH_PATH="$gitbash"
+    fi ;;
+esac
 mkdir -p "$base.roles" && [ ! -L "$base.roles" ] || cannot "$base.roles is not a folder of this machine's"
 work="$(mktemp -d "$base.roles/$role.XXXXXX")" || cannot "no room for the role's files"
 trap 'rm -rf "$work"' EXIT

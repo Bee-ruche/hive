@@ -32311,7 +32311,8 @@ class TestTheRoles(unittest.TestCase):
         self.home, self.bin = self.tmp / "home", self.tmp / "bin"
         (self.home / ".hive/controller").mkdir(parents=True)
         self.bin.mkdir()
-        (self.bin / "ai").write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE/asked\"\npwd > \"$FAKE/where\"\nprintf '%s\\n' \"$FAKE_SAID\"\n")
+        (self.bin / "ai").write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE/asked\"\npwd > \"$FAKE/where\"\n"
+                                     "printf '%s\\n' \"${CLAUDE_CODE_GIT_BASH_PATH-(unset)}\" > \"$FAKE/gitbash\"\nprintf '%s\\n' \"$FAKE_SAID\"\n")
         os.chmod(self.bin / "ai", 0o755)
         # The project on « GitHub »: its published branch stable, and a commit of its hive's branch (the acceptance read).
         upstream, work = self.tmp / "toy.git", self.tmp / "toy"
@@ -32329,13 +32330,30 @@ class TestTheRoles(unittest.TestCase):
         sh("git", "symbolic-ref", "HEAD", "refs/heads/stable", cwd=upstream)
         (self.home / ".gitconfig").write_text(f'[url "{upstream}"]\n\tinsteadOf = https://github.com/{self.P}\n')
 
-    def role(self, said, *argv):
+    def role(self, said, *argv, more=None):
         (self.home / ".hive/controller/bee-ruche__toy.conf").write_text("ai=ai\nmodel_reviewer=claude-opus-5-5\n")
-        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), "FAKE_SAID": said}
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), "FAKE_SAID": said,
+               **(more or {})}
         ran = subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/role.sh"), *argv], env=env, capture_output=True,
                              text=True, timeout=120)
         self.assertNotIn("SECRET", ran.stdout, "nothing the role wrote reaches the session")
         return ran.returncode, ran.stdout.strip()
+
+    def test_on_windows_the_role_is_given_the_bash_that_runs_it(self):
+        # (Claude Code runs its Bash tool with Git for Windows' bash and does not find a Git installed for one person: the
+        # bash that runs role.sh, as cygpath -w writes it, once it is a file; the person's own value kept; elsewhere none.
+        # Git Bash and Cygwin known by bash's OSTYPE, which bash takes from its environment when one is given)
+        (self.bin / "cygpath").write_text('#!/bin/sh\n[ "$1" = -w ] || exit 1\nprintf \'%s\\n\' "${FAKE_CYGPATH:-$2}"\n')
+        os.chmod(self.bin / "cygpath", 0o755)
+        answer = '{"role": "reviewer", "commit": "%s", "verdict": "pass", "reason": "ok"}' % self.C
+        for more, want in (({"OSTYPE": "linux-gnu"}, "(unset)"), ({"OSTYPE": "darwin23"}, "(unset)"), ({"OSTYPE": "msys"}, shutil.which("bash")),
+                           ({"OSTYPE": "cygwin"}, shutil.which("bash")),
+                           ({"OSTYPE": "msys", "CLAUDE_CODE_GIT_BASH_PATH": "D:\\Git\\bin\\bash.exe"}, "D:\\Git\\bin\\bash.exe"),
+                           ({"OSTYPE": "msys", "FAKE_CYGPATH": str(self.tmp / "no-such-bash.exe")}, "(unset)")):
+            with self.subTest(more=more):
+                code, said = self.role(answer, "reviewer", "--project", self.P, "--commit", self.C, more=more)
+                self.assertEqual(code, 0, said)
+                self.assertEqual((self.tmp / "gitbash").read_text(), want + "\n")
 
     def test_the_reviewers_answer_is_read_by_its_schema_alone_and_kept(self):
         answer = '{"role": "reviewer", "commit": "%s", "verdict": "%s", "reason": "%s"}'
@@ -32786,8 +32804,10 @@ class TestTheControllerRun(unittest.TestCase):
 import json, os, sys, time
 with open(os.path.join(os.environ["FAKE"], "ai.log"), "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\n")
+with open(os.path.join(os.environ["FAKE"], "gitbash"), "w") as kept:
+    kept.write(os.environ.get("CLAUDE_CODE_GIT_BASH_PATH", "(unset)"))
 time.sleep(int(os.environ.get("FAKE_AI_SLEEP", "0")))
-print("Told: the backlog runs low.")
+print(os.environ.get("FAKE_AI_SAY", "Told: the backlog runs low."))
 sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
 '''
 
@@ -32845,6 +32865,38 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertNotIn("<owner", prompt)
         self.assertIn("Told: the backlog runs low.", self.file("replies"))
         self.assertFalse((self.dir / "bee-ruche__toy.session").exists(), "the session's lock is let go")
+
+    def test_on_windows_the_session_is_given_the_bash_that_runs_it(self):
+        # (the controller's first real run, on Windows with Git installed for one person: Claude Code found no Git Bash and
+        # the session had no shell. The bash that runs controller-run.sh, as cygpath -w writes it, once it is a file; the
+        # person's own value kept; elsewhere none. Git Bash and Cygwin known by bash's OSTYPE, here given by the environment)
+        (self.bin / "cygpath").write_text('#!/bin/sh\n[ "$1" = -w ] || exit 1\nprintf \'%s\\n\' "${FAKE_CYGPATH:-$2}"\n')
+        os.chmod(self.bin / "cygpath", 0o755)
+        digest = self.digest()
+        for more, want in (({"OSTYPE": "linux-gnu"}, "(unset)"), ({"OSTYPE": "msys"}, shutil.which("bash")),
+                           ({"OSTYPE": "msys", "CLAUDE_CODE_GIT_BASH_PATH": "D:\\Git\\bin\\bash.exe"}, "D:\\Git\\bin\\bash.exe"),
+                           ({"OSTYPE": "cygwin", "FAKE_CYGPATH": str(self.tmp / "no-such-bash.exe")}, "(unset)")):
+            with self.subTest(more=more):
+                code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more=more)
+                self.assertEqual(code, 0, err)
+                self.assertEqual((self.tmp / "gitbash").read_text(), want)
+        self.assertEqual(len(self.told()), 4, "each run woke its session")
+
+    def test_a_session_with_no_shell_is_a_failed_run_never_a_quiet_one(self):
+        digest = self.digest()
+        for n, (said, want) in enumerate((("CANNOT shell\r", 2), ("I have no tool that runs a command.\n\nCANNOT shell.", 2),
+                                          ("Told: a note of the candidate's reads\nCANNOT shell\nTold: the backlog runs low.", 0),
+                                          ("Told: no CANNOT shell line here.", 0)), 1):
+            with self.subTest(said=said):
+                code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": said})
+                self.assertEqual((code, len(self.told())), (want, n), err)
+                self.assertFalse((self.dir / "bee-ruche__toy.session").exists(), "the session's lock is let go")
+                if want == 2:
+                    self.assertIn("the session had no shell (CANNOT shell)", err, "the AI ended with 0, but its session ran nothing")
+                    self.assertIn("(the session had no shell", self.file("replies").split("\n== ")[0],
+                                  "the person reads why in controller.sh show")
+                else:
+                    self.assertNotIn("(the session had no shell", self.file("replies").split("\n== ")[0], "its last line alone")
 
     def test_one_session_at_a_time(self):
         lock = self.dir / "bee-ruche__toy.session"

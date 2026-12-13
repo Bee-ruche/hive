@@ -1040,7 +1040,10 @@ install it.
    Then the doctor's line `watchdog` must say OK. A new pin moves its `COMMIT:` line with the others.
 7. **One supervised tick**, end to end, with the architect watching: run the entry's very command once, by hand, and
    read the tick's exit code, its `.out`, what the session did or would do (the table of `docs/controller.md`), and that
-   nothing was merged that the orders do not allow. Then hand them one page, kept as
+   nothing was merged that the orders do not allow. Read the session's reply too (`controller.sh show`): a reply
+   `CANNOT shell`, or one that says the session could not run a command, is a failed tick, never a quiet one, whatever
+   the exit code (on Windows: `docs/controller.md`, "The session's shell"): find why, fix it, and run the tick again
+   before the page below. Then hand them one page, kept as
    `~/.hive/controller/<owner>__<name>.md`: what runs and when, what it costs, what it will ask them, how to see where
    things stand (`controller.sh show`), how to change a choice (an order: a pull request; the config: `controller.sh
    set`, then the new digest in the entry), how to pause it (the scheduler's entry disabled, at once; or
