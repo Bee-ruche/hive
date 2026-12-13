@@ -29,7 +29,7 @@ pattern and refuses a key it does not know, one said twice, or one missing.
 | `account` | the GitHub login that publishes; the tick refuses to run when `gh` answers as another |
 | `gh` | the whole path of `gh` on this machine |
 | `gh_config_dir` | optional: the folder of gh's config whose active account is `account` (a second account on the same machine) |
-| `git_home` | optional: a HOME of that account's git credentials, for the session's pushes |
+| `git_home` | optional: a HOME of that account's git credentials, for a git of the person's own; the hive's scripts push through gh's credential helper, the config's account, and do not read it |
 | `docker_cpus`, `docker_memory` | the container's bounds (more than 0 CPUs, 1500m of memory at least) |
 | `docker_max_containers` | the most containers the machine runs at once: a tick that finds as many waits (`WAIT docker`, exit 11) |
 | `pace_minutes` | the schedule's pace, 5 to 1440 (below) |
@@ -424,9 +424,13 @@ the published branch or .github/; give a token to a container.
 ```
 
 **Its environment.** The hive: `~/.hive/controller/hive` at the commit the tick took (its scripts, this document, the
-cutter's guide `.claude/skills/bee-cutter/`). GitHub: the config's `gh` (`.seen/conf`), with `GH_CONFIG_DIR` set to its
-`gh_config_dir` when it has one, for every question and pull request; git's pushes with that account's credentials
-(`git_home` when the config gives one). The project, for the steps that need git (a revert): its own clone,
+cutter's guide `.claude/skills/bee-cutter/`). GitHub: the config's `gh`, its folder put first on PATH by `controller-run.sh`,
+and `GH_CONFIG_DIR` set to the config's `gh_config_dir` when it has one (none of the caller's tokens or hosts), so that
+every script the session runs, and every role, asks and writes as the config's account, the one the tick checked this
+very hour; git's pushes go through gh's own credential helper, the same account. (Real run 4: before this, the session's
+`publish.sh` ran gh as the machine's other account, which could only pull, and the publication was refused.) `publish.sh`,
+`cutter.sh` (publish and merge) and `revert.sh` also ask GitHub, before any write, whether the account may push to the
+project: `CANNOT account` names the login gh answers as when it may not. The project, for the steps that need git (a revert): its own clone,
 `~/.hive/controller/<owner>__<name>.repo`, fetched afresh before each use, in which nothing of the project is run. The
 roles' models: the config's `model_reviewer` and `model_cutter`, the session's own `model_routine`.
 

@@ -12688,6 +12688,19 @@ def ruleset_names(pattern, ref):
     return re.fullmatch(regex, ref) is not None
 
 
+BYPASS_ROLES = (2, 4, 5)  # GitHub's repository roles a ruleset's bypass list names by number: write, maintain, admin
+
+
+def role_bypasses(actors):
+    """Whether a ruleset's bypass list (where GitHub shows it: to an admin's account, never to the doctor's none) lets a
+    repository's role always bypass it, a role the architect's account holds (admin, maintain or write: it pushes), or
+    the organization's admins: then the branches the hive's tools make are made all the same."""
+    return isinstance(actors, list) and any(
+        isinstance(actor, dict) and actor.get("bypass_mode") == "always"
+        and (actor.get("actor_type") == "OrganizationAdmin" or (actor.get("actor_type") == "RepositoryRole" and actor.get("actor_id") in BYPASS_ROLES))
+        for actor in actors)
+
+
 def doctor_rulesets(out, seen):
     """With --network, the repository's active rulesets on branches, as GitHub's public API gives them (no account): a
     NOTE when one restricts the creation or the deletion of a branch the hive's tools make (HIVE_MADE_BRANCHES) and does
@@ -12727,7 +12740,7 @@ def doctor_rulesets(out, seen):
         blocks = sorted({rule.get("type") for rule in rules if isinstance(rule, dict)} & set(RULESET_BLOCKS))
         include = [p for p in names.get("include") or [] if isinstance(p, str)]
         exclude = [p for p in names.get("exclude") or [] if isinstance(p, str)]
-        if not blocks or ruleset.get("current_user_can_bypass") == "always":
+        if not blocks or ruleset.get("current_user_can_bypass") == "always" or role_bypasses(ruleset.get("bypass_actors")):
             continue
         if any("[" in p for p in include + exclude):
             out.say("CANNOT", "rulesets-branches", f"the ruleset {entry['id']} names branches by a class ([...]), which the doctor does not read")

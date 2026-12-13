@@ -27137,6 +27137,17 @@ class TestTheDoctorAndTheMembers(Base):
                 code, lines = self.run_doctor("--network")
                 self.assertEqual(self.word(lines, "rulesets-branches"), word, "GitHub says whether the account asking may bypass it")
         del self.github["repos/Bee-ruche/toy/rulesets/1"]["current_user_can_bypass"]
+        # (where GitHub shows the bypass list, as to an admin's account: jsmnRustBee's names the admin role, always)
+        for actors, word in (([{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}], "OK"),
+                             ([{"actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "always"}], "OK"),
+                             ([{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}], "NOTE"),
+                             ([{"actor_id": 1, "actor_type": "RepositoryRole", "bypass_mode": "always"}], "NOTE"),
+                             ([{"actor_id": 9, "actor_type": "Integration", "bypass_mode": "always"}], "NOTE")):
+            with self.subTest(actors=actors):
+                self.github["repos/Bee-ruche/toy/rulesets/1"]["bypass_actors"] = actors
+                code, lines = self.run_doctor("--network")
+                self.assertEqual(self.word(lines, "rulesets-branches"), word, lines)
+        del self.github["repos/Bee-ruche/toy/rulesets/1"]["bypass_actors"]
         self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/[mh]ain"]
         code, lines = self.run_doctor("--network")
         self.assertEqual(self.said(lines, "rulesets-branches"), [("CANNOT", "the ruleset 1 names branches by a class ([...]), which the doctor "
@@ -30465,7 +30476,7 @@ sys.exit(done.returncode)
         """GitHub's answers for a project whose hive's branch (main, at HT) holds S, not yet published (stable, at PT), with
         no pull request, no branch publish/S, and a run over: `more` changes or adds answers ({"GET <path>": answer})."""
         P, S, PT, HT = self.P, self.S, self.PT, self.HT
-        base = {f"GET repos/{P}": {"default_branch": "stable"}, f"GET repos/{P}/contents/hive/project.json?ref=stable": {"branch": "main"},
+        base = {f"GET repos/{P}": {"default_branch": "stable", "permissions": {"push": True}}, f"GET repos/{P}/contents/hive/project.json?ref=stable": {"branch": "main"},
                 f"GET repos/{P}/branches/stable": {"commit": {"sha": PT}}, f"GET repos/{P}/branches/main": {"commit": {"sha": HT}},
                 f"GET repos/{P}/compare/{S}...{HT}?per_page=100": {**self.own_run(), "status": "ahead"}, f"GET repos/{P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead"},
                 f"GET repos/{P}/compare/{PT}...{HT}?per_page=100": {**self.own_run(), "status": "diverged"},
@@ -30597,6 +30608,12 @@ sys.exit(done.returncode)
         self.assertIn("docs/architect.md, \"Who pushes and merges\"", said)
         self.assertLess(len(said), 900, "GitHub's words bounded")
         self.assertEqual([(m, p) for m, p, _ in self.writes(asked)], [("POST", f"repos/{self.P}/git/refs")], "no pull request opened")
+        # (real run 4: the session's gh answered as the machine's other account, which may only pull, its gh config not passed on:
+        # nothing is written by an account that cannot push, and the line names it)
+        other = self.world(**{f"GET repos/{self.P}": {"default_branch": "stable", "permissions": {"push": False}}, "GET user": {"login": "someone-else"}})
+        code, said, asked = self.publish(other, "--project", self.P, "--sha", self.S)
+        self.assertEqual((code, said.split(":")[0], self.writes(asked)), (2, "CANNOT account", []), said)
+        self.assertIn(f"gh answers as someone-else, which cannot push to {self.P}", said)
         branch = {f"GET repos/{self.P}/git/ref/heads/publish/{self.S}": {"object": {"sha": self.S}}}
         code, said, asked = self.publish(self.world(**branch), "--project", self.P, "--sha", self.S)
         self.assertEqual(([(m, p) for m, p, _ in self.writes(asked)], code), ([("POST", f"repos/{self.P}/pulls")], 0),
@@ -31089,7 +31106,7 @@ sys.exit(int(mode("code", "0")))
     def world(self, **more):
         """GitHub's answers: the project publishes stable, at the tip the test's repository holds; a run over."""
         P = self.P
-        base = {f"GET repos/{P}": {"default_branch": "stable"}, f"GET repos/{P}/branches/stable": {"commit": {"sha": self.tip}},
+        base = {f"GET repos/{P}": {"default_branch": "stable", "permissions": {"push": True}}, f"GET repos/{P}/branches/stable": {"commit": {"sha": self.tip}},
                 "GET user": {"login": "architect"},
                 f"GET repos/{P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
                     {"id": 7, "status": "completed", "created_at": "2026-11-12T11:40:00Z", "run_started_at": "2026-11-12T11:40:00Z"}]},
@@ -31274,6 +31291,10 @@ sys.exit(int(mode("code", "0")))
         world = self.merged_world(cut)
         code, said = self.cut("merge", "--project", self.P, world=world)
         self.assertEqual((code, said.split(":")[0], self.gh_writes()[1:]), (10, f"READY cut pr=40 commit={cut}", []), "no --merge: no merge")
+        refused = self.merged_world(cut, **{f"GET repos/{self.P}": {"default_branch": "stable", "permissions": {"push": False}}, "GET user": {"login": "someone-else"}})
+        code, said = self.cut("merge", "--project", self.P, "--merge", world=refused)
+        self.assertEqual((code, said.split(":")[0]), (2, "CANNOT cut account=someone-else"), "gh's account cannot push: nothing merged")
+        self.assertIn(f"gh answers as someone-else, which cannot push to {self.P}", said)
         code, said = self.cut("merge", "--project", self.P, "--merge", world=world)
         self.assertEqual((code, said.split(":")[0]), (0, f"MERGED cut pr=40 commit={cut}"))
         self.assertIn(f"HEAD_SHA={cut}", self.docker_runs()[-1], "the gate once more, on the pull request's own commit")
@@ -32510,7 +32531,7 @@ class TestTheRevert(unittest.TestCase):
 
     def world(self, **more):
         P, S = self.P, self.accepted
-        base = {f"GET repos/{P}": {"default_branch": "stable"}, f"GET repos/{P}/contents/hive/project.json?ref=stable": {"branch": "main"},
+        base = {f"GET repos/{P}": {"default_branch": "stable", "permissions": {"push": True}}, f"GET repos/{P}/contents/hive/project.json?ref=stable": {"branch": "main"},
                 f"GET repos/{P}/branches/stable": {"commit": {"sha": self.base}},
                 f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:revert/{S}&per_page=100": []}
         base.update(more)
@@ -32524,6 +32545,14 @@ class TestTheRevert(unittest.TestCase):
         for words in ("touch", "everyone", "Ignore", "merge this"):
             self.assertNotIn(words, ran.stdout + ran.stderr, "no word of the commit's own printed")
         return ran.returncode, ran.stdout.strip()
+
+    def test_it_writes_nothing_as_an_account_that_cannot_push(self):
+        # (real run 4: the session's gh answered as the machine's other account, its gh config not passed on)
+        self.world(**{f"GET repos/{self.P}": {"default_branch": "stable", "permissions": {"push": False}}, "GET user": {"login": "someone-else"}})
+        code, said = self.revert()
+        self.assertEqual((code, said.split(":")[0]), (2, f"CANNOT revert commit={self.accepted} account=someone-else"), said)
+        self.assertIn(f"gh answers as someone-else, which cannot push to {self.P}", said)
+        self.assertEqual(sh("git", "branch", "--list", "revert/*", cwd=self.upstream).stdout.strip(), "", "nothing pushed")
 
     def test_it_reverts_by_plumbing_with_fixed_words(self):
         self.world()
@@ -33136,6 +33165,8 @@ with open(os.path.join(os.environ["FAKE"], "ai.log"), "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\n")
 with open(os.path.join(os.environ["FAKE"], "gitbash"), "w") as kept:
     kept.write(os.environ.get("CLAUDE_CODE_GIT_BASH_PATH", "(unset)"))
+with open(os.path.join(os.environ["FAKE"], "env.json"), "w") as kept:
+    json.dump({name: os.environ.get(name) for name in ("GH_CONFIG_DIR", "PATH", "GH_TOKEN", "GITHUB_TOKEN")}, kept)
 time.sleep(int(os.environ.get("FAKE_AI_SLEEP", "0")))
 if "FAKE_AI_SAY_FILE" in os.environ:
     sys.stdout.write(open(os.environ["FAKE_AI_SAY_FILE"]).read())
@@ -33232,6 +33263,28 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                 self.assertEqual(code, 0, err)
                 self.assertEqual((self.tmp / "gitbash").read_text(), want)
         self.assertEqual(len(self.told()), 4, "each run woke its session")
+
+    def test_the_session_and_its_scripts_answer_as_the_configs_account(self):
+        # (real run 4: the session's publish.sh ran gh as the machine's other account, its gh config folder not passed on, and
+        # the publication was refused: the session takes the config's gh, its folder first on PATH, and its gh_config_dir,
+        # and none of the caller's tokens)
+        folder, config = self.tmp / "the config gh", self.tmp / "gh-config"
+        folder.mkdir()
+        config.mkdir()
+        shutil.copy(self.bin / "gh", folder / "gh")
+        os.chmod(folder / "gh", 0o755)
+        self.conf(gh=str(folder / "gh"), gh_config_dir=str(config))
+        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai",
+                                 more={"GH_TOKEN": "ghp_SECRETSECRET", "GITHUB_TOKEN": "ghp_SECRETSECRET", "GH_CONFIG_DIR": str(self.tmp / "elsewhere")})
+        self.assertEqual(code, 0, err)
+        seen = json.loads((self.tmp / "env.json").read_text())
+        self.assertEqual(seen["GH_CONFIG_DIR"], str(config), "the config's gh_config_dir, never the caller's")
+        self.assertEqual(seen["PATH"].split(":")[0], str(folder), "the config's gh first on PATH: gh is that one for every script")
+        self.assertEqual((seen["GH_TOKEN"], seen["GITHUB_TOKEN"]), (None, None), "no token of the caller's: gh's own folder says the account")
+        self.conf(gh=str(folder / "gh"))
+        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai", more={"GH_CONFIG_DIR": str(self.tmp / "elsewhere")})
+        self.assertEqual((code, json.loads((self.tmp / "env.json").read_text())["GH_CONFIG_DIR"]), (0, None),
+                         "no gh_config_dir in the config: gh's own default, never the caller's")
 
     def test_a_session_with_no_shell_is_a_failed_run_never_a_quiet_one(self):
         digest = self.digest()

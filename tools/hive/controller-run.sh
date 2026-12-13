@@ -26,7 +26,7 @@ SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it
 main() {
   set -u
   export LC_ALL=C
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -87,6 +87,25 @@ main() {
     ai="$said_ai"
   fi
   command -v "$ai" > /dev/null 2>&1 || stop "$ai is not on this PATH: give its folder with --path, or its whole path with --ai"
+  # The config's account for the session and every script it runs (publish.sh, cutter.sh, revert.sh, role.sh): the gh the
+  # config names, its folder first on PATH, and gh's config folder, gh_config_dir, both of which the tick held to the
+  # config's account this very hour, the digest the person's entry's; none of the caller's tokens or hosts. (Real run 4: the
+  # session's gh answered as the machine's other account, which could not push, and the publication was refused.)
+  conf_gh="$(grep -a -m 1 '^gh=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
+  conf_dir="$(grep -a -m 1 '^gh_config_dir=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
+  unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST GH_REPO GH_CONFIG_DIR
+  if [ -n "$conf_dir" ]; then
+    [ -d "$conf_dir" ] && [ ! -L "$conf_dir" ] || stop "the config's gh_config_dir is not a folder of this machine"
+    export GH_CONFIG_DIR="$conf_dir"
+  fi
+  if [ -n "$conf_gh" ]; then
+    [ -f "$conf_gh" ] && [ -x "$conf_gh" ] || stop "the config's gh is not a program of this machine"
+    gh_folder="$(dirname "$conf_gh")"
+    case "$gh_folder" in [A-Za-z]:*) gh_folder="$(cygpath -u "$gh_folder" 2>/dev/null)" || stop "the config's gh: its folder cannot be put on PATH" ;; esac
+    [[ "$gh_folder" == /* && "$gh_folder" != *:* ]] || stop "the config's gh: its folder cannot be put on PATH"
+    PATH="$gh_folder:$PATH"
+    export PATH
+  fi
   # (on Windows, the session's shell: Claude Code runs its Bash tool with Git for Windows' bash, which it does not find by
   # itself where Git is installed for one person, in %LOCALAPPDATA%\Programs\Git: without it the session has no shell and
   # runs none of the hive's scripts. Where the person has named none, the bash that runs this very script, as Windows

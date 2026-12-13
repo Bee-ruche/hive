@@ -234,7 +234,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `rulesets-branches`: CANNOT unless the command is given `--network`. With it, the repository's active rulesets on
   branches (20 at most, from one page of GitHub's list) are asked of GitHub's public API, with no account: a NOTE when
   one restricts the creation or the deletion of `publish/*` (`publish.sh`'s) or `cutter/*` (the cutter's) and does not
-  leave it out, unless GitHub says the account asking may bypass it. Never WRONG: an account in the ruleset's bypass
+  leave it out, unless GitHub says the account asking may bypass it, or shows a bypass list that lets the admin,
+  maintain or write role, or the organization's admins, always bypass it. Never WRONG: an account in the ruleset's bypass
   list makes the branch all the same, and the bypass list is shown to the repository's admins alone, so the doctor
   cannot tell; the remedy it says is the exclusion, `refs/heads/publish/*` and `refs/heads/cutter/*`. OK when none
   restricts them; CANNOT when GitHub's answers cannot be read whole (a page full, a pattern with a class `[...]`). The

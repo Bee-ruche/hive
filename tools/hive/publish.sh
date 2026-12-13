@@ -88,7 +88,15 @@ compare() {  # compare VAR BASE HEAD: identical, ahead (HEAD holds BASE), behind
   case "${!1}" in identical|ahead|behind|diverged) ;; *) line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2 ;; esac
 }
 
-ask published repository "repos/$project" .default_branch
+ask published repository "repos/$project" '"\(.default_branch) \(.permissions.push)"'
+# (the account gh answers as may push to the project: a session that took the machine's other account, its gh config not
+# passed on, wrote nothing as the architect; GitHub says so of the account asking, in the same answer)
+can_push="${published#* }" published="${published%% *}"
+if [ "$can_push" != true ]; then
+  login="$("$gh" api --method GET user --jq .login 2>/dev/null)"
+  [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || login="an account GitHub did not name"
+  line CANNOT account "" "gh answers as $login, which cannot push to $project: every write here would be refused, or made as the wrong account (the config's gh_config_dir; gh auth status)" 2
+fi
 branch_name "$published" || line CANNOT github "asked=repository" "the published branch's name is not of a shape this script reads" 2
 hive="$("$gh" api --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq .branch 2>/dev/null)" \
   || line CANNOT github "asked=settings" "hive/project.json on the published branch could not be read" 2

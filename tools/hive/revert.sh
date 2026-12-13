@@ -48,7 +48,15 @@ ask() {  # ask VAR PATH JQ: one GET by gh; its answer in VAR, or CANNOT
 }
 plain() { GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -c core.fsmonitor=false --git-dir="$bare" "$@"; }
 
-ask published "repos/$project" .default_branch
+ask published "repos/$project" '"\(.default_branch) \(.permissions.push)"'
+# (the account gh answers as may push to the project: a session that took the machine's other account, its gh config not
+# passed on, wrote nothing as the architect; GitHub says so of the account asking, in the same answer)
+can_push="${published#* }" published="${published%% *}"
+if [ "$can_push" != true ]; then
+  login="$("$gh" api --method GET user --jq .login 2>/dev/null)"
+  [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || login="an account GitHub did not name"
+  line CANNOT "commit=$sha account=$login" "gh answers as $login, which cannot push to $project: every write here would be refused, or made as the wrong account (the config's gh_config_dir; gh auth status)" 2
+fi
 hive="$("$gh" api --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq .branch 2>/dev/null)" \
   || line CANNOT "commit=$sha" "hive/project.json could not be read" 2
 [[ "$hive" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && "$hive" != *..* && "$published" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] \

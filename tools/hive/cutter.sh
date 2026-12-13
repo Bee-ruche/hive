@@ -307,7 +307,15 @@ ask() {  # ask VAR WHAT PATH [JQ]: one question to GitHub's API by gh (GET); its
 branch_name() {
   [[ "$1" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && "$1" != *..* && "$1" != */ && "$1" != *//* ]]
 }
-ask published repository "repos/$project" .default_branch
+ask published repository "repos/$project" '"\(.default_branch) \(.permissions.push)"'
+# (the account gh answers as may push to the project: a session that took the machine's other account, its gh config not
+# passed on, wrote nothing as the architect; GitHub says so of the account asking, in the same answer)
+can_push="${published#* }" published="${published%% *}"
+if [ "$can_push" != true ]; then
+  login="$("$gh" api --method GET user --jq .login 2>/dev/null)"
+  [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || login="an account GitHub did not name"
+  line CANNOT "account=$login" "gh answers as $login, which cannot push to $project: every write here would be refused, or made as the wrong account (the config's gh_config_dir; gh auth status)" 2
+fi
 branch_name "$published" || line CANNOT "asked=repository" "the published branch's name is not of a shape this script reads" 2
 ask published_tip branch "repos/$project/branches/$published" .commit.sha
 [[ "$published_tip" =~ ^[0-9a-f]{40}$ ]] || line CANNOT "asked=branch" "a branch's commit of a shape this script does not read" 2
