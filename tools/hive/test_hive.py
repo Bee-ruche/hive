@@ -19581,7 +19581,7 @@ class TestTheCuttersGuide(unittest.TestCase):
                       "Each rung's goal is on a figure its own part of the work moves", "so a second release is another member's",
                       "cuts it again with its goal halved on the same figures", "still stretches apart from moving ones",
                       "waits for ever (the doctor's NOTE `backlog-needs` names it)",
-                      "`needs`, `needs-fetch`, `members-age`, `backlog-needs`, `backlog-dry`, `goals-tip`) say what it could not check here"):
+                      "`needs`, `needs-fetch`, `members-age`, `rulesets-branches`, `backlog-needs`, `backlog-dry`, `goals-tip`) say what it could not check here"):
             self.assertIn(words, architect)
         for words in ("**A task given back as out of reach**", "one release from one member is no reason to close it",
                       "Each task you cut from it is a rung whose goal is on a figure its own part of the work moves",
