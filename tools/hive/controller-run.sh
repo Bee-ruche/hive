@@ -81,9 +81,10 @@ main() {
   # move its items), wakes again at every tick for the same items: after two such sessions in a row, woken for the same
   # items, the next waits an hour, then two, four, a day at most. Other items, another hive commit or another digest (the
   # config changed) wake it at once, and so does the person's controller.sh retry, which forgets them (an item a session
-  # moved is gone from the next tick's lines). Only a session that ran is counted: one with no shell, one whose AI ended
-  # in error (not signed in, a HOME refused) or one stopped past its time is the person's to mend, and once mended the
-  # next tick wakes it. .unjournaled: their count, the last one's time, the hive's commit, the digest, the items' sum)
+  # moved is gone from the next tick's lines). A session stopped past its time is counted (each costs the whole bound); one
+  # with no shell, or whose AI ended in error (not signed in, a HOME refused), is not: it fails at once, the run ends in
+  # error, and once the person mends it the next tick wakes it. .unjournaled: their count, the last one's time, the hive's
+  # commit, the digest, the items' sum)
   due_sum="${hive_at:--} $digest $(printf '%s\n' "$due_keys" | sort | cksum | tr -d ' ')"
   miss_count=0 miss_at=0 miss_sum=""
   [ -L "$base.unjournaled" ] || [ ! -f "$base.unjournaled" ] || read -r miss_count miss_at miss_sum < "$base.unjournaled"
@@ -259,10 +260,13 @@ main() {
     fi
   fi
   [ -z "$queued" ] || [ -L "$base.told-new" ] || printf '%s' "$queued" >> "$base.told-new"
-  # (.unjournaled: a session that ran and queued no key counted, one that queued one forgets them)
+  # (.unjournaled: a session that ran and queued no key counted, one that queued one forgets them; a count the person's
+  # controller.sh retry forgot while the session worked stays forgotten)
   if [ -n "$queued" ]; then
     rm -f "$base.unjournaled"
-  elif [ "$noshell" = 0 ] && [ "$code" = 0 ] && [ "$timed_out" = 0 ] && [ ! -L "$base.unjournaled" ]; then
+  elif [ "$miss_count" -ge 1 ] && [ ! -e "$base.unjournaled" ]; then
+    :
+  elif [ "$noshell" = 0 ] && { [ "$code" = 0 ] || [ "$timed_out" = 1 ]; } && [ ! -L "$base.unjournaled" ]; then
     [ "$miss_sum" = "$due_sum" ] || miss_count=0
     printf '%s %s %s\n' "$((miss_count + 1))" "$(date +%s)" "$due_sum" > "$base.unjournaled"
   fi

@@ -187,9 +187,11 @@ case "$command" in
         10) echo "That tick found work, and woke the session." ;;
         *) echo "That tick failed (exit $code): the lines below say why." ;;
       esac
-      # (the sessions that queued no key, counted by controller-run.sh: from two in a row, it wakes the session less often)
-      if [ -f "$base.unjournaled" ] && [ ! -L "$base.unjournaled" ] && read -r misses_ _ < "$base.unjournaled" && [[ "$misses_" =~ ^[0-9]{1,4}$ ]] \
-        && [ "$misses_" -ge 2 ]; then
+      # (the sessions that queued no key, counted by controller-run.sh: from two in a row, it wakes the session less often,
+      # at the hive's commit and with the config the last tick ran with; another of either wakes it at once)
+      if [ -f "$base.unjournaled" ] && [ ! -L "$base.unjournaled" ] && read -r misses_ _ hive_ digest_ _ < "$base.unjournaled" \
+        && [[ "$misses_" =~ ^[0-9]{1,4}$ ]] && [ "$misses_" -ge 2 ] \
+        && [[ "$digest_$hive_" =~ ^[0-9a-f]{104}$ ]] && grep -a -q -E " digest=$digest_ .* hive=$hive_\$" "$base.heartbeat" 2> /dev/null; then
         echo "The last $misses_ sessions, woken for the same items, told nothing: it is woken for them less often (an hour, then longer, a day at most) until they, the hive or the config change; controller.sh retry <owner/name> <key> wakes it at the next tick."
       fi
     fi

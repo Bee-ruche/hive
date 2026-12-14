@@ -154,9 +154,9 @@ hive's commit read before the session began. A reply whose last line is no `JOUR
 its items wake the session again at the next tick. After two sessions in a row that queued no key (no `JOURNAL` line,
 `JOURNAL none`, keys of no `DUE` line), woken for the same items, the next waits an hour, then two, four, up to a day
 (`.unjournaled`). Other items, another hive commit or another digest wake it at once; a session that queues a key, and
-`controller.sh retry`, forget them; `controller.sh show` says when it is held back. Only a session that ran is counted: one
-with no shell, one whose AI ended in error (not signed in, a `HOME` refused) or one stopped past its time (which tells
-nothing) is the person's to mend, and the next tick wakes it once mended. (Real run 4's failure stayed told
+`controller.sh retry`, forget them; `controller.sh show` says when it is held back. A session stopped past its time
+tells nothing and is counted, each one costing the whole bound; one with no shell, or whose AI ended in error (not signed
+in, a `HOME` refused), is not: it fails at once, the run ends in error, and the next tick wakes it once the person mends it. (Real run 4's failure stayed told
 for good, and real run 5's session, told to write its journal's line itself, which its rules refused, made up its time.)
 In the `ai-scheduler` mode no script reads the session's last line yet: that mode is not tried.
 

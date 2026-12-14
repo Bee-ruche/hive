@@ -32954,15 +32954,21 @@ class TestTheRoles(unittest.TestCase):
         for name in ("reviewer.old123", "cutter.old456", "reviewer.new789", "last-reviewer", "other.old000"):
             (roles / name).mkdir(parents=True)
             (roles / name / "file").write_text("x")
-        (roles / "pin-reader.lnk123").symlink_to(outside, target_is_directory=True)
         old = time.time() - 2 * 86400
-        for name in ("reviewer.old123", "cutter.old456", "last-reviewer", "other.old000", "pin-reader.lnk123"):
-            os.utime(roles / name, (old, old), follow_symlinks=False)
+        linked = ["pin-reader.lnk123"]
+        try:  # (a link where the system makes one and dates it: Linux, macOS, MSYS2 with native links)
+            (roles / "pin-reader.lnk123").symlink_to(outside, target_is_directory=True)
+            os.utime(roles / "pin-reader.lnk123", (old, old), follow_symlinks=False)
+        except (OSError, NotImplementedError):
+            (roles / "pin-reader.lnk123").unlink(missing_ok=True)
+            linked = []
+        for name in ("reviewer.old123", "cutter.old456", "last-reviewer", "other.old000"):
+            os.utime(roles / name, (old, old))
         os.utime(outside, (old, old))
         answer = '{"role": "reviewer", "commit": "%s", "verdict": "pass", "reason": "ok"}' % self.C
         self.assertEqual(self.role(answer, "reviewer", "--project", self.P, "--commit", self.C)[0], 0)
         left = sorted(p.name for p in roles.iterdir())
-        self.assertEqual(left, ["last-reviewer", "other.old000", "pin-reader.lnk123", "reviewer.new789"],
+        self.assertEqual(left, sorted(["last-reviewer", "other.old000", "reviewer.new789", *linked]),
                          "a role's folder of more than a day taken away; a fresh one, the kept inputs and another name left")
         self.assertTrue((outside / "kept").is_dir(), "a link is never followed")
 
@@ -33523,6 +33529,8 @@ else:
     print(os.environ.get("FAKE_AI_SAY", "Told: the backlog runs low."))
 sys.stdout.flush()
 sys.stderr.write(os.environ.get("FAKE_AI_ERR", ""))
+if os.environ.get("FAKE_AI_UNLINK") and os.path.exists(os.environ["FAKE_AI_UNLINK"]):  # (the person's controller.sh retry meanwhile)
+    os.unlink(os.environ["FAKE_AI_UNLINK"])
 if os.environ.get("FAKE_AI_HEARTBEAT"):  # (a tick that ran while the session worked)
     with open(os.path.join(os.environ["HOME"], ".hive/controller/bee-ruche__toy.heartbeat"), "w") as beat:
         beat.write(os.environ["FAKE_AI_HEARTBEAT"])
@@ -33776,7 +33784,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                 self.assertEqual((code, len(self.told()) - woken), (want, 1 if want == 0 else 0), "two hours, four, a day at most")
         self.assertFalse(misses.exists(), "a session that queues a key forgets them")
 
-    def test_another_hive_or_config_wakes_it_at_once_and_a_session_that_did_not_run_is_not_counted(self):
+    def test_another_hive_or_config_wakes_it_at_once_and_a_session_that_fails_at_once_is_not_counted(self):
         # (a cause the hive or the person mends wakes the session at the next tick, never a day later)
         digest = self.digest()
         misses = self.dir / "bee-ruche__toy.unjournaled"
@@ -33799,6 +33807,18 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                 code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", misses=True, more=more)
                 self.assertEqual(code, want, err)
                 self.assertEqual(misses.read_text(), f"1 {at} {hive} {given} {items}\n", "a session that did not run: not counted")
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", misses=True, more={"FAKE_AI_UNLINK": str(misses)})
+        self.assertEqual(code, 0, err)
+        self.assertFalse(misses.exists(), "a count the person's retry forgot while the session worked stays forgotten")
+        script = self.hive / "tools/hive/controller-run.sh"
+        script.write_text(script.read_text().replace("\nSESSION_SECONDS=2700 ", "\nSESSION_SECONDS=2 "))
+        misses.write_text(f"1 {at} {hive} {given} {items}\n")
+        started = time.monotonic()
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", misses=True, more={"FAKE_AI_SLEEP": "60", "FAKE_AI_SAY": "JOURNAL backlog:4:1 told"})
+        self.assertLess(time.monotonic() - started, 40, "stopped past its time")
+        count, _, *rest = misses.read_text().split()
+        self.assertEqual((count, rest), ("2", [hive, given, items]), "a session stopped past its time: counted, each costs the whole bound")
+        self.assertFalse((self.dir / "bee-ruche__toy.told-new").exists(), "and it tells nothing")
 
     def test_a_session_with_no_shell_is_a_failed_run_never_a_quiet_one(self):
         digest = self.digest()
@@ -33910,7 +33930,11 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertNotIn("found nothing for it to do", out)
         self.assertIn("WAIT docker", out.split("== what is due now")[1])
         self.assertNotIn("told nothing: it is woken for them less often", out)
-        (self.dir / "bee-ruche__toy.unjournaled").write_text(f"3 1700000000 {'e' * 40} {'0' * 64} 123 4\n")
+        beat = self.file("heartbeat")
+        hive_, digest_ = re.search(r" hive=([0-9a-f]{40})$", beat.strip()).group(1), re.search(r" digest=([0-9a-f]{64}) ", beat).group(1)
+        (self.dir / "bee-ruche__toy.unjournaled").write_text(f"3 1700000000 {'e' * 40} {digest_} 123 4\n")
+        self.assertNotIn("told nothing", self.tool("show", self.P)[1], "counted at another hive's commit: the next tick wakes it")
+        (self.dir / "bee-ruche__toy.unjournaled").write_text(f"3 1700000000 {hive_} {digest_} 123 4\n")
         self.assertIn("The last 3 sessions, woken for the same items, told nothing: it is woken for them less often", self.tool("show", self.P)[1])
 
     def test_set_and_digest_take_the_persons_yes_at_their_terminal_alone(self):
