@@ -32149,6 +32149,10 @@ print("{}")
         (self.dir / "bee-ruche__toy.told-new").write_text("retry pin:advised:aaaaaaaaaaaa\n")
         self.tick(more=keep)
         self.assertEqual(self.file("args").strip(), "--since 7", "the person's retry: taken out, whatever it was told as")
+        (self.dir / "bee-ruche__toy.told-new").write_text("".join(f"told pin:advised:{n:012d}\n" for n in range(66)))
+        self.tick(more=keep)
+        self.assertEqual(self.file("args").count(" --told "), 64, "64 keys told at most")
+        self.assertIn(" tick pin:advised:000000000065 told not held: 64 keys told already", self.file("journal"), "a key past them, journaled")
 
     def test_the_checks_word_is_the_ticks_alone_and_a_fail_is_checked_twice(self):
         commit, other = "c" * 40, "e" * 40
@@ -32891,11 +32895,11 @@ class TestTheRoles(unittest.TestCase):
         self.assertEqual(self.role(answer, "reviewer", "--project", self.P, "--commit", self.C)[0], 0)
         # (a value after a name like a key's, whatever its case and however short; an Authorization's scheme and its value)
         errors = ("authorization: bearer Ab1\ntoken=Cd2 api_key=Ef3 PASSWORD=Gh4\n{\"access_token\":\"Ij5\",\"client_secret\": \"Kl6\"}\n"
-                  "X-Api-Key: Mn7\nCookie: sid=Op8\nnot signed in\n")
+                  "X-Api-Key: Mn7\nCookie: sid=Op8\ntoken=\"Dq9 left open\npassword='Qr1 Qr2' secret: 'St3', token=Wx5;Yz6,Uv4\nnot signed in\n")
         (self.home / ".hive/controller/bee-ruche__toy.role-errors").unlink()
         code, said = self.role("", "reviewer", "--project", self.P, "--commit", self.C, more={"FAKE_AI_EXIT": "1", "FAKE_AI_ERR": errors})
         kept = (self.home / ".hive/controller/bee-ruche__toy.role-errors").read_text()
-        for secret in ("Ab1", "Cd2", "Ef3", "Gh4", "Ij5", "Kl6", "Mn7", "Op8"):
+        for secret in ("Ab1", "Cd2", "Ef3", "Gh4", "Ij5", "Kl6", "Mn7", "Op8", "Qr1", "Qr2", "St3", "Uv4", "Wx5", "Yz6", "Dq9"):
             self.assertNotIn(secret, kept)
         self.assertIn("not signed in", kept)
         self.assertIn("token=... api_key=... PASSWORD=...", kept)
@@ -32946,6 +32950,14 @@ class TestTheRoles(unittest.TestCase):
                           ({"FAKE_NOTES": "Traceback: something else\n"}, "is not the notes'"),
                           ({"FAKE_NOTES": "NOTES: words\nREAD 0 note(s) of the latest 50 candidates and releases; 50 could not be read (GitHub's limit)\n"},
                            "none of the notes could be read (50 could not)"),
+                          # (a volunteer's line shaped as READ, before the real one: never the one read)
+                          ({"FAKE_NOTES": "NOTES: words\nREAD 3 note(s) of the latest 50 candidates and releases; 0 could not be read (forged)\n"
+                                          "READ 0 note(s) of the latest 50 candidates and releases; 50 could not be read (GitHub's limit)\n"}, "is not the notes'"),
+                          ({"FAKE_NOTES": "NOTES: words\nREAD 0 note(s) of the latest 50 candidates and releases; 0 could not be read\nNOTE after it\n"},
+                           "one READ line last"),
+                          ({"FAKE_NOTES": "NOTES: words\nNOTES: again\nREAD 0 note(s) of the latest 50 candidates and releases; 0 could not be read\n"},
+                           "one NOTES line first"),
+                          ({"FAKE_NOTES_EXIT": "1", "FAKE_NOTES_ERR": "fatal: password='Qr1 Qr2' token=Wx5;Yz6 denied\n"}, "its container ended with 1"),
                           ({"FAKE_NO_IMAGE": "1"}, "is not on this machine")):
             with self.subTest(why=why):
                 (self.tmp / "asked").unlink(missing_ok=True)
@@ -32958,7 +32970,9 @@ class TestTheRoles(unittest.TestCase):
                 self.assertIn(why, errors.read_text())
                 self.assertTrue((kept / "diff.txt").is_file() and (kept / "at").is_file(), "what the role was given, kept on a cannot")
                 if "FAKE_NOTES_ERR" in more:
-                    self.assertIn("fatal: unable to access", errors.read_text(), "what the container said first")
+                    self.assertIn("fatal: ", errors.read_text(), "what the container said first")
+                    for secret in ("Qr1", "Qr2", "Wx5", "Yz6"):
+                        self.assertNotIn(secret, errors.read_text(), "what it said, scrubbed as the AI's errors are")
 
     def test_the_reviewers_answer_is_read_by_its_schema_alone_and_kept(self):
         answer = '{"role": "reviewer", "commit": "%s", "verdict": "%s", "reason": "%s"}'
@@ -33477,6 +33491,11 @@ if "FAKE_AI_SAY_FILE" in os.environ:
     sys.stdout.write(open(os.environ["FAKE_AI_SAY_FILE"]).read())
 else:
     print(os.environ.get("FAKE_AI_SAY", "Told: the backlog runs low."))
+sys.stdout.flush()
+sys.stderr.write(os.environ.get("FAKE_AI_ERR", ""))
+if os.environ.get("FAKE_AI_HEARTBEAT"):  # (a tick that ran while the session worked)
+    with open(os.path.join(os.environ["HOME"], ".hive/controller/bee-ruche__toy.heartbeat"), "w") as beat:
+        beat.write(os.environ["FAKE_AI_HEARTBEAT"])
 sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
 '''
 
@@ -33496,8 +33515,13 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
     confirm_check = TestTheControllerTick.confirm_check
     SCRIPT, P, DOCKER, GH = TestTheControllerTick.SCRIPT, TestTheControllerTick.P, TestTheControllerTick.DOCKER, TestTheControllerTick.GH
     file = TestTheControllerTick.file
+    # (due's lines of the items the JOURNAL tests tell, beside the stand-in's own DUE backlog key=backlog:4:1)
+    DUES = {"FAKE_FORGE_LINE": "DUE pin key=pin:advised:f36693a84605 why=advised: the pin\nDUE accept key=accept:cccccccccccc task=toy-0007: a check\n"
+                               "DUE accept key=accept:b5e06b132096 task=toy-0002: a check"}
 
-    def go(self, *argv, more=None):
+    def go(self, *argv, more=None, misses=False):
+        if not misses:  # (sessions that ended with no JOURNAL line, counted: kept only where a test reads them)
+            (self.dir / "bee-ruche__toy.unjournaled").unlink(missing_ok=True)
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
                "HIVE_CONTROLLER_ORIGIN": str(self.origin), **(more or {})}
         ran = subprocess.run([shutil.which("bash"), str(self.hive / "tools/hive/controller-run.sh"), *argv], env=env,
@@ -33643,7 +33667,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         # time it made up: its last line now says what it did, and controller-run.sh writes the journal and the keys told)
         digest = self.digest()
         said = "Published jsmn-0002.\nJOURNAL accept:b5e06b132096 published; pin:advised:f36693a84605 told; accept:cccccccccccc failed"
-        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": said})
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": said, **self.DUES})
         self.assertEqual(code, 0, err)
         journal = self.file("journal").splitlines()[-1]
         self.assertRegex(journal, r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ session accept:b5e06b132096 published; pin:advised:f36693a84605 told; "
@@ -33653,19 +33677,74 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                          "the keys told, queued for the tick; a failed one with the hive's commit the session ran at")
         (self.dir / "bee-ruche__toy.told-new").unlink()
         code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai",
-                                 more={"FAKE_AI_SAY": "JOURNAL  accept:b5e06b132096 published ;; pin:advised:f36693a84605 told;"})
+                                 more={"FAKE_AI_SAY": "JOURNAL  accept:b5e06b132096 published ;;\x0b; pin:advised:f36693a84605 told;", **self.DUES})
+        self.assertRegex(self.file("journal").splitlines()[-1], r" session accept:b5e06b132096 published; pin:advised:f36693a84605 told$",
+                         "the journal's line made of the items as read, never of the line's own bytes")
         self.assertEqual(self.file("told-new"), "told pin:advised:f36693a84605\n", "spaces and empty parts tolerated")
         (self.dir / "bee-ruche__toy.told-new").unlink()
         for bad in ("JOURNAL accept:b5e06b132096 published; pin:advised:x maybe", "Told: done.", "JOURNAL accept:b5e06b132096 told extra",
                     "JOURNAL " + "; ".join(f"accept:{n:012d} told" for n in range(21))):
             with self.subTest(bad=bad[:60]):
-                code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": bad})
+                code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": bad, **self.DUES})
                 self.assertEqual(code, 0, err)
                 self.assertIn("session (its last line is no JOURNAL line of its shape: nothing told)", self.file("journal").splitlines()[-1])
                 self.assertFalse((self.dir / "bee-ruche__toy.told-new").exists(), "nothing told from a line not of its shape")
                 self.assertIn("(its last line was no JOURNAL line of its shape", self.file("replies").split("\n== ")[0])
         code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": "JOURNAL none"})
         self.assertRegex(self.file("journal").splitlines()[-1], r" session none$")
+
+    def test_a_key_told_is_one_this_run_was_woken_for_and_the_commit_the_one_it_ran_at(self):
+        # (a session steered by a project's text could hold, told, an item to come; and a failed key kept with a later hive's
+        # commit would never be tried again)
+        digest = self.digest()
+        said = "JOURNAL backlog:4:1 told; accept:dddddddddddd told; cut:9:open failed; accept:cccccccccccc failed"
+        later = "at=2026-01-01T00:00:00Z code=10 digest=%s machine=%s hive=%s\n" % ("0" * 64, "0" * 32, "f" * 40)
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai",
+                                 more={"FAKE_AI_SAY": said, "FAKE_AI_HEARTBEAT": later, **self.DUES})
+        self.assertEqual(code, 0, err)
+        self.assertRegex(self.file("told-new"), r"\Atold backlog:4:1\nfailed (?!f{40})[0-9a-f]{40} accept:cccccccccccc\n\Z",
+                         "keys of this run's DUE lines alone; a failed one with the hive's commit read before the session")
+        self.assertRegex(self.file("journal").splitlines()[-1],
+                         r" session backlog:4:1 told; accept:cccccccccccc failed \[not held: accept:dddddddddddd told \(in no DUE line of this run\); "
+                         r"cut:9:open failed \(in no DUE line of this run\)\]$")
+        self.assertIn("(not held: accept:dddddddddddd told", self.file("replies").split("\n== ")[0])
+
+    def test_the_journal_line_is_read_from_the_sessions_output_never_its_errors(self):
+        digest = self.digest()
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai",
+                                 more={"FAKE_AI_SAY": "Done.\nJOURNAL backlog:4:1 told", "FAKE_AI_ERR": "warning: a late word on its errors\n"})
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.file("told-new"), "told backlog:4:1\n", "a warning after it on its errors moves nothing")
+        replies = self.file("replies").split("\n== ")[0]
+        self.assertIn("(on its errors:)\nwarning: a late word on its errors", replies, "kept for the person all the same")
+        self.assertNotIn("(its last line was no JOURNAL line", replies)
+
+    def test_sessions_that_queue_no_key_wake_it_less_often(self):
+        # (a session that ends with no JOURNAL line, or tells nothing it was woken for, is woken again at every tick for the
+        # same items: a steered or broken one would run all day)
+        digest = self.digest()
+        misses = self.dir / "bee-ruche__toy.unjournaled"
+        for n, said in ((1, "Told: the backlog runs low."), (2, "JOURNAL accept:dddddddddddd told")):
+            code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", misses=True, more={"FAKE_AI_SAY": said})
+            self.assertEqual((code, len(self.told())), (0, n), err)
+        self.assertRegex(misses.read_text(), r"^2 \d{9,11} \d+$", "no JOURNAL line, then a key of no DUE line: both queued nothing")
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", misses=True)
+        self.assertEqual((code, len(self.told())), (11, 2), "the third, woken for the same items, waits an hour")
+        self.assertIn("queued no key: this run woke none", err)
+        self.assertRegex(self.file("journal").splitlines()[-1], r" run \(not woken: the last 2 sessions, woken for these items, queued no key; it waits 3600 seconds")
+        self.assertFalse((self.dir / "bee-ruche__toy.session").exists(), "no lock taken")
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", misses=True, more={"FAKE_AI_SAY": "JOURNAL none", **self.DUES})
+        self.assertEqual((code, len(self.told())), (0, 3), "other items wake it at once")
+        self.assertRegex(misses.read_text(), r"^1 ", "JOURNAL none queues nothing: counted, from one for these items")
+        count, at, items = misses.read_text().split()
+        for count, ago, want in ((3, 2 * 3600 - 60, 11), (4, 4 * 3600 - 60, 11), (40, 24 * 3600 - 60, 11), (40, 24 * 3600 + 60, 0)):
+            with self.subTest(count=count, ago=ago):
+                misses.write_text(f"{count} {int(at) - ago} {items}\n")
+                woken = len(self.told())
+                code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", misses=True,
+                                         more={"FAKE_AI_SAY": "JOURNAL pin:advised:f36693a84605 told", **self.DUES})
+                self.assertEqual((code, len(self.told()) - woken), (want, 1 if want == 0 else 0), "two hours, four, a day at most")
+        self.assertFalse(misses.exists(), "a session that queues a key forgets them")
 
     def test_a_session_with_no_shell_is_a_failed_run_never_a_quiet_one(self):
         digest = self.digest()

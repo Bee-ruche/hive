@@ -13,7 +13,8 @@
 # One session at a time: while one is at work (its process alive), a run ticks but wakes no other. The session's reply
 # (what it tells the person) is kept at ~/.hive/controller/<owner>__<name>.replies, the last 400 lines, which
 # controller.sh show prints. It ends with the tick's code, or with the AI's when it woke one, or with 2 when the session
-# said it had no shell (its reply's last line CANNOT shell).
+# said it had no shell (its reply's last line CANNOT shell), or with 11 when it woke none: a session still at work, or the
+# last sessions, woken for the same items, ended with no JOURNAL line (docs/controller.md, "Told keys, and trying again").
 #
 # bash reads a script as it runs it, and the tick checks out the hive's advised commit, which rewrites this very file:
 # all of it is in main, read whole before it runs. tools/hive/test_hive.py (TestTheControllerRun) runs it.
@@ -26,7 +27,7 @@ SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it
 main() {
   set -u
   export LC_ALL=C
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok timed_out
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -70,6 +71,31 @@ main() {
   bash "$tick" "$project" --digest "$digest" < /dev/null > /dev/null 2>&1
   code=$?
   [ "$code" -eq 10 ] || return "$code"
+
+  # What this run is woken for, read now, before the session (a tick that runs meanwhile rewrites them): the keys of the DUE
+  # lines of the tick's .out, the only keys the session's JOURNAL line may tell; and the hive's commit the tick ran at, the
+  # heartbeat's, which a failed key is kept with (tried again once the hive's commit is another).
+  due_keys="$(grep -a -E '^DUE [a-z-]+ key=' "$base.out" 2> /dev/null | head -n 500 | sed -E 's/^DUE [a-z-]+ key=([^ ]*).*$/\1/')"
+  hive_at="$(grep -a -o -E ' hive=[0-9a-f]{40}$' "$base.heartbeat" 2> /dev/null | head -n 1 | cut -d= -f2)"
+  # (a session that queued no key, told or failed (no JOURNAL line, JOURNAL none, keys of no DUE line, words that did not
+  # move its items), wakes again at every tick for the same items: after two such sessions in a row, woken for the same
+  # items, the next waits an hour, then two, four, a day at most; other items wake it at once (an item a session moved is
+  # gone from the next tick's lines). .unjournaled: their count, the last one's time, the items' sum)
+  due_sum="$(printf '%s\n' "$due_keys" | sort | cksum | tr -d ' ')"
+  miss_count=0 miss_at=0 miss_sum=""
+  [ -L "$base.unjournaled" ] || [ ! -f "$base.unjournaled" ] || read -r miss_count miss_at miss_sum < "$base.unjournaled"
+  [[ "$miss_count" =~ ^[0-9]{1,4}$ && "$miss_at" =~ ^[0-9]{1,11}$ ]] || { miss_count=0 miss_at=0; }
+  if [ "$miss_count" -ge 2 ] && [ "$miss_sum" = "$due_sum" ]; then
+    waits=3600
+    for ((n = 2; n < miss_count && waits < 86400; n++)); do waits=$((waits * 2)); done
+    [ "$waits" -le 86400 ] || waits=86400
+    if [ $(($(date +%s) - miss_at)) -lt "$waits" ]; then
+      [ -L "$base.journal" ] || printf '%s run (not woken: the last %s sessions, woken for these items, queued no key; it waits %s seconds from the last)\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$miss_count" "$waits" >> "$base.journal"
+      echo "controller-run.sh: the last $miss_count sessions, woken for these items, queued no key: this run woke none (it waits $waits seconds from the last)" >&2
+      return 11
+    fi
+  fi
 
   # One session at a time: a folder made by one mkdir, holding the process id of the run that woke it.
   RUN_LOCK="$base.session" lock="$base.session"   # (global: the trap runs after main has returned)
@@ -157,13 +183,13 @@ main() {
     | grep -o '"[A-Z][A-Za-z]*([^"]*)"' | tr -d '"')"
   [ "${#rules[@]}" -gt 0 ] || stop "tools/hive/controller-settings.json allows nothing this script reads"
   ( cd "$base.session-work" && exec "$ai" -p "$prompt" --settings "$settings" --setting-sources local --permission-mode dontAsk \
-      --strict-mcp-config --tools "Read,Bash" --allowedTools "${rules[@]}" ${model:+--model "$model"} ) < /dev/null > "$base.reply" 2>&1 &
+      --strict-mcp-config --tools "Read,Bash" --allowedTools "${rules[@]}" ${model:+--model "$model"} ) < /dev/null > "$base.reply" 2> "$base.reply-err" &
   SESSION_PID=$!
-  waited=0
+  waited=0 timed_out=0
   while kill -0 "$SESSION_PID" 2> /dev/null && [ "$waited" -lt "$SESSION_SECONDS" ]; do sleep 1; waited=$((waited + 1)); done
   if kill -0 "$SESSION_PID" 2> /dev/null; then  # (a session past its time: stopped, and the lock it held let go by the trap)
-    kill -TERM "$SESSION_PID" 2> /dev/null; sleep 5; kill -KILL "$SESSION_PID" 2> /dev/null
-    echo "(the session ran out of its $SESSION_SECONDS seconds and was stopped)" >> "$base.reply"
+    kill -TERM "$SESSION_PID" 2> /dev/null; sleep 5; kill -KILL "$SESSION_PID" 2> /dev/null; timed_out=1
+    echo "(the session ran out of its $SESSION_SECONDS seconds and was stopped)" >> "$base.reply-err"
   fi
   wait "$SESSION_PID"; code=$?
   # (a session with no tool to run a command says so by the prompt's one line, CANNOT shell, its reply's last: a failed
@@ -177,47 +203,66 @@ main() {
     noshell=1
   fi
   # The session's journal and the keys it told, from its last line (JOURNAL <key> <word>; ..., or JOURNAL none), held to its
-  # shape item by item: the journal's line written here, with the time, and each key it gives the word told or failed
-  # queued in .told-new, which the tick, under its own mark, adds to due's arguments (a failed one forgotten once the hive's
-  # commit changes: one more try with each new hive). The session writes no file. (Real run 5: told to write its journal
-  # line, which its rules refused, it wrote it by its edit tool with a time it made up.)
-  journal="" queued=""
-  # (the hive's commit the session ran at, the heartbeat's: a failed key is tried again once the hive's commit is another)
-  hive_at="$(grep -a -o -E ' hive=[0-9a-f]{40}$' "$base.heartbeat" 2> /dev/null | head -n 1 | cut -d= -f2)"
-  if [ "$noshell" = 0 ] && [[ "$last" =~ ^[[:space:]]*JOURNAL\ (.+)$ ]] && [ "${#last}" -le 2400 ]; then
+  # shape item by item: the journal's line written here, with the time, from the items as read (never the line's own
+  # bytes), and each key it gives the word told or failed queued in .told-new, which the tick, under its own mark, adds to
+  # due's arguments (a failed one forgotten once the hive's commit changes: one more try with each new hive). A key that
+  # was in no DUE line of this run is never queued: a session steered by a project's text holds nothing this run was not
+  # woken for. The session writes no file. (Real run 5: told to write its journal line, which its rules refused, it wrote
+  # it by its edit tool with a time it made up.)
+  journal="" queued="" kept="" dropped="" journal_ok=0
+  # (a session stopped past its time tells nothing: its last line, if a JOURNAL one, may not be its end)
+  if [ "$noshell" = 0 ] && [ "$timed_out" = 0 ] && [[ "$last" =~ ^[[:space:]]*JOURNAL\ (.+)$ ]] && [ "${#last}" -le 2400 ]; then
     items="${BASH_REMATCH[1]}"
     items="${items%"${items##*[![:space:]]}"}"
     if [ "$items" = none ]; then
-      journal=none
+      journal_ok=1
     else
-      journal="$items"
       IFS=';' read -r -a parts <<< "$items"
-      [ "${#parts[@]}" -le 20 ] || journal=""
+      [ "${#parts[@]}" -gt 20 ] || journal_ok=1  # (a line of more than 20 items tells nothing)
       for part in "${parts[@]}"; do
+        [ "$journal_ok" = 1 ] || break
         part="${part#"${part%%[![:space:]]*}"}"
         part="${part%"${part##*[![:space:]]}"}"
         [ -n "$part" ] || continue  # (an empty part, ";;" or a ";" at the end, tells nothing and voids nothing)
         if [[ "$part" =~ ^([a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})\ (published|merged|opened|cut|closed|reverted|told|failed|none)$ ]]; then
-          case "${BASH_REMATCH[2]}" in
-            told) queued="${queued}told ${BASH_REMATCH[1]}"$'\n' ;;
-            failed) [ -z "$hive_at" ] || queued="${queued}failed $hive_at ${BASH_REMATCH[1]}"$'\n' ;;
+          key="${BASH_REMATCH[1]}" word="${BASH_REMATCH[2]}"
+          case $'\n'"$due_keys"$'\n' in
+            *$'\n'"$key"$'\n'*) ;;
+            *) dropped="${dropped:+$dropped; }$key $word (in no DUE line of this run)"; continue ;;
           esac
+          case "$word" in
+            told) queued="${queued}told $key"$'\n' ;;
+            failed)
+              if [ -z "$hive_at" ]; then dropped="${dropped:+$dropped; }$key failed (no hive commit read: not kept as failed)"; continue; fi
+              queued="${queued}failed $hive_at $key"$'\n' ;;
+          esac
+          kept="${kept:+$kept; }$key $word"
         else
-          journal="" queued=""
-          break
+          journal_ok=0
         fi
       done
-      [ -n "$journal" ] || queued=""  # (a line of more than 20 items tells nothing)
     fi
   fi
+  if [ "$journal_ok" = 1 ]; then
+    journal="${kept:-none}${dropped:+ [not held: $dropped]}"
+  else
+    queued="" dropped=""
+  fi
   if [ ! -L "$base.journal" ]; then
-    if [ -n "$journal" ]; then
+    if [ "$journal_ok" = 1 ]; then
       printf '%s session %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$journal" >> "$base.journal"
     else
       printf '%s session (its last line is no JOURNAL line of its shape: nothing told)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
     fi
   fi
   [ -z "$queued" ] || [ -L "$base.told-new" ] || printf '%s' "$queued" >> "$base.told-new"
+  # (.unjournaled: a session that queued no key counted, one that queued one forgets them)
+  if [ -n "$queued" ]; then
+    rm -f "$base.unjournaled"
+  elif [ ! -L "$base.unjournaled" ]; then
+    [ "$miss_sum" = "$due_sum" ] || miss_count=0
+    printf '%s %s %s\n' "$((miss_count + 1))" "$(date +%s)" "$due_sum" > "$base.unjournaled"
+  fi
   reply="$(head -c 200000 "$base.reply")"
   {
     printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
@@ -228,8 +273,11 @@ main() {
       rm -f "$base.role-errors.told"
     fi
     printf '%s\n' "$reply" | head -n 200 | cut -c1-500
+    # (what the session wrote on its errors, apart: never its reply's last line)
+    [ ! -s "$base.reply-err" ] || { echo "(on its errors:)"; head -c 20000 "$base.reply-err" | head -n 20 | cut -c1-500; }
     [ "$noshell" = 0 ] || echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")"
-    [ "$noshell" = 1 ] || [ -n "$journal" ] || echo "(its last line was no JOURNAL line of its shape: no item was told, and each wakes the session again)"
+    [ "$noshell" = 1 ] || [ "$journal_ok" = 1 ] || echo "(its last line was no JOURNAL line of its shape: no item was told, and each wakes the session again; after two sessions in a row that queued no key, the next waits an hour, then longer)"
+    [ -z "$dropped" ] || echo "(not held: $dropped)"
     [ ! -f "$base.replies" ] || [ -L "$base.replies" ] || cat "$base.replies"
   } | head -n 400 > "$base.replies.new" && mv -f "$base.replies.new" "$base.replies"
   if [ "$noshell" = 1 ]; then

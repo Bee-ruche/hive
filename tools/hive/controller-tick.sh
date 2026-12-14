@@ -645,9 +645,14 @@ main() {
       failed_list="$(printf '%s' "$failed_list" | awk -v key="$key" '$2 != key')"  # (the key's own entry, whatever its commit, taken out)
       [ -z "$failed_list" ] || failed_list="$failed_list"$'\n'
       case "$word" in
-        told|failed) [ "$(printf ' %s' "$args" | grep -o ' --told ' | wc -l | tr -d ' ')" -lt 64 ] && args="${args:+$args }--told $key" ;;
+        told|failed)
+          if [ "$(printf ' %s' "$args" | grep -o ' --told ' | wc -l | tr -d ' ')" -lt 64 ]; then
+            args="${args:+$args }--told $key"
+            [ "$word" != failed ] || failed_list="$failed_list$was $key"$'\n'
+          else  # (64 keys told already: this one is not, nor kept as failed, and the journal says so; it wakes the session again)
+            [ -L "$notes.journal" ] || printf '%s tick %s %s not held: 64 keys told already\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$key" "$word" >> "$notes.journal"
+          fi ;;
       esac
-      [ "$word" != failed ] || failed_list="$failed_list$was $key"$'\n'
     done < "$notes.told-new.reading"
   fi
   kept_failed=""

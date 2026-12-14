@@ -136,7 +136,8 @@ line, `CANNOT due code=<n>`, and never reads as nothing due; the session reads i
 `--told` keys, the tick its one writer), `.told-new` (the keys told since the last tick: the session's last line, by
 `controller-run.sh`, and the person's `controller.sh retry`, which the tick folds into `.args`), `.failed` (each key told
 as failed, with the hive's commit it failed at), `.daily` (the day the daily items were last read), `.daily-tried`,
-`.build` (the image's build), `.heartbeat`, `.journal`.
+`.build` (the image's build), `.heartbeat`, `.journal`; and `controller-run.sh`'s `.reply` and `.reply-err` (the last
+session's output and errors), `.unjournaled` (the sessions in a row that queued no key).
 
 **Told keys, and trying again.** The session gives each item it acted on one word in its reply's last line, `JOURNAL
 <key> <word>; …` (its prompt, step 7); `controller-run.sh` holds that line to its shape, writes the journal's line from
@@ -145,8 +146,15 @@ arguments: the item then wakes no one. A key told as `told` (an item that waits 
 stays told while due names it. A key told as `failed` (a command that failed, a role's answer that did not read) is kept
 in `.failed` with the hive's commit: once the hive's commit is another (a new `advised`), the tick takes it out, and the
 session tries the item once more. The person asks for that at any time: `controller.sh retry <owner/name> <key>` (the
-key as the DUE line's `key=` gives it; no yes asked), which the next tick reads. A reply whose last line is no `JOURNAL`
-line of its shape tells nothing: its items wake the session again at the next tick. (Real run 4's failure stayed told
+key as the DUE line's `key=` gives it; no yes asked), which the next tick reads. Only a key of a `DUE` line of the tick
+that woke this session is queued: one the session gives that was in none (an item to come, which a project's text could
+steer it to hold) is journaled as not held. The last line is read from what the session wrote on its output, never its
+errors, which `.replies` keeps apart; the journal's line is made of the items as read, and a failed key is kept with the
+hive's commit read before the session began. A reply whose last line is no `JOURNAL` line of its shape tells nothing:
+its items wake the session again at the next tick. After two sessions in a row that queued no key (no `JOURNAL` line,
+`JOURNAL none`, keys of no `DUE` line), woken for the same items, the next waits an hour, then two, four, up to a day
+(`.unjournaled`; other items wake it at once, and a session that queues a key forgets them); a session stopped past its
+time tells nothing. (Real run 4's failure stayed told
 for good, and real run 5's session, told to write its journal's line itself, which its rules refused, made up its time.)
 In the `ai-scheduler` mode no script reads the session's last line yet: that mode is not tried.
 

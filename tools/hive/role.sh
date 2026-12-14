@@ -81,6 +81,9 @@ case "${OSTYPE:-}" in
     fi ;;
 esac
 mkdir -p "$base.roles" && [ ! -L "$base.roles" ] || cannot "$base.roles is not a folder of this machine's"
+# (a role's folder its run could not remove (on Windows, a program it left behind still holding a file): taken away a day
+# later, when no role's run, bounded by ROLE_SECONDS, holds it)
+find "$base.roles" -mindepth 1 -maxdepth 1 -type d \( -name 'reviewer.*' -o -name 'pin-reader.*' -o -name 'cutter.*' \) -mmin +1440 -exec rm -rf {} + 2> /dev/null
 work="$(mktemp -d "$base.roles/$role.XXXXXX")" || cannot "no room for the role's files"
 notes_why="" decided="" verdict=""
 keep_for_the_person() {  # keep_for_the_person FILE: its lines added to .role-errors (20000 bytes at most), which controller-run.sh
@@ -100,13 +103,28 @@ keep_the_inputs() {  # what the role was given, and the end of what it said, kep
   [ ! -f "$work/said" ] || tail -c 4096 "$work/said" > "$kept/said.end"
   date -u +%Y-%m-%dT%H:%M:%SZ > "$kept/at"
 }
-trap 'ended_=$?; { [ "$ended_" = 0 ] && [ "$verdict" != cannot ]; } || keep_the_inputs; rm -rf "$work"' EXIT
+trap 'ended_=$?; { [ "$ended_" = 0 ] && [ "$verdict" != cannot ]; } || keep_the_inputs; rm -rf "$work" 2> /dev/null' EXIT
 mkdir "$work/read" "$work/session" || cannot "no room for the role's files"
 # The bound on what it runs: tools/hive/bounded.sh, beside this script in the hive's clone (in bash alone: macOS has no
 # timeout; its process group, and on Windows the tree Windows knows, killed past the bound; no git asks anything)
 . "$(dirname "${BASH_SOURCE[0]}")/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null || cannot "the hive's clone holds no tools/hive/bounded.sh beside role.sh"
 bounded() { bounded_group "$@" < /dev/null; }  # bounded SECONDS COMMAND…: the command, its input none, killed past SECONDS (124)
 plain() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+# scrub: what a program said, made fit for the person's .role-errors: printable, and anything like a key cut short. A value
+# after a name like a key's, whatever its case (quoted, "…" or '…', whole; else up to the next space), a cookie's line, a
+# known token's prefix, and a long run of letters and digits; a quote left open, its value to the line's end. (Its patterns
+# made at its first call alone, on a role's error: each letter of a word in both cases, [bB][eE]...)
+ci() { printf '%s\n' "$1" | awk '{ out = ""; for (i = 1; i <= length($0); i++) { c = substr($0, i, 1); out = out (c ~ /[a-z]/ ? "[" c toupper(c) "]" : c) } printf "%s", out }'; }
+scrub() {
+  if [ -z "${named:-}" ]; then
+    named="($(ci bearer)|$(ci basic)|$(ci token)|$(ci authorization)|$(ci password)|$(ci passwd)|$(ci secret)|$(ci api)[_-]?$(ci key)|$(ci credential))"
+    scheme="(($(ci bearer)|$(ci basic)|$(ci digest)|$(ci token))[[:space:]]+)?" cookie="$(ci cookie)"
+  fi
+  tr -c '[:print:]\n' ' ' \
+    | sed -E "s/([A-Za-z0-9_-]*$named[A-Za-z0-9_-]*)([\"']?[[:space:]]*[=:][[:space:]]*|[[:space:]]+)$scheme(\"[^\"]*\"|'[^']*'|[^[:space:]\"'][^[:space:]]*|[\"'][^\"']*\$)/\\1\\3.../g; s/($cookie:?).*/\\1 .../" \
+    | sed -E 's/(sk-[A-Za-z]{0,3})[A-Za-z0-9_-]{6,}/\1.../g; s/(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/\1.../g' \
+    | sed -E 's/([A-Za-z0-9]{4})[A-Za-z0-9_-]{24,}/\1.../g'
+}
 
 # What the role reads, made here by this script (the role has no shell, no git and no network of its own): files in
 # $work/read, which its settings let it read, and nothing else of the machine.
@@ -138,14 +156,18 @@ case "$role" in
         > "$work/notes.out" 2> "$work/notes.err"
       ended=$?
       head -c 1048576 "$work/notes.out" > "$work/read/notes.txt"
+      # (the READ line, the notes' last: a volunteer's words are a stranger's, and a line of theirs shaped as READ, wherever
+      # it stood, is never the one read; one NOTES line, the first, and one READ line, the last, or the output is not the notes')
+      notes_last="$(tail -n 1 "$work/read/notes.txt")"
       if [ "$ended" != 0 ]; then
         notes_why="its container ended with $ended"
-      elif ! head -n 1 "$work/read/notes.txt" | grep -q '^NOTES: ' || ! grep -q '^READ [0-9]\{1,9\} note(s) ' "$work/read/notes.txt"; then
-        notes_why="what its container printed is not the notes' (a NOTES line first, a READ line)"
+      elif ! head -n 1 "$work/read/notes.txt" | grep -q '^NOTES: ' || [ "$(grep -a -c '^NOTES: ' "$work/read/notes.txt")" != 1 ] \
+        || [ "$(grep -a -c '^READ ' "$work/read/notes.txt")" != 1 ] || [[ ! "$notes_last" =~ ^READ\ [0-9]{1,9}\ note[(]s[)]\  ]]; then
+        notes_why="what its container printed is not the notes' (one NOTES line first, one READ line last)"
       else
         # (none read where some could not be: unread, all of them; some read and some not is the AI's to weigh)
         counted='^READ ([0-9]{1,9}) note[(]s[)] .*; ([0-9]{1,9}) could not be read'
-        if [[ "$(grep -a -m 1 '^READ ' "$work/read/notes.txt")" =~ $counted ]] && [ "${BASH_REMATCH[1]}" = 0 ] && [ "${BASH_REMATCH[2]}" != 0 ]; then
+        if [[ "$notes_last" =~ $counted ]] && [ "${BASH_REMATCH[1]}" = 0 ] && [ "${BASH_REMATCH[2]}" != 0 ]; then
           notes_why="none of the notes could be read (${BASH_REMATCH[2]} could not)"
         fi
       fi
@@ -210,7 +232,7 @@ is read by anyone."
 # (the reviewer, its notes not read: answered here, cannot sources-unread, without the AI; why, for the person)
 if [ "$role" = reviewer ] && [ -n "$notes_why" ]; then
   printf '%s role reviewer: the volunteers'"'"' notes were not read, so the reviewer answered cannot sources-unread without its AI: %s; what the container said first: %s\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$notes_why" "$(head -n 1 "$work/notes.err" 2> /dev/null | tr -c '[:print:]' ' ' | cut -c1-200)" > "$work/role-error"
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$notes_why" "$(head -c 4096 "$work/notes.err" 2> /dev/null | head -n 1 | scrub | cut -c1-200)" > "$work/role-error"
   keep_for_the_person "$work/role-error"
   decided="{\"role\": \"reviewer\", \"commit\": \"$commit\", \"verdict\": \"cannot\", \"reason\": \"sources-unread\"}"
 fi
@@ -242,18 +264,10 @@ if [ "$ran" != 0 ]; then
   # only there. Its errors, then its output's end, printable, bounded, anything like a key cut short; .role-errors, which
   # controller-run.sh puts in .replies, where controller.sh show prints it. Whole lines alone: a line cut by the bound is
   # dropped, never a key's first letters kept. A value after a name like a key's, whatever its case, and a long run of
-  # letters and digits, are cut)
-  ci() { local word_="$1" out_="" i_ c_; for ((i_ = 0; i_ < ${#word_}; i_++)); do c_="${word_:i_:1}"
-    case "$c_" in [a-z]) out_+="[$c_$(printf '%s' "$c_" | tr '[:lower:]' '[:upper:]')]" ;; *) out_+="$c_" ;; esac; done; printf '%s' "$out_"; }
-  named="($(ci bearer)|$(ci basic)|$(ci token)|$(ci authorization)|$(ci password)|$(ci passwd)|$(ci secret)|$(ci api)[_-]?$(ci key)|$(ci credential))"
-  scheme="(($(ci bearer)|$(ci basic)|$(ci digest)|$(ci token))[[:space:]]+)?"
+  # letters and digits, are cut: scrub)
   ends() { [ -f "$1" ] || return 0; if [ "$(wc -c < "$1" | tr -d ' ')" -gt "$2" ]; then "$3" -c "$2" "$1" | sed "$4"; else cat "$1"; fi; }
   { printf '%s role %s: its AI ended in error; what it said last:\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$role"
-    { ends "$work/err" 2000 head '$d'; echo; ends "$said" 600 tail 1d; } | tr -c '[:print:]\n' ' ' \
-      | sed -E "s/([A-Za-z0-9_-]*$named[A-Za-z0-9_-]*)(\"?[[:space:]]*[=:][[:space:]]*|[[:space:]]+)$scheme(\"[^\"]*\"|[^[:space:]\"',;]+)/\\1\\3.../g; s/($(ci cookie):?).*/\\1 .../" \
-      | sed -E 's/(sk-[A-Za-z]{0,3})[A-Za-z0-9_-]{6,}/\1.../g; s/(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/\1.../g' \
-      | sed -E 's/([A-Za-z0-9]{4})[A-Za-z0-9_-]{24,}/\1.../g' \
-      | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300
+    { ends "$work/err" 2000 head '$d'; echo; ends "$said" 600 tail 1d; } | scrub | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300
   } > "$work/role-error"
   keep_for_the_person "$work/role-error"
   cannot "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"
