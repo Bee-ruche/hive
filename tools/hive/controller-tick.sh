@@ -12,7 +12,7 @@
 #      copies of what it read go to <owner>__<name>.seen/, which the controller's session reads, never the files;
 #   2. holds this machine to the config: gh (the config's path, its config folder) answers as the config's account,
 #      Docker answers within 30 seconds and runs fewer containers than the config allows (else WAIT, nothing done);
-#   3. takes the hive into its own clone (hive_clone, ~/.hive/controller/hive unless the config says another) at the
+#   3. takes the hive into its own clone (~/.hive/controller/hive, which the session's rules name) at the
 #      commit hive/pins.json advises on the hive's main (`advised`: hexadecimal, a commit of main, one that holds this
 #      script), never at a moving main; one tick at a time takes it (a lock), and builds its tool image there;
 #   4. runs hive.py due in that image, GitHub asked with this machine's gh (--answers, as tools/hive/due-tick.sh --gh),
@@ -403,7 +403,7 @@ take_busy() {
 
 main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code every
-  local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode hive_clone="" seconds private_check=""
+  local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
   local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed
   TICK_START="$(date +%s)"
@@ -526,7 +526,7 @@ main() {
       mode) case "$value" in os-scheduler|ai-scheduler) mode="$value" ;; *) refuse "conf" "mode: os-scheduler or ai-scheduler"; return 2 ;; esac ;;
       model_routine|model_cutter|model_reviewer) [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || { refuse "conf" "$key: a model's name"; return 2; } ;;
       ai) [[ "$value" =~ ^((/|[A-Za-z]:/)[^\"\'\`\$;\&\|\<\>]+|[A-Za-z0-9._-]{1,64})$ ]] && [ "${#value}" -le 400 ] || { refuse "conf" "ai: the headless AI's command, a name on the PATH or a whole path"; return 2; } ;;
-      hive_clone) [[ "$value" =~ ^(/|[A-Za-z]:/)[^\"\'\`\$\;\&\|\<\>]+$ ]] && [ "${#value}" -le 400 ] || { refuse "conf" "hive_clone: a whole path"; return 2; }; hive_clone="$value" ;;
+      hive_clone) refuse "conf" "hive_clone: no longer read: the hive's clone is ~/.hive/controller/hive, the one the session's rules and prompt name (take the line out of the config, then controller.sh digest)"; return 2 ;;
       tick_timeout) [[ "$value" =~ ^[1-9][0-9]{1,3}$ ]] && [ "$value" -le 3600 ] || { refuse "conf" "tick_timeout: a whole number of seconds, 10 to 3600"; return 2; }; seconds="$value" ;;
       private_check) ;;  # (read above, its file in the digest)
       machine_id) [[ "$value" =~ ^[0-9a-f]{32}$ ]] || { refuse "conf" "machine_id: 32 hexadecimal digits, drawn once"; return 2; }; machine_id="$value" ;;
@@ -546,7 +546,7 @@ main() {
   TICK_DEADLINE=$(( TICK_START + 2 * seconds ))  # (the whole tick's: the image's build and due's run, each bounded by tick_timeout)
   [ -z "${DOCKER_CONTEXT:-}" ] || { refuse "docker" "DOCKER_CONTEXT is set: the controller talks to this machine's own Docker"; return 2; }
   case "${DOCKER_HOST:-}" in ""|unix://*|npipe://*) ;; *) refuse "docker" "DOCKER_HOST names a daemon that is not this machine's own"; return 2 ;; esac
-  hive="${hive_clone:-$dir/hive}"
+  hive="$dir/hive"  # (the one the session's rules, its prompt, role.sh and controller.sh name: no other)
   # What the controller's session reads: the copies the digest holds, never the files themselves.
   rm -rf "$base.seen" && mkdir "$base.seen" && cp "$TICK_WORK/conf" "$base.seen/conf" \
     && { [ ! -f "$TICK_WORK/check" ] || cp "$TICK_WORK/check" "$base.seen/check"; } \
@@ -575,12 +575,12 @@ main() {
   # (the hive's own address; HIVE_CONTROLLER_ORIGIN is the hive's tests' alone, never a schedule entry's)
   origin="${HIVE_CONTROLLER_ORIGIN:-https://github.com/Bee-ruche/hive}"
   if [ ! -d "$hive/.git" ]; then
-    [ ! -e "$hive" ] || { refuse "hive" "$hive is there and is no clone of the controller's: name another hive_clone"; return 2; }
+    [ ! -e "$hive" ] || { refuse "hive" "$hive is there and is no clone of the controller's: move it aside"; return 2; }
     bounded_run "$seconds" env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git -c core.hooksPath="$TICK_WORK/no-hooks" \
       clone --quiet --no-checkout "$origin" "$hive" < /dev/null > /dev/null 2>&1 \
       && : > "$hive/.git/hive-controller-clone" || { refuse "hive" "the hive could not be cloned"; return 2; }
   fi
-  [ -f "$hive/.git/hive-controller-clone" ] || { refuse "hive" "$hive is not a clone the controller made (its work would be reset): name another hive_clone"; return 2; }
+  [ -f "$hive/.git/hive-controller-clone" ] || { refuse "hive" "$hive is not a clone the controller made (its work would be reset): move it aside"; return 2; }
   clone_config_holds || { refuse "hive" "$hive's own git settings hold more than a clone writes (a hook path, an fsmonitor, an include, alternates, a shallow history, replace refs): the tick takes none; remove the clone, the next tick makes it again"; return 2; }
   bounded_run "$seconds" hgit fetch --quiet "$origin" main < /dev/null > /dev/null 2>&1 || { refuse "hive" "the hive could not be fetched"; return 2; }
   main_tip="$(hgit rev-parse --verify --quiet 'FETCH_HEAD^{commit}')" || { refuse "hive" "the hive's main does not read"; return 2; }

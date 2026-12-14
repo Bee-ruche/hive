@@ -31959,7 +31959,7 @@ print("{}")
                              ({"pace_minutes": "1"}, "pace_minutes"), ({"mode": "cloud"}, "mode"), ({"machine_id": "x"}, "machine_id"),
                              ({"project": "Bee-ruche/other"}, "project"), ({"tick_timeout": None}, "lacks tick_timeout"),
                              ({"daily_hour": "24"}, "daily_hour"), ({"model_routine": "a;b"}, "model_routine"),
-                             ({"hive_clone": "relative/path"}, "hive_clone"), ({"private_check": "relative"}, "private_check")):
+                             ({"hive_clone": "relative/path"}, "hive_clone"), ({"hive_clone": "/elsewhere/hive"}, "hive_clone, no longer read"), ({"private_check": "relative"}, "private_check")):
             with self.subTest(why=why):
                 self.conf(**changes)
                 code, out, err = self.run_tick(self.P, "--print-digest", tty=True)
@@ -32630,7 +32630,8 @@ class TestTheRoles(unittest.TestCase):
         no_timeout(self.bin)
         self.addCleanup(lambda: self.assertFalse((self.tmp / "timeout-called").exists(), "role.sh called GNU's timeout, which macOS lacks"))
         (self.bin / "ai").write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE/asked\"\npwd > \"$FAKE/where\"\n"
-                                     "printf '%s\\n' \"${CLAUDE_CODE_GIT_BASH_PATH-(unset)}\" > \"$FAKE/gitbash\"\nprintf '%s\\n' \"$FAKE_SAID\"\n")
+                                     "printf '%s\\n' \"${CLAUDE_CODE_GIT_BASH_PATH-(unset)}\" > \"$FAKE/gitbash\"\nprintf '%s\\n' \"$FAKE_SAID\"\n"
+                                     "[ -z \"${FAKE_AI_ERR:-}\" ] || printf '%s\\n' \"$FAKE_AI_ERR\" >&2\nexit \"${FAKE_AI_EXIT:-0}\"\n")
         os.chmod(self.bin / "ai", 0o755)
         # The project on « GitHub »: its published branch stable, and a commit of its hive's branch (the acceptance read).
         upstream, work = self.tmp / "toy.git", self.tmp / "toy"
@@ -32676,6 +32677,22 @@ class TestTheRoles(unittest.TestCase):
                 code, said = self.role(answer, "reviewer", "--project", self.P, "--commit", self.C, more=more)
                 self.assertEqual(code, 0, said)
                 self.assertEqual((self.tmp / "gitbash").read_text(), want + "\n")
+
+    def test_an_ai_that_ends_in_error_is_told_to_the_person_never_to_the_session(self):
+        # (a headless AI not signed in where the scheduler runs it says so only there: its words kept, bounded, for the person's
+        # controller.sh show, by way of .replies; the session reads none of them)
+        answer = '{"role": "reviewer", "commit": "%s", "verdict": "pass", "reason": "ok"}' % self.C
+        code, said = self.role("Invalid API key - Please run /login", "reviewer", "--project", self.P, "--commit", self.C,
+                               more={"FAKE_AI_EXIT": "1", "FAKE_AI_ERR": "error: not logged in; key sk-ant-api03-SECRETSECRET"})
+        self.assertEqual(code, 2, said)
+        self.assertIn("the role's session ended in error (what its AI said is kept for the person: controller.sh show)", said)
+        self.assertNotIn("login", said, "none of the AI's words to the session")
+        kept = (self.home / ".hive/controller/bee-ruche__toy.role-errors").read_text()
+        self.assertIn("role reviewer: its AI ended in error; what it said last:", kept)
+        self.assertIn("error: not logged in", kept)
+        self.assertIn("Invalid API key - Please run /login", kept)
+        self.assertNotIn("SECRETSECRET", kept, "anything like a key cut short")
+        self.assertEqual(self.role(answer, "reviewer", "--project", self.P, "--commit", self.C)[0], 0)
 
     def test_the_reviewers_answer_is_read_by_its_schema_alone_and_kept(self):
         answer = '{"role": "reviewer", "commit": "%s", "verdict": "%s", "reason": "%s"}'
@@ -33317,6 +33334,27 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai", more={"GH_CONFIG_DIR": str(self.tmp / "elsewhere")})
         self.assertEqual((code, json.loads((self.tmp / "env.json").read_text())["GH_CONFIG_DIR"]), (0, None),
                          "no gh_config_dir in the config: gh's own default, never the caller's")
+
+    def test_on_windows_home_is_the_profile_or_nothing_runs(self):
+        # (Claude Code reads the ~ of the session's rules as the Windows profile; the tick and the scripts go by bash's HOME:
+        # a HOME set elsewhere would split the rules from the files the tick writes)
+        (self.bin / "cygpath").write_text('#!/bin/sh\nprintf \'%s\\n\' "$2"\n')
+        os.chmod(self.bin / "cygpath", 0o755)
+        digest = self.digest()
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"OSTYPE": "msys", "USERPROFILE": str(self.tmp / "profile")})
+        self.assertEqual((code, self.told()), (2, []), err)
+        self.assertIn("CANNOT home: HOME", err)
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"OSTYPE": "msys", "USERPROFILE": str(self.home).upper() + "/"})
+        self.assertEqual((code, len(self.told())), (0, 1), "the profile itself, whatever the case of its letters: as Windows reads it")
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"OSTYPE": "linux-gnu", "USERPROFILE": str(self.tmp / "profile")})
+        self.assertEqual(code, 0, "elsewhere than Windows, USERPROFILE is nothing")
+
+    def test_a_roles_error_is_put_in_the_replies_for_the_person(self):
+        (self.dir / "bee-ruche__toy.role-errors").write_text("2026-12-14T00:00:00Z role reviewer: its AI ended in error; what it said last:\nnot logged in\n")
+        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai")
+        self.assertEqual(code, 0, err)
+        self.assertIn("role reviewer: its AI ended in error", self.file("replies").split("\n== ")[0])
+        self.assertFalse((self.dir / "bee-ruche__toy.role-errors").exists(), "told once")
 
     def test_a_session_with_no_shell_is_a_failed_run_never_a_quiet_one(self):
         digest = self.digest()

@@ -36,7 +36,7 @@ pattern and refuses a key it does not know, one said twice, or one missing.
 | `mode` | `os-scheduler` (the OS runs the tick, a headless AI wakes on 10) or `ai-scheduler` (the AI's own scheduler runs it) |
 | `model_routine`, `model_cutter`, `model_reviewer` | optional: the models of the session and of its roles |
 | `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another |
-| `hive_clone` | optional: the hive's clone the tick makes and keeps (`~/.hive/controller/hive` unless given); a folder there that the tick did not make is never reset (`CANNOT hive`) |
+| `hive_clone` | no longer read, and refused: the hive's clone is always `~/.hive/controller/hive`, the one the session's rules, its prompt, `role.sh` and `controller.sh` name (a clone elsewhere split them from the tick's); a folder there that the tick did not make is never reset (`CANNOT hive`) |
 | `tick_timeout` | the tick's time, 10 to 3600 seconds: past it the container is killed (exit 4) |
 | `private_check` | optional: the whole path of the project's private-check command |
 | `machine_id` | 32 hexadecimal digits the bootstrap draws once |
@@ -245,6 +245,13 @@ shell` (its prompt, below): when that is its reply's last line, `controller-run.
 not caught by the script, which is why the bootstrap's supervised tick reads the reply. In the `ai-scheduler` mode
 no script of the hive starts the session: the person sets `CLAUDE_CODE_GIT_BASH_PATH` in their own Windows environment,
 to the path `cygpath -w "$(command -v bash)"` prints in Git Bash.
+
+**One home, on Windows.** Claude Code reads the `~` of the session's rules as the Windows profile (`%USERPROFILE%`),
+and the Task Scheduler's entry starts there; the tick, the hive's scripts and the controller's files go by bash's
+`HOME`, which Git Bash sets to that same profile unless the person set `HOME` themselves. A `HOME` elsewhere would split
+them: the rules would name files the tick never wrote. So `controller-run.sh`, in Git Bash or Cygwin, ends with 2 and
+`CANNOT home` when `HOME` is not the profile (`cygpath -u "$USERPROFILE"`, the case of the letters aside): the person
+takes out the `HOME` they set, or sets it to the profile.
 
 ## The standing orders
 

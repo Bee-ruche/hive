@@ -1044,12 +1044,16 @@ install it.
    `COMMIT:` line replaced by the commit the caller's `uses:` lines name (it must hold `tools/hive/watchdog.sh`, or the pin moves
    first), and the signal's job taken out of the caller if it has one. Check that the repository's issues are on.
    Then the doctor's line `watchdog` must say OK. A new pin moves its `COMMIT:` line with the others.
-7. **One supervised tick**, end to end, with the architect watching: run the entry's very command once, by hand, and
-   read the tick's exit code, its `.out`, what the session did or would do (the table of `docs/controller.md`), and that
-   nothing was merged that the orders do not allow. Read the session's reply too (`controller.sh show`): a reply
-   `CANNOT shell`, or one that says the session could not run a command, is a failed tick, never a quiet one, whatever
-   the exit code (on Windows: `docs/controller.md`, "The session's shell"): find why, fix it, and run the tick again
-   before the page below. Then hand them one page, kept as
+7. **One supervised tick**, end to end, with the architect watching, started by the installed entry itself, as its
+   scheduler starts it: the person runs `schtasks /run /tn <the task's name>` (Windows), `launchctl kickstart
+   gui/$(id -u)/<the agent's label>` (macOS), or waits for its next minute (cron); never the command by hand, which
+   would carry their own terminal's sign-in and environment, which the scheduler's may lack (a headless AI not signed in
+   where the scheduler runs it fails only there). Then read the heartbeat's code, the `.out`, what the session did or
+   would do (the table of `docs/controller.md`), and that nothing was merged that the orders do not allow; and
+   `controller.sh show`, which prints `.replies`: the session's reply, and what a role's AI said when it ended in error. A
+   reply `CANNOT shell`, one that says the session could not run a command, or a role's AI that ended in error (not
+   signed in, for one), is a failed tick, never a quiet one, whatever the code (on Windows: `docs/controller.md`, "The
+   session's shell" and "One home, on Windows"): find why, fix it, and start the entry again before the page below. Then hand them one page, kept as
    `~/.hive/controller/<owner>__<name>.md`: what runs and when, what it costs, what it will ask them, how to see where
    things stand (`controller.sh show`), how to change a choice (an order: a pull request; the config: `controller.sh
    set`, then the new digest in the entry), how to pause it (the scheduler's entry disabled, at once; or

@@ -183,7 +183,7 @@ case "$role" in cutter) tools="Read,Write,Edit,Bash" ;; *) tools="Read" ;; esac
 extra=(--settings "$work/settings.json" --setting-sources local --permission-mode dontAsk --strict-mcp-config --tools "$tools" --allowedTools "${rules[@]}")
 [ -z "$model" ] || extra+=(--model "$model")
 set -m
-( cd "$work/session" && exec "$ai" -p "$prompt" "${extra[@]}" ) < /dev/null > "$said" 2> /dev/null &
+( cd "$work/session" && exec "$ai" -p "$prompt" "${extra[@]}" ) < /dev/null > "$said" 2> "$work/err" &
 pid=$!
 set +m
 waited=0
@@ -192,7 +192,19 @@ if kill -0 "$pid" 2> /dev/null; then
   kill -TERM -- "-$pid" 2> /dev/null || kill "$pid" 2> /dev/null; sleep 2; kill -KILL -- "-$pid" 2> /dev/null; wait "$pid" 2> /dev/null
   cannot "the role's session ran out of its time"
 fi
-wait "$pid" || cannot "the role's session ended in error"
+if ! wait "$pid"; then
+  # (what its AI said last, for the person and never the session: an AI not signed in where the scheduler runs it says so
+  # only there. Its errors, then its output's end, printable, bounded, anything like a key cut short; .role-errors, which
+  # controller-run.sh puts in .replies, where controller.sh show prints it)
+  { printf '%s role %s: its AI ended in error; what it said last:\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$role"
+    { head -c 2000 "$work/err"; tail -c 600 "$said"; } | tr -c '[:print:]\n' ' ' \
+      | sed -E 's/(sk-ant-[A-Za-z0-9]{0,4})[A-Za-z0-9_-]*/\1.../g; s/(gh[pousr]_)[A-Za-z0-9]+/\1.../g' | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300
+  } > "$work/role-error"
+  if [ ! -L "$base.role-errors" ]; then
+    { cat "$work/role-error"; head -n 60 "$base.role-errors" 2> /dev/null || true; } > "$work/role-errors" && mv -f "$work/role-errors" "$base.role-errors"
+  fi
+  cannot "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"
+fi
 last="$(tail -c 4096 "$said" | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1)"
 [ "${#last}" -le 600 ] || cannot "its answer is not of its schema"
 

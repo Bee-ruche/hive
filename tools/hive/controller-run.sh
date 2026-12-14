@@ -26,7 +26,7 @@ SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it
 main() {
   set -u
   export LC_ALL=C
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -42,6 +42,17 @@ main() {
     esac
   done
   [[ "$digest" =~ ^[0-9a-f]+$ && ${#digest} -eq 64 ]] || stop "--digest takes the digest controller.sh digest prints (64 hexadecimal digits)"
+  # (on Windows, one home: Claude Code reads the ~ of the session's rules as the Windows profile, and the Task Scheduler's
+  # entry starts there; the tick, the scripts and the files go by bash's HOME. A HOME the person set elsewhere splits them:
+  # the rules would name files the tick never wrote. Refused, never guessed. The case of the letters aside, as Windows reads)
+  case "${OSTYPE:-}" in
+    msys*|cygwin*)
+      if [ -n "${USERPROFILE:-}" ]; then
+        profile="$(cygpath -u "$USERPROFILE" 2>/dev/null)"
+        [ -n "$profile" ] && [ "$(printf '%s' "${profile%/}" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "${HOME%/}" | tr '[:upper:]' '[:lower:]')" ] \
+          || stop "CANNOT home: HOME ($HOME) is not the Windows profile ($USERPROFILE), which Claude Code reads as the ~ of the session's rules: take out the HOME you set, or set it to the profile (docs/controller.md, \"One home, on Windows\")"
+      fi ;;
+  esac
   export PATH
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || stop "the folder of this script cannot be found"
   tick="$here/controller-tick.sh" guide="$here/../../docs/controller.md"
@@ -163,8 +174,11 @@ main() {
     printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
     printf '%s\n' "$reply" | head -n 200 | cut -c1-500
     [ "$noshell" = 0 ] || echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")"
+    # (what a role's AI said when it ended in error, role.sh's: the person reads it here; the session never)
+    [ ! -f "$base.role-errors" ] || [ -L "$base.role-errors" ] || head -n 60 "$base.role-errors"
     [ ! -f "$base.replies" ] || [ -L "$base.replies" ] || cat "$base.replies"
   } | head -n 400 > "$base.replies.new" && mv -f "$base.replies.new" "$base.replies"
+  rm -f "$base.role-errors"
   if [ "$noshell" = 1 ]; then
     echo "controller-run.sh: the session had no shell (CANNOT shell): nothing it was woken for was done" >&2
     return 2
