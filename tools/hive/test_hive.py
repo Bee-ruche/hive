@@ -30547,7 +30547,9 @@ sys.exit(done.returncode)
         for name, found in (("tr", shutil.which("tr")), ("grep", shutil.which("grep")), ("jq", shutil.which("jq")), ("python3", sys.executable),
                             ("sort", shutil.which("sort")), ("awk", shutil.which("awk"))):
             os.symlink(found, folder / "bin" / name)
-        env = {"PATH": str(folder / "bin"), "FAKE": str(folder), "HOME": str(folder), "GH_TOKEN": "ghp_SECRETSECRET"}
+        # (under MSYS2, its programs load the runtime's libraries from their own folder: the python the stand-ins run needs it)
+        runtime = f":{os.path.dirname(sys.executable)}" if sys.platform.startswith(("msys", "cygwin")) else ""
+        env = {"PATH": str(folder / "bin") + runtime, "FAKE": str(folder), "HOME": str(folder), "GH_TOKEN": "ghp_SECRETSECRET"}
         ran = subprocess.run([shutil.which("bash"), *(["-x"] if trace else []), str(self.SCRIPT), *argv], env=env, capture_output=True, text=True,
                              timeout=120)
         log = folder / "gh.log"
@@ -32315,7 +32317,10 @@ print("{}")
             self.assertFalse(busy.exists(), "taken over, then let go by the tick that took it")
             self.assertFalse(lock.exists(), why)
 
-        mark(os.getpid())
+        # (a process of bash's own, as a tick's owner is: under MSYS2, this Python's own id is no process bash sees)
+        living = subprocess.Popen([shutil.which("bash"), "-c", "echo $$; exec sleep 120"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(living.kill)
+        mark(int(living.stdout.readline()))
         waits("a tick that lives is waited for")
         mark(gone.pid, still=False)
         waits("a mark touched within five minutes: its tick may live where this machine does not see it")

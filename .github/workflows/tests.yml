@@ -227,10 +227,15 @@ jobs:
     env:
       MSYSTEM: MSYS
       CHERE_INVOKING: "1"
+      MSYS: winsymlinks:nativestrict  # (a link the tests make is a link, as the scripts' guards read one; MSYS's own default copies)
     defaults:
       run:
         shell: ${{ matrix.shell }}
     steps:
+      - name: The files as the repository holds them, LF alone (Windows' runners would check them out with CR LF)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
