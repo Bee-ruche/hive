@@ -208,7 +208,8 @@ jobs:
   # revert.sh, cutter.sh, due's tick on the host), on the two systems the hive's own runs never see: macOS (its bash 3.2,
   # BSD's tools, no GNU timeout) and Windows. Every docker and gh there is the tests' stand-in: no Docker, no sudo, no
   # network. What is left out, and why: the judges (Docker); TestWhatIsDue and test_hive.py's other classes (hive.py itself
-  # runs in the Linux tool image alone: its bounded git takes what other systems do not offer); test_schedule.py,
+  # runs in the Linux tool image alone: its bounded git takes what other systems do not offer); test_local.sh (the local
+  # bee's launcher, Linux's alone: its harness runs GNU timeout and diff on a PATH of its own); test_schedule.py,
   # test_page.py, test_home.py, test_artifact.py and test_egress.py (Python alone, the same on every system). On Windows the
   # scripts run under MSYS2's bash, the runtime Git Bash is made of, with MSYS2's own Python to drive them (a Windows
   # Python cannot: no terminal of its own, Windows paths on PATH, CR LF in what its stand-ins write).
@@ -250,9 +251,3 @@ jobs:
         run: >-
           python3 tools/hive/test_hive.py TestTheControllerTick TestTheControllerRun TestTheControllerTool TestTheControllerTable
           TestTheRoles TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh
-      - name: GNU timeout for test_local.sh's own harness (macOS; the scripts under test above ran without one)
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        run: brew install coreutils && echo "$(brew --prefix)/opt/coreutils/libexec/gnubin" >> "$GITHUB_PATH"
-      - name: The local bee's launcher (its stub docker)
-        if: ${{ !cancelled() }}
-        run: bash tools/hive/test_local.sh

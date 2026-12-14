@@ -97,7 +97,9 @@ try:
 except OSError:
     pass
 os.close(terminal)
-os.execvp(sys.argv[2], sys.argv[2:])
+os.write(int(sys.argv[2]), b"!")
+os.close(int(sys.argv[2]))
+os.execvp(sys.argv[3], sys.argv[3:])
 """
 
 
@@ -108,8 +110,12 @@ def on_tty(argv, env, answer="", timeout=180):
     import pty
     master, slave = pty.openpty()
     name = os.ttyname(slave)
-    ran = subprocess.Popen([sys.executable, "-c", TAKE_THE_TERMINAL, name, *argv], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, text=True, start_new_session=True)
+    ready, said_ready = os.pipe()  # (the answer typed once the command holds the terminal: macOS drops what was typed before)
+    ran = subprocess.Popen([sys.executable, "-c", TAKE_THE_TERMINAL, name, str(said_ready), *argv], env=env, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, pass_fds=(said_ready,))
+    os.close(said_ready)
+    os.read(ready, 1)
+    os.close(ready)
     os.write(master, answer.encode())
     try:
         out, err = ran.communicate(timeout=timeout)
@@ -32400,6 +32406,9 @@ print("{}")
         self.assertFalse(busy.exists(), "let go")
 
         def alive():
+            if not Path("/proc").is_dir():  # (macOS: ps says the same)
+                listed = subprocess.run(["ps", "-A", "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
+                return [line.split()[0] for line in listed if script in line]
             found = []
             for proc in Path("/proc").iterdir():
                 try:
@@ -33266,7 +33275,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertEqual(called[0], "-p")
         prompt = called[1]
         allowed = json.loads((REGISTRY / "tools/hive/controller-settings.json").read_text())["permissions"]["allow"]
-        self.assertEqual(called[2:], ["--settings", str(self.hive / "tools/hive/controller-settings.json"), "--setting-sources", "local",
+        self.assertEqual(called[2:], ["--settings", os.path.realpath(self.hive / "tools/hive/controller-settings.json"), "--setting-sources", "local",
                                       "--permission-mode", "dontAsk", "--strict-mcp-config", "--tools", "Read,Edit,Bash", "--allowedTools", *allowed,
                                       "--model", "claude-sonnet-5-5"],
                          "the hive's settings alone (no user-level or project settings), every call outside them refused, the config's model")
