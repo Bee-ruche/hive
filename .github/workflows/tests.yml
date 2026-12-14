@@ -203,3 +203,43 @@ jobs:
         with:
           path: ${{ runner.temp }}/images
           key: ${{ steps.images.outputs.cache-primary-key }}
+
+  # The scripts that run on the person's own machine (the controller's tick and run, its roles, publish.sh, revert.sh,
+  # cutter.sh, due's tick), on the two systems the hive's own runs never see: macOS (its bash 3.2, BSD's tools, no GNU
+  # timeout) and Windows (Git Bash). Every docker and gh there is the tests' stand-in: no Docker, no sudo, no network.
+  # What is left out, and why: the judges (Docker), test_schedule.py, test_page.py, test_home.py, test_artifact.py and
+  # test_egress.py (Python alone, the same on every system), and test_hive.py's other classes (the hive's run, on GitHub's
+  # Linux runners alone).
+  machines:
+    name: The person's machine (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: python3 for the tests' stand-ins (#!/usr/bin/env python3), where the system names it python alone
+        run: |
+          if ! command -v python3 > /dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/shims"
+            printf '#!/bin/sh\nexec python "$@"\n' > "$RUNNER_TEMP/shims/python3"
+            chmod +x "$RUNNER_TEMP/shims/python3"
+            echo "$RUNNER_TEMP/shims" >> "$GITHUB_PATH"
+          fi
+      - name: What this machine runs the scripts with
+        run: |
+          echo "bash: $BASH ($BASH_VERSION), OSTYPE $OSTYPE"
+          for tool in python3 git jq timeout sed awk find; do printf '%s: %s\n' "$tool" "$(command -v "$tool" || echo none)"; done
+      - name: The controller, its roles, publish, revert, the cutter and due's tick
+        run: >-
+          python3 tools/hive/test_hive.py TestTheControllerTick TestTheControllerRun TestTheControllerTool TestTheControllerTable
+          TestTheRoles TestThePublishStep TestTheRevert TestTheCutterSteps TestWhatIsDue TestTheTickAsksWithGh
+      - name: The local bee's launcher (its stub docker)
+        run: bash tools/hive/test_local.sh
