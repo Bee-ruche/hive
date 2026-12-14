@@ -7,8 +7,6 @@
       "Read(~/.hive/controller/*.journal)",
       "Read(~/.hive/controller/*.args)",
       "Read(~/.hive/controller/*.seen/orders)",
-      "Edit(~/.hive/controller/*.args)",
-      "Edit(~/.hive/controller/*.journal)",
       "Bash(bash ~/.hive/controller/hive/tools/hive/role.sh:*)",
       "Bash(bash ~/.hive/controller/hive/tools/hive/publish.sh:*)",
       "Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh merge:*)",

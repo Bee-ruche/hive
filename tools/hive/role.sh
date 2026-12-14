@@ -82,7 +82,25 @@ case "${OSTYPE:-}" in
 esac
 mkdir -p "$base.roles" && [ ! -L "$base.roles" ] || cannot "$base.roles is not a folder of this machine's"
 work="$(mktemp -d "$base.roles/$role.XXXXXX")" || cannot "no room for the role's files"
-trap 'rm -rf "$work"' EXIT
+notes_why="" decided="" verdict=""
+keep_for_the_person() {  # keep_for_the_person FILE: its lines added to .role-errors (20000 bytes at most), which controller-run.sh
+  # puts first in .replies, where controller.sh show prints it: the person reads it, the session never
+  if [ ! -L "$base.role-errors" ] && [ "$(wc -c < "$base.role-errors" 2> /dev/null || echo 0)" -lt 20000 ]; then
+    cat "$1" >> "$base.role-errors"
+  fi
+}
+keep_the_inputs() {  # what the role was given, and the end of what it said, kept when it ends without an answer or with cannot:
+  # .roles/last-<role>/, each file 256 KiB at most, overwritten the next time (real run 6 left no trace of what it read)
+  local kept="$base.roles/last-$role" file
+  [ -d "$work" ] && [ ! -L "$base.roles" ] || return 0
+  rm -rf "$kept" && mkdir -p "$kept" || return 0
+  for file in "$work/read"/* "$work/notes.err" "$work/err"; do
+    [ -f "$file" ] && [ ! -L "$file" ] && head -c 262144 "$file" > "$kept/${file##*/}"
+  done
+  [ ! -f "$work/said" ] || tail -c 4096 "$work/said" > "$kept/said.end"
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$kept/at"
+}
+trap 'ended_=$?; { [ "$ended_" = 0 ] && [ "$verdict" != cannot ]; } || keep_the_inputs; rm -rf "$work"' EXIT
 mkdir "$work/read" "$work/session" || cannot "no room for the role's files"
 bounded() {  # bounded SECONDS COMMAND…: the command, its input none, killed past SECONDS (124) with what it started (its own
   # process group, TERM then KILL; the process alone where groups are not had), as GNU timeout would, in bash alone:
@@ -121,15 +139,29 @@ case "$role" in
     plain --git-dir="$clone" diff --no-ext-diff --no-textconv --stat --patch "refs/heads/published...$commit" 2> /dev/null | head -c 4194304 > "$work/read/diff.txt"
     image="hive-tool:$(plain -C "$hive_dir" rev-parse HEAD:tools/hive/Dockerfile 2> /dev/null)"
     hive_commit="$(plain -C "$hive_dir" rev-parse HEAD 2> /dev/null)"
+    # (the volunteers' notes, read in the hive's tool image as the tick runs due: no account, no token, the network alone.
+    # Read, or not, is this script's to say, never the AI's: read when the container ended well and its output is the notes'
+    # own, NOTES first and READ last (READ 0 note(s), 0 could not be read: read, with nothing to check); anything else is
+    # sources-unread, answered here without the AI, its reason kept for the person. Real run 6: an empty notes file read
+    # by the AI as unread, and no trace of why.)
+    notes_why=""
     if [[ "$image" =~ ^hive-tool:[0-9a-f]{40}$ && "$hive_commit" =~ ^[0-9a-f]{40}$ ]] && docker image inspect "$image" > /dev/null 2>&1; then
-      # (the volunteers' notes, read in the hive's tool image as the tick runs due: no account, no token, the network alone)
       bounded 600 env MSYS_NO_PATHCONV=1 docker run --pull=never --rm --init --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
         --memory 2g --memory-swap 2g --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e HIVE_COMMIT="$hive_commit" \
         -e PROJECT="$project" -w /tmp "$image" sh -c 'git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" \
           && git clone --quiet --depth 1 --branch hive-state "https://github.com/$PROJECT" /tmp/state && python3 -I /tmp/hive/tools/hive/hive.py notes --state /tmp/state' \
-        < /dev/null 2> /dev/null | head -c 1048576 > "$work/read/notes.txt"
+        > "$work/notes.out" 2> "$work/notes.err"
+      ended=$?
+      head -c 1048576 "$work/notes.out" > "$work/read/notes.txt"
+      if [ "$ended" != 0 ]; then
+        notes_why="its container ended with $ended"
+      elif ! head -n 1 "$work/read/notes.txt" | grep -q '^NOTES: ' || ! grep -q '^READ [0-9]\{1,9\} note(s) ' "$work/read/notes.txt"; then
+        notes_why="what its container printed is not the notes' (a NOTES line first, a READ line)"
+      fi
+    else
+      notes_why="the hive's tool image ($image) is not on this machine: the tick builds it at each hive commit"
     fi
-    input="the project $project; the commit $commit; the diff of the hive's branch at that commit against the published branch, $work/read/diff.txt; the volunteers' notes and the sources they name, $work/read/notes.txt (empty or absent: they could not be read)" ;;
+    input="the project $project; the commit $commit; the diff of the hive's branch at that commit against the published branch, $work/read/diff.txt; the volunteers' notes and the sources they name, $work/read/notes.txt, read (its last line, READ, says how many: READ 0 note(s), 0 could not be read, is read with nothing to check)" ;;
   pin-reader)  # the hive's own diff between the pin and the commit to read up to, of what the project calls
     if [ "$why" = advised ] || [ "$why" = judge ] || [ "$why" = old ]; then
       # (the pin and a later commit of the hive: the DUE line's pin= and to=. One commit read against itself says nothing of
@@ -184,6 +216,13 @@ your guide, $work/read/guide.md; read it first, and follow it alone. Your input:
 Your last line is the one object of JSON your guide gives for your role, on one line, with nothing after it: nothing else you write
 is read by anyone."
 
+# (the reviewer, its notes not read: answered here, cannot sources-unread, without the AI; why, for the person)
+if [ "$role" = reviewer ] && [ -n "$notes_why" ]; then
+  printf '%s role reviewer: the volunteers'"'"' notes were not read, so the reviewer answered cannot sources-unread without its AI: %s; what the container said first: %s\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$notes_why" "$(head -n 1 "$work/notes.err" 2> /dev/null | tr -c '[:print:]' ' ' | cut -c1-200)" > "$work/role-error"
+  keep_for_the_person "$work/role-error"
+  decided="{\"role\": \"reviewer\", \"commit\": \"$commit\", \"verdict\": \"cannot\", \"reason\": \"sources-unread\"}"
+fi
 said="$work/said"
 # (its settings alone: --setting-sources local, and run in a folder that holds no settings, so that neither the person's
 # user-level settings nor a project's reach it; only an organisation's managed settings, which no flag removes. Every call
@@ -194,6 +233,7 @@ while IFS= read -r rule; do [ -z "$rule" ] || rules+=("$rule"); done <<< "$(prin
 case "$role" in cutter) tools="Read,Write,Edit,Bash" ;; *) tools="Read" ;; esac
 extra=(--settings "$work/settings.json" --setting-sources local --permission-mode dontAsk --strict-mcp-config --tools "$tools" --allowedTools "${rules[@]}")
 [ -z "$model" ] || extra+=(--model "$model")
+if [ -z "$decided" ]; then
 set -m
 ( cd "$work/session" && exec "$ai" -p "$prompt" "${extra[@]}" ) < /dev/null > "$said" 2> "$work/err" &
 pid=$!
@@ -214,14 +254,14 @@ if ! wait "$pid"; then
       | sed -E 's/([A-Za-z0-9]{4})[A-Za-z0-9_-]{24,}/\1.../g' \
       | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300
   } > "$work/role-error"
-  # (added at the end, a few lines at once, two roles at a time losing none; 20000 bytes at most, the rest left out)
-  if [ ! -L "$base.role-errors" ] && [ "$(wc -c < "$base.role-errors" 2> /dev/null || echo 0)" -lt 20000 ]; then
-    cat "$work/role-error" >> "$base.role-errors"
-  fi
+  keep_for_the_person "$work/role-error"
   cannot "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"
 fi
 last="$(tail -c 4096 "$said" | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1)"
 [ "${#last}" -le 600 ] || cannot "its answer is not of its schema"
+else
+  last="$decided"
+fi
 
 list() {  # list TEXT ALLOWED MOST: the items of a JSON list of strings, each one of ALLOWED (a regular expression), MOST at most
   local text="$1" item out="" count=0

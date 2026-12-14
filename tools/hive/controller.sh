@@ -4,6 +4,7 @@
 #   controller.sh digest <owner/name>               the digest of the config and the private check as they are now
 #   controller.sh set <owner/name> <key>=<value>    one key of the config changed (an empty value takes an optional key out)
 #   controller.sh show <owner/name>                 the config, the orders the last tick read, its last ticks, what is due
+#   controller.sh retry <owner/name> <key>          an item told (a failure, or one waiting on the person) wakes the session again
 #
 # set shows the change, asks the person's own yes, typed at their terminal (/dev/tty: an AI's shell, a schedule has none, and a
 # yes an AI relays is not one), has the tick's own rules check the new config (controller-tick.sh --print-digest), and writes it
@@ -32,7 +33,7 @@ confirm() {  # confirm WHAT: the person's own yes, typed at their terminal; no t
   [ "$said" = yes ] || stop "not confirmed: nothing changed"
 }
 
-[ $# -ge 2 ] || stop "controller.sh digest|set|show|release <owner/name> [<key>=<value>|<commit>]"
+[ $# -ge 2 ] || stop "controller.sh digest|set|show|release|retry <owner/name> [<key>=<value>|<commit>|<key>]"
 command="$1" project="$2"
 shift 2
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
@@ -156,6 +157,12 @@ case "$command" in
     confirm "This releases the commit $1: publish.sh then publishes it, or past it, as if its check and its reviewer had passed it."
     mkdir -p "$base.released" && [ ! -L "$base.released" ] && : > "$base.released/$1" || stop "it could not be written"
     echo "released: $1" ;;
+  retry)  # (an item told, its key in due's arguments: taken out at the next tick, which then wakes the session for it again;
+    # no yes asked: it only lets the session try again what the orders already allow it to)
+    [ $# -eq 1 ] && [[ "$1" =~ ^[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}$ ]] || stop "retry takes the item's key, as its DUE line's key= field gives it"
+    [ ! -L "$base.told-new" ] || stop "$base.told-new is a link: not a file of the controller's"
+    printf 'retry %s\n' "$1" >> "$base.told-new" || stop "it could not be written"
+    echo "the next tick takes $1 out of what is told: the session is woken for it again, if due still names it" ;;
   show)
     [ $# -eq 0 ] || stop "show takes the project alone"
     # In plain words first: when it last ran and whether that is late, what it may do alone, what waits for the person.
@@ -206,5 +213,5 @@ case "$command" in
       found="$({ grep -a -E '^(WAIT|CANNOT) ' "$base.out"; grep -a -E '^(DUE|HELD) ' "$base.out"; } | head -n 40 | tr -c '\n\40-\176' '?' | cut -c1-200)"
       if [ -n "$found" ]; then echo "$found"; else echo "nothing"; fi
     else echo "no tick yet"; fi ;;
-  *) stop "a command controller.sh does not have (digest, set, show, release)" ;;
+  *) stop "a command controller.sh does not have (digest, set, show, release, retry)" ;;
 esac

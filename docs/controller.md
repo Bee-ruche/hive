@@ -129,8 +129,22 @@ Its files, in `~/.hive/controller/`, each written by a rename (a link planted at
 `<owner>__<name>.out` (due's lines, or the tick's own `CANNOT` or `WAIT` line: a tick that failed says so on its first
 line, `CANNOT due code=<n>`, and never reads as nothing due; the session reads it once, at its start),
 `.err` (what else the container said, which the session does not read), `.args` (due's `NEXT`: `--since` and the
-`--told` keys the session adds), `.daily` (the day the daily items were last read), `.daily-tried`, `.build` (the image's
-build), `.heartbeat`, `.journal`.
+`--told` keys, the tick its one writer), `.told-new` (the keys told since the last tick: the session's last line, by
+`controller-run.sh`, and the person's `controller.sh retry`, which the tick folds into `.args`), `.failed` (each key told
+as failed, with the hive's commit it failed at), `.daily` (the day the daily items were last read), `.daily-tried`,
+`.build` (the image's build), `.heartbeat`, `.journal`.
+
+**Told keys, and trying again.** The session gives each item it acted on one word in its reply's last line, `JOURNAL
+<key> <word>; …` (its prompt, step 7); `controller-run.sh` holds that line to its shape, writes the journal's line from
+it with the time, and queues each key given `told` or `failed` in `.told-new`, which the next tick adds to due's
+arguments: the item then wakes no one. A key told as `told` (an item that waits on the person: `publish=no`, a pin)
+stays told while due names it. A key told as `failed` (a command that failed, a role's answer that did not read) is kept
+in `.failed` with the hive's commit: once the hive's commit is another (a new `advised`), the tick takes it out, and the
+session tries the item once more. The person asks for that at any time: `controller.sh retry <owner/name> <key>` (the
+key as the DUE line's `key=` gives it; no yes asked), which the next tick reads. A reply whose last line is no `JOURNAL`
+line of its shape tells nothing: its items wake the session again at the next tick. (Real run 4's failure stayed told
+for good, and real run 5's session, told to write its journal's line itself, which its rules refused, made up its time.)
+In the `ai-scheduler` mode no script reads the session's last line yet: that mode is not tried.
 
 **Exit code**: 0 nothing; 10 something to do (wake the session); 11 only to wait (a check running, a window closed, no
 room for a container, another tick going, a tick that was not the advised one); 2 not read or refused (the `.out` holds
@@ -213,7 +227,7 @@ session of theirs would inherit. Never a flag that skips the AI's permissions. I
 
 - reading the hive's clone and the controller's own files (`.out`, `.heartbeat`, `.journal`, `.args`, `.seen/orders`),
   never the config, the private check or its work folders;
-- editing two files: `<owner>__<name>.args` and `<owner>__<name>.journal`;
+- writing no file: its last line says what it did, and `controller-run.sh` writes the journal and the keys told from it;
 - running the hive's own scripts, each by its whole command: `role.sh`, `publish.sh`, `cutter.sh merge` and
   `revert.sh`; never `controller-tick.sh` (the tick has run before `controller-run.sh` wakes this session; the
   `ai-scheduler` mode's own rules add it, below), never `controller.sh` (the person's), and no `git`, `gh`,
@@ -412,20 +426,21 @@ Your Bash tool tells you a command's exit code.
    then go on to the next item. Never wait for a check or a run: the next tick goes on.
 3. When a command the table names fails (an exit code of 2, 3 or 4; a line CANNOT or REFUSED) or a role's answer is
    `cannot` or does not read as its schema: tell the person in one sentence (the command or role, its first word and
-   its state= field, nothing else of it), add the item's key to .args (step 4), and go on to the next item. The item
-   then wakes no one until it changes: the person, told, decides whether to try it again.
-4. Once an item waits on the person, add " --told <its key>" at the end of the one line of
-   ~/.hive/controller/<owner>__<name>.args: the key exactly as the DUE line's key= field gives it, and only if it reads as
-   [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80} and is not there yet. Never for an acceptance you published or a pull
-   request you merged, nor for a step that only waits.
+   its state= field, nothing else of it), give the item the word failed in your last line (step 7), and go on to the
+   next item. It then wakes no one until the hive's commit changes (one more try with each new hive) or the person
+   asks for it again (controller.sh retry).
+4. Once an item waits on the person, give it the word told in your last line (step 7): it then wakes no one until it
+   changes. Never for an acceptance you published or a pull request you merged, nor for a step that only waits.
 5. Run each role (reviewer, cutter, pin reader) by role.sh alone (bash ~/.hive/controller/hive/tools/hive/role.sh <role> ...),
    with only the input its row gives; read its one line, ROLE or CANNOT, and nothing the role wrote.
 6. Tell the person, in this tick's reply, only what the table keeps for them, one sentence each, and the day's report on
    DUE report when the orders say report daily. Otherwise say nothing.
-7. Last, add one line to ~/.hive/controller/<owner>__<name>.journal: the time, the word session, and for each item
-   you acted on its item and one word (published, merged, opened, cut, closed, reverted, told, none).
-Never: write the config, the private check, .seen, .checked, .reviewed, .released, .replies, the hive's clone, the
-schedule's entry or hive/controller.json (the journal: one line of yours, step 7; .args: step 4); run the private check;
+7. Last, your reply's last line, alone on it: JOURNAL, then for each item you acted on its key exactly as the DUE line's
+   key= field gives it, a space and one word (published, merged, opened, cut, closed, reverted, told, failed, none),
+   the items parted by "; "; or JOURNAL none. For example: JOURNAL accept:b5e06b132096 published; pin:advised:f36693a8460 told
+   The controller writes the journal and the keys told from it, with the time: you write no file.
+Never: write any file (the config, the private check, .args, the journal, .seen, .checked, .reviewed, .released, .replies,
+the hive's clone, the schedule's entry or hive/controller.json); run the private check;
 merge with --admin or a bypass, or any pull request but by publish.sh and cutter.sh; revert but by revert.sh; push to
 the published branch or .github/; give a token to a container.
 ```
@@ -457,12 +472,13 @@ lines of `due` are nothing to do, but `NOTE check` (the private check's word) an
 
 ## What the session does for each item
 
-In this order of precedence. The key is the item's `key=`. "Tell" is one sentence to the person, then `--told <key>`.
+In this order of precedence. The key is the item's `key=`. "Tell" is one sentence to the person, then the word `told`
+for its key in the reply's last line (`failed`, where a command or a role failed).
 `cutter.sh` and `publish.sh` are `bash ~/.hive/controller/hive/tools/hive/…`, each with `--project <owner/name>`.
 
 | Item | Orders | The one step |
 | --- | --- | --- |
-| `cut` | `cut=yes` | The tick's own item, while the cutter's pull request stands (its key holds its state on GitHub: `open`, `merged`, `closed`, so a change wakes you again): first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no `--told`: it is stepped again; while it stays open, the tick wakes you for it once an hour, a `WAIT cut` line in between). `READY`, `PERSON`, `CANNOT`: tell. |
+| `cut` | `cut=yes` | The tick's own item, while the cutter's pull request stands (its key holds its state on GitHub: `open`, `merged`, `closed`, so a change wakes you again): first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no word `told`: it is stepped again; while it stays open, the tick wakes you for it once an hour, a `WAIT cut` line in between). `READY`, `PERSON`, `CANNOT`: tell. |
 | `cut` | `cut=no` | `cutter.sh merge`, which merges nothing: tell its word. |
 | `tick` | any | Tell: the controller's last ticks failed, with the `.out`'s CANNOT line. |
 | `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=pass`: `role.sh reviewer --project <owner/name> --commit <commit>`; its `verdict=pass`: `publish.sh --sha <commit>` (which holds the commit to the gate below); its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, `revert.sh --project <owner/name> --sha <commit>` (below), then tell; otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell. |
@@ -477,9 +493,9 @@ In this order of precedence. The key is the item's `key=`. "Tell" is one sentenc
 | `released` | `recut_released=ask` | Tell. |
 | `pin` | any | `role.sh pin-reader --project <owner/name> --from <pin> --to <to> --why <why> --pin <order>`, `<pin>` and `<to>` the DUE line's own (below). Tell its verdict and reasons. With `pin=yes`, `why=advised` and its verdict `safe`, tell too that the pin is ready to take: the commit, and the lines its pull request moves (the person opens and merges it: a change of `.github/`). |
 | `doctor` | any | Tell the check and its word (the doctor says what to mend; the settings are the person's). |
-| `measure` | `measure=ask` | Tell: the tip has moved far enough to measure again (`hive.py measure`, on a Linux machine with Docker). `measure=no`: `--told` alone. |
+| `measure` | `measure=ask` | Tell: the tip has moved far enough to measure again (`hive.py measure`, on a Linux machine with Docker). `measure=no`: the word `told` alone. |
 | `plan-complete`, `stale`, `trouble`, `run-failed`, `lost` | any | Tell, with the item's fields. |
-| `report` | `report=daily` | Last: one short report in plain words, of this shape: « Today on <project>: <n> ticks, <m> of them woke me (the journal's lines of the day). I did: <what the journal's session lines of the day say: published, merged, cut, closed, or nothing>. Waiting for you: <the `HELD` items, one line each, or nothing>. » `report=off`: `--told` alone. |
+| `report` | `report=daily` | Last: one short report in plain words, of this shape: « Today on <project>: <n> ticks, <m> of them woke me (the journal's lines of the day). I did: <what the journal's session lines of the day say: published, merged, cut, closed, or nothing>. Waiting for you: <the `HELD` items, one line each, or nothing>. » `report=off`: the word `told` alone. |
 
 **The revert** (`accept`, `result=fail`, `revert=yes`, `pending=1`): `bash ~/.hive/controller/hive/tools/hive/revert.sh
 --project <owner/name> --sha <commit>`. It makes the revert with git's plumbing alone, in a bare clone of its own: its tree
@@ -523,6 +539,13 @@ to 9999999999 or null). It prints one line of those fields, `ROLE <role> <field=
 any other answer is `CANNOT role`: the person is told that the role's answer could not be read. A machine with no
 headless AI runs no role: what a role decides waits for the person. No text crosses from the reviewer, who reads
 strangers' work, to anything that briefs the cutter.
+Whether the reviewer's notes were read is `role.sh`'s to say, never the AI's: read when the container ended well and
+what it printed is the notes' own (a `NOTES` line first, a `READ` line; `READ 0 note(s)`, 0 that could not be read, is
+read with nothing to check); otherwise `role.sh` answers `cannot`, `sources-unread`, itself, without the AI, and tells
+the person why. A role's AI that ends in error, and the reviewer's notes not read, are told to the person in
+`.replies` (by way of `.role-errors`), never to the session; and on any `cannot`, what the role was given is kept in
+`<owner>__<name>.roles/last-<role>/` (each file 256 KiB at most, overwritten the next time). (Real run 6: a reviewer
+that answered `sources-unread` left no trace of what it read.)
 
 **The reviewer** (`accept`, once the tick's check passed). Its guide: [`docs/roles/reviewer.md`](roles/reviewer.md).
 It reads two files `role.sh` makes for it and nothing else: the diff of the hive's branch at that commit against the

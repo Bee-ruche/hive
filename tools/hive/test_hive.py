@@ -32096,6 +32096,28 @@ print("{}")
         self.assertIn("--told report:2026-12-12", self.file("args"), "due kept its told keys (the stand-in as due)")
         self.assertNotIn(f"accept:{commit[:12]}", self.file("args"), "a told cannot that now passes wakes the session again")
 
+    def test_keys_told_are_folded_in_and_a_failed_one_tried_again_with_each_new_hive(self):
+        # (real run 4: a publish.sh that failed for the wrong account was told for good, and nothing woke it once the hive
+        # fixed the cause: a failed key is kept with the hive's commit, and taken out once that commit is another)
+        self.tick()
+        commit = re.search(r" hive=([0-9a-f]{40})$", self.file("heartbeat").strip()).group(1)
+        keep = {"FAKE_KEEP_TOLD": "1"}
+        (self.dir / "bee-ruche__toy.told-new").write_text("told pin:advised:aaaaaaaaaaaa\nfailed accept:bbbbbbbbbbbb\nnot a line of its shape\n")
+        self.tick(more=keep)
+        self.assertEqual(self.file("args").strip(), "--since 7 --told pin:advised:aaaaaaaaaaaa --told accept:bbbbbbbbbbbb", "both told to due")
+        self.assertEqual(self.file("failed"), f"{commit} accept:bbbbbbbbbbbb\n", "the failed one kept with the hive's commit")
+        self.assertFalse((self.dir / "bee-ruche__toy.told-new").exists(), "read once")
+        self.tick(more=keep)
+        self.assertIn("--told accept:bbbbbbbbbbbb", self.file("args"), "the same hive: still told")
+        (self.dir / "bee-ruche__toy.failed").write_text(f"{'e' * 40} accept:bbbbbbbbbbbb\n")
+        self.tick(more=keep)
+        self.assertEqual(self.file("args").strip(), "--since 7 --told pin:advised:aaaaaaaaaaaa",
+                         "failed at another hive's commit: taken out, the session tries it once more; the one waiting on the person stays")
+        self.assertEqual(self.file("failed"), "")
+        (self.dir / "bee-ruche__toy.told-new").write_text("retry pin:advised:aaaaaaaaaaaa\n")
+        self.tick(more=keep)
+        self.assertEqual(self.file("args").strip(), "--since 7", "the person's retry: taken out, whatever it was told as")
+
     def test_the_checks_word_is_the_ticks_alone_and_a_fail_is_checked_twice(self):
         commit, other = "c" * 40, "e" * 40
         runs = self.tmp / "runs"
@@ -32642,6 +32664,25 @@ class TestTheRoles(unittest.TestCase):
         self.home, self.bin = self.tmp / "home", self.tmp / "bin"
         (self.home / ".hive/controller").mkdir(parents=True)
         self.bin.mkdir()
+        # (a clone of the hive, as the controller's: role.sh names the tool image by its own commit's Dockerfile; and a docker
+        # that holds that image and prints the volunteers' notes as hive.py notes does, or fails as the test says)
+        self.hive_dir = self.tmp / "hive"
+        for name in ("tools/hive/role.sh", "tools/hive/Dockerfile", "docs/roles/reviewer.md", "docs/roles/pin-reader.md",
+                     ".claude/skills/bee-cutter/SKILL.md"):
+            (self.hive_dir / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REGISTRY / name, self.hive_dir / name)
+        sh("git", "init", "--quiet", "-b", "main", str(self.hive_dir), cwd=self.tmp)
+        sh("git", "add", "-A", cwd=self.hive_dir)
+        sh("git", "commit", "--quiet", "-m", "the hive", cwd=self.hive_dir)
+        (self.bin / "docker").write_text(
+            "#!/usr/bin/env python3\nimport os, sys\n"
+            "if sys.argv[1:3] == ['image', 'inspect']:\n    sys.exit(1 if os.environ.get('FAKE_NO_IMAGE') else 0)\n"
+            "if sys.argv[1:2] == ['run']:\n"
+            "    sys.stdout.write(os.environ.get('FAKE_NOTES', \"NOTES: volunteers' own words\\nREAD 0 note(s) of the latest 50 candidates and releases; 0 could not be read (a fork or a commit gone)\\n\"))\n"
+            "    sys.stderr.write(os.environ.get('FAKE_NOTES_ERR', ''))\n"
+            "    sys.exit(int(os.environ.get('FAKE_NOTES_EXIT', '0')))\n"
+            "sys.exit(1)\n")
+        os.chmod(self.bin / "docker", 0o755)
         no_timeout(self.bin)
         self.addCleanup(lambda: self.assertFalse((self.tmp / "timeout-called").exists(), "role.sh called GNU's timeout, which macOS lacks"))
         (self.bin / "ai").write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE/asked\"\npwd > \"$FAKE/where\"\n"
@@ -32672,7 +32713,7 @@ class TestTheRoles(unittest.TestCase):
                # (« GitHub » for the pin reader's fetch, which reads none of the person's configuration: git's own, given here)
                "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{self.tmp / 'toy.git'}.insteadOf", "GIT_CONFIG_VALUE_0": f"https://github.com/{self.P}",
                **(more or {})}
-        ran = subprocess.run([shutil.which("bash"), str(script or REGISTRY / "tools/hive/role.sh"), *argv], env=env, capture_output=True,
+        ran = subprocess.run([shutil.which("bash"), str(script or self.hive_dir / "tools/hive/role.sh"), *argv], env=env, capture_output=True,
                              text=True, timeout=120)
         self.assertNotIn("SECRET", ran.stdout, "nothing the role wrote reaches the session")
         return ran.returncode, ran.stdout.strip()
@@ -32708,6 +32749,32 @@ class TestTheRoles(unittest.TestCase):
         self.assertIn("Invalid API key - Please run /login", kept)
         self.assertNotIn("SECRETSECRET", kept, "anything like a key cut short")
         self.assertEqual(self.role(answer, "reviewer", "--project", self.P, "--commit", self.C)[0], 0)
+
+    def test_whether_the_notes_were_read_is_role_shs_to_say_never_the_ais(self):
+        # (real run 6: the reviewer answered cannot sources-unread, and nothing said why: an empty notes file read by the AI
+        # as unread, or a container that failed unseen. role.sh says it now, and keeps what the role was given)
+        answer = '{"role": "reviewer", "commit": "%s", "verdict": "pass", "reason": "ok"}' % self.C
+        argv = ("reviewer", "--project", self.P, "--commit", self.C)
+        code, said = self.role(answer, *argv)
+        self.assertEqual((code, said), (0, f"ROLE reviewer commit={self.C} verdict=pass reason=ok"), "READ 0 notes, 0 unread: read, nothing to check")
+        self.assertIn("READ 0 note(s), 0 could not be read, is read with nothing to check", (self.tmp / "asked").read_text())
+        kept = self.home / ".hive/controller/bee-ruche__toy.roles/last-reviewer"
+        self.assertFalse(kept.exists(), "a pass keeps nothing")
+        for more, why in (({"FAKE_NOTES_EXIT": "128", "FAKE_NOTES_ERR": "fatal: unable to access 'https://github.com/Bee-ruche/toy/'\n"}, "its container ended with 128"),
+                          ({"FAKE_NOTES": "Traceback: something else\n"}, "is not the notes'"),
+                          ({"FAKE_NO_IMAGE": "1"}, "is not on this machine")):
+            with self.subTest(why=why):
+                (self.tmp / "asked").unlink(missing_ok=True)
+                errors = self.home / ".hive/controller/bee-ruche__toy.role-errors"
+                errors.unlink(missing_ok=True)
+                code, said = self.role(answer, *argv, more=more)
+                self.assertEqual((code, said), (0, f"ROLE reviewer commit={self.C} verdict=cannot reason=sources-unread"))
+                self.assertFalse((self.tmp / "asked").exists(), "answered without the AI")
+                self.assertIn("the volunteers' notes were not read", errors.read_text())
+                self.assertIn(why, errors.read_text())
+                self.assertTrue((kept / "diff.txt").is_file() and (kept / "at").is_file(), "what the role was given, kept on a cannot")
+                if "FAKE_NOTES_ERR" in more:
+                    self.assertIn("fatal: unable to access", errors.read_text(), "what the container said first")
 
     def test_the_reviewers_answer_is_read_by_its_schema_alone_and_kept(self):
         answer = '{"role": "reviewer", "commit": "%s", "verdict": "%s", "reason": "%s"}'
@@ -32777,7 +32844,7 @@ class TestTheRoles(unittest.TestCase):
 
     def test_the_pin_reader_reads_from_the_projects_pin_up_to_a_commit_of_the_hives_main(self):
         # (a clone of the hive as the controller's: its main fetched by the tick (FETCH_HEAD), and a commit off it)
-        hive_dir = self.tmp / "hive"
+        hive_dir = self.tmp / "hive-at-pins"
         (hive_dir / "tools/hive").mkdir(parents=True)
         (hive_dir / "docs/roles").mkdir(parents=True)
         shutil.copy(REGISTRY / "tools/hive/role.sh", hive_dir / "tools/hive/role.sh")
@@ -33267,7 +33334,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         prompt = called[1]
         allowed = json.loads((REGISTRY / "tools/hive/controller-settings.json").read_text())["permissions"]["allow"]
         self.assertEqual(called[2:], ["--settings", str(self.hive / "tools/hive/controller-settings.json"), "--setting-sources", "local",
-                                      "--permission-mode", "dontAsk", "--strict-mcp-config", "--tools", "Read,Edit,Bash", "--allowedTools", *allowed,
+                                      "--permission-mode", "dontAsk", "--strict-mcp-config", "--tools", "Read,Bash", "--allowedTools", *allowed,
                                       "--model", "claude-sonnet-5-5"],
                          "the hive's settings alone (no user-level or project settings), every call outside them refused, the config's model")
         rules = json.loads((REGISTRY / "tools/hive/controller-settings.json").read_text())["permissions"]
@@ -33370,6 +33437,29 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertEqual(code, 0, err)
         self.assertIn("role reviewer: its AI ended in error", self.file("replies").split("\n== ")[0])
         self.assertFalse((self.dir / "bee-ruche__toy.role-errors").exists(), "told once")
+
+    def test_the_sessions_last_line_is_its_journal_and_its_keys_told(self):
+        # (real run 5: told to write its journal line, which its rules refused, the session wrote it by its edit tool with a
+        # time it made up: its last line now says what it did, and controller-run.sh writes the journal and the keys told)
+        digest = self.digest()
+        said = "Published jsmn-0002.\nJOURNAL accept:b5e06b132096 published; pin:advised:f36693a84605 told; accept:cccccccccccc failed"
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": said})
+        self.assertEqual(code, 0, err)
+        journal = self.file("journal").splitlines()[-1]
+        self.assertRegex(journal, r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ session accept:b5e06b132096 published; pin:advised:f36693a84605 told; "
+                                  r"accept:cccccccccccc failed$", "the journal's line, with the time, written by controller-run.sh")
+        self.assertEqual(self.file("told-new"), "told pin:advised:f36693a84605\nfailed accept:cccccccccccc\n", "the keys told, queued for the tick")
+        (self.dir / "bee-ruche__toy.told-new").unlink()
+        for bad in ("JOURNAL accept:b5e06b132096 published; pin:advised:x maybe", "Told: done.", "JOURNAL accept:b5e06b132096 told extra",
+                    "JOURNAL " + "; ".join(f"accept:{n:012d} told" for n in range(21))):
+            with self.subTest(bad=bad[:60]):
+                code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": bad})
+                self.assertEqual(code, 0, err)
+                self.assertIn("session (its last line is no JOURNAL line of its shape: nothing told)", self.file("journal").splitlines()[-1])
+                self.assertFalse((self.dir / "bee-ruche__toy.told-new").exists(), "nothing told from a line not of its shape")
+                self.assertIn("(its last line was no JOURNAL line of its shape", self.file("replies").split("\n== ")[0])
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": "JOURNAL none"})
+        self.assertRegex(self.file("journal").splitlines()[-1], r" session none$")
 
     def test_a_session_with_no_shell_is_a_failed_run_never_a_quiet_one(self):
         digest = self.digest()
@@ -33492,6 +33582,15 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertIn("not confirmed", err)
         code, out, err = self.tool("digest", self.P, tty=False)
         self.assertEqual((code, re.search(r"[0-9a-f]{64}", out)), (2, None), "no digest printed to a shell with no terminal")
+
+    def test_retry_lets_the_session_try_an_item_told_again(self):
+        code, out, err = self.tool("retry", self.P, "accept:b5e06b132096", tty=False)
+        self.assertEqual(code, 0, err)
+        self.assertIn("the next tick takes accept:b5e06b132096 out of what is told", out)
+        self.assertEqual((self.dir / "bee-ruche__toy.told-new").read_text(), "retry accept:b5e06b132096\n", "no yes asked: it only lets the session try again")
+        for bad in ("accept", "Accept:x", "accept:x;rm", "accept:" + "a" * 81):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.tool("retry", self.P, bad, tty=False)[0], 2)
 
     def test_naming_a_private_check_shows_the_person_what_runs_on_their_machine(self):
         skeleton = (REGISTRY / "tools/hive/private-check.sh").read_text()

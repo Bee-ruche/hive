@@ -402,7 +402,7 @@ take_busy() {
 }
 
 main() {
-  local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code every
+  local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code every word was failed_list kept_failed
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
   local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed
@@ -430,7 +430,7 @@ main() {
   trap cleanup EXIT
   trap 'cleanup; exit 4' TERM INT
   # The names the tick reads are its own: a link planted at one is removed, and read as nothing (never followed).
-  for variable in "$notes.args" "$notes.daily" "$notes.daily-tried" "$notes.daily-first" "$notes.fails"; do [ ! -L "$variable" ] || rm -f "$variable"; done
+  for variable in "$notes.args" "$notes.daily" "$notes.daily-tried" "$notes.daily-first" "$notes.fails" "$notes.told-new" "$notes.failed"; do [ ! -L "$variable" ] || rm -f "$variable"; done
   TOLD_LINE="$(head -n 1 "$notes.args" 2>/dev/null)"
   # One tick of this project at a time (a tick longer than the pace, a scheduler that starts another): a later one waits.
   # (a mark of this machine and bash whose owner is gone, untouched for BUSY_STILL_MINUTES, a tick killed with its console,
@@ -618,6 +618,40 @@ main() {
   args="$(head -n 1 "$notes.args" 2>/dev/null)"; args="${args%$'\r'}"
   [[ -z "$args" || "$args" =~ ^(--since\ [0-9]{1,9}(\ --told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})*|--told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}(\ --told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})*)$ ]] \
     || { refuse "args" "$notes.args holds no arguments of due (the session wrote it otherwise: empty it)"; return 2; }
+  # The keys told since the last tick (.told-new: the session's last line, by controller-run.sh, told <key> or failed
+  # <key>; the person's controller.sh retry, retry <key>), moved aside before they are read, folded into due's arguments
+  # here, under this tick's mark, the one writer of .args. A failed key is kept in .failed with the hive's commit it failed
+  # at, and taken out of the arguments once the hive's commit is another: one more try with each new hive. A told key (an
+  # item that waits on the person) stays told while due names it. A retry takes a key out, failed or told.
+  failed_list=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" =~ ^[0-9a-f]{40}\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}$ ]] && failed_list="$failed_list$line"$'\n'
+  done < <([ -f "$notes.failed" ] && [ ! -L "$notes.failed" ] && head -n 200 "$notes.failed")
+  if [ -f "$notes.told-new" ] && [ ! -L "$notes.told-new" ] && mv -f "$notes.told-new" "$notes.told-new.reading" 2>/dev/null; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      [[ "$line" =~ ^(told|failed|retry)\ ([a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})$ ]] || continue
+      word="${BASH_REMATCH[1]}" key="${BASH_REMATCH[2]}"
+      args=" $args "; args="${args// --told $key / }"; args="${args# }"; args="${args% }"
+      failed_list="$(printf '%s' "$failed_list" | awk -v key="$key" '$2 != key')"  # (the key's own entry, whatever its commit, taken out)
+      [ -z "$failed_list" ] || failed_list="$failed_list"$'\n'
+      case "$word" in
+        told|failed) [ "$(printf ' %s' "$args" | grep -o ' --told ' | wc -l | tr -d ' ')" -lt 64 ] && args="${args:+$args }--told $key" ;;
+      esac
+      [ "$word" != failed ] || failed_list="$failed_list$commit $key"$'\n'
+    done < "$notes.told-new.reading"
+    rm -f "$notes.told-new.reading"
+  fi
+  kept_failed=""
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    was="${line%% *}" key="${line#* }"
+    if [ "$was" = "$commit" ]; then
+      kept_failed="$kept_failed$line"$'\n'
+    else
+      args=" $args "; args="${args// --told $key / }"; args="${args# }"; args="${args% }"
+    fi
+  done <<< "$failed_list"
+  printf '%s' "$kept_failed" | put "$notes.failed"
   today="$(date +%Y-%m-%d)" stamp="$(head -n 1 "$notes.daily" 2>/dev/null)" tried="$(head -n 1 "$notes.daily-tried" 2>/dev/null)"
   [[ "$tried" =~ ^[0-9]{1,11}$ ]] || tried=0
   [ "$stamp" != "$today" ] && [ "$((10#$(date +%H)))" -ge "$daily_hour" ] && [ $(( $(date +%s) - tried )) -ge "$DAILY_RETRY" ] && daily=1

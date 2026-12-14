@@ -26,7 +26,7 @@ SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it
 main() {
   set -u
   export LC_ALL=C
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile journal queued items part parts
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -151,7 +151,7 @@ main() {
     | grep -o '"[A-Z][A-Za-z]*([^"]*)"' | tr -d '"')"
   [ "${#rules[@]}" -gt 0 ] || stop "tools/hive/controller-settings.json allows nothing this script reads"
   ( cd "$base.session-work" && exec "$ai" -p "$prompt" --settings "$settings" --setting-sources local --permission-mode dontAsk \
-      --strict-mcp-config --tools "Read,Edit,Bash" --allowedTools "${rules[@]}" ${model:+--model "$model"} ) < /dev/null > "$base.reply" 2>&1 &
+      --strict-mcp-config --tools "Read,Bash" --allowedTools "${rules[@]}" ${model:+--model "$model"} ) < /dev/null > "$base.reply" 2>&1 &
   SESSION_PID=$!
   waited=0
   while kill -0 "$SESSION_PID" 2> /dev/null && [ "$waited" -lt "$SESSION_SECONDS" ]; do sleep 1; waited=$((waited + 1)); done
@@ -170,6 +170,42 @@ main() {
   if [[ "$last" =~ ^[[:space:]]*CANNOT\ shell[[:space:].]*$ ]]; then
     noshell=1
   fi
+  # The session's journal and the keys it told, from its last line (JOURNAL <key> <word>; ..., or JOURNAL none), held to its
+  # shape item by item: the journal's line written here, with the time, and each key it gives the word told or failed
+  # queued in .told-new, which the tick, under its own mark, adds to due's arguments (a failed one forgotten once the hive's
+  # commit changes: one more try with each new hive). The session writes no file. (Real run 5: told to write its journal
+  # line, which its rules refused, it wrote it by its edit tool with a time it made up.)
+  journal="" queued=""
+  if [ "$noshell" = 0 ] && [[ "$last" =~ ^[[:space:]]*JOURNAL\ (.+)$ ]] && [ "${#last}" -le 2400 ]; then
+    items="${BASH_REMATCH[1]}"
+    items="${items%"${items##*[![:space:]]}"}"
+    if [ "$items" = none ]; then
+      journal=none
+    else
+      journal="$items"
+      IFS=';' read -r -a parts <<< "$items"
+      [ "${#parts[@]}" -le 20 ] || journal=""
+      for part in "${parts[@]}"; do
+        part="${part# }"
+        part="${part% }"
+        if [[ "$part" =~ ^([a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})\ (published|merged|opened|cut|closed|reverted|told|failed|none)$ ]]; then
+          case "${BASH_REMATCH[2]}" in told|failed) queued="$queued${BASH_REMATCH[2]} ${BASH_REMATCH[1]}"$'\n' ;; esac
+        else
+          journal="" queued=""
+          break
+        fi
+      done
+      [ -n "$journal" ] || queued=""  # (a line of more than 20 items tells nothing)
+    fi
+  fi
+  if [ ! -L "$base.journal" ]; then
+    if [ -n "$journal" ]; then
+      printf '%s session %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$journal" >> "$base.journal"
+    else
+      printf '%s session (its last line is no JOURNAL line of its shape: nothing told)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
+    fi
+  fi
+  [ -z "$queued" ] || [ -L "$base.told-new" ] || printf '%s' "$queued" >> "$base.told-new"
   reply="$(head -c 200000 "$base.reply")"
   {
     printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
@@ -181,6 +217,7 @@ main() {
     fi
     printf '%s\n' "$reply" | head -n 200 | cut -c1-500
     [ "$noshell" = 0 ] || echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")"
+    [ "$noshell" = 1 ] || [ -n "$journal" ] || echo "(its last line was no JOURNAL line of its shape: no item was told, and each wakes the session again)"
     [ ! -f "$base.replies" ] || [ -L "$base.replies" ] || cat "$base.replies"
   } | head -n 400 > "$base.replies.new" && mv -f "$base.replies.new" "$base.replies"
   if [ "$noshell" = 1 ]; then
