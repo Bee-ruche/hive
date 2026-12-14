@@ -26,7 +26,7 @@ SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it
 main() {
   set -u
   export LC_ALL=C
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile journal queued items part parts
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile journal queued items part parts hive_at
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -176,6 +176,8 @@ main() {
   # commit changes: one more try with each new hive). The session writes no file. (Real run 5: told to write its journal
   # line, which its rules refused, it wrote it by its edit tool with a time it made up.)
   journal="" queued=""
+  # (the hive's commit the session ran at, the heartbeat's: a failed key is tried again once the hive's commit is another)
+  hive_at="$(grep -a -o -E ' hive=[0-9a-f]{40}$' "$base.heartbeat" 2> /dev/null | head -n 1 | cut -d= -f2)"
   if [ "$noshell" = 0 ] && [[ "$last" =~ ^[[:space:]]*JOURNAL\ (.+)$ ]] && [ "${#last}" -le 2400 ]; then
     items="${BASH_REMATCH[1]}"
     items="${items%"${items##*[![:space:]]}"}"
@@ -186,10 +188,14 @@ main() {
       IFS=';' read -r -a parts <<< "$items"
       [ "${#parts[@]}" -le 20 ] || journal=""
       for part in "${parts[@]}"; do
-        part="${part# }"
-        part="${part% }"
+        part="${part#"${part%%[![:space:]]*}"}"
+        part="${part%"${part##*[![:space:]]}"}"
+        [ -n "$part" ] || continue  # (an empty part, ";;" or a ";" at the end, tells nothing and voids nothing)
         if [[ "$part" =~ ^([a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})\ (published|merged|opened|cut|closed|reverted|told|failed|none)$ ]]; then
-          case "${BASH_REMATCH[2]}" in told|failed) queued="$queued${BASH_REMATCH[2]} ${BASH_REMATCH[1]}"$'\n' ;; esac
+          case "${BASH_REMATCH[2]}" in
+            told) queued="${queued}told ${BASH_REMATCH[1]}"$'\n' ;;
+            failed) [ -z "$hive_at" ] || queued="${queued}failed $hive_at ${BASH_REMATCH[1]}"$'\n' ;;
+          esac
         else
           journal="" queued=""
           break

@@ -627,19 +627,28 @@ main() {
   while IFS= read -r line || [ -n "$line" ]; do
     [[ "$line" =~ ^[0-9a-f]{40}\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}$ ]] && failed_list="$failed_list$line"$'\n'
   done < <([ -f "$notes.failed" ] && [ ! -L "$notes.failed" ] && head -n 200 "$notes.failed")
-  if [ -f "$notes.told-new" ] && [ ! -L "$notes.told-new" ] && mv -f "$notes.told-new" "$notes.told-new.reading" 2>/dev/null; then
+  # (a .told-new.reading a killed tick left is read first, never overwritten: what it held is added to)
+  [ ! -L "$notes.told-new.reading" ] || rm -f "$notes.told-new.reading"
+  if [ -f "$notes.told-new" ] && [ ! -L "$notes.told-new" ]; then
+    if [ -f "$notes.told-new.reading" ]; then
+      cat "$notes.told-new" >> "$notes.told-new.reading" && rm -f "$notes.told-new"
+    else
+      mv -f "$notes.told-new" "$notes.told-new.reading" 2>/dev/null
+    fi
+  fi
+  if [ -f "$notes.told-new.reading" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
-      [[ "$line" =~ ^(told|failed|retry)\ ([a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})$ ]] || continue
-      word="${BASH_REMATCH[1]}" key="${BASH_REMATCH[2]}"
+      # (failed <the hive's commit the session ran at> <key>, told <key>, retry <key>)
+      [[ "$line" =~ ^(told|failed\ [0-9a-f]{40}|retry)\ ([a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})$ ]] || continue
+      word="${BASH_REMATCH[1]}" key="${BASH_REMATCH[2]}" was="${word#failed }" word="${word%% *}"
       args=" $args "; args="${args// --told $key / }"; args="${args# }"; args="${args% }"
       failed_list="$(printf '%s' "$failed_list" | awk -v key="$key" '$2 != key')"  # (the key's own entry, whatever its commit, taken out)
       [ -z "$failed_list" ] || failed_list="$failed_list"$'\n'
       case "$word" in
         told|failed) [ "$(printf ' %s' "$args" | grep -o ' --told ' | wc -l | tr -d ' ')" -lt 64 ] && args="${args:+$args }--told $key" ;;
       esac
-      [ "$word" != failed ] || failed_list="$failed_list$commit $key"$'\n'
+      [ "$word" != failed ] || failed_list="$failed_list$was $key"$'\n'
     done < "$notes.told-new.reading"
-    rm -f "$notes.told-new.reading"
   fi
   kept_failed=""
   while IFS= read -r line; do
@@ -652,6 +661,9 @@ main() {
     fi
   done <<< "$failed_list"
   printf '%s' "$kept_failed" | put "$notes.failed"
+  # (due's arguments written at once, the queue let go only then: a due that ends with no NEXT line loses no key told)
+  printf '%s\n' "$args" | put "$notes.args" && rm -f "$notes.told-new.reading"
+  TOLD_LINE="$args"  # (what is told now: a cut's or a tick's key just told holds from this tick on)
   today="$(date +%Y-%m-%d)" stamp="$(head -n 1 "$notes.daily" 2>/dev/null)" tried="$(head -n 1 "$notes.daily-tried" 2>/dev/null)"
   [[ "$tried" =~ ^[0-9]{1,11}$ ]] || tried=0
   [ "$stamp" != "$today" ] && [ "$((10#$(date +%H)))" -ge "$daily_hour" ] && [ $(( $(date +%s) - tried )) -ge "$DAILY_RETRY" ] && daily=1

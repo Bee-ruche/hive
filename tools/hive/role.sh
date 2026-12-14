@@ -157,6 +157,12 @@ case "$role" in
         notes_why="its container ended with $ended"
       elif ! head -n 1 "$work/read/notes.txt" | grep -q '^NOTES: ' || ! grep -q '^READ [0-9]\{1,9\} note(s) ' "$work/read/notes.txt"; then
         notes_why="what its container printed is not the notes' (a NOTES line first, a READ line)"
+      else
+        # (none read where some could not be: unread, all of them; some read and some not is the AI's to weigh)
+        counted='^READ ([0-9]{1,9}) note[(]s[)] .*; ([0-9]{1,9}) could not be read'
+        if [[ "$(grep -a -m 1 '^READ ' "$work/read/notes.txt")" =~ $counted ]] && [ "${BASH_REMATCH[1]}" = 0 ] && [ "${BASH_REMATCH[2]}" != 0 ]; then
+          notes_why="none of the notes could be read (${BASH_REMATCH[2]} could not)"
+        fi
       fi
     else
       notes_why="the hive's tool image ($image) is not on this machine: the tick builds it at each hive commit"

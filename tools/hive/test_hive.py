@@ -32108,11 +32108,13 @@ print("{}")
         self.tick()
         commit = re.search(r" hive=([0-9a-f]{40})$", self.file("heartbeat").strip()).group(1)
         keep = {"FAKE_KEEP_TOLD": "1"}
-        (self.dir / "bee-ruche__toy.told-new").write_text("told pin:advised:aaaaaaaaaaaa\nfailed accept:bbbbbbbbbbbb\nnot a line of its shape\n")
+        (self.dir / "bee-ruche__toy.told-new.reading").write_text("told pin:advised:aaaaaaaaaaaa\n")  # (a killed tick's: read first)
+        (self.dir / "bee-ruche__toy.told-new").write_text(f"failed {commit} accept:bbbbbbbbbbbb\nfailed accept:dddddddddddd\nnot a line of its shape\n")
         self.tick(more=keep)
         self.assertEqual(self.file("args").strip(), "--since 7 --told pin:advised:aaaaaaaaaaaa --told accept:bbbbbbbbbbbb", "both told to due")
         self.assertEqual(self.file("failed"), f"{commit} accept:bbbbbbbbbbbb\n", "the failed one kept with the hive's commit")
         self.assertFalse((self.dir / "bee-ruche__toy.told-new").exists(), "read once")
+        self.assertFalse((self.dir / "bee-ruche__toy.told-new.reading").exists(), "let go once due's arguments are written")
         self.tick(more=keep)
         self.assertIn("--told accept:bbbbbbbbbbbb", self.file("args"), "the same hive: still told")
         (self.dir / "bee-ruche__toy.failed").write_text(f"{'e' * 40} accept:bbbbbbbbbbbb\n")
@@ -32771,6 +32773,8 @@ class TestTheRoles(unittest.TestCase):
         self.assertFalse(kept.exists(), "a pass keeps nothing")
         for more, why in (({"FAKE_NOTES_EXIT": "128", "FAKE_NOTES_ERR": "fatal: unable to access 'https://github.com/Bee-ruche/toy/'\n"}, "its container ended with 128"),
                           ({"FAKE_NOTES": "Traceback: something else\n"}, "is not the notes'"),
+                          ({"FAKE_NOTES": "NOTES: words\nREAD 0 note(s) of the latest 50 candidates and releases; 50 could not be read (GitHub's limit)\n"},
+                           "none of the notes could be read (50 could not)"),
                           ({"FAKE_NO_IMAGE": "1"}, "is not on this machine")):
             with self.subTest(why=why):
                 (self.tmp / "asked").unlink(missing_ok=True)
@@ -33457,7 +33461,13 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         journal = self.file("journal").splitlines()[-1]
         self.assertRegex(journal, r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ session accept:b5e06b132096 published; pin:advised:f36693a84605 told; "
                                   r"accept:cccccccccccc failed$", "the journal's line, with the time, written by controller-run.sh")
-        self.assertEqual(self.file("told-new"), "told pin:advised:f36693a84605\nfailed accept:cccccccccccc\n", "the keys told, queued for the tick")
+        ran_at = re.search(r" hive=([0-9a-f]{40})$", self.file("heartbeat").strip()).group(1)
+        self.assertEqual(self.file("told-new"), f"told pin:advised:f36693a84605\nfailed {ran_at} accept:cccccccccccc\n",
+                         "the keys told, queued for the tick; a failed one with the hive's commit the session ran at")
+        (self.dir / "bee-ruche__toy.told-new").unlink()
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai",
+                                 more={"FAKE_AI_SAY": "JOURNAL  accept:b5e06b132096 published ;; pin:advised:f36693a84605 told;"})
+        self.assertEqual(self.file("told-new"), "told pin:advised:f36693a84605\n", "spaces and empty parts tolerated")
         (self.dir / "bee-ruche__toy.told-new").unlink()
         for bad in ("JOURNAL accept:b5e06b132096 published; pin:advised:x maybe", "Told: done.", "JOURNAL accept:b5e06b132096 told extra",
                     "JOURNAL " + "; ".join(f"accept:{n:012d} told" for n in range(21))):

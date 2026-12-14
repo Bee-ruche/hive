@@ -438,7 +438,8 @@ Your Bash tool tells you a command's exit code.
 7. Last, your reply's last line, alone on it: JOURNAL, then for each item you acted on its key exactly as the DUE line's
    key= field gives it, a space and one word (published, merged, opened, cut, closed, reverted, told, failed, none),
    the items parted by "; "; or JOURNAL none. For example: JOURNAL accept:b5e06b132096 published; pin:advised:f36693a8460 told
-   The controller writes the journal and the keys told from it, with the time: you write no file.
+   The controller writes the journal and the keys told from it, with the time: you write no file (in the ai-scheduler
+   mode nothing reads that line yet: that mode is not tried).
 Never: write any file (the config, the private check, .args, the journal, .seen, .checked, .reviewed, .released, .replies,
 the hive's clone, the schedule's entry or hive/controller.json); run the private check;
 merge with --admin or a bypass, or any pull request but by publish.sh and cutter.sh; revert but by revert.sh; push to
