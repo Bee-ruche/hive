@@ -12688,11 +12688,11 @@ def ruleset_names(pattern, ref):
     return re.fullmatch(regex, ref) is not None
 
 
-# The rules of a ruleset that act on a branch's moves once it is made, or on what merges into it: none stops publish.sh or the
-# cutter making their branch at a commit the repository holds, or deleting it once merged. Any other rule than these and
-# RULESET_BLOCKS is one the doctor does not read, said as such.
-RULES_ON_MOVES = ("update", "non_fast_forward", "required_linear_history", "pull_request", "required_status_checks", "required_deployments",
-                  "merge_queue")
+# The rules of a ruleset that act on a branch's moves once it is made: none stops publish.sh or the cutter making their
+# branch at a commit the repository holds, or deleting it once merged. Any other rule than these and RULESET_BLOCKS is one
+# the doctor does not read, said as such: a pull request, status checks or deployments required may refuse a branch's
+# creation at a commit, as GitHub reads them, and are among those.
+RULES_ON_MOVES = ("update", "non_fast_forward", "required_linear_history", "merge_queue")
 
 
 def doctor_rulesets(out, seen):

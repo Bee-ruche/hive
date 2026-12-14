@@ -563,7 +563,8 @@ from the DUE line as it gives them, never from a file of the hive's clone: the c
 own `hive/pins.json` may name an older one (the first real runs read it, and a pin read against itself told nothing).
 `role.sh` refuses a `--to` that is the pin itself, no later commit of the hive, or no commit of the hive's main as the
 tick last fetched it, and a `--from` other than the project's own pin (the one commit the `uses:` lines of its published
-branch name). For `hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. Its guide:
+branch name; the pin reader reads public projects alone: its fetch carries no credential, and a project gone private
+is a CANNOT). For `hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. Its guide:
 [`docs/roles/pin-reader.md`](roles/pin-reader.md). It reads the one file `role.sh` makes for it, the hive's
 `git diff <pin> <that commit>` of what the project calls (`tools/judge/`, `.github/workflows/`, `tools/hive/watchdog.sh`,
 `examples/project/`), adversarially, as a change of the judge; no command, no network, no account. It opens nothing: the

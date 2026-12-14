@@ -46,13 +46,23 @@ ask() {  # ask VAR PATH JQ: one GET by gh; its answer in VAR, or CANNOT
   got_="$("$gh" api --method GET "$2" --jq "$3" 2>/dev/null)" || line CANNOT "commit=$sha" "GitHub's API did not answer (gh auth status)" 2
   printf -v "$1" '%s' "$got_"
 }
-bounded() {  # bounded SECONDS COMMAND…: the command, killed past SECONDS (124); bash alone, as cutter.sh's: macOS has no timeout
+bounded() {  # bounded SECONDS COMMAND…: the command, its input none, killed past SECONDS (124) with what it started (its own
+  # process group, TERM then KILL; the process alone where groups are not had), as GNU timeout would, in bash alone:
+  # macOS has no timeout (controller-tick.sh's bounded_run, the same)
   local seconds_="$1" pid_ waited_=0
   shift
+  set -m
   "$@" < /dev/null &
   pid_=$!
+  set +m
   while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do sleep 1; waited_=$((waited_ + 1)); done
-  if kill -0 "$pid_" 2>/dev/null; then kill "$pid_" 2>/dev/null; wait "$pid_" 2>/dev/null; return 124; fi
+  if kill -0 "$pid_" 2>/dev/null; then
+    kill -TERM -- "-$pid_" 2>/dev/null || kill -TERM "$pid_" 2>/dev/null
+    sleep 1
+    kill -KILL -- "-$pid_" 2>/dev/null || kill -KILL "$pid_" 2>/dev/null
+    wait "$pid_" 2>/dev/null
+    return 124
+  fi
   wait "$pid_"
 }
 plain() { GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -c core.fsmonitor=false --git-dir="$bare" "$@"; }

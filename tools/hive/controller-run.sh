@@ -48,9 +48,9 @@ main() {
   case "${OSTYPE:-}" in
     msys*|cygwin*)
       if [ -n "${USERPROFILE:-}" ]; then
-        profile="$(cygpath -u "$USERPROFILE" 2>/dev/null)"
+        profile="$(LC_ALL= cygpath -u "$USERPROFILE" 2>/dev/null)"  # (its letters as the system writes them: under LC_ALL=C, an é comes out twice encoded)
         [ -n "$profile" ] && [ "$(printf '%s' "${profile%/}" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "${HOME%/}" | tr '[:upper:]' '[:lower:]')" ] \
-          || stop "CANNOT home: HOME ($HOME) is not the Windows profile ($USERPROFILE), which Claude Code reads as the ~ of the session's rules: take out the HOME you set, or set it to the profile (docs/controller.md, \"One home, on Windows\")"
+          || stop "CANNOT home: HOME ($HOME) is not the Windows profile ($USERPROFILE), which Claude Code reads as the ~ of the session's rules: take out the HOME you set, or set it to the profile, and run Git Bash, not Cygwin, whose HOME is /home (docs/controller.md, \"One home, on Windows\")"
       fi ;;
   esac
   export PATH
@@ -109,6 +109,7 @@ main() {
   for rule in $(builtin compgen -e); do case "$rule" in GIT_*) builtin unset "$rule" ;; esac; done
   builtin unset GH_HOST GH_REPO GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_FORCE_TTY GH_PAGER PAGER \
     CLICOLOR_FORCE GH_CONFIG_DIR DOCKER_CONFIG SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE OPENSSL_CONF CURL_CA_BUNDLE REQUESTS_CA_BUNDLE
+  export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never  # (as the tick: no git of the session's asks anyone for anything)
   if [ -n "$conf_dir" ]; then
     [[ "$conf_dir" == /* || "$conf_dir" =~ ^[A-Za-z]:/ ]] && [ -d "$conf_dir" ] && [ ! -L "$conf_dir" ] \
       || stop "the config's gh_config_dir is not a folder of this machine, by its whole path"
@@ -172,13 +173,16 @@ main() {
   reply="$(head -c 200000 "$base.reply")"
   {
     printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
+    # (what a role's AI said when it ended in error, role.sh's, first: controller.sh show prints the first lines; the person
+    # reads it here, the session never. Moved aside before it is read: a role that adds to it meanwhile starts a new one)
+    if [ -f "$base.role-errors" ] && [ ! -L "$base.role-errors" ] && mv -f "$base.role-errors" "$base.role-errors.told" 2> /dev/null; then
+      head -n 60 "$base.role-errors.told"
+      rm -f "$base.role-errors.told"
+    fi
     printf '%s\n' "$reply" | head -n 200 | cut -c1-500
     [ "$noshell" = 0 ] || echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")"
-    # (what a role's AI said when it ended in error, role.sh's: the person reads it here; the session never)
-    [ ! -f "$base.role-errors" ] || [ -L "$base.role-errors" ] || head -n 60 "$base.role-errors"
     [ ! -f "$base.replies" ] || [ -L "$base.replies" ] || cat "$base.replies"
   } | head -n 400 > "$base.replies.new" && mv -f "$base.replies.new" "$base.replies"
-  rm -f "$base.role-errors"
   if [ "$noshell" = 1 ]; then
     echo "controller-run.sh: the session had no shell (CANNOT shell): nothing it was woken for was done" >&2
     return 2

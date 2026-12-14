@@ -84,13 +84,23 @@ mkdir -p "$base.roles" && [ ! -L "$base.roles" ] || cannot "$base.roles is not a
 work="$(mktemp -d "$base.roles/$role.XXXXXX")" || cannot "no room for the role's files"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/read" "$work/session" || cannot "no room for the role's files"
-bounded() {  # bounded SECONDS COMMAND…: the command, killed past SECONDS (124); bash alone, as cutter.sh's: macOS has no timeout
+bounded() {  # bounded SECONDS COMMAND…: the command, its input none, killed past SECONDS (124) with what it started (its own
+  # process group, TERM then KILL; the process alone where groups are not had), as GNU timeout would, in bash alone:
+  # macOS has no timeout (controller-tick.sh's bounded_run, the same)
   local seconds_="$1" pid_ waited_=0
   shift
+  set -m
   "$@" < /dev/null &
   pid_=$!
+  set +m
   while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do sleep 1; waited_=$((waited_ + 1)); done
-  if kill -0 "$pid_" 2>/dev/null; then kill "$pid_" 2>/dev/null; wait "$pid_" 2>/dev/null; return 124; fi
+  if kill -0 "$pid_" 2>/dev/null; then
+    kill -TERM -- "-$pid_" 2>/dev/null || kill -TERM "$pid_" 2>/dev/null
+    sleep 1
+    kill -KILL -- "-$pid_" 2>/dev/null || kill -KILL "$pid_" 2>/dev/null
+    wait "$pid_" 2>/dev/null
+    return 124
+  fi
   wait "$pid_"
 }
 plain() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
@@ -102,7 +112,8 @@ case "$role" in
     clone="$base.review.git"
     [ -d "$clone" ] || plain init --quiet --bare "$clone" > /dev/null 2>&1 || cannot "its clone could not be made"
     [ "$(plain --git-dir="$clone" rev-parse --is-bare-repository 2> /dev/null)" = true ] || cannot "$clone is not a bare clone of this script's"
-    published="$(bounded 120 git ls-remote --symref "https://github.com/$project" HEAD 2> /dev/null | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p')"
+    bounded 120 git ls-remote --symref "https://github.com/$project" HEAD > "$work/heads" 2> /dev/null
+    published="$(sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p' "$work/heads")"
     [[ "$published" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] || cannot "the project's published branch could not be read"
     bounded 600 env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null --git-dir="$clone" fetch --quiet --no-tags "https://github.com/$project" \
       "+refs/heads/$published:refs/heads/published" "$commit" < /dev/null > /dev/null 2>&1 || cannot "the project could not be fetched"
@@ -133,8 +144,9 @@ case "$role" in
       [ ! -L "$clone" ] || cannot "$clone is a link: not a clone of this script's"
       [ -d "$clone" ] || plain init --quiet --bare "$clone" > /dev/null 2>&1 || cannot "its clone could not be made"
       [ "$(plain --git-dir="$clone" rev-parse --is-bare-repository 2> /dev/null)" = true ] || cannot "$clone is not a bare clone of this script's"
-      published="$(bounded 120 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c credential.helper= ls-remote --symref "https://github.com/$project" HEAD 2> /dev/null \
-        | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p')"
+      bounded 120 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c credential.helper= ls-remote --symref \
+        "https://github.com/$project" HEAD > "$work/heads" 2> /dev/null
+      published="$(sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p' "$work/heads")"
       [[ "$published" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] || cannot "the project's published branch could not be read"
       bounded 300 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c core.hooksPath=/dev/null \
         -c credential.helper= --git-dir="$clone" fetch --quiet --no-tags --depth 1 \
@@ -197,11 +209,14 @@ if ! wait "$pid"; then
   # only there. Its errors, then its output's end, printable, bounded, anything like a key cut short; .role-errors, which
   # controller-run.sh puts in .replies, where controller.sh show prints it)
   { printf '%s role %s: its AI ended in error; what it said last:\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$role"
-    { head -c 2000 "$work/err"; tail -c 600 "$said"; } | tr -c '[:print:]\n' ' ' \
-      | sed -E 's/(sk-ant-[A-Za-z0-9]{0,4})[A-Za-z0-9_-]*/\1.../g; s/(gh[pousr]_)[A-Za-z0-9]+/\1.../g' | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300
+    { head -c 2000 "$work/err"; echo; if [ "$(wc -c < "$said")" -gt 600 ]; then tail -c 600 "$said" | sed 1d; else cat "$said"; fi; } | tr -c '[:print:]\n' ' ' \
+      | sed -E 's/(Bearer|[Tt]oken|[Aa]uthorization:?) +[^ ]+/\1 .../g; s/(sk-[A-Za-z]{0,3})[A-Za-z0-9_-]{6,}/\1.../g; s/(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/\1.../g' \
+      | sed -E 's/([A-Za-z0-9]{4})[A-Za-z0-9_-]{24,}/\1.../g' \
+      | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300
   } > "$work/role-error"
-  if [ ! -L "$base.role-errors" ]; then
-    { cat "$work/role-error"; head -n 60 "$base.role-errors" 2> /dev/null || true; } > "$work/role-errors" && mv -f "$work/role-errors" "$base.role-errors"
+  # (added at the end, a few lines at once, two roles at a time losing none; 20000 bytes at most, the rest left out)
+  if [ ! -L "$base.role-errors" ] && [ "$(wc -c < "$base.role-errors" 2> /dev/null || echo 0)" -lt 20000 ]; then
+    cat "$work/role-error" >> "$base.role-errors"
   fi
   cannot "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"
 fi
