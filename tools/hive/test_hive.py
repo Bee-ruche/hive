@@ -87,33 +87,36 @@ def sh(*command, cwd, check=True, stdin=None):
     return subprocess.run(command, cwd=cwd, env={**os.environ, **GIT_ENV, **QUIET_GIT}, check=check, capture_output=True, text=True, input=stdin)
 
 
+# The command's own first step under on_tty: in its new session (start_new_session), it takes the terminal as its controlling
+# one (on Linux opening it does; on macOS and the BSDs only TIOCSCTTY does), then becomes the command. No preexec_fn: macOS's
+# Python refuses most of what one would run there.
+TAKE_THE_TERMINAL = """import fcntl, os, sys, termios
+terminal = os.open(sys.argv[1], os.O_RDWR)
+try:
+    fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
+except OSError:
+    pass
+os.close(terminal)
+os.execvp(sys.argv[2], sys.argv[2:])
+"""
+
+
 def on_tty(argv, env, answer="", timeout=180):
     """(exit code, standard output, standard error) of a command run with a terminal of its own as its controlling one
-    (/dev/tty), `answer` typed there: as a person at their terminal runs it."""
+    (/dev/tty), `answer` typed there: as a person at their terminal runs it. This end of the terminal is held open until the
+    command ends (macOS takes the terminal away from a session once no one holds it open)."""
     import pty
     master, slave = pty.openpty()
     name = os.ttyname(slave)
-
-    def take_the_terminal():
-        os.setsid()
-        terminal = os.open(name, os.O_RDWR)  # (on Linux, the first terminal a session leader opens is its controlling one;
-        try:                                # on macOS and the BSDs, the one it asks for: TIOCSCTTY)
-            import fcntl
-            import termios
-            fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
-        except (ImportError, AttributeError, OSError):
-            pass
-        os.close(terminal)
-    ran = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                           preexec_fn=take_the_terminal)
-    os.write(master, answer.encode())  # (written while this end still holds the terminal open: macOS refuses it after)
-    os.close(slave)
+    ran = subprocess.Popen([sys.executable, "-c", TAKE_THE_TERMINAL, name, *argv], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, text=True, start_new_session=True)
+    os.write(master, answer.encode())
     try:
         out, err = ran.communicate(timeout=timeout)
     finally:
+        os.close(slave)
         os.close(master)
     return ran.returncode, out, err
-
 
 def hive_pauses(waits, real=time.sleep):
     """A time.sleep that records the pauses the hive's own code takes and lets any other caller sleep for real: patching

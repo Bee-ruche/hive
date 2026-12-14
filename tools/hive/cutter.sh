@@ -213,8 +213,7 @@ gate() {  # gate OUT: cut-check run on $work/in; sets checked (its CHECKED line)
   # (the tool's own error line, « hive: <its sentence> », printable and bounded by it: a proposal that does not read is the
   # cutter's to mend, as a refusal is; any other is not)
   # (the length in bash, not in the pattern: macOS's grep takes no repetition above 255)
-  told="$(grep -a -E '^hive: [ -~]+$' "$out" | tail -n 1)"
-  [ "${#told}" -le 426 ] || told=""
+  told="$(grep -a -E '^hive: [ -~]+$' "$out" | awk 'length($0) <= 426' | tail -n 1)"
   if [ "$ending" != "== 0" ] && ! printf '%s\n' "$said" | grep -q '^REFUSED ' && [ -n "$told" ]; then
     printf '%s\n' "$told"
     case "$told" in
@@ -353,7 +352,8 @@ if [ "$COMMAND" = publish ]; then
   [ -f "$message" ] && [ ! -L "$message" ] || refused "--message: not a plain file"
   head -c $((MESSAGE_BYTES + 1)) < "$message" > "$work/message.txt" || line CANNOT "" "the message could not be read" 2
   [ "$(wc -c < "$work/message.txt" | tr -d ' ')" -le "$MESSAGE_BYTES" ] || refused "--message: longer than $MESSAGE_BYTES bytes"
-  ! grep -q $'\r' "$work/message.txt" || refused "--message: its lines end with CR LF (as Windows writes them): save it with LF alone"
+  # (counted by tr, not grep: Git Bash's grep does not see a CR, as its first run on Windows showed)
+  [ "$(tr -cd '\r' < "$work/message.txt" | wc -c | tr -d ' ')" = 0 ] || refused "--message: its lines end with CR LF (as Windows writes them): save it with LF alone"
   [ "$(tr -d ' -~\n' < "$work/message.txt" | wc -c | tr -d ' ')" = 0 ] || refused "--message: a byte that is not printable ASCII (or a line's end)"
   title="$(head -n 1 "$work/message.txt")"
   [[ "$title" =~ ^Tasks:\ [0-9]{1,4}\ new,\ [0-9]{1,4}\ closed(\;\ backlog:\ [0-9]{1,4}\ planned)?$ ]] \
