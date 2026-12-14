@@ -616,6 +616,7 @@ value once it has checked it on the machine ([controller.md](controller.md), "Th
 | `mode` | `os-scheduler` or `ai-scheduler` | The cheapest the machine offers (a headless AI: the first) | — |
 | `ai` | The headless AI's command | `claude`; the bootstrap writes the whole path it found | Another AI's command line; nothing on a command line chooses another |
 | `model_routine`, `model_cutter`, `model_reviewer` | The session's and the roles' models | Proposed from the work: a strong model for the reviewer and the pin reader | A weaker model costs less and reads less well |
+| `hive_clone` | No longer read: a config that names it is refused (the clone is `~/.hive/controller/hive`, the one the session's rules name) | — | Never: take the line out, then `controller.sh digest` |
 | `tick_timeout` | The tick's time, 10 to 3600 seconds | 900 | Longer for a large project; a tick past it is killed |
 | `private_check` | The private check's command | Written and tested in section 11, step 4 | Without it, every acceptance is told to you |
 | `machine_id` | This machine's id | Drawn once; never changed | — |
