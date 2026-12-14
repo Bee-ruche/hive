@@ -27175,6 +27175,19 @@ class TestTheDoctorAndTheMembers(Base):
         code, lines = self.run_doctor("--network")
         self.assertIn("\"only the hive branches move\" holds rules the doctor does not read on publish/* (publish.sh's): branch_name_pattern",
                       self.text(lines, "rulesets-branches"))
+        # (a pull request, status checks or deployments required may refuse a branch's creation at a commit, as GitHub reads
+        # them: rules the doctor does not read, said; the rules that act on a branch's moves alone, RULES_ON_MOVES, are none)
+        for kind in ("pull_request", "required_status_checks", "required_deployments"):
+            with self.subTest(kind=kind):
+                self.github["repos/Bee-ruche/toy/rulesets/1"]["rules"] = [{"type": "update"}, {"type": kind}]
+                code, lines = self.run_doctor("--network")
+                self.assertEqual(self.word(lines, "rulesets-branches"), "NOTE", lines)
+                self.assertIn(f"\"only the hive branches move\" holds rules the doctor does not read on publish/* (publish.sh's): {kind}",
+                              self.text(lines, "rulesets-branches"))
+        self.github["repos/Bee-ruche/toy/rulesets/1"]["rules"] = [{"type": kind} for kind in hive.RULES_ON_MOVES]
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.word(lines, "rulesets-branches"), "OK", lines)
+        self.assertEqual(set(hive.RULES_ON_MOVES), {"update", "non_fast_forward", "required_linear_history", "merge_queue"})
         self.github["repos/Bee-ruche/toy/rulesets/1"]["rules"] = [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}]
         # (a ruleset that cannot be read keeps what the others said)
         self.ruleset(6, "unread", ["~ALL"], [], ["creation"])
@@ -32673,6 +32686,104 @@ def no_timeout(folder):
     os.chmod(folder / "timeout", 0o755)
 
 
+class TestTheBound(unittest.TestCase):
+    """tools/hive/bounded.sh: the controller's bound on a command, in bash alone (macOS has no GNU timeout), which role.sh and
+    revert.sh source and controller-tick.sh holds word for word: the command's own code, or 124 past the bound with what it
+    started killed (its process group, and on Windows the tree Windows knows); no git asks anyone for anything."""
+
+    SHARED = REGISTRY / "tools/hive/bounded.sh"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def bound(self, *argv, timeout=60):
+        """bounded_group run by bash with the shared file sourced: (its code, its seconds)."""
+        started = time.monotonic()
+        ran = subprocess.run([shutil.which("bash"), "-c", '. "$0" && bounded_group "$@"', str(self.SHARED), *argv], cwd=self.tmp,
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        return ran.returncode, time.monotonic() - started
+
+    @staticmethod
+    def gone(pid, within=10):
+        """True once no process PID runs (a zombie, ended and not yet reaped, counts as gone)."""
+        deadline = time.monotonic() + within
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            except PermissionError:
+                pass
+            stat = Path(f"/proc/{pid}/stat")
+            try:
+                if stat.is_file() and stat.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                    return True
+            except (OSError, IndexError):
+                pass
+            if not Path("/proc").is_dir():  # (macOS: ps says the state)
+                state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+                if not state or state.startswith("Z"):
+                    return True
+            time.sleep(0.2)
+        return False
+
+    def test_the_tick_holds_the_shared_text_word_for_word(self):
+        block = re.compile(r"# BEGIN bounded\n.*?# END bounded\n", re.S)
+        shared = block.findall(self.SHARED.read_text())
+        tick = block.findall((REGISTRY / "tools/hive/controller-tick.sh").read_text())
+        self.assertEqual(len(shared), 1)
+        self.assertEqual(tick, shared, "the tick sources nothing (run whole from a clone it resets): the same text, held here")
+        for script in ("role.sh", "revert.sh"):
+            with self.subTest(script=script):
+                self.assertIn('. "$(dirname "${BASH_SOURCE[0]}")/bounded.sh"', (REGISTRY / "tools/hive" / script).read_text())
+                self.assertNotIn("set -m", (REGISTRY / "tools/hive" / script).read_text(), "no bound of its own")
+
+    def test_past_the_bound_124_with_what_the_command_started(self):
+        code, took = self.bound("2", "sh", "-c", 'sleep 30 & echo $! > grandchild; wait')
+        self.assertEqual(code, 124)
+        self.assertLess(took, 15, "within the bound (and its TERM then KILL)")
+        grandchild = int((self.tmp / "grandchild").read_text())
+        self.assertTrue(self.gone(grandchild), "the sleep the command started is gone with it")
+        # (a command that ignores TERM: KILL)
+        code, took = self.bound("2", "sh", "-c", "trap '' TERM; sleep 30 & echo $! > grandchild; wait; wait")
+        self.assertEqual(code, 124)
+        self.assertLess(took, 15)
+        self.assertTrue(self.gone(int((self.tmp / "grandchild").read_text())))
+
+    def test_within_the_bound_the_commands_own_code(self):
+        self.assertEqual(self.bound("5", "false")[0], 1)
+        self.assertEqual(self.bound("5", "true")[0], 0)
+        self.assertEqual(self.bound("5", "sh", "-c", "exit 3")[0], 3)
+        code, took = self.bound("30", "sh", "-c", "sleep 1")
+        self.assertEqual(code, 0)
+        self.assertLess(took, 10, "the bound waits for the command, not for its seconds")
+
+    def test_no_git_asks_anyone_for_anything(self):
+        # (under job control, a prompt on the terminal would stop the group until the bound: git and Git Credential Manager
+        # told to ask nothing, the caller's environment unchanged)
+        code, _ = self.bound("5", "sh", "-c", 'printf "%s %s" "$GIT_TERMINAL_PROMPT" "$GCM_INTERACTIVE" > said')
+        self.assertEqual((code, (self.tmp / "said").read_text()), (0, "0 never"))
+
+    @unittest.skipUnless(sys.platform in ("msys", "cygwin") and shutil.which("taskkill") and shutil.which("tasklist"),
+                         "Windows alone: a native program in no group of bash's")
+    def test_on_windows_a_native_program_it_started_is_killed_too(self):
+        ping = Path(os.environ.get("SYSTEMROOT", "C:/Windows").replace("\\", "/")) / "System32/PING.EXE"
+        if not ping.is_file():
+            ping = Path(shutil.which("ping") or "/nonexistent")
+        def pings():
+            listed = subprocess.run(["tasklist", "/FI", "IMAGENAME eq PING.EXE", "/FO", "CSV", "/NH"], capture_output=True,
+                                    text=True, env={**os.environ, "MSYS2_ARG_CONV_EXCL": "*", "MSYS_NO_PATHCONV": "1"}).stdout
+            return listed.upper().count('"PING.EXE"')
+        before = pings()
+        code, took = self.bound("3", "sh", "-c", f'"{ping}" -n 60 127.0.0.1 > /dev/null; true')
+        self.assertEqual(code, 124)
+        deadline = time.monotonic() + 10
+        while pings() > before and time.monotonic() < deadline:
+            time.sleep(0.5)
+        self.assertLessEqual(pings(), before, "the native ping is gone with the bash that started it")
+
+
 class TestTheRoles(unittest.TestCase):
     """tools/hive/role.sh (docs/controller.md, "The roles"): each role a headless session of its own, given its fixed guide;
     its last line read here, held to its schema field by field; one line of those fields printed, nothing the role wrote;
@@ -32689,7 +32800,7 @@ class TestTheRoles(unittest.TestCase):
         # (a clone of the hive, as the controller's: role.sh names the tool image by its own commit's Dockerfile; and a docker
         # that holds that image and prints the volunteers' notes as hive.py notes does, or fails as the test says)
         self.hive_dir = self.tmp / "hive"
-        for name in ("tools/hive/role.sh", "tools/hive/Dockerfile", "docs/roles/reviewer.md", "docs/roles/pin-reader.md",
+        for name in ("tools/hive/role.sh", "tools/hive/bounded.sh", "tools/hive/Dockerfile", "docs/roles/reviewer.md", "docs/roles/pin-reader.md",
                      ".claude/skills/bee-cutter/SKILL.md"):
             (self.hive_dir / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REGISTRY / name, self.hive_dir / name)
@@ -32709,7 +32820,8 @@ class TestTheRoles(unittest.TestCase):
         self.addCleanup(lambda: self.assertFalse((self.tmp / "timeout-called").exists(), "role.sh called GNU's timeout, which macOS lacks"))
         (self.bin / "ai").write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE/asked\"\npwd > \"$FAKE/where\"\n"
                                      "printf '%s\\n' \"${CLAUDE_CODE_GIT_BASH_PATH-(unset)}\" > \"$FAKE/gitbash\"\nprintf '%s\\n' \"$FAKE_SAID\"\n"
-                                     "[ -z \"${FAKE_AI_ERR:-}\" ] || printf '%s\\n' \"$FAKE_AI_ERR\" >&2\nexit \"${FAKE_AI_EXIT:-0}\"\n")
+                                     "[ -z \"${FAKE_AI_ERR:-}\" ] || printf '%s\\n' \"$FAKE_AI_ERR\" >&2\n"
+                                     "[ -z \"${FAKE_AI_NOISE:-}\" ] || head -c 3000000 /dev/zero | tr '\\0' e >&2\nexit \"${FAKE_AI_EXIT:-0}\"\n")
         os.chmod(self.bin / "ai", 0o755)
         # The project on « GitHub »: its published branch stable, and a commit of its hive's branch (the acceptance read).
         upstream, work = self.tmp / "toy.git", self.tmp / "toy"
@@ -32771,6 +32883,43 @@ class TestTheRoles(unittest.TestCase):
         self.assertIn("Invalid API key - Please run /login", kept)
         self.assertNotIn("SECRETSECRET", kept, "anything like a key cut short")
         self.assertEqual(self.role(answer, "reviewer", "--project", self.P, "--commit", self.C)[0], 0)
+        # (a value after a name like a key's, whatever its case and however short; an Authorization's scheme and its value)
+        errors = ("authorization: bearer Ab1\ntoken=Cd2 api_key=Ef3 PASSWORD=Gh4\n{\"access_token\":\"Ij5\",\"client_secret\": \"Kl6\"}\n"
+                  "X-Api-Key: Mn7\nCookie: sid=Op8\nnot signed in\n")
+        (self.home / ".hive/controller/bee-ruche__toy.role-errors").unlink()
+        code, said = self.role("", "reviewer", "--project", self.P, "--commit", self.C, more={"FAKE_AI_EXIT": "1", "FAKE_AI_ERR": errors})
+        kept = (self.home / ".hive/controller/bee-ruche__toy.role-errors").read_text()
+        for secret in ("Ab1", "Cd2", "Ef3", "Gh4", "Ij5", "Kl6", "Mn7", "Op8"):
+            self.assertNotIn(secret, kept)
+        self.assertIn("not signed in", kept)
+        self.assertIn("token=... api_key=... PASSWORD=...", kept)
+        # (its errors past their first 2000 bytes: the line the bound cuts is dropped, a key's first letters never kept)
+        (self.home / ".hive/controller/bee-ruche__toy.role-errors").unlink()
+        cut = "x" * 1960 + "\n" + "Zq9" * 40
+        code, said = self.role("", "reviewer", "--project", self.P, "--commit", self.C, more={"FAKE_AI_EXIT": "1", "FAKE_AI_ERR": cut})
+        kept = (self.home / ".hive/controller/bee-ruche__toy.role-errors").read_text()
+        self.assertNotIn("Zq9", kept, "the line cut by the bound, dropped whole")
+        # (an AI that writes megabytes to its errors is not held by them, nor are they kept whole)
+        code, said = self.role(answer, "reviewer", "--project", self.P, "--commit", self.C, more={"FAKE_AI_NOISE": "1"})
+        self.assertEqual(code, 0, said)
+
+    def test_its_bound_is_the_hives_and_a_command_that_fails_under_it_ends_in_cannot(self):
+        # (role.sh's bound is tools/hive/bounded.sh, beside it in the hive's clone: none there, nothing runs)
+        answer = '{"role": "reviewer", "commit": "%s", "verdict": "pass", "reason": "ok"}' % self.C
+        argv = ("reviewer", "--project", self.P, "--commit", self.C)
+        (self.hive_dir / "tools/hive/bounded.sh").rename(self.tmp / "bounded.sh")
+        code, said = self.role(answer, *argv)
+        self.assertEqual((code, said), (2, "CANNOT role reviewer: the hive's clone holds no tools/hive/bounded.sh beside role.sh"))
+        self.assertFalse((self.tmp / "asked").exists(), "no AI run")
+        (self.tmp / "bounded.sh").rename(self.hive_dir / "tools/hive/bounded.sh")
+        # (a git that fails under the bound: its own failure, read as such, and CANNOT; never the AI's to say)
+        (self.bin / "git").write_text(f'#!/bin/sh\n[ "$1" != ls-remote ] || exit 128\nexec {shutil.which("git")} "$@"\n')
+        os.chmod(self.bin / "git", 0o755)
+        code, said = self.role(answer, *argv)
+        self.assertEqual((code, said), (2, "CANNOT role reviewer: the project's published branch could not be read"))
+        self.assertFalse((self.tmp / "asked").exists(), "no AI run")
+        (self.bin / "git").unlink()
+        self.assertEqual(self.role(answer, *argv), (0, f"ROLE reviewer commit={self.C} verdict=pass reason=ok"))
 
     def test_whether_the_notes_were_read_is_role_shs_to_say_never_the_ais(self):
         # (real run 6: the reviewer answered cannot sources-unread, and nothing said why: an empty notes file read by the AI
@@ -32872,6 +33021,7 @@ class TestTheRoles(unittest.TestCase):
         (hive_dir / "tools/hive").mkdir(parents=True)
         (hive_dir / "docs/roles").mkdir(parents=True)
         shutil.copy(REGISTRY / "tools/hive/role.sh", hive_dir / "tools/hive/role.sh")
+        shutil.copy(REGISTRY / "tools/hive/bounded.sh", hive_dir / "tools/hive/bounded.sh")
         (hive_dir / "docs/roles/pin-reader.md").write_text("the pin reader's guide\n")
         sh("git", "init", "--quiet", "-b", "main", str(hive_dir), cwd=self.tmp)
         sh("git", "add", "-A", cwd=hive_dir)
@@ -33444,9 +33594,20 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
     def test_on_windows_home_is_the_profile_or_nothing_runs(self):
         # (Claude Code reads the ~ of the session's rules as the Windows profile; the tick and the scripts go by bash's HOME:
         # a HOME set elsewhere would split the rules from the files the tick writes)
-        (self.bin / "cygpath").write_text('#!/bin/sh\nprintf \'%s\\n\' "$2"\n')
+        # (cygpath -m -l as Windows writes a path whole: its last argument, a short name made long)
+        (self.bin / "cygpath").write_text('#!/bin/bash\n[ "$1 $2" = "-m -l" ] || exit 1\npath="$3"\n'
+                                          '[ -z "${FAKE_SHORT:-}" ] || path="${path//$FAKE_SHORT/$FAKE_LONG}"\nprintf \'%s\\n\' "$path"\n')
         os.chmod(self.bin / "cygpath", 0o755)
         digest = self.digest()
+        # (a profile of letters beyond ASCII, as Roméo's: its case aside, an É as an é; another name refused; a short name, long)
+        os.symlink(self.home, self.tmp / "Roméo")
+        for profile, more, code in ((f"{self.tmp}/ROMÉO", {}, 0), (f"{self.tmp}/roméo/", {}, 0), (f"{self.tmp}/ROMÈO", {}, 2), (f"{self.tmp}/Romeo", {}, 2),
+                                    (f"{self.tmp}/ROMEO~1", {"FAKE_SHORT": "ROMEO~1", "FAKE_LONG": "Roméo"}, 0)):
+            with self.subTest(profile=profile):
+                ran, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai",
+                                        more={"OSTYPE": "msys", "USERPROFILE": profile, "HOME": str(self.tmp / "Roméo"), **more})
+                self.assertEqual(ran, code, err)
+                self.assertEqual("CANNOT home: HOME" in err, code == 2, err)
         code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"OSTYPE": "msys", "USERPROFILE": str(self.tmp / "profile")})
         self.assertEqual((code, self.told()), (2, []), err)
         self.assertIn("CANNOT home: HOME", err)

@@ -246,8 +246,8 @@ jobs:
       - name: What this machine runs the scripts with
         run: |
           echo "bash: $BASH ($BASH_VERSION), OSTYPE $OSTYPE"
-          for tool in python3 git jq timeout sed awk find; do printf '%s: %s\n' "$tool" "$(command -v "$tool" || echo none)"; done
+          for tool in python3 git jq timeout sed awk find taskkill; do printf '%s: %s\n' "$tool" "$(command -v "$tool" || echo none)"; done
       - name: The controller, its tool, its roles, publish, revert, the cutter and due's tick on the host
         run: >-
           python3 tools/hive/test_hive.py TestTheControllerTick TestTheControllerRun TestTheControllerTool TestTheControllerTable
-          TestTheRoles TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh
+          TestTheBound TestTheRoles TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh

@@ -87,7 +87,11 @@ a lock named for that owner (`.busy-taking-<id>`), so that of two ticks that saw
 it; a lock older than two minutes is a take-over killed half-way (one takes milliseconds), moved aside by the next. A link at any of these
 names is never followed nor taken. A mark whose owner is not written yet, lives, or cannot be told (another machine,
 another bash) waits. A whole tick lasts twice `tick_timeout` at most (the image's build and due's run), each command
-killed past its time with what it started (its process group); a mark whose tick began more than 150 minutes ago (its
+killed past its time with what it started (its process group, and on Windows the tree of Windows processes it
+started, by `taskkill /T`: a native program, Git's `git-remote-https`, `gh` or `docker`, is in no group of bash's; a
+native program whose own parent has already ended is in no tree Windows walks, and outlives the bound;
+[`tools/hive/bounded.sh`](../tools/hive/bounded.sh), which `role.sh` and `revert.sh` source and the tick holds word for
+word); a mark whose tick began more than 150 minutes ago (its
 owner file's time, which no touch moves), and that no tick took over, is therefore a tick that died or is stuck
 holding it: `CANNOT busy`, until the person removes it, once `controller.sh show` says no
 tick ran for that long: `rm -r ~/.hive/controller/<owner>__<name>.busy`. Each tick, in order:
@@ -264,7 +268,8 @@ to the path `cygpath -w "$(command -v bash)"` prints in Git Bash.
 and the Task Scheduler's entry starts there; the tick, the hive's scripts and the controller's files go by bash's
 `HOME`, which Git Bash sets to that same profile unless the person set `HOME` themselves. A `HOME` elsewhere would split
 them: the rules would name files the tick never wrote. So `controller-run.sh`, in Git Bash or Cygwin, ends with 2 and
-`CANNOT home` when `HOME` is not the profile (`cygpath -u "$USERPROFILE"`, the case of the letters aside): the person
+`CANNOT home` when `HOME` is not the profile (both as `cygpath -m -l` writes them, a short name such as `ROMEO~1`
+made long, then the case of the letters aside, an `É` as an `é`): the person
 takes out the `HOME` they set, or sets it to the profile.
 
 ## The standing orders

@@ -798,13 +798,23 @@ beat() {  # beat CODE [KIND]: the heartbeat (one line, replaced) and the journal
   printf '%s code=%s due=%s cannot=%s daily=%s\n' "$at" "$1" "${due_lines:-0}" "${cannot_lines:-0}" "${daily:-0}" >> "$notes.journal"
 }
 
-bounded_run() {  # bounded_run SECONDS COMMAND…: the command (its input and output as the caller gives them), killed past SECONDS (124)
-  # with what it started (its own process group), and never past the tick's own deadline
+bounded_run() {  # bounded_run SECONDS COMMAND…: bounded_group (below), never past the tick's own deadline
+  local seconds_="$1"
+  shift
+  bounded_group "$(upto "$seconds_")" "$@"
+}
+
+# (tools/hive/bounded.sh's text, which role.sh and revert.sh source: the tick sources nothing, run whole from a clone it
+# resets; TestTheBound holds the two equal)
+# BEGIN bounded
+bounded_group() {  # bounded_group SECONDS COMMAND…: the command (its input and output as the caller gives them), killed past
+  # SECONDS (124) with what it started: its own process group (job control), TERM then KILL, and on Windows (Git Bash,
+  # MSYS2, Cygwin) the tree Windows knows (taskkill): a native program it started (git-remote-https, gh, docker) is in no
+  # group of bash's. No git asks anyone for anything: a prompt on the terminal would stop the group until the bound
   local seconds_="$1" pid_ waited_=0
   shift
-  seconds_="$(upto "$seconds_")"
   set -m
-  "$@" &
+  GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never "$@" &
   pid_=$!
   set +m
   while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do sleep 1; waited_=$((waited_ + 1)); done
@@ -812,12 +822,19 @@ bounded_run() {  # bounded_run SECONDS COMMAND…: the command (its input and ou
   wait "$pid_"
 }
 
-kill_group() {  # kill_group PID: the process group PID leads, TERM then KILL (the process alone where groups are not had)
+kill_group() {  # kill_group PID: the process group PID leads, TERM then KILL (the process alone where groups are not had);
+  # first, where Windows runs it, the tree of the Windows process behind PID (taskkill /T), while that process still is
+  local winpid_=""
+  [ ! -r "/proc/$1/winpid" ] || winpid_="$(head -c 20 "/proc/$1/winpid" 2>/dev/null)"
+  if [[ "$winpid_" =~ ^[1-9][0-9]{0,9}$ ]] && command -v taskkill > /dev/null 2>&1; then
+    MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' taskkill /F /T /PID "$winpid_" > /dev/null 2>&1
+  fi
   kill -TERM -- "-$1" 2>/dev/null || kill -TERM "$1" 2>/dev/null
   sleep 1
   kill -KILL -- "-$1" 2>/dev/null || kill -KILL "$1" 2>/dev/null
   wait "$1" 2>/dev/null
 }
+# END bounded
 
 upto() {  # upto SECONDS: SECONDS, or what is left of the tick's own time if that is less (1 at least)
   local left_
@@ -877,7 +894,7 @@ pins_advised() {  # pins_advised: the value of the key « advised » of the JSON
 }
 
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded tidy orders_read private_check kill_group upto hgit clone_config_holds pins_advised " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read private_check kill_group upto hgit clone_config_holds pins_advised " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac

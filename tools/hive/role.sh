@@ -102,25 +102,10 @@ keep_the_inputs() {  # what the role was given, and the end of what it said, kep
 }
 trap 'ended_=$?; { [ "$ended_" = 0 ] && [ "$verdict" != cannot ]; } || keep_the_inputs; rm -rf "$work"' EXIT
 mkdir "$work/read" "$work/session" || cannot "no room for the role's files"
-bounded() {  # bounded SECONDS COMMAND…: the command, its input none, killed past SECONDS (124) with what it started (its own
-  # process group, TERM then KILL; the process alone where groups are not had), as GNU timeout would, in bash alone:
-  # macOS has no timeout (controller-tick.sh's bounded_run, the same)
-  local seconds_="$1" pid_ waited_=0
-  shift
-  set -m
-  "$@" < /dev/null &
-  pid_=$!
-  set +m
-  while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do sleep 1; waited_=$((waited_ + 1)); done
-  if kill -0 "$pid_" 2>/dev/null; then
-    kill -TERM -- "-$pid_" 2>/dev/null || kill -TERM "$pid_" 2>/dev/null
-    sleep 1
-    kill -KILL -- "-$pid_" 2>/dev/null || kill -KILL "$pid_" 2>/dev/null
-    wait "$pid_" 2>/dev/null
-    return 124
-  fi
-  wait "$pid_"
-}
+# The bound on what it runs: tools/hive/bounded.sh, beside this script in the hive's clone (in bash alone: macOS has no
+# timeout; its process group, and on Windows the tree Windows knows, killed past the bound; no git asks anything)
+. "$(dirname "${BASH_SOURCE[0]}")/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null || cannot "the hive's clone holds no tools/hive/bounded.sh beside role.sh"
+bounded() { bounded_group "$@" < /dev/null; }  # bounded SECONDS COMMAND…: the command, its input none, killed past SECONDS (124)
 plain() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 
 # What the role reads, made here by this script (the role has no shell, no git and no network of its own): files in
@@ -240,23 +225,30 @@ case "$role" in cutter) tools="Read,Write,Edit,Bash" ;; *) tools="Read" ;; esac
 extra=(--settings "$work/settings.json" --setting-sources local --permission-mode dontAsk --strict-mcp-config --tools "$tools" --allowedTools "${rules[@]}")
 [ -z "$model" ] || extra+=(--model "$model")
 if [ -z "$decided" ]; then
-set -m
-( cd "$work/session" && exec "$ai" -p "$prompt" "${extra[@]}" ) < /dev/null > "$said" 2> "$work/err" &
-pid=$!
-set +m
-waited=0
-while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt "$ROLE_SECONDS" ]; do sleep 1; waited=$((waited + 1)); done
-if kill -0 "$pid" 2> /dev/null; then
-  kill -TERM -- "-$pid" 2> /dev/null || kill "$pid" 2> /dev/null; sleep 2; kill -KILL -- "-$pid" 2> /dev/null; wait "$pid" 2> /dev/null
-  cannot "the role's session ran out of its time"
-fi
-if ! wait "$pid"; then
+run_the_ai() {  # the AI's output to $said (fd 3), its errors kept to their first megabyte (the rest read and dropped, so that
+  # it never waits on a full pipe); its own exit code
+  cd "$work/session" || exit 1
+  { "$ai" -p "$prompt" "${extra[@]}" 2>&1 1>&3 3>&-; } | { head -c 1000000 > "$work/err"; cat > /dev/null; } 3>&-
+  exit "${PIPESTATUS[0]}"
+}
+# (bounded as what it runs: its process group, and on Windows its tree, killed past ROLE_SECONDS)
+bounded_group "$ROLE_SECONDS" run_the_ai < /dev/null 3> "$said" > /dev/null 2>&1; ran=$?
+[ "$ran" != 124 ] || cannot "the role's session ran out of its time"
+if [ "$ran" != 0 ]; then
   # (what its AI said last, for the person and never the session: an AI not signed in where the scheduler runs it says so
   # only there. Its errors, then its output's end, printable, bounded, anything like a key cut short; .role-errors, which
-  # controller-run.sh puts in .replies, where controller.sh show prints it)
+  # controller-run.sh puts in .replies, where controller.sh show prints it. Whole lines alone: a line cut by the bound is
+  # dropped, never a key's first letters kept. A value after a name like a key's, whatever its case, and a long run of
+  # letters and digits, are cut)
+  ci() { local word_="$1" out_="" i_ c_; for ((i_ = 0; i_ < ${#word_}; i_++)); do c_="${word_:i_:1}"
+    case "$c_" in [a-z]) out_+="[$c_$(printf '%s' "$c_" | tr '[:lower:]' '[:upper:]')]" ;; *) out_+="$c_" ;; esac; done; printf '%s' "$out_"; }
+  named="($(ci bearer)|$(ci basic)|$(ci token)|$(ci authorization)|$(ci password)|$(ci passwd)|$(ci secret)|$(ci api)[_-]?$(ci key)|$(ci cookie)|$(ci credential))"
+  scheme="(($(ci bearer)|$(ci basic)|$(ci token))[[:space:]]+)?"
+  ends() { [ -f "$1" ] || return 0; if [ "$(wc -c < "$1" | tr -d ' ')" -gt "$2" ]; then "$3" -c "$2" "$1" | sed "$4"; else cat "$1"; fi; }
   { printf '%s role %s: its AI ended in error; what it said last:\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$role"
-    { head -c 2000 "$work/err"; echo; if [ "$(wc -c < "$said")" -gt 600 ]; then tail -c 600 "$said" | sed 1d; else cat "$said"; fi; } | tr -c '[:print:]\n' ' ' \
-      | sed -E 's/(Bearer|[Tt]oken|[Aa]uthorization:?) +[^ ]+/\1 .../g; s/(sk-[A-Za-z]{0,3})[A-Za-z0-9_-]{6,}/\1.../g; s/(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/\1.../g' \
+    { ends "$work/err" 2000 head '$d'; echo; ends "$said" 600 tail 1d; } | tr -c '[:print:]\n' ' ' \
+      | sed -E "s/([A-Za-z0-9_-]*$named[A-Za-z0-9_-]*)(\"?[[:space:]]*[=:][[:space:]]*\"?|[[:space:]]+)$scheme[^[:space:]\"',;]+/\\1\\3.../g" \
+      | sed -E 's/(sk-[A-Za-z]{0,3})[A-Za-z0-9_-]{6,}/\1.../g; s/(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/\1.../g' \
       | sed -E 's/([A-Za-z0-9]{4})[A-Za-z0-9_-]{24,}/\1.../g' \
       | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300
   } > "$work/role-error"

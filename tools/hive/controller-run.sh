@@ -26,7 +26,7 @@ SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it
 main() {
   set -u
   export LC_ALL=C
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile journal queued items part parts hive_at
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -48,8 +48,12 @@ main() {
   case "${OSTYPE:-}" in
     msys*|cygwin*)
       if [ -n "${USERPROFILE:-}" ]; then
-        profile="$(LC_ALL= cygpath -u "$USERPROFILE" 2>/dev/null)"  # (its letters as the system writes them: under LC_ALL=C, an é comes out twice encoded)
-        [ -n "$profile" ] && [ "$(printf '%s' "${profile%/}" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "${HOME%/}" | tr '[:upper:]' '[:lower:]')" ] \
+        # (both as Windows writes them whole, a short name (ROMEO~1) made long: cygpath -m -l, its letters as the system
+        # writes them (under LC_ALL=C, an é comes out twice encoded); then the case aside, an É as an é: bash's own lower
+        # case, in a UTF-8 locale)
+        profile="$(LC_ALL= cygpath -m -l "$USERPROFILE" 2>/dev/null)" home_said="$(LC_ALL= cygpath -m -l "$HOME" 2>/dev/null)"
+        lower_case() { local LC_ALL=C.UTF-8; printf '%s' "${1,,}"; }
+        [ -n "$profile" ] && [ -n "$home_said" ] && [ "$(lower_case "${profile%/}")" = "$(lower_case "${home_said%/}")" ] \
           || stop "CANNOT home: HOME ($HOME) is not the Windows profile ($USERPROFILE), which Claude Code reads as the ~ of the session's rules: take out the HOME you set, or set it to the profile, and run Git Bash, not Cygwin, whose HOME is /home (docs/controller.md, \"One home, on Windows\")"
       fi ;;
   esac
