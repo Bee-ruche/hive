@@ -229,7 +229,9 @@ run_the_ai() {  # the AI's output to $said (fd 3), its errors kept to their firs
   # it never waits on a full pipe), by a reader it does not wait for: a program the AI left behind holding its errors open
   # holds nothing here; its own exit code
   cd "$work/session" || exit 1
-  exec "$ai" -p "$prompt" "${extra[@]}" 2> >(head -c 1000000 > "$work/err"; cat > /dev/null) 1>&3 3>&-
+  # (the reader a program of its own, sh, not a bash of role.sh's: a bash subshell would keep the copies bash saves of
+  # role.sh's own output, and its caller would wait on them)
+  exec "$ai" -p "$prompt" "${extra[@]}" 2> >(exec sh -c 'head -c 1000000 > "$1"; exec cat > /dev/null' drain "$work/err" 3>&-) 1>&3 3>&-
 }
 # (bounded as what it runs: its process group, and on Windows its tree, killed past ROLE_SECONDS)
 bounded_group "$ROLE_SECONDS" run_the_ai < /dev/null 3> "$said" > /dev/null 2>&1; ran=$?
