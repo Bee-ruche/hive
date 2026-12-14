@@ -32516,6 +32516,8 @@ class TestTheRevert(unittest.TestCase):
         self.bin.mkdir()
         (self.bin / "gh").write_text(TestThePublishStep.GH)
         os.chmod(self.bin / "gh", 0o755)
+        no_timeout(self.bin)
+        self.addCleanup(lambda: self.assertFalse((self.tmp / "timeout-called").exists(), "revert.sh called GNU's timeout, which macOS lacks"))
         sh("git", "init", "--quiet", "--bare", "-b", "stable", str(self.upstream), cwd=self.tmp)
         work.mkdir()
         (work / "lib.c").write_text("int x;\n")
@@ -32605,6 +32607,13 @@ class TestTheRevert(unittest.TestCase):
         self.assertEqual(sh("git", "branch", "--list", "revert/*", cwd=self.upstream).stdout.strip(), "", "nothing pushed")
 
 
+def no_timeout(folder):
+    """A timeout that is not GNU's, first on PATH, as on a Mac with no coreutils: the scripts that run on the person's machine
+    use none (bash's own bounded), and a call to it is told by the file it leaves."""
+    (folder / "timeout").write_text('#!/bin/sh\ntouch "$FAKE/timeout-called"\necho "timeout: not on this machine" >&2\nexit 127\n')
+    os.chmod(folder / "timeout", 0o755)
+
+
 class TestTheRoles(unittest.TestCase):
     """tools/hive/role.sh (docs/controller.md, "The roles"): each role a headless session of its own, given its fixed guide;
     its last line read here, held to its schema field by field; one line of those fields printed, nothing the role wrote;
@@ -32618,6 +32627,8 @@ class TestTheRoles(unittest.TestCase):
         self.home, self.bin = self.tmp / "home", self.tmp / "bin"
         (self.home / ".hive/controller").mkdir(parents=True)
         self.bin.mkdir()
+        no_timeout(self.bin)
+        self.addCleanup(lambda: self.assertFalse((self.tmp / "timeout-called").exists(), "role.sh called GNU's timeout, which macOS lacks"))
         (self.bin / "ai").write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE/asked\"\npwd > \"$FAKE/where\"\n"
                                      "printf '%s\\n' \"${CLAUDE_CODE_GIT_BASH_PATH-(unset)}\" > \"$FAKE/gitbash\"\nprintf '%s\\n' \"$FAKE_SAID\"\n")
         os.chmod(self.bin / "ai", 0o755)

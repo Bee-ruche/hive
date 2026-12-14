@@ -84,6 +84,15 @@ mkdir -p "$base.roles" && [ ! -L "$base.roles" ] || cannot "$base.roles is not a
 work="$(mktemp -d "$base.roles/$role.XXXXXX")" || cannot "no room for the role's files"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/read" "$work/session" || cannot "no room for the role's files"
+bounded() {  # bounded SECONDS COMMAND…: the command, killed past SECONDS (124); bash alone, as cutter.sh's: macOS has no timeout
+  local seconds_="$1" pid_ waited_=0
+  shift
+  "$@" < /dev/null &
+  pid_=$!
+  while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do sleep 1; waited_=$((waited_ + 1)); done
+  if kill -0 "$pid_" 2>/dev/null; then kill "$pid_" 2>/dev/null; wait "$pid_" 2>/dev/null; return 124; fi
+  wait "$pid_"
+}
 plain() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 
 # What the role reads, made here by this script (the role has no shell, no git and no network of its own): files in
@@ -93,9 +102,9 @@ case "$role" in
     clone="$base.review.git"
     [ -d "$clone" ] || plain init --quiet --bare "$clone" > /dev/null 2>&1 || cannot "its clone could not be made"
     [ "$(plain --git-dir="$clone" rev-parse --is-bare-repository 2> /dev/null)" = true ] || cannot "$clone is not a bare clone of this script's"
-    published="$(timeout 120 git ls-remote --symref "https://github.com/$project" HEAD 2> /dev/null | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p')"
+    published="$(bounded 120 git ls-remote --symref "https://github.com/$project" HEAD 2> /dev/null | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p')"
     [[ "$published" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] || cannot "the project's published branch could not be read"
-    timeout 600 env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null --git-dir="$clone" fetch --quiet --no-tags "https://github.com/$project" \
+    bounded 600 env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null --git-dir="$clone" fetch --quiet --no-tags "https://github.com/$project" \
       "+refs/heads/$published:refs/heads/published" "$commit" < /dev/null > /dev/null 2>&1 || cannot "the project could not be fetched"
     plain --git-dir="$clone" cat-file -e "$commit^{commit}" 2> /dev/null || cannot "the project's clone does not hold the commit"
     plain --git-dir="$clone" diff --no-ext-diff --no-textconv --stat --patch "refs/heads/published...$commit" 2> /dev/null | head -c 4194304 > "$work/read/diff.txt"
@@ -103,7 +112,7 @@ case "$role" in
     hive_commit="$(plain -C "$hive_dir" rev-parse HEAD 2> /dev/null)"
     if [[ "$image" =~ ^hive-tool:[0-9a-f]{40}$ && "$hive_commit" =~ ^[0-9a-f]{40}$ ]] && docker image inspect "$image" > /dev/null 2>&1; then
       # (the volunteers' notes, read in the hive's tool image as the tick runs due: no account, no token, the network alone)
-      timeout 600 env MSYS_NO_PATHCONV=1 docker run --pull=never --rm --init --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
+      bounded 600 env MSYS_NO_PATHCONV=1 docker run --pull=never --rm --init --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
         --memory 2g --memory-swap 2g --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e HIVE_COMMIT="$hive_commit" \
         -e PROJECT="$project" -w /tmp "$image" sh -c 'git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" \
           && git clone --quiet --depth 1 --branch hive-state "https://github.com/$PROJECT" /tmp/state && python3 -I /tmp/hive/tools/hive/hive.py notes --state /tmp/state' \
@@ -124,10 +133,10 @@ case "$role" in
       [ ! -L "$clone" ] || cannot "$clone is a link: not a clone of this script's"
       [ -d "$clone" ] || plain init --quiet --bare "$clone" > /dev/null 2>&1 || cannot "its clone could not be made"
       [ "$(plain --git-dir="$clone" rev-parse --is-bare-repository 2> /dev/null)" = true ] || cannot "$clone is not a bare clone of this script's"
-      published="$(timeout 120 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c credential.helper= ls-remote --symref "https://github.com/$project" HEAD 2> /dev/null \
+      published="$(bounded 120 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c credential.helper= ls-remote --symref "https://github.com/$project" HEAD 2> /dev/null \
         | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p')"
       [[ "$published" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] || cannot "the project's published branch could not be read"
-      timeout 300 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c core.hooksPath=/dev/null \
+      bounded 300 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c core.hooksPath=/dev/null \
         -c credential.helper= --git-dir="$clone" fetch --quiet --no-tags --depth 1 \
         "https://github.com/$project" "+refs/heads/$published:refs/heads/published" < /dev/null > /dev/null 2>&1 || cannot "the project could not be fetched"
       pins="$(plain --git-dir="$clone" grep -h -o -i -E 'bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}' refs/heads/published \
