@@ -32693,6 +32693,11 @@ class TestTheBound(unittest.TestCase):
 
     SHARED = REGISTRY / "tools/hive/bounded.sh"
 
+    @classmethod
+    def setUpClass(cls):
+        if sys.platform == "win32":  # (Windows' own Python: os.kill ends a process, and the pids are bash's; MSYS2's python reads them)
+            raise unittest.SkipTest("bash's pids are read by a Python of bash's own (MSYS2, Cygwin)")
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -32821,7 +32826,8 @@ class TestTheRoles(unittest.TestCase):
         (self.bin / "ai").write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE/asked\"\npwd > \"$FAKE/where\"\n"
                                      "printf '%s\\n' \"${CLAUDE_CODE_GIT_BASH_PATH-(unset)}\" > \"$FAKE/gitbash\"\nprintf '%s\\n' \"$FAKE_SAID\"\n"
                                      "[ -z \"${FAKE_AI_ERR:-}\" ] || printf '%s\\n' \"$FAKE_AI_ERR\" >&2\n"
-                                     "[ -z \"${FAKE_AI_NOISE:-}\" ] || head -c 3000000 /dev/zero | tr '\\0' e >&2\nexit \"${FAKE_AI_EXIT:-0}\"\n")
+                                     "[ -z \"${FAKE_AI_NOISE:-}\" ] || head -c 3000000 /dev/zero | tr '\\0' e >&2\n"
+                                     "[ -z \"${FAKE_AI_LINGER:-}\" ] || sleep 30 &\nexit \"${FAKE_AI_EXIT:-0}\"\n")
         os.chmod(self.bin / "ai", 0o755)
         # The project on « GitHub »: its published branch stable, and a commit of its hive's branch (the acceptance read).
         upstream, work = self.tmp / "toy.git", self.tmp / "toy"
@@ -32902,6 +32908,11 @@ class TestTheRoles(unittest.TestCase):
         # (an AI that writes megabytes to its errors is not held by them, nor are they kept whole)
         code, said = self.role(answer, "reviewer", "--project", self.P, "--commit", self.C, more={"FAKE_AI_NOISE": "1"})
         self.assertEqual(code, 0, said)
+        # (an AI that leaves a program behind holding its errors open: its answer read once it ends, never held to the bound)
+        started = time.monotonic()
+        code, said = self.role(answer, "reviewer", "--project", self.P, "--commit", self.C, more={"FAKE_AI_LINGER": "1"})
+        self.assertEqual(code, 0, said)
+        self.assertLess(time.monotonic() - started, 25, "not held by what the AI left behind")
 
     def test_its_bound_is_the_hives_and_a_command_that_fails_under_it_ends_in_cannot(self):
         # (role.sh's bound is tools/hive/bounded.sh, beside it in the hive's clone: none there, nothing runs)
@@ -33601,9 +33612,12 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         digest = self.digest()
         # (a profile of letters beyond ASCII, as Roméo's: its case aside, an É as an é; another name refused; a short name, long)
         os.symlink(self.home, self.tmp / "Roméo")
+        bash_folds_utf8 = int(subprocess.run([shutil.which("bash"), "-c", "echo ${BASH_VERSINFO[0]}"], capture_output=True, text=True).stdout) >= 4
         for profile, more, code in ((f"{self.tmp}/ROMÉO", {}, 0), (f"{self.tmp}/roméo/", {}, 0), (f"{self.tmp}/ROMÈO", {}, 2), (f"{self.tmp}/Romeo", {}, 2),
                                     (f"{self.tmp}/ROMEO~1", {"FAKE_SHORT": "ROMEO~1", "FAKE_LONG": "Roméo"}, 0)):
             with self.subTest(profile=profile):
+                if "É" in profile and not bash_folds_utf8:
+                    continue  # (an older bash than 4, as macOS's own, folds ASCII alone: Windows' bashes are 5)
                 ran, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai",
                                         more={"OSTYPE": "msys", "USERPROFILE": profile, "HOME": str(self.tmp / "Roméo"), **more})
                 self.assertEqual(ran, code, err)

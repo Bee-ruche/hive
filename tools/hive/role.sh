@@ -226,15 +226,16 @@ extra=(--settings "$work/settings.json" --setting-sources local --permission-mod
 [ -z "$model" ] || extra+=(--model "$model")
 if [ -z "$decided" ]; then
 run_the_ai() {  # the AI's output to $said (fd 3), its errors kept to their first megabyte (the rest read and dropped, so that
-  # it never waits on a full pipe); its own exit code
+  # it never waits on a full pipe), by a reader it does not wait for: a program the AI left behind holding its errors open
+  # holds nothing here; its own exit code
   cd "$work/session" || exit 1
-  { "$ai" -p "$prompt" "${extra[@]}" 2>&1 1>&3 3>&-; } | { head -c 1000000 > "$work/err"; cat > /dev/null; } 3>&-
-  exit "${PIPESTATUS[0]}"
+  exec "$ai" -p "$prompt" "${extra[@]}" 2> >(head -c 1000000 > "$work/err"; cat > /dev/null) 1>&3 3>&-
 }
 # (bounded as what it runs: its process group, and on Windows its tree, killed past ROLE_SECONDS)
 bounded_group "$ROLE_SECONDS" run_the_ai < /dev/null 3> "$said" > /dev/null 2>&1; ran=$?
 [ "$ran" != 124 ] || cannot "the role's session ran out of its time"
 if [ "$ran" != 0 ]; then
+  sleep 1  # (the reader of its errors, a moment to write what the AI said last)
   # (what its AI said last, for the person and never the session: an AI not signed in where the scheduler runs it says so
   # only there. Its errors, then its output's end, printable, bounded, anything like a key cut short; .role-errors, which
   # controller-run.sh puts in .replies, where controller.sh show prints it. Whole lines alone: a line cut by the bound is
@@ -242,12 +243,12 @@ if [ "$ran" != 0 ]; then
   # letters and digits, are cut)
   ci() { local word_="$1" out_="" i_ c_; for ((i_ = 0; i_ < ${#word_}; i_++)); do c_="${word_:i_:1}"
     case "$c_" in [a-z]) out_+="[$c_$(printf '%s' "$c_" | tr '[:lower:]' '[:upper:]')]" ;; *) out_+="$c_" ;; esac; done; printf '%s' "$out_"; }
-  named="($(ci bearer)|$(ci basic)|$(ci token)|$(ci authorization)|$(ci password)|$(ci passwd)|$(ci secret)|$(ci api)[_-]?$(ci key)|$(ci cookie)|$(ci credential))"
-  scheme="(($(ci bearer)|$(ci basic)|$(ci token))[[:space:]]+)?"
+  named="($(ci bearer)|$(ci basic)|$(ci token)|$(ci authorization)|$(ci password)|$(ci passwd)|$(ci secret)|$(ci api)[_-]?$(ci key)|$(ci credential))"
+  scheme="(($(ci bearer)|$(ci basic)|$(ci digest)|$(ci token))[[:space:]]+)?"
   ends() { [ -f "$1" ] || return 0; if [ "$(wc -c < "$1" | tr -d ' ')" -gt "$2" ]; then "$3" -c "$2" "$1" | sed "$4"; else cat "$1"; fi; }
   { printf '%s role %s: its AI ended in error; what it said last:\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$role"
     { ends "$work/err" 2000 head '$d'; echo; ends "$said" 600 tail 1d; } | tr -c '[:print:]\n' ' ' \
-      | sed -E "s/([A-Za-z0-9_-]*$named[A-Za-z0-9_-]*)(\"?[[:space:]]*[=:][[:space:]]*\"?|[[:space:]]+)$scheme[^[:space:]\"',;]+/\\1\\3.../g" \
+      | sed -E "s/([A-Za-z0-9_-]*$named[A-Za-z0-9_-]*)(\"?[[:space:]]*[=:][[:space:]]*|[[:space:]]+)$scheme(\"[^\"]*\"|[^[:space:]\"',;]+)/\\1\\3.../g; s/($(ci cookie):?).*/\\1 .../" \
       | sed -E 's/(sk-[A-Za-z]{0,3})[A-Za-z0-9_-]{6,}/\1.../g; s/(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/\1.../g' \
       | sed -E 's/([A-Za-z0-9]{4})[A-Za-z0-9_-]{24,}/\1.../g' \
       | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300

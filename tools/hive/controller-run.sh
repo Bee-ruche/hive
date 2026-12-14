@@ -52,7 +52,9 @@ main() {
         # writes them (under LC_ALL=C, an é comes out twice encoded); then the case aside, an É as an é: bash's own lower
         # case, in a UTF-8 locale)
         profile="$(LC_ALL= cygpath -m -l "$USERPROFILE" 2>/dev/null)" home_said="$(LC_ALL= cygpath -m -l "$HOME" 2>/dev/null)"
-        lower_case() { local LC_ALL=C.UTF-8; printf '%s' "${1,,}"; }
+        lower_case() {  # (bash 4 and later, as Git Bash's, MSYS2's and Cygwin's: an É as an é; an older bash, ASCII alone)
+          if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then local LC_ALL=C.UTF-8; eval 'printf "%s" "${1,,}"'; else printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; fi
+        }
         [ -n "$profile" ] && [ -n "$home_said" ] && [ "$(lower_case "${profile%/}")" = "$(lower_case "${home_said%/}")" ] \
           || stop "CANNOT home: HOME ($HOME) is not the Windows profile ($USERPROFILE), which Claude Code reads as the ~ of the session's rules: take out the HOME you set, or set it to the profile, and run Git Bash, not Cygwin, whose HOME is /home (docs/controller.md, \"One home, on Windows\")"
       fi ;;
