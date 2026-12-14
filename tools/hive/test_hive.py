@@ -117,6 +117,17 @@ def on_tty(argv, env, answer="", timeout=180):
     os.read(ready, 1)
     os.close(ready)
     os.write(master, answer.encode())
+
+    def drain():  # (what the command writes to its terminal, read as it comes: macOS's is small, and a full one stops it)
+        while True:
+            try:
+                if not os.read(master, 4096):
+                    return
+            except OSError:
+                return
+    import threading
+    reading = threading.Thread(target=drain, daemon=True)
+    reading.start()
     try:
         out, err = ran.communicate(timeout=timeout)
     finally:
