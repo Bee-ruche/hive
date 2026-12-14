@@ -212,7 +212,9 @@ gate() {  # gate OUT: cut-check run on $work/in; sets checked (its CHECKED line)
   [ -n "$ending" ] || line CANNOT "" "the gate did not end (what the container said: $notes/gate.err)" 2
   # (the tool's own error line, « hive: <its sentence> », printable and bounded by it: a proposal that does not read is the
   # cutter's to mend, as a refusal is; any other is not)
-  told="$(grep -a -E '^hive: [ -~]{1,420}$' "$out" | tail -n 1)"
+  # (the length in bash, not in the pattern: macOS's grep takes no repetition above 255)
+  told="$(grep -a -E '^hive: [ -~]+$' "$out" | tail -n 1)"
+  [ "${#told}" -le 426 ] || told=""
   if [ "$ending" != "== 0" ] && ! printf '%s\n' "$said" | grep -q '^REFUSED ' && [ -n "$told" ]; then
     printf '%s\n' "$told"
     case "$told" in

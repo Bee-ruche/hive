@@ -96,11 +96,18 @@ def on_tty(argv, env, answer="", timeout=180):
 
     def take_the_terminal():
         os.setsid()
-        os.close(os.open(name, os.O_RDWR))  # (the first terminal a session leader opens is its controlling one)
+        terminal = os.open(name, os.O_RDWR)  # (on Linux, the first terminal a session leader opens is its controlling one;
+        try:                                # on macOS and the BSDs, the one it asks for: TIOCSCTTY)
+            import fcntl
+            import termios
+            fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
+        except (ImportError, AttributeError, OSError):
+            pass
+        os.close(terminal)
     ran = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                            preexec_fn=take_the_terminal)
+    os.write(master, answer.encode())  # (written while this end still holds the terminal open: macOS refuses it after)
     os.close(slave)
-    os.write(master, answer.encode())
     try:
         out, err = ran.communicate(timeout=timeout)
     finally:
@@ -23684,7 +23691,7 @@ class TestTheMeasure(Base):
                 str(repo), tip, [{"id": "t-1", "files": ["lib/a.c"]}])
         self.assertIn("NOTE fake-t-1-empty: the judge failed on it", out.getvalue())
 
-    TRIAL = f"size=1m,nr_inodes=16,mode=0700,nosuid,nodev,uid={os.getuid()},gid={os.getgid()}"
+    TRIAL = f"size=1m,nr_inodes=16,mode=0700,nosuid,nodev,uid={getattr(os, 'getuid', lambda: 0)()},gid={getattr(os, 'getgid', lambda: 0)()}"  # (no uid on Windows, where the class is not run)
     TRIAL_REFUSED = "the trial mount failed: mount of an execution's tmpfs failed (root or sudo -n required): permission denied"
 
     def trial(self, answers, euid, mounted=()):
