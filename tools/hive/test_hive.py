@@ -27137,17 +27137,25 @@ class TestTheDoctorAndTheMembers(Base):
                 code, lines = self.run_doctor("--network")
                 self.assertEqual(self.word(lines, "rulesets-branches"), word, "GitHub says whether the account asking may bypass it")
         del self.github["repos/Bee-ruche/toy/rulesets/1"]["current_user_can_bypass"]
-        # (where GitHub shows the bypass list, as to an admin's account: jsmnRustBee's names the admin role, always)
-        for actors, word in (([{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}], "OK"),
-                             ([{"actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "always"}], "OK"),
-                             ([{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}], "NOTE"),
-                             ([{"actor_id": 1, "actor_type": "RepositoryRole", "bypass_mode": "always"}], "NOTE"),
-                             ([{"actor_id": 9, "actor_type": "Integration", "bypass_mode": "always"}], "NOTE")):
-            with self.subTest(actors=actors):
-                self.github["repos/Bee-ruche/toy/rulesets/1"]["bypass_actors"] = actors
-                code, lines = self.run_doctor("--network")
-                self.assertEqual(self.word(lines, "rulesets-branches"), word, lines)
+        # (a bypass list GitHub shows, as to an admin's account (jsmnRustBee's names the admin role, always), is not counted: which
+        # role the account that makes the branch holds is not the doctor's to tell; current_user_can_bypass alone is GitHub's word)
+        self.github["repos/Bee-ruche/toy/rulesets/1"]["bypass_actors"] = [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.word(lines, "rulesets-branches"), "NOTE", lines)
         del self.github["repos/Bee-ruche/toy/rulesets/1"]["bypass_actors"]
+        # (a rule the doctor does not read, on a ruleset that covers the branches: said, never read as none)
+        self.github["repos/Bee-ruche/toy/rulesets/1"]["rules"] = [{"type": "update"}, {"type": "branch_name_pattern"}]
+        code, lines = self.run_doctor("--network")
+        self.assertIn("\"only the hive branches move\" holds rules the doctor does not read on publish/* (publish.sh's): branch_name_pattern",
+                      self.text(lines, "rulesets-branches"))
+        self.github["repos/Bee-ruche/toy/rulesets/1"]["rules"] = [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}]
+        # (a ruleset that cannot be read keeps what the others said)
+        self.ruleset(6, "unread", ["~ALL"], [], ["creation"])
+        self.github["repos/Bee-ruche/toy/rulesets/6"] = None
+        code, lines = self.run_doctor("--network")
+        self.assertEqual([word for word, _ in self.said(lines, "rulesets-branches")], ["NOTE", "CANNOT"], lines)
+        self.github["repos/Bee-ruche/toy/rulesets?per_page=100"].pop()
+        del self.github["repos/Bee-ruche/toy/rulesets/6"]
         self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/[mh]ain"]
         code, lines = self.run_doctor("--network")
         self.assertEqual(self.said(lines, "rulesets-branches"), [("CANNOT", "the ruleset 1 names branches by a class ([...]), which the doctor "
@@ -32634,6 +32642,8 @@ class TestTheRoles(unittest.TestCase):
     def role(self, said, *argv, more=None, script=None):
         (self.home / ".hive/controller/bee-ruche__toy.conf").write_text("ai=ai\nmodel_reviewer=claude-opus-5-5\n")
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), "FAKE_SAID": said,
+               # (« GitHub » for the pin reader's fetch, which reads none of the person's configuration: git's own, given here)
+               "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{self.tmp / 'toy.git'}.insteadOf", "GIT_CONFIG_VALUE_0": f"https://github.com/{self.P}",
                **(more or {})}
         ran = subprocess.run([shutil.which("bash"), str(script or REGISTRY / "tools/hive/role.sh"), *argv], env=env, capture_output=True,
                              text=True, timeout=120)
@@ -33166,7 +33176,7 @@ with open(os.path.join(os.environ["FAKE"], "ai.log"), "a") as log:
 with open(os.path.join(os.environ["FAKE"], "gitbash"), "w") as kept:
     kept.write(os.environ.get("CLAUDE_CODE_GIT_BASH_PATH", "(unset)"))
 with open(os.path.join(os.environ["FAKE"], "env.json"), "w") as kept:
-    json.dump({name: os.environ.get(name) for name in ("GH_CONFIG_DIR", "PATH", "GH_TOKEN", "GITHUB_TOKEN")}, kept)
+    json.dump({name: os.environ.get(name) for name in ("GH_CONFIG_DIR", "PATH", "GH_TOKEN", "GITHUB_TOKEN", "GH_DEBUG", "SSLKEYLOGFILE", "GIT_DIR", "DOCKER_CONFIG")}, kept)
 time.sleep(int(os.environ.get("FAKE_AI_SLEEP", "0")))
 if "FAKE_AI_SAY_FILE" in os.environ:
     sys.stdout.write(open(os.environ["FAKE_AI_SAY_FILE"]).read())
@@ -33275,12 +33285,23 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         os.chmod(folder / "gh", 0o755)
         self.conf(gh=str(folder / "gh"), gh_config_dir=str(config))
         code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai",
-                                 more={"GH_TOKEN": "ghp_SECRETSECRET", "GITHUB_TOKEN": "ghp_SECRETSECRET", "GH_CONFIG_DIR": str(self.tmp / "elsewhere")})
+                                 more={"GH_TOKEN": "ghp_SECRETSECRET", "GITHUB_TOKEN": "ghp_SECRETSECRET", "GH_CONFIG_DIR": str(self.tmp / "elsewhere"),
+                                       "GH_DEBUG": "api", "SSLKEYLOGFILE": str(self.tmp / "keys"), "GIT_DIR": str(self.tmp / "elsewhere"),
+                                       "DOCKER_CONFIG": str(self.tmp / "elsewhere")})
         self.assertEqual(code, 0, err)
         seen = json.loads((self.tmp / "env.json").read_text())
         self.assertEqual(seen["GH_CONFIG_DIR"], str(config), "the config's gh_config_dir, never the caller's")
         self.assertEqual(seen["PATH"].split(":")[0], str(folder), "the config's gh first on PATH: gh is that one for every script")
         self.assertEqual((seen["GH_TOKEN"], seen["GITHUB_TOKEN"]), (None, None), "no token of the caller's: gh's own folder says the account")
+        self.assertEqual((seen["GH_DEBUG"], seen["SSLKEYLOGFILE"], seen["GIT_DIR"], seen["DOCKER_CONFIG"]), (None, None, None, None),
+                         "nothing of the caller's that traces gh (GH_DEBUG would put its traffic in what a script tells the session), "
+                         "keeps its keys or sends git or Docker elsewhere")
+        # (the very list the tick unsets: the two held to each other)
+        def unset(path):
+            text = path.read_text()
+            found = re.search(r"builtin unset (GH_HOST[^\n]*\\\n[^\n]*)", text)
+            return set(found.group(1).replace("\\", " ").split())
+        self.assertEqual(unset(REGISTRY / "tools/hive/controller-run.sh"), unset(REGISTRY / "tools/hive/controller-tick.sh"))
         self.conf(gh=str(folder / "gh"))
         code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai", more={"GH_CONFIG_DIR": str(self.tmp / "elsewhere")})
         self.assertEqual((code, json.loads((self.tmp / "env.json").read_text())["GH_CONFIG_DIR"]), (0, None),

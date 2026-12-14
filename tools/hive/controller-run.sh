@@ -93,9 +93,14 @@ main() {
   # session's gh answered as the machine's other account, which could not push, and the publication was refused.)
   conf_gh="$(grep -a -m 1 '^gh=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
   conf_dir="$(grep -a -m 1 '^gh_config_dir=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
-  unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST GH_REPO GH_CONFIG_DIR
+  # (the very list the tick unsets, controller-tick.sh's, the tests holding the two to each other: no variable of the caller's
+  # that would send gh, git or Docker elsewhere, trace them, or keep their traffic's keys; a proxy the machine names is kept)
+  for rule in $(builtin compgen -e); do case "$rule" in GIT_*) builtin unset "$rule" ;; esac; done
+  builtin unset GH_HOST GH_REPO GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_FORCE_TTY GH_PAGER PAGER \
+    CLICOLOR_FORCE GH_CONFIG_DIR DOCKER_CONFIG SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE OPENSSL_CONF CURL_CA_BUNDLE REQUESTS_CA_BUNDLE
   if [ -n "$conf_dir" ]; then
-    [ -d "$conf_dir" ] && [ ! -L "$conf_dir" ] || stop "the config's gh_config_dir is not a folder of this machine"
+    [[ "$conf_dir" == /* || "$conf_dir" =~ ^[A-Za-z]:/ ]] && [ -d "$conf_dir" ] && [ ! -L "$conf_dir" ] \
+      || stop "the config's gh_config_dir is not a folder of this machine, by its whole path"
     export GH_CONFIG_DIR="$conf_dir"
   fi
   if [ -n "$conf_gh" ]; then

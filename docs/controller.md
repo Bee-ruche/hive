@@ -425,7 +425,8 @@ the published branch or .github/; give a token to a container.
 
 **Its environment.** The hive: `~/.hive/controller/hive` at the commit the tick took (its scripts, this document, the
 cutter's guide `.claude/skills/bee-cutter/`). GitHub: the config's `gh`, its folder put first on PATH by `controller-run.sh`,
-and `GH_CONFIG_DIR` set to the config's `gh_config_dir` when it has one (none of the caller's tokens or hosts), so that
+and `GH_CONFIG_DIR` set to the config's `gh_config_dir` when it has one, by its whole path (none of the caller's
+tokens or hosts, nor anything that traces gh or sends git or Docker elsewhere: the very list the tick unsets), so that
 every script the session runs, and every role, asks and writes as the config's account, the one the tick checked this
 very hour; git's pushes go through gh's own credential helper, the same account. (Real run 4: before this, the session's
 `publish.sh` ran gh as the machine's other account, which could only pull, and the publication was refused.) `publish.sh`,

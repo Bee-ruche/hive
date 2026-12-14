@@ -12688,26 +12688,22 @@ def ruleset_names(pattern, ref):
     return re.fullmatch(regex, ref) is not None
 
 
-BYPASS_ROLES = (2, 4, 5)  # GitHub's repository roles a ruleset's bypass list names by number: write, maintain, admin
-
-
-def role_bypasses(actors):
-    """Whether a ruleset's bypass list (where GitHub shows it: to an admin's account, never to the doctor's none) lets a
-    repository's role always bypass it, a role the architect's account holds (admin, maintain or write: it pushes), or
-    the organization's admins: then the branches the hive's tools make are made all the same."""
-    return isinstance(actors, list) and any(
-        isinstance(actor, dict) and actor.get("bypass_mode") == "always"
-        and (actor.get("actor_type") == "OrganizationAdmin" or (actor.get("actor_type") == "RepositoryRole" and actor.get("actor_id") in BYPASS_ROLES))
-        for actor in actors)
+# The rules of a ruleset that act on a branch's moves once it is made, or on what merges into it: none stops publish.sh or the
+# cutter making their branch at a commit the repository holds, or deleting it once merged. Any other rule than these and
+# RULESET_BLOCKS is one the doctor does not read, said as such.
+RULES_ON_MOVES = ("update", "non_fast_forward", "required_linear_history", "pull_request", "required_status_checks", "required_deployments",
+                  "merge_queue")
 
 
 def doctor_rulesets(out, seen):
     """With --network, the repository's active rulesets on branches, as GitHub's public API gives them (no account): a
     NOTE when one restricts the creation or the deletion of a branch the hive's tools make (HIVE_MADE_BRANCHES) and does
-    not leave it out, unless GitHub says the account asking may bypass it. Never WRONG: the bypass list, which the guide
-    also allows, is shown to the repository's admins alone, and a doctor with no account cannot tell that an account in
-    it makes the branch; the remedy said is the exclusion, which it can read. CANNOT when they cannot be read whole (a
-    list of RULESETS_PAGE or more, a pattern with a class)."""
+    not leave it out, or holds a rule the doctor does not read (not RULESET_BLOCKS nor RULES_ON_MOVES), unless GitHub says
+    the account asking may bypass it (current_user_can_bypass, which it answers an account alone: the doctor counts no
+    role of a bypass list, whose account it cannot tell). Never WRONG: the bypass list, which the guide also allows, is
+    shown to the repository's admins alone, and a doctor with no account cannot tell that an account in it makes the
+    branch; the remedy said is the exclusion, which it can read. CANNOT, besides what it found, for each ruleset it cannot
+    read (a pattern with a class, an answer that does not read), and when the list cannot be read whole."""
     if seen.config is None:
         out.say("CANNOT", "rulesets-branches", "the settings do not load")
         return
@@ -12728,33 +12724,39 @@ def doctor_rulesets(out, seen):
     if len(active) > RULESETS_READ_MOST:
         out.say("CANNOT", "rulesets-branches", f"{len(active)} active rulesets on branches: the doctor reads {RULESETS_READ_MOST} at most")
         return
-    found = []
+    found, unread = [], []
     for entry in active:
         ruleset = doctor_github(f"repos/{repo}/rulesets/{entry['id']}")
         conditions = ruleset.get("conditions") if isinstance(ruleset, dict) else None
         names = conditions.get("ref_name") if isinstance(conditions, dict) else None
         rules = ruleset.get("rules") if isinstance(ruleset, dict) else None
         if not isinstance(names, dict) or not isinstance(rules, list) or ruleset.get("id") != entry["id"]:
-            out.say("CANNOT", "rulesets-branches", f"GitHub's answer about the ruleset {entry['id']} could not be read")
-            return
-        blocks = sorted({rule.get("type") for rule in rules if isinstance(rule, dict)} & set(RULESET_BLOCKS))
+            unread.append(f"GitHub's answer about the ruleset {entry['id']} could not be read")
+            continue
+        types = {rule.get("type") if isinstance(rule, dict) else None for rule in rules}
+        blocks = sorted(types & set(RULESET_BLOCKS))
+        others = sorted(str(kind)[:40] for kind in types - set(RULESET_BLOCKS) - set(RULES_ON_MOVES))
+        if not (blocks or others) or ruleset.get("current_user_can_bypass") == "always":
+            continue
         include = [p for p in names.get("include") or [] if isinstance(p, str)]
         exclude = [p for p in names.get("exclude") or [] if isinstance(p, str)]
-        if not blocks or ruleset.get("current_user_can_bypass") == "always" or role_bypasses(ruleset.get("bypass_actors")):
-            continue
         if any("[" in p for p in include + exclude):
-            out.say("CANNOT", "rulesets-branches", f"the ruleset {entry['id']} names branches by a class ([...]), which the doctor does not read")
-            return
+            unread.append(f"the ruleset {entry['id']} names branches by a class ([...]), which the doctor does not read")
+            continue
+        name = safe_text(str(ruleset.get("name", entry["id"])))[:80]
         for branches, ref, maker in HIVE_MADE_BRANCHES:
             if any(ruleset_names(p, ref) for p in include) and not any(ruleset_names(p, ref) for p in exclude):
-                name = safe_text(str(ruleset.get("name", entry["id"])))[:80]
-                found.append(f"\"{name}\" restricts the {' and '.join(blocks)} of {branches} ({maker}'s)")
+                said = [f"restricts the {' and '.join(blocks)} of {branches} ({maker}'s)"] if blocks else []
+                said += [f"holds rules the doctor does not read on {branches} ({maker}'s): {', '.join(safe_text(kind) for kind in others)}"] if others else []
+                found.append(f"\"{name}\" " + " and ".join(said))
     if found:
         out.say("NOTE", "rulesets-branches", "; ".join(found) + ": GitHub refuses the branch the hive's tool makes, unless the account that "
                 "makes it is in that ruleset's bypass list, which GitHub shows its admins alone (the doctor cannot see it, and says this "
                 "line while the rule covers them). Leave " + " and ".join(f"refs/heads/{branches}" for branches, _, _ in HIVE_MADE_BRANCHES)
                 + f" out of that ruleset, in its exclusions ({WHO_PUSHES})")
-    else:
+    for said in unread:
+        out.say("CANNOT", "rulesets-branches", said)
+    if not found and not unread:
         out.say("OK", "rulesets-branches", f"{len(active)} active ruleset(s) on branches read: none restricts the creation or deletion of "
                 + " or ".join(branches for branches, _, _ in HIVE_MADE_BRANCHES))
 

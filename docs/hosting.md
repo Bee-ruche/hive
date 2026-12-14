@@ -234,11 +234,13 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `rulesets-branches`: CANNOT unless the command is given `--network`. With it, the repository's active rulesets on
   branches (20 at most, from one page of GitHub's list) are asked of GitHub's public API, with no account: a NOTE when
   one restricts the creation or the deletion of `publish/*` (`publish.sh`'s) or `cutter/*` (the cutter's) and does not
-  leave it out, unless GitHub says the account asking may bypass it, or shows a bypass list that lets the admin,
-  maintain or write role, or the organization's admins, always bypass it. Never WRONG: an account in the ruleset's bypass
+  leave it out, or holds a rule it does not read (one that acts neither on a branch's moves once made nor on its
+  creation or deletion: `branch_name_pattern`, for one), unless GitHub says the account asking may bypass it (its word to
+  an account alone; a bypass list's roles are not counted, whose holder the doctor cannot tell). Never WRONG: an account in the ruleset's bypass
   list makes the branch all the same, and the bypass list is shown to the repository's admins alone, so the doctor
   cannot tell; the remedy it says is the exclusion, `refs/heads/publish/*` and `refs/heads/cutter/*`. OK when none
-  restricts them; CANNOT when GitHub's answers cannot be read whole (a page full, a pattern with a class `[...]`). The
+  restricts them; CANNOT when GitHub's list cannot be read whole (a page full), and, beside what it found, for each
+  ruleset it cannot read (an answer that does not read, a pattern with a class `[...]`). The
   controller's daily reading does not retry it by the hour, as it does not the repository's other settings.
 - `actions-permissions`, `workflow-permissions`, `pull-requests` and `rulesets`: CANNOT. They are settings of the
   repository on GitHub, which the hive reads with no account ("The repository's settings", below).

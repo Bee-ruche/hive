@@ -118,13 +118,18 @@ case "$role" in
       # (--from the project's own pin: the one commit the « uses: » lines of its published branch name, read here, so that
       # no session points the reader at another start, the hive's first commit to cap the diff; --to a commit of the hive's
       # main as the tick last fetched it, never one off it)
-      clone="$base.review.git"
+      # (its own clone, apart from the reviewer's; fetched with no configuration of the person's, no credential and
+      # no prompt (a project gone private is not asked for), its published branch's last commit alone, in its time)
+      clone="$base.pin.git"
+      [ ! -L "$clone" ] || cannot "$clone is a link: not a clone of this script's"
       [ -d "$clone" ] || plain init --quiet --bare "$clone" > /dev/null 2>&1 || cannot "its clone could not be made"
       [ "$(plain --git-dir="$clone" rev-parse --is-bare-repository 2> /dev/null)" = true ] || cannot "$clone is not a bare clone of this script's"
-      published="$(timeout 120 git ls-remote --symref "https://github.com/$project" HEAD 2> /dev/null | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p')"
+      published="$(timeout 120 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c credential.helper= ls-remote --symref "https://github.com/$project" HEAD 2> /dev/null \
+        | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p')"
       [[ "$published" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] || cannot "the project's published branch could not be read"
-      timeout 600 env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null --git-dir="$clone" fetch --quiet --no-tags "https://github.com/$project" \
-        "+refs/heads/$published:refs/heads/published" < /dev/null > /dev/null 2>&1 || cannot "the project could not be fetched"
+      timeout 300 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c core.hooksPath=/dev/null \
+        -c credential.helper= --git-dir="$clone" fetch --quiet --no-tags --depth 1 \
+        "https://github.com/$project" "+refs/heads/$published:refs/heads/published" < /dev/null > /dev/null 2>&1 || cannot "the project could not be fetched"
       pins="$(plain --git-dir="$clone" grep -h -o -i -E 'bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}' refs/heads/published \
         -- .github/workflows 2> /dev/null | sed 's/.*@//' | sort -u | head -n 5)"
       [ "$pins" = "$from" ] || cannot "--from is not the project's pin (the « uses: » lines of its published branch name: $(printf '%s' "${pins:-none}" | tr '\n' ' '))"
