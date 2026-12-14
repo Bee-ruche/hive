@@ -242,7 +242,7 @@ jobs:
           persist-credentials: false
       - name: MSYS2's own python, git and jq (Windows)
         if: runner.os == 'Windows'
-        run: pacman -S --noconfirm --needed python git jq
+        run: pacman -S --noconfirm --needed python git jq diffutils  # (diffutils: cmp, which Git Bash has and MSYS2's base not)
       - name: What this machine runs the scripts with
         run: |
           echo "bash: $BASH ($BASH_VERSION), OSTYPE $OSTYPE"
