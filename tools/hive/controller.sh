@@ -162,6 +162,7 @@ case "$command" in
     [ $# -eq 1 ] && [[ "$1" =~ ^[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}$ ]] || stop "retry takes the item's key, as its DUE line's key= field gives it"
     [ ! -L "$base.told-new" ] || stop "$base.told-new is a link: not a file of the controller's"
     printf 'retry %s\n' "$1" >> "$base.told-new" || stop "it could not be written"
+    rm -f "$base.unjournaled"  # (and the sessions that queued no key forgotten: the next tick wakes it at once)
     echo "the next tick takes $1 out of what is told: the session is woken for it again, if due still names it" ;;
   show)
     [ $# -eq 0 ] || stop "show takes the project alone"
@@ -186,6 +187,11 @@ case "$command" in
         10) echo "That tick found work, and woke the session." ;;
         *) echo "That tick failed (exit $code): the lines below say why." ;;
       esac
+      # (the sessions that queued no key, counted by controller-run.sh: from two in a row, it wakes the session less often)
+      if [ -f "$base.unjournaled" ] && [ ! -L "$base.unjournaled" ] && read -r misses_ _ < "$base.unjournaled" && [[ "$misses_" =~ ^[0-9]{1,4}$ ]] \
+        && [ "$misses_" -ge 2 ]; then
+        echo "The last $misses_ sessions, woken for the same items, told nothing: it is woken for them less often (an hour, then longer, a day at most) until they, the hive or the config change; controller.sh retry <owner/name> <key> wakes it at the next tick."
+      fi
     fi
     if [ -f "$base.seen/orders" ]; then
       alone="$(grep -E '^(publish|revert|cut|records_cross|regressions|recut_released|pin)=yes$' "$base.seen/orders" | cut -d= -f1 | tr '\n' ' ')"
