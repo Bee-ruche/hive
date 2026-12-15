@@ -276,6 +276,9 @@ One limit today:
    - Linux: git, and Docker Engine with its buildx component (`docker buildx version` answers): Ubuntu's own
      `docker.io` leaves it out, `sudo apt install docker-buildx` adds it (`docker-buildx-plugin` with Docker's own
      packages). The launcher says so too, before any build.
+     Docker on Linux, unlike Docker Desktop, reads a folder bound into a container through its modes: the launcher
+     makes what it binds for its containers that run as another user (its copy of a hand-over, the protocol's tools)
+     readable by all, and writable by you alone.
 
    Docker Desktop's licence terms are yours to check.
 2. **Fork the project** under your own personal account, with its default branch only ("Set it up once", step 1).

@@ -290,6 +290,17 @@ while [ $# -gt 0 ]; do
   esac
 done
 shift  # the image
+# As native Linux Docker does (Docker Desktop does not): a container of another uid than the owner's reads a bound
+# folder of the owner's through its modes alone. One run as 65534 is refused a source that others cannot read.
+case " ${full[*]} " in *" --user 65534:65534 "*)
+  while IFS= read -r m; do
+    src=$(printf '%s\n' "$m" | sed -n 's|^type=bind,source=\([^,]*\),.*|\1|p')
+    [ -n "$src" ] && [ -e "$src" ] || continue
+    if [ -n "$(find "$src" \( -type d ! -perm -o=rx \) -o \( -type f ! -perm -o=r \) 2>/dev/null | head -n 1)" ]; then
+      echo "stub docker: permission denied: $src is not readable by 65534 (native Linux Docker reads it through its modes)" >&2; exit 126
+    fi
+  done < "$S/mounts" ;;
+esac
 # (The sandbox's command under its deadline, the launcher's own shell script: kept, and the command played as given.)
 if [ "$role" = sandbox ] && [ $# -ge 5 ] && [ "$1 $2 $4" = "sh -c hive-deadline" ]; then
   printf '%s' "$3" > "$S/deadline-script.sandbox"; printf '%s\n' "$5" > "$S/deadline.sandbox"; shift 5
@@ -1717,6 +1728,13 @@ case_ready "ready: the ask pushed, ASKED then the held THEN line" "$GOOD" eval \
 check "ready: hand-over-check run on a copy, read-only, in a container that never sees the clone" eval \
   'grep -q "^type=bind,source=$HOME/.hive/push/.copy.[A-Za-z0-9]*,target=/hive/handover,readonly\$" "$STUB_DIR/mounts.check" && ! grep -q "/work\|$CLONE" "$STUB_DIR/mounts.check" \
    && grep -qx "python3 -I /hive/protocol/tools/hive/hive.py hand-over-check --project Bee-ruche/toy --login alice --hand-over /hive/handover" "$STUB_DIR/args.check"'
+# Under a umask of 077 (the copy's folder 0700, its files 0600): the check, which runs as 65534, reads the copy all the same,
+# as native Linux Docker reads a bound folder through its modes (the stub refuses one that others cannot read).
+GOOD077=$(hand_over ready hive/ready "$ASK")
+umask 077
+case_ready "ready under a umask of 077: the hand-over's copy made readable to its check, writable by its owner alone" "$GOOD077" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(fork_ref hive/ready)" = "$ASK" ]'
+umask 022
 
 bad() {  # <name> <a change of the good hand-over's folder, as shell> <the line's beginning>
   local dir
@@ -2431,6 +2449,10 @@ STUB_CONTEXT_HOST=tcp://example.com:2376 launch hive next --project Bee-ruche/to
 check "refused: Docker's current context on another machine" eval 'refused 2 "Docker'"'"'s current context names a daemon" && nothing_ran'
 STUB_CONTEXT_HOST=npipe:////./pipe/docker_engine STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "Docker Desktop's own pipe taken" eval '[ "$CODE" -eq 0 ]'
+chmod 700 "$PROTOCOL/tools/hive" && chmod 600 "$PROTOCOL/tools/hive/hive.py"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "the protocol's tools left the owner's alone by a umask of 077: made readable by all, writable by no one else" eval \
+  '[ "$CODE" -eq 0 ] && [ -n "$(find "$PROTOCOL/tools/hive" -maxdepth 0 -perm -o=rx ! -perm -o=w)" ] && [ -n "$(find "$PROTOCOL/tools/hive/hive.py" -perm -o=r ! -perm -o=w)" ]'
 STUB_NO_BUILDX=1 launch hive next --project Bee-ruche/toy --login alice
 check "refused: a Docker with no buildx, before any build, with the person's fix" eval 'refused 2 "Docker'"'"'s buildx component is missing" && case "$ERR" in *"sudo apt install docker-buildx;"*) true ;; *) false ;; esac && ! grep -q "^build " "$STUB_DIR/calls" && nothing_ran'
 

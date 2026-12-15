@@ -642,6 +642,13 @@ needs_own() {  # the needs' folder and the two above it: the user's own, written
 
 [ -d "$PROTOCOL/.git" ] && [ -f "$PROTOCOL/tools/hive/hive.py" ] || die "the hive's protocol is not at $PROTOCOL: take it as the guide's « The run » says"
 PROTOCOL_TOOLS=$(below_hive "$PROTOCOL/tools/hive" "the protocol's tools") || exit 2
+# The protocol's tools are bound for containers that run as 65534 (the gate, the check, names, needs), and native Linux
+# Docker reads a bound folder through its modes (Docker Desktop does not): each is made readable by all, public code, if
+# a umask of 077 left it the owner's alone. Nothing is made writable.
+if [ -n "$(find "$PROTOCOL_TOOLS" \( -type d ! -perm -o=rx \) -o \( -type f ! -perm -o=r \) 2>/dev/null | head -n 1)" ]; then
+  chmod -R a+rX "$PROTOCOL_TOOLS" 2>/dev/null \
+    || die "the protocol's tools ($PROTOCOL_TOOLS) are not readable by the containers that run as another user, and could not be made so: chmod -R a+rX that folder, then run the command again"
+fi
 HERE=$(pwd -P)
 if [ -d "$CLONE" ]; then CLONE_REAL=$(cd -P "$CLONE" && pwd -P); else CLONE_REAL="$CLONE"; fi
 if [ "$COMMAND" != refresh ] && [ "$COMMAND" != needs ] && [ "$COMMAND" != status ]; then
@@ -1236,6 +1243,10 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
     cp "$SLOT/handover.bundle" "$copy/handover.bundle" || refuse_hand_over "the hand-over could not be copied"
   fi
   [ "$(ls -A "$SLOT" | sort | tr '\n' ' ')" = "$(ls -A "$copy" | sort | tr '\n' ' ')" ] || refuse_hand_over "the slot holds another file than the hand-over's own"
+  # The check runs as 65534, and native Linux Docker reads a bound folder through its modes (Docker Desktop does not): the
+  # copy is made readable by all and writable by its owner alone (a folder mktemp made 0700, files the tool wrote 0600).
+  chmod 755 "$copy" && chmod 644 "$copy/handover.txt" && { [ ! -f "$copy/handover.bundle" ] || chmod 644 "$copy/handover.bundle"; } \
+    || refuse_hand_over "the hand-over's copy could not be made readable to its check"
   empty_slot
   txt=$(sha256 "$copy/handover.txt")
   read_hand_over "$copy/handover.txt"
