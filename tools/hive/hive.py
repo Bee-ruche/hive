@@ -11619,7 +11619,7 @@ def cmd_bootstrap(args):
 # The architect's progress page (doctor --page <folder>): one static index.html, read-only, made from what the doctor's
 # checks found and said, in the five steps of docs/architect.md ("Your path, in five steps"). Nothing in it acts: its one
 # script copies a command to the clipboard, allowed by its hash in the page's Content-Security-Policy; it loads nothing.
-# Every text in it is escaped; it names no account, no token and no e-mail (the doctor's lines name none).
+# Every text in it is escaped; it names no token, no e-mail and no member's number (the repository's owner/name alone).
 
 PROGRESS_SCRIPT = ('document.querySelectorAll("button[data-copy]").forEach(function (b) {'
                    ' b.hidden = false;'
@@ -11669,32 +11669,35 @@ def progress_steps(out, seen):
 
     config = seen.config or {}
     repository = config.get("repo") or seen.repository
-    clone = "<the clone>"
-    hive_ = "python3 -I ~/.hive/architect/tools/hive/hive.py"
-    doctor_line = f"{hive_} doctor --project {repository} --repo {clone} --network --gh --page ~/.hive/progress"
+    check_again = ("Run the doctor again with --network (and --gh, on Linux, for the Actions settings); on Windows or macOS, the block of "
+                   "docs/architect.md, \"On Windows or macOS\"", None)
     events = seen.ledger.events if seen.ledger is not None else []
     accepted = any(event.get("type") == "verdict" and event.get("result") == "accepted" for event in events)
     judge = config.get("judge") if isinstance(config.get("judge"), dict) else {}
     only = (config.get("members") or {}).get("only") if isinstance(config.get("members"), dict) else None
+    # The judge check is there once a workflow checks out the hive: its forty zeros wait for the pin (step 3), anything
+    # else it says WRONG or cannot be read is to mend first.
+    checked = [(word, text) for word, check, text in out.lines if check == "judge-check"]
+    judge_check = bool(checked) and not any(text.startswith("no workflow") or word == "CANNOT" or word == "WRONG" and "forty zeros" not in text
+                                            for word, text in checked)
     ask = "Ask your AI to go on with this step"
     steps = [
         ("Does it fit?", [
-            ("Prerequisites: gh signed in with the workflow scope, git pushing through gh, Docker without sudo",
+            ("Prerequisites, as tools/hive/preflight.sh reads them (taken as met once the project's files load)",
              "done" if seen.config is not None else "todo",
              ("In your own terminal", "bash ~/.hive/architect/tools/hive/preflight.sh")),
             ("The project's repository, its clone read", "done" if fine("published") else "todo", (ask, None))]),
         ("The judge", [
             ("Its kind chosen", "done" if judge.get("kind") else "todo", (ask, None)),
             ("Its files", "done" if fine("judge") else "todo", (ask, None)),
-            ("Its check on each pull request", "done" if words.get("judge-check") and not any(
-                text.startswith("no workflow") for word, check, text in out.lines if check == "judge-check") else "todo", (ask, None))]),
+            ("Its check on each pull request", "done" if judge_check else "todo", (ask, None))]),
         ("The files and the first run", [
             ("The settings, the charter and the first tasks", "done" if fine("settings", "tasks") else "todo", (ask, None)),
             ("The hive's branch and hive-state", "done" if fine("branch", "hive-state") else "todo", (ask, None)),
             ("GitHub's settings (one typed yes)", "check" if unread("default-branch", "rulesets") else
              "done" if fine("default-branch", "rulesets") else "todo",
-             ("Check them" if unread("default-branch", "rulesets") else "In your own terminal",
-              doctor_line if unread("default-branch", "rulesets") else f"bash ~/.hive/architect/tools/hive/settings.sh {repository}")),
+             check_again if unread("default-branch", "rulesets") else
+             ("In your own terminal, not your AI's session", f"bash ~/.hive/architect/tools/hive/settings.sh {repository}")),
             ("The pin", "done" if fine("caller", "hive-commit") else "todo", ("Merge the pin's pull request your AI opens", None)),
             ("The pause lifted", "done" if seen.config is not None and not config.get("paused") else "todo",
              ("Merge the pull request that lifts the pause, which your AI opens", None)),
@@ -11705,8 +11708,11 @@ def progress_steps(out, seen):
             ("Your standing orders (hive/controller.json)", "done" if said_ok("controller") else "todo", ("Ask your AI for step 4, the controller", None)),
             ("The watchdog", "done" if said_ok("watchdog") else "todo", ("Ask your AI for step 4, the controller", None))]),
         ("Inviting", [
-            ("Other people's accounts", "done" if only is None and seen.config is not None or isinstance(only, list) and len(only) > 1 else "blocked",
-             ("Waits on the founder's word", None))])]
+            # (members.only null is no invitation: the project is open to any account, which waits on the founder's word too)
+            ("Other people's accounts, named in members.only", "done" if isinstance(only, list) and len(only) > 1 else
+             "todo" if only is None and seen.config is not None else "blocked",
+             ("Your settings open the project to any account (members.only null): that waits on the founder's word; a trial lists your "
+              "own account alone" if only is None else "Waits on the founder's word", None))])]
     current, found = None, []
     for index, (title, subs) in enumerate(steps):
         marked, waiting = [], False
@@ -11772,6 +11778,8 @@ def progress_write(folder, text):
     folder = Path(folder).expanduser()
     if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
         raise HiveError(f"--page: {folder} is not a folder of its own")
+    if os.path.realpath(folder) != os.path.normpath(os.path.abspath(folder)):  # (a link at a parent: written nowhere through it)
+        raise HiveError(f"--page: {folder} goes through a link")
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / "index.html"
     if target.is_symlink() or (target.exists() and not target.is_file()):

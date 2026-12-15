@@ -27424,14 +27424,16 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertIn("<strong>Step 3/5 — ✓ The settings, the charter and the first tasks ✓ The hive&#x27;s branch and hive-state "
                       "? GitHub&#x27;s settings (one typed yes) ✓ The pin ✓ The pause lifted · A first run", text)
         self.assertIn("Nothing yet: a project is shared once step 3 is complete, your own work accepted by the judge.", text)
-        self.assertIn('<pre><code id="next-command">python3 -I ~/.hive/architect/tools/hive/hive.py doctor --project Bee-ruche/toy --repo '
-                      '&lt;the clone&gt; --network --gh --page ~/.hive/progress</code></pre>', text, "GitHub's settings not read: the command that reads them")
+        self.assertIn("<p>GitHub&#x27;s settings (one typed yes): Run the doctor again with --network (and --gh, on Linux, for the Actions "
+                      "settings); on Windows or macOS, the block of docs/architect.md, &quot;On Windows or macOS&quot;.</p>", text,
+                      "GitHub's settings not read: how to read them")
+        self.assertNotIn("next-command", text.split("</section>")[1], "no command to copy that holds a placeholder")
         self.as_settings_sets_them()
         code, lines, text = self.page("--network")
         self.assertIn("<p>A first run: In this session, or in your own terminal.</p>", text)
         self.assertIn('<code id="next-command">gh workflow run hive.yml --repo Bee-ruche/toy</code>', text)
         self.assertIn('<li class="blocked">· Your own work accepted by the judge <small>(waits)</small></li>', text)
-        self.assertIn('<li class="done">✓ Other people&#x27;s accounts <small>(done)</small></li>', text, "members.only null: open to any account")
+        self.assertIn('<li class="blocked">· Other people&#x27;s accounts, named in members.only <small>(waits)</small></li>', text, "members.only null is no invitation")
         self.repository["default_branch"] = "hive-state"
         code, lines, text = self.page("--network")
         self.assertEqual(code, 1)
@@ -27466,6 +27468,10 @@ class TestTheDoctorAndTheMembers(Base):
         with self.assertRaisesRegex(hive.HiveError, "index.html there is not a plain file"):
             hive.progress_write(place / "real", text)
         self.assertFalse((place / "elsewhere" / "target.html").exists(), "nothing written through the link")
+        os.symlink(place / "elsewhere", place / "parent")
+        with self.assertRaisesRegex(hive.HiveError, "goes through a link"):
+            hive.progress_write(place / "parent" / "progress", text)
+        self.assertFalse((place / "elsewhere" / "progress").exists(), "nothing made through a link at a parent")
         with mock.patch("sys.stderr", io.StringIO()):
             hive.progress_write(place / "new", text)
         self.assertEqual((place / "new" / "index.html").read_text(encoding="utf-8"), text)
@@ -35438,7 +35444,7 @@ class TestThePreflight(unittest.TestCase):
     STATUS = ("github.com\n  ✓ Logged in to github.com account octo-cat (keyring)\n  - Active account: true\n  - Git operations protocol: https\n"
               "  - Token: gho_************************************\n  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n")
 
-    def run_it(self, system="Linux", status=None, signed_in=True, helper="!/usr/bin/gh auth git-credential", docker=0, groups="archi docker",
+    def run_it(self, system="Linux", status=None, signed_in=True, helper="!/usr/bin/gh auth git-credential", docker=0, groups="archi docker", docker_said="",
                missing=()):
         folder = Path(tempfile.mkdtemp(prefix="preflight-"))
         self.addCleanup(shutil.rmtree, folder, True)
@@ -35447,13 +35453,13 @@ class TestThePreflight(unittest.TestCase):
         stand_ins = {
             "gh": f"#!/bin/sh\n[ \"$1 $2\" = 'auth status' ] || exit 9\nprintf '%s' {shlex.quote(self.STATUS if status is None else status)}\nexit {0 if signed_in else 1}\n",
             "git": f"#!/bin/sh\ncase \"$1\" in --version) echo 'git version 2.47.0' ;; config) printf '%s\\n' {shlex.quote(helper)} ;; *) exit 9 ;; esac\n",
-            "docker": f"#!/bin/sh\n[ \"$1\" = info ] || exit 9\nexit {docker}\n",
+            "docker": f"#!/bin/sh\n[ \"$1\" = info ] || exit 9\nprintf '%s\\n' {shlex.quote(docker_said)} >&2\nexit {docker}\n",
             "id": f"#!/bin/sh\necho {shlex.quote(groups)}\n", "uname": f"#!/bin/sh\necho {system}\n"}
         for name, text in stand_ins.items():
             if name not in missing:
                 (bin_ / name).write_text(text)
                 os.chmod(bin_ / name, 0o755)
-        for name in ("sed", "grep", "head", "tr", "timeout", "cat"):
+        for name in ("sed", "grep", "head", "tr", "timeout", "cat", "awk"):
             if shutil.which(name):
                 os.symlink(shutil.which(name), bin_ / name)
         if "python3" not in missing:
@@ -35480,9 +35486,11 @@ class TestThePreflight(unittest.TestCase):
                 ("no workflow scope", {"status": STATUS_NO_WORKFLOW}, "MISSING gh's token lacks the workflow scope, which every push of "
                                                                     ".github/workflows/ needs (the pin): gh auth refresh -h github.com -s workflow"),
                 ("git with no credential", {"helper": ""}, "MISSING git has no credential for github.com: gh auth setup-git"),
-                ("Docker only with sudo", {"docker": 1, "groups": "archi sudo"}, "MISSING Docker does not answer without sudo, and you are not in "
+                ("Docker only with sudo", {"docker": 1, "groups": "archi sudo", "docker_said": "permission denied while trying to connect to the Docker daemon socket"}, "MISSING Docker does not answer without sudo, and you are not in "
                                                                                  "the docker group. Being in it is as good as being root"),
                 ("Docker down", {"docker": 1}, "MISSING Docker does not answer: start it"),
+                ("Docker down, not in the group", {"docker": 1, "groups": "archi", "docker_said": "Cannot connect to the Docker daemon"},
+                 "MISSING Docker does not answer: start it"),
                 ("no docker", {"missing": ("docker",)}, "MISSING docker: install Docker"),
                 ("no python3 on Linux", {"missing": ("python3",)}, "MISSING python3: install it"),
                 ("no git", {"missing": ("git",)}, "MISSING git: install it")):
@@ -35492,6 +35500,14 @@ class TestThePreflight(unittest.TestCase):
                 self.assertTrue([line for line in lines if line.startswith(said)], lines)
                 self.assertTrue(lines[-1].startswith("In this order on a new machine: gh auth login --scopes workflow; gh auth setup-git; "
                                                      "then push the published branch first"), lines)
+
+    def test_with_several_accounts_the_active_ones_scopes_are_read(self):
+        two = ("github.com\n  ✓ Logged in to github.com account old-one (keyring)\n  - Active account: false\n  - Token scopes: 'repo', 'workflow'\n"
+               "  ✓ Logged in to github.com account octo-cat (keyring)\n  - Active account: true\n  - Token scopes: 'gist', 'repo'\n")
+        code, lines = self.run_it(status=two)
+        self.assertEqual(code, 1, lines)
+        self.assertIn("OK gh signed in to github.com as octo-cat", lines)
+        self.assertTrue([line for line in lines if line.startswith("MISSING gh's token lacks the workflow scope")], lines)
 
     def test_what_it_cannot_tell_is_a_note(self):
         code, lines = self.run_it(status="github.com\n  ✓ Logged in to github.com account octo-cat (GH_TOKEN)\n")

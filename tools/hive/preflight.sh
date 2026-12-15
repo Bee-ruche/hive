@@ -33,9 +33,12 @@ else
   if [ "$code" -ne 0 ]; then
     say MISSING "gh is not signed in to github.com: gh auth login --scopes workflow (then: gh auth setup-git)"
   else
-    account="$(printf '%s\n' "$status" | sed -n 's/.*Logged in to github\.com account \([A-Za-z0-9-]\{1,39\}\).*/\1/p' | head -n 1)"
+    # (gh lists each account it holds: the active one's lines alone are read)
+    active="$(printf '%s\n' "$status" | awk '/Logged in to github\.com/ { if (on) { printf "%s", block; done = 1; exit } block = "" } { block = block $0 "\n" } /Active account: true/ { on = 1 } END { if (on && !done) printf "%s", block }')"
+    [ -n "$active" ] || active="$status"
+    account="$(printf '%s\n' "$active" | sed -n 's/.*Logged in to github\.com account \([A-Za-z0-9-]\{1,39\}\).*/\1/p' | head -n 1)"
     say OK "gh signed in to github.com${account:+ as $account}"
-    scopes="$(printf '%s\n' "$status" | sed -n "s/.*Token scopes: *//p" | head -n 1)"
+    scopes="$(printf '%s\n' "$active" | sed -n "s/.*Token scopes: *//p" | head -n 1)"
     if [ -z "$scopes" ]; then
       say NOTE "gh's token scopes are not shown (a token given by GH_TOKEN, or a fine-grained one): it must let gh push .github/workflows/, as the workflow scope does"
     elif printf '%s' "$scopes" | grep -q "'workflow'"; then
@@ -54,9 +57,9 @@ fi
 
 if ! command -v docker > /dev/null 2>&1; then
   say MISSING "docker: install Docker (Docker Desktop on Windows and macOS; Docker Engine on Linux), then start it"
-elif bounded 60 docker info > /dev/null 2>&1; then
+elif said="$(bounded 60 docker info 2>&1 > /dev/null)"; then
   say OK "Docker answers without sudo"
-elif [ "$system" = Linux ] && ! id -nG 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
+elif [ "$system" = Linux ] && printf '%s' "$said" | grep -qi "permission denied" && ! id -nG 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
   say MISSING "Docker does not answer without sudo, and you are not in the docker group. Being in it is as good as being root on this machine: if you accept that, add yourself (sudo usermod -aG docker \"\$USER\"), then open a new session (or: newgrp docker)"
 else
   say MISSING "Docker does not answer: start it (Docker Desktop on Windows and macOS; sudo systemctl start docker on Linux), then run this again"

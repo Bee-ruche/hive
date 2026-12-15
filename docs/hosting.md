@@ -28,8 +28,8 @@ from what its checks found and said. It shows the five steps of [architect.md](a
 steps") and their sub-steps (done, to do, waiting, or not read where the doctor ran without `--network --gh`), what can
 be shared now (nothing until step 3 is complete: the architect's own work accepted by the judge), the next action with
 its command and a Copy button, and the doctor's MISSING and WRONG lines. It loads nothing, every text in it is escaped,
-its one script (the Copy button) is allowed by its hash in its Content-Security-Policy, and it names no account, token
-or e-mail. The file is written whole, through a new file of its own, into a folder that is no link.
+its one script (the Copy button) is allowed by its hash in its Content-Security-Policy, and it names no token, e-mail
+or member's number (the repository's owner/name alone). The file is written whole, through a new file of its own, into a folder that is no link.
 
 It reads the clone's own branches (those under `refs/remotes/origin`), and, in the hive's tree it runs from
 (`--registry`), the list of settings (`hive/settings.json`), the judges' own checks of a manifest and the hive's
