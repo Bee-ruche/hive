@@ -3,9 +3,12 @@
 #
 #   settings.sh <owner/name> [--published <branch>] [--check <name>] [--plan]
 #
-# --plan prints what it would set and stops there, asking nothing (launch.sh shows it in its own list). Run from
-# launch.sh after the yes typed there, at the same terminal (its descriptor 3, a terminal: HIVE_ONE_YES=given), it asks
-# no second yes: launch.sh's list held this plan, or what it makes on a repository not yet there.
+# --plan prints what it would set and stops there, asking nothing (launch.sh shows it in its own list). Read by launch.sh
+# in a shell of its own, after the yes typed there (« . settings.sh », never run as a command), it asks no second yes:
+# launch.sh's list held this plan, or what it makes on a repository not yet there; and it stops, setting nothing, where a
+# ruleset of its names holds anything else than what it sets (or, for the published branch's, than what it set before
+# the check was required), or where it would drop a required check: run alone, it says what it would replace and asks.
+# Run as a command, it always asks its own yes, whatever its environment holds.
 #
 # Run by the person, in their own terminal, with their own gh signed in as an admin of the repository. It reads the
 # project's settings (hive/project.json on GitHub's default branch, or on --published when that branch is another),
@@ -32,6 +35,8 @@
 # An AI never runs it: it prints this line for the person, and checks the result with hive.py doctor --network --gh.
 # tools/hive/test_hive.py (TestTheSettings) runs it with a stand-in for gh. Bash 3.2 or later, gh, no jq: gh's own --jq.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
+# (launch.sh's yes covers this script only where launch.sh reads it in its own shell: run as a command, never.)
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then builtin unset launch_yes; fi
 builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_PAGER GH_PATH GH_FORCE_TTY  # (github.com alone, no trace)
 builtin unset HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE  # (to GitHub alone, by the system's certificates)
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
@@ -78,7 +83,7 @@ read -r full default admin owner <<<"$line"
 [ "$admin" = true ] || stop "the account gh is signed in as is no admin of $project: the repository's admin runs this (gh auth status)"
 branch_name "$default" || stop "GitHub's default branch has a name the hive does not take"
 from="${published:-$default}"
-settings="$(api --method GET "repos/$project/contents/hive/project.json?ref=$from" --jq '.content | @base64d | fromjson | [(.published // ""), (.branch // "main"), (.repo // "")] | join(" ")')" \
+settings="$(api --method GET "repos/$project/contents/hive/project.json?ref=$from" --jq '.content | gsub("\n"; "") | @base64d | fromjson | [(.published // ""), (.branch // "main"), (.repo // "")] | join(" ")')" \
   || { if [ -z "$published" ]; then
          stop "GitHub's default branch, $default, holds no hive/project.json that reads: give the branch the project publishes: settings.sh $project --published <that branch>"
        fi
@@ -164,6 +169,10 @@ expect_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$br
 expect_B="$B|branch|active|$(sorted "refs/heads/$branch" refs/heads/hive-state)||deletion,non_fast_forward|||"
 expect_C="$C|tag|active|~ALL||creation|RepositoryRole:5:always||"
 expect_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request ${required:+required_status_checks})||${required:+strict=$strict:create=false:$check@$app}|dismiss_stale_reviews_on_push=false;require_code_owner_review=false;require_last_push_approval=false;required_approving_review_count=0;required_review_thread_resolution=false;reviewers=0;merges=$methods"
+# (The published branch's ruleset as this script sets it before its check has run: what a launch finds there between its
+# two settings.)
+before_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request)|||dismiss_stale_reviews_on_push=false;require_code_owner_review=false;require_last_push_approval=false;required_approving_review_count=0;required_review_thread_resolution=false;reviewers=0;merges=$methods"
+unseen=""
 
 # ---- what will be set, and the person's yes --------------------------------------------------------------------------
 echo "On $project (published branch $published, the hive's branch $branch), with the gh of this terminal:"
@@ -175,8 +184,10 @@ for one in A B C D; do
   else
     if ! reads="$(api --method GET "repos/$project/rulesets/$number" --jq "$CANON")"; then
       echo "  - the ruleset \"$name\" ($number), REPLACED WHOLE: it could not be read now, so what it holds is not shown, and what these do not set is dropped:"
+      unseen="$unseen \"$name\""
     elif [ "$reads" = "$wanted" ]; then echo "  - the ruleset \"$name\" ($number), set again as it is:"
-    else echo "  - the ruleset \"$name\" ($number), REPLACED WHOLE: what it holds now and these do not set (a rule, a bypass, a check or a pull request's setting added since) is dropped. It reads now: $(shown_whole "$reads")"; fi
+    elif [ "$one" = D ] && [ "$reads" = "$before_D" ]; then echo "  - the ruleset \"$name\" ($number), as this script set it before its check had run, set again:"
+    else unseen="$unseen \"$name\""; echo "  - the ruleset \"$name\" ($number), REPLACED WHOLE: what it holds now and these do not set (a rule, a bypass, a check or a pull request's setting added since) is dropped. It reads now: $(shown_whole "$reads")"; fi
   fi
   case "$one" in
     A) echo "      every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/* and hive-own/**: creation, update and deletion restricted; bypass: Repository admin (an account with the write role alone pushes only to the branches left out)" ;;
@@ -203,8 +214,9 @@ while IFS=' ' read -r number target name; do
 done <<<"$listed"
 [ -z "$others" ] || echo "  - other rulesets ($others ) are kept as they are; any that still restricts what these leave free is said WRONG after"
 [ -z "$plan_only" ] || exit 0
-if [ "${HIVE_ONE_YES:-}" = given ] && [ -t 3 ]; then
-  echo "  (the yes typed for launch.sh, at this terminal, covers these)"
+if [ "${launch_yes:-}" = given ] && [ "${BASH_SOURCE[0]}" != "$0" ]; then
+  [ -z "$unseen$dropped" ] || stop "a ruleset holds what launch.sh's list did not show ($(shown "$unseen${dropped:+, checks $dropped}")): nothing was set. Run settings.sh alone in your own terminal, read what it would replace, and answer it; then run launch.sh again"
+  echo "  (the yes typed for launch.sh covers these)"
 else
   { exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
   printf 'Type yes to set them: ' >&3
@@ -279,6 +291,6 @@ if [ "$workflow" = "read false" ]; then
 else
   say WRONG "workflow permissions: $(shown "$workflow") (wanted: read false): gh api -X PUT repos/$project/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false"
 fi
-[ -n "$required" ] || say NOTE "the check \"$check\" has not run on $published yet: once it has, run this again to require it: bash \"$0\" $project --published $published${check_given:+ --check \"$check\"}"
+[ -n "$required" ] || say NOTE "the check \"$check\" has not run on $published yet: once it has, run this again to require it: bash \"${BASH_SOURCE[0]}\" $project --published $published${check_given:+ --check \"$check\"}"
 [ "$wrongs" -eq 0 ] || exit 1
 exit 0
