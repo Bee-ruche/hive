@@ -14641,8 +14641,8 @@ def pin_reading(registry, pin, main, at):
 # What GitHub's activity of the project's repository shows of pushes the hive's run never makes (due_pushes; the
 # watchdog reads the same: tools/hive/watchdog.sh): a push by the run's account (github-actions[bot]) to another branch
 # than the hive's and hive-state, and a force-push to the published branch, the hive's or hive-state. Each of the last
-# seven days, on four pages GitHub filters: the force-pushes; the run's account's activity; its branches made; its
-# pushes to the published branch (the run's account pushes hive-state every run, so its own page may hold no more).
+# seven days, on four pages GitHub filters: the force-pushes; the run's account's activity (its last hundred entries alone:
+# it pushes hive-state every run, so about a day and a half); its branches made; its pushes to the published branch.
 RUN_ACCOUNT = "github-actions[bot]"
 ACTIVITY_WINDOW = "time_period=week&per_page=100"
 
@@ -14697,11 +14697,15 @@ def due_pushes(out, project, published, branch, asked, use_gh):
                          "than the hive's branch and hive-state: read it on the repository's activity page, and tell the person",
              "force-push": "GitHub's activity shows a force-push to the published branch, the hive's branch or hive-state: read it on the "
                            "repository's activity page, and tell the person"}
-    for key, (item, number, role, at) in sorted(found.items(), key=lambda pair: pair[1][1])[:DUE_SAME_MOST]:
+    # Those already told, each (HELD: their keys kept for the next call, --told bounding them), then the newest of the others:
+    # a told push never takes the place of a new one.
+    told = sorted(((key, found[key]) for key in found if key in out.told), key=lambda pair: -pair[1][1])
+    untold = sorted(((key, found[key]) for key in found if key not in out.told), key=lambda pair: -pair[1][1])
+    for key, (item, number, role, at) in told + untold[:DUE_SAME_MOST]:
         out.say("DUE", item, [("id", number), ("branch", role), ("at", at)], hints[item], key=key)
-    if len(found) > DUE_SAME_MOST:
-        out.say("NOTE", "pushes", [("more", len(found) - DUE_SAME_MOST)], "more such pushes in GitHub's activity: each comes once those "
-                "before it are told")
+    if len(untold) > DUE_SAME_MOST:
+        out.say("NOTE", "pushes", [("more", len(untold) - DUE_SAME_MOST)], "more such pushes in GitHub's activity than due lists at once: "
+                "the repository's activity page shows them all")
 
 
 def cmd_due(args):

@@ -29977,11 +29977,11 @@ class TestWhatIsDue(Base):
         code, lines = self.due()
         self.assertEqual(code, 10, lines)
         self.assertEqual([item for item in self.items(lines, "DUE")], [
-            ("DUE", "force-push", {"key": "force-push:11", "id": "11", "branch": "published", "at": "2026-11-12T10:00:00Z"}),
-            ("DUE", "bot-push", {"key": "bot-push:15", "id": "15", "branch": "other", "at": "2026-11-12T10:00:00Z"}),
-            ("DUE", "bot-push", {"key": "bot-push:16", "id": "16", "branch": "other", "at": "2026-11-12T10:00:00Z"}),
+            ("DUE", "force-push", {"key": "force-push:18", "id": "18", "branch": "hive-state", "at": "2026-11-12T10:00:00Z"}),
             ("DUE", "bot-push", {"key": "bot-push:17", "id": "17", "branch": "published", "at": "2026-11-12T10:00:00Z"}),
-            ("DUE", "force-push", {"key": "force-push:18", "id": "18", "branch": "hive-state", "at": "2026-11-12T10:00:00Z"})], lines)
+            ("DUE", "bot-push", {"key": "bot-push:16", "id": "16", "branch": "other", "at": "2026-11-12T10:00:00Z"}),
+            ("DUE", "bot-push", {"key": "bot-push:15", "id": "15", "branch": "other", "at": "2026-11-12T10:00:00Z"}),
+            ("DUE", "force-push", {"key": "force-push:11", "id": "11", "branch": "published", "at": "2026-11-12T10:00:00Z"})], lines)
         for line in lines:
             self.assertRegex(line, self.SIGNAL_SHAPE if not line.startswith("NEXT") else r"\ANEXT")
             for name in ("hive-own", "please-merge-me", "feature", "alice", "@", "#", "`"):
@@ -29996,6 +29996,16 @@ class TestWhatIsDue(Base):
         self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "unread"}), self.items(lines))
         self.answers[made] = ("bound", None)
         self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "bound"}), self.items(self.due()[1]))
+        # Told pushes never take the place of a new one: each told stays HELD (its key kept), the newest untold come first.
+        self.answers[made] = ("ok", [self.activity(100 + n, "branch_creation", f"refs/heads/b{n}") for n in range(12)])
+        told = [f"bot-push:{100 + n}" for n in range(10)]
+        code, lines = self.due(*[word for key in told for word in ("--told", key)])
+        self.assertEqual(code, 10, lines)
+        due_keys = [fields["key"] for _, _, fields in self.items(lines, "DUE")]
+        self.assertIn("bot-push:111", due_keys)
+        self.assertIn("bot-push:110", due_keys)
+        self.assertEqual(sorted(fields["key"] for _, _, fields in self.items(lines, "HELD")), sorted(told))
+        self.assertTrue(all(f"--told {key}" in lines[-1] for key in told), lines[-1])
         self.activity_asked = []
         code, lines = self.due(offline=True)
         self.assertEqual((self.activity_asked, self.items(lines, "DUE")), ([], []), "offline: GitHub's activity is not asked")

@@ -305,8 +305,9 @@ go on beyond it). A check is proven only
 where the published branch's ruleset requires it: GitHub's « mergeable » holds it there. The published branch brought
 to the hive's asks no check, as its commits already passed the published branch's rules; the workflow's state is
 asked only when the feed looks stale. And four pages of GitHub's activity of the repository over the last seven days
-(the force-pushes; the activity of `github-actions[bot]`, the account the run pushes as; its branches made; its pushes
-to the published branch), read for the pushes the hive's run never makes. A quiet tick asks five questions; one with a
+(the force-pushes; the activity of `github-actions[bot]`, the account the run pushes as, its last hundred entries alone,
+about a day and a half at the run's pace; its branches made; its pushes to the published branch), read for the pushes the
+hive's run never makes. A quiet tick asks five questions; one with a
 publication open, about nine. `--offline` asks
 none: no window, no pull request, no run is read, and a publication opened stays due (`publish state=open`) until it is
 published.
@@ -1176,14 +1177,17 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
   speaks again.
 - **A push the hive's run never makes:** the step with the token also reads GitHub's activity of the repository over
   the last seven days (`repos/<owner/name>/activity`: the force-pushes, the activity of `github-actions[bot]`, the
-  account the run pushes as, its branches made, its pushes to the published branch). A push by that account to
+  account the run pushes as, its branches made, its pushes to the published branch; the page of that account's own
+  activity holds its last hundred entries alone, about a day and a half at the run's pace, which the hourly watchdog
+  reads well within). A push by that account to
   another branch than the hive's and `hive-state` is a line `DUE bot-push key=bot-push:<id>`, a force-push to the
   published branch, the hive's or `hive-state` a line `DUE force-push key=force-push:<id>`, each said at once, with
   the activity's id, the branch by its role (`published`, `hive-branch`, `hive-state`, `other`; never the name GitHub
   gives) and its time. The words say what was seen and where to read it (the repository's activity page). Twenty such
   lines at most, then one `DUE pushes key=pushes:more`. An activity that cannot be read is `CANNOT activity`; branches'
   names that `read` could not take from the clone, `CANNOT names`. `hive.py due` reads the same four pages ("What is
-  due").
+  due"). Such a line stays due while the activity shows it, seven days: a force-push of the person's own keeps the issue
+  open for that long, unless they close it (a person who closed it is not overruled).
 - **Nothing due that long:** the issue is closed. Its text changes only when what is due changes, and that notifies
   nobody.
 - **A reading that failed:** it is an item of its own, due from the hour it was first seen. That is a CANNOT line of
