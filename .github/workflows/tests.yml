@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Hive protocol tests (standard library only)
@@ -61,6 +61,8 @@ jobs:
     name: The run's archives, written by the upload action
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
     outputs:
       digests: ${{ steps.made.outputs.digests }}
     steps:
@@ -72,7 +74,8 @@ jobs:
           printf '{"plan": %s}\n' "$(seq -s, 1 20000 | sed 's/^/[/; s/$/]/')" > out/plan.json
           head -c 3000000 /dev/urandom > out/candidates.bundle
           printf '{}\n' > out/verdicts.json
-          echo "digests=$(cd out && sha256sum plan.json candidates.bundle verdicts.json | awk '{print $1}' | paste -sd, -)" >> "$GITHUB_OUTPUT"
+          touch out/empty.bundle  # (the run uploads an empty bundle when it found no candidate)
+          echo "digests=$(cd out && sha256sum plan.json candidates.bundle verdicts.json empty.bundle | awk '{print $1}' | paste -sd, -)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plan
@@ -88,6 +91,11 @@ jobs:
           name: verdicts
           path: out/verdicts.json
           retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: empty
+          path: out/empty.bundle
+          retention-days: 1
 
   archives-taken:
     name: The run's archives, taken as the run takes them
@@ -98,7 +106,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Taken by tools/hive/artifact.py, as the record and apply jobs take them
@@ -111,7 +119,8 @@ jobs:
           python3 tools/hive/artifact.py take --name plan --member plan.json:67108864 --into taken/plan
           python3 tools/hive/artifact.py take --name candidates --member candidates.bundle:2147483648 --into taken/candidates
           python3 tools/hive/artifact.py take --name verdicts --member verdicts.json:16777216 --into taken/verdicts
-          got="$(sha256sum taken/plan/plan.json taken/candidates/candidates.bundle taken/verdicts/verdicts.json | awk '{print $1}' | paste -sd, -)"
+          python3 tools/hive/artifact.py take --name empty --member empty.bundle:2147483648 --into taken/empty
+          got="$(sha256sum taken/plan/plan.json taken/candidates/candidates.bundle taken/verdicts/verdicts.json taken/empty/empty.bundle | awk '{print $1}' | paste -sd, -)"
           if [ "$got" != "$DIGESTS" ]; then
             echo "::error::artifact.py took other bytes than were written"
             exit 1
@@ -140,7 +149,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: The month, in the images' key (each month's first run on main builds them again, from the network)
@@ -185,7 +194,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: The month, in the images' key (each month's first run on main builds them again, from the network)
@@ -226,7 +235,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: The month, in the images' key (each month's first run on main builds them again, from the network)
@@ -319,7 +328,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: MSYS2's own python, git and jq (Windows)

@@ -11996,9 +11996,8 @@ def doctor_caller(out, seen):
             out.say(word, "hive-commit", f"{said}. {shallow}" if word == "CANNOT" and shallow else said)
             main = due_hive_main(Path(seen.registry))
             reading = pin_reading(Path(seen.registry), ref, main, now()) if is_sha(main) else None
-            held = git(seen.registry, "cat-file", "-e", f"{ref}^{{commit}}", check=False).returncode == 0
-            if reading and shallow and reading.get("why") == "offmain" and not held:
-                out.say("CANNOT", "pin", f"the pin {ref} is not in the hive's clone here. {shallow}")
+            if reading and shallow and reading.get("why") == "offmain":  # (a shallow clone cannot tell what is on its main)
+                out.say("CANNOT", "pin", f"whether the pin {ref} is on the hive's main, the hive's clone here cannot tell. {shallow}")
             elif reading:  # (due's own reading of the pin: WRONG for a pin the hive advises against or off its main, MISSING a newer one advised)
                 if reading.get("unread"):
                     out.say("CANNOT", "pin", f"{reading['unread']}: what the hive advises of pins is not read" + (f". {shallow}" if shallow else ""))
@@ -12788,10 +12787,10 @@ OTHER_BRANCH_PROBE = "hive-doctor-other-branch"  # a branch no rule of the hive 
 OWN_BRANCH_PROBE = OWN_PREFIX + "hive/doctor-probe"  # a branch the owner's own bee pushes (OWN_PREFIX)
 OTHER_BRANCH_RULES = ("creation", "update", "deletion")  # what the ruleset on every other branch restricts
 WRITTEN_BRANCH_RULES = ("non_fast_forward", "deletion")  # what the rulesets on the hive's branch and hive-state hold
-# Rules that refuse the run's own pushes to the hive's branch or hive-state (an update, a merge of the published branch,
-# a commit the run does not sign), or that stop it while a pull request or a check is asked for.
-WRITTEN_BRANCH_REFUSES = ("update", "pull_request", "required_status_checks", "required_deployments", "merge_queue",
-                          "required_linear_history", "required_signatures")
+# The rules the hive's branch and hive-state may hold: any other may refuse the run's own pushes (an update restricted, a
+# merge of the published branch, a commit the run does not sign, a pull request or a check asked for, a file's path or size).
+WRITTEN_BRANCH_TAKES = ("non_fast_forward", "deletion", "creation")
+REVERT_BRANCH_PROBE = "revert/" + "0" * 40  # the branch revert.sh makes (the controller's revert), then deletes once merged
 ROLE_NAMES = {5: "Repository admin", 4: "Write", 2: "Maintain", 1: "Read", 3: "Triage"}  # GitHub's numbers of a repository's roles
 RULES_PER_PAGE = 100  # one page of GitHub's rules for a branch: more fills no real repository's
 
@@ -12904,7 +12903,8 @@ def doctor_branch_rules(out, seen, repository, published, fix):
     """The rulesets line of doctor_repository: what GitHub applies to each branch the hive names, to any other branch and
     to tags, and, with --gh, the bypass lists."""
     branch, said, wrong, notes, ids = seen.config["branch"], [], [], [], set()
-    asked = {"other": OTHER_BRANCH_PROBE, "branch": branch, "state": STATE_BRANCH, "published": published, "own": OWN_BRANCH_PROBE}
+    asked = {"other": OTHER_BRANCH_PROBE, "branch": branch, "state": STATE_BRANCH, "published": published, "own": OWN_BRANCH_PROBE,
+             "revert": REVERT_BRANCH_PROBE}
     rules = {}
     for name, ref in asked.items():
         rules[name] = branch_rules(seen, repository, ref)
@@ -12921,7 +12921,7 @@ def doctor_branch_rules(out, seen, repository, published, fix):
     for name in ("branch", "state"):
         ref = asked[name]
         missing = [rule for rule in WRITTEN_BRANCH_RULES if rule not in rules[name]]
-        refuses = sorted(set(rules[name]) & set(WRITTEN_BRANCH_REFUSES))
+        refuses = sorted(set(rules[name]) - set(WRITTEN_BRANCH_TAKES))
         if missing:
             wrong.append(f"{ref}: no active ruleset blocks its " + " and ".join("force-push" if rule == "non_fast_forward" else rule for rule in missing))
         if refuses:
@@ -12941,12 +12941,14 @@ def doctor_branch_rules(out, seen, repository, published, fix):
     if set(rules["own"]) & set(OTHER_BRANCH_RULES):
         notes.append(f"the owner's own branches ({OWN_PREFIX}...) are restricted: the owner's own bee pushes there, so its account must be in that "
                      f"ruleset's bypass list, or refs/heads/{OWN_PREFIX}** left out of it, as settings.sh does")
+    if set(rules["revert"]) & {"creation", "deletion"}:
+        notes.append("the branches revert/<commit>, which the controller's revert.sh makes and deletes once merged, are restricted: its account must "
+                     "be in that ruleset's bypass list, or refs/heads/revert/* left out of it, as settings.sh does")
     how, listed = doctor_ask(seen, f"repos/{repository}/rulesets?targets=tag&per_page=100")
     if how != "ok" or not isinstance(listed, list) or len(listed) >= RULESETS_PAGE:
-        out.say("CANNOT", "rulesets", "GitHub's list of the repository's rulesets on tags could not be read")
-        return
+        listed = None  # (what the branches showed is said all the same, then CANNOT for the tags)
     tags, partial = False, False
-    for entry in listed[:RULESETS_READ_MOST]:
+    for entry in (listed or [])[:RULESETS_READ_MOST]:
         if not (isinstance(entry, dict) and type(entry.get("id")) is int and entry.get("target") == "tag" and entry.get("enforcement") == "active"):
             continue
         how, ruleset = doctor_ask(seen, f"repos/{repository}/rulesets/{entry['id']}")
@@ -12963,12 +12965,14 @@ def doctor_branch_rules(out, seen, repository, published, fix):
             partial = True
     if tags:
         said.append("tags: creation restricted")
-    else:
+    elif listed is not None:
         wrong.append("no active ruleset restricts the creation of every tag" + (" (one restricts some of them only)" if partial else ""))
     if wrong:
         out.say("WRONG", "rulesets", "; ".join(wrong) + f": {fix}")
-    else:
+    elif listed is not None:
         out.say("OK", "rulesets", "; ".join(said))
+    if listed is None:
+        out.say("CANNOT", "rulesets", "GitHub's list of the repository's rulesets on tags could not be read" + (f" (the branches: {'; '.join(said)})" if not wrong else ""))
     for note in notes:
         out.say("NOTE", "rulesets", note)
     if not seen.gh:
@@ -14572,6 +14576,18 @@ class DueAnswers:
             return "error", None
 
 
+# What gh is not handed from the caller's environment when the hive asks GitHub through it (due --gh, doctor --gh): another
+# host or repository, a trace of its questions, a proxy or a certificate bundle the token would go through.
+GH_SCRUBBED = ("GH_HOST", "GH_REPO", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_DEBUG", "DEBUG", "GH_PAGER", "GH_FORCE_TTY",
+               "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR",
+               "CURL_CA_BUNDLE")
+
+
+def gh_environment():
+    """The caller's environment less GH_SCRUBBED: gh reads its own configuration, the person's account, and nothing else."""
+    return {name: value for name, value in os.environ.items() if name not in GH_SCRUBBED}
+
+
 def due_github(path, use_gh=False):
     """(how, data) for GitHub's answer at https://api.github.com/<path>: ("ok", the JSON), ("bound", None) for its bound
     on questions (60 an hour with no account), ("absent", None) for a 404, ("error", None) for anything else. With no
@@ -14586,7 +14602,7 @@ def due_github(path, use_gh=False):
             return "error", None
         try:
             done = subprocess.run([found, "api", "--method", "GET", path], capture_output=True, timeout=API_SECONDS,
-                                  stdin=subprocess.DEVNULL)
+                                  stdin=subprocess.DEVNULL, env=gh_environment())
         except (OSError, subprocess.TimeoutExpired):
             return "error", None
         if done.returncode != 0:

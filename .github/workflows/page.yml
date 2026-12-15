@@ -42,7 +42,7 @@ jobs:
           state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" || state="API error or timeout"
           [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on Bee-ruche/hive's main ($state): nothing runs" >&2; exit 1; }
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: Bee-ruche/hive
           ref: ${{ steps.protocol.outputs.commit }}
@@ -55,7 +55,7 @@ jobs:
         run: |
           source="$(timeout 60 gh api "repos/$REPOSITORY/pages" --jq .build_type)" || source="no Pages site, or no answer"
           [[ "$source" == workflow ]] || { echo "page: this repository's GitHub Pages do not take the site from a workflow ($source): in Settings, Pages, choose the source GitHub Actions (docs/hosting.md of Bee-ruche/hive, \"The project's page, after each run\"); nothing is made" >&2; exit 1; }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: hive-state
           path: state

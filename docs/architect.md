@@ -239,9 +239,11 @@ On a personal repository a ruleset's bypass list takes roles alone, not accounts
 "Repository admin", which is you. It leaves your own branches `hive-own/**` out of the ruleset on other branches,
 since you push there as your own bee.
 
-One choice goes with the rule on your published branch, if you add a review to it: your cutter runs with your account, so either your account is in that rule's bypass list and the cutter publishes directly (and that
-account can change anything there), or your charter asks the cutter to open a pull request for each cut, from a
-branch `cutter/<the date>` your account must then be allowed to create.
+The rule `settings.sh` sets on your published branch has no bypass list: your cutter, which runs with your account,
+opens a pull request for each cut, from a branch `cutter/<commit>` the other rulesets leave free (`tools/hive/cutter.sh`
+does so). A cutter that publishes directly needs your account in that rule's bypass list, which you would add on
+GitHub's site (and that account could then change anything there without a pull request; a later run of `settings.sh`
+takes it out again).
 
 **Your published branch's protection is your choice.** You alone decide your repository's rules: no one else does,
 the hive included, which reads none of them and asks only that its run may write its two branches. Publishing is

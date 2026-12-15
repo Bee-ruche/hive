@@ -724,8 +724,8 @@ workers read its settings and its state the same way.
 ## The repository's settings
 
 **With one typed yes.** `tools/hive/settings.sh <owner/name>` sets them all with the person's own gh, signed in as an
-admin of the repository; the person runs it in their own terminal (it refuses with none: an AI's shell has none, and
-a yes an AI relays is not one), reads what it will set and types `yes`:
+admin of the repository; the person runs it in their own terminal (it refuses with none, so that no schedule and no plain shell of an AI sets
+anything by mistake; a yes an AI relays is not the person's), reads what it will set and types `yes`:
 
 ```bash
 bash ~/.hive/architect/tools/hive/settings.sh <owner/name>
@@ -734,7 +734,8 @@ bash ~/.hive/architect/tools/hive/settings.sh <owner/name>
 It reads the project's settings on GitHub's default branch (`--published <branch>` names the published branch where
 the default one is another, as after a first push GitHub refused but for `hive-state`), then sets: the default branch
 to the published one; a ruleset « hive: other branches » (every branch but the published one, the hive's branch,
-`hive-state`, `publish/*`, `cutter/*` and the owner's own `hive-own/**`: their creation, update and deletion
+`hive-state`, `publish/*`, `cutter/*`, `revert/*` (the controller's revert) and the owner's own `hive-own/**`: their
+creation, update and deletion
 restricted, the Repository admin role in its bypass list; on a personal repository the bypass list takes roles alone,
 so it is that role, not an account); « hive: the hive's branches » (the hive's branch and `hive-state`: no force-push,
 no deletion); « hive: tags » (creation restricted, the Repository admin role in its bypass list); and « hive: the
@@ -747,8 +748,9 @@ the command that removes it, of any other ruleset that still restricts what thes
 that covers the published branch too, say). `--check <name>` names the judge check where its job is not called
 `judge`. Its code is the file itself; `tools/hive/test_hive.py` (`TestTheSettings`) runs it against a stand-in for gh.
 
-An AI never runs it, nor sets any of these: it prints the line for the person, and checks the result with
-`hive.py doctor --network --gh` (`default-branch`, `rulesets`, and the three Actions settings: "Checking a project").
+An AI never runs it, nor sets any of these, even where the person's gh, signed in on the same machine, would let it
+(the terminal's yes guards against a run by mistake, not against an AI that would go round its guide): it prints the line
+for the person, and checks the result with `hive.py doctor --network --gh`, which only reads (`default-branch`, `rulesets`, and the three Actions settings: "Checking a project").
 What it sets, one by one:
 
 No secret, no GitHub App and no environment: the run's only key is the project's own `GITHUB_TOKEN`, which GitHub
