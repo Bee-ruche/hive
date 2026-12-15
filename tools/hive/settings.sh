@@ -123,7 +123,7 @@ printf '%s' "{\"name\":\"$C\",\"target\":\"tag\",\"enforcement\":\"active\",\"by
 required="" kept="" strict=false methods="merge,rebase,squash"
 number="$(id_of "$D" branch)"
 if [ -n "$number" ]; then
-  current="$(api --method GET "repos/$project/rulesets/$number" --jq "[([.rules[] | select(.type == \"required_status_checks\") | .parameters.required_status_checks[] | select(.context == \"$check\") | ((.integration_id // 0)|tostring)] | first // \"\"), ([.rules[] | select(.type == \"required_status_checks\") | .parameters.strict_required_status_checks_policy] | first // false | tostring), ([.rules[] | select(.type == \"pull_request\") | .parameters.allowed_merge_methods // empty] | first // [\"merge\",\"rebase\",\"squash\"] | sort | join(\",\"))] | join(\"|\")")" \
+  current="$(api --method GET "repos/$project/rulesets/$number" --jq "[([.rules[] | select(.type == \"required_status_checks\") | (.parameters.required_status_checks // [])[] | select(.context == \"$check\") | ((.integration_id // 0)|tostring)] | first // \"\"), ([.rules[] | select(.type == \"required_status_checks\") | .parameters.strict_required_status_checks_policy] | first // false | tostring), ([.rules[] | select(.type == \"pull_request\") | .parameters.allowed_merge_methods // empty] | first // [\"merge\",\"rebase\",\"squash\"] | sort | join(\",\"))] | join(\"|\")")" \
     || stop "the ruleset \"$D\" ($number) could not be read: nothing was set (a ruleset replaced without its reading would drop the check it requires); run this again"
   IFS='|' read -r was_app was_strict was_methods <<<"$current"  # (the first may be empty: a separator of its own)
   [[ "$was_strict" =~ ^(true|false)$ && "$was_methods" =~ ^(merge|rebase|squash)(,(merge|rebase|squash)){0,2}$ ]] \
@@ -145,11 +145,11 @@ printf '%s' "{\"name\":\"$D\",\"target\":\"branch\",\"enforcement\":\"active\",\
 # replaces a ruleset whole: what the person added since is dropped), and the read-back compares the same.
 joined() { local IFS=,; printf '%s' "$*"; }
 sorted() { printf '%s\n' "$@" | LC_ALL=C sort | { local all=() one; while IFS= read -r one; do all+=("$one"); done; joined "${all[@]}"; }; }
-CANON='[.name, .target, .enforcement, (.conditions.ref_name.include|sort|join(",")), ((.conditions.ref_name.exclude // [])|sort|join(",")), ([.rules[].type]|sort|join(",")), ([(.bypass_actors // [])[] | "\(.actor_type):\(.actor_id):\(.bypass_mode)"]|sort|join(",")), ([.rules[] | select(.type=="required_status_checks") | .parameters | "strict=\(.strict_required_status_checks_policy // false):" + ([.required_status_checks[] | "\(.context)@\(.integration_id // "any")"]|sort|join(","))] | join("")), ([.rules[] | select(.type=="pull_request") | .parameters as $p | (["dismiss_stale_reviews_on_push","require_code_owner_review","require_last_push_approval","required_approving_review_count","required_review_thread_resolution"] | map("\(.)=\($p[.])")) + ["merges=" + (($p.allowed_merge_methods // ["merge","rebase","squash"]) | sort | join(","))] | join(";")] | join(""))] | join("|")'
+CANON='[.name, .target, .enforcement, (.conditions.ref_name.include|sort|join(",")), ((.conditions.ref_name.exclude // [])|sort|join(",")), ([.rules[].type]|sort|join(",")), ([(.bypass_actors // [])[] | "\(.actor_type):\(.actor_id):\(.bypass_mode)"]|sort|join(",")), ([.rules[] | select(.type=="required_status_checks") | .parameters | "strict=\(.strict_required_status_checks_policy // false):create=\(.do_not_enforce_on_create // false):" + ([(.required_status_checks // [])[] | "\(.context)@\(.integration_id // "any")"]|sort|join(","))] | join("")), ([.rules[] | select(.type=="pull_request") | .parameters as $p | (["dismiss_stale_reviews_on_push","require_code_owner_review","require_last_push_approval","required_approving_review_count","required_review_thread_resolution"] | map("\(.)=\($p[.])")) + ["reviewers=\(($p.required_reviewers // []) | length)", "merges=" + (($p.allowed_merge_methods // ["merge","rebase","squash"]) | sort | join(","))] | join(";")] | join(""))] | join("|")'
 expect_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$branch" refs/heads/hive-state 'refs/heads/publish/*' 'refs/heads/cutter/*' 'refs/heads/revert/*' 'refs/heads/hive-own/**')|creation,deletion,update|RepositoryRole:5:always||"
 expect_B="$B|branch|active|$(sorted "refs/heads/$branch" refs/heads/hive-state)||deletion,non_fast_forward|||"
 expect_C="$C|tag|active|~ALL||creation|RepositoryRole:5:always||"
-expect_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request ${required:+required_status_checks})||${required:+strict=$strict:$check@$app}|dismiss_stale_reviews_on_push=false;require_code_owner_review=false;require_last_push_approval=false;required_approving_review_count=0;required_review_thread_resolution=false;merges=$methods"
+expect_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request ${required:+required_status_checks})||${required:+strict=$strict:create=false:$check@$app}|dismiss_stale_reviews_on_push=false;require_code_owner_review=false;require_last_push_approval=false;required_approving_review_count=0;required_review_thread_resolution=false;reviewers=0;merges=$methods"
 
 # ---- what will be set, and the person's yes --------------------------------------------------------------------------
 echo "On $project (published branch $published, the hive's branch $branch), with the gh of this terminal:"
@@ -173,7 +173,8 @@ for one in A B C D; do
        elif [ -n "$required" ]; then echo "      the check \"$check\" required (it has run on $published)"
        elif [ -z "$checks_read" ]; then echo "      the check \"$check\" not required yet: GitHub's runs of it on $published could not be read (run this again)"
        else echo "      the check \"$check\" not required yet: it has not run on $published (run this again once it has)"; fi
-       [ "$strict" = false ] || echo "      the branch kept to be up to date before a merge (as it was)"
+       if [ "$strict" != false ] && [ -n "$required" ]; then echo "      the branch kept to be up to date before a merge (as it was)"
+       elif [ "$strict" != false ]; then echo "      the rule that the branch be up to date before a merge goes with the check, not required now"; fi
        [ "$methods" = merge,rebase,squash ] || echo "      the merge methods kept as they were: $methods" ;;
   esac
 done

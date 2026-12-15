@@ -756,9 +756,10 @@ check has run on the published branch: until then it says so, and the person run
 everything back, and reads, changing nothing, the Actions settings below: WRONG with the command that mends each. A
 second run updates the rulesets it made (by their names and targets) and makes none twice: GitHub replaces a ruleset
 whole, so before the yes it says, of each, whether it is set again as it is or REPLACED WHOLE, with what it holds now (a
-code owners' review added since is dropped). Of the published branch's ruleset it keeps what it can: the check already
-required, whether the branch must be up to date before a merge, and the merge methods allowed; it stops before the yes
-when it cannot read that ruleset, or when two rulesets share one of its names and targets. A refusal of GitHub's after the yes says what was already set, and the
+code owners' review added since is dropped).
+Of the published branch's ruleset it keeps the check already required, whether the branch must be up to date before
+a merge, and the merge methods allowed; it stops before the yes when it cannot read that ruleset, or when two
+rulesets share one of its names and targets. A refusal of GitHub's after the yes says what was already set, and the
 read-back still runs; a second run sets the rest. It deletes nothing, and says WRONG, with
 the command that removes it, of any other ruleset that still restricts what these leave free (one on every branch
 that covers the published branch too, say). `--check <name>` names the judge check where its job is not called

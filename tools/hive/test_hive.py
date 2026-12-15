@@ -35543,6 +35543,12 @@ answer(None, 404)
         rules = self.github()["rulesets"]["104"]["rules"]
         self.assertEqual((rules[2]["parameters"]["allowed_merge_methods"], rules[3]["parameters"]["strict_required_status_checks_policy"],
                           rules[3]["parameters"]["required_status_checks"]), (["squash"], True, [{"context": "judge", "integration_id": 15368}]))
+        # A setting it does not keep (checks not enforced on a branch's creation): shown, replaced whole, before the yes.
+        state = self.github()
+        state["rulesets"]["104"]["rules"][3]["parameters"]["do_not_enforce_on_create"] = True
+        self.github(state)
+        code, out, err = self.settings(self.P, answer="no\n")
+        self.assertIn("create=true", next(line for line in out.splitlines() if "(104), REPLACED WHOLE" in line))
         # Its reading refused: nothing set, before the yes.
         state = self.github()
         state["unreadable"] = ["104"]
