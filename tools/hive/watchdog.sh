@@ -42,6 +42,7 @@ KEYS_MOST=150           # the most keys the issue keeps (due prints far fewer): 
 PUSHES_MOST=20          # the most pushes outside the hive's branches the issue lists one by one (then one key for the rest)
 ACTIVITY_PAGE=100       # the entries of one page of GitHub's activity asked (its most)
 ACTIVITY_MOST=5000      # more entries for one question is CANNOT (a week of the run's pushes is some hundreds)
+ACTIVITY_SECONDS=300     # the time one question's pages may take
 PAGES_MOST=30           # the pages of 100 issues and pull requests read to find the issue, when GitHub's filter by its maker finds none
 ORDERS_BYTES=65536 WORKFLOW_BYTES=$((1 << 20)) FEED_BYTES=$((16 << 20))
 # (No bash pattern here repeats more than 255 times: Git Bash's engine refuses such a count; lengths are bounded apart.)
@@ -281,7 +282,8 @@ else
   bot="github-actions%5Bbot%5D" window="time_period=week&per_page=$ACTIVITY_PAGE" pushes_seen=()
   unread="CANNOT activity: GitHub's activity of the repository could not be read whole: pushes outside the hive's branches are not all looked for this hour"
   for question in "activity_type=force_push&$window" "actor=$bot&$window" "actor=$bot&activity_type=branch_creation&$window" "actor=$bot&ref=$pub&$window"; do
-    if ! got="$("$gh" api --paginate --method GET "repos/$REPOSITORY/activity?$question" --jq 'def word: if type == "string" and test("^\\S+$") then . else "-" end; if type != "array" then error("not a list") else .[] | if type == "object" and (.id | type) == "number" and .id == (.id | floor) and (.activity_type | type) == "string" and (.activity_type | test("^[a-z_]{1,40}$")) and (.ref | type) == "string" and .ref != "" then "\(.id) \(.activity_type) \(.timestamp | word) \(.actor | if type == "object" then .login else null end | word) \(.ref)" else "-" end end' 2>"$scratch_err")"; then
+    # (bounded in time, and in lines: gh stops paging once the reading past ACTIVITY_MOST is closed, and that is CANNOT)
+    if ! got="$(set -o pipefail; timeout "$ACTIVITY_SECONDS" "$gh" api --paginate --method GET "repos/$REPOSITORY/activity?$question" --jq 'def word: if type == "string" and test("^\\S+$") then . else "-" end; if type != "array" then error("not a list") else .[] | if type == "object" and (.id | type) == "number" and .id == (.id | floor) and (.activity_type | type) == "string" and (.activity_type | test("^[a-z_]{1,40}$")) and (.ref | type) == "string" and .ref != "" then "\(.id) \(.activity_type) \(.timestamp | word) \(.actor | if type == "object" then .login else null end | word) \(.ref)" else "-" end end' 2>"$scratch_err" | head -n "$((ACTIVITY_MOST + 1))")"; then
       add "cannot:activity" "$unread"
       continue
     fi

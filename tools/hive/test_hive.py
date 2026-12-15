@@ -35382,6 +35382,8 @@ if bare.startswith(repo + "/rulesets/"):
     number = bare.rpartition("/")[2]
     if number not in state["rulesets"]:
         answer(None, 404)
+    if method == "GET" and number in state.get("unreadable", []):
+        answer(None, 502)
     if method == "PUT":
         state["rulesets"][number] = {**given, "id": int(number)}
     answer(state["rulesets"][number])
@@ -35518,6 +35520,45 @@ answer(None, 404)
         code, out, err = self.settings(self.P)
         self.assertEqual(code, 0, (out, err))
         self.assertEqual(sorted(self.github()["rulesets"]), ["101", "102", "103", "104"], "a second run sets the rest, and nothing twice")
+
+    def test_a_second_run_keeps_the_published_branchs_own_settings_and_reads_it_before_its_yes(self):
+        """The published branch's ruleset, made before: whether the branch must be up to date before a merge, and the merge
+        methods allowed, are kept (and compared); a ruleset it cannot read, or two of one name, stop it before the yes."""
+        state = self.github()
+        state["checks"]["judge"] = 2
+        self.github(state)
+        self.assertEqual(self.settings(self.P)[0], 0)
+        state = self.github()
+        rules = state["rulesets"]["104"]["rules"]
+        self.assertEqual(rules[2]["parameters"]["allowed_merge_methods"], ["merge", "rebase", "squash"], "a first run allows every method")
+        rules[2]["parameters"]["allowed_merge_methods"] = ["squash"]
+        rules[3]["parameters"]["strict_required_status_checks_policy"] = True
+        state["checks"]["judge"] = 0
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("the ruleset \"hive: the published branch\" (104), set again as it is:", out)
+        self.assertIn("the merge methods kept as they were: squash", out)
+        self.assertIn("the branch kept to be up to date before a merge (as it was)", out)
+        rules = self.github()["rulesets"]["104"]["rules"]
+        self.assertEqual((rules[2]["parameters"]["allowed_merge_methods"], rules[3]["parameters"]["strict_required_status_checks_policy"],
+                          rules[3]["parameters"]["required_status_checks"]), (["squash"], True, [{"context": "judge", "integration_id": 15368}]))
+        # Its reading refused: nothing set, before the yes.
+        state = self.github()
+        state["unreadable"] = ["104"]
+        self.github(state)
+        before = len(self.writes())
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("the ruleset \"hive: the published branch\" (104) could not be read: nothing was set", err)
+        self.assertEqual(len(self.writes()), before, "nothing written")
+        # Two of one name and target: which to replace is not its to choose.
+        state["unreadable"] = []
+        state["rulesets"]["8"] = {**state["rulesets"]["101"], "id": 8}
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("several rulesets are named \"hive: other branches\", with the target branch (ids ", err)
 
     def test_a_second_run_says_what_it_replaces_and_finds_its_rulesets_by_name_and_target(self):
         """GitHub replaces a ruleset whole: what the person added since (a code owner's review, a bypass) is shown before

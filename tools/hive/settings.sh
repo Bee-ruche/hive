@@ -87,10 +87,11 @@ branch_name "$branch" || stop "hive/project.json names a branch the hive does no
 for name in "$published" "$branch" hive-state; do
   api --method GET "repos/$project/branches/$name" --jq .name > /dev/null || stop "no branch $name on GitHub yet: push it first (the published one before the others), then run this again"
 done
+checks_read=1
 checked="$(api --method GET "repos/$project/commits/$published/check-runs?check_name=$(printf '%s' "$check" | sed 's/ /%20/g; s/(/%28/g; s/)/%29/g')&per_page=100" \
-  --jq '[.check_runs[] | select(.app.slug == "github-actions")] | [(length|tostring), ((.[0].app.id // 0)|tostring)] | join(" ")')" || checked="0 0"
+  --jq '[.check_runs[] | select(.app.slug == "github-actions")] | [(length|tostring), ((.[0].app.id // 0)|tostring)] | join(" ")')" || { checked="0 0"; checks_read=""; }
 read -r runs app <<<"$checked"  # (GitHub Actions' own runs of that check alone: another app's check of the same name is not it)
-[[ "$runs" =~ ^[0-9]{1,9}$ && "$app" =~ ^[0-9]{1,12}$ ]] || { runs=0; app=0; }
+[[ "$runs" =~ ^[0-9]{1,9}$ && "$app" =~ ^[0-9]{1,12}$ ]] || { runs=0; app=0; checks_read=""; }
 listed="$(api --method GET --paginate "repos/$project/rulesets?includes_parents=false&per_page=100" --jq '.[] | "\(.id) \(.target) \(.name)"')" || stop "GitHub's list of the rulesets could not be read"
 
 # ---- the four rulesets ----------------------------------------------------------------------------------------------
@@ -102,32 +103,53 @@ id_of() {  # id_of NAME TARGET: the id of the ruleset of that name and target (b
   done <<<"$listed"
   return 0
 }
+target_of() { if [ "$1" = C ]; then echo tag; else echo branch; fi; }
+# Two rulesets of one of these names and targets: which one this script would replace is not its to choose.
+for one in A B C D; do
+  eval "name=\$$one"
+  same=""
+  while IFS=' ' read -r number target given; do
+    [ "$given" = "$name" ] && [ "$target" = "$(target_of "$one")" ] && same="$same $(shown "$number")"
+  done <<<"$listed"
+  case "$same" in *" "*" "*) stop "several rulesets are named \"$name\", with the target $(target_of "$one") (ids$same): delete the one you do not keep (gh api -X DELETE repos/$project/rulesets/<its id>), then run this again" ;; esac
+done
 ADMIN='{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}'
 printf '%s' "{\"name\":\"$A\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[$ADMIN],\"conditions\":{\"ref_name\":{\"include\":[\"~ALL\"],\"exclude\":[\"refs/heads/$published\",\"refs/heads/$branch\",\"refs/heads/hive-state\",\"refs/heads/publish/*\",\"refs/heads/cutter/*\",\"refs/heads/revert/*\",\"refs/heads/hive-own/**\"]}},\"rules\":[{\"type\":\"creation\"},{\"type\":\"update\"},{\"type\":\"deletion\"}]}" > "$scratch/A"
 printf '%s' "{\"name\":\"$B\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[],\"conditions\":{\"ref_name\":{\"include\":[\"refs/heads/$branch\",\"refs/heads/hive-state\"],\"exclude\":[]}},\"rules\":[{\"type\":\"non_fast_forward\"},{\"type\":\"deletion\"}]}" > "$scratch/B"
 printf '%s' "{\"name\":\"$C\",\"target\":\"tag\",\"enforcement\":\"active\",\"bypass_actors\":[$ADMIN],\"conditions\":{\"ref_name\":{\"include\":[\"~ALL\"],\"exclude\":[]}},\"rules\":[{\"type\":\"creation\"}]}" > "$scratch/C"
-target_of() { if [ "$1" = C ]; then echo tag; else echo branch; fi; }
-required="" kept=""
+# The published branch's ruleset, made before: what of it this script keeps is read first (the check already required,
+# with its app; whether the branch must be up to date before a merge; the merge methods allowed), and a ruleset it
+# cannot read stops it before the yes: a PUT made blind would drop them.
+required="" kept="" strict=false methods="merge,rebase,squash"
 number="$(id_of "$D" branch)"
-if [ -n "$number" ] && { [ "$runs" -eq 0 ] || [ "$app" -eq 0 ]; }; then
-  # The check already required, and no run of it on the published branch's newest commit (one merged since, say): the
-  # requirement is kept as it is, never dropped by a second run.
-  kept="$(api --method GET "repos/$project/rulesets/$number" --jq "[.rules[] | select(.type == \"required_status_checks\") | .parameters.required_status_checks[] | select(.context == \"$check\") | ((.integration_id // 0)|tostring)] | first // \"\"")" || kept=""
-  [[ "$kept" =~ ^[1-9][0-9]{0,11}$ ]] && { runs=1; app="$kept"; } || kept=""
+if [ -n "$number" ]; then
+  current="$(api --method GET "repos/$project/rulesets/$number" --jq "[([.rules[] | select(.type == \"required_status_checks\") | .parameters.required_status_checks[] | select(.context == \"$check\") | ((.integration_id // 0)|tostring)] | first // \"\"), ([.rules[] | select(.type == \"required_status_checks\") | .parameters.strict_required_status_checks_policy] | first // false | tostring), ([.rules[] | select(.type == \"pull_request\") | .parameters.allowed_merge_methods // empty] | first // [\"merge\",\"rebase\",\"squash\"] | sort | join(\",\"))] | join(\"|\")")" \
+    || stop "the ruleset \"$D\" ($number) could not be read: nothing was set (a ruleset replaced without its reading would drop the check it requires); run this again"
+  IFS='|' read -r was_app was_strict was_methods <<<"$current"  # (the first may be empty: a separator of its own)
+  [[ "$was_strict" =~ ^(true|false)$ && "$was_methods" =~ ^(merge|rebase|squash)(,(merge|rebase|squash)){0,2}$ ]] \
+    && [[ -z "$was_app" || "$was_app" =~ ^[0-9]{1,12}$ ]] || stop "the ruleset \"$D\" ($number) reads in a shape this script does not take: nothing was set"
+  strict="$was_strict" methods="$was_methods"
+  if [ "$runs" -eq 0 ] || [ "$app" -eq 0 ]; then
+    # The check already required, and no run of it read on the published branch's newest commit (one merged since,
+    # say, or GitHub's answer not read): the requirement is kept as it is, never dropped by a second run.
+    [[ "$was_app" =~ ^[1-9][0-9]{0,11}$ ]] && { runs=1; app="$was_app"; kept=1; }
+  fi
 fi
-[ "$runs" -gt 0 ] && [ "$app" -gt 0 ] && required=",{\"type\":\"required_status_checks\",\"parameters\":{\"strict_required_status_checks_policy\":false,\"required_status_checks\":[{\"context\":\"$check\",\"integration_id\":$app}]}}"
-printf '%s' "{\"name\":\"$D\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[],\"conditions\":{\"ref_name\":{\"include\":[\"refs/heads/$published\"],\"exclude\":[]}},\"rules\":[{\"type\":\"deletion\"},{\"type\":\"non_fast_forward\"},{\"type\":\"pull_request\",\"parameters\":{\"required_approving_review_count\":0,\"dismiss_stale_reviews_on_push\":false,\"require_code_owner_review\":false,\"require_last_push_approval\":false,\"required_review_thread_resolution\":false}}$required]}" > "$scratch/D"
+[ "$runs" -gt 0 ] && [ "$app" -gt 0 ] && required=",{\"type\":\"required_status_checks\",\"parameters\":{\"strict_required_status_checks_policy\":$strict,\"required_status_checks\":[{\"context\":\"$check\",\"integration_id\":$app}]}}"
+merge_list="\"$(printf '%s' "$methods" | sed 's/,/","/g')\""
+printf '%s' "{\"name\":\"$D\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[],\"conditions\":{\"ref_name\":{\"include\":[\"refs/heads/$published\"],\"exclude\":[]}},\"rules\":[{\"type\":\"deletion\"},{\"type\":\"non_fast_forward\"},{\"type\":\"pull_request\",\"parameters\":{\"required_approving_review_count\":0,\"dismiss_stale_reviews_on_push\":false,\"require_code_owner_review\":false,\"require_last_push_approval\":false,\"required_review_thread_resolution\":false,\"allowed_merge_methods\":[$merge_list]}}$required]}" > "$scratch/D"
 
 # What a ruleset reads as on GitHub, in one line: its name, target, enforcement, branches, rules' types, bypass list,
-# required checks, and the settings of its pull request rule this script sets. The plan says what a second run replaces
-# (a PUT replaces a ruleset whole: what the person added since is dropped), and the read-back compares the same.
+# required checks (each with its app, and whether the branch must be up to date), and the settings of its pull request
+# rule (those this script sets, and the merge methods it allows). The plan says what a second run replaces (a PUT
+# replaces a ruleset whole: what the person added since is dropped), and the read-back compares the same.
 joined() { local IFS=,; printf '%s' "$*"; }
 sorted() { printf '%s\n' "$@" | LC_ALL=C sort | { local all=() one; while IFS= read -r one; do all+=("$one"); done; joined "${all[@]}"; }; }
-CANON='[.name, .target, .enforcement, (.conditions.ref_name.include|sort|join(",")), ((.conditions.ref_name.exclude // [])|sort|join(",")), ([.rules[].type]|sort|join(",")), ([(.bypass_actors // [])[] | "\(.actor_type):\(.actor_id):\(.bypass_mode)"]|sort|join(",")), ([.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context]|sort|join(",")), ([.rules[] | select(.type=="pull_request") | .parameters as $p | ["dismiss_stale_reviews_on_push","require_code_owner_review","require_last_push_approval","required_approving_review_count","required_review_thread_resolution"] | map("\(.)=\($p[.])") | join(";")] | join(""))] | join("|")'
+CANON='[.name, .target, .enforcement, (.conditions.ref_name.include|sort|join(",")), ((.conditions.ref_name.exclude // [])|sort|join(",")), ([.rules[].type]|sort|join(",")), ([(.bypass_actors // [])[] | "\(.actor_type):\(.actor_id):\(.bypass_mode)"]|sort|join(",")), ([.rules[] | select(.type=="required_status_checks") | .parameters | "strict=\(.strict_required_status_checks_policy // false):" + ([.required_status_checks[] | "\(.context)@\(.integration_id // "any")"]|sort|join(","))] | join("")), ([.rules[] | select(.type=="pull_request") | .parameters as $p | (["dismiss_stale_reviews_on_push","require_code_owner_review","require_last_push_approval","required_approving_review_count","required_review_thread_resolution"] | map("\(.)=\($p[.])")) + ["merges=" + (($p.allowed_merge_methods // ["merge","rebase","squash"]) | sort | join(","))] | join(";")] | join(""))] | join("|")'
 expect_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$branch" refs/heads/hive-state 'refs/heads/publish/*' 'refs/heads/cutter/*' 'refs/heads/revert/*' 'refs/heads/hive-own/**')|creation,deletion,update|RepositoryRole:5:always||"
 expect_B="$B|branch|active|$(sorted "refs/heads/$branch" refs/heads/hive-state)||deletion,non_fast_forward|||"
 expect_C="$C|tag|active|~ALL||creation|RepositoryRole:5:always||"
-expect_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request ${required:+required_status_checks})||${required:+$check}|dismiss_stale_reviews_on_push=false;require_code_owner_review=false;require_last_push_approval=false;required_approving_review_count=0;required_review_thread_resolution=false"
+expect_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request ${required:+required_status_checks})||${required:+strict=$strict:$check@$app}|dismiss_stale_reviews_on_push=false;require_code_owner_review=false;require_last_push_approval=false;required_approving_review_count=0;required_review_thread_resolution=false;merges=$methods"
 
 # ---- what will be set, and the person's yes --------------------------------------------------------------------------
 echo "On $project (published branch $published, the hive's branch $branch), with the gh of this terminal:"
@@ -149,13 +171,17 @@ for one in A B C D; do
     D) echo "      $published: changed by pull request (no approval asked), no deletion, no force-push; no bypass: you merge your own pull requests plainly"
        if [ -n "$kept" ]; then echo "      the check \"$check\" still required (it was already)"
        elif [ -n "$required" ]; then echo "      the check \"$check\" required (it has run on $published)"
-       else echo "      the check \"$check\" not required yet: it has not run on $published (run this again once it has)"; fi ;;
+       elif [ -z "$checks_read" ]; then echo "      the check \"$check\" not required yet: GitHub's runs of it on $published could not be read (run this again)"
+       else echo "      the check \"$check\" not required yet: it has not run on $published (run this again once it has)"; fi
+       [ "$strict" = false ] || echo "      the branch kept to be up to date before a merge (as it was)"
+       [ "$methods" = merge,rebase,squash ] || echo "      the merge methods kept as they were: $methods" ;;
   esac
 done
 echo "  - the Actions settings are read, not changed."
 others=""  # (a loop of its own, not in a $(...): bash 3.2 misreads a case's ) there)
 while IFS=' ' read -r number target name; do
-  case "$target:$name" in "branch:$A"|"branch:$B"|"tag:$C"|"branch:$D"|*:) ;; *) others="$others $number" ;; esac
+  [ -n "$name" ] || continue
+  case "$target:$name" in "branch:$A"|"branch:$B"|"tag:$C"|"branch:$D") ;; *) others="$others $(shown "$number")" ;; esac
 done <<<"$listed"
 [ -z "$others" ] || echo "  - other rulesets ($others ) are kept as they are; any that still restricts what these leave free is said WRONG after"
 { exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
@@ -205,8 +231,9 @@ for probe in "$published" "$branch" hive-state; do
   count=0
   while IFS= read -r _; do count=$((count + 1)); done <<<"$applied"
   [ "$count" -lt 100 ] || { say WRONG "the rules GitHub applies to $probe fill a page of its answer: not judged whole here; read them in the repository's settings (Rules)"; continue; }
-  while read -r type number; do
+  while read -r type number rest; do
     [ -n "$type" ] || continue
+    type="$(shown "$type")" number="$(shown "$number")"
     case "$probe:$type" in
       "$published:update") ;;  # (every merge would need a bypass)
       "$published:"*) continue ;;  # (the published branch's other rules are the person's choice)
