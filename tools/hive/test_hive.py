@@ -35928,6 +35928,8 @@ if __name__ == "__main__":
         if not match or int(match.group(1)) > int(match.group(2)):
             sys.exit("HIVE_TEST_SHARD: i/n, 1 <= i <= n")
         names = shards(int(match.group(2)))[int(match.group(1)) - 1]
+        if not names:  # (unittest.main given no name would run every class)
+            sys.exit(f"shard {shard}: no class")
         print(f"shard {shard}: {len(names)} class(es): {' '.join(names)}", flush=True)
         unittest.main(argv=[sys.argv[0], *names])
     else:

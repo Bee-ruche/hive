@@ -650,14 +650,18 @@ PROTOCOL_TOOLS=$(below_hive "$PROTOCOL/tools/hive" "the protocol's tools") || ex
 # umask left it otherwise. git writes no link of either kind there: a symbolic link, or a file with another name
 # elsewhere (a hard link, which chmod would change through), is refused, and nothing is changed.
 if [ "$SYSTEM" = linux ]; then
-  odd=$(find "$PROTOCOL_TOOLS" \( -type l -o \( -type f -links +1 \) -o \( ! -type d ! -type f \) \) -print -quit 2>/dev/null) \
+  odd=$(find "$PROTOCOL_TOOLS" -xdev \( -type l -o \( -type f -links +1 \) -o \( ! -type d ! -type f \) \) -print -quit 2>/dev/null) \
     || die "the protocol's tools ($PROTOCOL_TOOLS) could not be listed: take the hive again, as the guide's « The run » says"
   [ -z "$odd" ] || die "the protocol's tools hold a link or a file that is not a plain one ($odd), which git does not write: take the hive again, as the guide's « The run » says"
-  modes=$(find "$PROTOCOL_TOOLS" \( \( -type d \( ! -perm -o=rx -o -perm -g=w -o -perm -o=w \) \) -o \( -type f \( ! -perm -o=r -o -perm -g=w -o -perm -o=w \) \) \) -print -quit 2>/dev/null) \
+  modes=$(find "$PROTOCOL_TOOLS" -xdev \( \( -type d \( ! -perm -o=rx -o -perm -g=w -o -perm -o=w \) \) -o \( -type f \( ! -perm -o=r -o -perm -g=w -o -perm -o=w \) \) \) -print -quit 2>/dev/null) \
     || die "the protocol's tools ($PROTOCOL_TOOLS) could not be listed: take the hive again, as the guide's « The run » says"
   if [ -n "$modes" ]; then
-    chmod -R go-w,a+rX "$PROTOCOL_TOOLS" 2>/dev/null \
-      || die "the protocol's tools ($PROTOCOL_TOOLS) are not readable by the containers that run as another user, and could not be made so: chmod -R go-w,a+rX that folder, then run the command again"
+    # (Each folder, and each file of one name alone, changed by itself: nothing a link would lead to. A file system that
+    # keeps no modes, a Windows drive under WSL say, refuses or ignores the change: what counts is that all can read.)
+    find "$PROTOCOL_TOOLS" -xdev \( -type d -o \( -type f -links 1 \) \) -exec chmod go-w,a+rX {} + 2>/dev/null
+    unread=$(find "$PROTOCOL_TOOLS" -xdev \( \( -type d ! -perm -o=rx \) -o \( -type f ! -perm -o=r \) \) -print -quit 2>/dev/null) \
+      || die "the protocol's tools ($PROTOCOL_TOOLS) could not be listed: take the hive again, as the guide's « The run » says"
+    [ -z "$unread" ] || die "the protocol's tools ($PROTOCOL_TOOLS) are not readable by the containers that run as another user, and could not be made so: chmod -R go-w,a+rX that folder, then run the command again"
   fi
 fi
 HERE=$(pwd -P)
