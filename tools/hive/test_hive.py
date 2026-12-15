@@ -10191,9 +10191,9 @@ class TestTheRunWorkflow(unittest.TestCase):
     other repository, each job's time; and the example caller."""
 
     ROOT = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])  # set when the tests run on a copy
-    CHECKOUT = "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683"  # v4.2.2
-    UPLOAD = "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"  # v4.6.2: the writer tools/hive/artifact.py reads
-    DOWNLOAD = "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093"  # v4.3.0: in the judging job only, which writes nothing
+    CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+    UPLOAD = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"  # v7.0.2: the writer tools/hive/artifact.py reads
+    DOWNLOAD = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"  # v8.0.2: in the judging job only, which writes nothing
     TAKE = "python3 protocol/tools/hive/artifact.py take"
     PROTOCOL = {"name": "This workflow's own repository and commit, on Bee-ruche/hive's main (the hive's code runs from there)", "id": "protocol",
                 "env": {"REPOSITORY": "${{ job.workflow_repository }}", "COMMIT": "${{ job.workflow_sha }}", "GH_TOKEN": "${{ github.token }}"},
@@ -10638,7 +10638,7 @@ if [[ -z "$state" ]]; then
 fi
 """ + TestTheRunWorkflow.PROTOCOL["run"].splitlines(keepends=True)[2]}
     REPOSITORY, RUN_ID, REF = "Bee-ruche/toyBee", "123", "Bee-ruche/toyBee/.github/workflows/hive.yml@refs/heads/master"
-    CALLER_JOB = {"needs": "hive", "if": "${{ !cancelled() && github.ref == 'refs/heads/master' }}", "permissions": {"actions": "write"},
+    CALLER_JOB = {"needs": "hive", "if": "${{ !cancelled() && github.ref == 'refs/heads/main' }}", "permissions": {"actions": "write"},
                   "uses": "Bee-ruche/hive/.github/workflows/next.yml@" + "0" * 40, "with": {"next_minutes": 20}}
     JOBS = "api repos/Bee-ruche/toyBee/actions/runs/123/jobs?per_page=100 --jq [.jobs[].started_at | select(. != null)] | min // empty"
     RUNS = ('api repos/Bee-ruche/toyBee/actions/workflows/hive.yml/runs?per_page=50 --jq .workflow_runs[] | select(.status != "completed") | '
@@ -11266,6 +11266,25 @@ class TestTheReferenceJudgeCheckExample(unittest.TestCase):
         self.assertEqual({k: v for k, v in uses[1]["with"].items() if k != "persist-credentials"},
                          {"repository": "Bee-ruche/hive", "ref": "0" * 40, "path": "protocol"})
         self.assertIn('if [ "$judged" != "$runs" ] || [ "$judged" != "$next" ]; then', self.runs[0])
+
+    def test_a_known_failure_refused_for_another_reason_than_wrong_answers_is_said(self):
+        # (the clean-room trial: its known failure came to be refused as "output too large", so the check no longer showed
+        # that the judge catches a wrong answer of the reference's size; it said nothing of it)
+        refused = next(run for run in self.runs if "--candidate refused " in run)
+        script = refused.split("<<'EOF'\n", 1)[1].rsplit("\nEOF", 1)[0]
+        judge = (self.ROOT / "tools/judge/reference.py").read_text(encoding="utf-8")
+        self.assertIn(hive.WRONG_ANSWERS, judge, "the judge's own words for wrong answers")
+        self.assertIn(hive.WRONG_ANSWERS, script)
+        with tempfile.TemporaryDirectory() as place:
+            for reason, expected, noticed in (("build 1, run 1 of unit u: " + hive.WRONG_ANSWERS, hive.WRONG_ANSWERS, False),
+                                              ("/answers/answers: output too large", "output too large", True)):
+                with self.subTest(reason=reason):
+                    Path(place, "refused.json").write_text(json.dumps({"code": 1, "reason": reason}), encoding="utf-8")
+                    Path(place, "reason").write_text(expected + "\n", encoding="utf-8")
+                    done = subprocess.run([sys.executable, "-I", "-B", "-", str(Path(place, "refused.json")), str(Path(place, "reason"))],
+                                          input=script, capture_output=True, text=True, timeout=120)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertEqual("::notice::the known failure is refused for another reason than wrong answers" in done.stdout, noticed, done.stdout)
 
     def test_the_known_failure_names_its_unit_by_its_files(self):
         # The step that reads what the hive gives the judge, run on a tip of its own: the known failure's unit is the one
@@ -22059,7 +22078,7 @@ class TestTheDoctor(Base):
                                                                              "then come only when GitHub's schedule, or a person, starts one "
                                                                              "(docs/hosting.md, \"The next run, asked for by the run\")")]), lines)
         example = (REGISTRY / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
-        self.published_file(self.CALLER, example.replace("0" * 40, self.hive_commit).replace("refs/heads/master", "refs/heads/stable"))
+        self.published_file(self.CALLER, example.replace("0" * 40, self.hive_commit).replace("refs/heads/main", "refs/heads/stable"))
         code, lines = self.doctor()
         self.assertEqual((code, self.said(lines, "next-run")),
                          (0, [("OK", f"{self.CALLER} asks for the next run after each run, every 20 minutes, at {self.hive_commit}, guarded on "
@@ -22107,6 +22126,22 @@ class TestTheDoctor(Base):
                          "no job calls the run: the caller's line says so, and nothing more is said of the next run's job")
 
     JUDGE_CHECK = ".github/workflows/judge-check.yml"
+
+    def test_a_reference_known_failure_refused_for_another_reason_is_a_note(self):
+        self.healthy()
+        judge = json.loads((REGISTRY / "examples/reference-project/hive/project.json").read_text(encoding="utf-8"))["judge"]
+        self.w.set_config({"judge": judge, "check": "sh bee/check.sh {unit}"})
+        self.published_file(self.JUDGE_CHECK, (REGISTRY / "examples/reference-project/.github/workflows/judge-check.yml").read_text(encoding="utf-8")
+                            .replace(hive.NO_COMMIT, self.hive_commit))
+        self.published_file("bee/judge/known-failure/port/a.rs", "fn broken() {}\n")
+        self.published_file("bee/judge/known-failure.reason", "output too large\n")
+        code, lines = self.doctor()
+        notes = [text for word, text in self.said(lines, "judge-check") if word == "NOTE"]
+        self.assertTrue([text for text in notes if text.startswith("bee/judge/known-failure.reason names another refusal than "
+                                                                   f"\"{hive.WRONG_ANSWERS}\" (output too large, say)")], lines)
+        self.published_file("bee/judge/known-failure.reason", hive.WRONG_ANSWERS + "\n")
+        code, lines = self.doctor()
+        self.assertFalse([text for word, text in self.said(lines, "judge-check") if "names another refusal" in text], lines)
 
     def reference_check(self, ref=None):
         """The reference judge check, its forty zeros replaced by `ref` (the run's commit by default)."""
@@ -27217,6 +27252,160 @@ class TestTheDoctorAndTheMembers(Base):
         self.github["repos/Bee-ruche/toy/rulesets?per_page=100"] = [{"id": n, "target": "branch", "enforcement": "active"} for n in range(100)]
         code, lines = self.run_doctor("--network")
         self.assertEqual(self.said(lines, "rulesets-branches"), [("CANNOT", "100 rulesets or more: the doctor reads one page of GitHub's list")])
+
+    def rules(self, branch, *kinds, number=7):
+        """GitHub's rules for a branch, as it answers them: each rule that applies, with the ruleset it comes from."""
+        self.github[f"repos/Bee-ruche/toy/rules/branches/{branch}?per_page=100"] = [{"type": kind, "ruleset_id": number} for kind in kinds]
+
+    def as_settings_sets_them(self):
+        """GitHub's answers for a repository as tools/hive/settings.sh leaves it (the published branch stable, the hive's
+        main): the default branch, the rules on every branch, a ruleset on tags."""
+        self.repository = {**self.repository, "default_branch": "stable"}
+        self.rules(hive.OTHER_BRANCH_PROBE, "creation", "update", "deletion", number=1)
+        self.rules("main", "non_fast_forward", "deletion", number=2)
+        self.rules("hive-state", "non_fast_forward", "deletion", number=2)
+        self.rules("stable", "deletion", "non_fast_forward", "pull_request", "required_status_checks", number=4)
+        self.rules(hive.OWN_BRANCH_PROBE)
+        self.github["repos/Bee-ruche/toy/rulesets?targets=tag&per_page=100"] = [{"id": 3, "target": "tag", "enforcement": "active"}]
+        self.github["repos/Bee-ruche/toy/rulesets/3"] = {"id": 3, "name": "hive: tags", "target": "tag", "enforcement": "active",
+                                                          "conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}}, "rules": [{"type": "creation"}]}
+
+    def test_the_repositorys_settings_are_read_from_github(self):
+        # (the clean-room trial: GitHub's default branch was hive-state, the one branch a first push could make, and the
+        # doctor read only the clone's own origin/HEAD; the four settings were CANNOT whatever the account: never asked)
+        self.healthy()
+        self.members(None)
+        code, lines = self.run_doctor()
+        for check, _ in hive.REPOSITORY_SETTINGS:
+            self.assertEqual(self.word(lines, check), "CANNOT", (check, lines))
+        self.assertIn("unless --network is given", self.text(lines, "default-branch"))
+        code, lines = self.run_doctor("--network")
+        self.assertEqual((code, self.said(lines, "default-branch")), (0, [("CANNOT", "GitHub's answer about the repository could not be read")]), lines)
+        self.assertEqual(self.said(lines, "rulesets")[0][0], "CANNOT", "GitHub's rules not read: said, never taken for none")
+        self.repository = {**self.repository, "default_branch": "hive-state"}
+        code, lines = self.run_doctor("--network")
+        self.assertEqual((code, self.word(lines, "default-branch")), (1, "WRONG"), lines)
+        self.assertIn("GitHub's default branch is hive-state, not stable, the branch the project publishes", self.text(lines, "default-branch"))
+        self.assertIn("gh api -X PATCH repos/Bee-ruche/toy -f default_branch=stable", self.text(lines, "default-branch"))
+        self.as_settings_sets_them()
+        code, lines = self.run_doctor("--network")
+        self.assertEqual((code, self.said(lines, "default-branch")), (0, [("OK", "GitHub's default branch is stable, the branch the project publishes")]))
+        self.assertEqual(self.said(lines, "rulesets"), [
+            ("OK", "other branches: creation, update and deletion restricted; main: no force-push, no deletion; hive-state: no force-push, no deletion; "
+                   "stable: changed by pull request, its checks required; tags: creation restricted"),
+            ("NOTE", "the bypass lists are not read: GitHub shows them an admin of the repository alone (--network --gh, with the caller's gh "
+                     "signed in as one)")], lines)
+        for check in ("actions-permissions", "workflow-permissions", "pull-requests"):
+            self.assertEqual(self.word(lines, check), "CANNOT", "GitHub shows them an admin alone, and the doctor asks with no account")
+            self.assertIn("--network --gh", self.text(lines, check))
+        fix = "the person runs bash ~/.hive/architect/tools/hive/settings.sh Bee-ruche/toy in their own terminal, and types yes"
+        for change, word, words in (
+                (lambda: self.rules(hive.OTHER_BRANCH_PROBE, "creation", "deletion", number=1), "WRONG",
+                 "no active ruleset restricts the update of a branch the hive does not name"),
+                (lambda: self.rules(hive.OTHER_BRANCH_PROBE), "WRONG", "no active ruleset restricts the creation, update, deletion of a branch"),
+                (lambda: self.rules("main", "non_fast_forward", "deletion", "update", number=2), "WRONG",
+                 "main: rules that refuse the run's own pushes apply to it (update): the run writes this branch"),
+                (lambda: self.rules("hive-state", "deletion", "pull_request", number=2), "WRONG", "hive-state: no active ruleset blocks its force-push"),
+                (lambda: self.github.__setitem__("repos/Bee-ruche/toy/rulesets?targets=tag&per_page=100", []), "WRONG",
+                 "no active ruleset restricts the creation of every tag"),
+                (lambda: self.github["repos/Bee-ruche/toy/rulesets/3"]["conditions"]["ref_name"].__setitem__("include", ["refs/tags/v*"]), "WRONG",
+                 "no active ruleset restricts the creation of every tag (one restricts some of them only)")):
+            with self.subTest(words=words):
+                self.as_settings_sets_them()
+                change()
+                code, lines = self.run_doctor("--network")
+                self.assertEqual((code, self.said(lines, "rulesets")[0][0]), (1, word), lines)
+                self.assertIn(words, self.text(lines, "rulesets"))
+                self.assertIn(fix, self.text(lines, "rulesets"), "the person's one command mends it")
+        for change, words in ((lambda: self.rules("stable", "creation", "update", "deletion", number=1),
+                               "stable: updates are restricted, so every merge, a publication included, needs a bypass (--admin)"),
+                              (lambda: self.rules("stable", "deletion", number=4), "stable: no rule asks a pull request"),
+                              (lambda: self.rules(hive.OWN_BRANCH_PROBE, "creation", "update", "deletion", number=1),
+                               "the owner's own branches (hive-own/...) are restricted")):
+            with self.subTest(words=words):
+                self.as_settings_sets_them()
+                change()
+                code, lines = self.run_doctor("--network")
+                self.assertEqual((code, self.said(lines, "rulesets")[0][0]), (0, "OK"), "the published branch's rule is the architect's choice: a NOTE")
+                self.assertIn(words, " | ".join(text for word, text in self.said(lines, "rulesets") if word == "NOTE"))
+
+    def test_with_gh_the_settings_an_admin_sees_are_read(self):
+        # (--gh: the caller's own gh, its account; the doctor reads no token. GitHub shows the Actions settings and the bypass
+        # lists an admin of the repository alone)
+        self.healthy()
+        self.members(None)
+        self.as_settings_sets_them()
+        code, lines = self.run_doctor("--gh")
+        self.assertEqual(code, 2, "--gh asks GitHub: with --network alone")
+        admin = {"repos/Bee-ruche/toy/actions/permissions": {"enabled": True, "allowed_actions": "all"},
+                 "repos/Bee-ruche/toy/actions/permissions/workflow": {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False}}
+        asked_with_gh = []
+
+        def gh(path, use_gh=False):
+            self.assertIs(use_gh, True)
+            asked_with_gh.append(path)
+            if path in admin:
+                return ("ok", admin[path]) if admin[path] is not None else ("error", None)
+            if path.startswith("repos/Bee-ruche/toy/rulesets/") and path.rpartition("/")[2] in ("1", "2", "4"):
+                return "ok", {"id": int(path.rpartition("/")[2]), "name": f"ruleset {path.rpartition('/')[2]}",
+                              "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}] if path.endswith("1") else []}
+            found = self.answer(path)
+            if path.startswith("repos/Bee-ruche/toy/rulesets/3"):
+                found = {**found, "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]}
+            return ("ok", found) if found is not None else ("error", None)
+        with mock.patch.object(hive, "due_github", side_effect=gh):
+            code, lines = self.run_doctor("--network", "--gh")
+        self.assertEqual(code, 0, lines)
+        for check, text in (("actions-permissions", "Actions on, every action and reusable workflow allowed"),
+                            ("workflow-permissions", "a workflow's token reads by default (each of the hive's jobs asks the rights it needs)"),
+                            ("pull-requests", "GitHub Actions may not create or approve pull requests")):
+            self.assertEqual(self.said(lines, check), [("OK", text)], lines)
+        self.assertEqual([text for word, text in self.said(lines, "rulesets") if word == "NOTE"],
+                         ["\"ruleset 1\" (1) may be bypassed by the role Repository admin (always): an account that holds such a role pushes past it",
+                          "\"ruleset 2\" (2) may be bypassed by nobody",
+                          "\"hive: tags\" (3) may be bypassed by the role Repository admin (always): an account that holds such a role pushes past it",
+                          "\"ruleset 4\" (4) may be bypassed by nobody"])
+        self.assertIn("repos/Bee-ruche/toy/actions/permissions", asked_with_gh)
+        self.assertNotIn("repos/Bee-ruche/toy/actions/permissions", self.asked, "never asked with no account")
+        command = ("gh api -X PUT repos/Bee-ruche/toy/actions/permissions/workflow -f default_workflow_permissions=read "
+                   "-F can_approve_pull_request_reviews=false")
+        for permissions, workflow, expected in (
+                ({"enabled": True, "allowed_actions": "local_only"}, None, {"actions-permissions": ("WRONG", "only the repository's own actions")}),
+                ({"enabled": False, "allowed_actions": "all"}, None, {"actions-permissions": ("WRONG", "Actions are off")}),
+                ({"enabled": True, "allowed_actions": "selected"}, None, {"actions-permissions": ("NOTE", "a list of allowed actions")}),
+                (None, None, {"actions-permissions": ("CANNOT", "GitHub did not show it to the account gh is signed in as")}),
+                (None, {"default_workflow_permissions": "write", "can_approve_pull_request_reviews": True},
+                 {"workflow-permissions": ("WRONG", command), "pull-requests": ("WRONG", "GitHub Actions may create and approve pull requests")})):
+            with self.subTest(permissions=permissions, workflow=workflow):
+                admin["repos/Bee-ruche/toy/actions/permissions"] = permissions
+                admin["repos/Bee-ruche/toy/actions/permissions/workflow"] = workflow or {"default_workflow_permissions": "read",
+                                                                                         "can_approve_pull_request_reviews": False}
+                with mock.patch.object(hive, "due_github", side_effect=gh):
+                    code, lines = self.run_doctor("--network", "--gh")
+                for check, (word, words) in expected.items():
+                    self.assertEqual(self.word(lines, check), word, lines)
+                    self.assertIn(words, self.text(lines, check))
+                self.assertEqual(code, 1 if "WRONG" in [word for word, _ in expected.values()] else 0, lines)
+
+    def test_a_shallow_clone_of_the_hive_says_how_to_make_it_whole(self):
+        # (the clean-room trial: the hive taken with --depth 1, so the commit hive/pins.json advises was not in it, and the
+        # doctor said a bare CANNOT pin)
+        self.healthy()
+        self.members(None)
+        shallow = Path(self.tmp.name) / "hive-depth-one"
+        sh("git", "clone", "--quiet", "--depth", "1", "--branch", "main", f"file://{self.registry}", str(shallow), cwd=self.tmp.name)
+        self.assertEqual(sh("git", "rev-parse", "--is-shallow-repository", cwd=shallow).stdout.strip(), "true")
+        self.registry = shallow
+        code, lines = self.run_doctor()
+        fix = f"git -C {shallow} fetch --unshallow origin"
+        self.assertEqual(self.word(lines, "hive-commit"), "CANNOT", lines)
+        self.assertIn(fix, self.text(lines, "hive-commit"))
+        self.assertIn(f"the pin {self.hive_commit} is not in the hive's clone here. The hive's clone at {shallow} is shallow", self.text(lines, "pin"))
+        self.assertNotIn("WRONG", [word for word, _ in self.said(lines, "pin")], "a pin the clone lacks is not said off the hive's main")
+        sh("git", "fetch", "--quiet", "--unshallow", "origin", cwd=shallow)
+        code, lines = self.run_doctor()
+        self.assertEqual(self.word(lines, "hive-commit"), "OK", lines)
+        self.assertNotIn("shallow", " ".join(lines))
 
     def test_without_network_nothing_is_asked_and_the_doctor_says_so(self):
         self.healthy()
@@ -34883,6 +35072,268 @@ class TestTheWatchdogWorkflow(unittest.TestCase):
         self.assertIn('git ls-remote --symref "https://github.com/$REPOSITORY" HEAD', first)
         self.assertIn('if [ -z "$default" ] || [ "$REF" != "$default" ]; then', first)
         self.assertEqual(set(re.findall(r"@([0-9a-f]{40})", caller)), set(re.findall(r'COMMIT: "([0-9a-f]{40})"', text)))
+
+
+class TestTheSettings(unittest.TestCase):
+    """tools/hive/settings.sh (docs/hosting.md, "The repository's settings"): the repository's settings set with the
+    person's own gh after one yes typed at their terminal, and read back. GitHub is a stand-in that keeps the repository's
+    state in a file (its default branch, branches, files, check runs, rulesets and Actions settings), answers gh's
+    questions as GitHub's API does, applies the rulesets to a branch's rules as GitHub reads their patterns, and hands
+    --jq to jq; it logs each question."""
+
+    P = "Owner/toyBee"
+    GH = r'''#!/usr/bin/env python3
+import base64, json, os, re, subprocess, sys
+fake = os.environ["FAKE"]
+path_of_state = os.path.join(fake, "github.json")
+state = json.load(open(path_of_state))
+args = sys.argv[1:]
+with open(os.path.join(fake, "gh.log"), "a") as log:
+    log.write(json.dumps(args) + "\n")
+method, path, jq, fields, given = "GET", None, None, {}, None
+index = 1
+while index < len(args):
+    word = args[index]
+    if word in ("--method", "--jq", "--input", "-f", "-F"):
+        value = args[index + 1]
+        if word == "--method": method = value
+        elif word == "--jq": jq = value
+        elif word == "--input": given = json.load(open(value))
+        else: fields[value.partition("=")[0]] = value.partition("=")[2]
+        index += 2
+    else:
+        path, index = word, index + 1
+
+def answer(data, code=200):
+    if code != 200:
+        sys.stderr.write(f"gh: Not Found (HTTP {code})\n")
+        sys.exit(1)
+    json.dump(state, open(path_of_state, "w"))
+    text = json.dumps(data)
+    if jq is None:
+        print(text)
+    else:
+        done = subprocess.run(["jq", "-r", jq], input=text, capture_output=True, text=True)
+        if done.returncode:
+            sys.stderr.write(done.stderr)
+            sys.exit(1)
+        sys.stdout.write(done.stdout)
+    sys.exit(0)
+
+def names(pattern, ref):
+    if pattern == "~ALL":
+        return True
+    regex = re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+    return re.fullmatch(regex, ref) is not None
+
+repo = "repos/" + state["repo"]
+bare, _, query = path.partition("?")
+if bare == repo and method == "GET":
+    answer({"full_name": state["repo"], "default_branch": state["default"], "permissions": {"admin": state["admin"]}, "owner": {"type": "User"}})
+if bare == repo and method == "PATCH":
+    state["default"] = fields["default_branch"]
+    answer({"default_branch": state["default"]})
+if bare == repo + "/contents/hive/project.json":
+    ref = query.partition("ref=")[2]
+    if ref not in state["files"]:
+        answer(None, 404)
+    answer({"content": base64.b64encode(json.dumps(state["files"][ref]).encode()).decode()})
+if bare.startswith(repo + "/branches/"):
+    name = bare[len(repo + "/branches/"):]
+    answer({"name": name} if name in state["branches"] else None, 200 if name in state["branches"] else 404)
+if bare.startswith(repo + "/commits/") and bare.endswith("/check-runs"):
+    checked = re.search(r"check_name=([^&]*)", query).group(1)
+    ran = state["checks"].get(checked, 0)
+    answer({"total_count": ran, "check_runs": [{"app": {"id": 15368}}] if ran else []})
+if bare == repo + "/rulesets" and method == "GET":
+    answer([{"id": int(number), "name": ruleset["name"], "target": ruleset["target"]} for number, ruleset in sorted(state["rulesets"].items())])
+if bare == repo + "/rulesets" and method == "POST":
+    number = str(state["next"])
+    state["next"] += 1
+    state["rulesets"][number] = {**given, "id": int(number)}
+    answer(state["rulesets"][number])
+if bare.startswith(repo + "/rulesets/"):
+    number = bare.rpartition("/")[2]
+    if number not in state["rulesets"]:
+        answer(None, 404)
+    if method == "PUT":
+        state["rulesets"][number] = {**given, "id": int(number)}
+    answer(state["rulesets"][number])
+if bare.startswith(repo + "/rules/branches/"):
+    ref = "refs/heads/" + bare[len(repo + "/rules/branches/"):]
+    found = []
+    for number, ruleset in sorted(state["rulesets"].items()):
+        condition = ruleset["conditions"]["ref_name"]
+        if ruleset["target"] == "branch" and ruleset["enforcement"] == "active" and any(names(p, ref) for p in condition["include"]) \
+                and not any(names(p, ref) for p in condition.get("exclude") or []):
+            found += [{"type": rule["type"], "ruleset_id": int(number)} for rule in ruleset["rules"]]
+    answer(found)
+if bare == repo + "/actions/permissions":
+    answer(state["actions"])
+if bare == repo + "/actions/permissions/workflow":
+    answer(state["workflow"])
+answer(None, 404)
+'''
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="settings-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bin, self.home = self.tmp / "bin", self.tmp / "home"
+        self.bin.mkdir()
+        self.home.mkdir()
+        (self.bin / "gh").write_text(self.GH)
+        os.chmod(self.bin / "gh", 0o755)
+        self.github({"repo": self.P, "default": "main", "admin": True, "branches": ["main", "hive", "hive-state"],
+                     "files": {"main": {"repo": self.P, "published": "main", "branch": "hive"}}, "checks": {},
+                     "rulesets": {}, "next": 101, "actions": {"enabled": True, "allowed_actions": "all"},
+                     "workflow": {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False}})
+
+    def github(self, state=None):
+        place = self.tmp / "github.json"
+        if state is not None:
+            place.write_text(json.dumps(state))
+        return json.loads(place.read_text())
+
+    def settings(self, *argv, answer="yes\n", tty=True):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp)}
+        argv = [shutil.which("bash"), str(REGISTRY / "tools/hive/settings.sh"), *argv]
+        if tty:
+            return on_tty(argv, env, answer)
+        ran = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        return ran.returncode, ran.stdout, ran.stderr
+
+    def writes(self):
+        logged = (self.tmp / "gh.log").read_text().splitlines() if (self.tmp / "gh.log").exists() else []
+        return [json.loads(line) for line in logged if any(method in line for method in ('"POST"', '"PUT"', '"PATCH"', '"DELETE"'))]
+
+    def by_name(self):
+        return {ruleset["name"]: ruleset for ruleset in self.github()["rulesets"].values()}
+
+    def test_without_a_terminal_or_a_yes_nothing_is_set(self):
+        code, out, err = self.settings(self.P, tty=False)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("asks the person's own yes, typed at their terminal, and there is none here", err)
+        self.assertIn("a ruleset \"hive: other branches\", made:", out, "what it would set is shown first")
+        for answer in ("no\n", "y\n", "YES\n", "\n"):
+            with self.subTest(answer=answer):
+                code, out, err = self.settings(self.P, answer=answer)
+                self.assertEqual((code, err.strip()), (2, "settings.sh: not confirmed: nothing changed"), out)
+        self.assertEqual(self.writes(), [], "nothing written to GitHub")
+        self.assertEqual(self.github()["rulesets"], {})
+
+    def test_one_yes_sets_the_rulesets_and_reads_them_back(self):
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 0, (out, err))
+        rulesets = self.by_name()
+        self.assertEqual(sorted(rulesets), ["hive: other branches", "hive: tags", "hive: the hive's branches", "hive: the published branch"])
+        admin = [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
+        other = rulesets["hive: other branches"]
+        self.assertEqual((other["target"], other["enforcement"], other["bypass_actors"]), ("branch", "active", admin))
+        self.assertEqual(other["conditions"]["ref_name"], {"include": ["~ALL"], "exclude": [
+            "refs/heads/main", "refs/heads/hive", "refs/heads/hive-state", "refs/heads/publish/*", "refs/heads/cutter/*", "refs/heads/hive-own/**"]})
+        self.assertEqual([rule["type"] for rule in other["rules"]], ["creation", "update", "deletion"])
+        written = rulesets["hive: the hive's branches"]
+        self.assertEqual((written["conditions"]["ref_name"]["include"], [rule["type"] for rule in written["rules"]], written["bypass_actors"]),
+                         (["refs/heads/hive", "refs/heads/hive-state"], ["non_fast_forward", "deletion"], []))
+        tags = rulesets["hive: tags"]
+        self.assertEqual((tags["target"], [rule["type"] for rule in tags["rules"]], tags["bypass_actors"]), ("tag", ["creation"], admin))
+        published = rulesets["hive: the published branch"]
+        self.assertEqual(published["conditions"]["ref_name"]["include"], ["refs/heads/main"])
+        self.assertEqual([rule["type"] for rule in published["rules"]], ["deletion", "non_fast_forward", "pull_request"],
+                         "no check required before it has run; no rule on updates: every merge is a plain one")
+        self.assertEqual(published["bypass_actors"], [], "the owner merges their own pull requests with no bypass")
+        self.assertEqual(published["rules"][2]["parameters"]["required_approving_review_count"], 0)
+        for line in ("OK ruleset \"hive: other branches\" (101) reads back as set", "OK default branch: main",
+                     "OK Actions on, every action and reusable workflow allowed",
+                     "OK a workflow's token reads by default, and Actions may not create or approve pull requests",
+                     "NOTE the check \"judge\" has not run on main yet: once it has, run this again"):
+            self.assertIn(line, out)
+        self.assertNotIn("WRONG", out)
+        # The judge check has run on main: a second run updates the same four rulesets, and requires it.
+        state = self.github()
+        state["checks"]["judge"] = 2
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("the ruleset \"hive: the published branch\" (104), updated:", out)
+        self.assertEqual(sorted(self.github()["rulesets"]), ["101", "102", "103", "104"], "updated in place, never made twice")
+        checks = self.by_name()["hive: the published branch"]["rules"][3]
+        self.assertEqual((checks["type"], checks["parameters"]["required_status_checks"]),
+                         ("required_status_checks", [{"context": "judge", "integration_id": 15368}]))
+        self.assertNotIn("has not run", out)
+        self.assertEqual(sum(1 for call in self.writes() if "POST" in call), 4)
+
+    def test_the_owners_branches_are_left_out_and_the_published_branch_moves_by_plain_merges(self):
+        # (the clean-room trial: its ruleset on other branches covered main too, so every merge there needed --admin; and the
+        # owner, as its own bee, pushes hive-own/hive/... to the project itself)
+        self.assertEqual(self.settings(self.P)[0], 0)
+        state = self.github()
+        for ref, applies in (("refs/heads/hive-own/hive/round_up", False), ("refs/heads/publish/" + "0" * 40, False), ("refs/heads/cutter/x", False),
+                             ("refs/heads/main", False), ("refs/heads/feature", True), ("refs/heads/a/b", True)):
+            other = state["rulesets"]["101"]["conditions"]["ref_name"]
+            pattern = lambda p: p == "~ALL" or re.fullmatch(re.escape(p).replace(r"\*\*", ".*").replace(r"\*", "[^/]*"), ref)
+            with self.subTest(ref=ref):
+                self.assertEqual(any(map(pattern, other["include"])) and not any(map(pattern, other["exclude"])), applies)
+
+    def test_the_default_branch_is_set_and_named_when_github_holds_another(self):
+        # (the clean-room trial: hive-state, the one branch a first push could make, became GitHub's default branch)
+        state = self.github()
+        state["default"] = "hive-state"
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 2, out)
+        self.assertIn("GitHub's default branch, hive-state, holds no hive/project.json that reads: give the branch the project publishes: "
+                      f"settings.sh {self.P} --published <that branch>", err)
+        code, out, err = self.settings(self.P, "--published", "hive")
+        self.assertEqual(code, 2, out)
+        self.assertIn("hive holds no hive/project.json that reads", err)
+        code, out, err = self.settings(self.P, "--published", "main")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("  - the default branch: hive-state -> main\n", out)
+        self.assertEqual(self.github()["default"], "main")
+
+    def test_another_ruleset_that_still_restricts_the_published_branch_is_wrong(self):
+        state = self.github()
+        state["rulesets"]["7"] = {"id": 7, "name": "only the maintainers write other branches", "target": "branch", "enforcement": "active",
+                                  "conditions": {"ref_name": {"include": ["~ALL"], "exclude": ["refs/heads/hive", "refs/heads/hive-state"]}},
+                                  "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}], "bypass_actors": []}
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("other rulesets ( 7 ) are kept as they are", out)
+        self.assertIn(f"WRONG the ruleset 7 restricts update on main, which these leave free: leave main out of it, or delete it: "
+                      f"gh api -X DELETE repos/{self.P}/rulesets/7", out)
+        self.assertEqual(sorted(self.github()["rulesets"]), ["101", "102", "103", "104", "7"], "nothing deleted")
+
+    def test_actions_settings_are_read_and_never_changed(self):
+        state = self.github()
+        state["workflow"] = {"default_workflow_permissions": "write", "can_approve_pull_request_reviews": True}
+        state["actions"] = {"enabled": True, "allowed_actions": "local_only"}
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn(f"WRONG workflow permissions: write true (wanted: read false): gh api -X PUT repos/{self.P}/actions/permissions/workflow "
+                      "-f default_workflow_permissions=read -F can_approve_pull_request_reviews=false", out)
+        self.assertIn(f"gh api -X PUT repos/{self.P}/actions/permissions -F enabled=true -f allowed_actions=all", out)
+        self.assertFalse([call for call in self.writes() if any("/actions/" in word for word in call)], "read, never written")
+
+    def test_what_it_refuses_to_start_on(self):
+        for argv, state, said in (((), None, "settings.sh <owner/name>"), (("not a project",), None, "the project as owner/name"),
+                                  ((self.P, "--published", "a b"), None, "--published: a branch's name"),
+                                  ((self.P, "--published", "-x"), None, "--published: a branch's name"),
+                                  ((self.P,), {"admin": False}, "is no admin of"),
+                                  ((self.P,), {"files": {"main": {"repo": "Other/repo", "published": "main", "branch": "hive"}}}, "names another repository"),
+                                  ((self.P,), {"files": {"main": {"repo": self.P, "published": "main", "branch": "main"}}}, "are three branches"),
+                                  ((self.P,), {"branches": ["main", "hive"]}, "no branch hive-state on GitHub yet")):
+            with self.subTest(argv=argv, state=state):
+                original = self.github()
+                if state:
+                    self.github({**original, **state})
+                code, out, err = self.settings(*argv)
+                self.github(original)
+                self.assertEqual(code, 2, (out, err))
+                self.assertIn(said, err)
+        self.assertEqual(self.writes(), [])
 
 
 if __name__ == "__main__":

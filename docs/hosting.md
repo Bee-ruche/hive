@@ -117,7 +117,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `pin`, beside `hive-commit`: what `hive.py due` says of the pin ("What the hive advises", below): WRONG for a pin the
   hive advises against (`hive/pins.json` lists it) or that is no commit of its main, MISSING when a newer pin is advised,
   a NOTE when its main changed the judges or the workflows the project calls or the pin is 14 days behind, OK otherwise,
-  CANNOT when git or `hive/pins.json` cannot tell.
+  CANNOT when git or `hive/pins.json` cannot tell. When the hive's clone the doctor runs from is shallow (taken with
+  `--depth`) and lacks the pin or the advised commit, CANNOT says so, with its fix: `git -C <clone> fetch --unshallow
+  origin`, or a full clone.
 - `plan-complete`, where the file gives `cutter.plan_complete`: WRONG when the hive the project pins does not know the key
   (its run refuses a file with a key it does not know), CANNOT when the doctor cannot tell, OK otherwise. With it
   true, `backlog-dry` says OK, and a project with nothing left says a NOTE rather than MISSING `tasks`: its plan is
@@ -152,7 +154,7 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `hive-commit`: the commit the caller names is on the hive's main, as the clone the command runs from knows it. The
   line also names that clone's own commit: the run uses the pinned one, whatever the doctor runs at. It is CANNOT when
   that tree is no clone, does not hold the commit, or does not show it on its main, which may be older than the
-  commit.
+  commit; for a shallow clone, with the fix above.
 - `hive-state`: the branch exists, and its ledger reads and counts as the run reads it.
 - `judges`, where a deal was dealt under a judge version or the project retires one (`judge.retire`): OK with the
   versions of the live deals, each with its live deals and the latest of their ends; a NOTE when two or more are live
@@ -242,8 +244,20 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   restricts them; CANNOT when GitHub's list cannot be read whole (a page full), and, beside what it found, for each
   ruleset it cannot read (an answer that does not read, a pattern with a class `[...]`). The
   controller's daily reading does not retry it by the hour, as it does not the repository's other settings.
-- `actions-permissions`, `workflow-permissions`, `pull-requests` and `rulesets`: CANNOT. They are settings of the
-  repository on GitHub, which the hive reads with no account ("The repository's settings", below).
+- `default-branch`, with `--network`: WRONG when GitHub's default branch is not the branch the project publishes (its
+  schedule, its watchdog and every reading of the default branch go there; a first push GitHub refused but for
+  `hive-state` once left it there), with the command that sets it. Without `--network`, CANNOT.
+- `rulesets`, with `--network`: the rules GitHub applies, read from its rules for a branch with no account: on any branch
+  the hive does not name, "Restrict creations", "Restrict updates" and "Restrict deletions"; on the hive's branch and
+  `hive-state`, no force-push and no deletion, and no rule that refuses the run's own pushes (updates restricted, a pull
+  request or checks asked, linear history, signatures); on tags, "Restrict creations". WRONG for what lacks, with
+  `tools/hive/settings.sh` as its fix ("The repository's settings", below). A NOTE where the published branch restricts
+  updates (every merge then needs a bypass) or asks no pull request, and where the owner's branches `hive-own/...` are
+  restricted. With `--gh`, a NOTE for each ruleset's bypass list, which GitHub shows an admin alone.
+- `actions-permissions`, `workflow-permissions` and `pull-requests`: with `--network --gh`, the caller's own gh signed in
+  as an admin of the repository, OK or WRONG with the command that mends each (the doctor reads no token: gh asks with
+  its own configuration). Otherwise CANNOT: GitHub shows these settings an admin alone, and without `--gh` the doctor
+  asks with no account.
 
 When the settings do not load, each check that needs them says CANNOT.
 
@@ -709,6 +723,34 @@ workers read its settings and its state the same way.
 
 ## The repository's settings
 
+**With one typed yes.** `tools/hive/settings.sh <owner/name>` sets them all with the person's own gh, signed in as an
+admin of the repository; the person runs it in their own terminal (it refuses with none: an AI's shell has none, and
+a yes an AI relays is not one), reads what it will set and types `yes`:
+
+```bash
+bash ~/.hive/architect/tools/hive/settings.sh <owner/name>
+```
+
+It reads the project's settings on GitHub's default branch (`--published <branch>` names the published branch where
+the default one is another, as after a first push GitHub refused but for `hive-state`), then sets: the default branch
+to the published one; a ruleset « hive: other branches » (every branch but the published one, the hive's branch,
+`hive-state`, `publish/*`, `cutter/*` and the owner's own `hive-own/**`: their creation, update and deletion
+restricted, the Repository admin role in its bypass list; on a personal repository the bypass list takes roles alone,
+so it is that role, not an account); « hive: the hive's branches » (the hive's branch and `hive-state`: no force-push,
+no deletion); « hive: tags » (creation restricted, the Repository admin role in its bypass list); and « hive: the
+published branch » (a pull request to change it, with no approval asked, no deletion, no force-push, no bypass: its
+owner merges their own pull requests plainly, never with `--admin`; and the project's judge check required once that
+check has run on the published branch: until then it says so, and the person runs it again later). It then reads
+everything back, and reads, changing nothing, the Actions settings below: WRONG with the command that mends each. A
+second run updates the rulesets it made (by their names) and makes none twice; it deletes nothing, and says WRONG, with
+the command that removes it, of any other ruleset that still restricts what these leave free (one on every branch
+that covers the published branch too, say). `--check <name>` names the judge check where its job is not called
+`judge`. Its code is the file itself; `tools/hive/test_hive.py` (`TestTheSettings`) runs it against a stand-in for gh.
+
+An AI never runs it, nor sets any of these: it prints the line for the person, and checks the result with
+`hive.py doctor --network --gh` (`default-branch`, `rulesets`, and the three Actions settings: "Checking a project").
+What it sets, one by one:
+
 No secret, no GitHub App and no environment: the run's only key is the project's own `GITHUB_TOKEN`, which GitHub
 makes for each job and whose reach is this repository alone. (The page, which a project may add, deploys to GitHub
 Pages' own environment, `github-pages`, and holds no secret either: "The project's page, after each run", below.)
@@ -729,10 +771,11 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
 - **Same page, "Allow GitHub Actions to create and approve pull requests"**: off. The run opens none.
 - **Settings, Rules, Rulesets.** The job's token may write any branch of the repository; what keeps it to the two the
   hive writes is a rule of the host's, and that rule is what holds if the settings' word were wrong:
-  - on every branch but the hive's own (`branch`) and `hive-state`: "Restrict creations", "Restrict updates" and
-    "Restrict deletions", with the maintainers in the bypass list and GitHub Actions not in it (the published branch
-    then moves by the maintainers alone, and so do the branches `hive-own/*` a project's owner works on as its own bee:
-    [join.md](join.md), "The project's owner, as its own bee"). The branches the hive's tools make on the project and
+  - on every branch but the published one (its own rule, below), the hive's own (`branch`) and `hive-state`: "Restrict
+    creations", "Restrict updates" and "Restrict deletions", with the maintainers in the bypass list (on a personal
+    repository, the role "Repository admin": its bypass list takes roles alone) and GitHub Actions not in it. The
+    branches `hive-own/**` a project's owner pushes as its own bee ([join.md](join.md), "The project's owner, as its own
+    bee") are left out too, by pattern: the run reads there only what the owner's account pushed. The branches the hive's tools make on the project and
     delete once merged are left out by pattern, in the ruleset's exclusions: `refs/heads/publish/*` (`publish.sh`, an
     architect working alone) and `refs/heads/cutter/*` (the cutter); a ruleset that restricts their creation refuses
     them (unless the account is in its bypass list), which `hive.py doctor --network` notes on its line `rulesets-branches`. The published branch's own rule is its architect's choice:

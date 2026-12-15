@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Hive protocol tests (standard library only)
@@ -53,12 +53,94 @@ jobs:
       - name: The local bee's network gate (on the loopback only)
         run: python3 tools/hive/test_egress.py
 
+  # The archives the run's jobs hand each other, written by the upload action at the commit run.yml names and read back,
+  # within this run, by tools/hive/artifact.py (which takes one layout of archive alone) and by the download action at its
+  # commit: a new release of either action is tried here before any project's run meets it. Three small files of the
+  # shapes the run uploads (JSON, a binary bundle, JSON); nothing of a pull request's runs but the hive's own tool.
+  archives-written:
+    name: The run's archives, written by the upload action
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      digests: ${{ steps.made.outputs.digests }}
+    steps:
+      - name: Three files, as the run's jobs write them
+        id: made
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          printf '{"plan": %s}\n' "$(seq -s, 1 20000 | sed 's/^/[/; s/$/]/')" > out/plan.json
+          head -c 3000000 /dev/urandom > out/candidates.bundle
+          printf '{}\n' > out/verdicts.json
+          echo "digests=$(cd out && sha256sum plan.json candidates.bundle verdicts.json | awk '{print $1}' | paste -sd, -)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan
+          path: out/plan.json
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidates
+          path: out/candidates.bundle
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verdicts
+          path: out/verdicts.json
+          retention-days: 1
+
+  archives-taken:
+    name: The run's archives, taken as the run takes them
+    needs: archives-written
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Taken by tools/hive/artifact.py, as the record and apply jobs take them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGESTS: ${{ needs.archives-written.outputs.digests }}
+        run: |
+          set -euo pipefail
+          mkdir taken
+          python3 tools/hive/artifact.py take --name plan --member plan.json:67108864 --into taken/plan
+          python3 tools/hive/artifact.py take --name candidates --member candidates.bundle:2147483648 --into taken/candidates
+          python3 tools/hive/artifact.py take --name verdicts --member verdicts.json:16777216 --into taken/verdicts
+          got="$(sha256sum taken/plan/plan.json taken/candidates/candidates.bundle taken/verdicts/verdicts.json | awk '{print $1}' | paste -sd, -)"
+          if [ "$got" != "$DIGESTS" ]; then
+            echo "::error::artifact.py took other bytes than were written"
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: downloaded/plan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidates
+          path: downloaded/candidates
+      - name: Taken by the download action, as the judging job takes them
+        env:
+          DIGESTS: ${{ needs.archives-written.outputs.digests }}
+        run: |
+          set -euo pipefail
+          got="$(sha256sum downloaded/plan/plan.json downloaded/candidates/candidates.bundle | awk '{print $1}' | paste -sd, -)"
+          if [ "$got" != "$(printf '%s' "$DIGESTS" | cut -d, -f1-2)" ]; then
+            echo "::error::the download action took other bytes than were written"
+            exit 1
+          fi
+
   judges:
     name: The judges
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: The month, in the images' key (each month's first run on main builds them again, from the network)
@@ -67,7 +149,7 @@ jobs:
       - name: The judges' images, as an earlier run on main built them from the same files (never a pull request's own)
         id: images
         if: ${{ !inputs.fresh_images }}
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/images
           key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/*.py', '!tools/judge/test_*.py', 'tools/judge/**/project.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
@@ -93,7 +175,7 @@ jobs:
             echo "saved=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.kept.outputs.saved == 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/images
           key: ${{ steps.images.outputs.cache-primary-key }}
@@ -103,7 +185,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: The month, in the images' key (each month's first run on main builds them again, from the network)
@@ -112,7 +194,7 @@ jobs:
       - name: The judges' images, as an earlier run on main built them from the same files (never a pull request's own)
         id: images
         if: ${{ !inputs.fresh_images }}
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/images
           key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/*.py', '!tools/judge/test_*.py', 'tools/judge/**/project.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
@@ -134,7 +216,7 @@ jobs:
             echo "saved=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.kept.outputs.saved == 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/images
           key: ${{ steps.images.outputs.cache-primary-key }}
@@ -144,7 +226,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: The month, in the images' key (each month's first run on main builds them again, from the network)
@@ -153,7 +235,7 @@ jobs:
       - name: The judges' images, as an earlier run on main built them from the same files (never a pull request's own)
         id: images
         if: ${{ !inputs.fresh_images }}
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/images
           key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/*.py', '!tools/judge/test_*.py', 'tools/judge/**/project.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
@@ -199,7 +281,7 @@ jobs:
             echo "saved=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.kept.outputs.saved == 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/images
           key: ${{ steps.images.outputs.cache-primary-key }}
@@ -237,7 +319,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: MSYS2's own python, git and jq (Windows)
@@ -250,4 +332,4 @@ jobs:
       - name: The controller, its tool, its roles, publish, revert, the cutter and due's tick on the host
         run: >-
           python3 tools/hive/test_hive.py TestTheControllerTick TestTheControllerRun TestTheControllerTool TestTheControllerTable
-          TestTheBound TestTheRoles TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh
+          TestTheBound TestTheRoles TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh TestTheSettings

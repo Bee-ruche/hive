@@ -16,7 +16,10 @@
 #   it is the code expected;
 # - a command's output read through <(...) or a pipe's first command fails nothing under set -e: write it to a file.
 # A known failure that answers longer than the reference is refused as "output too large", not "its answers are not
-# the reference's" (docs/reference-judge.md, "One judgement", step 8): its reason file names the one it gets.
+# the reference's" (docs/reference-judge.md, "One judgement", step 8): its reason file names the one it gets. Refused
+# for any other reason than wrong answers, the check says so in a notice: it then shows that the judge refuses the
+# known failure, not that it catches a wrong answer of the reference's size, which a known failure whose answers differ
+# at that size shows.
 # It holds no secret, reads only (contents: read, and no checkout keeps a credential), and names each action by a
 # commit. It runs the pull request's own copy of itself: it tells mistakes, it does not guard against a pull request
 # that changes it (who merges reads that). tools/hive/test_hive.py (TestTheReferenceJudgeCheckExample) holds this example.
@@ -41,11 +44,11 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: project
           persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Bee-ruche/hive
           ref: "0000000000000000000000000000000000000000"
@@ -136,4 +139,8 @@ jobs:
           if report.get("code") != 1 or not expected or expected not in str(report.get("reason", "")):
               sys.exit(f"the known failure was not refused for its own reason, which {sys.argv[2]} says: {expected!r}")
           print("the known failure was refused for its own reason, as it must be")
+          if "its answers are not the reference's" not in str(report.get("reason", "")):
+              print("::notice::the known failure is refused for another reason than wrong answers: this check shows that the judge refuses it, "
+                    "not that it catches a wrong answer of the reference's size; a known failure whose answers differ at that size shows it "
+                    "(docs/reference-judge.md, \"The project's judge check\")")
           EOF

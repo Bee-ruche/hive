@@ -197,7 +197,9 @@ The known failure is the files of one unit, exactly those the manifest lists for
 (laid over the tip), and in `bee/judge/known-failure.reason` words of the reason the judge refuses them for: the check
 finds the unit by those files, and stops when they are not exactly one unit's. A wrong answer is refused as `its
 answers are not the reference's`, an answer longer than the reference's as `output too large` ("One judgement", step
-8), a unit that does not build with the build's own reason: write the one the files get. Its forty zeros stay until
+8), a unit that does not build with the build's own reason: write the one the files get. Only a known failure refused
+for its answers shows that the judge catches a wrong answer of the reference's size: refused for any other reason, the
+check says so in a notice, and the doctor in a NOTE on its line `judge-check`. Its forty zeros stay until
 the pin, which writes the same commit there and in the caller's lines at once (`.claude/skills/bee-architect/`, section
 7, step 2).
 

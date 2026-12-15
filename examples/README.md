@@ -18,3 +18,15 @@
   project's, with its own default branch. Beside it, `.github/workflows/judge-check.yml`: the reference for such a
   project's own check of its judge ([docs/reference-judge.md](../docs/reference-judge.md), "The project's judge check");
   `TestTheReferenceJudgeCheckExample` holds it.
+
+Each example folder holds a hidden `.github/workflows/` folder (`ls -a` shows it): the caller `hive.yml` in `project/`
+and `page/`, the judge check `judge-check.yml` in `project/` and `reference-project/`, the watchdog `watchdog.yml` in
+`project/`. The callers' guards name `refs/heads/main`: write your own
+published branch there if it is another (`hive.py doctor` checks the guard against it). The examples' settings are
+those of running projects, with the hive's default age floor of 90 days (`members.min_account_age_days` left out); a
+new project's first commit takes the `trial` preset instead (one account, yours, no wait, no age floor, trusted), whose
+values, each with where it comes from, `hive.py bootstrap` prints as `SETTING` lines:
+
+```bash
+python3 -I ~/.hive/architect/tools/hive/hive.py bootstrap --kind build --judge reference
+```

@@ -3,7 +3,7 @@
  "project": "miniz",
  "repo": "Bee-ruche/minizBee",
  "branch": "hive",
- "published": "master",
+ "published": "main",
  "paused": false,
  "tasks": "hive/tasks.jsonl",
  "check": "bee/tests/lancer.sh",

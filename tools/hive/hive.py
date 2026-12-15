@@ -10637,6 +10637,7 @@ STEP_RUN = re.compile(r"(\s*)(-\s+)?run:\s*(.*)")
 LET_PASS = (("set +e", re.compile(r"\bset\s+\+[A-Za-z]*e")), ("|| true", re.compile(r"\|\|\s*true\b")),
             ("|| :", re.compile(r"\|\|\s*:(?=\s|;|\)|$)")), ("continue-on-error", re.compile(r"^\s*(?:-\s+)?continue-on-error:\s*(?!false\s*$)\S")))
 KNOWN_FAILURE = "bee/judge/known-failure"
+WRONG_ANSWERS = "its answers are not the reference's"  # the reference judge's refusal of wrong answers (tools/judge/reference.py)
 KNOWN_WORDS = re.compile(r"(?i)known[- ]failure")
 JUDGE_CHECK_EXAMPLE = "examples/project/.github/workflows/judge-check.yml"
 JUDGE_CHECK_DOC = "docs/common-judge.md, \"The project's judge check\""
@@ -10644,9 +10645,10 @@ CHANGING_JUDGE = "docs/common-judge.md, \"Changing the judge while deals run\""
 PIN_LINES = "docs/hosting.md, \"Which version of the hive a project runs\""
 LINE_MOST = 600  # the longest line the doctor prints (a longer one is cut, and says so); lists are wrapped below it
 GAIN = re.compile(r"gain(?:_[a-z0-9_]+)?\Z")  # how the hive names a gain: gain, or gain_<measure> (the common judge's report, the relay's gain_total_bytes)
-# What the hive cannot read of a project's repository without its owner's account: its settings on GitHub
-# (docs/hosting.md, "The repository's settings").
-REPOSITORY_SETTINGS = (("actions-permissions", "Settings, Actions, General, \"Actions permissions\""),
+# The project's repository's settings on GitHub (docs/hosting.md, "The repository's settings"), each a line of the doctor's
+# (doctor_repository): read with --network, those GitHub shows an admin alone with --gh too. A CANNOT of theirs does not stop the day's reading of due (due_daily).
+REPOSITORY_SETTINGS = (("default-branch", "Settings, General, \"Default branch\""),
+                       ("actions-permissions", "Settings, Actions, General, \"Actions permissions\""),
                        ("workflow-permissions", "Settings, Actions, General, \"Workflow permissions\""),
                        ("pull-requests", "Settings, Actions, General, \"Allow GitHub Actions to create and approve pull requests\""),
                        ("rulesets", "Settings, Rules, Rulesets"))
@@ -11615,7 +11617,8 @@ def cmd_doctor(args):
     "Checking a project"): one line per check (OK, NOTE, MISSING with what to do and where the docs say how, WRONG
     with what is wrong, CANNOT with why it cannot be seen), then the decisions left open (DECIDE). Read from the clone
     (--repo, its branches under refs/remotes/origin as its last fetch left them) and the hive's own tree (--registry);
-    it asks no address (but for the files of the project's needs and GitHub's public answers about the accounts members.only lists and the repository's owner, with --network), runs no file of the project and writes nothing. Exit code 1 when a check is MISSING or WRONG;
+    it asks no address (but for the files of the project's needs and GitHub's public answers about the accounts members.only lists and the repository's owner, and about the repository's settings, with --network; with --gh, those through the
+    caller's own gh, its account), runs no file of the project and writes nothing. Exit code 1 when a check is MISSING or WRONG;
     2 when it cannot start (another system than Linux, a --project that is not owner/name, a clone git cannot read, the
     hive's own list of settings unreadable, a --plan that is not a plain file it can read). --plan: the backlog as the
     architect means to publish it, read in place of the published one by every check that reads the backlog (backlog,
@@ -11624,6 +11627,8 @@ def cmd_doctor(args):
     if not sys.platform.startswith("linux"):
         raise HiveError(ONLY_ON_LINUX_DOCTOR)
     repository, repo = repository_of(args), args.repo
+    if getattr(args, "gh", False) and not getattr(args, "network", False):
+        raise HiveError("--gh asks GitHub about the repository's settings: with --network alone")
     listed = settings_list(args.registry)
     # --plan: the backlog as the architect means to publish it, read in place of the published one (a plan that cannot
     # be opened as a plain file ends here, with 2; one that opens and does not read as a backlog is WRONG backlog).
@@ -11655,6 +11660,7 @@ class Seen:
         self.plan = None  # --plan: the bytes of the backlog the architect means to publish, read in place of the published one
         self.exact = None  # the metrics the common judge's plugin declares in EXACT (plugin_exact), when the doctor could read them
         self.reach = None  # whether the accounts members.only lists can take a task, as GitHub says them (members_reach)
+        self.gh = False  # --gh (cmd_doctor alone): the repository's settings asked with the caller's own gh, its account (doctor_ask)
 
 
 def doctor(args, repository, repo, listed, out=None):
@@ -11663,6 +11669,7 @@ def doctor(args, repository, repo, listed, out=None):
     quiet = out is not None
     out, seen = out or Doctor(), Seen(repo, repository, args.registry)
     seen.network, seen.plan = getattr(args, "network", False), getattr(args, "planned", None)
+    seen.gh = seen.network and getattr(args, "gh", False) is True
     if fetches_what_it_reads(repo):
         out.say("WRONG", "clone", "a partial clone, or one with a promisor remote, whose git would fetch the files it reads: take a full clone")
         return True
@@ -11680,9 +11687,7 @@ def doctor(args, repository, repo, listed, out=None):
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians),
                         ("rulesets-branches", doctor_rulesets)):
         guarded(out, check, step, seen)
-    for check, where in REPOSITORY_SETTINGS:
-        out.say("CANNOT", check, f"a setting of the repository on GitHub, which the hive reads with no account: see {where} "
-                                 "(docs/hosting.md, \"The repository's settings\")")
+    guarded(out, "default-branch", doctor_repository, seen)
     if seen.config is not None and not quiet:
         print("DECIDE")
         lines = guarded(out, "decide", lambda _, s: decisions(s.raw, s.config, s.tasks or {}, s.backlog, listed, s.bounds), seen) or []
@@ -11987,12 +11992,16 @@ def doctor_caller(out, seen):
         else:
             out.say("OK", "caller", f"{path} calls the hive's run at {ref}, guarded on {seen.published}")
             word, said = on_the_hives_main(seen.registry, ref)
-            out.say(word, "hive-commit", said)
+            shallow = shallow_fix(seen.registry)  # (a clone taken with --depth lacks the older commits read here: said with its fix)
+            out.say(word, "hive-commit", f"{said}. {shallow}" if word == "CANNOT" and shallow else said)
             main = due_hive_main(Path(seen.registry))
             reading = pin_reading(Path(seen.registry), ref, main, now()) if is_sha(main) else None
-            if reading:  # (due's own reading of the pin: WRONG for a pin the hive advises against or off its main, MISSING a newer one advised)
+            held = git(seen.registry, "cat-file", "-e", f"{ref}^{{commit}}", check=False).returncode == 0
+            if reading and shallow and reading.get("why") == "offmain" and not held:
+                out.say("CANNOT", "pin", f"the pin {ref} is not in the hive's clone here. {shallow}")
+            elif reading:  # (due's own reading of the pin: WRONG for a pin the hive advises against or off its main, MISSING a newer one advised)
                 if reading.get("unread"):
-                    out.say("CANNOT", "pin", f"{reading['unread']}: what the hive advises of pins is not read")
+                    out.say("CANNOT", "pin", f"{reading['unread']}: what the hive advises of pins is not read" + (f". {shallow}" if shallow else ""))
                 word = {"hole": "WRONG", "offmain": "WRONG", "advised": "MISSING"}.get(reading.get("why")) or \
                     {"due": "NOTE", "note": "OK", "cannot": "CANNOT"}[reading["level"]]
                 out.say(word, "pin", reading["hint"])
@@ -12312,6 +12321,14 @@ def doctor_judge_check(out, seen):
                       "compared with the caller's, a known failure")
     if len(checks) > CALLERS_SHOWN:
         out.say("NOTE", "judge-check", f"{len(checks) - CALLERS_SHOWN} more checkout(s) of Bee-ruche/hive, not shown here")
+    judge = (seen.config or {}).get("judge")
+    if isinstance(judge, dict) and judge.get("kind") == "reference" and known_failure_held(seen.repo, seen.commit):
+        reason = (blob_at(seen.repo, seen.commit, KNOWN_FAILURE + ".reason") or b"").decode("utf-8", "replace")
+        if WRONG_ANSWERS not in reason:
+            out.say("NOTE", "judge-check", f"{KNOWN_FAILURE}.reason names another refusal than \"{WRONG_ANSWERS}\" (output too large, say): the "
+                                           "check then shows that the judge refuses the known failure, not that it catches a wrong answer of the "
+                                           "reference's size. A known failure whose answers differ from the reference's at that size shows it "
+                                           "(docs/reference-judge.md, \"The project's judge check\")")
 
 
 # Each rule of the judge check's reading (judge_check_lacks): a text that tools/hive/hive.py holds at a commit of the hive
@@ -12759,6 +12776,256 @@ def doctor_rulesets(out, seen):
     if not found and not unread:
         out.say("OK", "rulesets-branches", f"{len(active)} active ruleset(s) on branches read: none restricts the creation or deletion of "
                 + " or ".join(branches for branches, _, _ in HIVE_MADE_BRANCHES))
+
+
+# The repository's settings on GitHub (docs/hosting.md, "The repository's settings"), read by the doctor with --network
+# (doctor_repository): GitHub's default branch, the rules it applies to the branches the hive names and to any other, its
+# rulesets on tags, and, with --gh, what GitHub shows an admin of the repository alone (the bypass lists, the Actions
+# settings). tools/hive/settings.sh, run by the person in their own terminal, sets them all with one typed yes.
+SETTINGS_TOOL = "tools/hive/settings.sh"
+SETTINGS_DOC = "docs/hosting.md, \"The repository's settings\""
+OTHER_BRANCH_PROBE = "hive-doctor-other-branch"  # a branch no rule of the hive names: what GitHub applies to it, it applies to any other
+OWN_BRANCH_PROBE = OWN_PREFIX + "hive/doctor-probe"  # a branch the owner's own bee pushes (OWN_PREFIX)
+OTHER_BRANCH_RULES = ("creation", "update", "deletion")  # what the ruleset on every other branch restricts
+WRITTEN_BRANCH_RULES = ("non_fast_forward", "deletion")  # what the rulesets on the hive's branch and hive-state hold
+# Rules that refuse the run's own pushes to the hive's branch or hive-state (an update, a merge of the published branch,
+# a commit the run does not sign), or that stop it while a pull request or a check is asked for.
+WRITTEN_BRANCH_REFUSES = ("update", "pull_request", "required_status_checks", "required_deployments", "merge_queue",
+                          "required_linear_history", "required_signatures")
+ROLE_NAMES = {5: "Repository admin", 4: "Write", 2: "Maintain", 1: "Read", 3: "Triage"}  # GitHub's numbers of a repository's roles
+RULES_PER_PAGE = 100  # one page of GitHub's rules for a branch: more fills no real repository's
+
+
+def doctor_ask(seen, path):
+    """(how, data): GitHub's answer at https://api.github.com/<path>. With --gh, through the caller's own gh (due_github:
+    its account, as gh reads it from its own configuration; the doctor reads no token and hands none to anything);
+    otherwise with no account (doctor_github: a fixed address, no cookie)."""
+    if seen.gh:
+        return due_github(path, use_gh=True)
+    data = doctor_github(path)
+    return ("ok", data) if data is not None else ("error", None)
+
+
+def shallow_fix(registry):
+    """What to do with a shallow clone of the hive (taken with --depth), which lacks the older commits the doctor reads
+    (the pin, the commit hive/pins.json advises), or "" for a whole clone."""
+    if git(registry, "rev-parse", "--is-shallow-repository", check=False).stdout.strip() != "true":
+        return ""
+    place = safe_text(str(registry), 200)
+    return (f"The hive's clone at {place} is shallow (taken with --depth) and lacks older commits of the hive's main: make it whole with "
+            f"git -C {place} fetch --unshallow origin, or take it afresh as a full clone (docs/architect.md, \"With your own AI\")")
+
+
+def settings_fix(repository):
+    """The person's one command that sets the repository's settings: settings.sh, in their own terminal."""
+    return f"the person runs bash ~/.hive/architect/{SETTINGS_TOOL} {repository} in their own terminal, and types yes ({SETTINGS_DOC})"
+
+
+def branch_rules(seen, repository, branch):
+    """{rule type: [ruleset ids]} of the rules GitHub applies to `branch` (its rules for a branch: every active ruleset
+    whose patterns name it, as GitHub reads them), or None when its answer cannot be had or read."""
+    how, data = doctor_ask(seen, f"repos/{repository}/rules/branches/{urllib.parse.quote(branch, safe='/')}?per_page={RULES_PER_PAGE}")
+    if how != "ok" or not isinstance(data, list) or len(data) >= RULES_PER_PAGE:
+        return None
+    found = {}
+    for rule in data:
+        if not isinstance(rule, dict) or not isinstance(rule.get("type"), str):
+            return None
+        found.setdefault(safe_text(rule["type"], 40), []).append(rule.get("ruleset_id") if type(rule.get("ruleset_id")) is int else None)
+    return found
+
+
+def bypass_words(actors):
+    """A ruleset's bypass list (GitHub's bypass_actors), in a few words each, or None when it does not read."""
+    if not isinstance(actors, list):
+        return None
+    words = []
+    for actor in actors[:20]:
+        if not isinstance(actor, dict):
+            return None
+        kind, number, mode = actor.get("actor_type"), actor.get("actor_id"), safe_text(str(actor.get("bypass_mode", "?")), 30)
+        name = (f"the role {ROLE_NAMES.get(number, number)}" if kind == "RepositoryRole" else "the organization's admins" if kind == "OrganizationAdmin"
+                else "deploy keys" if kind == "DeployKey" else f"the app {number}" if kind == "Integration" else f"the team {number}" if kind == "Team"
+                else f"an actor of the kind {safe_text(str(kind), 30)}")
+        words.append(f"{name} ({mode})")
+    return words
+
+
+def doctor_repository(out, seen):
+    """The repository's settings on GitHub, with --network (docs/hosting.md, "The repository's settings"):
+    - default-branch: WRONG when GitHub's default branch is not the branch the project publishes (the schedule, the
+      watchdog and every reading of the default branch go there; a first push that GitHub refused but for hive-state left
+      it there once);
+    - rulesets: the rules GitHub applies, read from its rules for a branch (no account needed): on any other branch,
+      creation, update and deletion restricted; on the hive's branch and hive-state, no force-push and no deletion, and
+      nothing that refuses the run's pushes; on the published branch, a NOTE where a rule asks a bypass of every merge
+      or a pull request is not asked; on the owner's own branches (hive-own/...), a NOTE where they are restricted; on
+      tags, their creation restricted (its rulesets on tags). With --gh, each ruleset's bypass list, a NOTE (GitHub shows
+      it an admin alone);
+    - actions-permissions, workflow-permissions, pull-requests: with --gh, as GitHub shows them an admin; CANNOT otherwise
+      (GitHub answers them no other account).
+    Each WRONG names the person's fix: tools/hive/settings.sh, or the one command that mends that setting."""
+    actions = ("actions-permissions", "workflow-permissions", "pull-requests")
+    if not seen.network:
+        for check in ("default-branch", "rulesets", *actions):
+            out.say("CANNOT", check, f"a setting of the repository on GitHub: the doctor reads no address unless --network is given "
+                                     f"(--network --gh reads them all with the caller's own gh, signed in as an admin of the repository; {SETTINGS_DOC})")
+        return
+    repository = seen.config["repo"] if seen.config is not None else seen.repository
+    fix = settings_fix(repository)
+    how, data = doctor_ask(seen, f"repos/{repository}")
+    default = (data.get("default_branch") if how == "ok" and isinstance(data, dict) and isinstance(data.get("full_name"), str)
+               and data["full_name"].casefold() == repository.casefold() else None)
+    published = seen.config["published"] if seen.config is not None else None
+    if not isinstance(default, str):
+        out.say("CANNOT", "default-branch", "GitHub's answer about the repository could not be read")
+    elif published is None:
+        out.say("WRONG" if seen.files is not None and seen.files.get(PROJECT_FILE) is None else "CANNOT", "default-branch",
+                f"GitHub's default branch is {safe_text(default, 100)}" + (f", which holds no {PROJECT_FILE}: set the branch the project publishes as "
+                f"the default one (gh api -X PATCH repos/{repository} -f default_branch=<that branch>; or {fix}), then fetch the clone again "
+                "(git remote set-head origin --auto)" if seen.files is not None and seen.files.get(PROJECT_FILE) is None else
+                ": the project's settings do not load, so the branch it publishes is not known"))
+    elif default != published:
+        out.say("WRONG", "default-branch", f"GitHub's default branch is {safe_text(default, 100)}, not {published}, the branch the project publishes: "
+                                           "the schedule, the watchdog and every reading of the default branch go there. Set it: gh api -X PATCH "
+                                           f"repos/{repository} -f default_branch={published} (or {fix}); push {published} first on a new repository")
+    else:
+        out.say("OK", "default-branch", f"GitHub's default branch is {published}, the branch the project publishes")
+    if seen.config is None:
+        out.say("CANNOT", "rulesets", "the settings do not load: the branches the rules must name are not known")
+        for check in actions:
+            out.say("CANNOT", check, "the settings do not load")
+        return
+    doctor_branch_rules(out, seen, repository, published, fix)
+    doctor_actions(out, seen, repository, fix)
+
+
+def doctor_branch_rules(out, seen, repository, published, fix):
+    """The rulesets line of doctor_repository: what GitHub applies to each branch the hive names, to any other branch and
+    to tags, and, with --gh, the bypass lists."""
+    branch, said, wrong, notes, ids = seen.config["branch"], [], [], [], set()
+    asked = {"other": OTHER_BRANCH_PROBE, "branch": branch, "state": STATE_BRANCH, "published": published, "own": OWN_BRANCH_PROBE}
+    rules = {}
+    for name, ref in asked.items():
+        rules[name] = branch_rules(seen, repository, ref)
+        if rules[name] is None:
+            out.say("CANNOT", "rulesets", f"GitHub's rules for the branch {ref} could not be read (with no account, GitHub answers 60 questions an hour)")
+            return
+        ids.update(number for numbers in rules[name].values() for number in numbers if number is not None)
+    lacking = [rule for rule in OTHER_BRANCH_RULES if rule not in rules["other"]]
+    if lacking:
+        wrong.append(f"no active ruleset restricts the {', '.join(lacking)} of a branch the hive does not name (any branch but {published}, "
+                     f"{branch}, {STATE_BRANCH}, publish/* and cutter/*)")
+    else:
+        said.append("other branches: creation, update and deletion restricted")
+    for name in ("branch", "state"):
+        ref = asked[name]
+        missing = [rule for rule in WRITTEN_BRANCH_RULES if rule not in rules[name]]
+        refuses = sorted(set(rules[name]) & set(WRITTEN_BRANCH_REFUSES))
+        if missing:
+            wrong.append(f"{ref}: no active ruleset blocks its " + " and ".join("force-push" if rule == "non_fast_forward" else rule for rule in missing))
+        if refuses:
+            wrong.append(f"{ref}: rules that refuse the run's own pushes apply to it ({', '.join(refuses)}): the run writes this branch")
+        if not missing and not refuses:
+            said.append(f"{ref}: no force-push, no deletion")
+    on_published = rules["published"]
+    if "update" in on_published:
+        notes.append(f"{published}: updates are restricted, so every merge, a publication included, needs a bypass (--admin), which skips its "
+                     f"checks too; the rule the hive recommends asks a pull request and the judge check instead ({fix})")
+    elif "pull_request" not in on_published:
+        notes.append(f"{published}: no rule asks a pull request (the hive recommends a pull request and the judge check, no deletion, no "
+                     f"force-push: docs/architect.md, section 6; {fix})")
+    else:
+        said.append(f"{published}: changed by pull request" + (", its checks required" if "required_status_checks" in on_published else
+                                                               " (no check required yet: settings.sh adds the judge check once it has run)"))
+    if set(rules["own"]) & set(OTHER_BRANCH_RULES):
+        notes.append(f"the owner's own branches ({OWN_PREFIX}...) are restricted: the owner's own bee pushes there, so its account must be in that "
+                     f"ruleset's bypass list, or refs/heads/{OWN_PREFIX}** left out of it, as settings.sh does")
+    how, listed = doctor_ask(seen, f"repos/{repository}/rulesets?targets=tag&per_page=100")
+    if how != "ok" or not isinstance(listed, list) or len(listed) >= RULESETS_PAGE:
+        out.say("CANNOT", "rulesets", "GitHub's list of the repository's rulesets on tags could not be read")
+        return
+    tags, partial = False, False
+    for entry in listed[:RULESETS_READ_MOST]:
+        if not (isinstance(entry, dict) and type(entry.get("id")) is int and entry.get("target") == "tag" and entry.get("enforcement") == "active"):
+            continue
+        how, ruleset = doctor_ask(seen, f"repos/{repository}/rulesets/{entry['id']}")
+        conditions = ruleset.get("conditions") if how == "ok" and isinstance(ruleset, dict) else None
+        names = conditions.get("ref_name") if isinstance(conditions, dict) else None
+        kinds = {rule.get("type") for rule in ruleset.get("rules") or [] if isinstance(rule, dict)} if isinstance(ruleset, dict) else set()
+        if not isinstance(names, dict) or "creation" not in kinds:
+            continue
+        ids.add(entry["id"])
+        include, exclude = names.get("include") or [], names.get("exclude") or []
+        if any(pattern in ("~ALL", "refs/tags/*", "refs/tags/**") for pattern in include) and not exclude:
+            tags = True
+        else:
+            partial = True
+    if tags:
+        said.append("tags: creation restricted")
+    else:
+        wrong.append("no active ruleset restricts the creation of every tag" + (" (one restricts some of them only)" if partial else ""))
+    if wrong:
+        out.say("WRONG", "rulesets", "; ".join(wrong) + f": {fix}")
+    else:
+        out.say("OK", "rulesets", "; ".join(said))
+    for note in notes:
+        out.say("NOTE", "rulesets", note)
+    if not seen.gh:
+        out.say("NOTE", "rulesets", "the bypass lists are not read: GitHub shows them an admin of the repository alone (--network --gh, with the "
+                                    "caller's gh signed in as one)")
+        return
+    for number in sorted(ids)[:RULESETS_READ_MOST]:
+        how, ruleset = doctor_ask(seen, f"repos/{repository}/rulesets/{number}")
+        words = bypass_words(ruleset.get("bypass_actors")) if how == "ok" and isinstance(ruleset, dict) else None
+        name = safe_text(str(ruleset.get("name", number)), 80) if isinstance(ruleset, dict) else str(number)
+        if words is None:
+            out.say("CANNOT", "rulesets", f"the bypass list of the ruleset {number} could not be read (GitHub shows it an admin alone)")
+        else:
+            out.say("NOTE", "rulesets", f"\"{name}\" ({number}) may be bypassed by " + (", ".join(words) + ": an account that holds such a role "
+                    "pushes past it" if words else "nobody"))
+
+
+def doctor_actions(out, seen, repository, fix):
+    """The Actions settings of doctor_repository, with --gh alone (GitHub shows them an admin of the repository)."""
+    actions = ("actions-permissions", "workflow-permissions", "pull-requests")
+    if not seen.gh:
+        for check in actions:
+            out.say("CANNOT", check, "GitHub shows this setting an admin of the repository alone, and the doctor asks with no account: run it with "
+                                     f"--network --gh, the caller's gh signed in as an admin ({SETTINGS_DOC})")
+        return
+    unread = "GitHub did not show it to the account gh is signed in as (an admin of the repository reads it: gh auth status says which account)"
+    how, data = doctor_ask(seen, f"repos/{repository}/actions/permissions")
+    allowed = data.get("allowed_actions") if how == "ok" and isinstance(data, dict) else None
+    if how != "ok" or not isinstance(data, dict) or not isinstance(data.get("enabled"), bool):
+        out.say("CANNOT", "actions-permissions", unread)
+    elif not data["enabled"] or allowed == "local_only":
+        out.say("WRONG", "actions-permissions", ("Actions are off" if not data["enabled"] else "only the repository's own actions are allowed")
+                + f", and the run is Bee-ruche/hive's reusable workflow: gh api -X PUT repos/{repository}/actions/permissions -F enabled=true "
+                  f"-f allowed_actions=all (or {fix})")
+    elif allowed == "selected":
+        out.say("NOTE", "actions-permissions", "a list of allowed actions: it must hold Bee-ruche/hive/.github/workflows/run.yml and next.yml, and the "
+                                               f"actions they name (GitHub's own), or the run stops at its start ({SETTINGS_DOC})")
+    elif allowed == "all":
+        out.say("OK", "actions-permissions", "Actions on, every action and reusable workflow allowed")
+    else:
+        out.say("CANNOT", "actions-permissions", "GitHub's answer names allowed actions the doctor does not read")
+    how, data = doctor_ask(seen, f"repos/{repository}/actions/permissions/workflow")
+    if how != "ok" or not isinstance(data, dict) or not isinstance(data.get("can_approve_pull_request_reviews"), bool) \
+            or data.get("default_workflow_permissions") not in ("read", "write"):
+        out.say("CANNOT", "workflow-permissions", unread)
+        out.say("CANNOT", "pull-requests", unread)
+        return
+    command = (f"gh api -X PUT repos/{repository}/actions/permissions/workflow -f default_workflow_permissions=read "
+               f"-F can_approve_pull_request_reviews=false")
+    if data["default_workflow_permissions"] == "read":
+        out.say("OK", "workflow-permissions", "a workflow's token reads by default (each of the hive's jobs asks the rights it needs)")
+    else:
+        out.say("WRONG", "workflow-permissions", f"a workflow's token may write by default: {command} (or {fix})")
+    if data["can_approve_pull_request_reviews"]:
+        out.say("WRONG", "pull-requests", f"GitHub Actions may create and approve pull requests: {command} (or {fix})")
+    else:
+        out.say("OK", "pull-requests", "GitHub Actions may not create or approve pull requests")
 
 
 OWN_PATH_MARKER = "def owner_pushed("  # in the hive's hive.py from the commit on that reads the owner's own branches (OWN_PREFIX)
@@ -19871,7 +20138,11 @@ def main(argv=None):
     p.add_argument("--repo", required=True, help="a clone of the project, its branches under refs/remotes/origin as its last fetch left them")
     p.add_argument("--network", action="store_true", help="fetch the files and documents of the project's needs, as a worker's tool does, "
                                                           "into a temporary folder, and ask GitHub's public API, with no account, about the accounts members.only lists and the "
-                                                          "repository's owner (otherwise the doctor reads no address)")
+                                                          "repository's owner, its default branch, the rules it applies to the branches "
+                                                          "and its rulesets on tags (otherwise the doctor reads no address)")
+    p.add_argument("--gh", action="store_true", help="with --network: ask GitHub about the repository's settings with the caller's own gh (its "
+                                                     "account, as gh reads it; the doctor reads no token): the bypass lists and the Actions "
+                                                     "settings, which GitHub shows an admin of the repository alone")
     p.add_argument("--plan", help="the backlog as the architect means to publish it (a plain file of this machine), read in place of the "
                                   "published one by every check that reads the backlog; everything else is read on the published branch")
     p.set_defaults(run=cmd_doctor)

@@ -19,7 +19,7 @@ concurrency:
 jobs:
   hive:
     # The project's default branch, the one it publishes (published in hive/project.json), and no other ref.
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: write
       actions: read
@@ -32,7 +32,7 @@ jobs:
     # but GitHub's API (docs/hosting.md in Bee-ruche/hive, "The next run, asked for by the run"). next_minutes 0, or
     # no such job, asks for nothing.
     needs: hive
-    if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     permissions:
       actions: write
     uses: Bee-ruche/hive/.github/workflows/next.yml@0000000000000000000000000000000000000000

@@ -20,7 +20,7 @@ on:
   pull_request:
   push:
     branches:
-      - master
+      - main
       - hive
 permissions:
   contents: read
@@ -36,11 +36,11 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: project
           persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Bee-ruche/hive
           ref: "0000000000000000000000000000000000000000"

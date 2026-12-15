@@ -112,8 +112,8 @@ architect read so:
   inviting anyone. A brief that names the step and its value is that yes. A step the brief does not name waits for
   their word. Inviting, opening a project to any account and listing it among the hive's projects stay the
   founder's word first (rule 3, section 8): a brief from anyone else does not replace it.
-- **GitHub's settings** (section 6) are prepared as a list for the person, and never applied, even where the
-  session's tools could.
+- **GitHub's settings** (section 6) are prepared as the one `settings.sh` line the person runs in their own terminal,
+  and never applied by the session, even where its tools could; it checks them afterwards, read-only.
 - **What only the person's hand does** (the fork, the bee's session) the session prepares and hands over (section 7).
 - **Where this guide does not answer**, take the most conservative path it allows, write the gap down with its
   section, and go on. Never a path that needs a yes you lack; a refusal stays final (rule 5). Ask the person only
@@ -437,8 +437,9 @@ hive doctor --project <PROJECT> --repo <CLONE>
 It reads the clone as the last fetch left it, runs nothing of the project and writes nothing. Every MISSING and
 WRONG line is to mend with the architect, and the doctor run again, until the only lines left of those kinds are
 the pin's, which waits for section 7: WRONG `caller` and WRONG `judge-check` (each names forty zeros) and CANNOT
-`next-run` (the pin names no commit yet). CANNOT on `actions-permissions`, `workflow-permissions`, `pull-requests`
-and `rulesets` is expected: those are set on GitHub ("6. The repository's settings"). Then read its `DECIDE` lines with the architect, one by
+`next-run` (the pin names no commit yet). Without `--network`, CANNOT on `default-branch`, `rulesets`,
+`actions-permissions`, `workflow-permissions` and `pull-requests` is expected; with `--network --gh` (the person's gh,
+signed in as the repository's admin) they read OK once the person has run `settings.sh` ("6. The repository's settings"). Then read its `DECIDE` lines with the architect, one by
 one: each names a setting, its default, its bounds, what the list recommends and what it changes. The architect
 decides each; you write the decision into `hive/project.json`, push with their yes, and run the doctor again.
 
@@ -547,8 +548,22 @@ emptied. The second has one integer changed in the code of its longest function,
 
 ## 6. The repository's settings: you prepare, the architect applies
 
-The doctor cannot see GitHub's settings. Write the architect a list for this repository, from `docs/hosting.md`,
-"The repository's settings", with the branch names filled in:
+The architect sets them all with one command, in their own terminal, with their own `gh` signed in as the repository's
+admin: `tools/hive/settings.sh` shows what it will set, takes one `yes` typed at that terminal, sets the default
+branch, the four rulesets and the published branch's rule, and reads it all back (`docs/hosting.md`, "The repository's
+settings"). Give them this line, the project filled in, as a command for their own terminal (not this session's):
+
+```bash
+bash ~/.hive/architect/tools/hive/settings.sh <PROJECT>
+```
+
+Give it once `<published>`, `<branch>` and `hive-state` are on GitHub (`<published>` pushed first, so that GitHub's
+default branch is right), and again once the judge check has run on `<published>` after the pin (section 7): its
+second run requires that check. Where GitHub's default branch is not `<published>` (a first push refused but for
+`hive-state`), add `--published <published>`. Then check, read-only: `hive doctor --network --gh` must read OK on
+`default-branch`, `rulesets`, `actions-permissions`, `workflow-permissions` and `pull-requests`; each WRONG names what
+the person types to mend it. What the command sets, as `docs/hosting.md` lists it, for your own reading and the
+person's questions:
 
 - **Actions, General, "Actions permissions"**: actions and reusable workflows allowed; where the list is limited,
   it holds `Bee-ruche/hive/.github/workflows/run.yml` and the three actions it names.
@@ -614,8 +629,8 @@ with the architect's account and publishes the tasks on `<published>` (`.claude/
   list).
 Write the choice down for the architect, with what each way lets the cutter's account do.
 
-The architect applies them on GitHub's site and tells you when it is done. Do not apply them yourself, with `gh` or
-otherwise, even where your tools could: a rule that guards the project is set by the person who read it.
+The architect runs `settings.sh` and tells you when it is done. Do not run it, nor apply any setting yourself, with
+`gh` or otherwise, even where your tools could: a rule that guards the project is set by the person who read it.
 
 ## 7. The first run: the architect's account, the only bee
 

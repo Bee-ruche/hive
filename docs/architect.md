@@ -224,9 +224,22 @@ stands in part for the fakes `measure --fakes` would judge; run `measure` once y
 ## 6. The repository's settings
 
 [hosting.md](hosting.md), "The repository's settings": Actions permissions, workflow permissions, and the rulesets
-that keep the run's token to the two branches the hive writes. Your AI prepares the list for your repository; you
-apply it on GitHub. One choice goes with the rule that asks a review on your published branch: your cutter runs with
-your account, so either your account is in that rule's bypass list and the cutter publishes directly (and that
+that keep the run's token to the two branches the hive writes. You set them all with one command, in your own
+terminal, with your `gh` signed in as the repository's admin: it shows what it will set, takes one typed `yes`, sets
+them and reads them back.
+
+```bash
+bash ~/.hive/architect/tools/hive/settings.sh <owner/project>
+```
+
+Run it once your published branch, the hive's branch and `hive-state` are on GitHub, and once more after the pin, when
+your judge check has run on your published branch: the second run adds that check to the published branch's rule.
+Your AI prints this line for you and never runs it; it checks the result with `hive.py doctor --network --gh`.
+On a personal repository a ruleset's bypass list takes roles alone, not accounts: the command names the role
+"Repository admin", which is you. It leaves your own branches `hive-own/**` out of the ruleset on other branches,
+since you push there as your own bee.
+
+One choice goes with the rule on your published branch, if you add a review to it: your cutter runs with your account, so either your account is in that rule's bypass list and the cutter publishes directly (and that
 account can change anything there), or your charter asks the cutter to open a pull request for each cut, from a
 branch `cutter/<the date>` your account must then be allowed to create.
 
@@ -251,12 +264,14 @@ request.
 **Alone, with no second hand**, the code owners' review can be met only by your bypass (GitHub lets nobody approve
 their own pull request), and an AI working with your one account may use neither. Choose: the rule without the code
 owners' review (the pull request and the green check still guard the branch), or the review kept, and each change of
-the pin merged by you with your bypass.
+the pin merged by you with your bypass. `settings.sh` sets the first; for the second, add the review on GitHub's site once `settings.sh` has run for the last
+time (a later run sets its rule back as it says).
 
 **In what order.** The Actions settings and the rulesets on the other branches at once; the rule that requires the
 judge check on your published branch once the pin has landed (section 7) and the check has run green there once. Until
 the pin the check names forty zeros and fails on every pull request, so under that rule nothing but the pin could be
-merged, and GitHub offers a check's name to require only once it has run.
+merged, and GitHub offers a check's name to require only once it has run. `settings.sh` follows that order: run before
+the pin, it requires no check (it says so); run again once the check has run on your published branch, it requires it.
 
 ## 7. The first run
 
