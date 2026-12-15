@@ -27582,6 +27582,59 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertIn("3 more not shown", text)
         self.assertNotIn("settings.sh", text)
 
+    def test_the_progress_page_draws_its_bars_and_once_open_the_line_to_share(self):
+        """Each step a small bar of its sub-steps done, and one for the five (drawn by the browser: no new script, the CSP's
+        hash unchanged); once step 3 is complete and the project open (step 5), the line to share, docs/join.md's own with
+        the project's name, and a Copy button; the trusted line where the project lists the people it invited and trusts
+        them. Step 5 waits on no one but the architect."""
+        checks = ("published", "judge", "settings", "tasks", "branch", "hive-state", "default-branch", "rulesets", "caller", "hive-commit",
+                  "judge-check", "controller", "watchdog")
+        out, seen = hive.Doctor(), hive.Seen(None, "Bee-ruche/toy", REGISTRY)
+        out.lines = [("OK", check, "fine") for check in checks]
+        seen.config, seen.state, seen.reach = {"repo": "Bee-ruche/toy", "judge": {"kind": "common"}, "members": {"only": [101]}}, "a" * 40, {"owner": 101}
+
+        class Ledger:
+            events = [{"type": "verdict", "result": "accepted", "member_id": 101}]
+        seen.ledger = Ledger()
+
+        def page():
+            with mock.patch.object(hive, "blob_at", return_value=b'{"generated_at": "2026-11-12T10:00:00Z"}'):
+                return hive.progress_page(out, seen, instant=hive.parse_iso(NOW))
+        text = page()
+        self.assertIn('<p class="overall">The five steps: <progress value="13" max="14">13/14</progress> <small>13 of 14</small></p>', text)
+        self.assertIn('<h2>3. The files and the first run <progress value="7" max="7">7/7</progress> <small>7 of 7</small></h2>', text)
+        self.assertIn('<h2>5. Opening <progress value="0" max="1">0/1</progress> <small>0 of 1</small></h2>', text)
+        self.assertIn("Opening it to others is step 5, your own decision; the line to share comes here once it is done.", text)
+        self.assertNotIn("share-line", text)
+        self.assertNotIn("founder", text)
+        seen.config["members"]["only"] = None
+        text = page()
+        line = hive.share_line(REGISTRY, "Bee-ruche/toy")
+        self.assertIn(f'<pre><code id="share-line">{html.escape(line, quote=True)}</code></pre><button type="button" data-copy="share-line" hidden>Copy</button>', text)
+        self.assertIn("https://github.com/Bee-ruche/hive/blob/main/docs/join.md", text)
+        self.assertIn('<progress value="14" max="14">14/14</progress>', text)
+        self.assertEqual((text.count("<script"), html.unescape(re.search(r"<script>(.*)</script>", text).group(1))), (1, hive.PROGRESS_SCRIPT))
+        seen.config["members"].update(only=[101, 202], all_trusted=True)
+        self.assertIn(html.escape(hive.share_line(REGISTRY, "Bee-ruche/toy", "trusted"), quote=True), page(), "people invited and trusted: the trusted line")
+        seen.registry = None
+        self.assertNotIn("share-line", page(), "no hive tree to read the line from: none shown")
+
+    def test_the_line_that_opens_the_page_on_this_machine(self):
+        page = "/home/archi/.hive/progress/a__b/index.html"
+        found = lambda *names: (lambda name: f"/usr/bin/{name}" if name in names else None)  # noqa: E731
+        wsl = {"WSL_DISTRO_NAME": "Ubuntu-24.04"}
+        address = "file://wsl.localhost/Ubuntu-24.04/home/archi/.hive/progress/a__b/index.html"
+        with mock.patch.object(hive.glob, "glob", return_value=["/proc/sys/fs/binfmt_misc/WSLInterop"]):
+            self.assertEqual(hive.progress_opener(page, wsl, found("explorer.exe", "wslpath")),
+                             f'explorer.exe "$(wslpath -w {page})"   (or, in your Windows browser\'s address bar: {address})')
+        with mock.patch.object(hive.glob, "glob", return_value=[]):
+            self.assertEqual(hive.progress_opener(page, wsl, found("explorer.exe", "wslpath", "xdg-open")),
+                             f"in your Windows browser's address bar: {address}", "a WSL cut off from Windows: the address alone")
+        self.assertEqual(hive.progress_opener(page, {"WSL_DISTRO_NAME": "a b"}, found("xdg-open")), f"xdg-open {page}", "a name the address does not take")
+        self.assertEqual(hive.progress_opener("/tmp/a b/index.html", {}, found("xdg-open")), "xdg-open '/tmp/a b/index.html'")
+        self.assertEqual(hive.progress_opener(page, {}, found()), f"open {page} in a browser")
+        self.assertEqual(hive.progress_opener("/home/a b/x.html", wsl, found()), "in your Windows browser's address bar: file://wsl.localhost/Ubuntu-24.04/home/a%20b/x.html")
+
     def test_a_shallow_clone_of_the_hive_says_how_to_make_it_whole(self):
         # (the clean-room trial: the hive taken with --depth 1, so the commit hive/pins.json advises was not in it, and the
         # doctor said a bare CANNOT pin)

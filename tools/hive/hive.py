@@ -186,6 +186,7 @@ import ast
 import base64
 import datetime as dt
 import fnmatch
+import glob
 import hashlib
 import html
 import http.client
@@ -198,6 +199,7 @@ import math
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -11644,6 +11646,9 @@ pre { white-space: pre-wrap; word-break: break-word; background: #f2f2ee; border
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; }
 button { margin-top: 0.3rem; font: inherit; padding: 0.2rem 0.8rem; }
 .lines li { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; margin: 0.2rem 0; }
+progress { width: 8rem; height: 0.7rem; vertical-align: middle; margin-left: 0.5rem; }
+.overall progress { width: 16rem; }
+h2 small, .overall small { font-weight: normal; color: #555; }
 footer { margin-top: 2rem; font-size: 0.9rem; color: #555; }
 """
 PROGRESS_MARKS = {"done": "✓", "todo": "▢", "blocked": "·", "check": "?"}
@@ -11774,9 +11779,32 @@ def progress_steps(out, seen):
     return found, (current if current is not None else len(found) - 1), repository
 
 
+def progress_counts(subs):
+    """(done, all) of a step's sub-steps, the prerequisites (which the doctor does not read) left out."""
+    counted = [state for label, state, _ in subs if label != PROGRESS_PREREQUISITES]
+    return sum(state == "done" for state in counted), len(counted)
+
+
+def progress_bar(done, total):
+    """A small bar, drawn by the browser alone (no script): done of total."""
+    return f'<progress value="{done}" max="{total}">{done}/{total}</progress> <small>{done} of {total}</small>'
+
+
+def progress_share(seen, repository):
+    """The line to share (share_line), the trusted line where the project lists the people it invited and trusts them
+    all; None where it cannot be read (no hive tree, a name the hive does not take)."""
+    members = (seen.config or {}).get("members") if isinstance((seen.config or {}).get("members"), dict) else {}
+    trusted = isinstance(members.get("only"), list) and len(members["only"]) > 1 and members.get("all_trusted") is True
+    try:
+        return share_line(seen.registry, repository, "trusted" if trusted else "docker") if seen.registry else None
+    except (HiveError, OSError, UnicodeDecodeError):
+        return None
+
+
 def progress_page(out, seen, instant=None):
-    """index.html, as text: the steps, what can be shared now, the next action with its command, and the doctor's
-    MISSING and WRONG lines."""
+    """index.html, as text: the steps, each with a small bar, and all five with one; what can be shared now (once the
+    project is open, the line to share, with a Copy button); the next action with its command, and the doctor's MISSING
+    and WRONG lines."""
     steps, current, repository = progress_steps(out, seen)
     e = lambda value: html.escape(str(value), quote=True)
     nxt = next(((label, action) for _, subs in steps for label, state, action in subs if state in ("todo", "check")
@@ -11788,10 +11816,19 @@ def progress_page(out, seen, instant=None):
              f'<meta http-equiv="Content-Security-Policy" content="{e(PROGRESS_CSP)}">', '<meta name="referrer" content="no-referrer">',
              f"<title>{e(repository)}: in the hive</title>", f"<style>{PROGRESS_CSS}</style>", "</head>", "<body>", "<main>",
              f"<h1>{e(repository)} in the hive</h1>", f"<p><strong>{e(line)}</strong></p>"]
+    done_all = [progress_counts(subs) for _, subs in steps]
+    parts.append(f'<p class="overall">The five steps: {progress_bar(sum(d for d, _ in done_all), sum(t for _, t in done_all))}</p>')
     parts.append('<section class="share"><h2>What you can share now</h2>')
-    if shared:
+    opened = all(state == "done" for _, state, _ in steps[4][1])
+    share = progress_share(seen, repository) if shared and opened else None
+    if share:
+        parts.append("<p>Your project is open: share this line, the one of docs/join.md with your project's name in it. Post it with "
+                     "the warning of docs/architect.md, \"8. Inviting\", and the address of the page it comes from, "
+                     "https://github.com/Bee-ruche/hive/blob/main/docs/join.md, where whoever pastes it can check it.</p>")
+        parts.append(f'<pre><code id="share-line">{e(share)}</code></pre><button type="button" data-copy="share-line" hidden>Copy</button>')
+    elif shared:
         parts.append(f"<p>Your own work is accepted by the judge: you can show the project, its repository (https://github.com/{e(repository)}) "
-                     "and its page. Opening it to others is step 5, your own decision.</p>")
+                     "and its page. Opening it to others is step 5, your own decision; the line to share comes here once it is done.</p>")
     else:
         parts.append("<p>Nothing yet: a project is shared once step 3 is complete, your own work accepted by the judge.</p>")
     parts.append("</section>")
@@ -11805,7 +11842,7 @@ def progress_page(out, seen, instant=None):
             parts.append(f'<pre><code id="next-command">{e(command)}</code></pre><button type="button" data-copy="next-command" hidden>Copy</button>')
     parts.append("</section>")
     for index, (title, subs) in enumerate(steps):
-        parts.append(f'<section class="step{" current" if index == current else ""}"><h2>{index + 1}. {e(title)}</h2><ul>')
+        parts.append(f'<section class="step{" current" if index == current else ""}"><h2>{index + 1}. {e(title)} {progress_bar(*done_all[index])}</h2><ul>')
         for label, state, _ in subs:
             parts.append(f'<li class="{state}">{e(PROGRESS_MARKS[state])} {e(label)} <small>({e(PROGRESS_WORDS[state])})</small></li>')
         parts.append("</ul></section>")
@@ -11841,6 +11878,26 @@ def progress_write(folder, text):
         Path(temporary).unlink(missing_ok=True)
         raise
     print(f"doctor: the progress page is {target}", file=sys.stderr)
+    print(f"doctor: to open it: {progress_opener(target)}", file=sys.stderr)
+
+
+def progress_opener(target, environ=None, which=None):
+    """The one line that opens the page on this machine. In WSL: Windows' explorer.exe on the page's Windows path when
+    WSL may start Windows' programs here; else the address to paste in the Windows browser, from the distribution's
+    name (\\\\wsl.localhost serves a distribution's files whether or not it may start Windows' programs). Elsewhere on
+    Linux: xdg-open, or the path alone."""
+    environ = os.environ if environ is None else environ
+    which = shutil.which if which is None else which
+    target = str(target)
+    distro = environ.get("WSL_DISTRO_NAME", "")
+    if distro and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", distro) and target.startswith("/"):
+        address = "file://wsl.localhost/" + distro + urllib.parse.quote(target)
+        if which("explorer.exe") and which("wslpath") and glob.glob("/proc/sys/fs/binfmt_misc/WSLInterop*"):
+            return f"explorer.exe \"$(wslpath -w {shlex.quote(target)})\"   (or, in your Windows browser's address bar: {address})"
+        return f"in your Windows browser's address bar: {address}"
+    if which("xdg-open"):
+        return f"xdg-open {shlex.quote(target)}"
+    return f"open {target} in a browser"
 
 
 def cmd_doctor(args):
