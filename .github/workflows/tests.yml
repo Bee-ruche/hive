@@ -32,16 +32,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  hive:
-    name: The hive's tool
+  # The hive protocol's suite, split in four jobs side by side (it took 97 minutes in one at 9c289b2): each class of
+  # tools/hive/test_hive.py in exactly one shard, by its measured time (test_hive.py, TestTheShards, checks it).
+  hive-shards:
+    name: The hive's tool, part ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - name: Hive protocol tests (standard library only)
+      - name: Hive protocol tests (standard library only), one part
+        env:
+          HIVE_TEST_SHARD: ${{ matrix.shard }}/4
         run: python3 tools/hive/test_hive.py
+
+  hive:
+    name: The hive's tool
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: What holds over many runs (schedules drawn at random)
         run: python3 tools/hive/test_schedule.py
       - name: The project page (what the public reads)

@@ -35857,5 +35857,56 @@ STATUS_NO_WORKFLOW = TestThePreflight.STATUS.replace(", 'workflow'", "")
 STATUS_FAILED = "github.com\n  X Failed to log in to github.com account octo-cat (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n"
 
 
+# The suite split for CI (.github/workflows/tests.yml runs HIVE_TEST_SHARD=i/n, one job each, side by side): every class
+# of this file in exactly one shard, the heaviest first into the lightest shard (each class's seconds measured in a test
+# container at 9c289b2; a class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole.
+SHARD_SECONDS = {}  # filled from a measured run
+SHARD_UNKNOWN = 5.0
+
+
+def test_classes():
+    """Every TestCase class of this file, by name."""
+    module = sys.modules[__name__]
+    return sorted(name for name, value in vars(module).items()
+                  if isinstance(value, type) and issubclass(value, unittest.TestCase) and value.__module__ == module.__name__
+                  and unittest.defaultTestLoader.getTestCaseNames(value))
+
+
+def shards(count):
+    """The classes in `count` shards: each class, heaviest first, into the shard with the fewest seconds so far."""
+    loads = [[0.0, index, []] for index in range(count)]
+    for name in sorted(test_classes(), key=lambda name: (-SHARD_SECONDS.get(name, SHARD_UNKNOWN), name)):
+        lightest = min(loads)
+        lightest[0] += SHARD_SECONDS.get(name, SHARD_UNKNOWN)
+        lightest[2].append(name)
+    return [sorted(names) for _, _, names in sorted(loads, key=lambda load: load[1])]
+
+
+class TestTheShards(unittest.TestCase):
+    """The CI's shards of this suite hold every class once, whatever their count, and the measured list names classes
+    that exist (a class renamed is measured again, not left out)."""
+
+    def test_every_class_in_exactly_one_shard(self):
+        every = test_classes()
+        self.assertIn("TestTheShards", every)
+        for count in range(1, 9):
+            split = shards(count)
+            self.assertEqual(len(split), count)
+            self.assertEqual(sorted(name for names in split for name in names), every, f"{count} shards")
+        self.assertEqual(sorted(set(SHARD_SECONDS) - set(every)), [], "a measured class that no longer exists")
+        workflow = (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        count = int(re.search(r"^ +shard: \[([0-9, ]+)\]$", workflow, re.M).group(1).split(",")[-1])
+        self.assertIn(f"HIVE_TEST_SHARD: ${{{{ matrix.shard }}}}/{count}", workflow)
+
+
 if __name__ == "__main__":
-    unittest.main()
+    shard = os.environ.get("HIVE_TEST_SHARD")
+    if shard:
+        match = re.fullmatch(r"([1-9][0-9]?)/([1-9][0-9]?)", shard)
+        if not match or int(match.group(1)) > int(match.group(2)):
+            sys.exit("HIVE_TEST_SHARD: i/n, 1 <= i <= n")
+        names = shards(int(match.group(2)))[int(match.group(1)) - 1]
+        print(f"shard {shard}: {len(names)} class(es): {' '.join(names)}", flush=True)
+        unittest.main(argv=[sys.argv[0], *names])
+    else:
+        unittest.main()
