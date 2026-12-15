@@ -34888,6 +34888,9 @@ class TestTheWatchdog(unittest.TestCase):
         world[f"GET {force}"] = [entry(3000 + n, "force_push", "refs/heads/feature", actor="alice") for n in range(5001)]
         _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
         self.assertIn("CANNOT activity:", writes[0][2]["body"], "more than ACTIVITY_MOST entries for one question")
+        world[f"GET {force}"] = [entry(9000 + n, "force_push", "refs/heads/feature", actor="alice") for n in range(20000)]
+        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
+        self.assertIn("CANNOT activity:", writes[0][2]["body"], "a reading far past ACTIVITY_MOST lines, closed there")
         world[f"GET {force}"] = [{**entry(43, "force_push", "refs/heads/main"), "timestamp": "", "actor": {"login": ""}}, {**entry(44, "force_push", ""), "actor": {}}]
         _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
         body = writes[0][2]["body"]
@@ -35366,6 +35369,8 @@ if bare.startswith(repo + "/branches/"):
     name = bare[len(repo + "/branches/"):]
     answer({"name": name} if name in state["branches"] else None, 200 if name in state["branches"] else 404)
 if bare.startswith(repo + "/commits/") and bare.endswith("/check-runs"):
+    if state.get("checks_fail"):
+        answer(None, 502)
     checked = re.search(r"check_name=([^&]*)", query).group(1)
     ran = state["checks"].get(checked, 0)
     answer({"total_count": ran + 1, "check_runs": [{"app": {"id": 99, "slug": "another-app"}}] + [{"app": {"id": 15368, "slug": "github-actions"}}] * ran})
@@ -35549,6 +35554,17 @@ answer(None, 404)
         self.github(state)
         code, out, err = self.settings(self.P, answer="no\n")
         self.assertIn("create=true", next(line for line in out.splitlines() if "(104), REPLACED WHOLE" in line))
+        # A check required from any source (no app), and another one: the first kept as it is, the second said REMOVED.
+        state = self.github()
+        state["rulesets"]["104"]["rules"][3]["parameters"]["required_status_checks"] = [{"context": "judge"}, {"context": "lint"}]
+        state["rulesets"]["104"]["rules"][3]["parameters"].pop("do_not_enforce_on_create", None)
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("the check \"judge\" still required, from any source (it was already)", out)
+        self.assertIn("REMOVED: the required check(s) lint, which this script does not keep (it requires \"judge\" alone)", out)
+        self.assertEqual(self.github()["rulesets"]["104"]["rules"][3]["parameters"]["required_status_checks"], [{"context": "judge"}])
+        self.assertIn("OK ruleset \"hive: the published branch\" (104) reads back as set", out)
         # Its reading refused: nothing set, before the yes.
         state = self.github()
         state["unreadable"] = ["104"]
@@ -35558,6 +35574,22 @@ answer(None, 404)
         self.assertEqual(code, 2, (out, err))
         self.assertIn("the ruleset \"hive: the published branch\" (104) could not be read: nothing was set", err)
         self.assertEqual(len(self.writes()), before, "nothing written")
+        # GitHub's runs of the check and the ruleset both unread: a stop before the yes, the check never dropped.
+        state["checks_fail"] = True
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("could not be read: nothing was set", err)
+        self.assertEqual(len(self.writes()), before, "nothing written")
+        state["checks_fail"] = False
+        # A ruleset whose name ends in a colon is one of the others, said as such.
+        state["unreadable"] = []
+        state["rulesets"]["6"] = {"id": 6, "name": "x:", "target": "branch", "enforcement": "disabled",
+                                  "conditions": {"ref_name": {"include": ["refs/heads/x"], "exclude": []}}, "rules": [{"type": "creation"}]}
+        self.github(state)
+        code, out, err = self.settings(self.P, answer="no\n")
+        self.assertIn("  - other rulesets ( 6 ) are kept as they are", out)
+        del state["rulesets"]["6"]
         # Two of one name and target: which to replace is not its to choose.
         state["unreadable"] = []
         state["rulesets"]["8"] = {**state["rulesets"]["101"], "id": 8}

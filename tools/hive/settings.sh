@@ -118,24 +118,29 @@ printf '%s' "{\"name\":\"$A\",\"target\":\"branch\",\"enforcement\":\"active\",\
 printf '%s' "{\"name\":\"$B\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[],\"conditions\":{\"ref_name\":{\"include\":[\"refs/heads/$branch\",\"refs/heads/hive-state\"],\"exclude\":[]}},\"rules\":[{\"type\":\"non_fast_forward\"},{\"type\":\"deletion\"}]}" > "$scratch/B"
 printf '%s' "{\"name\":\"$C\",\"target\":\"tag\",\"enforcement\":\"active\",\"bypass_actors\":[$ADMIN],\"conditions\":{\"ref_name\":{\"include\":[\"~ALL\"],\"exclude\":[]}},\"rules\":[{\"type\":\"creation\"}]}" > "$scratch/C"
 # The published branch's ruleset, made before: what of it this script keeps is read first (the check already required,
-# with its app; whether the branch must be up to date before a merge; the merge methods allowed), and a ruleset it
-# cannot read stops it before the yes: a PUT made blind would drop them.
-required="" kept="" strict=false methods="merge,rebase,squash"
+# with its app or from any source; whether the branch must be up to date before a merge; the merge methods allowed),
+# with the other checks it requires, which the plan names as removed; a ruleset it cannot read stops it before the yes:
+# a PUT made blind would drop them.
+required="" kept="" strict=false methods="merge,rebase,squash" dropped=""
 number="$(id_of "$D" branch)"
 if [ -n "$number" ]; then
-  current="$(api --method GET "repos/$project/rulesets/$number" --jq "[([.rules[] | select(.type == \"required_status_checks\") | (.parameters.required_status_checks // [])[] | select(.context == \"$check\") | ((.integration_id // 0)|tostring)] | first // \"\"), ([.rules[] | select(.type == \"required_status_checks\") | .parameters.strict_required_status_checks_policy] | first // false | tostring), ([.rules[] | select(.type == \"pull_request\") | .parameters.allowed_merge_methods // empty] | first // [\"merge\",\"rebase\",\"squash\"] | sort | join(\",\"))] | join(\"|\")")" \
+  current="$(api --method GET "repos/$project/rulesets/$number" --jq "[([.rules[] | select(.type == \"required_status_checks\") | (.parameters.required_status_checks // [])[] | select(.context == \"$check\") | ((.integration_id // \"any\")|tostring)] | first // \"\"), ([.rules[] | select(.type == \"required_status_checks\") | .parameters.strict_required_status_checks_policy] | first // false | tostring), ([.rules[] | select(.type == \"pull_request\") | .parameters.allowed_merge_methods // empty] | first // [\"merge\",\"rebase\",\"squash\"] | sort | join(\",\")), ([.rules[] | select(.type == \"required_status_checks\") | (.parameters.required_status_checks // [])[] | select(.context != \"$check\") | .context] | join(\", \"))] | join(\"|\")")" \
     || stop "the ruleset \"$D\" ($number) could not be read: nothing was set (a ruleset replaced without its reading would drop the check it requires); run this again"
-  IFS='|' read -r was_app was_strict was_methods <<<"$current"  # (the first may be empty: a separator of its own)
+  IFS='|' read -r was_app was_strict was_methods dropped <<<"$current"  # (the first may be empty: a separator of its own)
+  [ "$was_app" != 0 ] || was_app=any  # (an app numbered 0 is none: any source)
   [[ "$was_strict" =~ ^(true|false)$ && "$was_methods" =~ ^(merge|rebase|squash)(,(merge|rebase|squash)){0,2}$ ]] \
-    && [[ -z "$was_app" || "$was_app" =~ ^[0-9]{1,12}$ ]] || stop "the ruleset \"$D\" ($number) reads in a shape this script does not take: nothing was set"
+    && [[ -z "$was_app" || "$was_app" = any || "$was_app" =~ ^[0-9]{1,12}$ ]] || stop "the ruleset \"$D\" ($number) reads in a shape this script does not take: nothing was set"
   strict="$was_strict" methods="$was_methods"
   if [ "$runs" -eq 0 ] || [ "$app" -eq 0 ]; then
     # The check already required, and no run of it read on the published branch's newest commit (one merged since,
-    # say, or GitHub's answer not read): the requirement is kept as it is, never dropped by a second run.
-    [[ "$was_app" =~ ^[1-9][0-9]{0,11}$ ]] && { runs=1; app="$was_app"; kept=1; }
+    # say, or GitHub's answer not read): the requirement is kept as it is, its app or any source, never dropped.
+    [ -n "$was_app" ] && { runs=1; app="$was_app"; kept=1; }
   fi
 fi
-[ "$runs" -gt 0 ] && [ "$app" -gt 0 ] && required=",{\"type\":\"required_status_checks\",\"parameters\":{\"strict_required_status_checks_policy\":$strict,\"required_status_checks\":[{\"context\":\"$check\",\"integration_id\":$app}]}}"
+if [ "$runs" -gt 0 ] && [ "$app" != 0 ]; then
+  if [ "$app" = any ]; then source=""; else source=",\"integration_id\":$app"; fi
+  required=",{\"type\":\"required_status_checks\",\"parameters\":{\"strict_required_status_checks_policy\":$strict,\"required_status_checks\":[{\"context\":\"$check\"$source}]}}"
+fi
 merge_list="\"$(printf '%s' "$methods" | sed 's/,/","/g')\""
 printf '%s' "{\"name\":\"$D\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[],\"conditions\":{\"ref_name\":{\"include\":[\"refs/heads/$published\"],\"exclude\":[]}},\"rules\":[{\"type\":\"deletion\"},{\"type\":\"non_fast_forward\"},{\"type\":\"pull_request\",\"parameters\":{\"required_approving_review_count\":0,\"dismiss_stale_reviews_on_push\":false,\"require_code_owner_review\":false,\"require_last_push_approval\":false,\"required_review_thread_resolution\":false,\"allowed_merge_methods\":[$merge_list]}}$required]}" > "$scratch/D"
 
@@ -169,12 +174,14 @@ for one in A B C D; do
     B) echo "      $branch and hive-state: no force-push, no deletion; no bypass" ;;
     C) echo "      every tag: creation restricted; bypass: Repository admin" ;;
     D) echo "      $published: changed by pull request (no approval asked), no deletion, no force-push; no bypass: you merge your own pull requests plainly"
-       if [ -n "$kept" ]; then echo "      the check \"$check\" still required (it was already)"
+       if [ -n "$kept" ] && [ "$app" = any ]; then echo "      the check \"$check\" still required, from any source (it was already)"
+       elif [ -n "$kept" ]; then echo "      the check \"$check\" still required (it was already)"
        elif [ -n "$required" ]; then echo "      the check \"$check\" required (it has run on $published)"
        elif [ -z "$checks_read" ]; then echo "      the check \"$check\" not required yet: GitHub's runs of it on $published could not be read (run this again)"
        else echo "      the check \"$check\" not required yet: it has not run on $published (run this again once it has)"; fi
        if [ "$strict" != false ] && [ -n "$required" ]; then echo "      the branch kept to be up to date before a merge (as it was)"
        elif [ "$strict" != false ]; then echo "      the rule that the branch be up to date before a merge goes with the check, not required now"; fi
+       [ -z "$dropped" ] || echo "      REMOVED: the required check(s) $(shown "$dropped"), which this script does not keep (it requires \"$check\" alone)"
        [ "$methods" = merge,rebase,squash ] || echo "      the merge methods kept as they were: $methods" ;;
   esac
 done
@@ -240,7 +247,9 @@ for probe in "$published" "$branch" hive-state; do
       "$published:"*) continue ;;  # (the published branch's other rules are the person's choice)
       *:non_fast_forward|*:deletion|*:creation) continue ;;  # (the hive's branch and hive-state: any other rule may refuse the run's pushes)
     esac
-    say WRONG "the ruleset $number restricts $type on $probe, which these leave free: leave $probe out of it, or delete it: gh api -X DELETE repos/$project/rulesets/$number"
+    if [[ "$number" =~ ^[0-9]{1,12}$ ]]; then
+      say WRONG "the ruleset $number restricts $type on $probe, which these leave free: leave $probe out of it, or delete it: gh api -X DELETE repos/$project/rulesets/$number"
+    else say WRONG "a ruleset GitHub names otherwise than by a number restricts $type on $probe, which these leave free: leave $probe out of it in the repository's settings (Rules)"; fi
   done <<<"$applied"
 done
 actions="$(api --method GET "repos/$project/actions/permissions" --jq '[(.enabled|tostring), (.allowed_actions // "")] | join(" ")')" || actions="(not read)"
