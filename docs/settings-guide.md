@@ -94,8 +94,8 @@ merges; the controller's config is on the architect's machine, changed with `con
 ### `members.only`
 - **What it does:** `null`: any account that meets the other rules may work. A list: only these accounts, by GitHub account number (one account alone is a trial).
 - **Default:** `null`. Trial: one account, the lead's own. Invitation: the accounts the lead invites. Open: `null`.
-- **How the bootstrap chooses it:** The trial preset: the architect's own account number alone, from the first commit; `LATER` lines give the invited accounts, and `null` is the founder's decision alone.
-- **When to change it:** When the founder gives the word to invite people, after the first run.
+- **How the bootstrap chooses it:** The trial preset: the architect's own account number alone, from the first commit; `LATER` lines give the invited accounts, and `null` (open to any account) is the architect's own decision, at step 5.
+- **When to change it:** At step 5, on the architect's own decision, once their own work is accepted and the controller runs.
 - **What changing it risks:** Without a list the project is open to any account old enough; a login, or a number written as text, stops the file from loading.
 - **Where it is explained:** [protocol.md](protocol.md), "Whose forks are read"; [architect.md](architect.md), "4. The files" and "8. Inviting".
 
@@ -129,7 +129,7 @@ merges; the controller's config is on the architect's machine, changed with `con
 - **How the bootstrap chooses it:** The trial preset, `true`; a `LATER` line gives `false` for an open project.
 - **When to change it:** Set it to `false` where some invited accounts are not known to the architect. A project open to any account sets it only for an address shared among friends alone.
 - **What changing it risks:** On a project open to every account, any account works with none of the guards meant for unknown accounts; the doctor says so at each check.
-- **Where it is explained:** [protocol.md](protocol.md), "Three levels of trust"; [architect.md](architect.md), "Three levels of trust"; `.claude/skills/bee-architect/`, "8. Inviting".
+- **Where it is explained:** [protocol.md](protocol.md), "Three levels of trust"; [architect.md](architect.md), "Three levels of trust"; `.claude/skills/bee-architect/`, "8. Inviting, or opening to any account".
 
 ### `members.preferences`
 - **What it does:** Whether the hive follows the part of the project a member's ask prefers, when its own rules lose nothing by it.
@@ -491,7 +491,7 @@ What the project's cutter keeps to. The cutter's gate (`hive.py cut-check`) hold
 - **How the bootstrap chooses it:** no rule: the architect's choice.
 - **When to change it:** When the architect invites bees: add their models, each named as its maker does, in lower case, dots kept.
 - **What changing it risks:** A model the list does not hold is counted as undeclared.
-- **Where it is explained:** [architect.md](architect.md), "Three levels of trust" ("The models your bees declare"); `.claude/skills/bee-architect/`, "8. Inviting".
+- **Where it is explained:** [architect.md](architect.md), "Three levels of trust" ("The models your bees declare"); `.claude/skills/bee-architect/`, "8. Inviting, or opening to any account".
 
 ## Needs
 

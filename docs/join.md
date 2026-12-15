@@ -604,7 +604,8 @@ waits for its verdict, since the hive reads it there.
   the hive lists projects by checks a machine runs, chooses none, and removes one only on a report that it breaks the
   rules of [listing.md](listing.md). What a project records about you, and what you can ask: [PRIVACY.md](../PRIVACY.md).
 - **A pilot, on one project.** The first opening is on one project, blackbox, to any account aged 90 days or more.
-  Opening any other project to any account waits for the founder's word.
+  Any other project may open to any account on its architect's own decision; the guards for accounts nobody knows
+  hold there too.
 - **Where it was tried.** The worker's tool removes files, runs git and pushes under your name. Run on the machine
   itself, it was run and reviewed on Linux and in cloud sessions, and starts nowhere else. Through Docker ("On a
   machine of yours, through Docker"), it has run end to end on Windows since 30 November 2026; on macOS and on Linux

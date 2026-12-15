@@ -14,7 +14,8 @@ The protocol is in service on five pilot projects (`Bee-ruche/minizBee`, `cjsonR
 and `proofBee`): four members-only, worked by the founder's accounts and trial sessions alone; `blackboxBee` takes any
 GitHub account aged 90 days or more. Each runs from its own repository,
 which holds its settings, tasks and judge (`examples/project/` shows the first one's) and calls `run.yml` at a commit of
-this repository's main. Beyond `blackboxBee`, the hive is not open to the public.
+this repository's main. Beyond `blackboxBee`, the pilots are members-only; any architect may open their own project
+([docs/architect.md](docs/architect.md), step 5), with no one else's word.
 
 The local bee, the volunteer's way on Windows, macOS, or Linux with Docker, has run end to end on Windows since 30
 November 2026. It has not yet run on macOS or Linux.

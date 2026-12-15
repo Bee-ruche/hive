@@ -5,9 +5,12 @@ judge deciding what is integrated. This page is the path from « I have a projec
 own AI can walk it with you: its guide is [`.claude/skills/bee-architect/`](../.claude/skills/bee-architect/SKILL.md).
 What a project holds is in [hosting.md](hosting.md); this page does not repeat it.*
 
-**The hive is in its pilot.** Its pilot projects run with the founder's accounts; one of them, blackbox, takes any
-account aged 90 days or more ([join.md](join.md)). You can set a project up and run it with your own account as its only
-volunteer; inviting other people, and opening a project to any account, wait for the founder's word.
+**Your project is yours to open.** You set it up and run it first with your own account as its only volunteer; then
+inviting people, or opening it to any account, is your own decision (step 5), with no one else's word. The guards for
+accounts nobody knows (an age floor, a wait after a deal that ended without an acceptance, a day's count of deals, a
+bound on active members) hold for them, and the judge and the sandbox for everyone. Listing your project in the
+hive's list (`hive/projects.json`) is optional: it serves the hive's health alone, and no project needs it to run or
+to open.
 
 ## Your path, in five steps
 
@@ -17,7 +20,7 @@ volunteer; inviting other people, and opening a project to any account, wait for
 | 2. The judge | The judge chosen and written, its step and bounds measured | The goal, the kind of judge, the figures | 1 to 3 hours | Proposes the kind and its settings with a reason each, writes the files, runs the doctor and the measure |
 | 3. The files and the first run | The settings, the charter, the first tasks, the repository's settings, one run with your account as the only volunteer | Each default it proposes (one « oui » per step), what you click on GitHub's site | 1 to 2 hours, then a run | Writes and checks every file, prints the list of clicks, reads the run with you |
 | 4. The controller | A tick on your machine that keeps the project moving, your standing orders, the watchdog | What it may do alone, the pace, the models | an hour or two, most of it the private check | Detects your machine, writes the config, proposes the orders, prints the scheduler's line for you to install |
-| 5. Inviting | People join, or the project opens to any account | Whom to invite | Waits on the founder's word | Prepares the settings; invites and writes to no one |
+| 5. Opening | People join, or the project opens to any account | Whom to invite, or to open to any account | 15 minutes | Prepares the settings in one pull request you merge, and the line you share; invites and writes to no one |
 
 At every step your AI proposes a value for each choice, from its reading of your project and your machine, with one
 line on why; you answer « oui » to the set, or name the one to change. Every setting, its default and what changing it
@@ -138,8 +141,8 @@ python3 -I ~/.hive/architect/tools/hive/hive.py bootstrap --kind build --judge r
   account (yours) and no wait, whatever the way of opening. Each line says where its value comes from: the trial
   preset, or a value for your kind of project, together with the pilot that holds it. Each pilot ran with one
   account, so such a value is a start, not a rule.
-- `LATER` lines are the values for when you open the project. Opening it to any account is the hive founder's
-  decision.
+- `LATER` lines are the values for when you open the project, at step 5: inviting people, or opening it to any
+  account, is your own decision.
 - `PRACTICE` lines are what the hive does for your kind of project.
 - `OFFER` lines are the options you may turn on, each with how it is done. `CHARTER` lines are those you chose with
   `--option`, to write in the charter.
@@ -347,7 +350,7 @@ judge that refuses your own honest work is mended before anyone else is asked in
 
 ## 8. Inviting
 
-On the founder's word: the `invitation` preset (people you know, trusted: "Three levels of trust", below), the invited accounts' numbers in `members.only`, the most active members
+Your own decision, once your own work is accepted and the controller runs (to open to any account instead: the `open` preset, every value of its `LATER` lines, `members.only` null): the `invitation` preset (people you know, trusted: "Three levels of trust", below), the invited accounts' numbers in `members.only`, the most active members
 your project takes (`members.most_active`: the preset says 10; the smaller of it and what your guardians cover binds, so with
 guardians set it above their cover, or null), guardians where your judge gives a figure they may
 waive ([guardians.md](guardians.md)), your cutter run by your controller when the backlog runs low
@@ -666,7 +669,7 @@ runs anything of your project (git only fetches into your clone); your AI runs a
 
 `hive.py health` and `hive.py forecast` read only the projects the hive lists (`hive/projects.json`); for another they
 say so and stop.
-Listing your project is the founder's decision; the tally gives your project's numbers meanwhile.
+Listing your project there is optional and serves the hive's health alone: no project needs it to run or to open; the tally gives your project's numbers.
 
 Then section 9: what you read decides what you do next.
 

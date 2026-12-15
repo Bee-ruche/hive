@@ -16458,7 +16458,8 @@ class TestTheBootstrap(unittest.TestCase):
 
     def test_the_first_commit_is_a_paused_trial_whatever_the_way_of_opening(self):
         """The settings are those of the first commit: paused, one account (the architect's own, which only they give),
-        no wait; the values for opening come after, as LATER lines, and opening to any account is the founder's."""
+        no wait; the values for opening come after, as LATER lines, and inviting or opening is the architect's own decision,
+        with no founder's word; listing in hive/projects.json is said optional."""
         for opening in ("trial", "invitation", "open"):
             with self.subTest(opening=opening):
                 code, lines = self.run_it("--kind", "optimise", "--judge", "common", "--opening", opening)
@@ -16468,7 +16469,17 @@ class TestTheBootstrap(unittest.TestCase):
                                  ("true", "(the lead's own account)", "0", '"common"'))
                 later = [line for line in lines if line.startswith("LATER ")]
                 self.assertEqual(bool(later), opening != "trial")
-                self.assertEqual(any("founder's decision" in line for line in later), opening == "open")
+                self.assertFalse(any("founder" in line for line in lines), lines)
+                if opening != "trial":
+                    self.assertTrue(any(line.startswith("LATER opening: ") and "the architect's own decision, at step 5" in line
+                                        and "hive/projects.json is optional" in line for line in later), later)
+                if opening == "open":
+                    # The guards for accounts nobody knows come back with the opening: every value of the open preset.
+                    self.assertTrue({"LATER members.only null: when the project opens (open), the architect's own decision, at step 5.",
+                                     "LATER members.min_account_age_days 90: when the project opens (open), not before its first run.",
+                                     "LATER members.all_trusted false: when the project opens (open), not before its first run.",
+                                     "LATER backoff_hours 2: when the project opens (open), not before its first run.",
+                                     "LATER members.deals_per_day 5: when the project opens (open), not before its first run."} <= set(later), later)
 
     def test_a_value_by_kind_names_its_pilot(self):
         code, lines = self.run_it("--kind", "build", "--judge", "reference")
@@ -16539,7 +16550,7 @@ class TestTheBootstrap(unittest.TestCase):
         for members in ({}, {"only": None}, {"only": []}):
             with self.subTest(members=members):
                 lines = hive.bootstrap_lines(listed, panel, how, "optimise", "common", "trial", [], {"members": members})
-                self.assertTrue(any(line.startswith("DIFFERS members.only: the file names no account") and "founder's decision" in line
+                self.assertTrue(any(line.startswith("DIFFERS members.only: the file names no account") and "the architect's decision at step 5" in line
                                     for line in lines))
         lines = hive.bootstrap_lines(listed, panel, how, "optimise", "common", "trial", [], {"members": {"only": 7}})
         self.assertTrue(any(line.startswith("DIFFERS members.only: the file gives 7, which is not a list of accounts") for line in lines))
@@ -27433,7 +27444,9 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertIn("<p>A first run: In this session, or in your own terminal.</p>", text)
         self.assertIn('<code id="next-command">gh workflow run hive.yml --repo Bee-ruche/toy</code>', text)
         self.assertIn('<li class="blocked">· Your own work accepted by the judge <small>(waits)</small></li>', text)
-        self.assertIn('<li class="blocked">· Other people&#x27;s accounts, named in members.only <small>(waits)</small></li>', text, "members.only null is no invitation")
+        self.assertIn('<li class="done">✓ Open to others: people named in members.only, or any account <small>(done)</small></li>', text,
+                      "members.only null: open to any account, the architect's own decision, waiting on no one")
+        self.assertNotIn("founder", text)
         self.repository["default_branch"] = "hive-state"
         code, lines, text = self.page("--network")
         self.assertEqual(code, 1)

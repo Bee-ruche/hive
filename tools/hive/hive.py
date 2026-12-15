@@ -11210,7 +11210,7 @@ def bootstrap_lines(listed, panel, how, kind, judge, opening, chosen, raw=None):
     this judge and this way of opening, from the settings list (its presets and its by_kind values) and the panel of
     practices. It chooses nothing and writes nothing. The settings are those of the project's first commit, always a
     trial (one account, the architect's own, and paused), whatever the way of opening asked: the values for opening
-    follow as LATER lines, and opening to any account is the founder's decision. A by_kind value never stands for a
+    follow as LATER lines, and inviting or opening is the architect's own decision (step 5). A by_kind value never stands for a
     setting a preset gives: the way of opening decides those. With raw (the project's file as it stands), only the
     settings it gives otherwise are said, and a file open to any account is always said."""
     kinds, entries = listed["project_kinds"], {entry["key"]: entry for entry in listed["settings"]}
@@ -11258,7 +11258,7 @@ def bootstrap_lines(listed, panel, how, kind, judge, opening, chosen, raw=None):
                     lines.append(f"DIFFERS {key}: the file gives {json.dumps(held)}, which is not a list of accounts; recommended {preset_word(value)}.")
                 else:
                     lines.append(f"DIFFERS {key}: the file names no account, so any account that meets the other rules may work: open, "
-                                 f"which is the founder's decision; recommended {preset_word(value)}: {why}.")
+                                 f"which is the architect's decision at step 5, once the first run is done; recommended {preset_word(value)}: {why}.")
             elif key == "paused" or (held == value and type(held) is type(value)):
                 same += 1
             else:
@@ -11270,12 +11270,12 @@ def bootstrap_lines(listed, panel, how, kind, judge, opening, chosen, raw=None):
             for key, entry in entries.items():
                 presets = entry.get("presets", {})
                 if opening in presets and presets[opening] != presets.get("trial"):
-                    said = "the founder's decision alone" if presets[opening] is None and key == "members.only" \
+                    said = "the architect's own decision, at step 5" if presets[opening] is None and key == "members.only" \
                         else "not before its first run"
                     lines.append(f"LATER {key} {preset_word(presets[opening])}: when the project opens ({opening}), {said}.")
-            if opening == "open":
-                lines.append("LATER opening: opening a project to any account is the founder's decision, not the architect's, and waits for "
-                             "the founder's word (.claude/skills/bee-architect/, rule 3).")
+            lines.append(f"LATER opening: {'opening the project to any account' if opening == 'open' else 'inviting people'} is the architect's "
+                         "own decision, at step 5, with every value above in one change of hive/project.json (.claude/skills/bee-architect/, "
+                         "section 8); listing the project in hive/projects.json is optional and serves the hive's health alone.")
     for practice, entry in panel.items():
         cell, unbuilt = entry["cells"][kind], entry["status"].startswith("not built")
         if cell == "on" and not unbuilt:
@@ -11655,7 +11655,7 @@ PROGRESS_LINES_MOST = 200  # (the doctor's MISSING and WRONG lines the page show
 def progress_steps(out, seen):
     """The five steps (docs/architect.md, "Your path, in five steps"), each [(sub-step, state, (where, command or None))],
     from what the doctor said (out.lines) and read (seen): state done, todo, check (the doctor could not read it: run it
-    with what it needs) or blocked (it waits on an earlier sub-step, or on the founder's word)."""
+    with what it needs) or blocked (it waits on an earlier sub-step)."""
     words = {}
     for word, check, _ in out.lines:
         words.setdefault(check, set()).add(word)
@@ -11725,12 +11725,11 @@ def progress_steps(out, seen):
         ("The controller", [
             ("Your standing orders (hive/controller.json)", "done" if said_ok("controller") else "todo", ("Ask your AI for step 4, the controller", None)),
             ("The watchdog", "done" if said_ok("watchdog") else "todo", ("Ask your AI for step 4, the controller", None))]),
-        ("Inviting", [
-            # (members.only null is no invitation: the project is open to any account, which waits on the founder's word too)
-            ("Other people's accounts, named in members.only", "done" if isinstance(only, list) and len(only) > 1 else
-             "todo" if only is None and seen.config is not None else "blocked",
-             ("Your settings open the project to any account (members.only null): that waits on the founder's word; a trial lists your "
-              "own account alone" if only is None else "Waits on the founder's word", None))])]
+        ("Opening", [
+            # (the architect's own decision: people named in members.only beside the owner, or any account, members.only null)
+            ("Open to others: people named in members.only, or any account", "done" if seen.config is not None and (
+                only is None or isinstance(only, list) and len(only) > 1) else "todo",
+             ("Ask your AI for step 5: it prepares the opening in one pull request, on your « oui », and you merge it", None))])]
     current, found = None, []
     for index, (title, subs) in enumerate(steps):
         marked, waiting = [], False
@@ -11765,13 +11764,13 @@ def progress_page(out, seen, instant=None):
     parts.append('<section class="share"><h2>What you can share now</h2>')
     if shared:
         parts.append(f"<p>Your own work is accepted by the judge: you can show the project, its repository (https://github.com/{e(repository)}) "
-                     "and its page. Inviting other people waits on step 5, on the hive's founder's word.</p>")
+                     "and its page. Opening it to others is step 5, your own decision.</p>")
     else:
         parts.append("<p>Nothing yet: a project is shared once step 3 is complete, your own work accepted by the judge.</p>")
     parts.append("</section>")
     parts.append('<section class="next"><h2>Next</h2>')
     if nxt is None:
-        parts.append("<p>Every step the doctor reads is done" + ("; inviting other people waits on the founder's word" if steps[4][1][0][1] == "blocked" else "") + ".</p>")
+        parts.append("<p>Every step the doctor reads is done.</p>")
     else:
         label, (where, command) = nxt
         parts.append(f"<p>{e(label)}: {e(where)}.</p>")

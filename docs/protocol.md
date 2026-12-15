@@ -11,8 +11,8 @@ calls the hive's run from there ([hosting.md](hosting.md)); in this text, « the
 > any GitHub account aged 90 days or more** (December 2026), after a whole round of review by another model, on the
 > hive's main as it stood at 316b1f6, the commit blackbox runs, found nothing high or critical (the condition set in
 > [plan.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/plan.md), 7.2; later commits of main are not
-> covered by that round). **Opening another project to
-> any account waits for the founder's word.** In an
+> covered by that round). **Any other project opens to any account when its architect decides**
+> ([architect.md](architect.md), step 5), with the same guards for accounts nobody knows. In an
 > earlier draft, members competed for tasks and the hive decided who came first; review after review, by a model
 > other than the one that wrote the collector, that decision was where the guarantees gave way. This version removes
 > the competition: **the hive deals each task to one member at a time.**
