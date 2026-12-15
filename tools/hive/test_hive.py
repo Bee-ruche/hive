@@ -16479,7 +16479,8 @@ class TestTheBootstrap(unittest.TestCase):
                                      "LATER members.min_account_age_days 90: when the project opens (open), not before its first run.",
                                      "LATER members.all_trusted false: when the project opens (open), not before its first run.",
                                      "LATER backoff_hours 2: when the project opens (open), not before its first run.",
-                                     "LATER members.deals_per_day 5: when the project opens (open), not before its first run."} <= set(later), later)
+                                     "LATER members.deals_per_day 5: when the project opens (open), not before its first run.",
+                                     "LATER members.most_active 20: when the project opens (open), not before its first run."} <= set(later), later)
 
     def test_a_value_by_kind_names_its_pilot(self):
         code, lines = self.run_it("--kind", "build", "--judge", "reference")
@@ -27444,8 +27445,10 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertIn("<p>A first run: In this session, or in your own terminal.</p>", text)
         self.assertIn('<code id="next-command">gh workflow run hive.yml --repo Bee-ruche/toy</code>', text)
         self.assertIn('<li class="blocked">· Your own work accepted by the judge <small>(waits)</small></li>', text)
-        self.assertIn('<li class="done">✓ Open to others: people named in members.only, or any account <small>(done)</small></li>', text,
-                      "members.only null: open to any account, the architect's own decision, waiting on no one")
+        self.assertIn('<li class="blocked">· Open to others: people named in members.only, or any account <small>(waits)</small></li>', text,
+                      "members.only null with members.most_active null, laxer than the open preset: not taken for an opening done")
+        self.assertTrue(any(line.startswith("NOTE members-open: the project is open to every account with values laxer than the open preset's: "
+                                            "members.most_active null (open: 20)") for line in lines), lines)
         self.assertNotIn("founder", text)
         self.repository["default_branch"] = "hive-state"
         code, lines, text = self.page("--network")
@@ -27461,6 +27464,35 @@ class TestTheDoctorAndTheMembers(Base):
         for loads in ("<script src", "<link", "<img", "<iframe", "@import", "url("):
             self.assertNotIn(loads, text)
         self.assertEqual(text.count("<script"), 1)
+
+    def test_an_opening_is_done_once_its_guards_read_as_the_open_presets(self):
+        """Step 5, opened to every account, counts once the doctor reads the opening's guards as the open preset's: no
+        members WRONG (an age floor of 0), no members-open NOTE (a pace laxer than the preset's); the architect's own
+        decision, waiting on no one."""
+        out, seen = hive.Doctor(), hive.Seen(None, "Bee-ruche/toy", REGISTRY)
+        seen.config = {"repo": "Bee-ruche/toy", "backoff_hours": 2, "members": {**hive.DEFAULTS["members"], "only": None}}
+        hive.doctor_members(out, seen)
+        self.assertEqual([line for line in out.lines if line[1] == "members-open"],
+                         [("NOTE", "members-open", "the project is open to every account with values laxer than the open preset's: members.most_active null (open: 20). "
+                           "The bootstrap's LATER lines for --opening open give every value an opening writes (docs/architect.md, \"8. Inviting\")")])
+        step5 = lambda: next(state for title, subs in hive.progress_steps(out, seen)[0] if title == "Opening" for _, state, _ in subs)  # noqa: E731
+        self.assertNotEqual(step5(), "done")
+        for change in ({"most_active": 20}, {"most_active": 20, "deals_per_day": 50}, {"most_active": 20, "min_account_age_days": 0}):
+            out = hive.Doctor()
+            seen.config["members"] = {**hive.DEFAULTS["members"], "only": None, **change}
+            hive.doctor_members(out, seen)
+            with self.subTest(change=change):
+                self.assertEqual(step5() == "done", change == {"most_active": 20}, out.lines)
+        out = hive.Doctor()
+        seen.config["members"] = {**hive.DEFAULTS["members"], "only": None, "most_active": 20}
+        seen.config["backoff_hours"] = 0
+        hive.doctor_members(out, seen)
+        self.assertIn("backoff_hours 0 (open: 2)", " ".join(text for _, check, text in out.lines if check == "members-open"))
+        out = hive.Doctor()
+        seen.config["members"] = {**hive.DEFAULTS["members"], "only": None, "all_trusted": True}
+        with mock.patch.object(hive, "trust_pinned", return_value="pinned"):
+            hive.doctor_members(out, seen)
+        self.assertEqual([line for line in out.lines if line[1] == "members-open"], [], "an address shared among friends: the trust's own NOTE says it")
 
     def test_the_progress_page_escapes_what_it_shows_and_writes_through_no_link(self):
         out, seen = hive.Doctor(), hive.Seen(None, "Bee-ruche/toy", None)

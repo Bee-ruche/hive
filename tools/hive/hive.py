@@ -11727,9 +11727,14 @@ def progress_steps(out, seen):
             ("The watchdog", "done" if said_ok("watchdog") else "todo", ("Ask your AI for step 4, the controller", None))]),
         ("Opening", [
             # (the architect's own decision: people named in members.only beside the owner, or any account, members.only null)
+            # (open to every account counts once the doctor reads its guards as the open preset's: no members WRONG, no
+            # members-open NOTE of values laxer than the preset's)
             ("Open to others: people named in members.only, or any account", "done" if seen.config is not None and (
-                only is None or isinstance(only, list) and len(only) > 1) else "todo",
-             ("Ask your AI for step 5: it prepares the opening in one pull request, on your « oui », and you merge it", None))])]
+                isinstance(only, list) and len(only) > 1 or only is None and "WRONG" not in words.get("members", set()) and not words.get("members-open"))
+             else "todo",
+             ("Ask your AI for step 5: it prepares the opening in one pull request, on your « oui », and you merge it; where the project is "
+              "open already, the doctor's lines members and members-open say what is left" if only is None else
+              "Ask your AI for step 5: it prepares the opening in one pull request, on your « oui », and you merge it", None))])]
     current, found = None, []
     for index, (title, subs) in enumerate(steps):
         marked, waiting = [], False
@@ -12829,6 +12834,25 @@ def doctor_members(out, seen):
         out.say("WRONG" if only is None else "NOTE", "members", "members.min_account_age_days is 0: " + ("any account, one made today included, is read as a member's"
                                    if only is None else f"the {len(only)} accounts listed are read whatever their age")
                 + " (the trial preset's value, for the lead's own account alone; the invitation and open presets ask 90): the setting is the lead's")
+    if only is None and not everyone:
+        # Open to every account: the pace the open preset gives the accounts nobody knows, said where the file is laxer (an
+        # opening that kept the trial's values, or part of them).
+        try:
+            entries = settings_list(seen.registry) if seen.registry else {}
+        except (HiveError, SystemExit):
+            entries = {}
+        preset = lambda key: (entries.get(key) or {}).get("presets", {}).get("open")  # noqa: E731
+        laxer = []
+        for key, held, worse in (("members.deals_per_day", members["deals_per_day"], lambda held, open_: held > open_),
+                                 ("members.most_active", members.get("most_active"), lambda held, open_: held is None or held > open_),
+                                 ("backoff_hours", seen.config.get("backoff_hours"), lambda held, open_: held < open_)):
+            open_ = preset(key)
+            if isinstance(open_, (int, float)) and not isinstance(open_, bool) and (held is None or isinstance(held, (int, float))) \
+                    and (held is not None or key == "members.most_active") and worse(held, open_):
+                laxer.append(f"{key} {json.dumps(held)} (open: {open_})")
+        if laxer:
+            out.say("NOTE", "members-open", "the project is open to every account with values laxer than the open preset's: " + ", ".join(laxer)
+                    + ". The bootstrap's LATER lines for --opening open give every value an opening writes (docs/architect.md, \"8. Inviting\")")
     reach = members_reach(seen)
     if reach["unasked"]:
         out.say("CANNOT", "members-age", reach["unasked"])
