@@ -35703,7 +35703,7 @@ if bare.startswith(repo + "/rulesets/"):
     if method == "GET" and number in state.get("unreadable", []):
         answer(None, 502)
     if method == "PUT":
-        state["rulesets"][number] = {**given, "id": int(number)}
+        state["rulesets"][number] = {**given, "id": int(number)} if given else {**state["rulesets"][number], **fields}
     answer(state["rulesets"][number])
 if bare.startswith(repo + "/rules/branches/"):
     ref = "refs/heads/" + bare[len(repo + "/rules/branches/"):]
@@ -36017,18 +36017,20 @@ answer(None, 404)
         self.assertIn("  - the default branch: hive-state -> main\n", out)
         self.assertEqual(self.github()["default"], "main")
 
-    def test_another_ruleset_that_still_restricts_the_published_branch_is_wrong(self):
+    def test_another_ruleset_that_still_restricts_the_published_branch_is_turned_off_never_deleted(self):
         state = self.github()
         state["rulesets"]["7"] = {"id": 7, "name": "only the maintainers write other branches", "target": "branch", "enforcement": "active",
                                   "conditions": {"ref_name": {"include": ["~ALL"], "exclude": ["refs/heads/hive", "refs/heads/hive-state"]}},
                                   "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}], "bypass_actors": []}
         self.github(state)
         code, out, err = self.settings(self.P)
-        self.assertEqual(code, 1, (out, err))
-        self.assertIn("other rulesets ( 7 ) are kept as they are", out)
-        self.assertIn(f"WRONG the ruleset 7 restricts update on main, which these leave free: leave main out of it, or delete it: "
-                      f"gh api -X DELETE repos/{self.P}/rulesets/7", out)
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("other rulesets ( 7 ) are kept as they are, but for those below", out)
+        self.assertIn("the ruleset 7 (« only the maintainers write other branches ») restricts update on main, which these leave free: turned off "
+                      "(its enforcement disabled; nothing deleted;", out.split("Type yes")[0] if "Type yes" in out else out)
         self.assertEqual(sorted(self.github()["rulesets"]), ["101", "102", "103", "104", "7"], "nothing deleted")
+        self.assertEqual(self.github()["rulesets"]["7"]["enforcement"], "disabled", "turned off, in the same yes (the clean-room trial's hand-made one)")
+        self.assertNotIn("WRONG", out)
 
     def test_actions_settings_are_read_and_never_changed(self):
         state = self.github()

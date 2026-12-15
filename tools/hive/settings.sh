@@ -212,14 +212,36 @@ while IFS=' ' read -r number target name; do
   [ -n "$name" ] || continue
   case "$target:$name" in "branch:$A"|"branch:$B"|"tag:$C"|"branch:$D") ;; *) others="$others $(shown "$number")" ;; esac
 done <<<"$listed"
-[ -z "$others" ] || echo "  - other rulesets ($others ) are kept as they are; any that still restricts what these leave free is said WRONG after"
+[ -z "$others" ] || echo "  - other rulesets ($others ) are kept as they are, but for those below"
+# Another ruleset that restricts what these leave free (an update of the published branch, or more than a force-push, a
+# deletion or a creation on the hive's branch and hive-state), read now as GitHub applies it: turned off (its
+# enforcement disabled: nothing deleted, and it is turned on again on GitHub's page), shown here by its number before the
+# yes. One GitHub names otherwise than by a number is said WRONG after, as before.
+rules_on() { api --method GET "repos/$project/rules/branches/$1?per_page=100" --jq '.[] | "\(.type) \(.ruleset_id)"'; }
+off=""
+ours=" $(id_of "$A" branch) $(id_of "$B" branch) $(id_of "$C" tag) $(id_of "$D" branch) "
+for probe in "$published" "$branch" hive-state; do
+  applied="$(rules_on "$probe")" || continue
+  while read -r type number rest; do
+    [ -n "$type" ] && [[ "$number" =~ ^[0-9]{1,12}$ ]] || continue
+    case "$ours $off " in *" $number "*) continue ;; esac
+    case "$probe:$type" in
+      "$published:update") ;;
+      "$published:"*) continue ;;
+      *:non_fast_forward|*:deletion|*:creation) continue ;;
+    esac
+    off="$off $number"
+    name="$(while IFS=' ' read -r n t rest; do [ "$n" = "$number" ] && { printf '%s' "$rest"; break; }; done <<<"$listed")"
+    echo "  - the ruleset $number (« $(shown "$name") ») restricts $(shown "$type") on $probe, which these leave free: turned off (its enforcement disabled; nothing deleted; you turn it on again in the repository's settings, Rules)"
+  done <<<"$applied"
+done
 [ -z "$plan_only" ] || exit 0
 if [ "${launch_yes:-}" = given ] && [ "${BASH_SOURCE[0]}" != "$0" ]; then
   # (Read by launch.sh after its yes: still at a terminal of the person's, as that yes was; only the reading of a second
   # yes is left out.)
   { exec 4<> /dev/tty; } 2> /dev/null || stop "it runs at the person's own terminal, and there is none here: the person runs launch.sh in their own terminal"
   exec 4>&-
-  [ -z "$unseen$dropped" ] || stop "a ruleset holds what launch.sh's list did not show ($(shown "$unseen${dropped:+, checks $dropped}")): nothing was set. Run settings.sh alone in your own terminal, read what it would replace, and answer it; then run launch.sh again"
+  [ -z "$unseen$dropped$off" ] || stop "a ruleset holds what launch.sh's list did not show ($(shown "$unseen${dropped:+, checks $dropped}${off:+, rulesets to turn off:$off}")): nothing was set. Run settings.sh alone in your own terminal, read what it would replace, and answer it; then run launch.sh again"
   echo "  (the yes typed for launch.sh covers these)"
 else
   { exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
@@ -250,6 +272,11 @@ for one in A B C D; do
   eval "id_$one=$made"
   set_done="${set_done:+$set_done, }the ruleset \"$name\""
 done
+for number in $off; do
+  [ -z "$failed" ] || break
+  api --method PUT "repos/$project/rulesets/$number" -f enforcement=disabled --jq .enforcement > /dev/null \
+    && set_done="${set_done:+$set_done, }the ruleset $number turned off" || failed="GitHub refused to turn off the ruleset $number: $(said_gh)"
+done
 [ -z "$failed" ] || say WRONG "$failed: already set: ${set_done:-nothing}; what follows reads what took effect; run this again to finish"
 
 # ---- read back --------------------------------------------------------------------------------------------------------
@@ -264,7 +291,6 @@ done
 now="$(api --method GET "repos/$project" --jq .default_branch)" || now="(not read)"
 [ "$now" = "$published" ] && say OK "default branch: $published" || say WRONG "default branch: $(shown "$now"), not $published"
 # What GitHub applies now, every ruleset counted: another one may still restrict what these leave free.
-rules_on() { api --method GET "repos/$project/rules/branches/$1?per_page=100" --jq '.[] | "\(.type) \(.ruleset_id)"'; }
 for probe in "$published" "$branch" hive-state; do
   applied="$(rules_on "$probe")" || { say WRONG "the rules GitHub applies to $probe could not be read"; continue; }
   count=0
