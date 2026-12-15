@@ -35445,7 +35445,7 @@ class TestThePreflight(unittest.TestCase):
               "  - Token: gho_************************************\n  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n")
 
     def run_it(self, system="Linux", status=None, signed_in=True, helper="!/usr/bin/gh auth git-credential", docker=0, groups="archi docker", docker_said="",
-               missing=()):
+               missing=(), buildx=0):
         folder = Path(tempfile.mkdtemp(prefix="preflight-"))
         self.addCleanup(shutil.rmtree, folder, True)
         bin_ = folder / "bin"
@@ -35453,7 +35453,7 @@ class TestThePreflight(unittest.TestCase):
         stand_ins = {
             "gh": f"#!/bin/sh\n[ \"$1 $2\" = 'auth status' ] || exit 9\nprintf '%s' {shlex.quote(self.STATUS if status is None else status)}\nexit {0 if signed_in else 1}\n",
             "git": f"#!/bin/sh\ncase \"$1\" in --version) echo 'git version 2.47.0' ;; config) printf '%s\\n' {shlex.quote(helper)} ;; *) exit 9 ;; esac\n",
-            "docker": f"#!/bin/sh\n[ \"$1\" = info ] || exit 9\nprintf '%s\\n' {shlex.quote(docker_said)} >&2\nexit {docker}\n",
+            "docker": f"#!/bin/sh\n[ \"$1 $2\" != 'buildx version' ] || exit {buildx}\n[ \"$1\" = info ] || exit 9\nprintf '%s\\n' {shlex.quote(docker_said)} >&2\nexit {docker}\n",
             "id": f"#!/bin/sh\necho {shlex.quote(groups)}\n", "uname": f"#!/bin/sh\necho {system}\n"}
         for name, text in stand_ins.items():
             if name not in missing:
@@ -35476,11 +35476,12 @@ class TestThePreflight(unittest.TestCase):
     def test_a_ready_machine_is_all_ok(self):
         code, lines = self.run_it()
         self.assertEqual(code, 0, lines)
-        self.assertEqual([line.split(" ")[0] for line in lines], ["OK"] * 7, lines)
+        self.assertEqual([line.split(" ")[0] for line in lines], ["OK"] * 8, lines)
         self.assertIn("OK gh signed in to github.com as octo-cat", lines)
         self.assertIn("OK gh's token holds the workflow scope", lines)
         self.assertIn("OK git pushes to github.com through gh", lines)
         self.assertIn("OK Docker answers without sudo", lines)
+        self.assertIn("OK Docker's buildx component answers", lines)
 
     def test_each_missing_piece_names_the_persons_fix(self):
         for case, given, said in (
@@ -35495,6 +35496,8 @@ class TestThePreflight(unittest.TestCase):
                 ("Docker down, not in the group", {"docker": 1, "groups": "archi", "docker_said": "Cannot connect to the Docker daemon"},
                  "MISSING Docker does not answer: start it"),
                 ("no docker", {"missing": ("docker",)}, "MISSING docker: install Docker"),
+                ("no buildx", {"buildx": 1}, "MISSING Docker's buildx component is missing (docker buildx version does not answer), and Docker builds "
+                                             "the hive's images through it: on Ubuntu's own Docker (docker.io): sudo apt install docker-buildx;"),
                 ("no python3 on Linux", {"missing": ("python3",)}, "MISSING python3: install it"),
                 ("no git", {"missing": ("git",)}, "MISSING git: install it")):
             with self.subTest(case):

@@ -273,7 +273,9 @@ One limit today:
 1. **Install git and Docker, and start Docker**:
    - Windows: Git for Windows, and Docker Desktop;
    - macOS: git, and Docker Desktop;
-   - Linux: git, and Docker Engine.
+   - Linux: git, and Docker Engine with its buildx component (`docker buildx version` answers): Ubuntu's own
+     `docker.io` leaves it out, `sudo apt install docker-buildx` adds it (`docker-buildx-plugin` with Docker's own
+     packages). The launcher says so too, before any build.
 
    Docker Desktop's licence terms are yours to check.
 2. **Fork the project** under your own personal account, with its default branch only ("Set it up once", step 1).

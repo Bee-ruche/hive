@@ -168,6 +168,7 @@ case "${1:-}" in
     [ "${STUB_SWAP_ON:-}" != build ] || swap
     touch "$S/built"; exit 0 ;;
   buildx)
+    if [ "${2:-}" = version ]; then [ -z "${STUB_NO_BUILDX:-}" ] || exit 1; echo "github.com/docker/buildx v0.20.0"; exit 0; fi
     # The launcher's own builder, recorded in the settings it is given (DOCKER_CONFIG), as buildx records it there.
     echo "DOCKER_CONFIG=${DOCKER_CONFIG:-}" > "$S/buildx-env"
     case "${2:-}" in
@@ -2397,6 +2398,8 @@ STUB_CONTEXT_HOST=tcp://example.com:2376 launch hive next --project Bee-ruche/to
 check "refused: Docker's current context on another machine" eval 'refused 2 "Docker'"'"'s current context names a daemon" && nothing_ran'
 STUB_CONTEXT_HOST=npipe:////./pipe/docker_engine STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "Docker Desktop's own pipe taken" eval '[ "$CODE" -eq 0 ]'
+STUB_NO_BUILDX=1 launch hive next --project Bee-ruche/toy --login alice
+check "refused: a Docker with no buildx, before any build, with the person's fix" eval 'refused 2 "Docker'"'"'s buildx component is missing" && case "$ERR" in *"sudo apt install docker-buildx;"*) true ;; *) false ;; esac && ! grep -q "^build " "$STUB_DIR/calls" && nothing_ran'
 
 reset_world
 mv "$FORK" "$T/fork-aside"
@@ -2549,7 +2552,7 @@ for i in $(for i in "${!DF_CASES[@]}"; do echo "$RANDOM $i"; done | sort -n | cu
       '[ "$CODE" -eq 0 ] && [ -f "$STUB_DIR/built.Dockerfile" ] && ran sandbox'
   else
     check "refused: the project's Dockerfile, before any build: $(printf '%s' "$text" | head -c 60 | tr '\n' ' ')" eval \
-      'refused 2 "the project'"'"'s bee/sandbox/Dockerfile $said" && ! grep -q "^build \|^buildx " "$STUB_DIR/calls" && ! ran sandbox'
+      'refused 2 "the project'"'"'s bee/sandbox/Dockerfile $said" && ! grep -q "^build \|^buildx [^v]" "$STUB_DIR/calls" && ! ran sandbox'
   fi
 done
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"

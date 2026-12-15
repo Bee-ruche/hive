@@ -8,7 +8,8 @@
 #   - gh, signed in (gh auth status), its token holding the workflow scope (every pin changes .github/workflows/);
 #   - git pushing to github.com through gh (gh auth setup-git), as the local bee's launcher reads the account git pushes as;
 #   - Docker answering without sudo (docker info): on Linux, the person in the docker group, which is as good as root
-#     on this machine, added by the person themself;
+#     on this machine, added by the person themself; and its buildx component (docker buildx version), which Ubuntu's
+#     docker.io package leaves out;
 #   - on Linux, python3 (the hive's tool runs there; elsewhere it runs in its own container).
 # It reads no file of gh's or git's credentials: gh and git say what they hold. It may run in an AI's shell, read-only;
 # every fix it prints is the person's to type. tools/hive/test_hive.py (TestThePreflight) runs it with stand-ins.
@@ -59,6 +60,9 @@ if ! command -v docker > /dev/null 2>&1; then
   say MISSING "docker: install Docker (Docker Desktop on Windows and macOS; Docker Engine on Linux), then start it"
 elif said="$(bounded 60 docker info 2>&1 > /dev/null)"; then
   say OK "Docker answers without sudo"
+  # (Docker builds every image through buildx: Ubuntu's docker.io package leaves it out)
+  if bounded 60 docker buildx version > /dev/null 2>&1; then say OK "Docker's buildx component answers"
+  else say MISSING "Docker's buildx component is missing (docker buildx version does not answer), and Docker builds the hive's images through it: on Ubuntu's own Docker (docker.io): sudo apt install docker-buildx; with Docker's own packages: sudo apt install docker-buildx-plugin; Docker Desktop holds it"; fi
 elif [ "$system" = Linux ] && printf '%s' "$said" | grep -qi "permission denied" && ! id -nG 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
   say MISSING "Docker does not answer without sudo, and you are not in the docker group. Being in it is as good as being root on this machine: if you accept that, add yourself (sudo usermod -aG docker \"\$USER\"), then open a new session (or: newgrp docker)"
 else

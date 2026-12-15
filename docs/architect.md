@@ -40,6 +40,8 @@ On a new machine, in this order:
 2. `gh auth setup-git`: git then pushes to github.com as the account gh is signed in as, which the hive's tools read.
 3. Docker answering without `sudo`: on Linux, your account in the `docker` group (`sudo usermod -aG docker "$USER"`,
    then a new session), which is as good as root on that machine: you decide it, and you add it yourself.
+   Docker builds every image through its buildx component, which Ubuntu's own `docker.io` package leaves out:
+   `sudo apt install docker-buildx` there (`docker-buildx-plugin` with Docker's own packages; Docker Desktop holds it).
 4. Your published branch pushed **first**, before the hive's branch and `hive-state`: GitHub makes the first branch it
    receives the repository's default one, which must be the published branch (`hive.py doctor --network` checks it).
 

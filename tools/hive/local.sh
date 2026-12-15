@@ -722,6 +722,10 @@ case "$endpoint" in
   ""|unix://*|npipe://*) ;;
   *) die "Docker's current context names a daemon that is not this machine's own (only unix:// and npipe:// are taken): switch to this machine's own context (docker context use default), then run the command again" ;;
 esac
+# Docker builds every image through its buildx component (BuildKit): a Docker without it fails at the first build, in
+# words of its own. (Ubuntu's docker.io package leaves it out.)
+"$DOCKER" buildx version >/dev/null 2>&1 \
+  || die "Docker's buildx component is missing (docker buildx version does not answer), and Docker builds the hive's images through it: install it (Ubuntu's own Docker, docker.io: sudo apt install docker-buildx; Docker's own packages: sudo apt install docker-buildx-plugin; Docker Desktop holds it), then run the command again"
 DOCKERFILE_ID=$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(host_path "$PROTOCOL")" rev-parse --verify --quiet "HEAD:tools/hive/Dockerfile" 2>/dev/null) \
   || die "the protocol's commit holds no tools/hive/Dockerfile: take the protocol afresh"
 IMAGE="hive-tool:$DOCKERFILE_ID"
