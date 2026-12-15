@@ -61,11 +61,15 @@ for instance, in French, for step 3: `Étape 3/5 — ✓ fichiers ✓ branches �
 ▢ votre abeille`. Then one line on what is left before the project can be shared: nothing is shared until step 3 is
 complete, the architect's own work accepted by the judge. After each step you complete, write the page again,
 read-only, and open it for the architect. On Linux:
-`hive doctor --project <PROJECT> --repo <CLONE> --network --gh --page ~/.hive/progress/<owner>__<name>`, then
-`xdg-open ~/.hive/progress/<owner>__<name>/index.html`. On Windows or macOS the doctor runs in a container
+`hive doctor --project <PROJECT> --repo <CLONE> --network --gh --page ~/.hive/progress/<owner>__<name>`, then open it
+with the line the doctor prints after « to open it: » (`xdg-open …`; in WSL, `explorer.exe …` where WSL may start
+Windows' programs, or else an address, `file://wsl.localhost/<distribution>/…`, which the architect pastes in their
+Windows browser's address bar: give it to them as it is). On Windows or macOS the doctor runs in a container
 (`docs/architect.md`, "On Windows or macOS"), whose block writes the page to `~/.hive/progress/index.html`: open it
 with `open` on macOS, or `cmd //c start "" "$HOME/.hive/progress/index.html"` in Git Bash. The page shows the five
-steps and their sub-steps, what can be shared now, and the next action with its command; it acts on nothing.
+steps and their sub-steps, each step with a small bar of its sub-steps done and one bar for the five, what can be
+shared now (once the project is open, the line to share, with a Copy button), and the next action with its command; it
+acts on nothing.
 
 **Commands the architect types.** A command the architect types in this session is given as `! <command>` (for
 instance `! gh auth setup-git`): typed with `!` at the start of their message, it runs in this session's shell, before
