@@ -15,14 +15,16 @@
 #    alone (http answers 301), so nothing can come from it before this step.
 # 2. git and python3 from Ubuntu's snapshot of one date, over https, so that two machines building this file get the
 #    same git and Python (the date's index is old by design: Check-Valid-Until is off for it alone).
+# Each apt-get tries a file again, up to five times, with a growing pause (Acquire::Retries): an archive that answers
+# « 503 Service Unavailable » for a minute fails no build. (The launcher bounds the whole build in time.)
 FROM mirror.gcr.io/library/ubuntu@sha256:24737cef17f4e22b1977df7d9a05e77c4e28b7da5b8911f8d8ccda136bf3573c
-RUN apt-get update -q \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ca-certificates \
+RUN apt-get -o Acquire::Retries=5 update -q \
+ && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y -q --no-install-recommends ca-certificates \
  && rm -f /etc/apt/sources.list.d/ubuntu.sources \
  && for suite in noble noble-updates noble-security; do \
       echo "deb https://snapshot.ubuntu.com/ubuntu/20261115T000000Z $suite main" >> /etc/apt/sources.list; done \
- && apt-get -o Acquire::Check-Valid-Until=false update -q \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git python3 \
+ && apt-get -o Acquire::Retries=5 -o Acquire::Check-Valid-Until=false update -q \
+ && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y -q --no-install-recommends git python3 \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /work /hive/protocol/tools/hive /hive/state /hive/outbox /hive/handover /hive/home /probed
 USER 65534:65534
