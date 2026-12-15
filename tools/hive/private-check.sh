@@ -335,13 +335,18 @@ self_test() {  # --self-test <accepted commit> <published>: the check on the acc
   local commit="${1:-}" published="${2:-}" words code said lower clone path mode blob tries=0 offset digit wrong tree scratch
   [ $# -eq 2 ] && [[ "$commit" =~ ^[0-9a-f]{40}$ && "$published" =~ ^[0-9a-f]{40}$ ]] \
     || { echo "self-test: --self-test <accepted commit> <published commit>, each forty hexadecimal digits"; return 2; }
+  lower="$(printf '%s' "$PROJECT" | tr '[:upper:]' '[:lower:]')"
+  # (The tick's own folder, clone and containers are the check's: never run beside a tick of this project.)
+  [ ! -e "$HOME/.hive/controller/${lower/\//__}.busy" ] \
+    || { echo "self-test: a tick of this project runs now (its busy mark): run the self-test again once it has ended, or with the schedule off"; return 2; }
   scratch="$(mktemp -d)" || { echo "self-test: no scratch folder"; return 2; }
+  trap 'rm -rf "$scratch"' EXIT INT TERM
   words="$scratch/word"
-  ( main "$commit" "$published" "$words" ); code=$?
+  rm -f "$words"
+  ( main "$commit" "$published" "$words" ) < /dev/null; code=$?
   said="$(head -n 1 "$words" 2>/dev/null)"
   echo "self-test: the accepted commit ${commit:0:12}: $said (code $code)"
   [ "$code" = 0 ] && [ "$said" = "PASS ok" ] || { echo "self-test: FAILED: the accepted commit must give PASS ok"; rm -rf "$scratch"; return 1; }
-  lower="$(printf '%s' "$PROJECT" | tr '[:upper:]' '[:lower:]')"
   clone="$HOME/.hive/controller/${lower/\//__}.check-clone"
   own() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.hooksPath=/dev/null --git-dir="$clone" "$@"; }
   own -c core.quotePath=false diff --no-renames --name-only -z "$published...$commit" > "$scratch/changed" 2>/dev/null \
@@ -363,9 +368,10 @@ self_test() {  # --self-test <accepted commit> <published>: the check on the acc
         && wrong="$(GIT_AUTHOR_NAME="hive self-test" GIT_AUTHOR_EMAIL="self-test@invalid" GIT_COMMITTER_NAME="hive self-test" \
              GIT_COMMITTER_EMAIL="self-test@invalid" own commit-tree "$tree" -p "$commit" -m "self-test: one digit of $path changed")" \
         || { echo "self-test: the wrong copy could not be made"; rm -rf "$scratch"; return 2; }
-      ( main "$wrong" "$published" "$words" ); code=$?
+      rm -f "$words"
+      ( main "$wrong" "$published" "$words" ) < /dev/null; code=$?
       said="$(head -n 1 "$words" 2>/dev/null)"
-      echo "self-test: a copy one digit wrong (byte $offset of $path, local commit ${wrong:0:12}): $said (code $code)"
+      echo "self-test: a copy one digit wrong (byte $offset of $(printf '%s' "$path" | LC_ALL=C tr -c ' -~' '?' | head -c 200), local commit ${wrong:0:12}): $said (code $code)"
       if [ "$code" = 1 ] && [ "$said" = "FAIL unit-differs" ]; then
         echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a copy one digit wrong"
         rm -rf "$scratch"; return 0
@@ -375,7 +381,7 @@ self_test() {  # --self-test <accepted commit> <published>: the check on the acc
   done < "$scratch/changed"
   rm -rf "$scratch"
   [ "$tries" -gt 0 ] || { echo "self-test: no unit's file of the range holds a digit to change: the self-test cannot be made here"; return 2; }
-  echo "self-test: FAILED: no copy one digit wrong gave FAIL unit-differs"
+  echo "self-test: FAILED: no copy one digit wrong gave FAIL unit-differs (the digits changed may change nothing the unit computes, a comment's or a data file's: if so, run it on an accepted commit whose unit holds a figure in its code)"
   return 1
 }
 

@@ -16471,7 +16471,7 @@ class TestTheBootstrap(unittest.TestCase):
         self.assertNotIn("insteadOf", guide, "the private check's proof needs no address rewritten")
         self.assertNotIn("Then print the digest again", guide)
         steps, _, _ = hive.progress_steps(hive.Doctor(), hive.Seen(None, "a/b", None))
-        self.assertTrue(dict(steps)["Opening"][0][2][0].startswith("Waiting for your merge"), "step 5 waits on the person's merge, never on a founder")
+        self.assertTrue(dict(steps)["Opening"][0][2][0].startswith("Your « oui », then waiting for your merge"), "step 5 waits on the person, never on a founder")
 
     def test_the_line_to_share_is_join_mds_own_with_the_projects_name(self):
         """The line an architect shares is docs/join.md's, word for word, the project's name in its one <owner/project>;
@@ -34127,6 +34127,11 @@ check_unit() {
         self.assertIn("self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a copy one digit wrong", ran.stdout)
         self.assertRegex(ran.stdout, r"a copy one digit wrong \(byte 21 of port/src/rstrip\.rs, local commit [0-9a-f]{12}\): FAIL unit-differs")
         self.assertEqual(sh("git", "rev-list", "--all", cwd=self.repo).stdout, before, "nothing pushed to the project")
+        (self.home / ".hive/controller/owner__toy.busy").mkdir()
+        ran = run({"FAKE_BY_TREE": source})
+        self.assertEqual((ran.returncode, ran.stdout.splitlines()[:1]), (2, ["self-test: a tick of this project runs now (its busy mark): run the "
+                                                                            "self-test again once it has ended, or with the schedule off"]))
+        (self.home / ".hive/controller/owner__toy.busy").rmdir()
         ran = run({})  # (a check that answers the same whatever the unit holds)
         self.assertEqual(ran.returncode, 1, ran.stdout)
         self.assertIn("self-test: FAILED: no copy one digit wrong gave FAIL unit-differs", ran.stdout)

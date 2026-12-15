@@ -11759,9 +11759,9 @@ def progress_steps(out, seen):
             ("Open to others: people named in members.only, or any account", "done" if seen.config is not None and (
                 isinstance(only, list) and len(only) > 1 or only is None and "WRONG" not in words.get("members", set()) and not words.get("members-open"))
              else "todo",
-             ("Waiting for your merge: your AI prepares the opening in one pull request, on your « oui », and you merge it yourself (it "
+             ("Your « oui », then waiting for your merge: your AI prepares the opening in one pull request, and you merge it yourself (it "
               "never does); where the project is open already, the doctor's lines members and members-open say what is left" if only is None else
-              "Waiting for your merge: your AI prepares the opening in one pull request, on your « oui », and you merge it yourself (it never does)",
+              "Your « oui », then waiting for your merge: your AI prepares the opening in one pull request, and you merge it yourself (it never does)",
               None))])]
     current, found = None, []
     for index, (title, subs) in enumerate(steps):
@@ -12063,7 +12063,7 @@ def doctor_state(out, seen):
             task, result = str(last.get("task", "?"))[:100], str(last.get("result", "?"))[:40]
             sha = str(last.get("sha") or last.get("candidate") or "?")[:40]
             out.say("NOTE", "verdict", f"the newest verdict on hive-state at {seen.state}: {task} {result} at {str(last.get('at', '?'))[:40]}, candidate "
-                    f"{sha}" + (f" ({last.get('reason')})" if result != "accepted" and isinstance(last.get("reason"), str) else "")
+                    f"{sha}" + (f" ({last.get('reason')[:100]})" if result != "accepted" and isinstance(last.get("reason"), str) else "")
                     + f"; {len(verdicts)} verdict(s) in all. Fetch hive-state first: it reads the clone as its last fetch left it")
 
 

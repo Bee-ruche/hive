@@ -31,7 +31,7 @@ and what it meets tests the whole chain and improves the cutter and the judge; a
 self-test (one command), `controller.sh set` with its own typed yes, and one line for your machine's scheduler; at step
 5, a « oui », then your own merge of the opening's pull request (your AI never merges it). Each typed yes goes in a
 terminal of yours, never in your AI's conversation; on Windows with the hive in WSL, as `wsl -d <distribution> -- bash
--lc '<the command>'`. A project open to any account refuses accounts younger than its age floor (90 days): say so to
+-lc '<the command>'` (for a command with no quote in it; your AI says otherwise). A project open to any account refuses accounts younger than its age floor (90 days): say so to
 whom you share the line with. Your AI does the rest, and asks you only what
 targets your project's goal and how a machine can judge it. **What you get at the end**: the line to share, the one of
 [join.md](join.md), "On a machine of yours, through Docker", with your project's name in it, posted with the warning of

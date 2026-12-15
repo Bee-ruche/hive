@@ -225,6 +225,8 @@ for probe in "$published" "$branch" hive-state; do
   while read -r type number rest; do
     [ -n "$type" ] && [[ "$number" =~ ^[0-9]{1,12}$ ]] || continue
     case "$ours $off " in *" $number "*) continue ;; esac
+    # (only a ruleset of the repository's own, which its list names: one of an organization's stays said WRONG after)
+    printf '%s\n' "$listed" | grep -q "^$number " || continue
     case "$probe:$type" in
       "$published:update") ;;
       "$published:"*) continue ;;
@@ -274,7 +276,9 @@ for one in A B C D; do
 done
 for number in $off; do
   [ -z "$failed" ] || break
-  api --method PUT "repos/$project/rulesets/$number" -f enforcement=disabled --jq .enforcement > /dev/null \
+  # (the whole ruleset as it reads, its enforcement alone changed: a PUT replaces it whole)
+  api --method GET "repos/$project/rulesets/$number" --jq '{name, target, enforcement: "disabled", bypass_actors: (.bypass_actors // []), conditions, rules}' > "$scratch/off" \
+    && api --method PUT "repos/$project/rulesets/$number" --input "$scratch/off" --jq .enforcement > /dev/null \
     && set_done="${set_done:+$set_done, }the ruleset $number turned off" || failed="GitHub refused to turn off the ruleset $number: $(said_gh)"
 done
 [ -z "$failed" ] || say WRONG "$failed: already set: ${set_done:-nothing}; what follows reads what took effect; run this again to finish"

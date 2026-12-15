@@ -87,7 +87,10 @@ given as `! <command>`: they go to the architect's own terminal, always. A comma
 `settings.sh`, `controller.sh set`) is said to be typed « in a terminal of yours, not in this session », and its yes
 too: a yes written in this conversation is no yes there. For an architect on Windows whose hive runs in WSL, give it
 also in PowerShell's form, the command between single quotes (PowerShell then changes nothing in it, `$` and `~`
-included): `wsl -d <distribution> -- bash -lc '<the command>'`, the distribution's name as `wsl -l -q` lists it.
+included): `wsl -d <distribution> -- bash -lc '<the command>'`, the distribution's name as `wsl -l -q` lists it. That form
+holds for a command with no quote of either kind and nothing but printable ASCII (Windows PowerShell 5.1 mangles quotes
+inside, and takes curly ones for its own); for any other, write the command into a script file of theirs and give
+`wsl -d <distribution> -- bash <that file>`.
 
 **Checks are waited for in the turn.** After you open a pull request, wait for its checks in the same turn: one bounded
 wait in the background, `timeout 1800 gh pr checks <n> --repo <PROJECT> --watch` (macOS has no `timeout`: give the
