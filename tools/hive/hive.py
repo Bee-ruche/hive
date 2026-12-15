@@ -11684,7 +11684,7 @@ def progress_steps(out, seen):
     # members_reach); with the number unknown, an accepted verdict is not taken for theirs (check).
     owner = seen.reach.get("owner") if isinstance(seen.reach, dict) else None
     accepted = [event for event in events if event.get("type") == "verdict" and event.get("result") == "accepted"]
-    own_accepted = "done" if owner is not None and any(event.get("member_id") == owner for event in accepted) else 
+    own_accepted = "done" if owner is not None and any(event.get("member_id") == owner for event in accepted) else \
         "check" if accepted and owner is None else "todo"
     judge = config.get("judge") if isinstance(config.get("judge"), dict) else {}
     only = (config.get("members") or {}).get("only") if isinstance(config.get("members"), dict) else None

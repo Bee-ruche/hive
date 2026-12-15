@@ -27455,10 +27455,10 @@ class TestTheDoctorAndTheMembers(Base):
         text = hive.progress_page(out, seen, instant=hive.parse_iso(NOW))
         self.assertNotIn("<script>alert", text)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt; &quot;quoted&quot; &amp; more", text)
-        self.assertIn("Step 1/5", text, "no settings yet: step 1")
+        self.assertIn("Step 2/5 — ▢ Its kind chosen", text, "no settings yet: the prerequisites make no step wait (the doctor reads none)")
         self.assertIn(f'<li class="check">? {html.escape(hive.PROGRESS_PREREQUISITES, quote=True)} <small>(not read)</small></li>', text,
                       "the prerequisites, which the doctor does not read, are to check")
-        self.assertNotIn("next-command", text, "the next action is the repository's clone, a step with no command")
+        self.assertNotIn("next-command", text, "the next action is the judge's kind, a step with no command")
         place = Path(self.tmp.name) / "pages"
         place.mkdir()
         (place / "elsewhere").mkdir()
