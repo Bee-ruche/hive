@@ -27481,6 +27481,31 @@ class TestTheDoctorAndTheMembers(Base):
             self.assertNotIn(loads, text)
         self.assertEqual(text.count("<script"), 1)
 
+    def test_the_newest_verdict_on_hive_state_is_said(self):
+        """(the clean-room trial: the architect said a candidate still waited for its verdict, accepted two hours before)"""
+        out, seen = hive.Doctor(), hive.Seen(None, "Bee-ruche/toy", None)
+        seen.branches = {hive.STATE_BRANCH: "b" * 40}
+
+        class Ledger:
+            events = [{"type": "verdict", "task": "toy-0001", "result": "refused", "reason": "tests", "at": "2026-12-15T18:00:00Z", "sha": "1" * 40},
+                      {"type": "deal", "task": "toy-0004"},
+                      {"type": "verdict", "task": "toy-0004", "result": "accepted", "at": "2026-12-15T19:26:00Z", "sha": "9" * 40}]
+        with mock.patch.object(hive, "doctor_ledger", return_value=(Ledger(), True)):
+            hive.doctor_state(out, seen)
+        self.assertEqual([text for _, check, text in out.lines if check == "verdict"],
+                         [f"the newest verdict on hive-state at {'b' * 40}: toy-0004 accepted at 2026-12-15T19:26:00Z, candidate {'9' * 40}; "
+                          "2 verdict(s) in all. Fetch hive-state first: it reads the clone as its last fetch left it"])
+        Ledger.events = Ledger.events[:1]
+        out = hive.Doctor()
+        with mock.patch.object(hive, "doctor_ledger", return_value=(Ledger(), True)):
+            hive.doctor_state(out, seen)
+        self.assertIn("toy-0001 refused at 2026-12-15T18:00:00Z, candidate " + "1" * 40 + " (tests)", " ".join(t for _, c, t in out.lines if c == "verdict"))
+        Ledger.events = []
+        out = hive.Doctor()
+        with mock.patch.object(hive, "doctor_ledger", return_value=(Ledger(), True)):
+            hive.doctor_state(out, seen)
+        self.assertEqual([line for line in out.lines if line[1] == "verdict"], [], "no verdict yet: nothing said")
+
     def test_an_opening_is_done_once_its_guards_read_as_the_open_presets(self):
         """Step 5, opened to every account, counts once the doctor reads the opening's guards as the open preset's: no
         members WRONG (an age floor of 0), no members-open NOTE (a pace laxer than the preset's); the architect's own
@@ -36455,14 +36480,15 @@ class TestThePreflight(unittest.TestCase):
               "  - Token: gho_************************************\n  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n")
 
     def run_it(self, system="Linux", status=None, signed_in=True, helper="!/usr/bin/gh auth git-credential", docker=0, groups="archi docker", docker_said="",
-               missing=(), buildx=0):
+               missing=(), buildx=0, identity="Octo Cat"):
         folder = Path(tempfile.mkdtemp(prefix="preflight-"))
         self.addCleanup(shutil.rmtree, folder, True)
         bin_ = folder / "bin"
         bin_.mkdir()
         stand_ins = {
             "gh": f"#!/bin/sh\n[ \"$1 $2\" = 'auth status' ] || exit 9\nprintf '%s' {shlex.quote(self.STATUS if status is None else status)}\nexit {0 if signed_in else 1}\n",
-            "git": f"#!/bin/sh\ncase \"$1\" in --version) echo 'git version 2.47.0' ;; config) printf '%s\\n' {shlex.quote(helper)} ;; *) exit 9 ;; esac\n",
+            "git": f"#!/bin/sh\ncase \"$1 $2 $3\" in '--version  ') echo 'git version 2.47.0' ;; 'config --get user.name'|'config --get user.email') "
+                   f"[ -n {shlex.quote(identity)} ] || exit 1; echo {shlex.quote(identity)} ;; config*) printf '%s\\n' {shlex.quote(helper)} ;; *) exit 9 ;; esac\n",
             "docker": f"#!/bin/sh\n[ \"$1 $2\" != 'buildx version' ] || exit {buildx}\n[ \"$1\" = info ] || exit 9\nprintf '%s\\n' {shlex.quote(docker_said)} >&2\nexit {docker}\n",
             "id": f"#!/bin/sh\necho {shlex.quote(groups)}\n", "uname": f"#!/bin/sh\necho {system}\n"}
         for name, text in stand_ins.items():
@@ -36486,7 +36512,8 @@ class TestThePreflight(unittest.TestCase):
     def test_a_ready_machine_is_all_ok(self):
         code, lines = self.run_it()
         self.assertEqual(code, 0, lines)
-        self.assertEqual([line.split(" ")[0] for line in lines], ["OK"] * 8, lines)
+        self.assertEqual([line.split(" ")[0] for line in lines], ["OK"] * 9, lines)
+        self.assertIn("OK git has an identity for your commits", lines)
         self.assertIn("OK gh signed in to github.com as octo-cat", lines)
         self.assertIn("OK gh's token holds the workflow scope", lines)
         self.assertIn("OK git pushes to github.com through gh", lines)
@@ -36502,6 +36529,7 @@ class TestThePreflight(unittest.TestCase):
                 ("no workflow scope", {"status": STATUS_NO_WORKFLOW}, "MISSING gh's token lacks the workflow scope, which every push of "
                                                                     ".github/workflows/ needs (the pin): gh auth refresh -h github.com -s workflow"),
                 ("git with no credential", {"helper": ""}, "MISSING git has no credential for github.com: gh auth setup-git"),
+                ("git with no identity", {"identity": ""}, "MISSING git has no identity for your commits: git config --global user.name"),
                 ("Docker only with sudo", {"docker": 1, "groups": "archi sudo", "docker_said": "permission denied while trying to connect to the Docker daemon socket"}, "MISSING Docker does not answer without sudo, and you are not in "
                                                                                  "the docker group. Being in it is as good as being root"),
                 ("Docker down", {"docker": 1}, "MISSING Docker does not answer: start it"),

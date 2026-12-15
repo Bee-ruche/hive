@@ -24,7 +24,12 @@ bounded() { if command -v timeout > /dev/null 2>&1; then timeout "$@"; else shif
 system="$(uname -s 2>/dev/null)"
 
 say OK "bash ${BASH_VERSION:-unknown}"
-if command -v git > /dev/null 2>&1; then say OK "git: $(git --version 2>/dev/null | head -n 1)"
+if command -v git > /dev/null 2>&1; then
+  say OK "git: $(git --version 2>/dev/null | head -n 1)"
+  # (Every commit names its author: a machine with no identity of git's makes none. GitHub's noreply address keeps the
+  # person's own e-mail out of the project's public history.)
+  if [ -n "$(git config --get user.name 2>/dev/null)" ] && [ -n "$(git config --get user.email 2>/dev/null)" ]; then say OK "git has an identity for your commits"
+  else say MISSING "git has no identity for your commits: git config --global user.name \"<your name>\"; git config --global user.email \"<your account's number>+<your login>@users.noreply.github.com\" (GitHub's noreply address: your own e-mail stays out of the project's history; gh api user --jq .id gives the number)"; fi
 else say MISSING "git: install it (on Ubuntu: sudo apt install git; on macOS: xcode-select --install; on Windows: Git for Windows, with Git Bash)"; fi
 
 if ! command -v gh > /dev/null 2>&1; then

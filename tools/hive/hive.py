@@ -12051,6 +12051,16 @@ def doctor_state(out, seen):
     if seen.state is not None:
         out.say("OK", "hive-state", f"at {seen.state}; " + (f"its ledger holds {len(seen.ledger.events)} line(s)" if kept else
                                                           "no ledger yet: the run writes it"))
+        # The newest verdict the ledger holds, as hive-state stood at the clone's last fetch (fetch it first): what an
+        # architect says of a candidate is read here, never guessed.
+        verdicts = [e for e in (seen.ledger.events if kept else []) if isinstance(e, dict) and e.get("type") == "verdict"]
+        if verdicts:
+            last = verdicts[-1]
+            task, result = str(last.get("task", "?"))[:100], str(last.get("result", "?"))[:40]
+            sha = str(last.get("sha") or last.get("candidate") or "?")[:40]
+            out.say("NOTE", "verdict", f"the newest verdict on hive-state at {seen.state}: {task} {result} at {str(last.get('at', '?'))[:40]}, candidate "
+                    f"{sha}" + (f" ({last.get('reason')})" if result != "accepted" and isinstance(last.get("reason"), str) else "")
+                    + f"; {len(verdicts)} verdict(s) in all. Fetch hive-state first: it reads the clone as its last fetch left it")
 
 
 def doctor_judges(out, seen):
