@@ -11718,7 +11718,10 @@ def progress_steps(out, seen):
              ("Merge the pull request that lifts the pause, which your AI opens", None)),
             ("A first run", "done" if ran else "todo", ("In this session, or in your own terminal", f"gh workflow run hive.yml --repo {repository}")),
             ("Your own work accepted by the judge", own_accepted,
-             check_again if own_accepted == "check" else ("In a new session of your AI, opened in an empty folder such as ~/hive-desk, paste the trusted line of docs/join.md yourself", None))]),
+             (check_again if not seen.network else
+              ("The doctor tells your own work by your account's number, which it reads where members.only (hive/settings.json) lists the "
+               "account that owns the repository; it lists no such account (or the repository is an organization's)", None))
+             if own_accepted == "check" else ("In a new session of your AI, opened in an empty folder such as ~/hive-desk, paste the trusted line of docs/join.md yourself", None))]),
         ("The controller", [
             ("Your standing orders (hive/controller.json)", "done" if said_ok("controller") else "todo", ("Ask your AI for step 4, the controller", None)),
             ("The watchdog", "done" if said_ok("watchdog") else "todo", ("Ask your AI for step 4, the controller", None))]),
@@ -15131,14 +15134,22 @@ def pin_reading(registry, pin, main, at):
 # What GitHub's activity of the project's repository shows of pushes the hive's run never makes (due_pushes; the
 # watchdog reads the same: tools/hive/watchdog.sh): a push by the run's account (github-actions[bot]) to another branch
 # than the hive's and hive-state, and a force-push to the published branch, the hive's or hive-state. Each of the last
-# seven days, on four pages GitHub filters: the force-pushes; the run's account's activity (its last hundred entries alone:
-# it pushes hive-state every run, so about a day and a half); its branches made; its pushes to the published branch. A
-# page GitHub fills (ACTIVITY_PAGE entries) is not read whole, which is said, but the run's account's own page, full as
-# a rule.
+# seven days, on four pages GitHub filters: the force-pushes; the run's account's activity; its branches made; its
+# activity on the published branch. due asks one page of each (it may ask with no account, sixty questions an hour): a
+# page GitHub fills (ACTIVITY_PAGE entries) is not read whole, CANNOT, but the run's account's own page, full as a rule (it
+# pushes hive-state every run: its last hundred entries are about a day and a half), which is read as that. The watchdog
+# reads every page of each, the whole week, with the issues' token. An entry of another shape is CANNOT too.
 RUN_ACCOUNT = "github-actions[bot]"
 ACTIVITY_PAGE = 100
 ACTIVITY_WINDOW = f"time_period=week&per_page={ACTIVITY_PAGE}"
-ACTIVITY_PUSHES = ("push", "force_push", "branch_creation")  # (what the run's account does that is a push; a merge or a deletion is not)
+# What the run's account does that the hive's run never does, by the branch's role: on another branch or the published
+# one, a push, a force-push, a branch made or a merge; a deletion of the published branch, the hive's or hive-state; a
+# merge into the hive's or hive-state. (The run pushes the hive's branch and hive-state; a deletion of another branch is
+# none of these.)
+ACTIVITY_BOT = {"other": ("push", "force_push", "branch_creation", "pr_merge", "merge_queue_merge"),
+                "published": ("push", "force_push", "branch_creation", "pr_merge", "merge_queue_merge", "branch_deletion"),
+                "hive-branch": ("pr_merge", "merge_queue_merge", "branch_deletion"),
+                "hive-state": ("pr_merge", "merge_queue_merge", "branch_deletion")}
 
 
 def activity_questions(project, published):
@@ -15152,33 +15163,35 @@ def activity_questions(project, published):
 
 
 def push_findings(entries, published, branch):
-    """{key: (item, id, which branch, instant)} of GitHub's activity entries (a list of its answers' entries) for a push
-    the hive's run never makes: « bot-push » a push, a force-push or a branch made (ACTIVITY_PUSHES) by RUN_ACCOUNT to
-    another branch than `branch` and hive-state; « force-push » a force-push to `published`, `branch` or hive-state, by
-    anyone. The branch is said by its role alone (published, hive-branch, hive-state, other): a name GitHub gives is never
-    printed. An entry of another shape is passed over; None when no entry of a page that has some reads."""
+    """({key: (item, id, which branch, instant)}, how many entries did not read) of GitHub's activity entries (a list of
+    its answers' entries) for what the hive's run never does: « bot-push » what ACTIVITY_BOT names for the branch's role,
+    by RUN_ACCOUNT; « force-push » a force-push to `published`, `branch` or hive-state, by anyone. The branch is said by its
+    role alone (published, hive-branch, hive-state, other): a name GitHub gives is never printed. An entry of another shape
+    is counted (its page is CANNOT); None when no entry of a page that has some reads."""
     roles = {f"refs/heads/{published}": "published", f"refs/heads/{branch}": "hive-branch", f"refs/heads/{STATE_BRANCH}": "hive-state"}
-    found, read = {}, 0
+    found, read, skipped = {}, 0, 0
     for entry in entries:
         if not isinstance(entry, dict) or type(entry.get("id")) is not int or not 0 < entry["id"] < 10 ** 20 \
                 or not isinstance(entry.get("ref"), str) or not isinstance(entry.get("activity_type"), str) \
                 or not re.fullmatch(r"[a-z_]{1,40}", entry["activity_type"]):
+            skipped += 1
             continue
         read += 1
         actor = entry.get("actor").get("login") if isinstance(entry.get("actor"), dict) else None
         at = entry["timestamp"] if isinstance(entry.get("timestamp"), str) and stamp(entry["timestamp"]) else "unknown"
         role = roles.get(entry["ref"], "other")
-        if actor == RUN_ACCOUNT and role not in ("hive-branch", "hive-state") and entry["activity_type"] in ACTIVITY_PUSHES:
+        if actor == RUN_ACCOUNT and entry["activity_type"] in ACTIVITY_BOT[role]:
             found[f"bot-push:{entry['id']}"] = ("bot-push", entry["id"], role, at)
         if entry["activity_type"] == "force_push" and role != "other":
             found[f"force-push:{entry['id']}"] = ("force-push", entry["id"], role, at)
-    return found if read or not entries else None
+    return (found, skipped) if read or not entries else None
 
 
 def due_pushes(out, project, published, branch, asked, use_gh):
     """The pushes the hive's run never makes, as GitHub's activity shows them over the last seven days (push_findings):
     one DUE line each (bot-push, force-push), its key the activity's id, its words neutral: what was seen and where to
-    read it. CANNOT github when a page cannot be read, or not whole (a full page but the run's account's own)."""
+    read it. CANNOT github when a page cannot be read, or not whole (a full page but the run's account's own), or holds an
+    entry of another shape."""
     found, unread = {}, None
     questions = activity_questions(project, published)
     for path in questions:
@@ -15187,14 +15200,16 @@ def due_pushes(out, project, published, branch, asked, use_gh):
         if seen is None:
             unread = how if how != "ok" else "unread"
             continue
-        found.update(seen)
+        found.update(seen[0])
+        if seen[1]:
+            unread = unread or "shape"
         if len(data) >= ACTIVITY_PAGE and path != questions[1]:
             unread = unread or "full"
     if unread is not None:
         out.say("CANNOT", "github", [("asked", "activity"), ("answer", unread)], "GitHub's activity of the repository could not be read whole: "
                 "pushes outside the hive's branches are not all looked for this time")
-    hints = {"bot-push": "GitHub's activity shows a push by github-actions[bot], the account the hive's run pushes as, to another branch "
-                         "than the hive's branch and hive-state: read it on the repository's activity page, and tell the person",
+    hints = {"bot-push": "GitHub's activity shows a push, a merge or a deletion by github-actions[bot], the account the hive's run pushes as, "
+                         "that the run never makes: read it on the repository's activity page, and tell the person",
              "force-push": "GitHub's activity shows a force-push to the published branch, the hive's branch or hive-state: read it on the "
                            "repository's activity page, and tell the person"}
     # Those already told, each (HELD: their keys kept for the next call, --told bounding them), then the others, the

@@ -36,7 +36,9 @@ else
   active="$(printf '%s\n' "$status" | awk '/ to github\.com account / { if (on) { printf "%s", block; done = 1; exit } block = "" } { block = block $0 "\n" } /Active account: true/ { on = 1 } END { if (on && !done) printf "%s", block }')"
   if [ -z "$active" ]; then [ "$code" -ne 0 ] || active="$status"
   else case "$active" in *"Logged in to github.com account"*) ;; *) active="" ;; esac; fi
-  if [ -z "$active" ]; then
+  if [ "$code" -eq 124 ]; then
+    say NOTE "gh auth status did not answer within 60 seconds: whether gh is signed in is not told here; run it yourself, then run this again"
+  elif [ -z "$active" ]; then
     say MISSING "gh is not signed in to github.com: gh auth login --scopes workflow (then: gh auth setup-git)"
   else
     account="$(printf '%s\n' "$active" | sed -n 's/.*Logged in to github\.com account \([A-Za-z0-9-]\{1,39\}\).*/\1/p' | head -n 1)"
@@ -51,11 +53,10 @@ else
     fi
   fi
   helper="$(git config --get-urlmatch credential.helper https://github.com 2>/dev/null)"
-  case "$helper" in
-    *"auth git-credential"*) say OK "git pushes to github.com through gh" ;;  # (gh auth setup-git writes gh's path, quoted or not)
-    "") say MISSING "git has no credential for github.com: gh auth setup-git (git then pushes as the account gh is signed in as)" ;;
-    *) say NOTE "git pushes to github.com through another credential helper than gh's: the hive's tools read the account git pushes as; gh auth setup-git makes it gh's" ;;
-  esac
+  through_gh="gh(\.exe)?['\"]? auth git-credential"  # (gh auth setup-git writes gh's path, quoted or not)
+  if [[ "$helper" =~ $through_gh ]]; then say OK "git pushes to github.com through gh"
+  elif [ -z "$helper" ]; then say MISSING "git has no credential for github.com: gh auth setup-git (git then pushes as the account gh is signed in as)"
+  else say NOTE "git pushes to github.com through another credential helper than gh's: the hive's tools read the account git pushes as; gh auth setup-git makes it gh's"; fi
 fi
 
 if ! command -v docker > /dev/null 2>&1; then

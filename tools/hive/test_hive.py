@@ -27505,6 +27505,9 @@ class TestTheDoctorAndTheMembers(Base):
                           "the sharing line stays true")
         Ledger.events.append({"type": "verdict", "result": "accepted", "member_id": 101})
         self.assertEqual(states()["Your own work accepted by the judge"], "done")
+        with mock.patch.object(hive, "blob_at", return_value=b'{"generated_at": "2026-11-12T10:00:00Z"}'):
+            self.assertIn("Your own work is accepted by the judge: you can show the project", hive.progress_page(out, seen, instant=hive.parse_iso(NOW)),
+                          "the owner's own work accepted, the rest of step 3 done: the project can be shown")
         self.assertEqual(states()[hive.PROGRESS_PREREQUISITES], "check", "the prerequisites are never taken as met")
         seen.reach = None
         self.assertEqual(states()["Your own work accepted by the judge"], "check", "the owner's number unknown: to check")
@@ -30330,25 +30333,38 @@ class TestWhatIsDue(Base):
         code, lines = self.due(offline=True)
         self.assertEqual((self.activity_asked, self.items(lines, "DUE")), ([], []), "offline: GitHub's activity is not asked")
 
-    def test_a_full_page_of_activity_is_said_and_a_merge_or_a_deletion_by_the_runs_account_is_no_push(self):
+    def test_a_full_page_of_activity_is_said_and_what_the_runs_account_never_does_by_the_branchs_role(self):
         """A page GitHub fills (ACTIVITY_PAGE entries) is not read whole: CANNOT, but the run's account's own page, full as
-        a rule (it pushes hive-state each run). A merge or a branch deleted by that account is no push. An entry of another
-        shape is passed over; a page of nothing else is CANNOT."""
+        a rule (it pushes hive-state each run). What that account never does, by the branch's role (ACTIVITY_BOT): on
+        another branch, a push or a merge, not a deletion; on the published branch, a deletion too; on the hive's branch and
+        hive-state, a merge or a deletion, not a push. An entry of another shape is CANNOT, what reads is said all the same."""
         self.quiet_project()
         force, bot, made, published = hive.activity_questions(self.PROJECT, "stable")
         self.answers[bot] = ("ok", [self.activity(1000 + n, "push", "refs/heads/hive-state") for n in range(hive.ACTIVITY_PAGE)]
                              + [self.activity(31, "pr_merge", "refs/heads/x"), self.activity(32, "branch_deletion", "refs/heads/y"),
-                                self.activity(33, "push", "refs/heads/z"), {**self.activity(34, "push", "refs/heads/w"), "id": "34"},
-                                self.activity(10 ** 20, "push", "refs/heads/v"), self.activity(10 ** 20 - 1, "push", "refs/heads/u"),
-                                self.activity(35, "Push", "refs/heads/t"), {**self.activity(36, "push", "refs/heads/s"), "id": 36.0}, "nothing"])
+                                self.activity(33, "push", "refs/heads/z"), self.activity(37, "branch_deletion", "refs/heads/hive-state"),
+                                self.activity(38, "pr_merge", "refs/heads/main"), self.activity(39, "branch_deletion", "refs/heads/stable"),
+                                self.activity(40, "branch_creation", "refs/heads/main"), self.activity(10 ** 20 - 1, "push", "refs/heads/u")])
+        self.answers[published] = ("ok", [self.activity(41, "force_push", "refs/heads/stable")])
         code, lines = self.due()
         self.assertEqual(([fields["key"] for _, _, fields in self.items(lines, "DUE")], self.items(lines, "CANNOT")),
-                         ([f"bot-push:{10 ** 20 - 1}", "bot-push:33"], []), "an id of twenty digits at most, an activity's type in lower case")
-        self.answers[force] = ("ok", [self.activity(2000 + n, "force_push", "refs/heads/feature", actor="alice") for n in range(hive.ACTIVITY_PAGE)])
+                         (["force-push:41", f"bot-push:{10 ** 20 - 1}", "bot-push:41", "bot-push:39", "bot-push:38", "bot-push:37", "bot-push:33",
+                           "bot-push:31"], []), lines)
+        # Entries of another shape: CANNOT, and what reads said all the same.
+        self.answers[made] = ("ok", [{**self.activity(34, "push", "refs/heads/w"), "id": "34"}, self.activity(10 ** 20, "push", "refs/heads/v"),
+                                     self.activity(35, "Push", "refs/heads/t"), {**self.activity(36, "push", "refs/heads/s"), "id": 36.0}, "nothing",
+                                     self.activity(42, "branch_creation", "refs/heads/r")])
         code, lines = self.due()
-        self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "full"}), self.items(lines))
-        self.assertEqual([fields["key"] for _, _, fields in self.items(lines, "DUE")], [f"bot-push:{10 ** 20 - 1}", "bot-push:33"], "the other pages are said all the same")
-        self.answers[force] = ("ok", [])
+        self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "shape"}), self.items(lines))
+        self.assertIn("bot-push:42", [fields["key"] for _, _, fields in self.items(lines, "DUE")])
+        self.answers[made] = ("ok", [])
+        for page in (force, made, published):
+            with self.subTest(page=page):
+                self.answers[page] = ("ok", [self.activity(2000 + n, "force_push", "refs/heads/feature", actor="alice") for n in range(hive.ACTIVITY_PAGE)])
+                code, lines = self.due()
+                self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "full"}), self.items(lines))
+                self.assertIn("bot-push:33", [fields["key"] for _, _, fields in self.items(lines, "DUE")], "the other pages are said all the same")
+                self.answers[page] = ("ok", [])
         self.answers[published] = ("ok", [{"id": "x"}, "nothing"])
         self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "unread"}), self.items(self.due()[1]))
 
@@ -30890,6 +30906,8 @@ while i < len(args):
         method, i = args[i + 1], i + 2
     elif args[i] == "-H":
         i += 2
+    elif args[i] == "--paginate":  # (one page here: the world's answer)
+        i += 1
     elif args[i] == "--jq":
         jq, i = args[i + 1], i + 2
     elif args[i] == "-f":
@@ -34792,10 +34810,10 @@ class TestTheWatchdog(unittest.TestCase):
         self.assertEqual([line.split(": read it on")[0] for line in lines], [
             "DUE force-push key=force-push:21 id=21 branch=hive-branch at=2026-11-12T10:00:00Z: GitHub's activity shows a force-push to the published "
             "branch, the hive's branch or hive-state",
-            "DUE bot-push key=bot-push:26 id=26 branch=published at=2026-11-12T10:00:00Z: GitHub's activity shows a push by github-actions[bot], the "
-            "account the hive's run pushes as, to another branch than the hive's branch and hive-state",
-            "DUE bot-push key=bot-push:25 id=25 branch=other at=2026-11-12T10:00:00Z: GitHub's activity shows a push by github-actions[bot], the "
-            "account the hive's run pushes as, to another branch than the hive's branch and hive-state"])
+            "DUE bot-push key=bot-push:26 id=26 branch=published at=2026-11-12T10:00:00Z: GitHub's activity shows a push, a merge or a deletion by "
+            "github-actions[bot], the account the hive's run pushes as, that the run never makes",
+            "DUE bot-push key=bot-push:25 id=25 branch=other at=2026-11-12T10:00:00Z: GitHub's activity shows a push, a merge or a deletion by "
+            "github-actions[bot], the account the hive's run pushes as, that the run never makes"])
         body = writes[0][2]["body"]
         for name in ("@all", "please merge", "#1", "this`", "alice"):
             self.assertNotIn(name, body, "no name GitHub gives reaches the issue")
@@ -34833,30 +34851,36 @@ class TestTheWatchdog(unittest.TestCase):
         self.assertNotIn("key=bot-push:110 ", body)
         self.assertIn("DUE pushes key=pushes:more:12 count=12:", body)
 
-    def test_a_full_page_of_activity_is_said_and_a_merge_or_a_deletion_by_the_runs_account_is_no_push(self):
-        """A page GitHub fills (its hundred entries) is not read whole: CANNOT activity, but the run's account's own page,
-        full as a rule (it pushes hive-state each run). A merge or a branch deleted by that account is no push. An entry
-        of another shape is passed over; a page of nothing else is CANNOT."""
+    def test_every_page_is_read_and_what_the_runs_account_never_does_is_said_by_the_branchs_role(self):
+        """Every page of each question is read (gh --paginate, the whole week): a full page is no CANNOT here. What the run's
+        account never does, by the branch's role (hive.ACTIVITY_BOT), as due says it; an id past 2^53 kept exact; an entry
+        of another shape is CANNOT, what reads said all the same."""
         force, bot, made, published = hive.activity_questions(self.P, "main")
 
         def entry(number, kind, ref, actor="github-actions[bot]"):
             return {"id": number, "activity_type": kind, "ref": ref, "timestamp": "2026-11-12T10:00:00Z", "actor": {"login": actor}}
+        huge = 2 ** 60 + 1
         world = {self.ISSUES: [], f"GET {bot}": [entry(1000 + n, "push", "refs/heads/hive-state") for n in range(100)]
                  + [entry(31, "pr_merge", "refs/heads/x"), entry(32, "branch_deletion", "refs/heads/y"), entry(33, "push", "refs/heads/z"),
-                    {"id": "34", "activity_type": "push", "ref": "refs/heads/w", "actor": {"login": "github-actions[bot]"}},
-                    entry(10 ** 20, "push", "refs/heads/v"), entry(35, "Push", "refs/heads/t"), {**entry(36, "push", "refs/heads/s"), "id": 36.5}]}
-        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
+                    entry(37, "branch_deletion", "refs/heads/hive-state"), entry(38, "pr_merge", "refs/heads/hive"), entry(40, "branch_creation", "refs/heads/hive"),
+                    entry(huge, "push", "refs/heads/u")],
+                 f"GET {force}": [entry(2000 + n, "force_push", "refs/heads/feature", actor="alice") for n in range(100)],
+                 f"GET {published}": [entry(41, "force_push", "refs/heads/main")]}
+        _, _, writes, folder = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
         body = writes[0][2]["body"]
-        self.assertEqual([line.split(" ")[2] for line in self.block(body)], ["key=bot-push:33"], body)
-        world[f"GET {force}"] = [entry(2000 + n, "force_push", "refs/heads/feature", actor="alice") for n in range(100)]
+        self.assertEqual([line.split(" ")[2] for line in self.block(body)],
+                         ["key=force-push:41", f"key=bot-push:{huge}", "key=bot-push:41", "key=bot-push:38", "key=bot-push:37", "key=bot-push:33",
+                          "key=bot-push:31"], body)
+        self.assertNotIn("CANNOT", body, "a full page is read whole: every page asked")
+        asked = [json.loads(line) for line in (folder / "gh.log").read_text().splitlines()]
+        self.assertEqual(sum(1 for args in asked if "--paginate" in args and any("/activity?" in a for a in args)), 4, "the four questions, every page")
+        world[f"GET {made}"] = [{"id": "34", "activity_type": "push", "ref": "refs/heads/w", "actor": {"login": "github-actions[bot]"}},
+                                entry(10 ** 20, "push", "refs/heads/v"), entry(35, "Push", "refs/heads/t"), {**entry(36, "push", "refs/heads/s"), "id": 36.5},
+                                entry(42, "branch_creation", "refs/heads/r")]
         _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
         body = writes[0][2]["body"]
         self.assertIn("CANNOT activity: GitHub's activity of the repository could not be read whole", body)
-        self.assertIn("key=bot-push:33 ", body, "what the other pages show is said all the same")
-        world[f"GET {force}"] = [{"id": "x", "activity_type": "force_push", "ref": "refs/heads/main"}]
-        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
-        self.assertIn("CANNOT activity:", writes[0][2]["body"])
-        world[f"GET {force}"] = []
+        self.assertIn("key=bot-push:42 ", body, "what reads is said all the same")
         world[f"GET {made}"] = {}
         _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
         self.assertIn("CANNOT activity:", writes[0][2]["body"], "an answer that is no list")

@@ -38,6 +38,7 @@ stop() { echo "settings.sh: $1" >&2; exit 2; }
 wrongs=0
 say() { echo "$1 $2"; [ "$1" != WRONG ] || wrongs=$((wrongs + 1)); }
 shown() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | head -c 300; }  # (GitHub's or the project's words, printed: no character of control)
+shown_whole() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | head -c 4000; }  # (a ruleset as it reads: every field of it shown)
 said_gh() { shown "$(head -c 600 "$scratch/said")"; }
 project="${1:-}"
 [ $# -ge 1 ] && shift || stop "settings.sh <owner/name> [--published <branch>] [--check <name>]"
@@ -136,9 +137,10 @@ for one in A B C D; do
   number="$(id_of "$name" "$(target_of "$one")")"
   if [ -z "$number" ]; then echo "  - a ruleset \"$name\", made:"
   else
-    reads="$(api --method GET "repos/$project/rulesets/$number" --jq "$CANON")" || reads="(not read)"
-    if [ "$reads" = "$wanted" ]; then echo "  - the ruleset \"$name\" ($number), set again as it is:"
-    else echo "  - the ruleset \"$name\" ($number), REPLACED WHOLE: what it holds now and these do not set (a rule, a bypass, a check or a pull request's setting added since) is dropped. It reads now: $(shown "$reads")"; fi
+    if ! reads="$(api --method GET "repos/$project/rulesets/$number" --jq "$CANON")"; then
+      echo "  - the ruleset \"$name\" ($number), REPLACED WHOLE: it could not be read now, so what it holds is not shown, and what these do not set is dropped:"
+    elif [ "$reads" = "$wanted" ]; then echo "  - the ruleset \"$name\" ($number), set again as it is:"
+    else echo "  - the ruleset \"$name\" ($number), REPLACED WHOLE: what it holds now and these do not set (a rule, a bypass, a check or a pull request's setting added since) is dropped. It reads now: $(shown_whole "$reads")"; fi
   fi
   case "$one" in
     A) echo "      every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/* and hive-own/**: creation, update and deletion restricted; bypass: Repository admin (an account with the write role alone pushes only to the branches left out)" ;;
@@ -153,7 +155,7 @@ done
 echo "  - the Actions settings are read, not changed."
 others=""  # (a loop of its own, not in a $(...): bash 3.2 misreads a case's ) there)
 while IFS=' ' read -r number target name; do
-  case "$name" in "$A"|"$B"|"$C"|"$D"|"") ;; *) others="$others $number" ;; esac
+  case "$target:$name" in "branch:$A"|"branch:$B"|"tag:$C"|"branch:$D"|*:) ;; *) others="$others $number" ;; esac
 done <<<"$listed"
 [ -z "$others" ] || echo "  - other rulesets ($others ) are kept as they are; any that still restricts what these leave free is said WRONG after"
 { exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"

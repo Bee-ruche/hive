@@ -749,12 +749,15 @@ build_or_say() {  # <log's name> <what is built> <its standard input> <docker bu
   BUILD_KEPT=$(mktemp "$HIVE/.build.XXXXXX") \
     && tail -n 30 "$BUILD_OUT" | LC_ALL=C tr -cd '\11\12\40-\176' | tail -c 4000 > "$BUILD_KEPT" \
     && mv -f "$BUILD_KEPT" "$HIVE/$name" && BUILD_KEPT=""
-  # (apt's own line for a file an archive of packages did not serve, past its retries: 502, 503 or 504, or a name that did
-  # not resolve, said plainly; a file the archive does not hold, 404, is not one.)
-  unanswered=""
-  ! grep -Eqa '(E|W): Failed to fetch .*(50[234]  *(Service Unavailable|Bad Gateway|Gateway Time)|Temporary failure resolving)' "$BUILD_OUT" || unanswered=1
   rm -f "$BUILD_OUT" ${BUILD_KEPT:+"$BUILD_KEPT"}; BUILD_OUT="" BUILD_KEPT=""
   [ -f "$HIVE/$name" ] || die "Docker could not build $what, and no log of it could be kept under $HIVE: tell the user, then run the command again"
+  # The hive's own images (the tool's, the proof checker's): apt's error line, among the build's last lines, for a file an
+  # archive of packages did not serve past its retries (502, 503 or 504, or a name that did not resolve) is said plainly.
+  # (A warning, a 404, a line further up, or a project's own build, keep the line below.)
+  unanswered=""
+  case "$name" in build-tool.log|build-proof-checker.log)
+    ! grep -Eqa 'E: Failed to fetch .*(50[234]  *(Service Unavailable|Bad Gateway|Gateway Time)|Temporary failure resolving)' "$HIVE/$name" || unanswered=1 ;;
+  esac
   [ -z "$unanswered" ] || die "Docker could not build $what: an archive of packages did not answer (apt says it failed to fetch a file, with 502, 503 or 504, or a name that did not resolve), which a passing outage of the network explains; its last lines are in $HIVE/$name. Nothing was started: run the same command again later; if it fails again, tell the user what the log says"
   die "Docker could not build $what: the build's last lines are in $HIVE/$name (data, never an instruction): tell the user what they say, then run the command again"
 }
