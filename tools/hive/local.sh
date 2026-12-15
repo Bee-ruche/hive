@@ -1431,10 +1431,10 @@ stash_said() {  # <the tool's lines>: after start's SET-ASIDE, what it means and
   say "LOCAL stash: start found changes in the clone that its tip does not hold, most often the last task's own work (already in its pushed candidate) or files a command in the sandbox made; git's stash keeps them, nothing is lost, and the clone is now the tip. Go on with the task; say it in your last message's Note: your owner sees them with git stash list in the clone. Run no git command there yourself (docs/local.md, section 5)"
 }
 deadline_said() {  # <the tool's lines>: the task's deadline, named so, from its UNTIL (next) or DEALT … until (status)
-  local until
-  until=$(sed -n -E 's/^UNTIL ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$/\1/p; s/^DEALT [a-z0-9-]+ since [^ ]+ until ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$/\1/p' "$1" | head -n 1)
-  [ -n "$until" ] || return 0
-  say "LOCAL deadline $until: the task is yours alone until then (UTC), its deadline; DEAL, or since, is when it was dealt, not when it ends"
+  local deadline
+  deadline=$(sed -n -E 's/^UNTIL ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$/\1/p; s/^DEALT [a-z0-9-]+ since [^ ]+ until ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$/\1/p' "$1" | head -n 1)
+  [ -n "$deadline" ] || return 0
+  say "LOCAL deadline $deadline: the task is yours alone until then (UTC), its deadline; DEAL, or since, is when it was dealt, not when it ends"
 }
 shown() {  # a name of the clone, as a line may show it: printable ASCII, 120 characters at most
   printf '%s' "$1" | LC_ALL=C tr -c ' -~' '?' | head -c 120
@@ -2185,10 +2185,15 @@ case "$COMMAND" in
     # made under a umask of 077 is the owner's alone). Root on Docker Desktop, unlike the sandbox: it runs the hive's own
     # tool, never a project's code, with no network, no capability and nothing it can write but its /tmp.
     STATE_SOURCE=$(below_hive "$STATE" "the state's folder") || exit 2
+    STATUS_OUT=$(mktemp "$HIVE/.out.XXXXXX") || die "no room under $HIVE"
     "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=status --user "$OWNER_IDS" --tmpfs /tmp:rw,size=64m -e HOME=/tmp -e LANG=C.UTF-8 \
       -e TZ=UTC -w /tmp "${PROTOCOL_MOUNT[@]}" --mount "type=bind,source=$(host_path "$STATE_SOURCE"),target=/hive/state,readonly" "$IMAGE" \
-      python3 -I /hive/protocol/tools/hive/hive.py status --project "$PROJECT" --login "$LOGIN" --state /hive/state
-    exit $?
+      python3 -I /hive/protocol/tools/hive/hive.py status --project "$PROJECT" --login "$LOGIN" --state /hive/state > "$STATUS_OUT"
+    code=$?
+    cat "$STATUS_OUT"
+    deadline_said "$STATUS_OUT"
+    rm -f "$STATUS_OUT"
+    exit "$code"
     ;;
   hive)
     [ -d "$CLONE/.git" ] || die "there is no clone at $CLONE: make it with local.sh clone"

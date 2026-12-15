@@ -39,7 +39,7 @@ risks is in [settings-guide.md](settings-guide.md) (your AI opens it when you as
 controller's own are in [controller.md](controller.md).
 
 **What you need**: a public repository on GitHub of your own (or your organization's), `git`, Docker, GitHub's `gh`
-(https://cli.github.com; on Ubuntu, `sudo apt install gh`)
+(its installation for each system: https://cli.github.com)
 signed in as the account that will publish, and a bash: Git Bash on Windows, Terminal on macOS. Python is needed only
 on Linux; elsewhere the hive's tool runs in its own container. One command checks all of it, changing nothing, and says
 each fix (your AI runs it at step 1):
