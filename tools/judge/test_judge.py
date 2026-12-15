@@ -4353,7 +4353,7 @@ if arguments[:1] == ["run"]:
         f.seek(0)
         f.truncate()
         f.write(str(rank))
-    if rank == int(os.environ["FAILURE_RANK"]):
+    if str(rank) in os.environ["FAILURE_RANK"].split(","):  # (one rank, or several in a row: a start failed, then its retry)
         arguments[1:1] = os.environ["FAILURE_OPTIONS"].split()
 os.execv(DOCKER, [DOCKER] + arguments)
 """
@@ -4595,18 +4595,21 @@ class TestJudgeAgainstVariants(unittest.TestCase):
     def test_machine_failure(self):
         """ruche-0136, with Docker: the container of B's build created with a runtime Docker does not have, then the one of
         B's verification that the runtime fails to start (OCI): each time the judge ends with code 2, and its judge.json says
-        an error of the environment, a failure of the machine; before ruche-0136, both were refusals of B."""
+        an error of the environment, a failure of the machine; before ruche-0136, both were refusals of B. A container that
+        never started is started once more (container.Docker.launch): the verification's fails twice in a row here, and the
+        judge says the second start before it stops."""
         folder = os.path.join(self.workdir, "broken-docker")
         os.makedirs(folder)
         with open(os.path.join(folder, "docker"), "w", encoding="utf-8") as f:
             f.write(BROKEN_DOCKER.replace("DOCKER", repr(shutil.which("docker"))))
         os.chmod(os.path.join(folder, "docker"), 0o755)
-        for rank, options in ((4, "--runtime bee-broken"), (8, "--entrypoint /bee-broken")):
+        for rank, ranks, options in ((4, "4", "--runtime bee-broken"), (9, "8,9", "--entrypoint /bee-broken")):
             path, account = (os.path.join(folder, f"{n}-{rank}") for n in ("judge.json", "count"))
             with self.subTest(rank=rank), mock.patch.dict(os.environ, {"PATH": folder + os.pathsep + os.environ["PATH"],
-                                                                      "FAILURE_RANK": str(rank), "FAILURE_OPTIONS": options, "FAILURE_COUNT": account}):
+                                                                      "FAILURE_RANK": ranks, "FAILURE_OPTIONS": options, "FAILURE_COUNT": account}):
                 code, _, output_text = self.run_the_judge(f"failure-{rank}", self.prepare(f"failure-{rank}"), True, extra=["--json", path])
                 self.assertEqual(code, 2, output_text)
+                self.assertEqual("never started" in output_text and "started once more" in output_text, ranks == "8,9", output_text)
                 with open(path, encoding="utf-8") as f:
                     j = json.load(f)["judge"]
                 self.assertEqual((j["code"], j["outcome"], j["machine_failure"]), (2, "environment_error", True))
