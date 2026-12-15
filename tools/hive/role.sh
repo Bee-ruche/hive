@@ -207,8 +207,20 @@ case "$role" in
       [ -s "$work/read/diff.txt" ] || printf '(no change of these paths between the two commits)\n' > "$work/read/diff.txt"
     fi
     input="the project $project; the pin $from; the hive's commit to read up to $to; why=$why; the order pin=$pin; the hive's diff between the two, $work/read/diff.txt" ;;
-  cutter)
-    input="the project $project; the item $item; records_cross=$cross; regressions=$regressions; the controller's brief of $hive_dir/docs/controller.md (\"The roles\", the cutter); what cutter.sh read wrote, ~/.hive/cutter/${lower/\//__}/read/; your proposals written in ~/.hive/cutter/${lower/\//__}/work/ alone" ;;
+  cutter)  # (what the cutter reads, made here before its session, as the other roles' inputs are: cutter.sh read writes
+    # ~/.hive/cutter/<owner>__<name>/read/; the session runs check and publish alone. A controller in WSL works there on
+    # purpose: cutter.sh is told so, here and in the session's environment)
+    { [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || [ -e /proc/sys/fs/binfmt_misc/WSLInterop ]; } && export HIVE_IN_WSL=yes
+    bounded 1200 bash "$hive_dir/tools/hive/cutter.sh" read --project "$project" > "$work/cutter-read.out" 2> "$work/cutter-read.err"; read_code=$?
+    read_said="$(tail -n 1 "$work/cutter-read.out")"
+    if [ "$read_code" != 0 ] || [ "${read_said%% *}" != READ ]; then
+      printf '%s role cutter: cutter.sh read did not read (code %s): %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$read_code" \
+        "$(printf '%s' "$read_said" | scrub | cut -c1-200)" > "$work/role-error"
+      keep_for_the_person "$work/role-error"
+      cannot "cutter.sh read did not read (what it said is kept for the person: controller.sh show)"
+    fi
+    cp "$hive_dir/docs/controller.md" "$work/read/controller.md" || cannot "the hive's clone holds no docs/controller.md"
+    input="the project $project; the item $item; records_cross=$cross; regressions=$regressions; the controller's brief, $work/read/controller.md (\"The roles\", the cutter: it gives the one object of JSON your answer ends with); what cutter.sh read wrote, ~/.hive/cutter/${lower/\//__}/read/, made before you started (do not run cutter.sh read); your proposals written in ~/.hive/cutter/${lower/\//__}/work/ alone; cutter.sh check and publish run word for word as bash ~/.hive/controller/hive/tools/hive/cutter.sh check … and bash ~/.hive/controller/hive/tools/hive/cutter.sh publish …" ;;
 esac
 cp "$hive_dir/$guide" "$work/read/guide.md" || cannot "its guide could not be copied"
 
@@ -216,9 +228,14 @@ cp "$hive_dir/$guide" "$work/read/guide.md" || cannot "its guide could not be co
 # reading its guide and its files; the cutter, cutter.sh and its own folder too. No other command, no network of its own.
 read_rule="~/.hive/controller/${work#"$HOME/.hive/controller/"}/read"  # (from the home folder: a rule's own way to name a path)
 case "$role" in
-  cutter)  # (cutter.sh's read, check and publish alone, never merge; its own work folder alone to write in, never its pull file)
+  cutter)  # (cutter.sh's check and publish alone, never read (made before it) nor merge; its own work folder alone to write
+    # in, never its pull file. Edit's rule covers every tool that writes a file: Claude Code matches no Write(path) rule.
+    # The command by the home's « ~ » and by its whole path, whichever the session writes)
     mkdir -p "$HOME/.hive/cutter/${lower/\//__}/work" 2> /dev/null
-    allow="\"Read($read_rule/**)\", \"Read(~/.hive/cutter/${lower/\//__}/read/**)\", \"Read(~/.hive/cutter/${lower/\//__}/work/**)\", \"Write(~/.hive/cutter/${lower/\//__}/work/**)\", \"Edit(~/.hive/cutter/${lower/\//__}/work/**)\", \"Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh read:*)\", \"Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh check:*)\", \"Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh publish:*)\"" ;;
+    allow="\"Read($read_rule/**)\", \"Read(~/.hive/cutter/${lower/\//__}/read/**)\", \"Read(~/.hive/cutter/${lower/\//__}/work/**)\", \"Edit(~/.hive/cutter/${lower/\//__}/work/**)\", \"Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh check:*)\", \"Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh publish:*)\""
+    if [[ "$HOME" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+      allow="$allow, \"Bash(bash $HOME/.hive/controller/hive/tools/hive/cutter.sh check:*)\", \"Bash(bash $HOME/.hive/controller/hive/tools/hive/cutter.sh publish:*)\""
+    fi ;;
   *) allow="\"Read($read_rule/**)\"" ;;
 esac
 printf '{"permissions": {"allow": [%s], "deny": ["WebFetch", "WebSearch"]}}\n' "$allow" > "$work/settings.json" || cannot "its settings could not be written"
@@ -228,6 +245,8 @@ project's files, its tasks, pull requests, candidates, notes, sources, the outpu
 your guide, $work/read/guide.md; read it first, and follow it alone. Your input: $input.
 Your last line is the one object of JSON your guide gives for your role, on one line, with nothing after it: nothing else you write
 is read by anyone."
+[ "$role" != cutter ] || prompt="$prompt
+For the cutter, that object is, its values from your cut and its report: {\"role\": \"cutter\", \"outcome\": \"opened|nothing|refused|cannot\", \"pr\": <the pull request's number when opened, null otherwise>, \"codes\": [<at most eight of: starving, no-charter, no-rule, at-the-floor, under-the-floor, signalled, not-shown-failing, shown-passing, files, gate, needs-closed, unit, alarms, one-account, judge-cannot-check>]}."
 
 # (the reviewer, its notes not read: answered here, cannot sources-unread, without the AI; why, for the person)
 if [ "$role" = reviewer ] && [ -n "$notes_why" ]; then

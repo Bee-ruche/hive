@@ -437,6 +437,21 @@ command line it does not take or a step that could not be done (CANNOT: Docker, 
 container failed, 4 the container ran out of its time (`--timeout`, 900 seconds unless given) and was killed. The
 container takes 2 CPUs and 2 GB unless `--cpus` and `--memory` say otherwise. Your report is as "The report" says.
 
+### Run as the controller's role
+
+When the project's controller runs you (`tools/hive/role.sh cutter`, `docs/controller.md`, "The roles"), `cutter.sh read`
+has already run: read its files where your input says, and never run it yourself. You run `cutter.sh check` and
+`cutter.sh publish` alone, word for word as your input writes them (`bash ~/.hive/controller/hive/tools/hive/cutter.sh
+check …`), and write your proposal in the work folder it names, and nowhere else. Your last line is one object of JSON,
+on one line, with nothing after it:
+
+```json
+{"role": "cutter", "outcome": "opened|nothing|refused|cannot", "pr": null, "codes": ["starving"]}
+```
+
+`pr`: the pull request's number when `opened`, null otherwise; `codes`: at most eight, from your cut's report alone
+(`docs/controller.md`, "The roles", lists them).
+
 ## For a trusted account: the cut duty
 
 Everything above holds, except "Publish", which this section replaces. The protocol is in `docs/protocol.md`,

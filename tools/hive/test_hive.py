@@ -33374,9 +33374,10 @@ class TestTheRoles(unittest.TestCase):
         # that holds that image and prints the volunteers' notes as hive.py notes does, or fails as the test says)
         self.hive_dir = self.tmp / "hive"
         for name in ("tools/hive/role.sh", "tools/hive/bounded.sh", "tools/hive/Dockerfile", "docs/roles/reviewer.md", "docs/roles/pin-reader.md",
-                     ".claude/skills/bee-cutter/SKILL.md"):
+                     ".claude/skills/bee-cutter/SKILL.md", "docs/controller.md"):
             (self.hive_dir / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REGISTRY / name, self.hive_dir / name)
+        (self.hive_dir / "tools/hive/cutter.sh").write_text(self.CUTTER)  # (cutter.sh read, stood in for: its own tests are TestTheCutterSteps)
         sh("git", "init", "--quiet", "-b", "main", str(self.hive_dir), cwd=self.tmp)
         sh("git", "add", "-A", cwd=self.hive_dir)
         sh("git", "commit", "--quiet", "-m", "the hive", cwd=self.hive_dir)
@@ -33595,6 +33596,94 @@ class TestTheRoles(unittest.TestCase):
         code, said = self.role(answer % (self.C, "pass", "ok"), *argv)
         self.assertEqual(code, 2, "a held commit is never read again into a pass: the person releases it")
         self.assertEqual((self.home / ".hive/controller/bee-ruche__toy.reviewed" / self.C).read_text(), "fail sources-doubt\n")
+
+    CLAUDE = r"""#!/usr/bin/env python3
+# A stand-in for Claude Code's headless session, as its permission checks go (2.1.348): Read and Edit rules by path, « ~ »
+# the home and ** any depth below; Bash rules by the command's prefix (« prefix:* »); a Write(path) rule matched by no
+# file check (said on the error stream, as Claude Code says it); in dontAsk mode, a call no rule allows is refused.
+import json, os, re, sys
+args = sys.argv[1:]
+prompt = args[args.index("-p") + 1]
+settings = json.load(open(args[args.index("--settings") + 1]))["permissions"]["allow"]
+home = os.environ["HOME"]
+for rule in settings:
+    if rule.startswith("Write("):
+        sys.stderr.write(f"Permission allow rule: {rule} is not matched by file permission checks — only Edit(path) rules are.\n")
+def allowed(tool, target):
+    for rule in settings:
+        m = re.fullmatch(r"(\w+)\((.*)\)", rule)
+        if not m or m.group(1) != tool:
+            continue
+        pattern = m.group(2)
+        if tool == "Bash":
+            if pattern.endswith(":*") and target.startswith(pattern[:-2]):
+                return True
+            continue
+        pattern = pattern.replace("~", home, 1) if pattern.startswith("~") else pattern
+        if pattern.endswith("/**") and target.startswith(pattern[:-2]):
+            return True
+    return False
+refused = []
+work = re.search(r"your guide, (\S+)/guide\.md", prompt).group(1)
+needed = [f"{work}/guide.md"]
+brief = re.search(r"the controller's brief, (\S+controller\.md)", prompt)
+if brief:
+    needed.append(brief.group(1))
+cutter = re.search(r"what cutter\.sh read wrote, (\S+)/read/", prompt)
+if cutter:
+    needed.append(cutter.group(1).replace("~", home, 1) + "/read/cut.json")
+for path in needed:
+    if not allowed("Read", path):
+        refused.append(f"Read {path}")
+    elif not os.path.isfile(path):
+        refused.append(f"absent {path}")
+if cutter:
+    command = re.search(r"run word for word as (bash \S+cutter\.sh check)", prompt).group(1) + " --project x --proposal p"
+    if not allowed("Bash", command):
+        refused.append(f"Bash {command}")
+    if not allowed("Edit", cutter.group(1).replace("~", home, 1) + "/work/proposal.jsonl"):
+        refused.append("Edit work")
+    open(os.path.join(os.environ["FAKE"], "claude-env"), "w").write(os.environ.get("HIVE_IN_WSL", "unset"))
+if refused:
+    print("blocked: " + "; ".join(refused))
+    print('{"role":"cutter","status":"blocked"}')
+else:
+    print(os.environ["FAKE_SAID"])
+"""
+    CUTTER = r"""#!/bin/bash
+# cutter.sh read, as role.sh runs it: its files written, its READ line, its exit code
+[ "$1" = read ] && [ "$2" = --project ] || exit 9
+p="$(printf '%s' "$3" | tr 'A-Z' 'a-z' | sed 's#/#__#')"
+printf '%s\n' "${HIVE_IN_WSL:-unset}" > "$FAKE/cutter-read-wsl"
+[ -z "${FAKE_READ_FAILS:-}" ] || { echo "CANNOT cut: Docker does not answer"; exit 2; }
+mkdir -p "$HOME/.hive/cutter/$p/read" && echo '{}' > "$HOME/.hive/cutter/$p/read/cut.json"
+echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
+"""
+
+    def test_the_cutter_reads_its_inputs_and_answers_under_claude_codes_own_rules(self):
+        """(the clean-room trial's first controller tick: the cutter answered « blocked »: cutter.sh read had not run, its shell
+        and the controller's brief were refused, a Write(path) rule matched nothing, and no answer's shape was given it)
+        role.sh runs cutter.sh read before the session, hands it the brief among its files, gives an Edit rule for its work
+        folder and Bash rules for check and publish, and says the answer's shape: under a stand-in that checks as Claude
+        Code does, the session reads all it needs and answers; in WSL, cutter.sh is told the controller works there."""
+        (self.bin / "ai").write_text(self.CLAUDE)
+        cut = ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "no")
+        said = '{"role": "cutter", "outcome": "nothing", "pr": null, "codes": ["starving"]}'
+        code, told = self.role(said, *cut)
+        self.assertEqual((code, told), (0, "ROLE cutter outcome=nothing pr=null codes=starving"))
+        self.assertEqual((self.tmp / "cutter-read-wsl").read_text().strip(), "unset")
+        roles = self.home / ".hive/controller/bee-ruche__toy.role-errors"
+        self.assertFalse(roles.exists() and "not matched by file permission checks" in roles.read_text())
+        asked = (self.tmp / "asked").read_text() if (self.tmp / "asked").exists() else ""
+        self.assertNotIn("Write(", asked)
+        code, told = self.role(said, *cut, more={"WSL_DISTRO_NAME": "Ubuntu"})
+        self.assertEqual(code, 0, told)
+        self.assertEqual(((self.tmp / "cutter-read-wsl").read_text().strip(), (self.tmp / "claude-env").read_text()), ("yes", "yes"),
+                         "in WSL, cutter.sh run by role.sh and by the session is told the controller works there")
+        code, told = self.role(said, *cut, more={"FAKE_READ_FAILS": "1"})
+        self.assertEqual(code, 2, told)
+        self.assertIn("cutter.sh read did not read", told)
+        self.assertIn("CANNOT cut: Docker does not answer", roles.read_text(), "what it said kept for the person")
 
     def test_the_pin_reader_and_the_cutter_are_read_by_their_schemas(self):
         pin = ("pin-reader", "--project", self.P, "--from", self.F, "--to", self.T, "--why", "hole", "--pin", "ask")
