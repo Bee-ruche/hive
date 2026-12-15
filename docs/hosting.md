@@ -23,6 +23,14 @@ Fetch the project first: the command reads it as its last fetch left it.
 python3 tools/hive/hive.py doctor --project <owner/name> --repo <a full clone of the project>
 ```
 
+With `--page <folder>` it also writes the architect's progress page there: one static `index.html`, read-only, made
+from what its checks found and said. It shows the five steps of [architect.md](architect.md) ("Your path, in five
+steps") and their sub-steps (done, to do, waiting, or not read where the doctor ran without `--network --gh`), what can
+be shared now (nothing until step 3 is complete: the architect's own work accepted by the judge), the next action with
+its command and a Copy button, and the doctor's MISSING and WRONG lines. It loads nothing, every text in it is escaped,
+its one script (the Copy button) is allowed by its hash in its Content-Security-Policy, and it names no account, token
+or e-mail. The file is written whole, through a new file of its own, into a folder that is no link.
+
 It reads the clone's own branches (those under `refs/remotes/origin`), and, in the hive's tree it runs from
 (`--registry`), the list of settings (`hive/settings.json`), the judges' own checks of a manifest and the hive's
 history. It asks no address (but, only with `--network`, for the files of the project's needs and for GitHub's public answers

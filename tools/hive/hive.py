@@ -187,6 +187,7 @@ import base64
 import datetime as dt
 import fnmatch
 import hashlib
+import html
 import http.client
 import importlib
 import importlib.util
@@ -10673,10 +10674,12 @@ class Doctor:
 
     def __init__(self):
         self.failed = False
+        self.lines = []  # (word, check, text): what was said, for the progress page (doctor --page)
 
     def say(self, word, check, text=""):
         if word in ("MISSING", "WRONG"):
             self.failed = True
+        self.lines.append((word, check, text))
         print(bounded_line(f"{word} {check}" + (f": {text}" if text else "")))
 
 
@@ -11612,6 +11615,179 @@ def cmd_bootstrap(args):
         print(bounded_line(line))
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# The architect's progress page (doctor --page <folder>): one static index.html, read-only, made from what the doctor's
+# checks found and said, in the five steps of docs/architect.md ("Your path, in five steps"). Nothing in it acts: its one
+# script copies a command to the clipboard, allowed by its hash in the page's Content-Security-Policy; it loads nothing.
+# Every text in it is escaped; it names no account, no token and no e-mail (the doctor's lines name none).
+
+PROGRESS_SCRIPT = ('document.querySelectorAll("button[data-copy]").forEach(function (b) {'
+                   ' b.hidden = false;'
+                   ' b.addEventListener("click", function () {'
+                   ' var t = document.getElementById(b.getAttribute("data-copy")).textContent;'
+                   ' navigator.clipboard.writeText(t).then(function () { b.textContent = "Copied"; },'
+                   ' function () { b.textContent = "Select the command to copy it"; }); }); });')
+PROGRESS_CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"
+                + base64.b64encode(hashlib.sha256(PROGRESS_SCRIPT.encode("utf-8")).digest()).decode("ascii")
+                + "'; base-uri 'none'; form-action 'none'")
+PROGRESS_CSS = """
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.5; color: #1d1d1f; background: #fafaf7; }
+main { max-width: 52rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+h1 { font-size: 1.6rem; margin: 0 0 0.5rem; }
+h2 { font-size: 1.2rem; margin: 1.6rem 0 0.4rem; }
+.step { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 0.6rem 1rem; margin: 0.7rem 0; }
+.step.current { border-color: #0b5cad; border-width: 2px; }
+.step ul { list-style: none; padding-left: 0.2rem; margin: 0.3rem 0; }
+.done { color: #1a7f37; } .todo { color: #9a6700; } .blocked { color: #6e7781; } .check { color: #9a6700; }
+.next, .share { background: #eef5ff; border: 1px solid #b6d4fe; border-radius: 8px; padding: 0.8rem 1rem; }
+pre { white-space: pre-wrap; word-break: break-word; background: #f2f2ee; border-radius: 6px; padding: 0.6rem; margin: 0.4rem 0 0; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; }
+button { margin-top: 0.3rem; font: inherit; padding: 0.2rem 0.8rem; }
+.lines li { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; margin: 0.2rem 0; }
+footer { margin-top: 2rem; font-size: 0.9rem; color: #555; }
+"""
+PROGRESS_MARKS = {"done": "✓", "todo": "▢", "blocked": "·", "check": "?"}
+PROGRESS_WORDS = {"done": "done", "todo": "to do", "blocked": "waits", "check": "not read"}
+
+
+def progress_steps(out, seen):
+    """The five steps (docs/architect.md, "Your path, in five steps"), each [(sub-step, state, (where, command or None))],
+    from what the doctor said (out.lines) and read (seen): state done, todo, check (the doctor could not read it: run it
+    with what it needs) or blocked (it waits on an earlier sub-step, or on the founder's word)."""
+    words = {}
+    for word, check, _ in out.lines:
+        words.setdefault(check, set()).add(word)
+
+    def fine(*checks):
+        return all(words.get(check) and not words[check] & {"MISSING", "WRONG", "CANNOT"} for check in checks)
+
+    def unread(*checks):
+        return any(words.get(check) == {"CANNOT"} for check in checks)
+
+    def said_ok(*checks):  # (an OK of its own: a NOTE alone says the thing is not there, as no orders, or no watchdog)
+        return all("OK" in words.get(check, set()) and not words[check] & {"MISSING", "WRONG"} for check in checks)
+
+    config = seen.config or {}
+    repository = config.get("repo") or seen.repository
+    clone = "<the clone>"
+    hive_ = "python3 -I ~/.hive/architect/tools/hive/hive.py"
+    doctor_line = f"{hive_} doctor --project {repository} --repo {clone} --network --gh --page ~/.hive/progress"
+    events = seen.ledger.events if seen.ledger is not None else []
+    accepted = any(event.get("type") == "verdict" and event.get("result") == "accepted" for event in events)
+    judge = config.get("judge") if isinstance(config.get("judge"), dict) else {}
+    only = (config.get("members") or {}).get("only") if isinstance(config.get("members"), dict) else None
+    ask = "Ask your AI to go on with this step"
+    steps = [
+        ("Does it fit?", [
+            ("Prerequisites: gh signed in with the workflow scope, git pushing through gh, Docker without sudo",
+             "done" if seen.config is not None else "todo",
+             ("In your own terminal", "bash ~/.hive/architect/tools/hive/preflight.sh")),
+            ("The project's repository, its clone read", "done" if fine("published") else "todo", (ask, None))]),
+        ("The judge", [
+            ("Its kind chosen", "done" if judge.get("kind") else "todo", (ask, None)),
+            ("Its files", "done" if fine("judge") else "todo", (ask, None)),
+            ("Its check on each pull request", "done" if words.get("judge-check") and not any(
+                text.startswith("no workflow") for word, check, text in out.lines if check == "judge-check") else "todo", (ask, None))]),
+        ("The files and the first run", [
+            ("The settings, the charter and the first tasks", "done" if fine("settings", "tasks") else "todo", (ask, None)),
+            ("The hive's branch and hive-state", "done" if fine("branch", "hive-state") else "todo", (ask, None)),
+            ("GitHub's settings (one typed yes)", "check" if unread("default-branch", "rulesets") else
+             "done" if fine("default-branch", "rulesets") else "todo",
+             ("Check them" if unread("default-branch", "rulesets") else "In your own terminal",
+              doctor_line if unread("default-branch", "rulesets") else f"bash ~/.hive/architect/tools/hive/settings.sh {repository}")),
+            ("The pin", "done" if fine("caller", "hive-commit") else "todo", ("Merge the pin's pull request your AI opens", None)),
+            ("The pause lifted", "done" if seen.config is not None and not config.get("paused") else "todo",
+             ("Merge the pull request that lifts the pause, which your AI opens", None)),
+            ("A first run", "done" if events else "todo", ("In this session, or in your own terminal", f"gh workflow run hive.yml --repo {repository}")),
+            ("Your own work accepted by the judge", "done" if accepted else "todo",
+             ("In a new session of your AI, opened in an empty folder such as ~/hive-desk, paste the trusted line of docs/join.md yourself", None))]),
+        ("The controller", [
+            ("Your standing orders (hive/controller.json)", "done" if said_ok("controller") else "todo", ("Ask your AI for step 4, the controller", None)),
+            ("The watchdog", "done" if said_ok("watchdog") else "todo", ("Ask your AI for step 4, the controller", None))]),
+        ("Inviting", [
+            ("Other people's accounts", "done" if only is None and seen.config is not None or isinstance(only, list) and len(only) > 1 else "blocked",
+             ("Waits on the founder's word", None))])]
+    current, found = None, []
+    for index, (title, subs) in enumerate(steps):
+        marked, waiting = [], False
+        for label, state, action in subs:
+            if state in ("todo", "check") and (current is not None and current < index or waiting):
+                state = "blocked"
+            marked.append((label, state, action))
+            waiting = waiting or state in ("todo", "check", "blocked")
+        if current is None and waiting:
+            current = index
+        found.append((title, marked))
+    return found, (current if current is not None else len(found) - 1), repository
+
+
+def progress_page(out, seen, instant=None):
+    """index.html, as text: the steps, what can be shared now, the next action with its command, and the doctor's
+    MISSING and WRONG lines."""
+    steps, current, repository = progress_steps(out, seen)
+    e = lambda value: html.escape(str(value), quote=True)
+    nxt = next(((label, action) for _, subs in steps for label, state, action in subs if state in ("todo", "check")), None)
+    shared = all(state == "done" for _, subs in steps[:3] for _, state, _ in subs)
+    line = f"Step {current + 1}/5 — " + " ".join(f"{PROGRESS_MARKS[state]} {label}" for label, state, _ in steps[current][1])
+    parts = ["<!DOCTYPE html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
+             '<meta name="viewport" content="width=device-width, initial-scale=1">',
+             f'<meta http-equiv="Content-Security-Policy" content="{e(PROGRESS_CSP)}">', '<meta name="referrer" content="no-referrer">',
+             f"<title>{e(repository)}: in the hive</title>", f"<style>{PROGRESS_CSS}</style>", "</head>", "<body>", "<main>",
+             f"<h1>{e(repository)} in the hive</h1>", f"<p><strong>{e(line)}</strong></p>"]
+    parts.append('<section class="share"><h2>What you can share now</h2>')
+    if shared:
+        parts.append(f"<p>Your own work is accepted by the judge: you can show the project, its repository (https://github.com/{e(repository)}) "
+                     "and its page. Inviting other people waits on step 5, on the hive's founder's word.</p>")
+    else:
+        parts.append("<p>Nothing yet: a project is shared once step 3 is complete, your own work accepted by the judge.</p>")
+    parts.append("</section>")
+    parts.append('<section class="next"><h2>Next</h2>')
+    if nxt is None:
+        parts.append("<p>Every step the doctor reads is done" + ("; inviting other people waits on the founder's word" if steps[4][1][0][1] == "blocked" else "") + ".</p>")
+    else:
+        label, (where, command) = nxt
+        parts.append(f"<p>{e(label)}: {e(where)}.</p>")
+        if command:
+            parts.append(f'<pre><code id="next-command">{e(command)}</code></pre><button type="button" data-copy="next-command" hidden>Copy</button>')
+    parts.append("</section>")
+    for index, (title, subs) in enumerate(steps):
+        parts.append(f'<section class="step{" current" if index == current else ""}"><h2>{index + 1}. {e(title)}</h2><ul>')
+        for label, state, _ in subs:
+            parts.append(f'<li class="{state}">{e(PROGRESS_MARKS[state])} {e(label)} <small>({e(PROGRESS_WORDS[state])})</small></li>')
+        parts.append("</ul></section>")
+    failing = [(word, check, text) for word, check, text in out.lines if word in ("MISSING", "WRONG")]
+    parts.append("<section><h2>What the doctor says needs mending</h2>")
+    parts += ([f'<ul class="lines">'] + [f"<li>{e(bounded_line(f'{word} {check}: {text}'))}</li>" for word, check, text in failing]
+              + ["</ul>"]) if failing else ["<p>Nothing MISSING or WRONG.</p>"]
+    parts += ["</section>", "<footer>",
+              f"<p>Made {e(iso(instant or now()))} by hive.py doctor --page, from the clone and what the doctor read; nothing on it acts. "
+              "The steps: docs/architect.md, \"Your path, in five steps\".</p>", "</footer>",
+              "</main>", f"<script>{PROGRESS_SCRIPT}</script>", "</body>", "</html>", ""]
+    return "\n".join(parts)
+
+
+def progress_write(folder, text):
+    """index.html into `folder` (made if missing), whole or not at all, through a new file of its own; a folder or a file
+    that is a link is refused."""
+    folder = Path(folder).expanduser()
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+        raise HiveError(f"--page: {folder} is not a folder of its own")
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / "index.html"
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise HiveError("--page: index.html there is not a plain file")
+    handle, temporary = tempfile.mkstemp(prefix=".index-", suffix=".tmp", dir=folder)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, target)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+    print(f"doctor: the progress page is {target}", file=sys.stderr)
+
+
 def cmd_doctor(args):
     """What a project holds of what the hive needs, and what its architect has still to decide (docs/hosting.md,
     "Checking a project"): one line per check (OK, NOTE, MISSING with what to do and where the docs say how, WRONG
@@ -11638,7 +11814,10 @@ def cmd_doctor(args):
     # older git does not, and the refusal of a clone that would fetch, below, is the guard there.)
     os.environ["GIT_NO_LAZY_FETCH"] = "1"
     try:
-        failed = doctor(args, repository, repo, listed)
+        kept = []
+        failed = doctor(args, repository, repo, listed, kept=kept)
+        if getattr(args, "page", None):
+            progress_write(args.page, progress_page(*kept))
     finally:
         if saved is None:
             os.environ.pop("GIT_NO_LAZY_FETCH", None)
@@ -11663,11 +11842,13 @@ class Seen:
         self.gh = False  # --gh (cmd_doctor alone): the repository's settings asked with the caller's own gh, its account (doctor_ask)
 
 
-def doctor(args, repository, repo, listed, out=None):
+def doctor(args, repository, repo, listed, out=None, kept=None):
     """The checks and the decisions of cmd_doctor, printed; True if one is MISSING or WRONG. With `out` (due --daily, which
     reads what the checks found), its lines go to it, and no decision is printed."""
     quiet = out is not None
     out, seen = out or Doctor(), Seen(repo, repository, args.registry)
+    if kept is not None:  # (doctor --page: what the checks found and said, read once they are over)
+        kept.extend((out, seen))
     seen.network, seen.plan = getattr(args, "network", False), getattr(args, "planned", None)
     seen.gh = seen.network and getattr(args, "gh", False) is True
     if fetches_what_it_reads(repo):
@@ -20159,6 +20340,8 @@ def main(argv=None):
     p.add_argument("--gh", action="store_true", help="with --network: ask GitHub about the repository's settings with the caller's own gh (its "
                                                      "account, as gh reads it; the doctor reads no token): the bypass lists and the Actions "
                                                      "settings, which GitHub shows an admin of the repository alone")
+    p.add_argument("--page", help="also write the architect's progress page there (a folder of this machine): one static index.html, "
+                                  "the five steps and their sub-steps, what can be shared now, the next action with its command")
     p.add_argument("--plan", help="the backlog as the architect means to publish it (a plain file of this machine), read in place of the "
                                   "published one by every check that reads the backlog; everything else is read on the published branch")
     p.set_defaults(run=cmd_doctor)

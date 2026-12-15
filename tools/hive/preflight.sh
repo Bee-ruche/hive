@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# What an architect's machine needs before step 2 (docs/architect.md, "What you need"), checked and changed in nothing:
+#
+#   bash ~/.hive/architect/tools/hive/preflight.sh
+#
+# One line each: OK, MISSING (with the person's fix), or NOTE. Exit 0 when nothing is MISSING, 1 otherwise.
+#   - git, and a bash (this one);
+#   - gh, signed in (gh auth status), its token holding the workflow scope (every pin changes .github/workflows/);
+#   - git pushing to github.com through gh (gh auth setup-git), as the local bee's launcher reads the account git pushes as;
+#   - Docker answering without sudo (docker info): on Linux, the person in the docker group, which is as good as root
+#     on this machine, added by the person themself;
+#   - on Linux, python3 (the hive's tool runs there; elsewhere it runs in its own container).
+# It reads no file of gh's or git's credentials: gh and git say what they hold. It may run in an AI's shell, read-only;
+# every fix it prints is the person's to type. tools/hive/test_hive.py (TestThePreflight) runs it with stand-ins.
+{ builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
+builtin unset GH_DEBUG DEBUG GH_PAGER GH_FORCE_TTY
+for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
+set -u
+export LC_ALL=C GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
+missing=0
+say() { echo "$1 $2"; [ "$1" != MISSING ] || missing=$((missing + 1)); }
+bounded() { if command -v timeout > /dev/null 2>&1; then timeout "$@"; else shift; "$@"; fi; }  # (macOS has no timeout)
+system="$(uname -s 2>/dev/null)"
+
+say OK "bash ${BASH_VERSION:-unknown}"
+if command -v git > /dev/null 2>&1; then say OK "git: $(git --version 2>/dev/null | head -n 1)"
+else say MISSING "git: install it (on Ubuntu: sudo apt install git; on macOS: xcode-select --install; on Windows: Git for Windows, with Git Bash)"; fi
+
+if ! command -v gh > /dev/null 2>&1; then
+  say MISSING "gh: install GitHub's gh (https://cli.github.com), then: gh auth login --scopes workflow, then: gh auth setup-git"
+else
+  status="$(bounded 60 gh auth status --hostname github.com 2>&1)"; code=$?
+  if [ "$code" -ne 0 ]; then
+    say MISSING "gh is not signed in to github.com: gh auth login --scopes workflow (then: gh auth setup-git)"
+  else
+    account="$(printf '%s\n' "$status" | sed -n 's/.*Logged in to github\.com account \([A-Za-z0-9-]\{1,39\}\).*/\1/p' | head -n 1)"
+    say OK "gh signed in to github.com${account:+ as $account}"
+    scopes="$(printf '%s\n' "$status" | sed -n "s/.*Token scopes: *//p" | head -n 1)"
+    if [ -z "$scopes" ]; then
+      say NOTE "gh's token scopes are not shown (a token given by GH_TOKEN, or a fine-grained one): it must let gh push .github/workflows/, as the workflow scope does"
+    elif printf '%s' "$scopes" | grep -q "'workflow'"; then
+      say OK "gh's token holds the workflow scope"
+    else
+      say MISSING "gh's token lacks the workflow scope, which every push of .github/workflows/ needs (the pin): gh auth refresh -h github.com -s workflow"
+    fi
+  fi
+  helper="$(git config --get-urlmatch credential.helper https://github.com 2>/dev/null)"
+  case "$helper" in
+    *"gh auth git-credential"*) say OK "git pushes to github.com through gh" ;;
+    "") say MISSING "git has no credential for github.com: gh auth setup-git (git then pushes as the account gh is signed in as)" ;;
+    *) say NOTE "git pushes to github.com through another credential helper than gh's: the hive's tools read the account git pushes as; gh auth setup-git makes it gh's" ;;
+  esac
+fi
+
+if ! command -v docker > /dev/null 2>&1; then
+  say MISSING "docker: install Docker (Docker Desktop on Windows and macOS; Docker Engine on Linux), then start it"
+elif bounded 60 docker info > /dev/null 2>&1; then
+  say OK "Docker answers without sudo"
+elif [ "$system" = Linux ] && ! id -nG 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
+  say MISSING "Docker does not answer without sudo, and you are not in the docker group. Being in it is as good as being root on this machine: if you accept that, add yourself (sudo usermod -aG docker \"\$USER\"), then open a new session (or: newgrp docker)"
+else
+  say MISSING "Docker does not answer: start it (Docker Desktop on Windows and macOS; sudo systemctl start docker on Linux), then run this again"
+fi
+
+if [ "$system" = Linux ]; then
+  if command -v python3 > /dev/null 2>&1; then say OK "python3: $(python3 --version 2>&1 | head -n 1)"
+  else say MISSING "python3: install it (on Ubuntu: sudo apt install python3)"; fi
+fi
+if [ "$missing" -gt 0 ]; then
+  echo "In this order on a new machine: gh auth login --scopes workflow; gh auth setup-git; then push the published branch first (docs/architect.md, \"What you need\")."
+  exit 1
+fi
+exit 0

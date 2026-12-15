@@ -71,7 +71,10 @@ For a task whose unit is U, the tip's tree and the candidate's tree written out 
    toolchain, skeleton or driver from a candidate that does not build. The unit the tip holds is not part of it.
 4. **The candidate's binaries** of U are built, one per nonce, from the tip's skeleton and the candidate's files.
 5. **The draw.** Only now a seed is drawn. The generator writes U's cases (exactly the manifest's count, each
-   within its bound); the reference answers them. The host checks both files against the framing.
+   within its bound); the reference answers them. The host checks both files against the framing. At least a
+   quarter of the cases must be distinct (« the generator wrote the same cases over and over » otherwise): a unit with
+   few inputs, n of them, takes a generator that writes them in turn (the i-th case the (i mod n)-th input) and a count
+   of cases at most 4 n, or each input once; a draw at random among few inputs would be refused at times.
 6. **The tip against itself** stops here, answered 0: nothing is asked of U, and nothing of U is built or run,
    whether the tip holds it written, unwritten, or not yet (its folder is there).
 7. **The runs.** Each binary is run several times, each time on the cases in another order.

@@ -26,14 +26,32 @@ controller's own are in [controller.md](controller.md).
 
 **What you need**: a public repository on GitHub of your own (or your organization's), `git`, Docker, GitHub's `gh`
 signed in as the account that will publish, and a bash: Git Bash on Windows, Terminal on macOS. Python is needed only
-on Linux; elsewhere the hive's tool runs in its own container.
+on Linux; elsewhere the hive's tool runs in its own container. One command checks all of it, changing nothing, and says
+each fix (your AI runs it at step 1):
+
+```bash
+bash ~/.hive/architect/tools/hive/preflight.sh
+```
+
+On a new machine, in this order:
+1. `gh auth login --scopes workflow`: every pin changes `.github/workflows/`, which GitHub refuses to a token without
+   that scope (`gh auth refresh -h github.com -s workflow` adds it later). On a Linux machine with no desktop, gh says
+   it keeps its credentials in a plain file: that is expected there.
+2. `gh auth setup-git`: git then pushes to github.com as the account gh is signed in as, which the hive's tools read.
+3. Docker answering without `sudo`: on Linux, your account in the `docker` group (`sudo usermod -aG docker "$USER"`,
+   then a new session), which is as good as root on that machine: you decide it, and you add it yourself.
+4. Your published branch pushed **first**, before the hive's branch and `hive-state`: GitHub makes the first branch it
+   receives the repository's default one, which must be the published branch (`hive.py doctor --network` checks it).
+
+If your assistant is Claude Code, installed on Ubuntu with its official installer, and `claude` is not found just after:
+add the line the installer prints, `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc`, then open a new terminal.
 
 | Where | Linux | Windows (Git Bash) | macOS |
 | --- | --- | --- | --- |
 | The doctor, the tally, a dry cut | yes | in the tool's container ("On Windows or macOS") | in the tool's container, not yet tried |
 | The cutter | yes | `tools/hive/cutter.sh` | `tools/hive/cutter.sh`, not yet tried |
 | The controller | yes, not yet tried on a real tick | its ticks run by hand in Git Bash; the Task Scheduler's entry not yet tried | not yet tried |
-| `hive measure` (step 2) | yes, with Docker and root or sudo | no: a Linux machine or a Linux virtual machine | no: the same |
+| `hive measure` (step 2) | yes, with Docker (your account may reach it, as the `docker` group does) and root or `sudo -n` for its memory mounts | no: a Linux machine or a Linux virtual machine | no: the same |
 
 ## Is the hive the right tool for this?
 
@@ -66,9 +84,24 @@ above it (an assistant loads the agent files of the folder it starts in before i
 > Help me put <owner/project> in the hive: take https://github.com/Bee-ruche/hive afresh into ~/.hive/architect and
 > follow its .claude/skills/bee-architect/SKILL.md. The clone is at <path>.
 
-It asks, reads, writes and checks; you decide each choice, and you apply what is set on GitHub's site yourself. It
+It asks, reads, writes and checks; you decide each choice, and you set GitHub's settings yourself (one command, section 6). It
 runs nothing of your project outside a container, writes no secret anywhere, invites and writes to no one, and stops
 when something refuses.
+
+The hive goes into `~/.hive/architect`, a lasting folder of yours (not a session's scratch folder, which a restart
+clears), as a **full** clone: the doctor reads the hive's history to check the commit your project pins, and a clone
+made with `--depth` lacks it. Your assistant takes it so; by hand:
+
+```bash
+git clone https://github.com/Bee-ruche/hive ~/.hive/architect        # the first time
+git -C ~/.hive/architect fetch --unshallow origin                     # a clone made with --depth, made whole
+```
+
+Each turn your assistant begins with one line that says where you are (the step, its sub-steps done and left) and what
+is left before you can share the project, and after each step it opens a page that shows the same
+(`hive.py doctor --page`, read-only). Know from the start that step 3 ends with a **second session** of your
+assistant, which you open yourself in an empty folder such as `~/hive-desk` and where you paste the trusted line of
+[join.md](join.md) yourself: that session is your own bee, the first volunteer of your project.
 
 Your project already runs in the hive? Give it this line instead (section 10):
 
@@ -119,6 +152,28 @@ your project has a file, it reads your default branch instead. Its `READ` line s
   digits, `-` and `_`; other rows are skipped and counted. A unit whose file no contribution may change (`PROTECTED`), or
   that a task already names (`ALREADY`), gets no line. The JSON of a line holds no id, and the hive takes no task
   without one: add the id, title, context, size and tier before it goes into your tasks file.
+  A unit table is a Markdown table; each row whose first cell is a unit's name between backticks gives a task, the
+  other cells are yours (what the unit does, its source, a note), and the header and other rows are skipped:
+
+  ```markdown
+  | Unit | What it does | From |
+  | --- | --- | --- |
+  | `checksum` | the header's checksum | microtar.c, `checksum()` |
+  | `strerror` | an error code's message | microtar.c, `mtar_strerror()` |
+  ```
+
+  A port's files, as a running one holds them
+  ([Bee-ruche/cjsonRustBee](https://github.com/Bee-ruche/cjsonRustBee), whose settings and judge check are
+  `examples/reference-project/`): the judge's manifest `bee/reference/project.json` and its two build scripts
+  `bee/reference/build-reference` and `bee/reference/build-unit`; the cases' generator and the two drivers under
+  `harness/` (the reference's, the port's); an empty unit `port/blank.rs` and the port's files; the workers' sandbox
+  `bee/sandbox/`; the check `bee/check.sh`; and its workflows under the hidden `.github/workflows/` (`ls -a` shows
+  them). [reference-judge.md](reference-judge.md) says what each holds.
+  **A unit with few inputs.** The reference judge refuses a generator whose cases are fewer than a quarter distinct
+  (« the generator wrote the same cases over and over »): a unit whose inputs are few, such as a function of an error
+  code, gets a generator that writes its inputs in turn (the i-th case the (i mod n)-th of its n inputs) with a count
+  of cases at most four times n, or each input once; a draw at random would miss some of them and be refused at times.
+  Or merge it with another unit into one task.
 - **For a figure** (judge `common` or `relay`): `--files <path>`, once per file, lists their functions longest first
   (`FUNCTION` lines): the 12 longest, or as many as `--most` asks, up to 40. These are candidates only: length says
   nothing of where the time goes. You choose, and each task's goal is a gain no lower than its floor, which

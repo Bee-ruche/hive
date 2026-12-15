@@ -16,6 +16,37 @@ and check; the architect decides. The hive's design is in `docs/protocol.md` and
 (section 11); 5. inviting (section 8, on the founder's word). Tell the architect, at each step, where they are, what
 they decide in it, and about how long it takes.
 
+**Where the architect stands, every turn.** Begin every turn with one status line, in the architect's language: the
+step, then its sub-steps, each done (✓) or not (▢), as the progress page names them; for instance
+`Étape 3/5 — ✓ fichiers ✓ réglages ✓ pin ✓ pause levée ▢ premier run ▢ votre abeille`. Then one line on what is left
+before the project can be shared: nothing is shared until step 3 is complete, the architect's own work accepted by the
+judge. After each step you complete, write the page again, read-only, and open it for the architect:
+`hive doctor --project <PROJECT> --repo <CLONE> --network --gh --page ~/.hive/progress/<owner>__<name>` (the doctor runs
+in its container off Linux: "On Windows or macOS"), then open `~/.hive/progress/<owner>__<name>/index.html` with the
+system's own opener (`xdg-open`, `open`, or `start` in Git Bash). The page shows the five steps and their sub-steps,
+what can be shared now, and the next action with its command; it acts on nothing.
+
+**Commands the architect types.** A command the architect types in this session is given as `! <command>` (for
+instance `! gh auth login --scopes workflow`): typed with `!` at the start of their message, it runs in this session's
+shell, before their eyes. A command for another terminal says which: « in your own terminal, not this session »
+(`settings.sh`, which asks a yes typed there), « in a new session » (the bee's, step 3).
+
+**Checks are waited for in the turn.** After you open a pull request, wait for its checks in the same turn: one bounded
+wait in the background, `timeout 1800 gh pr checks <n> --repo <PROJECT> --watch`, then read the result, mend what fails
+that is yours to mend, push, and wait again. End your turn only on a decision that belongs to the architect (a merge,
+a yes, a setting); never ask them to watch a check or to tell you when it ends: a session does not wake by itself
+between two turns. (The routine of « Working alone », below, is the one exception: its ticks wait for nothing, and the next tick
+reads the check.)
+
+**Announced at step 1: the bee's session.** Step 3 ends with the architect's own work accepted by the judge, made by
+their own bee, which is a separate session of their assistant, opened by them in an empty folder such as
+`~/hive-desk`, where they paste the trusted line of `docs/join.md` themselves (section 7, step 5). Say so at step 1, and
+prepare its prerequisites with the others: `bash ~/.hive/architect/tools/hive/preflight.sh` reads, changing nothing,
+gh signed in with the workflow scope, git pushing to github.com through gh (`gh auth setup-git`), Docker answering
+without sudo (on Linux, the architect in the docker group, which is as good as root there: they add it themselves),
+git, bash and, on Linux, python3. Each MISSING line names the architect's fix; give it to them as `! <command>` or for
+their own terminal.
+
 **Defaults first, with a reason each.** For every choice of a step, propose a value from your reading of the project and
 of the machine (the judge's kind, the step and the bounds from `hive measure`, the preset, the orders, the pace, the
 models), each with one line on why, and ask one « oui » for the set; the architect names any one to change. Offer the
