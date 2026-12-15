@@ -131,9 +131,10 @@ for one in A B C D; do
   esac
 done
 echo "  - the Actions settings are read, not changed."
-others="$(while IFS=' ' read -r number name; do
-  case "$name" in "$A"|"$B"|"$C"|"$D"|"") ;; *) printf ' %s' "$number" ;; esac
-done <<<"$listed")"
+others=""  # (a loop of its own, not in a $(...): bash 3.2 misreads a case's ) there)
+while IFS=' ' read -r number name; do
+  case "$name" in "$A"|"$B"|"$C"|"$D"|"") ;; *) others="$others $number" ;; esac
+done <<<"$listed"
 [ -z "$others" ] || echo "  - other rulesets ($others ) are kept as they are; any that still restricts what these leave free is said WRONG after"
 { exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
 printf 'Type yes to set them: ' >&3
