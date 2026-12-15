@@ -12905,14 +12905,14 @@ def doctor_branch_rules(out, seen, repository, published, fix):
     branch, said, wrong, notes, ids = seen.config["branch"], [], [], [], set()
     asked = {"other": OTHER_BRANCH_PROBE, "branch": branch, "state": STATE_BRANCH, "published": published, "own": OWN_BRANCH_PROBE,
              "revert": REVERT_BRANCH_PROBE}
-    rules = {}
+    applied = {}
     for name, ref in asked.items():
-        rules[name] = branch_rules(seen, repository, ref)
-        if rules[name] is None:
+        applied[name] = branch_rules(seen, repository, ref)
+        if applied[name] is None:
             out.say("CANNOT", "rulesets", f"GitHub's rules for the branch {ref} could not be read (with no account, GitHub answers 60 questions an hour)")
             return
-        ids.update(number for numbers in rules[name].values() for number in numbers if number is not None)
-    lacking = [rule for rule in OTHER_BRANCH_RULES if rule not in rules["other"]]
+        ids.update(number for numbers in applied[name].values() for number in numbers if number is not None)
+    lacking = [rule for rule in OTHER_BRANCH_RULES if rule not in applied["other"]]
     if lacking:
         wrong.append(f"no active ruleset restricts the {', '.join(lacking)} of a branch the hive does not name (any branch but {published}, "
                      f"{branch}, {STATE_BRANCH}, publish/* and cutter/*)")
@@ -12920,15 +12920,15 @@ def doctor_branch_rules(out, seen, repository, published, fix):
         said.append("other branches: creation, update and deletion restricted")
     for name in ("branch", "state"):
         ref = asked[name]
-        missing = [rule for rule in WRITTEN_BRANCH_RULES if rule not in rules[name]]
-        refuses = sorted(set(rules[name]) - set(WRITTEN_BRANCH_TAKES))
+        missing = [rule for rule in WRITTEN_BRANCH_RULES if rule not in applied[name]]
+        refuses = sorted(set(applied[name]) - set(WRITTEN_BRANCH_TAKES))
         if missing:
             wrong.append(f"{ref}: no active ruleset blocks its " + " and ".join("force-push" if rule == "non_fast_forward" else rule for rule in missing))
         if refuses:
             wrong.append(f"{ref}: rules that refuse the run's own pushes apply to it ({', '.join(refuses)}): the run writes this branch")
         if not missing and not refuses:
             said.append(f"{ref}: no force-push, no deletion")
-    on_published = rules["published"]
+    on_published = applied["published"]
     if "update" in on_published:
         notes.append(f"{published}: updates are restricted, so every merge, a publication included, needs a bypass (--admin), which skips its "
                      f"checks too; the rule the hive recommends asks a pull request and the judge check instead ({fix})")
@@ -12938,10 +12938,10 @@ def doctor_branch_rules(out, seen, repository, published, fix):
     else:
         said.append(f"{published}: changed by pull request" + (", its checks required" if "required_status_checks" in on_published else
                                                                " (no check required yet: settings.sh adds the judge check once it has run)"))
-    if set(rules["own"]) & set(OTHER_BRANCH_RULES):
+    if set(applied["own"]) & set(OTHER_BRANCH_RULES):
         notes.append(f"the owner's own branches ({OWN_PREFIX}...) are restricted: the owner's own bee pushes there, so its account must be in that "
                      f"ruleset's bypass list, or refs/heads/{OWN_PREFIX}** left out of it, as settings.sh does")
-    if set(rules["revert"]) & {"creation", "deletion"}:
+    if set(applied["revert"]) & {"creation", "deletion"}:
         notes.append("the branches revert/<commit>, which the controller's revert.sh makes and deletes once merged, are restricted: its account must "
                      "be in that ruleset's bypass list, or refs/heads/revert/* left out of it, as settings.sh does")
     how, listed = doctor_ask(seen, f"repos/{repository}/rulesets?targets=tag&per_page=100")
