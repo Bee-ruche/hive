@@ -752,7 +752,10 @@ published branch » (a pull request to change it, with no approval asked, no del
 owner merges their own pull requests plainly, never with `--admin`; and the project's judge check required once that
 check has run on the published branch: until then it says so, and the person runs it again later). It then reads
 everything back, and reads, changing nothing, the Actions settings below: WRONG with the command that mends each. A
-second run updates the rulesets it made (by their names) and makes none twice; it deletes nothing, and says WRONG, with
+second run updates the rulesets it made (by their names and targets) and makes none twice: GitHub replaces a ruleset
+whole, so before the yes it says, of each, whether it is set again as it is or REPLACED WHOLE, with what it holds now (a
+code owners' review added since is dropped). A refusal of GitHub's after the yes says what was already set, and the
+read-back still runs; a second run sets the rest. It deletes nothing, and says WRONG, with
 the command that removes it, of any other ruleset that still restricts what these leave free (one on every branch
 that covers the published branch too, say). `--check <name>` names the judge check where its job is not called
 `judge`. Its code is the file itself; `tools/hive/test_hive.py` (`TestTheSettings`) runs it against a stand-in for gh.

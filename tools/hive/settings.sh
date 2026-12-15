@@ -19,10 +19,12 @@
 #     merges their own pull requests plainly (docs/architect.md, section 6);
 # then reads everything back, and checks, changing nothing, the Actions settings (allowed actions, the workflows' default
 # token, whether Actions may create pull requests): WRONG with the command that mends each. A second run updates the
-# rulesets it made (found by their names), never makes them twice; it deletes nothing, and says WRONG, with the command
-# that removes it, of any other ruleset that still restricts what these leave free.
-# Exit 0 when all reads back as set, 1 on a WRONG, 2 when it stopped: before the yes (no terminal, no yes), nothing was set;
-# on a refusal of GitHub's after it, what came before is set, and a second run sets the rest.
+# rulesets it made (found by their names and targets), never makes them twice, and says first, of each, what it replaces
+# (GitHub replaces a ruleset whole: what the person added to it since is dropped); it deletes nothing, and says WRONG,
+# with the command that removes it, of any other ruleset that still restricts what these leave free.
+# Exit 0 when all reads back as set, 1 on a WRONG, 2 when it stopped before the yes (no terminal, no yes): nothing was set.
+# A refusal of GitHub's after the yes stops the setting: a WRONG says what was already set, the read-back still runs,
+# and a second run sets the rest.
 # An AI never runs it: it prints this line for the person, and checks the result with hive.py doctor --network --gh.
 # tools/hive/test_hive.py (TestTheSettings) runs it with a stand-in for gh. Bash 3.2 or later, gh, no jq: gh's own --jq.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
@@ -35,7 +37,8 @@ export LC_ALL=C GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
 stop() { echo "settings.sh: $1" >&2; exit 2; }
 wrongs=0
 say() { echo "$1 $2"; [ "$1" != WRONG ] || wrongs=$((wrongs + 1)); }
-
+shown() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | head -c 300; }  # (GitHub's or the project's words, printed: no character of control)
+said_gh() { shown "$(head -c 600 "$scratch/said")"; }
 project="${1:-}"
 [ $# -ge 1 ] && shift || stop "settings.sh <owner/name> [--published <branch>] [--check <name>]"
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
@@ -63,9 +66,9 @@ trap 'rm -rf "$scratch"' EXIT
 
 # ---- what GitHub says now -------------------------------------------------------------------------------------------
 line="$(api --method GET "repos/$project" --jq '[.full_name, .default_branch, (.permissions.admin|tostring), .owner.type] | join(" ")')" \
-  || stop "GitHub did not answer about $project with this gh (gh auth status says which account it is signed in as): $(head -c 300 "$scratch/said")"
+  || stop "GitHub did not answer about $project with this gh (gh auth status says which account it is signed in as): $(said_gh)"
 read -r full default admin owner <<<"$line"
-[ "$(printf '%s' "$full" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" ] || stop "GitHub answered about another repository: $full"
+[ "$(printf '%s' "$full" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" ] || stop "GitHub answered about another repository: $(shown "$full")"
 [ "$admin" = true ] || stop "the account gh is signed in as is no admin of $project: the repository's admin runs this (gh auth status)"
 branch_name "$default" || stop "GitHub's default branch has a name the hive does not take"
 from="${published:-$default}"
@@ -75,8 +78,8 @@ settings="$(api --method GET "repos/$project/contents/hive/project.json?ref=$fro
        fi
        stop "$published holds no hive/project.json that reads"; }
 read -r said_published branch said_repo <<<"$settings"
-[ "$(printf '%s' "$said_repo" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" ] || stop "hive/project.json on $from names another repository: $said_repo"
-[ "$said_published" = "$from" ] || stop "hive/project.json on $from says the project publishes ${said_published:-nothing}, not $from: give that branch with --published"
+[ "$(printf '%s' "$said_repo" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" ] || stop "hive/project.json on $from names another repository: $(shown "$said_repo")"
+[ "$said_published" = "$from" ] || stop "hive/project.json on $from says the project publishes $(shown "${said_published:-nothing}"), not $from: give that branch with --published"
 published="$from"
 branch_name "$branch" || stop "hive/project.json names a branch the hive does not take"
 [ "$branch" != "$published" ] && [ "$branch" != hive-state ] && [ "$published" != hive-state ] || stop "the published branch, the hive's branch and hive-state are three branches"
@@ -87,14 +90,14 @@ checked="$(api --method GET "repos/$project/commits/$published/check-runs?check_
   --jq '[.check_runs[] | select(.app.slug == "github-actions")] | [(length|tostring), ((.[0].app.id // 0)|tostring)] | join(" ")')" || checked="0 0"
 read -r runs app <<<"$checked"  # (GitHub Actions' own runs of that check alone: another app's check of the same name is not it)
 [[ "$runs" =~ ^[0-9]{1,9}$ && "$app" =~ ^[0-9]{1,12}$ ]] || { runs=0; app=0; }
-listed="$(api --method GET --paginate "repos/$project/rulesets?includes_parents=false&per_page=100" --jq '.[] | "\(.id) \(.name)"')" || stop "GitHub's list of the rulesets could not be read"
+listed="$(api --method GET --paginate "repos/$project/rulesets?includes_parents=false&per_page=100" --jq '.[] | "\(.id) \(.target) \(.name)"')" || stop "GitHub's list of the rulesets could not be read"
 
 # ---- the four rulesets ----------------------------------------------------------------------------------------------
 A="hive: other branches" B="hive: the hive's branches" C="hive: tags" D="hive: the published branch"
-id_of() {  # id_of NAME: the id of the ruleset of that name, or nothing
-  local number name
-  while IFS=' ' read -r number name; do
-    [ "$name" = "$1" ] && [[ "$number" =~ ^[0-9]{1,12}$ ]] && { printf '%s' "$number"; return 0; }
+id_of() {  # id_of NAME TARGET: the id of the ruleset of that name and target (branch or tag), or nothing
+  local number target name
+  while IFS=' ' read -r number target name; do
+    [ "$name" = "$1" ] && [ "$target" = "$2" ] && [[ "$number" =~ ^[0-9]{1,12}$ ]] && { printf '%s' "$number"; return 0; }
   done <<<"$listed"
   return 0
 }
@@ -102,8 +105,9 @@ ADMIN='{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}'
 printf '%s' "{\"name\":\"$A\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[$ADMIN],\"conditions\":{\"ref_name\":{\"include\":[\"~ALL\"],\"exclude\":[\"refs/heads/$published\",\"refs/heads/$branch\",\"refs/heads/hive-state\",\"refs/heads/publish/*\",\"refs/heads/cutter/*\",\"refs/heads/revert/*\",\"refs/heads/hive-own/**\"]}},\"rules\":[{\"type\":\"creation\"},{\"type\":\"update\"},{\"type\":\"deletion\"}]}" > "$scratch/A"
 printf '%s' "{\"name\":\"$B\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[],\"conditions\":{\"ref_name\":{\"include\":[\"refs/heads/$branch\",\"refs/heads/hive-state\"],\"exclude\":[]}},\"rules\":[{\"type\":\"non_fast_forward\"},{\"type\":\"deletion\"}]}" > "$scratch/B"
 printf '%s' "{\"name\":\"$C\",\"target\":\"tag\",\"enforcement\":\"active\",\"bypass_actors\":[$ADMIN],\"conditions\":{\"ref_name\":{\"include\":[\"~ALL\"],\"exclude\":[]}},\"rules\":[{\"type\":\"creation\"}]}" > "$scratch/C"
+target_of() { if [ "$1" = C ]; then echo tag; else echo branch; fi; }
 required="" kept=""
-number="$(id_of "$D")"
+number="$(id_of "$D" branch)"
 if [ -n "$number" ] && { [ "$runs" -eq 0 ] || [ "$app" -eq 0 ]; }; then
   # The check already required, and no run of it on the published branch's newest commit (one merged since, say): the
   # requirement is kept as it is, never dropped by a second run.
@@ -113,15 +117,31 @@ fi
 [ "$runs" -gt 0 ] && [ "$app" -gt 0 ] && required=",{\"type\":\"required_status_checks\",\"parameters\":{\"strict_required_status_checks_policy\":false,\"required_status_checks\":[{\"context\":\"$check\",\"integration_id\":$app}]}}"
 printf '%s' "{\"name\":\"$D\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[],\"conditions\":{\"ref_name\":{\"include\":[\"refs/heads/$published\"],\"exclude\":[]}},\"rules\":[{\"type\":\"deletion\"},{\"type\":\"non_fast_forward\"},{\"type\":\"pull_request\",\"parameters\":{\"required_approving_review_count\":0,\"dismiss_stale_reviews_on_push\":false,\"require_code_owner_review\":false,\"require_last_push_approval\":false,\"required_review_thread_resolution\":false}}$required]}" > "$scratch/D"
 
+# What a ruleset reads as on GitHub, in one line: its name, target, enforcement, branches, rules' types, bypass list,
+# required checks, and the settings of its pull request rule this script sets. The plan says what a second run replaces
+# (a PUT replaces a ruleset whole: what the person added since is dropped), and the read-back compares the same.
+joined() { local IFS=,; printf '%s' "$*"; }
+sorted() { printf '%s\n' "$@" | LC_ALL=C sort | { local all=() one; while IFS= read -r one; do all+=("$one"); done; joined "${all[@]}"; }; }
+CANON='[.name, .target, .enforcement, (.conditions.ref_name.include|sort|join(",")), ((.conditions.ref_name.exclude // [])|sort|join(",")), ([.rules[].type]|sort|join(",")), ([(.bypass_actors // [])[] | "\(.actor_type):\(.actor_id):\(.bypass_mode)"]|sort|join(",")), ([.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context]|sort|join(",")), ([.rules[] | select(.type=="pull_request") | .parameters as $p | ["dismiss_stale_reviews_on_push","require_code_owner_review","require_last_push_approval","required_approving_review_count","required_review_thread_resolution"] | map("\(.)=\($p[.])") | join(";")] | join(""))] | join("|")'
+expect_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$branch" refs/heads/hive-state 'refs/heads/publish/*' 'refs/heads/cutter/*' 'refs/heads/revert/*' 'refs/heads/hive-own/**')|creation,deletion,update|RepositoryRole:5:always||"
+expect_B="$B|branch|active|$(sorted "refs/heads/$branch" refs/heads/hive-state)||deletion,non_fast_forward|||"
+expect_C="$C|tag|active|~ALL||creation|RepositoryRole:5:always||"
+expect_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request ${required:+required_status_checks})||${required:+$check}|dismiss_stale_reviews_on_push=false;require_code_owner_review=false;require_last_push_approval=false;required_approving_review_count=0;required_review_thread_resolution=false"
+
 # ---- what will be set, and the person's yes --------------------------------------------------------------------------
 echo "On $project (published branch $published, the hive's branch $branch), with the gh of this terminal:"
 [ "$default" = "$published" ] && echo "  - the default branch stays $published" || echo "  - the default branch: $default -> $published"
 for one in A B C D; do
-  eval "name=\$$one"
-  number="$(id_of "$name")"
-  if [ -n "$number" ]; then echo "  - the ruleset \"$name\" ($number), updated:"; else echo "  - a ruleset \"$name\", made:"; fi
+  eval "name=\$$one wanted=\$expect_$one"
+  number="$(id_of "$name" "$(target_of "$one")")"
+  if [ -z "$number" ]; then echo "  - a ruleset \"$name\", made:"
+  else
+    reads="$(api --method GET "repos/$project/rulesets/$number" --jq "$CANON")" || reads="(not read)"
+    if [ "$reads" = "$wanted" ]; then echo "  - the ruleset \"$name\" ($number), set again as it is:"
+    else echo "  - the ruleset \"$name\" ($number), REPLACED WHOLE: what it holds now and these do not set (a rule, a bypass, a check or a pull request's setting added since) is dropped. It reads now: $(shown "$reads")"; fi
+  fi
   case "$one" in
-    A) echo "      every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/* and hive-own/**: creation, update and deletion restricted; bypass: Repository admin" ;;
+    A) echo "      every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/* and hive-own/**: creation, update and deletion restricted; bypass: Repository admin (an account with the write role alone pushes only to the branches left out)" ;;
     B) echo "      $branch and hive-state: no force-push, no deletion; no bypass" ;;
     C) echo "      every tag: creation restricted; bypass: Repository admin" ;;
     D) echo "      $published: changed by pull request (no approval asked), no deletion, no force-push; no bypass: you merge your own pull requests plainly"
@@ -132,7 +152,7 @@ for one in A B C D; do
 done
 echo "  - the Actions settings are read, not changed."
 others=""  # (a loop of its own, not in a $(...): bash 3.2 misreads a case's ) there)
-while IFS=' ' read -r number name; do
+while IFS=' ' read -r number target name; do
   case "$name" in "$A"|"$B"|"$C"|"$D"|"") ;; *) others="$others $number" ;; esac
 done <<<"$listed"
 [ -z "$others" ] || echo "  - other rulesets ($others ) are kept as they are; any that still restricts what these leave free is said WRONG after"
@@ -144,43 +164,45 @@ said="${said%$'\r'}"  # (a console that ends the line with CR LF)
 exec 3>&-
 [ "$said" = yes ] || stop "not confirmed: nothing changed"
 
-# ---- set ------------------------------------------------------------------------------------------------------------
+# ---- set (a refusal stops the setting, never the read-back: what took effect is read and said) -------------------------
+set_done="" failed="" id_A="" id_B="" id_C="" id_D=""
 if [ "$default" != "$published" ]; then
-  api --method PATCH "repos/$project" -f "default_branch=$published" --jq .default_branch > /dev/null \
-    || stop "GitHub refused the default branch: $(head -c 300 "$scratch/said")"
+  if api --method PATCH "repos/$project" -f "default_branch=$published" --jq .default_branch > /dev/null; then set_done="the default branch"
+  else failed="GitHub refused the default branch: $(said_gh)"; fi
 fi
 for one in A B C D; do
+  [ -z "$failed" ] || break
   eval "name=\$$one"
-  number="$(id_of "$name")"
+  number="$(id_of "$name" "$(target_of "$one")")"
   if [ -n "$number" ]; then
-    made="$(api --method PUT "repos/$project/rulesets/$number" --input "$scratch/$one" --jq .id)" || stop "GitHub refused the ruleset \"$name\": $(head -c 300 "$scratch/said")"
+    made="$(api --method PUT "repos/$project/rulesets/$number" --input "$scratch/$one" --jq .id)" || { failed="GitHub refused the ruleset \"$name\": $(said_gh)"; break; }
   else
-    made="$(api --method POST "repos/$project/rulesets" --input "$scratch/$one" --jq .id)" || stop "GitHub refused the ruleset \"$name\": $(head -c 300 "$scratch/said")"
+    made="$(api --method POST "repos/$project/rulesets" --input "$scratch/$one" --jq .id)" || { failed="GitHub refused the ruleset \"$name\": $(said_gh)"; break; }
   fi
-  [[ "$made" =~ ^[0-9]{1,12}$ ]] || stop "GitHub's answer about the ruleset \"$name\" does not read"
+  [[ "$made" =~ ^[0-9]{1,12}$ ]] || { failed="GitHub's answer about the ruleset \"$name\" does not read"; break; }
   eval "id_$one=$made"
+  set_done="${set_done:+$set_done, }the ruleset \"$name\""
 done
+[ -z "$failed" ] || say WRONG "$failed: already set: ${set_done:-nothing}; what follows reads what took effect; run this again to finish"
 
 # ---- read back --------------------------------------------------------------------------------------------------------
-joined() { local IFS=,; printf '%s' "$*"; }
-sorted() { printf '%s\n' "$@" | LC_ALL=C sort | { local all=() one; while IFS= read -r one; do all+=("$one"); done; joined "${all[@]}"; }; }
-CANON='[.name, .target, .enforcement, (.conditions.ref_name.include|sort|join(",")), ((.conditions.ref_name.exclude // [])|sort|join(",")), ([.rules[].type]|sort|join(",")), ([(.bypass_actors // [])[] | "\(.actor_type):\(.actor_id):\(.bypass_mode)"]|sort|join(",")), ([.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context]|sort|join(","))] | join("|")'
-expect_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$branch" refs/heads/hive-state 'refs/heads/publish/*' 'refs/heads/cutter/*' 'refs/heads/revert/*' 'refs/heads/hive-own/**')|creation,deletion,update|RepositoryRole:5:always|"
-expect_B="$B|branch|active|$(sorted "refs/heads/$branch" refs/heads/hive-state)||deletion,non_fast_forward||"
-expect_C="$C|tag|active|~ALL||creation|RepositoryRole:5:always|"
-expect_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request ${required:+required_status_checks})||${required:+$check}"
 for one in A B C D; do
   eval "name=\$$one number=\$id_$one wanted=\$expect_$one"
+  [ -n "$number" ] || number="$(id_of "$name" "$(target_of "$one")")"
+  [ -n "$number" ] || { say WRONG "ruleset \"$name\": not set"; continue; }
   got="$(api --method GET "repos/$project/rulesets/$number" --jq "$CANON")" || got="(not read)"
   if [ "$got" = "$wanted" ]; then say OK "ruleset \"$name\" ($number) reads back as set"
-  else say WRONG "ruleset \"$name\" ($number) reads back otherwise than set: $got"; fi
+  else say WRONG "ruleset \"$name\" ($number) reads back otherwise than set: $(shown "$got")"; fi
 done
 now="$(api --method GET "repos/$project" --jq .default_branch)" || now="(not read)"
-[ "$now" = "$published" ] && say OK "default branch: $published" || say WRONG "default branch: $now, not $published"
+[ "$now" = "$published" ] && say OK "default branch: $published" || say WRONG "default branch: $(shown "$now"), not $published"
 # What GitHub applies now, every ruleset counted: another one may still restrict what these leave free.
 rules_on() { api --method GET "repos/$project/rules/branches/$1?per_page=100" --jq '.[] | "\(.type) \(.ruleset_id)"'; }
 for probe in "$published" "$branch" hive-state; do
   applied="$(rules_on "$probe")" || { say WRONG "the rules GitHub applies to $probe could not be read"; continue; }
+  count=0
+  while IFS= read -r _; do count=$((count + 1)); done <<<"$applied"
+  [ "$count" -lt 100 ] || { say WRONG "the rules GitHub applies to $probe fill a page of its answer: not judged whole here; read them in the repository's settings (Rules)"; continue; }
   while read -r type number; do
     [ -n "$type" ] || continue
     case "$probe:$type" in
@@ -195,13 +217,13 @@ actions="$(api --method GET "repos/$project/actions/permissions" --jq '[(.enable
 case "$actions" in
   "true all") say OK "Actions on, every action and reusable workflow allowed" ;;
   "true selected") say NOTE "a list of allowed actions: it must hold Bee-ruche/hive/.github/workflows/run.yml and next.yml and the actions they name" ;;
-  *) say WRONG "Actions permissions: $actions; the run is Bee-ruche/hive's reusable workflow: gh api -X PUT repos/$project/actions/permissions -F enabled=true -f allowed_actions=all" ;;
+  *) say WRONG "Actions permissions: $(shown "$actions"); the run is Bee-ruche/hive's reusable workflow: gh api -X PUT repos/$project/actions/permissions -F enabled=true -f allowed_actions=all" ;;
 esac
 workflow="$(api --method GET "repos/$project/actions/permissions/workflow" --jq '[.default_workflow_permissions, (.can_approve_pull_request_reviews|tostring)] | join(" ")')" || workflow="(not read)"
 if [ "$workflow" = "read false" ]; then
   say OK "a workflow's token reads by default, and Actions may not create or approve pull requests"
 else
-  say WRONG "workflow permissions: $workflow (wanted: read false): gh api -X PUT repos/$project/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false"
+  say WRONG "workflow permissions: $(shown "$workflow") (wanted: read false): gh api -X PUT repos/$project/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false"
 fi
 [ -n "$required" ] || say NOTE "the check \"$check\" has not run on $published yet: once it has, run this again to require it: bash \"$0\" $project --published $published${check_given:+ --check \"$check\"}"
 [ "$wrongs" -eq 0 ] || exit 1

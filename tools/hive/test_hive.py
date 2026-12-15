@@ -35338,6 +35338,8 @@ if bare.startswith(repo + "/commits/") and bare.endswith("/check-runs"):
     answer({"total_count": ran + 1, "check_runs": [{"app": {"id": 99, "slug": "another-app"}}] + [{"app": {"id": 15368, "slug": "github-actions"}}] * ran})
 if bare == repo + "/rulesets" and method == "GET":
     answer([{"id": int(number), "name": ruleset["name"], "target": ruleset["target"]} for number, ruleset in sorted(state["rulesets"].items())])
+if method in ("POST", "PUT") and bare.startswith(repo + "/rulesets") and isinstance(given, dict) and given.get("name") in state.get("refuse", []):
+    answer(None, 422)
 if bare == repo + "/rulesets" and method == "POST":
     number = str(state["next"])
     state["next"] += 1
@@ -35446,7 +35448,8 @@ answer(None, 404)
         self.github(state)
         code, out, err = self.settings(self.P)
         self.assertEqual(code, 0, (out, err))
-        self.assertIn("the ruleset \"hive: the published branch\" (104), updated:", out)
+        self.assertIn("the ruleset \"hive: the published branch\" (104), REPLACED WHOLE:", out, "the check added: it differs")
+        self.assertIn("the ruleset \"hive: other branches\" (101), set again as it is:", out)
         self.assertEqual(sorted(self.github()["rulesets"]), ["101", "102", "103", "104"], "updated in place, never made twice")
         checks = self.by_name()["hive: the published branch"]["rules"][3]
         self.assertEqual((checks["type"], checks["parameters"]["required_status_checks"]),
@@ -35460,8 +35463,60 @@ answer(None, 404)
         code, out, err = self.settings(self.P)
         self.assertEqual(code, 0, (out, err))
         self.assertIn("the check \"judge\" still required (it was already)", out)
+        self.assertIn("the ruleset \"hive: the published branch\" (104), set again as it is:", out)
         self.assertEqual(self.by_name()["hive: the published branch"]["rules"][3]["parameters"]["required_status_checks"],
                          [{"context": "judge", "integration_id": 15368}])
+
+    def test_a_refusal_after_the_yes_says_what_was_set_and_what_took_effect_is_read_back(self):
+        state = self.github()
+        state["refuse"] = ["hive: tags"]
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("WRONG GitHub refused the ruleset \"hive: tags\": gh: Not Found (HTTP 422): already set: the ruleset \"hive: other branches\", "
+                      "the ruleset \"hive: the hive's branches\"; what follows reads what took effect; run this again to finish", out)
+        self.assertIn("OK ruleset \"hive: other branches\" (101) reads back as set", out)
+        self.assertIn("WRONG ruleset \"hive: tags\": not set", out)
+        self.assertIn("WRONG ruleset \"hive: the published branch\": not set", out)
+        self.assertEqual(sorted(self.by_name()), ["hive: other branches", "hive: the hive's branches"])
+        state = self.github()
+        state["refuse"] = []
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(sorted(self.github()["rulesets"]), ["101", "102", "103", "104"], "a second run sets the rest, and nothing twice")
+
+    def test_a_second_run_says_what_it_replaces_and_finds_its_rulesets_by_name_and_target(self):
+        """GitHub replaces a ruleset whole: what the person added since (a code owner's review, a bypass) is shown before
+        the yes. A ruleset of the same name on tags is not the one on branches. GitHub's and the project's words are printed
+        with no character of control, and a page of rules GitHub fills is not judged whole."""
+        self.assertEqual(self.settings(self.P)[0], 0)
+        state = self.github()
+        state["rulesets"]["104"]["rules"][2]["parameters"]["require_code_owner_review"] = True
+        state["rulesets"]["104"]["bypass_actors"] = [{"actor_id": 7, "actor_type": "Team", "bypass_mode": "always"}]
+        state["rulesets"]["9"] = {"id": 9, "name": "hive: tags", "target": "branch", "enforcement": "disabled",
+                                  "conditions": {"ref_name": {"include": ["refs/heads/x"], "exclude": []}}, "rules": [{"type": "creation"}]}
+        self.github(state)
+        code, out, err = self.settings(self.P, answer="no\n")
+        self.assertEqual(code, 2, (out, err))
+        line = next(line for line in out.splitlines() if "hive: the published branch\" (104)" in line)
+        self.assertIn("REPLACED WHOLE", line)
+        self.assertIn("Team:7:always", line)
+        self.assertIn("require_code_owner_review=true", line)
+        self.assertIn("the ruleset \"hive: tags\" (103), set again as it is:", out, "the one on tags, not the branch ruleset of that name")
+        state = self.github()
+        state["files"]["main"]["repo"] = "Other/x\u001b[31mred"
+        state["rulesets"]["5"] = {"id": 5, "name": "many", "target": "branch", "enforcement": "active",
+                                  "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}}, "rules": [{"type": "creation"}] * 100}
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 2, (out, err))
+        self.assertNotIn("\u001b", err)
+        self.assertIn("names another repository: Other/x[31mred", err)
+        state["files"]["main"]["repo"] = self.P
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertIn("WRONG the rules GitHub applies to main fill a page of its answer: not judged whole here", out)
 
     def test_the_owners_branches_are_left_out_and_the_published_branch_moves_by_plain_merges(self):
         # (the clean-room trial: its ruleset on other branches covered main too, so every merge there needed --admin; and the

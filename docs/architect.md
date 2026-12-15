@@ -324,7 +324,7 @@ request.
 their own pull request), and an AI working with your one account may use neither. Choose: the rule without the code
 owners' review (the pull request and the green check still guard the branch), or the review kept, and each change of
 the pin merged by you with your bypass. `settings.sh` sets the first; for the second, add the review on GitHub's site once `settings.sh` has run for the last
-time (a later run sets its rule back as it says).
+time (a later run replaces that ruleset whole, and says so before your yes: add the review again after it).
 
 **In what order.** The Actions settings and the rulesets on the other branches at once; the rule that requires the
 judge check on your published branch once the pin has landed (section 7) and the check has run green there once. Until
