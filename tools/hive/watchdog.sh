@@ -276,10 +276,10 @@ if [ "$names" = unreadable ]; then
   add "cannot:names" "CANNOT names: the published branch or the hive's branch could not be read from the clone: GitHub's activity is not read this hour"
 else
   read -r pub hivebranch <<<"$names"
-  bot="github-actions%5Bbot%5D" window="time_period=week&per_page=$ACTIVITY_PAGE" found=()
+  bot="github-actions%5Bbot%5D" window="time_period=week&per_page=$ACTIVITY_PAGE" pushes_seen=()
   unread="CANNOT activity: GitHub's activity of the repository could not be read whole: pushes outside the hive's branches are not all looked for this hour"
   for question in "activity_type=force_push&$window" "actor=$bot&$window" "actor=$bot&activity_type=branch_creation&$window" "actor=$bot&ref=$pub&$window"; do
-    if ! got="$("$gh" api --method GET "repos/$REPOSITORY/activity?$question" --jq '.[] | if type == "object" and (.id | type) == "number" and (.activity_type | type) == "string" and (.ref | type) == "string" then "\(.id) \(.activity_type) \(.timestamp) \((.actor | if type == "object" then .login else null end) // "-") \(.ref)" else "-" end' 2>"$scratch_err")"; then
+    if ! got="$("$gh" api --method GET "repos/$REPOSITORY/activity?$question" --jq 'if type != "array" then error("not a list") else .[] | if type == "object" and (.id | type) == "number" and .id == (.id | floor) and (.activity_type | type) == "string" and (.activity_type | test("^[a-z_]{1,40}$")) and (.ref | type) == "string" then "\(.id) \(.activity_type) \(.timestamp) \((.actor | if type == "object" then .login else null end) // "-") \(.ref)" else "-" end end' 2>"$scratch_err")"; then
       add "cannot:activity" "$unread"
       continue
     fi
@@ -305,7 +305,8 @@ else
         [ -z "${counted[$item:$id]+x}" ] || continue
         counted[$item:$id]=1
         padded="00000000000000000000$id"
-        found+=("${padded: -20} $item $id $role $at")
+        rank=0; [ "$item" != force-push ] || rank=1  # (a force-push to the hive's or the published branch listed first)
+        pushes_seen+=("$rank${padded: -20} $item $id $role $at")
       done
     done <<<"$got"
     if { [ "$entries" -gt 0 ] && [ "$good" -eq 0 ]; } || { [ "$entries" -ge "$ACTIVITY_PAGE" ] && [ "$question" != "actor=$bot&$window" ]; }; then
@@ -313,8 +314,8 @@ else
     fi
   done
   pushes=0
-  if [ "${#found[@]}" -gt 0 ]; then
-    while read -r _ item id role at; do  # (newest first: the ids GitHub gives grow with time)
+  if [ "${#pushes_seen[@]}" -gt 0 ]; then
+    while read -r _ item id role at; do  # (force-pushes first, then newest first: the ids GitHub gives grow with time)
       pushes=$((pushes + 1))
       [ "$pushes" -le "$PUSHES_MOST" ] || continue
       case "$item" in
@@ -323,7 +324,7 @@ else
       esac
       add "$item:$id" "DUE $item key=$item:$id id=$id branch=$role at=$at: $hint"
       at_once[$item:$id]=1
-    done < <(printf '%s\n' "${found[@]}" | LC_ALL=C sort -r)
+    done < <(printf '%s\n' "${pushes_seen[@]}" | LC_ALL=C sort -r)
   fi
   if [ "$pushes" -gt "$PUSHES_MOST" ]; then
     more=$((pushes - PUSHES_MOST))

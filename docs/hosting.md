@@ -1238,7 +1238,7 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
   published branch, the hive's or `hive-state` a line `DUE force-push key=force-push:<id>`, each said at once, with
   the activity's id, the branch by its role (`published`, `hive-branch`, `hive-state`, `other`; never the name GitHub
   gives) and its time. The words say what was seen and where to read it (the repository's activity page). Twenty such
-  lines at most, the newest, then one `DUE pushes key=pushes:more:<count>` (a new count is a new key). A push by that
+  lines at most, the force-pushes first, then the newest, then one `DUE pushes key=pushes:more:<count>` (a new count is a new key). A push by that
   account is a push, a force-push or a branch made, not a merge or a deletion. An activity that cannot be read, or a
   page of it GitHub fills (but that account's own), is `CANNOT activity`; branches'
   names that `read` could not take from the clone, `CANNOT names`. `hive.py due` reads the same four pages ("What is

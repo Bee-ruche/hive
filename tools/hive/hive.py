@@ -15143,7 +15143,8 @@ def push_findings(entries, published, branch):
     found, read = {}, 0
     for entry in entries:
         if not isinstance(entry, dict) or type(entry.get("id")) is not int or not 0 < entry["id"] < 10 ** 20 \
-                or not isinstance(entry.get("ref"), str) or not isinstance(entry.get("activity_type"), str):
+                or not isinstance(entry.get("ref"), str) or not isinstance(entry.get("activity_type"), str) \
+                or not re.fullmatch(r"[a-z_]{1,40}", entry["activity_type"]):
             continue
         read += 1
         actor = entry.get("actor").get("login") if isinstance(entry.get("actor"), dict) else None
@@ -15178,10 +15179,12 @@ def due_pushes(out, project, published, branch, asked, use_gh):
                          "than the hive's branch and hive-state: read it on the repository's activity page, and tell the person",
              "force-push": "GitHub's activity shows a force-push to the published branch, the hive's branch or hive-state: read it on the "
                            "repository's activity page, and tell the person"}
-    # Those already told, each (HELD: their keys kept for the next call, --told bounding them), then the newest of the others:
-    # a told push never takes the place of a new one.
-    told = sorted(((key, found[key]) for key in found if key in out.told), key=lambda pair: -pair[1][1])
-    untold = sorted(((key, found[key]) for key in found if key not in out.told), key=lambda pair: -pair[1][1])
+    # Those already told, each (HELD: their keys kept for the next call, --told bounding them), then the others, the
+    # force-pushes first, then the newest: a told push never takes the place of a new one.
+    def order(pair):
+        return pair[1][0] != "force-push", -pair[1][1]
+    told = sorted(((key, found[key]) for key in found if key in out.told), key=order)
+    untold = sorted(((key, found[key]) for key in found if key not in out.told), key=order)
     for key, (item, number, role, at) in told + untold[:DUE_SAME_MOST]:
         out.say("DUE", item, [("id", number), ("branch", role), ("at", at)], hints[item], key=key)
     if len(untold) > DUE_SAME_MOST:
