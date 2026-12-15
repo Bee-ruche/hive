@@ -35860,7 +35860,29 @@ STATUS_FAILED = "github.com\n  X Failed to log in to github.com account octo-cat
 # The suite split for CI (.github/workflows/tests.yml runs HIVE_TEST_SHARD=i/n, one job each, side by side): every class
 # of this file in exactly one shard, the heaviest first into the lightest shard (each class's seconds measured in a test
 # container at 9c289b2; a class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole.
-SHARD_SECONDS = {}  # filled from a measured run
+SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_UNKNOWN)
+    "TestAForkThatCopiedTheProjectsBranches": 1, "TestAProbesAnswerIsNoRuling": 2,
+    "TestAWorkerReadsTheProjectWhereTheHiveDoes": 2, "TestApply": 22, "TestCuts": 19, "TestDealing": 100,
+    "TestDuties": 9, "TestFirstReview": 13, "TestGivingADealBack": 3, "TestGuardians": 66, "TestHostileData": 2,
+    "TestIgnoreList": 3, "TestIntegration": 34, "TestJudgeVersions": 12, "TestMarkers": 1, "TestMembers": 4,
+    "TestProbes": 13, "TestProjectSettings": 4, "TestPromise": 10, "TestPublishCut": 20, "TestReleases": 7,
+    "TestSecondReview": 55, "TestSignallingCommands": 2, "TestSignalsHeldByTheSteps": 2, "TestSignalsInTheRun": 4,
+    "TestStructure": 46, "TestTheAgreementCore": 2, "TestTheBaseCoversItsMembers": 27, "TestTheBound": 12,
+    "TestTheCommonJudgesProcess": 6, "TestTheControllerRun": 730, "TestTheControllerTick": 1458,
+    "TestTheControllerTool": 109, "TestTheCutCommand": 1, "TestTheCutterSteps": 96, "TestTheCuttersGuideProposal":
+    1, "TestTheCuttersState": 1, "TestTheDoctor": 116, "TestTheDoctorAndTheMembers": 24, "TestTheDoctorAndTheNeeds":
+    2, "TestTheDutyCommand": 2, "TestTheHandOver": 4, "TestTheHandOverCheck": 6, "TestTheHealthCommand": 5,
+    "TestTheHiveThatJudged": 2, "TestTheHivesBranchIsNotTheDefaultOne": 1, "TestTheMachineCheck": 1,
+    "TestTheMeasure": 25, "TestTheNamesADiskHolds": 3, "TestTheNeedsInTheLocalBee": 2,
+    "TestTheNeedsInTheWorkerCommands": 2, "TestTheNextDealAfterAProbesAnswer": 11, "TestTheNextRunWorkflow": 3,
+    "TestTheNextRunWorkflowWithJq": 3, "TestTheOwnerAsItsOwnBee": 3, "TestThePrivateCheck": 218,
+    "TestTheProjectHoldsItsSettingsAndItsState": 5, "TestThePublishStep": 11, "TestTheRevert": 4, "TestTheRoles":
+    146, "TestTheSettings": 9, "TestTheSignal": 64, "TestTheStepsAsTheWorkflowRunsThem": 1,
+    "TestTheTallyGivesTheTipsFigures": 1, "TestTheTick": 20, "TestTheTickAsksWithGh": 214, "TestTheTipAsACandidate":
+    16, "TestTheWatchdog": 12, "TestTheWatchdogOnDuesOwnLines": 1, "TestTheWorkersClone": 9,
+    "TestThreeLevelsOfTrust": 15, "TestTwoProjectsInOneHive": 11, "TestVolunteerSide": 66, "TestWhatIsDue": 40,
+    "TestWhatTheCloneCannotMakeTheToolSayOrMove": 48, "TestWhatTheRunsRememberOfTheForks": 17,
+}
 SHARD_UNKNOWN = 5.0
 
 
