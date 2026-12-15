@@ -706,6 +706,11 @@ check "a fetch that fails: its lines said as the launcher's own, and the tool ru
   '[ "$CODE" -eq 0 ] && [ "$OUT" = "$(printf "LOCAL needs NEEDS-MISSING file corpus.bin: github.com answered 404\nTASK toy-0001\nNEEDS-MISSING file corpus.bin: x")" ] && ran tool'
 STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next --project Bee-ruche/toy --login alice
 check "next given no digest: no fetch" eval '[ "$CODE" -eq 0 ] && ! ran needs-fetch && ran tool'
+STUB_TOOL_OUT="$(said "TASK toy-0001" "DEAL 2026-12-15T19:04:22Z" "UNTIL 2026-12-15T22:04:22Z")" launch hive next --project Bee-ruche/toy --login alice
+check "a task dealt: its deadline said as such, from UNTIL, never DEAL" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | tail -n 1)" = "LOCAL deadline 2026-12-15T22:04:22Z: the task is yours alone until then (UTC), its deadline; DEAL, or since, is when it was dealt, not when it ends" ]'
+STUB_TOOL_OUT="$(said "TASK toy-0001" "DEAL 2026-12-15T19:04:22Z" "UNTIL 22:04 tomorrow")" launch hive next --project Bee-ruche/toy --login alice
+check "an UNTIL of another shape: no deadline said" eval '[ "$CODE" -eq 0 ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL deadline"'
 STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next --project Bee-ruche/toy --login alice --needs-accepted "$DIGEST"
 check "the fetch's container removed as the launcher leaves, by its own name" eval \
   'name=$(sed -n "s/^run .*--name \(hive-needs-[0-9]*-[0-9]*\) .*hive.role=needs-fetch.*/\1/p" "$STUB_DIR/calls") && [ -n "$name" ] && grep -qx "rm -f $name" "$STUB_DIR/calls"'

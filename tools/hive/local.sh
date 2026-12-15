@@ -1430,6 +1430,12 @@ stash_said() {  # <the tool's lines>: after start's SET-ASIDE, what it means and
   grep -q '^SET-ASIDE [1-9][0-9]* ' "$1" || return 0
   say "LOCAL stash: start found changes in the clone that its tip does not hold, most often the last task's own work (already in its pushed candidate) or files a command in the sandbox made; git's stash keeps them, nothing is lost, and the clone is now the tip. Go on with the task; say it in your last message's Note: your owner sees them with git stash list in the clone. Run no git command there yourself (docs/local.md, section 5)"
 }
+deadline_said() {  # <the tool's lines>: the task's deadline, named so, from its UNTIL (next) or DEALT … until (status)
+  local until
+  until=$(sed -n -E 's/^UNTIL ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$/\1/p; s/^DEALT [a-z0-9-]+ since [^ ]+ until ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$/\1/p' "$1" | head -n 1)
+  [ -n "$until" ] || return 0
+  say "LOCAL deadline $until: the task is yours alone until then (UTC), its deadline; DEAL, or since, is when it was dealt, not when it ends"
+}
 shown() {  # a name of the clone, as a line may show it: printable ASCII, 120 characters at most
   printf '%s' "$1" | LC_ALL=C tr -c ' -~' '?' | head -c 120
 }
@@ -2271,6 +2277,7 @@ case "$COMMAND" in
     if [ "$handed" -eq 0 ]; then
       tool_said < "$out"
       stash_said "$out"
+      deadline_said "$out"
       if [ "$SUB" = start ] && [ "$code" -eq 0 ] && line=$(grep -m1 '^STARTED ' "$out"); then
         # (With the project's CHECK line the tool printed with it, if any, the one line of its fence: local.sh sandbox
         # --check runs that one.)
