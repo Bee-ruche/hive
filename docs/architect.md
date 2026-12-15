@@ -22,6 +22,17 @@ to open.
 | 4. The controller | A tick on your machine that keeps the project moving, your standing orders, the watchdog | What it may do alone, the pace, the models | an hour or two, most of it the private check | Detects your machine, writes the config, proposes the orders, prints the scheduler's line for you to install |
 | 5. Opening | People join, or the project opens to any account | Whom to invite, or to open to any account | 15 minutes | Prepares the settings in one pull request you merge, and the line you share; invites and writes to no one |
 
+**Your own hands, start to end**: your logins (GitHub's, with `gh auth login --scopes workflow`, and your AI's); the
+fixes the prerequisites' check names for your machine, if any; a « oui » to each step's values; **one typed `yes`** to
+the launch (step 3, section 7), which makes the repository, pushes it, sets its settings, lifts the pause and starts
+the first run; **the launch of your first bee**: a new session of your AI in an empty folder, where you paste
+`docs/join.md`'s trusted line with your project's name; that bee is your own account, your project's first volunteer,
+and what it meets tests the whole chain and improves the cutter and the judge; at step 4, one line for your machine's
+scheduler; at step 5, a « oui » and one command that merges the opening. Your AI does the rest, and asks you only what
+targets your project's goal and how a machine can judge it. **What you get at the end**: the line to share, the one of
+[join.md](join.md), "On a machine of yours, through Docker", with your project's name in it, posted with the warning of
+section 8 and the address of join.md.
+
 At every step your AI proposes a value for each choice, from its reading of your project and your machine, with one
 line on why; you answer « oui » to the set, or name the one to change. Every setting, its default and what changing it
 risks is in [settings-guide.md](settings-guide.md) (your AI opens it when you ask for « options avancées »); the

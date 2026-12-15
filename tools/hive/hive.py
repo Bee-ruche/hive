@@ -11652,6 +11652,28 @@ PROGRESS_PREREQUISITES = "Prerequisites: tools/hive/preflight.sh reads them, in 
 PROGRESS_LINES_MOST = 200  # (the doctor's MISSING and WRONG lines the page shows; the rest counted)
 
 
+JOIN_DOC = "docs/join.md"
+SHARE_SECTIONS = {"docker": "## On a machine of yours, through Docker", "trusted": "## The trusted line"}
+
+
+def share_line(registry, repository, way="docker"):
+    """The line a project's architect shares (docs/architect.md, "Your path, in five steps"): docs/join.md's own line of
+    that section, word for word, the project's name put in its one <owner/project>. A project's name the hive does not
+    take, or a section that holds other than one such line, is refused."""
+    if not isinstance(repository, str) or not REPO_NAME.fullmatch(repository) or set(repository.partition("/")[2]) <= {"."}:
+        raise HiveError("the project as owner/name")
+    text = (Path(registry) / JOIN_DOC).read_text(encoding="utf-8")
+    heading = SHARE_SECTIONS[way]
+    start = text.find("\n" + heading + "\n")
+    if start < 0:
+        raise HiveError(f"{JOIN_DOC}: no section {heading!r}")
+    end = text.find("\n## ", start + 1)
+    blocks = re.findall(r"\n```text\n(.*?)\n```\n", text[start:end if end >= 0 else len(text)], re.S)
+    if len(blocks) != 1 or "\n" in blocks[0] or blocks[0].count("<owner/project>") != 1 or "https://github.com/Bee-ruche/hive " not in blocks[0]:
+        raise HiveError(f"{JOIN_DOC}: the section {heading!r} does not hold one line naming <owner/project> once")
+    return blocks[0].replace("<owner/project>", repository)
+
+
 def progress_steps(out, seen):
     """The five steps (docs/architect.md, "Your path, in five steps"), each [(sub-step, state, (where, command or None))],
     from what the doctor said (out.lines) and read (seen): state done, todo, check (the doctor could not read it: run it

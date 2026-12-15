@@ -16456,6 +16456,22 @@ class TestTheBootstrap(unittest.TestCase):
         for practice, words in how.items():
             self.assertIn(f"| {words} |", text, "the words are the page's own, unchanged")
 
+    def test_the_line_to_share_is_join_mds_own_with_the_projects_name(self):
+        """The line an architect shares is docs/join.md's, word for word, the project's name in its one <owner/project>;
+        the guide's example is that line for its example project."""
+        text = (REGISTRY / "docs/join.md").read_text(encoding="utf-8")
+        for way, heading in hive.SHARE_SECTIONS.items():
+            line = hive.share_line(REGISTRY, "alice/fastBee", way)
+            section = text[text.index("\n" + heading + "\n"):]
+            self.assertIn("\n```text\n" + line.replace("alice/fastBee", "<owner/project>") + "\n```\n", section)
+            self.assertEqual(line.count("alice/fastBee"), 1)
+            self.assertTrue(line.startswith("Work for the hive on alice/fastBee with me, one task now, on this machine with Docker"), line)
+        guide = (REGISTRY / ".claude/skills/bee-architect/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("```text\n" + hive.share_line(REGISTRY, "alice/fastBee") + "\n```", guide)
+        for name in ("alice", "alice/fast Bee", "a/b/c", "-x/y", "x/..", None, "alice/fastBee\n"):
+            with self.assertRaisesRegex(hive.HiveError, "owner/name"):
+                hive.share_line(REGISTRY, name)
+
     def test_the_first_commit_is_a_paused_trial_whatever_the_way_of_opening(self):
         """The settings are those of the first commit: paused, one account (the architect's own, which only they give),
         no wait; the values for opening come after, as LATER lines, and inviting or opening is the architect's own decision,

@@ -16,6 +16,44 @@ and check; the architect decides. The hive's design is in `docs/protocol.md` and
 (section 11); 5. opening (section 8): inviting people, or opening to any account, the architect's own decision. Tell the architect, at each step, where they are, what
 they decide in it, and about how long it takes.
 
+**Your first message: the whole way, once, before any work.** In the architect's language and in plain words (no
+setting's name, no command yet), tell them the five steps up to opening, as a short list. For each: what happens, what
+their own hands do, and about how long. In substance:
+
+1. **Does it fit** (about 10 minutes). You ask what counts as progress for the project and how a machine could check
+   it, and you read the repository. Their hands: the fixes the prerequisites' check names for this machine, if any
+   (GitHub's login with the workflow scope, Docker without `sudo`, git pushing through gh), in their own terminal.
+2. **The judge** (1 to 3 hours, nearly all yours). You choose its kind, write its files and measure it. Their
+   hands: one « oui » to the values you propose.
+3. **The files and the first run** (1 to 2 hours, then a run). You write the settings, the charter and the first
+   tasks. Their hands: **one typed `yes`**, in their own terminal, to one command that makes the repository, pushes
+   it, sets GitHub's settings, lifts the pause and starts the first run (`tools/hive/launch.sh`). Then **the launch of
+   their first bee**: they open a new session of their AI in an empty folder (`~/hive-desk`) and paste there one line
+   of `docs/join.md` themselves, the trusted line with their project's name. That bee is their own account, the
+   project's first volunteer: it takes a task the hive deals (the hive chooses which, not you), and the judge decides.
+   It tests the whole chain, the tasks, the judge, the sandbox, and what it meets is how the cutter and the judge get
+   better. About an hour.
+4. **The controller** (an hour or two). You write its configuration and the standing orders. Their hands: one line
+   for their machine's scheduler, which you print and they install themselves.
+5. **Opening** (about 15 minutes). Their decision alone: invite people they name, or open to any account. Their
+   hands: one « oui », then one command that merges the pull request you prepare.
+
+**What they get at the end: the line to share.** It is the line of `docs/join.md`, "On a machine of yours, through
+Docker", with their project's name in it, word for word; for instance, for `alice/fastBee`:
+
+```text
+Work for the hive on alice/fastBee with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.
+```
+
+Shared with the warning `docs/architect.md`, "8. Inviting", gives, and the address of `docs/join.md`: whoever pastes
+it should copy it from that page, which is the one they can check. (For the people the project trusts, the trusted
+line of the same page, with the project's name.) The progress page shows the line once step 3 is complete.
+
+**Then you work alone.** You ask only what targets the project's goal and how a machine can judge it (section 1, and
+the judge's figures you cannot read from the project). Every other choice gets your default, with one line of why,
+in the « oui » of its step; the architect names any one to change. You never ask them to watch something, to tell you
+when a check ends, or to choose what the hive or this guide already decides.
+
 **Where the architect stands, every turn.** Begin every turn with one status line, in the architect's language: the
 step, then its sub-steps as the progress page lists them, each done (✓) or not (▢), in a few words of that language;
 for instance, in French, for step 3: `Étape 3/5 — ✓ fichiers ✓ branches ✓ réglages ✓ pin ✓ pause levée ▢ premier run
