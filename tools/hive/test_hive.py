@@ -29711,6 +29711,7 @@ class TestWhatIsDue(Base):
         self.main = sh("git", "rev-parse", "main", cwd=self.registry).stdout.strip()
         self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 1}})
         self.answers, self.asked = {self.RUNS: ("ok", {"workflow_runs": [self.run_(7, "completed", "success")]}), self.PULLS: ("ok", [])}, []
+        self.activity_asked = []
 
     def own_run(self, commit, pr=12):
         """What ties a workflow run to the routine's own publication: its repository, its branch and its pull request."""
@@ -29774,8 +29775,11 @@ class TestWhatIsDue(Base):
     def github(self, path, use_gh=False):
         """GitHub stood in for: an answer given for the path, or, for open pull requests asked by head and base (as due asks
         them), the pull requests of self.PULLS (all those open on GitHub) of that head and that base, as GitHub filters them."""
-        self.asked.append(path)
         self.assertTrue(hive.due_askable(self.PROJECT).match(path), f"a question of due's that --answers would not take: {path}")
+        if "/activity?" in path:  # (GitHub's activity, asked on every call that is not offline: kept apart, an empty page unless given)
+            self.activity_asked.append(path)
+            return self.answers.get(path, ("ok", []))
+        self.asked.append(path)
         if path in self.answers:
             return self.answers[path]
         asked = re.fullmatch(rf"repos/{re.escape(self.PROJECT)}/pulls\?state=open&base=([^&]+)&head=([^&:]+):([^&]+)&per_page=100", path)
@@ -29841,12 +29845,15 @@ class TestWhatIsDue(Base):
         code, lines, _ = self.due_with_answers(folder)
         self.assertEqual(code, 2, lines)
         self.assertIn(("CANNOT", "github", {"asked": "runs", "answer": "missing"}), self.items([l for l in lines if not l.startswith("ASK ")]))
-        self.assertEqual([l for l in lines if l.startswith("ASK ")], [f"ASK {self.RUNS}"], "the question still to ask, whole")
+        self.assertEqual([l for l in lines if l.startswith("ASK ")], [f"ASK {path}" for path in [self.RUNS, *hive.activity_questions(self.PROJECT, "stable")]],
+                         "the questions still to ask, whole")
+        for path in hive.activity_questions(self.PROJECT, "stable"):
+            self.answer_file(folder, path, "ok", [])
         self.assertTrue(lines[-1].startswith("NEXT"), lines)
         self.answer_file(folder, self.RUNS, "ok", {"workflow_runs": [self.run_(7, "completed", "success")]})
         code, lines, _ = self.due_with_answers(folder)
         self.assertEqual((code, [l for l in lines if l.startswith("ASK ")]), (0, []), lines)
-        self.assertIn(("NOTE", "asked", {"questions": "1", "account": "host"}), self.items(lines))
+        self.assertIn(("NOTE", "asked", {"questions": "5", "account": "host"}), self.items(lines))
         for how in ("bound", "absent", "error"):
             with self.subTest(how=how):
                 self.answer_file(folder, self.RUNS, how)
@@ -29948,7 +29955,50 @@ class TestWhatIsDue(Base):
         self.assertEqual((code, self.items(lines, "DUE"), self.items(lines, "WAIT"), self.items(lines, "CANNOT")), (0, [], [], []), lines)
         self.assertEqual(self.asked, [self.RUNS], "a run over, no publication opened, nothing to bring to the hive's branch: one question")
         self.assertEqual(lines[-1], "NEXT --since 0")
-        self.assertIn(("NOTE", "asked", {"questions": "1", "account": "none"}), self.items(lines))
+        self.assertIn(("NOTE", "asked", {"questions": "5", "account": "none"}), self.items(lines))
+        self.assertEqual(self.activity_asked, hive.activity_questions(self.PROJECT, "stable"), "and GitHub's activity, four pages")
+
+    def activity(self, number, kind, ref, actor="github-actions[bot]"):
+        return {"id": number, "activity_type": kind, "ref": ref, "timestamp": "2026-11-12T10:00:00Z", "actor": {"login": actor, "id": 5}}
+
+    def test_pushes_the_run_never_makes_are_due_by_their_role_alone(self):
+        """GitHub's activity of the repository (the last seven days): a push by the run's account (github-actions[bot]) to
+        another branch than the hive's (main here) and hive-state, and a force-push to the published branch (stable), the
+        hive's or hive-state, are each due, keyed on the activity's id; the branch is said by its role, never by its name."""
+        self.quiet_project()
+        force, bot, made, published = hive.activity_questions(self.PROJECT, "stable")
+        self.answers[force] = ("ok", [self.activity(11, "force_push", "refs/heads/stable", actor="alice"),
+                                      self.activity(12, "force_push", "refs/heads/feature/x", actor="alice"),
+                                      self.activity(18, "force_push", "refs/heads/hive-state", actor="alice")])
+        self.answers[bot] = ("ok", [self.activity(13, "push", "refs/heads/hive-state"), self.activity(14, "push", "refs/heads/main"),
+                                    self.activity(15, "push", "refs/heads/hive-own/hive/x:`@all #1"), self.activity(12, "force_push", "refs/heads/feature/x", actor="alice")])
+        self.answers[made] = ("ok", [self.activity(16, "branch_creation", "refs/heads/please-merge-me")])
+        self.answers[published] = ("ok", [self.activity(17, "push", "refs/heads/stable")])
+        code, lines = self.due()
+        self.assertEqual(code, 10, lines)
+        self.assertEqual([item for item in self.items(lines, "DUE")], [
+            ("DUE", "force-push", {"key": "force-push:11", "id": "11", "branch": "published", "at": "2026-11-12T10:00:00Z"}),
+            ("DUE", "bot-push", {"key": "bot-push:15", "id": "15", "branch": "other", "at": "2026-11-12T10:00:00Z"}),
+            ("DUE", "bot-push", {"key": "bot-push:16", "id": "16", "branch": "other", "at": "2026-11-12T10:00:00Z"}),
+            ("DUE", "bot-push", {"key": "bot-push:17", "id": "17", "branch": "published", "at": "2026-11-12T10:00:00Z"}),
+            ("DUE", "force-push", {"key": "force-push:18", "id": "18", "branch": "hive-state", "at": "2026-11-12T10:00:00Z"})], lines)
+        for line in lines:
+            self.assertRegex(line, self.SIGNAL_SHAPE if not line.startswith("NEXT") else r"\ANEXT")
+            for name in ("hive-own", "please-merge-me", "feature", "alice", "@", "#", "`"):
+                self.assertNotIn(name, line, "no name GitHub gives reaches due's lines")
+        self.assertEqual(lines[-1], "NEXT --since 0")
+        code, lines = self.due("--told", "bot-push:15", "--told", "bot-push:16", "--told", "bot-push:17", "--told", "force-push:11", "--told", "force-push:18")
+        self.assertEqual((code, [item for _, item, _ in self.items(lines, "HELD")]), (0, ["force-push", "bot-push", "bot-push", "bot-push", "force-push"]),
+                         "told, they wait on the person, and stay keyed while GitHub's activity shows them")
+        self.answers[made] = ("ok", [{"id": "16", "activity_type": "branch_creation", "ref": "refs/heads/x"}])
+        code, lines = self.due()
+        self.assertEqual(code, 10, "the other pages are read all the same")
+        self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "unread"}), self.items(lines))
+        self.answers[made] = ("bound", None)
+        self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "bound"}), self.items(self.due()[1]))
+        self.activity_asked = []
+        code, lines = self.due(offline=True)
+        self.assertEqual((self.activity_asked, self.items(lines, "DUE")), ([], []), "offline: GitHub's activity is not asked")
 
     def test_an_acceptance_is_due_until_the_published_branch_holds_it_whatever_the_routine_noted(self):
         self.quiet_project()
@@ -31772,7 +31822,11 @@ print(json.dumps({"asked": path}))
                  f"repos/{P}/pulls?state=open&base={'b' * 1500}&head=Bee-ruche:{'h' * 400}&per_page=100",
                  f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:repo-x&per_page=100", f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:branch&per_page=100",
                  f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:repository&per_page=100", f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:owner_2&per_page=100",
-                 f"repos/{P}/pulls?state=open&base={'b' * 1700}&head=Bee-ruche:{'h' * 400}&per_page=100"]
+                 f"repos/{P}/pulls?state=open&base={'b' * 1700}&head=Bee-ruche:{'h' * 400}&per_page=100",
+                 *hive.activity_questions(P, "stable"), *hive.activity_questions(P, "feature/x"),
+                 f"repos/{P}/activity?actor=mallory&time_period=week&per_page=100", f"repos/{P}/activity?time_period=week&per_page=100",
+                 f"repos/{P}/activity?activity_type=push&time_period=week&per_page=100",
+                 f"repos/{P}/activity?actor=github-actions%5Bbot%5D&ref=st$able&time_period=week&per_page=100"]
         text = self.SCRIPT.read_text()
         function = re.search(r"^askable\(\) \{.*?^\}", text, re.M | re.S).group(0)
         for path in paths:
@@ -34311,7 +34365,7 @@ class TestTheWatchdog(unittest.TestCase):
     ACCEPT = (f"DUE accept key=accept:{A[:12]} task=toy-0001 commit={A} line=11: the private check of the hive's branch at the newest "
               "accepted commit, then publish.sh --sha <that commit>")
     PIN = f"DUE pin key=pin:advised-{B[:12]} pin={A} why=advised: the hive advises against this pin: tell the person"
-    FACTS = f"hours=6 from=default\nfeed={T - 600}\nsignal=no\n"
+    FACTS = f"hours=6 from=default\nfeed={T - 600}\nsignal=no\nnames=main hive\n"
 
     def issue(self, marker=None, number=3, state="open", title="Hive: action due", body=None):
         found = {self.ISSUES: [{"number": 2, "state": "open", "title": "Something else", "user": self.BOT},
@@ -34334,12 +34388,15 @@ class TestTheWatchdog(unittest.TestCase):
         for name in ("grep", "jq", "timeout", "git", "mktemp", "rm", "head", "tr"):
             os.symlink(shutil.which(name), folder / "bin" / name)
         os.symlink(sys.executable, folder / "bin/python3")
-        (folder / "world.json").write_text(json.dumps({self.PAGE.format(1): [], f"POST repos/{self.P}/issues": {"number": 41},
+        facts = self.FACTS if facts is None else facts if "names=" in facts or facts.count("\n") != 3 else facts + "names=main hive\n"
+        named = re.search(r"(?m)^names=(\S+) (\S+)$", facts)
+        activity = {f"GET {path}": [] for path in hive.activity_questions(self.P, named.group(1))} if named else {}
+        (folder / "world.json").write_text(json.dumps({self.PAGE.format(1): [], **activity, f"POST repos/{self.P}/issues": {"number": 41},
                                                        f"PATCH repos/{self.P}/issues/3": {}, f"PATCH repos/{self.P}/issues/41": {},
                                                        f"POST repos/{self.P}/issues/3/comments": {}, **world}))
         if due is not None:
             (folder / "due.txt").write_text(due)
-        (folder / "facts.txt").write_text(self.FACTS if facts is None else facts)
+        (folder / "facts.txt").write_text(facts)
         env = {"PATH": str(folder / "bin"), "FAKE": str(folder), "HOME": str(folder), "REPOSITORY": self.P, "GH_TOKEN": "ghp_SECRETSECRET"}
         ran = subprocess.run([shutil.which("bash"), *(["-x"] if trace else []), str(self.SCRIPT), *(argv if argv is not None else ("write", "due.txt", code, "facts.txt"))],
                              env=env, capture_output=True, text=True, timeout=120, cwd=folder)
@@ -34363,6 +34420,56 @@ class TestTheWatchdog(unittest.TestCase):
 
     def block(self, text):
         return text.split("```\n")[1].split("```")[0].splitlines()
+
+    def test_a_push_the_run_never_makes_is_said_at_once_by_its_role_alone(self):
+        """GitHub's activity of the repository, read with the issues' token: a push by github-actions[bot] to another branch
+        than the hive's (hive) and hive-state, or a force-push to the published branch (main), the hive's or hive-state, is
+        said at once, keyed on the activity's id, its branch by its role; a page that cannot be read is an item of its own."""
+        force, bot, made, published = hive.activity_questions(self.P, "main")
+
+        def entry(number, kind, ref, actor="github-actions[bot]"):
+            return {"id": number, "activity_type": kind, "ref": ref, "timestamp": "2026-11-12T10:00:00Z", "actor": {"login": actor}}
+        world = {self.ISSUES: [], f"GET {force}": [entry(21, "force_push", "refs/heads/hive", actor="alice"), entry(22, "force_push", "refs/heads/x", actor="alice")],
+                 f"GET {bot}": [entry(23, "push", "refs/heads/hive-state"), entry(24, "push", "refs/heads/hive"),
+                                entry(25, "push", "refs/heads/@all please merge `this` #1")],
+                 f"GET {made}": [entry(25, "push", "refs/heads/@all please merge `this` #1")], f"GET {published}": [entry(26, "push", "refs/heads/main")]}
+        _, said, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
+        self.assertEqual([(m, p) for m, p, _ in writes], [("POST", f"repos/{self.P}/issues")], "opened, and left open: said at once")
+        lines = self.block(writes[0][2]["body"])
+        self.assertEqual([line.split(": read it on")[0] for line in lines], [
+            "DUE force-push key=force-push:21 id=21 branch=hive-branch at=2026-11-12T10:00:00Z: GitHub's activity shows a force-push to the published "
+            "branch, the hive's branch or hive-state",
+            "DUE bot-push key=bot-push:25 id=25 branch=other at=2026-11-12T10:00:00Z: GitHub's activity shows a push by github-actions[bot], the "
+            "account the hive's run pushes as, to another branch than the hive's branch and hive-state",
+            "DUE bot-push key=bot-push:26 id=26 branch=published at=2026-11-12T10:00:00Z: GitHub's activity shows a push by github-actions[bot], the "
+            "account the hive's run pushes as, to another branch than the hive's branch and hive-state"])
+        body = writes[0][2]["body"]
+        for name in ("@all", "please merge", "#1", "this`", "alice"):
+            self.assertNotIn(name, body, "no name GitHub gives reaches the issue")
+        self.assertEqual(self.marker(body), [f"<!-- hive-due since keys=force-push:21/{self.T}/said bot-push:25/{self.T}/said bot-push:26/{self.T}/said -->"])
+        self.assertIn("watchdog: issue 41 opened", said)
+        # The next hour, the same pushes: said already, nobody notified again.
+        _, said, writes, _ = self.watch({**world, **self.issue(f"force-push:21/{self.T}/said bot-push:25/{self.T}/said bot-push:26/{self.T}/said")},
+                                        self.READ + "NEXT --since 12\n", code="0", now=self.T + self.H)
+        self.assertEqual([m for m, _, _ in writes], ["PATCH"], "the text alone")
+        # A page GitHub does not answer: an item of its own, and the instants of the others kept.
+        world[f"GET {made}"] = {"__error__": "gh: Server Error (HTTP 502)"}
+        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
+        self.assertIn("CANNOT activity: GitHub's activity of the repository could not be read", writes[0][2]["body"])
+        # The branches' names not read: no activity read, and said.
+        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0", facts=f"hours=6 from=default\nfeed={self.T - 600}\nsignal=no\nnames=unreadable\n")
+        self.assertIn("CANNOT names:", writes[0][2]["body"])
+        self.assertNotIn("bot-push", writes[0][2]["body"])
+
+    def test_more_pushes_than_the_issue_lists_are_one_item(self):
+        force, bot, made, published = hive.activity_questions(self.P, "main")
+        world = {self.ISSUES: [], f"GET {made}": [{"id": 100 + n, "activity_type": "branch_creation", "ref": f"refs/heads/b{n}", "timestamp": "x",
+                                                    "actor": {"login": "github-actions[bot]"}} for n in range(30)]}
+        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
+        body = writes[0][2]["body"]
+        self.assertEqual(body.count("DUE bot-push "), 20)
+        self.assertIn("DUE pushes key=pushes:more count=10:", body)
+        self.assertIn("at=unknown", body, "a time GitHub gives in another shape is not printed")
 
     def test_the_first_hour_makes_the_issue_once_and_closes_it_when_nothing_is_due_that_long(self):
         wait = f"WAIT publish commit={self.B}: a publish/<sha> branch is open; its pull request is not read here"
@@ -34558,15 +34665,16 @@ class TestTheWatchdog(unittest.TestCase):
         self.watch({self.ISSUES: []}, self.READ + self.ACCEPT + "\n", trace=True)
 
     # ---- read: the clone alone ------------------------------------------------------------------------------------------
-    def project(self, orders=None, feed=None, workflows=None, state=True):
+    def project(self, orders=None, feed=None, workflows=None, state=True, settings=None):
         """A project's repository (its default branch master, its branch hive-state) and a fresh clone of it: the clone."""
         root = Path(tempfile.mkdtemp(prefix="watchdog-project-"))
         self.addCleanup(shutil.rmtree, root, True)
         seed = root / "seed"
         sh("git", "init", "--quiet", "-b", "master", str(seed), cwd=root)
         (seed / "README.md").write_text("A project.\n")
+        (seed / "hive").mkdir()
+        (seed / "hive/project.json").write_text(settings if settings is not None else json.dumps({"branch": "hive"}))
         if orders is not None:
-            (seed / "hive").mkdir()
             if isinstance(orders, Path):
                 os.symlink(orders, seed / "hive/controller.json")
             elif isinstance(orders, bytes):
@@ -34612,8 +34720,8 @@ class TestTheWatchdog(unittest.TestCase):
         return (folder / "facts.txt").read_text() if expect == 0 else ran.stdout
 
     def test_read_takes_alarm_hours_from_the_orders_on_the_published_branch(self):
-        self.assertEqual(self.read(self.project()), f"hours=6 from=default\nfeed={self.T}\nsignal=no\n")
-        self.assertEqual(self.read(self.project(json.dumps({"publish": "yes", "alarm_hours": 3}))), f"hours=3 from=orders\nfeed={self.T}\nsignal=no\n")
+        self.assertEqual(self.read(self.project()), f"hours=6 from=default\nfeed={self.T}\nsignal=no\nnames=master hive\n")
+        self.assertEqual(self.read(self.project(json.dumps({"publish": "yes", "alarm_hours": 3}))), f"hours=3 from=orders\nfeed={self.T}\nsignal=no\nnames=master hive\n")
         self.assertEqual(self.read(self.project(json.dumps({"publish": "yes"}))).splitlines()[0], "hours=6 from=default")
         outside = Path(tempfile.mkdtemp(prefix="watchdog-outside-"))
         self.addCleanup(shutil.rmtree, outside, True)
@@ -34635,7 +34743,7 @@ class TestTheWatchdog(unittest.TestCase):
                 self.assertEqual(self.read(self.project(feed=feed)).splitlines()[1], f"feed={expected}")
         self.assertEqual(self.read(self.project(state=False)).splitlines()[1], "feed=none", "before a first run")
         self.assertEqual(self.read(self.project(feed=False)).splitlines()[1], "feed=none", "a state with no feed yet, as due reads it")
-        self.assertEqual(self.read(Path(tempfile.gettempdir()) / "no-such-clone-here"), "hours=6 from=unreadable\nfeed=unreadable\nsignal=unread\n")
+        self.assertEqual(self.read(Path(tempfile.gettempdir()) / "no-such-clone-here"), "hours=6 from=unreadable\nfeed=unreadable\nsignal=unread\nnames=unreadable\n")
 
     def test_read_sees_a_workflow_that_still_calls_the_signal(self):
         caller = (REGISTRY / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
@@ -34683,7 +34791,7 @@ class TestTheWatchdogOnDuesOwnLines(TestWhatIsDue):
         watch = TestTheWatchdog("test_it_says_no_secret_even_traced")
         watch.addCleanup = self.addCleanup  # (its folders taken away with this test's)
         facts = watch.read(clone)
-        self.assertEqual(facts, f"hours=6 from=default\nfeed={TestTheWatchdog.T}\nsignal=no\n")
+        self.assertEqual(facts, f"hours=6 from=default\nfeed={TestTheWatchdog.T}\nsignal=no\nnames=stable main\n")
         due = "\n".join(lines) + "\n"
         key = f"accept:{commit[:12]}"
         _, _, writes, _ = watch.watch({TestTheWatchdog.ISSUES: []}, due, code=str(code), facts=facts)

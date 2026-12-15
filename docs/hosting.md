@@ -304,7 +304,10 @@ past and never counted (the fifth page full, whatever it holds: `state=checks-ma
 go on beyond it). A check is proven only
 where the published branch's ruleset requires it: GitHub's « mergeable » holds it there. The published branch brought
 to the hive's asks no check, as its commits already passed the published branch's rules; the workflow's state is
-asked only when the feed looks stale. A quiet tick asks one question; one with a publication open, about five. `--offline` asks
+asked only when the feed looks stale. And four pages of GitHub's activity of the repository over the last seven days
+(the force-pushes; the activity of `github-actions[bot]`, the account the run pushes as; its branches made; its pushes
+to the published branch), read for the pushes the hive's run never makes. A quiet tick asks five questions; one with a
+publication open, about nine. `--offline` asks
 none: no window, no pull request, no run is read, and a publication opened stays due (`publish state=open`) until it is
 published.
 
@@ -326,7 +329,10 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   acceptance gave it back as out of reach: the tally's `released_by_all`; it may be one account, so a person decides), `trouble` (a refusal of
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run of the same branch
-  waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
+  waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `bot-push` (a push or a branch made by `github-actions[bot]` to another branch than the hive's and `hive-state`, as
+  GitHub's activity shows it), `force-push` (a force-push to the published branch, the hive's or `hive-state`): each
+  keyed on the activity's id, the branch by its role alone (`published`, `hive-branch`, `hive-state`, `other`), told to
+  the person, who reads it on the repository's activity page; `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
   with the workflow's state), `pin` (each pin the caller names: the hive advises against it, `why=hole` from `hive/pins.json` on its
   main, found first; the pin is no commit of the hive's main, `why=offmain`; it is older than the file's `advised`,
   `why=advised`; these three due offline too; or
@@ -1147,8 +1153,8 @@ has three steps:
    does not hold, and checks out that commit.
 2. With no token, it clones the project with no account and runs `python3 -I tools/hive/hive.py due --offline`, which
    asks GitHub nothing. Then `tools/hive/watchdog.sh read` reads the clone with git alone: `alarm_hours` on the
-   published branch, the time `generated_at` of `feed.json` on `hive-state`, and whether a workflow of the published
-   branch still calls the signal.
+   published branch, the time `generated_at` of `feed.json` on `hive-state`, whether a workflow of the published
+   branch still calls the signal, and the names of the published branch and of the hive's branch.
 3. The step with the token runs `tools/hive/watchdog.sh write`, with `gh` alone. It finds the issue as the first one `github-actions[bot]`
    made under that title, no pull request: asked by its maker (`creator=github-actions%5Bbot%5D`, which GitHub answered
    with that account's issues when tried, 12 December 2026), then, if that finds none, through every issue and pull
@@ -1168,6 +1174,16 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
 - **No run wrote the feed for `alarm_hours`:** a line `DUE stale key=stale:<seconds>` is said at once. That covers
   failing runs, a disabled workflow and a broken chain of runs. A newer feed changes the key, so if runs stop again it
   speaks again.
+- **A push the hive's run never makes:** the step with the token also reads GitHub's activity of the repository over
+  the last seven days (`repos/<owner/name>/activity`: the force-pushes, the activity of `github-actions[bot]`, the
+  account the run pushes as, its branches made, its pushes to the published branch). A push by that account to
+  another branch than the hive's and `hive-state` is a line `DUE bot-push key=bot-push:<id>`, a force-push to the
+  published branch, the hive's or `hive-state` a line `DUE force-push key=force-push:<id>`, each said at once, with
+  the activity's id, the branch by its role (`published`, `hive-branch`, `hive-state`, `other`; never the name GitHub
+  gives) and its time. The words say what was seen and where to read it (the repository's activity page). Twenty such
+  lines at most, then one `DUE pushes key=pushes:more`. An activity that cannot be read is `CANNOT activity`; branches'
+  names that `read` could not take from the clone, `CANNOT names`. `hive.py due` reads the same four pages ("What is
+  due").
 - **Nothing due that long:** the issue is closed. Its text changes only when what is due changes, and that notifies
   nobody.
 - **A reading that failed:** it is an item of its own, due from the hour it was first seen. That is a CANNOT line of

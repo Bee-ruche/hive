@@ -12,7 +12,9 @@
 #   watchdog.sh write <due's output, a file> <due's exit code> <that file>     the issue opened, kept, commented on or closed
 #
 # « read » takes no token and asks GitHub nothing: it reads the clone with git alone. « write » is run in a step of its
-# own, handed the token of the issues: it reads due's lines alone, each in due's own shape (a level, an item, name=value
+# own, handed the token of the issues: it reads GitHub's activity of the repository (a push by the account the run pushes
+# as to another branch than the hive's and hive-state, a force-push to the published branch, the hive's or hive-state:
+# each said at once, its branch by its role alone), and due's lines alone, each in due's own shape (a level, an item, name=value
 # fields of the hive's own characters, then a hint in printable ASCII with no backquote, « @ » or « # »), and the file
 # « read » wrote, each line in its own fixed shape; no word a member, a candidate or a pull request wrote reaches the
 # issue, and nothing in it mentions an account or links an issue. What it keeps from one hour to the next is in the
@@ -37,11 +39,13 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=
 TITLE="Hive: action due"
 HOURS=6 HOURS_MOST=168  # alarm_hours when the orders say nothing, and the most they may say (a week)
 KEYS_MOST=150           # the most keys the issue keeps (due prints far fewer): more fails the job, never drops a key's instant
+PUSHES_MOST=20          # the most pushes outside the hive's branches the issue lists one by one (then one key for the rest)
 PAGES_MOST=30           # the pages of 100 issues and pull requests read to find the issue, when GitHub's filter by its maker finds none
 ORDERS_BYTES=65536 WORKFLOW_BYTES=$((1 << 20)) FEED_BYTES=$((16 << 20))
 # (No bash pattern here repeats more than 255 times: Git Bash's engine refuses such a count; lengths are bounded apart.)
 KEY='[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}'
 fail() { echo "::error::watchdog: $*"; exit 1; }
+name_ok() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ && ! "$1" =~ \.\. ]]; }  # (a branch's name of the shape the hive takes)
 
 iso() {  # iso VAR <seconds since 1970>: the instant as the ledger writes it, in UTC (bash's own clock format)
   printf -v "$1" '%(%Y-%m-%dT%H:%M:%SZ)T' "$2"
@@ -66,7 +70,7 @@ read_clone() {
     [[ "$size" =~ ^[0-9]{1,12}$ ]] && [ "$size" -le "$3" ] || return 2
     timeout 60 git -C "$clone" cat-file blob "$id" > "$scratch/blob" 2>/dev/null || return 2
   }
-  published="" from=unreadable feed=unreadable signal=unread  # (unread: no clone to read; unreadable: a file not read)
+  published="" from=unreadable feed=unreadable signal=unread names=unreadable  # (unread: no clone to read; unreadable: a file not read)
   if [ -n "$clone" ]; then
     published="$(timeout 60 git -C "$clone" rev-parse --verify --quiet 'refs/remotes/origin/HEAD^{commit}' 2>/dev/null)" || published=""
   fi
@@ -109,6 +113,24 @@ else:
       done < "$scratch/listed"
     fi
   fi
+  # The branches' names, for write's reading of GitHub's activity: the published one (the clone's origin/HEAD) and the
+  # hive's (« branch » in hive/project.json there, main when it says none), each of the shape the hive takes, or unreadable.
+  if [[ "$published" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
+    head="$(timeout 60 git -C "$clone" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)" || head=""
+    head="${head#refs/remotes/origin/}"
+    if blob "$published" hive/project.json "$ORDERS_BYTES"; then
+      got="$(timeout 120 python3 -I -c '
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        settings = json.load(f)
+except (ValueError, RecursionError, OSError):
+    settings = None
+branch = settings.get("branch", "main") if isinstance(settings, dict) else None
+print(branch if isinstance(branch, str) else "unreadable")' "$scratch/blob" 2>/dev/null)" || got=unreadable
+      if name_ok "$head" && name_ok "$got" && [ "$head" != "$got" ]; then names="$head $got"; fi
+    fi
+  fi
   # The feed's time, on the state's branch: none before a first run; a time unread, or more than an hour ahead, is unreadable.
   if [ -n "$clone" ]; then
     if ! timeout 60 git -C "$clone" rev-parse --verify --quiet 'refs/remotes/origin/hive-state^{commit}' > /dev/null 2>&1; then
@@ -136,7 +158,7 @@ print(int(at.replace(tzinfo=dt.timezone.utc).timestamp()) if at is not None and 
       esac
     fi
   fi
-  printf 'hours=%s from=%s\nfeed=%s\nsignal=%s\n' "$HOURS" "$from" "$feed" "$signal" > "$facts" || fail "the file could not be written: $facts"
+  printf 'hours=%s from=%s\nfeed=%s\nsignal=%s\nnames=%s\n' "$HOURS" "$from" "$feed" "$signal" "$names" > "$facts" || fail "the file could not be written: $facts"
   echo "watchdog: alarm_hours $HOURS ($from); the feed's time: $feed; a workflow that calls the signal: $signal"
   exit 0
 }
@@ -157,7 +179,7 @@ trap 'rm -f "$scratch_err"' EXIT
 
 keys=()
 lines=()
-declare -A line_of=() since_of=() said_of=() before_since=() before_said=()
+declare -A line_of=() since_of=() said_of=() before_since=() before_said=() at_once=() counted=()
 add() {  # add KEY LINE: an item due now, in the order read (a key seen twice keeps its first line)
   [ -n "${line_of[$1]+x}" ] && return 0
   keys+=("$1")
@@ -167,7 +189,7 @@ notes=""
 partial=""
 
 # What read wrote: three lines of fixed shapes; anything else is a failed reading, an item of its own.
-feed="" signal=""
+feed="" signal="" names=unreadable
 got_facts=0
 if [ -f "$facts" ] && [ ! -L "$facts" ]; then
   while IFS= read -r said || [ -n "$said" ]; do
@@ -179,6 +201,8 @@ if [ -f "$facts" ] && [ ! -L "$facts" ]; then
       feed="${BASH_REMATCH[1]}"; got_facts=$((got_facts + 1))
     elif [[ "$said" =~ ^signal=(yes|no|unreadable|unread)$ ]]; then
       signal="${BASH_REMATCH[1]}"; got_facts=$((got_facts + 1))
+    elif [[ "$said" =~ ^names=(unreadable|[A-Za-z0-9][A-Za-z0-9._/-]{0,99}\ [A-Za-z0-9][A-Za-z0-9._/-]{0,99})$ ]]; then
+      names="${BASH_REMATCH[1]}"; got_facts=$((got_facts + 1))
     else
       got_facts=-9
     fi
@@ -188,7 +212,7 @@ fi
 # instants this watchdog keeps; nothing would ever alarm. Say it loudly, and write nothing.
 [ "$signal" != yes ] || fail "a workflow of the project still calls Bee-ruche/hive's signal.yml, which writes the same issue after each run: take that job out of the caller (docs/hosting.md, \"The watchdog: one issue, kept by the hour\"); the issue is left as it is"
 [ "$signal" != unreadable ] || fail "a file of the project's .github/workflows/ on the published branch could not be read (a link, a folder, more than a MiB), so whether it still calls Bee-ruche/hive's signal.yml, a second writer of the same issue, is not known: the issue is left as it is"
-if [ "$got_facts" != 3 ]; then
+if [ "$got_facts" != 4 ]; then
   add "cannot:facts" "CANNOT facts: the watchdog's own reading of the clone (alarm_hours, the feed's time) is missing or of another shape: the job's log says why"
   feed=""
 fi
@@ -240,6 +264,55 @@ case "$feed" in
       since_of[stale:$feed]="$feed"
     fi ;;
 esac
+# GitHub's activity of the repository, the last seven days: a push by the account the hive's run pushes as
+# (github-actions[bot]) to another branch than the hive's and hive-state, and a force-push to the published branch, the
+# hive's or hive-state (hive.py due_pushes reads the same four pages). Each is said at once, its key the activity's id;
+# a branch is said by its role alone, never by the name GitHub gives; at most PUSHES_MOST keys, then one for the rest.
+if [ "$names" = unreadable ]; then
+  add "cannot:names" "CANNOT names: the published branch or the hive's branch could not be read from the clone: GitHub's activity is not read this hour"
+else
+  read -r pub hivebranch <<<"$names"
+  bot="github-actions%5Bbot%5D" window="time_period=week&per_page=100" pushes=0
+  for question in "activity_type=force_push&$window" "actor=$bot&$window" "actor=$bot&activity_type=branch_creation&$window" "actor=$bot&ref=$pub&$window"; do
+    if ! got="$("$gh" api --method GET "repos/$REPOSITORY/activity?$question" --jq '.[] | "\(.id) \(.activity_type) \(.timestamp) \(.actor.login // "-") \(.ref)"' 2>"$scratch_err")"; then
+      add "cannot:activity" "CANNOT activity: GitHub's activity of the repository could not be read: pushes outside the hive's branches are not looked for this hour"
+      continue
+    fi
+    while read -r id type at actor ref; do
+      [ -n "$id" ] || continue
+      if ! [[ "$id" =~ ^[1-9][0-9]{0,19}$ && "$type" =~ ^[a-z_]{1,40}$ ]]; then
+        add "cannot:activity" "CANNOT activity: GitHub's activity of the repository could not be read: pushes outside the hive's branches are not looked for this hour"
+        continue
+      fi
+      [[ "$at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || at=unknown
+      case "$ref" in
+        "refs/heads/$pub") role=published ;;
+        "refs/heads/$hivebranch") role=hive-branch ;;
+        refs/heads/hive-state) role=hive-state ;;
+        *) role=other ;;
+      esac
+      for item in bot-push force-push; do
+        case "$item" in
+          bot-push) [ "$actor" = "github-actions[bot]" ] && [ "$role" != hive-branch ] && [ "$role" != hive-state ] || continue
+                    hint="GitHub's activity shows a push by github-actions[bot], the account the hive's run pushes as, to another branch than the hive's branch and hive-state: read it on the repository's activity page" ;;
+          force-push) [ "$type" = force_push ] && [ "$role" != other ] || continue
+                      hint="GitHub's activity shows a force-push to the published branch, the hive's branch or hive-state: read it on the repository's activity page" ;;
+        esac
+        [ -z "${counted[$item:$id]+x}" ] || continue
+        counted[$item:$id]=1
+        pushes=$((pushes + 1))
+        if [ "$pushes" -le "$PUSHES_MOST" ]; then
+          add "$item:$id" "DUE $item key=$item:$id id=$id branch=$role at=$at: $hint"
+          at_once[$item:$id]=1
+        fi
+      done
+    done <<<"$got"
+  done
+  if [ "$pushes" -gt "$PUSHES_MOST" ]; then
+    add "pushes:more" "DUE pushes key=pushes:more count=$((pushes - PUSHES_MOST)): more such pushes in GitHub's activity than this issue lists: the repository's activity page shows them all"
+    at_once[pushes:more]=1
+  fi
+fi
 for key in "${keys[@]}"; do
   case "$key" in cannot:*) partial=1 ;; esac
 done
@@ -321,7 +394,7 @@ overdue=() fresh=() kept=()
 for key in "${keys[@]}"; do
   at="${before_since[$key]:-${since_of[$key]:-$now}}"
   since_of[$key]="$at"
-  if [ $((now - at)) -ge $((HOURS * 3600)) ]; then
+  if [ $((now - at)) -ge $((HOURS * 3600)) ] || [ -n "${at_once[$key]:-}" ]; then  # (a push the run never makes: said at once)
     overdue+=("$key")
     [ -n "${before_said[$key]:-}" ] || fresh+=("$key")
     said_of[$key]=1
@@ -342,7 +415,7 @@ for said in "${lines[@]}"; do block="$block$said"$'\n'; done
 block="$block$notes"
 mark="<!-- hive-due since keys=${kept[*]} -->"
 [ "${#mark}" -le 24000 ] || fail "the line of instants would be too long for the issue: the issue is left as it is"
-intro="What is due on this project, as the hive's watchdog reads it each hour from the project's clone alone (hive.py due, offline; docs/hosting.md in Bee-ruche/hive, \"The watchdog: one issue, kept by the hour\"). This issue is opened, reopened or commented on only when an item has been due longer than $HOURS hours (alarm_hours, in hive/controller.json), or when no run wrote the feed for that long; it is closed when nothing has. Its text changes when what is due changes, which notifies nobody."
+intro="What is due on this project, as the hive's watchdog reads it each hour from the project's clone (hive.py due, offline) and from GitHub's activity of the repository (docs/hosting.md in Bee-ruche/hive, \"The watchdog: one issue, kept by the hour\"). This issue is opened, reopened or commented on only when an item has been due longer than $HOURS hours (alarm_hours, in hive/controller.json), when no run wrote the feed for that long, or at once when the activity shows a push the hive's run never makes; it is closed when nothing has. Its text changes when what is due changes, which notifies nobody."
 if [ "${#keys[@]}" = 0 ] && [ -z "$block" ]; then
   text="$intro"$'\n\n'"Nothing is due."$'\n\n'"$mark"
 else

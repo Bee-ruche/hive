@@ -14256,7 +14256,9 @@ def due_askable(project):
     return re.compile(rf"(?=[\s\S]{{1,2000}}\Z)(?![\s\S]*:(?:owner|repo|branch)(?![A-Za-z0-9_]))repos/{name}/(?:actions/runs/[0-9]{{1,20}}/jobs\?per_page=100|pulls/[0-9]{{1,10}}"
                       rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&per_page=100&page=[0-9]{{1,2}}"
                       rf"|actions/workflows/[A-Za-z0-9._-]{{1,100}}(?:/runs\?branch={value}&per_page=[0-9]{{1,3}})?"
-                      rf"|pulls\?state=open&base={value}&head=[A-Za-z0-9._/%:-]+&per_page=100)\Z")
+                      rf"|pulls\?state=open&base={value}&head=[A-Za-z0-9._/%:-]+&per_page=100"
+                      rf"|activity\?(?:activity_type=force_push|actor=github-actions%5Bbot%5D(?:&activity_type=branch_creation|&ref={value})?)"
+                      r"&time_period=week&per_page=100)\Z")
 
 
 class DueAnswers:
@@ -14634,6 +14636,72 @@ def pin_reading(registry, pin, main, at):
         return due("old", f"pin:old:{pin[:12]}", f"the pin is {DUE_PIN_DAYS} days or more behind the hive's main", fields + [("to", main)])
     return {"level": "note", "why": None, "fields": fields, "key": None, "unread": unread,
             "hint": "the hive's main moved past the pin (tools or docs alone, and not long ago): nothing to do before a review"}
+
+
+# What GitHub's activity of the project's repository shows of pushes the hive's run never makes (due_pushes; the
+# watchdog reads the same: tools/hive/watchdog.sh): a push by the run's account (github-actions[bot]) to another branch
+# than the hive's and hive-state, and a force-push to the published branch, the hive's or hive-state. Each of the last
+# seven days, on four pages GitHub filters: the force-pushes; the run's account's activity; its branches made; its
+# pushes to the published branch (the run's account pushes hive-state every run, so its own page may hold no more).
+RUN_ACCOUNT = "github-actions[bot]"
+ACTIVITY_WINDOW = "time_period=week&per_page=100"
+
+
+def activity_questions(project, published):
+    """The four questions due_pushes asks of GitHub's activity of the project's repository."""
+    bot = urllib.parse.quote(RUN_ACCOUNT, safe="")
+    return [f"repos/{project}/activity?activity_type=force_push&{ACTIVITY_WINDOW}",
+            f"repos/{project}/activity?actor={bot}&{ACTIVITY_WINDOW}",
+            f"repos/{project}/activity?actor={bot}&activity_type=branch_creation&{ACTIVITY_WINDOW}",
+            f"repos/{project}/activity?actor={bot}&ref={urllib.parse.quote(published, safe='/')}&{ACTIVITY_WINDOW}"]
+
+
+def push_findings(entries, published, branch):
+    """{key: (item, id, which branch, instant)} of GitHub's activity entries (a list of its answers' entries) for a push
+    the hive's run never makes: « bot-push » a push or a branch made by RUN_ACCOUNT to another branch than `branch` and
+    hive-state; « force-push » a force-push to `published`, `branch` or hive-state, by anyone. The branch is said by its
+    role alone (published, hive-branch, hive-state, other): a name GitHub gives is never printed. None when an entry does
+    not read."""
+    roles = {f"refs/heads/{published}": "published", f"refs/heads/{branch}": "hive-branch", f"refs/heads/{STATE_BRANCH}": "hive-state"}
+    found = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or type(entry.get("id")) is not int or entry["id"] <= 0 or not isinstance(entry.get("ref"), str) \
+                or not isinstance(entry.get("activity_type"), str):
+            return None
+        actor = entry.get("actor").get("login") if isinstance(entry.get("actor"), dict) else None
+        at = entry["timestamp"] if isinstance(entry.get("timestamp"), str) and stamp(entry["timestamp"]) else "unknown"
+        role = roles.get(entry["ref"], "other")
+        if actor == RUN_ACCOUNT and role not in ("hive-branch", "hive-state"):
+            found[f"bot-push:{entry['id']}"] = ("bot-push", entry["id"], role, at)
+        if entry["activity_type"] == "force_push" and role != "other":
+            found[f"force-push:{entry['id']}"] = ("force-push", entry["id"], role, at)
+    return found
+
+
+def due_pushes(out, project, published, branch, asked, use_gh):
+    """The pushes the hive's run never makes, as GitHub's activity shows them over the last seven days (push_findings):
+    one DUE line each (bot-push, force-push), its key the activity's id, its words neutral: what was seen and where to
+    read it. CANNOT github when a page cannot be read."""
+    found, unread = {}, None
+    for path in activity_questions(project, published):
+        how, data = due_api(asked, path, use_gh)
+        seen = push_findings(data, published, branch) if how == "ok" and isinstance(data, list) else None
+        if seen is None:
+            unread = how if how != "ok" else "unread"
+            continue
+        found.update(seen)
+    if unread is not None:
+        out.say("CANNOT", "github", [("asked", "activity"), ("answer", unread)], "GitHub's activity of the repository could not be read: "
+                "pushes outside the hive's branches are not looked for this time")
+    hints = {"bot-push": "GitHub's activity shows a push by github-actions[bot], the account the hive's run pushes as, to another branch "
+                         "than the hive's branch and hive-state: read it on the repository's activity page, and tell the person",
+             "force-push": "GitHub's activity shows a force-push to the published branch, the hive's branch or hive-state: read it on the "
+                           "repository's activity page, and tell the person"}
+    for key, (item, number, role, at) in sorted(found.items(), key=lambda pair: pair[1][1])[:DUE_SAME_MOST]:
+        out.say("DUE", item, [("id", number), ("branch", role), ("at", at)], hints[item], key=key)
+    if len(found) > DUE_SAME_MOST:
+        out.say("NOTE", "pushes", [("more", len(found) - DUE_SAME_MOST)], "more such pushes in GitHub's activity: each comes once those "
+                "before it are told")
 
 
 def cmd_due(args):
@@ -15068,6 +15136,8 @@ def due(out, args, project, repo):
                 out.say("CANNOT" if reading["level"] == "cannot" else "NOTE", "pin", reading["fields"], reading["hint"])
     elif pins:
         out.say("CANNOT", "pin", hint="the hive's own clone here cannot tell how far the pin is behind its main (fetch Bee-ruche/hive's main)")
+    if not args.offline:
+        due_pushes(out, project, seen.published, branch, asked, args.gh)
     if asked:
         out.say("NOTE", "asked", [("questions", len(asked)), ("account", "host" if isinstance(args.gh, DueAnswers) else "gh" if args.gh else "none")])
     untold = [line for line, _, _ in trouble if f"trouble:{line}" not in out.told]
