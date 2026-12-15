@@ -34884,6 +34884,15 @@ class TestTheWatchdog(unittest.TestCase):
         world[f"GET {made}"] = {}
         _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
         self.assertIn("CANNOT activity:", writes[0][2]["body"], "an answer that is no list")
+        world[f"GET {made}"] = []
+        world[f"GET {force}"] = [entry(3000 + n, "force_push", "refs/heads/feature", actor="alice") for n in range(5001)]
+        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
+        self.assertIn("CANNOT activity:", writes[0][2]["body"], "more than ACTIVITY_MOST entries for one question")
+        world[f"GET {force}"] = [{**entry(43, "force_push", "refs/heads/main"), "timestamp": "", "actor": {"login": ""}}, {**entry(44, "force_push", ""), "actor": {}}]
+        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
+        body = writes[0][2]["body"]
+        self.assertIn("key=force-push:43 id=43 branch=published at=unknown", body, "an empty time or login shifts no field")
+        self.assertIn("CANNOT activity:", body, "an empty ref is an entry of another shape")
 
     def test_the_first_hour_makes_the_issue_once_and_closes_it_when_nothing_is_due_that_long(self):
         wait = f"WAIT publish commit={self.B}: a publish/<sha> branch is open; its pull request is not read here"

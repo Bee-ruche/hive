@@ -41,7 +41,7 @@ HOURS=6 HOURS_MOST=168  # alarm_hours when the orders say nothing, and the most 
 KEYS_MOST=150           # the most keys the issue keeps (due prints far fewer): more fails the job, never drops a key's instant
 PUSHES_MOST=20          # the most pushes outside the hive's branches the issue lists one by one (then one key for the rest)
 ACTIVITY_PAGE=100       # the entries of one page of GitHub's activity asked (its most)
-ACTIVITY_MOST=5000      # the entries of one question's pages read at most (a week of the run's pushes is some hundreds)
+ACTIVITY_MOST=5000      # more entries for one question is CANNOT (a week of the run's pushes is some hundreds)
 PAGES_MOST=30           # the pages of 100 issues and pull requests read to find the issue, when GitHub's filter by its maker finds none
 ORDERS_BYTES=65536 WORKFLOW_BYTES=$((1 << 20)) FEED_BYTES=$((16 << 20))
 # (No bash pattern here repeats more than 255 times: Git Bash's engine refuses such a count; lengths are bounded apart.)
@@ -273,7 +273,7 @@ esac
 # due_pushes asks the same four questions, ACTIVITY_BOT). Each is said at once, its key the activity's id; a branch is
 # said by its role alone, never by the name GitHub gives; the force-pushes first, then the newest, PUSHES_MOST keys,
 # then one for the rest, their count in its key. Every page of each question is read (gh --paginate: the whole week,
-# under the issues' token), ACTIVITY_MOST entries at most; an entry of another shape is CANNOT.
+# under the issues' token); more than ACTIVITY_MOST entries for one question, or an entry of another shape, is CANNOT.
 if [ "$names" = unreadable ]; then
   add "cannot:names" "CANNOT names: the published branch or the hive's branch could not be read from the clone: GitHub's activity is not read this hour"
 else
@@ -281,7 +281,7 @@ else
   bot="github-actions%5Bbot%5D" window="time_period=week&per_page=$ACTIVITY_PAGE" pushes_seen=()
   unread="CANNOT activity: GitHub's activity of the repository could not be read whole: pushes outside the hive's branches are not all looked for this hour"
   for question in "activity_type=force_push&$window" "actor=$bot&$window" "actor=$bot&activity_type=branch_creation&$window" "actor=$bot&ref=$pub&$window"; do
-    if ! got="$("$gh" api --paginate --method GET "repos/$REPOSITORY/activity?$question" --jq 'if type != "array" then error("not a list") else .[] | if type == "object" and (.id | type) == "number" and .id == (.id | floor) and (.activity_type | type) == "string" and (.activity_type | test("^[a-z_]{1,40}$")) and (.ref | type) == "string" then "\(.id) \(.activity_type) \(.timestamp) \((.actor | if type == "object" then .login else null end) // "-") \(.ref)" else "-" end end' 2>"$scratch_err")"; then
+    if ! got="$("$gh" api --paginate --method GET "repos/$REPOSITORY/activity?$question" --jq 'def word: if type == "string" and test("^\\S+$") then . else "-" end; if type != "array" then error("not a list") else .[] | if type == "object" and (.id | type) == "number" and .id == (.id | floor) and (.activity_type | type) == "string" and (.activity_type | test("^[a-z_]{1,40}$")) and (.ref | type) == "string" and .ref != "" then "\(.id) \(.activity_type) \(.timestamp | word) \(.actor | if type == "object" then .login else null end | word) \(.ref)" else "-" end end' 2>"$scratch_err")"; then
       add "cannot:activity" "$unread"
       continue
     fi

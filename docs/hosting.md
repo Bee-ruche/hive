@@ -1237,7 +1237,7 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
 - **A push the hive's run never makes:** the step with the token also reads GitHub's activity of the repository over
   the last seven days (`repos/<owner/name>/activity`: the force-pushes, the activity of `github-actions[bot]`, the
   account the run pushes as, its branches made, its activity on the published branch; every page of each, the whole
-  week, `gh api --paginate`, 5000 entries at most). What that account does that the run never does (on another branch
+  week, `gh api --paginate`; more than 5000 entries for one question is `CANNOT activity`). What that account does that the run never does (on another branch
   than the hive's and `hive-state`, or on the published one, a push, a force-push, a branch made or a merge; a deletion
   of the published branch, the hive's or `hive-state`; a merge into the hive's or `hive-state`) is a line
   `DUE bot-push key=bot-push:<id>`, a force-push to the

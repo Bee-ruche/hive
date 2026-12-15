@@ -15172,7 +15172,7 @@ def push_findings(entries, published, branch):
     found, read, skipped = {}, 0, 0
     for entry in entries:
         if not isinstance(entry, dict) or type(entry.get("id")) is not int or not 0 < entry["id"] < 10 ** 20 \
-                or not isinstance(entry.get("ref"), str) or not isinstance(entry.get("activity_type"), str) \
+                or not isinstance(entry.get("ref"), str) or not entry["ref"] or not isinstance(entry.get("activity_type"), str) \
                 or not re.fullmatch(r"[a-z_]{1,40}", entry["activity_type"]):
             skipped += 1
             continue
