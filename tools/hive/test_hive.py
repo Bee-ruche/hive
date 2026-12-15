@@ -35792,6 +35792,325 @@ answer(None, 404)
         self.assertEqual(self.writes(), [])
 
 
+class TestTheLaunch(unittest.TestCase):
+    """tools/hive/launch.sh (docs/architect.md, "7. The first run"): the repository made, the three branches pushed (the
+    published one first), the settings set (settings.sh), the judge check waited for, the pause lifted by a pull request
+    of its own merged plainly at its head, the hive's branch brought forward, the check required, the first run started
+    and read: all after one yes typed at the person's terminal. GitHub is settings.sh's stand-in, with what a launch asks
+    more of it (the account, the repository made, branches' commits, a file written on a branch, a comparison, a pull
+    request and its merge, a run started), and git pushes into that stand-in's state through a wrapper."""
+
+    P = "Owner/toyBee"
+    MORE = r"""
+if bare == "user" and method == "GET":
+    answer({"login": state.get("login", "Owner")})
+if bare == "user/repos" and method == "POST":
+    state["exists"] = True
+    answer({"full_name": state["repo"]})
+if bare == repo + "/contents/hive/project.json" and method == "PUT":
+    text = base64.b64decode(fields["content"]).decode()
+    new = "%040x" % (0xc0ffee000 + state["next"])
+    state["next"] += 1
+    state["commits"][new] = {"parent": state["heads"][fields["branch"]], "files": ["hive/project.json"]}
+    state["heads"][fields["branch"]] = new
+    state["files"][fields["branch"]] = state["files"][new] = text
+    answer({"commit": {"sha": new}})
+if bare == repo + "/git/refs" and method == "POST":
+    name = fields["ref"][len("refs/heads/"):]
+    if name in state["heads"]:
+        answer(None, 422)
+    state["heads"][name] = fields["sha"]
+    state["files"][name] = state["files"].get(fields["sha"])
+    answer({"ref": fields["ref"]})
+if bare.startswith(repo + "/git/refs/heads/"):
+    name = bare[len(repo + "/git/refs/heads/"):]
+    if method == "DELETE":
+        state["heads"].pop(name, None)
+        state["deleted"] = state.get("deleted", []) + [name]
+        answer({})
+    if method == "PATCH":
+        if fields.get("force") == "false" and state.get("not_forward"):
+            answer(None, 422)
+        state["heads"][name] = fields["sha"]
+        answer({"object": {"sha": fields["sha"]}})
+if bare.startswith(repo + "/compare/"):
+    a, _, b = bare[len(repo + "/compare/"):].partition("...")
+    made, walk, steps = state["commits"].get(b), b, 0
+    while walk in state["commits"] and walk != a:
+        walk, steps = state["commits"][walk]["parent"], steps + 1
+    if made and walk == a:
+        answer({"status": "ahead", "ahead_by": steps, "behind_by": 0, "files": [{"filename": f} for f in state.get("touched", made["files"])]})
+    answer({"status": "diverged", "ahead_by": 0, "behind_by": 0, "files": []})
+if bare == repo + "/pulls" and method == "POST":
+    number = str(state["next"])
+    state["next"] += 1
+    head = state["heads"][fields["head"]]
+    state["pulls"][number] = {"head": fields["head"], "base": fields["base"], "sha": head}
+    state["checks_on"].setdefault(head, [state.get("pull_check", "success")])
+    answer({"number": int(number)})
+if bare.startswith(repo + "/pulls/") and bare.endswith("/merge") and method == "PUT":
+    pull = state["pulls"][bare.split("/")[-2]]
+    if fields.get("sha") != pull["sha"]:
+        answer(None, 409)
+    new = "%040x" % (0xbeef000 + state["next"])
+    state["next"] += 1
+    state["commits"][new] = {"parent": state["heads"][pull["base"]], "files": ["hive/project.json"]}
+    state["heads"][pull["base"]] = new
+    state["files"][pull["base"]] = state["files"][new] = state["files"][pull["sha"]]
+    state["checks_on"][new] = [state.get("merge_check", "success")]
+    state["merged"] = state.get("merged", []) + [{"sha": fields["sha"], "method": fields.get("merge_method")}]
+    answer({"sha": new})
+if bare == repo + "/actions/workflows/hive.yml/dispatches" and method == "POST":
+    state["dispatched"] = state.get("dispatched", []) + [fields["ref"]]
+    answer({})
+if bare == repo + "/actions/workflows/hive.yml/runs":
+    runs = [{"id": 77, "status": "completed", "conclusion": state.get("run", "success"), "created_at": "2999-01-01T00:00:00Z"}] if state.get("dispatched") else []
+    answer({"workflow_runs": runs})
+"""
+    GIT = r"""#!/usr/bin/env python3
+import json, os, subprocess, sys
+real, fake = os.environ["REAL_GIT"], os.environ["FAKE"]
+args = sys.argv[1:]
+url = next((a for a in args if a.startswith("https://github.com/")), None)
+if "push" in args and url:
+    with open(os.path.join(fake, "pushes.log"), "a") as log:
+        log.write(" ".join(args) + "\n")
+    state = json.load(open(os.path.join(fake, "github.json")))
+    if not state.get("exists") or state.get("push_refused"):
+        sys.stderr.write("remote: refused\n")
+        sys.exit(1)
+    before = args[:args.index("push")]
+    source, _, target = args[-1].partition(":")
+    sha = subprocess.run([real] + before + ["rev-parse", source], capture_output=True, text=True).stdout.strip()
+    text = subprocess.run([real] + before + ["show", sha + ":hive/project.json"], capture_output=True, text=True).stdout
+    name = target[len("refs/heads/"):]
+    state["heads"][name] = sha
+    if name not in state["branches"]:
+        state["branches"].append(name)
+    if text:
+        state["files"][name] = state["files"][sha] = text
+    state["default"] = state.get("default") or name
+    if name == "main":
+        state["checks_on"][sha] = [state.get("push_check", "success")]
+    json.dump(state, open(os.path.join(fake, "github.json"), "w"))
+    sys.exit(0)
+os.execv(real, [real] + args)
+"""
+    FILE = '{\n  "protocol": 1,\n  "project": "toy",\n  "paused": true,\n  "repo": "Owner/toyBee",\n  "published": "main",\n  "branch": "hive"\n}\n'
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="launch-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bin, self.home, self.clone = self.tmp / "bin", self.tmp / "home", self.tmp / "clone"
+        self.bin.mkdir()
+        self.home.mkdir()
+        gh = TestTheSettings.GH.replace("\nanswer(None, 404)\n", "\n" + self.MORE + "\nanswer(None, 404)\n")
+        gh = gh.replace('''if bare == repo and method == "GET":''', '''if bare == repo and not state.get("exists", True):
+    answer(None, 404)
+if bare == repo and method == "GET":''')
+        gh = gh.replace('''"permissions": {"admin": state["admin"]}, "owner"''', '''"permissions": {"admin": state["admin"]}, "visibility": state.get("visibility", "public"), "owner"''')
+        gh = gh.replace('''    answer({"name": name} if name in state["branches"] else None, 200 if name in state["branches"] else 404)''',
+                        '''    answer({"name": name, "commit": {"sha": state.get("heads", {}).get(name, "0" * 40)}} if name in state["branches"] else None,
+           200 if name in state["branches"] else 404)''')
+        gh = gh.replace('''    if state.get("checks_fail"):''', '''    ref = bare[len(repo + "/commits/"):-len("/check-runs")]
+    sha = state.get("heads", {}).get(ref, ref)
+    if sha in state.get("checks_on", {}):
+        answer({"check_runs": [{"app": {"id": 15368, "slug": "github-actions"}, "status": "completed" if c != "pending" else "in_progress",
+                                "conclusion": None if c == "pending" else c} for c in state["checks_on"][sha]]})
+    if state.get("checks_fail"):''')
+        gh = gh.replace('''if bare == repo + "/contents/hive/project.json":''', '''if bare == repo + "/contents/hive/project.json" and method == "GET":''')
+        gh = gh.replace('''    if ref not in state["files"]:
+        answer(None, 404)
+    answer({"content": base64.b64encode(json.dumps(state["files"][ref]).encode()).decode()})''',
+                        '''    if state["files"].get(ref) is None:
+        answer(None, 404)
+    held = state["files"][ref]
+    text = held if isinstance(held, str) else json.dumps(held)
+    answer({"content": base64.b64encode(text.encode()).decode(), "sha": "blob-" + ref})''')
+        self.assertEqual((gh.count('"visibility"'), gh.count("conclusion"), gh.count('"blob-"'), gh.count("exists")), (2, 2, 1, 2), "each change made once")
+        (self.bin / "gh").write_text(gh)
+        (self.bin / "git").write_text(self.GIT)
+        os.chmod(self.bin / "gh", 0o755)
+        os.chmod(self.bin / "git", 0o755)
+        self.real_git = shutil.which("git")
+        self.github({"repo": self.P, "exists": False, "default": None, "admin": True, "branches": [], "heads": {}, "files": {},
+                     "commits": {}, "pulls": {}, "checks": {}, "checks_on": {}, "rulesets": {}, "next": 101,
+                     "actions": {"enabled": True, "allowed_actions": "all"},
+                     "workflow": {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False}})
+        self.make_clone(self.FILE)
+
+    def make_clone(self, file, pin="a" * 40):
+        shutil.rmtree(self.clone, ignore_errors=True)
+        git = lambda *a: sh(self.real_git, *a, cwd=self.clone)  # noqa: E731
+        self.clone.mkdir()
+        git("init", "--quiet", "--initial-branch", "main")
+        (self.clone / "hive").mkdir()
+        (self.clone / "hive/project.json").write_text(file)
+        (self.clone / ".github/workflows").mkdir(parents=True)
+        (self.clone / ".github/workflows/hive.yml").write_text(f"    uses: Bee-ruche/hive/.github/workflows/run.yml@{pin}\n")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "The project's files")
+        git("branch", "hive")
+        git("checkout", "--quiet", "--orphan", "hive-state")
+        git("rm", "-r", "--quiet", "--cached", ".")
+        (self.clone / "README.md").write_text("state\n")
+        git("add", "README.md")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "The hive's state")
+        git("checkout", "--quiet", "-f", "main")
+
+    def github(self, state=None):
+        place = self.tmp / "github.json"
+        if state is not None:
+            place.write_text(json.dumps(state))
+        return json.loads(place.read_text())
+
+    def launch(self, *more, answer="yes\n", tty=True):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "REAL_GIT": self.real_git, "HIVE_LAUNCH_PAUSE": "0", "HIVE_LAUNCH_WAIT": "3"}
+        argv = [shutil.which("bash"), str(REGISTRY / "tools/hive/launch.sh"), self.P, "--clone", str(self.clone), *more]
+        if tty:
+            return on_tty(argv, env, answer)
+        ran = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        return ran.returncode, ran.stdout, ran.stderr
+
+    def writes(self):
+        logged = (self.tmp / "gh.log").read_text().splitlines() if (self.tmp / "gh.log").exists() else []
+        return [json.loads(line) for line in logged if any(method in line for method in ('"POST"', '"PUT"', '"PATCH"', '"DELETE"'))]
+
+    def pushes(self):
+        return [line.split()[-1] for line in (self.tmp / "pushes.log").read_text().splitlines()] if (self.tmp / "pushes.log").exists() else []
+
+    def test_one_yes_makes_pushes_sets_waits_lifts_the_pause_and_runs(self):
+        code, out, err = self.launch()
+        self.assertEqual(code, 0, (out, err))
+        for said in ("1. make the repository Owner/toyBee on GitHub, public", "2. push main, new, at ", "3. push hive, new, at ",
+                     "4. push hive-state, new, at ", "5. set the repository's settings (settings.sh), as follows:",
+                     "6. wait for the judge check \"judge\" on main's newest commit", "7. lift the pause",
+                     "8. bring hive to main", "9. set the settings again", "10. start the first run"):
+            self.assertIn(said, out)
+        state = self.github()
+        self.assertEqual(self.pushes(), ["refs/heads/main:refs/heads/main", "refs/heads/hive:refs/heads/hive", "refs/heads/hive-state:refs/heads/hive-state"],
+                         "the published branch first")
+        self.assertEqual(state["default"], "main")
+        self.assertEqual(sorted(ruleset["name"] for ruleset in state["rulesets"].values()),
+                         ["hive: other branches", "hive: tags", "hive: the hive's branches", "hive: the published branch"])
+        published = next(r for r in state["rulesets"].values() if r["name"] == "hive: the published branch")
+        self.assertEqual([rule["parameters"]["required_status_checks"] for rule in published["rules"] if rule["type"] == "required_status_checks"],
+                         [[{"context": "judge", "integration_id": 15368}]], "the check required at the second setting")
+        (pull,) = state["pulls"].values()
+        self.assertEqual((pull["head"], pull["base"]), ("hive-unpause", "main"))
+        self.assertEqual(state["merged"], [{"sha": pull["sha"], "method": "merge"}], "merged plainly, at the head it read")
+        self.assertEqual(state["deleted"], ["hive-unpause"])
+        self.assertIn('"paused": false,', state["files"]["main"])
+        self.assertEqual(state["files"]["main"].replace('"paused": false', '"paused": true'), self.FILE, "that one line changed alone")
+        self.assertEqual(state["heads"]["hive"], state["heads"]["main"], "the hive's branch brought to the published one")
+        self.assertEqual(state["dispatched"], ["main"])
+        self.assertIn("OK the first run ended well: https://github.com/Owner/toyBee/actions/runs/77", out)
+        self.assertIn("OK the pause is lifted on main", out)
+        self.assertNotIn("WRONG", out)
+        self.assertIn("(the yes typed for launch.sh, at this terminal, covers these)", out, "settings.sh asked no second yes")
+        self.assertEqual(out.count("Type yes"), 0)
+        self.assertFalse([w for w in self.writes() if "--force" in w or w[3:4] == ["DELETE"] and "hive-unpause" not in w[4]], "nothing forced")
+        # Run again: nothing to push, the settings' own plan shown, nothing more to lift; still one yes.
+        code, out, err = self.launch()
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("(main is on GitHub already)", out)
+        self.assertIn("the ruleset \"hive: the published branch\" (104), set again as it is:", out, "settings.sh's own plan, before the yes")
+        self.assertEqual(len(self.github()["pulls"]), 1, "no second pull request")
+
+    def test_without_a_terminal_or_a_yes_nothing_is_done(self):
+        code, out, err = self.launch(tty=False)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("asks the person's own yes, typed at their terminal, and there is none here", err)
+        self.assertIn("1. make the repository Owner/toyBee on GitHub, public", out, "the whole list shown first")
+        for answer in ("no\n", "y\n", "\n"):
+            code, out, err = self.launch(answer=answer)
+            self.assertEqual((code, err.strip()), (2, "launch.sh: not confirmed: nothing done"), out)
+        self.assertEqual((self.writes(), self.pushes()), ([], []), "nothing written to GitHub, nothing pushed")
+        # settings.sh run alone, with HIVE_ONE_YES set but no terminal of launch.sh's: its own yes is still asked
+        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "FAKE": str(self.tmp), "HIVE_ONE_YES": "given"}
+        state = self.github()
+        state.update(exists=True, default="main", branches=["main", "hive", "hive-state"], files={"main": json.loads(self.FILE)})
+        self.github(state)
+        ran = subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/settings.sh"), self.P], env=env, capture_output=True, text=True,
+                             timeout=120, stdin=subprocess.DEVNULL)
+        self.assertEqual(ran.returncode, 2, ran.stdout)
+        self.assertIn("asks the person's own yes", ran.stderr)
+        self.assertEqual(self.writes(), [])
+
+    def test_what_it_refuses_before_the_yes(self):
+        self.make_clone(self.FILE, pin="0" * 40)
+        code, out, err = self.launch()
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("the caller on main still names forty zeros: your AI writes the pin (the hive's commit) first", err)
+        self.make_clone(self.FILE)
+        sh(self.real_git, "branch", "-D", "hive-state", cwd=self.clone)
+        code, out, err = self.launch()
+        self.assertIn("the clone holds no branch hive-state", err)
+        self.make_clone(self.FILE)
+        state = self.github()
+        state.update(exists=True, default="main", branches=["main"], heads={"main": "f" * 40})
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("GitHub's main (ffffffffffff) is not behind the clone's: nothing is forced", err)
+        state["visibility"] = "private"
+        self.github(state)
+        self.assertIn("is private: the hive's run reads it with no account", self.launch()[2])
+        for argv, said in ((("--branch", "main"), "three branches"), (("--published", "a b"), "a branch's name"), (("--check", "a\\b"), "a check's name")):
+            self.assertIn(said, self.launch(*argv)[2])
+        self.assertEqual((self.writes(), self.pushes()), ([], []))
+
+    def test_a_check_that_fails_stops_it_and_says_what_was_done(self):
+        state = self.github()
+        state["push_check"] = "failure"
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("WRONG the check \"judge\" failed on main", out)
+        self.assertIn("done before it: the repository made; main pushed; hive pushed; hive-state pushed; the settings set; run this again", out)
+        state = self.github()
+        self.assertEqual((state["pulls"], state.get("dispatched")), ({}, None), "no pull request, no run")
+        # A check still running when the wait runs out: a stop as well, with its link.
+        state["checks_on"][state["heads"]["main"]] = ["pending"]
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("is pending after 0 minutes: https://github.com/Owner/toyBee/commit/", out)
+
+    def test_the_pause_is_lifted_only_by_its_own_line(self):
+        for file, said in ((self.FILE.replace('"paused": true,\n  "repo"', '"paused": true, "repo"'), "does not hold one line \"paused\": true alone"),):
+            self.make_clone(file)
+            code, out, err = self.launch()
+            self.assertEqual(code, 1, (out, err))
+            self.assertIn(said, out)
+            self.assertEqual(self.github()["pulls"], {})
+        # A branch that reads otherwise than that one change (another file in it): no pull request.
+        self.setUp()
+        state = self.github()
+        state["touched"] = ["hive/project.json", ".github/workflows/hive.yml"]
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("the pause's branch reads otherwise than one change of hive/project.json", out)
+        self.assertEqual(self.github()["pulls"], {})
+        # Unpaused already: no pull request at all.
+        self.setUp()
+        self.make_clone(self.FILE.replace('"paused": true', '"paused": false'))
+        code, out, err = self.launch()
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(self.github()["pulls"], {})
+
+    def test_the_hive_branch_never_forced(self):
+        state = self.github()
+        state["not_forward"] = True
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("hive could not be moved forward to main (it holds commits main lacks): your AI merges main into it by a pull request", out)
+        self.assertFalse(self.github().get("dispatched"))
+
+
 class TestThePreflight(unittest.TestCase):
     """tools/hive/preflight.sh (docs/architect.md, "What you need"): what an architect's machine needs before step 2, read
     and changed in nothing, each MISSING with the person's fix. gh, git, docker, id and uname are stand-ins that answer as

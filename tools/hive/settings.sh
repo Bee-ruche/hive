@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # The repository's settings for the hive, set with one typed yes (docs/hosting.md, "The repository's settings"):
 #
-#   settings.sh <owner/name> [--published <branch>] [--check <name>]
+#   settings.sh <owner/name> [--published <branch>] [--check <name>] [--plan]
+#
+# --plan prints what it would set and stops there, asking nothing (launch.sh shows it in its own list). Run from
+# launch.sh after the yes typed there, at the same terminal (its descriptor 3, a terminal: HIVE_ONE_YES=given), it asks
+# no second yes: launch.sh's list held this plan, or what it makes on a repository not yet there.
 #
 # Run by the person, in their own terminal, with their own gh signed in as an admin of the repository. It reads the
 # project's settings (hive/project.json on GitHub's default branch, or on --published when that branch is another),
@@ -44,9 +48,10 @@ project="${1:-}"
 [ $# -ge 1 ] && shift || stop "settings.sh <owner/name> [--published <branch>] [--check <name>]"
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
   || stop "the project as owner/name"
-published="" check="judge" check_given=""
+published="" check="judge" check_given="" plan_only=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --plan) plan_only=1; shift ;;
     --published) [ $# -ge 2 ] || stop "--published <branch>"; published="$2"; shift 2 ;;
     --check) [ $# -ge 2 ] || stop "--check <name>"; check="$2" check_given=1; shift 2 ;;
     *) stop "unknown argument: $1" ;;
@@ -197,13 +202,18 @@ while IFS=' ' read -r number target name; do
   case "$target:$name" in "branch:$A"|"branch:$B"|"tag:$C"|"branch:$D") ;; *) others="$others $(shown "$number")" ;; esac
 done <<<"$listed"
 [ -z "$others" ] || echo "  - other rulesets ($others ) are kept as they are; any that still restricts what these leave free is said WRONG after"
-{ exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
-printf 'Type yes to set them: ' >&3
-said=""
-IFS= read -r -t 600 said <&3 || said=""
-said="${said%$'\r'}"  # (a console that ends the line with CR LF)
-exec 3>&-
-[ "$said" = yes ] || stop "not confirmed: nothing changed"
+[ -z "$plan_only" ] || exit 0
+if [ "${HIVE_ONE_YES:-}" = given ] && [ -t 3 ]; then
+  echo "  (the yes typed for launch.sh, at this terminal, covers these)"
+else
+  { exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
+  printf 'Type yes to set them: ' >&3
+  said=""
+  IFS= read -r -t 600 said <&3 || said=""
+  said="${said%$'\r'}"  # (a console that ends the line with CR LF)
+  exec 3>&-
+  [ "$said" = yes ] || stop "not confirmed: nothing changed"
+fi
 
 # ---- set (a refusal stops the setting, never the read-back: what took effect is read and said) -------------------------
 set_done="" failed="" id_A="" id_B="" id_C="" id_D=""
