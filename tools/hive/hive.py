@@ -15114,13 +15114,18 @@ def pin_reading(registry, pin, main, at):
 # watchdog reads the same: tools/hive/watchdog.sh): a push by the run's account (github-actions[bot]) to another branch
 # than the hive's and hive-state, and a force-push to the published branch, the hive's or hive-state. Each of the last
 # seven days, on four pages GitHub filters: the force-pushes; the run's account's activity (its last hundred entries alone:
-# it pushes hive-state every run, so about a day and a half); its branches made; its pushes to the published branch.
+# it pushes hive-state every run, so about a day and a half); its branches made; its pushes to the published branch. A
+# page GitHub fills (ACTIVITY_PAGE entries) is not read whole, which is said, but the run's account's own page, full as
+# a rule.
 RUN_ACCOUNT = "github-actions[bot]"
-ACTIVITY_WINDOW = "time_period=week&per_page=100"
+ACTIVITY_PAGE = 100
+ACTIVITY_WINDOW = f"time_period=week&per_page={ACTIVITY_PAGE}"
+ACTIVITY_PUSHES = ("push", "force_push", "branch_creation")  # (what the run's account does that is a push; a merge or a deletion is not)
 
 
 def activity_questions(project, published):
-    """The four questions due_pushes asks of GitHub's activity of the project's repository."""
+    """The four questions due_pushes asks of GitHub's activity of the project's repository; the second is the run's
+    account's own page, read as its last ACTIVITY_PAGE entries."""
     bot = urllib.parse.quote(RUN_ACCOUNT, safe="")
     return [f"repos/{project}/activity?activity_type=force_push&{ACTIVITY_WINDOW}",
             f"repos/{project}/activity?actor={bot}&{ACTIVITY_WINDOW}",
@@ -15130,41 +15135,45 @@ def activity_questions(project, published):
 
 def push_findings(entries, published, branch):
     """{key: (item, id, which branch, instant)} of GitHub's activity entries (a list of its answers' entries) for a push
-    the hive's run never makes: « bot-push » a push or a branch made by RUN_ACCOUNT to another branch than `branch` and
-    hive-state; « force-push » a force-push to `published`, `branch` or hive-state, by anyone. The branch is said by its
-    role alone (published, hive-branch, hive-state, other): a name GitHub gives is never printed. None when an entry does
-    not read."""
+    the hive's run never makes: « bot-push » a push, a force-push or a branch made (ACTIVITY_PUSHES) by RUN_ACCOUNT to
+    another branch than `branch` and hive-state; « force-push » a force-push to `published`, `branch` or hive-state, by
+    anyone. The branch is said by its role alone (published, hive-branch, hive-state, other): a name GitHub gives is never
+    printed. An entry of another shape is passed over; None when no entry of a page that has some reads."""
     roles = {f"refs/heads/{published}": "published", f"refs/heads/{branch}": "hive-branch", f"refs/heads/{STATE_BRANCH}": "hive-state"}
-    found = {}
+    found, read = {}, 0
     for entry in entries:
-        if not isinstance(entry, dict) or type(entry.get("id")) is not int or entry["id"] <= 0 or not isinstance(entry.get("ref"), str) \
-                or not isinstance(entry.get("activity_type"), str):
-            return None
+        if not isinstance(entry, dict) or type(entry.get("id")) is not int or not 0 < entry["id"] < 10 ** 20 \
+                or not isinstance(entry.get("ref"), str) or not isinstance(entry.get("activity_type"), str):
+            continue
+        read += 1
         actor = entry.get("actor").get("login") if isinstance(entry.get("actor"), dict) else None
         at = entry["timestamp"] if isinstance(entry.get("timestamp"), str) and stamp(entry["timestamp"]) else "unknown"
         role = roles.get(entry["ref"], "other")
-        if actor == RUN_ACCOUNT and role not in ("hive-branch", "hive-state"):
+        if actor == RUN_ACCOUNT and role not in ("hive-branch", "hive-state") and entry["activity_type"] in ACTIVITY_PUSHES:
             found[f"bot-push:{entry['id']}"] = ("bot-push", entry["id"], role, at)
         if entry["activity_type"] == "force_push" and role != "other":
             found[f"force-push:{entry['id']}"] = ("force-push", entry["id"], role, at)
-    return found
+    return found if read or not entries else None
 
 
 def due_pushes(out, project, published, branch, asked, use_gh):
     """The pushes the hive's run never makes, as GitHub's activity shows them over the last seven days (push_findings):
     one DUE line each (bot-push, force-push), its key the activity's id, its words neutral: what was seen and where to
-    read it. CANNOT github when a page cannot be read."""
+    read it. CANNOT github when a page cannot be read, or not whole (a full page but the run's account's own)."""
     found, unread = {}, None
-    for path in activity_questions(project, published):
+    questions = activity_questions(project, published)
+    for path in questions:
         how, data = due_api(asked, path, use_gh)
         seen = push_findings(data, published, branch) if how == "ok" and isinstance(data, list) else None
         if seen is None:
             unread = how if how != "ok" else "unread"
             continue
         found.update(seen)
+        if len(data) >= ACTIVITY_PAGE and path != questions[1]:
+            unread = unread or "full"
     if unread is not None:
-        out.say("CANNOT", "github", [("asked", "activity"), ("answer", unread)], "GitHub's activity of the repository could not be read: "
-                "pushes outside the hive's branches are not looked for this time")
+        out.say("CANNOT", "github", [("asked", "activity"), ("answer", unread)], "GitHub's activity of the repository could not be read whole: "
+                "pushes outside the hive's branches are not all looked for this time")
     hints = {"bot-push": "GitHub's activity shows a push by github-actions[bot], the account the hive's run pushes as, to another branch "
                          "than the hive's branch and hive-state: read it on the repository's activity page, and tell the person",
              "force-push": "GitHub's activity shows a force-push to the published branch, the hive's branch or hive-state: read it on the "

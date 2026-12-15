@@ -329,7 +329,8 @@ to the hive's asks no check, as its commits already passed the published branch'
 asked only when the feed looks stale. And four pages of GitHub's activity of the repository over the last seven days
 (the force-pushes; the activity of `github-actions[bot]`, the account the run pushes as, its last hundred entries alone,
 about a day and a half at the run's pace; its branches made; its pushes to the published branch), read for the pushes the
-hive's run never makes. A quiet tick asks five questions; one with a
+hive's run never makes. A page GitHub fills (its hundred entries) is not read whole: `CANNOT github asked=activity
+answer=full`, but the run's account's own page, full as a rule. A quiet tick asks five questions; one with a
 publication open, about nine. `--offline` asks
 none: no window, no pull request, no run is read, and a publication opened stays due (`publish state=open`) until it is
 published.
@@ -352,7 +353,7 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   acceptance gave it back as out of reach: the tally's `released_by_all`; it may be one account, so a person decides), `trouble` (a refusal of
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run of the same branch
-  waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `bot-push` (a push or a branch made by `github-actions[bot]` to another branch than the hive's and `hive-state`, as
+  waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `bot-push` (a push, a force-push or a branch made by `github-actions[bot]`, not a merge or a deletion, to another branch than the hive's and `hive-state`, as
   GitHub's activity shows it), `force-push` (a force-push to the published branch, the hive's or `hive-state`): each
   keyed on the activity's id, the branch by its role alone (`published`, `hive-branch`, `hive-state`, `other`), told to
   the person, who reads it on the repository's activity page; `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
@@ -1237,7 +1238,9 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
   published branch, the hive's or `hive-state` a line `DUE force-push key=force-push:<id>`, each said at once, with
   the activity's id, the branch by its role (`published`, `hive-branch`, `hive-state`, `other`; never the name GitHub
   gives) and its time. The words say what was seen and where to read it (the repository's activity page). Twenty such
-  lines at most, then one `DUE pushes key=pushes:more`. An activity that cannot be read is `CANNOT activity`; branches'
+  lines at most, the newest, then one `DUE pushes key=pushes:more:<count>` (a new count is a new key). A push by that
+  account is a push, a force-push or a branch made, not a merge or a deletion. An activity that cannot be read, or a
+  page of it GitHub fills (but that account's own), is `CANNOT activity`; branches'
   names that `read` could not take from the clone, `CANNOT names`. `hive.py due` reads the same four pages ("What is
   due"). Such a line stays due while the activity shows it, seven days: a force-push of the person's own keeps the issue
   open for that long, unless they close it (a person who closed it is not overruled).

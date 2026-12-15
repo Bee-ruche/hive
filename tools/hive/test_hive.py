@@ -30289,6 +30289,26 @@ class TestWhatIsDue(Base):
         code, lines = self.due(offline=True)
         self.assertEqual((self.activity_asked, self.items(lines, "DUE")), ([], []), "offline: GitHub's activity is not asked")
 
+    def test_a_full_page_of_activity_is_said_and_a_merge_or_a_deletion_by_the_runs_account_is_no_push(self):
+        """A page GitHub fills (ACTIVITY_PAGE entries) is not read whole: CANNOT, but the run's account's own page, full as
+        a rule (it pushes hive-state each run). A merge or a branch deleted by that account is no push. An entry of another
+        shape is passed over; a page of nothing else is CANNOT."""
+        self.quiet_project()
+        force, bot, made, published = hive.activity_questions(self.PROJECT, "stable")
+        self.answers[bot] = ("ok", [self.activity(1000 + n, "push", "refs/heads/hive-state") for n in range(hive.ACTIVITY_PAGE)]
+                             + [self.activity(31, "pr_merge", "refs/heads/x"), self.activity(32, "branch_deletion", "refs/heads/y"),
+                                self.activity(33, "push", "refs/heads/z"), {**self.activity(34, "push", "refs/heads/w"), "id": "34"},
+                                self.activity(10 ** 20, "push", "refs/heads/v"), "nothing"])
+        code, lines = self.due()
+        self.assertEqual(([fields["key"] for _, _, fields in self.items(lines, "DUE")], self.items(lines, "CANNOT")), (["bot-push:33"], []), lines)
+        self.answers[force] = ("ok", [self.activity(2000 + n, "force_push", "refs/heads/feature", actor="alice") for n in range(hive.ACTIVITY_PAGE)])
+        code, lines = self.due()
+        self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "full"}), self.items(lines))
+        self.assertEqual([fields["key"] for _, _, fields in self.items(lines, "DUE")], ["bot-push:33"], "the other pages are said all the same")
+        self.answers[force] = ("ok", [])
+        self.answers[published] = ("ok", [{"id": "x"}, "nothing"])
+        self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "unread"}), self.items(self.due()[1]))
+
     def test_an_acceptance_is_due_until_the_published_branch_holds_it_whatever_the_routine_noted(self):
         self.quiet_project()
         first, second = self.accepted_commit(), self.accepted_commit(content="int f0(void) { return 2; }\n")
@@ -34674,7 +34694,7 @@ class TestTheWatchdog(unittest.TestCase):
         os.chmod(folder / "bin/gh", 0o755)
         (folder / "bin/date").write_text(f"#!/bin/sh\necho {self.T if now is None else now}\n")
         os.chmod(folder / "bin/date", 0o755)
-        for name in ("grep", "jq", "timeout", "git", "mktemp", "rm", "head", "tr"):
+        for name in ("grep", "jq", "timeout", "git", "mktemp", "rm", "head", "tr", "sort"):
             os.symlink(shutil.which(name), folder / "bin" / name)
         os.symlink(sys.executable, folder / "bin/python3")
         facts = self.FACTS if facts is None else facts if "names=" in facts or facts.count("\n") != 3 else facts + "names=main hive\n"
@@ -34713,7 +34733,8 @@ class TestTheWatchdog(unittest.TestCase):
     def test_a_push_the_run_never_makes_is_said_at_once_by_its_role_alone(self):
         """GitHub's activity of the repository, read with the issues' token: a push by github-actions[bot] to another branch
         than the hive's (hive) and hive-state, or a force-push to the published branch (main), the hive's or hive-state, is
-        said at once, keyed on the activity's id, its branch by its role; a page that cannot be read is an item of its own."""
+        said at once, newest first, keyed on the activity's id, its branch by its role; a page that cannot be read is an item of
+        its own."""
         force, bot, made, published = hive.activity_questions(self.P, "main")
 
         def entry(number, kind, ref, actor="github-actions[bot]"):
@@ -34726,16 +34747,16 @@ class TestTheWatchdog(unittest.TestCase):
         self.assertEqual([(m, p) for m, p, _ in writes], [("POST", f"repos/{self.P}/issues")], "opened, and left open: said at once")
         lines = self.block(writes[0][2]["body"])
         self.assertEqual([line.split(": read it on")[0] for line in lines], [
-            "DUE force-push key=force-push:21 id=21 branch=hive-branch at=2026-11-12T10:00:00Z: GitHub's activity shows a force-push to the published "
-            "branch, the hive's branch or hive-state",
+            "DUE bot-push key=bot-push:26 id=26 branch=published at=2026-11-12T10:00:00Z: GitHub's activity shows a push by github-actions[bot], the "
+            "account the hive's run pushes as, to another branch than the hive's branch and hive-state",
             "DUE bot-push key=bot-push:25 id=25 branch=other at=2026-11-12T10:00:00Z: GitHub's activity shows a push by github-actions[bot], the "
             "account the hive's run pushes as, to another branch than the hive's branch and hive-state",
-            "DUE bot-push key=bot-push:26 id=26 branch=published at=2026-11-12T10:00:00Z: GitHub's activity shows a push by github-actions[bot], the "
-            "account the hive's run pushes as, to another branch than the hive's branch and hive-state"])
+            "DUE force-push key=force-push:21 id=21 branch=hive-branch at=2026-11-12T10:00:00Z: GitHub's activity shows a force-push to the published "
+            "branch, the hive's branch or hive-state"])
         body = writes[0][2]["body"]
         for name in ("@all", "please merge", "#1", "this`", "alice"):
             self.assertNotIn(name, body, "no name GitHub gives reaches the issue")
-        self.assertEqual(self.marker(body), [f"<!-- hive-due since keys=force-push:21/{self.T}/said bot-push:25/{self.T}/said bot-push:26/{self.T}/said -->"])
+        self.assertEqual(self.marker(body), [f"<!-- hive-due since keys=bot-push:26/{self.T}/said bot-push:25/{self.T}/said force-push:21/{self.T}/said -->"])
         self.assertIn("watchdog: issue 41 opened", said)
         # The next hour, the same pushes: said already, nobody notified again.
         _, said, writes, _ = self.watch({**world, **self.issue(f"force-push:21/{self.T}/said bot-push:25/{self.T}/said bot-push:26/{self.T}/said")},
@@ -34757,8 +34778,41 @@ class TestTheWatchdog(unittest.TestCase):
         _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
         body = writes[0][2]["body"]
         self.assertEqual(body.count("DUE bot-push "), 20)
-        self.assertIn("DUE pushes key=pushes:more count=10:", body)
+        self.assertIn("DUE pushes key=pushes:more:10 count=10:", body)
         self.assertIn("at=unknown", body, "a time GitHub gives in another shape is not printed")
+        self.assertEqual([n for n in range(100, 130) if f"key=bot-push:{n} " in body], list(range(110, 130)), "the newest are listed")
+        # A new push past the others: listed, an older one goes into the count, whose key is new (so said at once).
+        world[f"GET {force}"] = [{"id": 5, "activity_type": "force_push", "ref": "refs/heads/main", "timestamp": "x", "actor": {"login": "alice"}}]
+        world[f"GET {published}"] = [{"id": 200, "activity_type": "push", "ref": "refs/heads/main", "timestamp": "x", "actor": {"login": "github-actions[bot]"}}]
+        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
+        body = writes[0][2]["body"]
+        self.assertIn("key=bot-push:200 ", body)
+        self.assertNotIn("key=bot-push:110 ", body)
+        self.assertIn("DUE pushes key=pushes:more:12 count=12:", body)
+
+    def test_a_full_page_of_activity_is_said_and_a_merge_or_a_deletion_by_the_runs_account_is_no_push(self):
+        """A page GitHub fills (its hundred entries) is not read whole: CANNOT activity, but the run's account's own page,
+        full as a rule (it pushes hive-state each run). A merge or a branch deleted by that account is no push. An entry
+        of another shape is passed over; a page of nothing else is CANNOT."""
+        force, bot, made, published = hive.activity_questions(self.P, "main")
+
+        def entry(number, kind, ref, actor="github-actions[bot]"):
+            return {"id": number, "activity_type": kind, "ref": ref, "timestamp": "2026-11-12T10:00:00Z", "actor": {"login": actor}}
+        world = {self.ISSUES: [], f"GET {bot}": [entry(1000 + n, "push", "refs/heads/hive-state") for n in range(100)]
+                 + [entry(31, "pr_merge", "refs/heads/x"), entry(32, "branch_deletion", "refs/heads/y"), entry(33, "push", "refs/heads/z"),
+                    {"id": "34", "activity_type": "push", "ref": "refs/heads/w", "actor": {"login": "github-actions[bot]"}},
+                    entry(10 ** 20, "push", "refs/heads/v")]}
+        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
+        body = writes[0][2]["body"]
+        self.assertEqual([line.split(" ")[2] for line in self.block(body)], ["key=bot-push:33"], body)
+        world[f"GET {force}"] = [entry(2000 + n, "force_push", "refs/heads/feature", actor="alice") for n in range(100)]
+        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
+        body = writes[0][2]["body"]
+        self.assertIn("CANNOT activity: GitHub's activity of the repository could not be read whole", body)
+        self.assertIn("key=bot-push:33 ", body, "what the other pages show is said all the same")
+        world[f"GET {force}"] = [{"id": "x", "activity_type": "force_push", "ref": "refs/heads/main"}]
+        _, _, writes, _ = self.watch(world, self.READ + "NEXT --since 12\n", code="0")
+        self.assertIn("CANNOT activity:", writes[0][2]["body"])
 
     def test_the_first_hour_makes_the_issue_once_and_closes_it_when_nothing_is_due_that_long(self):
         wait = f"WAIT publish commit={self.B}: a publish/<sha> branch is open; its pull request is not read here"

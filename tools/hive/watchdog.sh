@@ -40,6 +40,7 @@ TITLE="Hive: action due"
 HOURS=6 HOURS_MOST=168  # alarm_hours when the orders say nothing, and the most they may say (a week)
 KEYS_MOST=150           # the most keys the issue keeps (due prints far fewer): more fails the job, never drops a key's instant
 PUSHES_MOST=20          # the most pushes outside the hive's branches the issue lists one by one (then one key for the rest)
+ACTIVITY_PAGE=100       # the entries of one page of GitHub's activity asked (its most)
 PAGES_MOST=30           # the pages of 100 issues and pull requests read to find the issue, when GitHub's filter by its maker finds none
 ORDERS_BYTES=65536 WORKFLOW_BYTES=$((1 << 20)) FEED_BYTES=$((16 << 20))
 # (No bash pattern here repeats more than 255 times: Git Bash's engine refuses such a count; lengths are bounded apart.)
@@ -267,23 +268,27 @@ esac
 # GitHub's activity of the repository, the last seven days: a push by the account the hive's run pushes as
 # (github-actions[bot]) to another branch than the hive's and hive-state, and a force-push to the published branch, the
 # hive's or hive-state (hive.py due_pushes reads the same four pages). Each is said at once, its key the activity's id;
-# a branch is said by its role alone, never by the name GitHub gives; at most PUSHES_MOST keys, then one for the rest.
+# a branch is said by its role alone, never by the name GitHub gives; the newest PUSHES_MOST keys, then one for the rest,
+# their count in its key. A page GitHub fills (its hundred entries) is not read whole: CANNOT, but the run's account's own
+# page, full as a rule (the run pushes hive-state each time), which is read as its last hundred entries. An entry of
+# another shape is passed over; a page of nothing else is CANNOT.
 if [ "$names" = unreadable ]; then
   add "cannot:names" "CANNOT names: the published branch or the hive's branch could not be read from the clone: GitHub's activity is not read this hour"
 else
   read -r pub hivebranch <<<"$names"
-  bot="github-actions%5Bbot%5D" window="time_period=week&per_page=100" pushes=0
+  bot="github-actions%5Bbot%5D" window="time_period=week&per_page=$ACTIVITY_PAGE" found=()
+  unread="CANNOT activity: GitHub's activity of the repository could not be read whole: pushes outside the hive's branches are not all looked for this hour"
   for question in "activity_type=force_push&$window" "actor=$bot&$window" "actor=$bot&activity_type=branch_creation&$window" "actor=$bot&ref=$pub&$window"; do
-    if ! got="$("$gh" api --method GET "repos/$REPOSITORY/activity?$question" --jq '.[] | "\(.id) \(.activity_type) \(.timestamp) \(.actor.login // "-") \(.ref)"' 2>"$scratch_err")"; then
-      add "cannot:activity" "CANNOT activity: GitHub's activity of the repository could not be read: pushes outside the hive's branches are not looked for this hour"
+    if ! got="$("$gh" api --method GET "repos/$REPOSITORY/activity?$question" --jq '.[] | if type == "object" and (.id | type) == "number" and (.activity_type | type) == "string" and (.ref | type) == "string" then "\(.id) \(.activity_type) \(.timestamp) \((.actor | if type == "object" then .login else null end) // "-") \(.ref)" else "-" end' 2>"$scratch_err")"; then
+      add "cannot:activity" "$unread"
       continue
     fi
+    entries=0 good=0
     while read -r id type at actor ref; do
       [ -n "$id" ] || continue
-      if ! [[ "$id" =~ ^[1-9][0-9]{0,19}$ && "$type" =~ ^[a-z_]{1,40}$ ]]; then
-        add "cannot:activity" "CANNOT activity: GitHub's activity of the repository could not be read: pushes outside the hive's branches are not looked for this hour"
-        continue
-      fi
+      entries=$((entries + 1))
+      [[ "$id" =~ ^[1-9][0-9]{0,19}$ && "$type" =~ ^[a-z_]{1,40}$ ]] || continue
+      good=$((good + 1))
       [[ "$at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || at=unknown
       case "$ref" in
         "refs/heads/$pub") role=published ;;
@@ -294,23 +299,36 @@ else
       for item in bot-push force-push; do
         case "$item" in
           bot-push) [ "$actor" = "github-actions[bot]" ] && [ "$role" != hive-branch ] && [ "$role" != hive-state ] || continue
-                    hint="GitHub's activity shows a push by github-actions[bot], the account the hive's run pushes as, to another branch than the hive's branch and hive-state: read it on the repository's activity page" ;;
-          force-push) [ "$type" = force_push ] && [ "$role" != other ] || continue
-                      hint="GitHub's activity shows a force-push to the published branch, the hive's branch or hive-state: read it on the repository's activity page" ;;
+                    case "$type" in push|force_push|branch_creation) ;; *) continue ;; esac ;;  # (a merge or a deletion is no push)
+          force-push) [ "$type" = force_push ] && [ "$role" != other ] || continue ;;
         esac
         [ -z "${counted[$item:$id]+x}" ] || continue
         counted[$item:$id]=1
-        pushes=$((pushes + 1))
-        if [ "$pushes" -le "$PUSHES_MOST" ]; then
-          add "$item:$id" "DUE $item key=$item:$id id=$id branch=$role at=$at: $hint"
-          at_once[$item:$id]=1
-        fi
+        padded="00000000000000000000$id"
+        found+=("${padded: -20} $item $id $role $at")
       done
     done <<<"$got"
+    if { [ "$entries" -gt 0 ] && [ "$good" -eq 0 ]; } || { [ "$entries" -ge "$ACTIVITY_PAGE" ] && [ "$question" != "actor=$bot&$window" ]; }; then
+      add "cannot:activity" "$unread"
+    fi
   done
+  pushes=0
+  if [ "${#found[@]}" -gt 0 ]; then
+    while read -r _ item id role at; do  # (newest first: the ids GitHub gives grow with time)
+      pushes=$((pushes + 1))
+      [ "$pushes" -le "$PUSHES_MOST" ] || continue
+      case "$item" in
+        bot-push) hint="GitHub's activity shows a push by github-actions[bot], the account the hive's run pushes as, to another branch than the hive's branch and hive-state: read it on the repository's activity page" ;;
+        *) hint="GitHub's activity shows a force-push to the published branch, the hive's branch or hive-state: read it on the repository's activity page" ;;
+      esac
+      add "$item:$id" "DUE $item key=$item:$id id=$id branch=$role at=$at: $hint"
+      at_once[$item:$id]=1
+    done < <(printf '%s\n' "${found[@]}" | LC_ALL=C sort -r)
+  fi
   if [ "$pushes" -gt "$PUSHES_MOST" ]; then
-    add "pushes:more" "DUE pushes key=pushes:more count=$((pushes - PUSHES_MOST)): more such pushes in GitHub's activity than this issue lists: the repository's activity page shows them all"
-    at_once[pushes:more]=1
+    more=$((pushes - PUSHES_MOST))
+    add "pushes:more:$more" "DUE pushes key=pushes:more:$more count=$more: more such pushes in GitHub's activity than this issue lists (the newest are listed): the repository's activity page shows them all"
+    at_once[pushes:more:$more]=1
   fi
 fi
 for key in "${keys[@]}"; do
