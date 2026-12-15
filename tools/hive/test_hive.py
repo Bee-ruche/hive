@@ -35459,11 +35459,14 @@ class TestThePreflight(unittest.TestCase):
             if name not in missing:
                 (bin_ / name).write_text(text)
                 os.chmod(bin_ / name, 0o755)
-        for name in ("sed", "grep", "head", "tr", "timeout", "cat", "awk"):
-            if shutil.which(name):
-                os.symlink(shutil.which(name), bin_ / name)
+        # (each real tool through a script that calls it where it lies: on Windows a link to an MSYS2 program is a copy,
+        # which finds not the runtime beside the original on this PATH of the test's own)
+        tools = {name: shutil.which(name) for name in ("sed", "grep", "head", "tr", "timeout", "cat", "awk") if shutil.which(name)}
         if "python3" not in missing:
-            os.symlink(sys.executable, bin_ / "python3")
+            tools["python3"] = sys.executable
+        for name, real in tools.items():
+            (bin_ / name).write_text(f"#!/bin/sh\nexec {shlex.quote(real)} \"$@\"\n")
+            os.chmod(bin_ / name, 0o755)
         log = folder / "log"
         ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT)], env={"PATH": str(bin_), "HOME": str(folder), "GH_DEBUG": "api"},
                              capture_output=True, text=True, timeout=120, cwd=folder)
