@@ -36050,6 +36050,11 @@ if bare == repo and method == "GET":''')
         self.assertEqual(ran.returncode, 2, ran.stdout)
         self.assertIn("asks the person's own yes", ran.stderr)
         self.assertEqual(on_tty(argv, env, "no\n")[0:3:2], (2, "settings.sh: not confirmed: nothing changed\n"), "at a terminal: asked, and refused")
+        # Read in a shell as launch.sh reads it, with no terminal at all: stopped before anything is set.
+        sourced = [shutil.which("bash"), "-c", f"launch_yes=given; set -- {self.P}; . {shlex.quote(str(REGISTRY / 'tools/hive/settings.sh'))}"]
+        ran = subprocess.run(sourced, env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, start_new_session=True)
+        self.assertEqual(ran.returncode, 2, (ran.stdout, ran.stderr))
+        self.assertIn("it runs at the person's own terminal, and there is none here", ran.stderr)
         self.assertEqual(self.writes(), [])
 
     def test_what_it_refuses_before_the_yes(self):

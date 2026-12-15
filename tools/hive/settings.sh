@@ -215,6 +215,10 @@ done <<<"$listed"
 [ -z "$others" ] || echo "  - other rulesets ($others ) are kept as they are; any that still restricts what these leave free is said WRONG after"
 [ -z "$plan_only" ] || exit 0
 if [ "${launch_yes:-}" = given ] && [ "${BASH_SOURCE[0]}" != "$0" ]; then
+  # (Read by launch.sh after its yes: still at a terminal of the person's, as that yes was; only the reading of a second
+  # yes is left out.)
+  { exec 4<> /dev/tty; } 2> /dev/null || stop "it runs at the person's own terminal, and there is none here: the person runs launch.sh in their own terminal"
+  exec 4>&-
   [ -z "$unseen$dropped" ] || stop "a ruleset holds what launch.sh's list did not show ($(shown "$unseen${dropped:+, checks $dropped}")): nothing was set. Run settings.sh alone in your own terminal, read what it would replace, and answer it; then run launch.sh again"
   echo "  (the yes typed for launch.sh covers these)"
 else
