@@ -170,7 +170,7 @@ case "${1:-}" in
     [ "${STUB_SWAP_ON:-}" != build ] || swap
     touch "$S/built"; exit 0 ;;
   buildx)
-    if [ "${2:-}" = version ]; then [ -z "${STUB_NO_BUILDX:-}" ] || exit 1; echo "github.com/docker/buildx v0.20.0"; exit 0; fi
+    if [ "${2:-}" = version ]; then [ -z "${STUB_NO_BUILDX:-}" ] || exit 1; [ -z "${STUB_NO_BUILDX_IN_CONFIG:-}" ] || [ -z "${DOCKER_CONFIG:-}" ] || exit 1; echo "github.com/docker/buildx v0.20.0"; exit 0; fi
     # The launcher's own builder, recorded in the settings it is given (DOCKER_CONFIG), as buildx records it there.
     echo "DOCKER_CONFIG=${DOCKER_CONFIG:-}" > "$S/buildx-env"
     case "${2:-}" in
@@ -2500,6 +2500,9 @@ rm -f "$HOME/.hive/docker-config/buildx-hive-project-builder"
 STUB_BUILDX_CREATE_FAILS=1 launch "${SANDBOX[@]}"
 check "refused: the builder cannot be made, before any build" eval \
   'refused 2 "Docker could not make the builder of the projects'"'"' images" && ! grep -q "^build " "$STUB_DIR/calls" && ! ran sandbox'
+STUB_NO_BUILDX_IN_CONFIG=1 launch "${SANDBOX[@]}"
+check "refused: buildx not found with the launcher's own settings of Docker, before any build" eval \
+  'refused 2 "Docker'"'"'s buildx component does not answer with this launcher'"'"'s own settings of Docker" && ! grep -q "^build " "$STUB_DIR/calls" && ! ran sandbox'
 # The project's Dockerfile, read before it is built: no frontend of its own, no other escape character, no cache
 # mount (one split over lines included), every image a registry's pinned by its digest, scratch or an earlier stage.
 # The refused ones lie among Dockerfiles that are built, in an order drawn at random.

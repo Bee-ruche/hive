@@ -31,12 +31,14 @@ if ! command -v gh > /dev/null 2>&1; then
   say MISSING "gh: install GitHub's gh (https://cli.github.com), then: gh auth login --scopes workflow, then: gh auth setup-git"
 else
   status="$(bounded 60 gh auth status --hostname github.com 2>&1)"; code=$?
-  if [ "$code" -ne 0 ]; then
+  # (gh lists each account it holds, and fails when any one of them is stale: the active one's lines alone are read; a gh
+  # that names no active account is read whole, and its exit code decides)
+  active="$(printf '%s\n' "$status" | awk '/ to github\.com account / { if (on) { printf "%s", block; done = 1; exit } block = "" } { block = block $0 "\n" } /Active account: true/ { on = 1 } END { if (on && !done) printf "%s", block }')"
+  if [ -z "$active" ]; then [ "$code" -ne 0 ] || active="$status"
+  else case "$active" in *"Logged in to github.com account"*) ;; *) active="" ;; esac; fi
+  if [ -z "$active" ]; then
     say MISSING "gh is not signed in to github.com: gh auth login --scopes workflow (then: gh auth setup-git)"
   else
-    # (gh lists each account it holds: the active one's lines alone are read)
-    active="$(printf '%s\n' "$status" | awk '/Logged in to github\.com/ { if (on) { printf "%s", block; done = 1; exit } block = "" } { block = block $0 "\n" } /Active account: true/ { on = 1 } END { if (on && !done) printf "%s", block }')"
-    [ -n "$active" ] || active="$status"
     account="$(printf '%s\n' "$active" | sed -n 's/.*Logged in to github\.com account \([A-Za-z0-9-]\{1,39\}\).*/\1/p' | head -n 1)"
     say OK "gh signed in to github.com${account:+ as $account}"
     scopes="$(printf '%s\n' "$active" | sed -n "s/.*Token scopes: *//p" | head -n 1)"
@@ -50,7 +52,7 @@ else
   fi
   helper="$(git config --get-urlmatch credential.helper https://github.com 2>/dev/null)"
   case "$helper" in
-    *"gh auth git-credential"*) say OK "git pushes to github.com through gh" ;;
+    *"auth git-credential"*) say OK "git pushes to github.com through gh" ;;  # (gh auth setup-git writes gh's path, quoted or not)
     "") say MISSING "git has no credential for github.com: gh auth setup-git (git then pushes as the account gh is signed in as)" ;;
     *) say NOTE "git pushes to github.com through another credential helper than gh's: the hive's tools read the account git pushes as; gh auth setup-git makes it gh's" ;;
   esac

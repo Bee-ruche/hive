@@ -796,6 +796,9 @@ build_settings() {  # BUILD_ENV for a project's build: Docker's settings of this
     || { rm -f "$written"; die "this launcher's settings of Docker could not be written under $HIVE"; }
   BUILD_ENV=(DOCKER_CONFIG="$(host_path "$folder")")
   [ -z "$endpoint" ] || BUILD_ENV+=(DOCKER_HOST="$endpoint")
+  # (buildx again, as the builds see it with these settings: the plugins' folders named above)
+  env "${BUILD_ENV[@]}" "$DOCKER" buildx version >/dev/null 2>&1 \
+    || die "Docker's buildx component does not answer with this launcher's own settings of Docker (docker buildx version, DOCKER_CONFIG=$(host_path "$folder")), which the builds of a project's image use: install it where Docker looks for its plugins (Ubuntu's own Docker, docker.io: sudo apt install docker-buildx; Docker's own packages: sudo apt install docker-buildx-plugin; Docker Desktop holds it), then run the command again"
 }
 PROJECT_BUILDER="hive-project-builder"
 project_builder() {  # after build_settings: the builder a project's own image is built in, made once if there is none

@@ -728,8 +728,10 @@ echo "== generated_at"; python3 -I -c 'import json, sys; print(json.load(open(sy
 echo "== tip.json (its first 20000 bytes)"; if [ -f /tmp/state/tip.json ]; then head -c 20000 /tmp/state/tip.json; echo; else echo "none (a reference project alone has one)"; fi
 EOF
 echo "written: ~/.hive/architect-status.txt (the container ended with $?)"
-mkdir -p ~/.hive/progress && sed -n '/^== page$/,/^== page end$/p' ~/.hive/architect-status.txt | sed '1d;$d' > ~/.hive/progress/index.html \
+page=$(sed -n '/^== page$/,/^== page end$/p' ~/.hive/architect-status.txt | sed '1d;$d')
+if [ -n "$page" ]; then mkdir -p ~/.hive/progress && printf '%s\n' "$page" > ~/.hive/progress/index.html \
   && echo "the progress page: ~/.hive/progress/index.html (open it in your browser)"
+else echo "no progress page this time (the doctor did not write one): ~/.hive/progress is left as it was"; fi
 )
 ```
 

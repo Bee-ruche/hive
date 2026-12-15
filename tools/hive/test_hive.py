@@ -27455,8 +27455,10 @@ class TestTheDoctorAndTheMembers(Base):
         text = hive.progress_page(out, seen, instant=hive.parse_iso(NOW))
         self.assertNotIn("<script>alert", text)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt; &quot;quoted&quot; &amp; more", text)
-        self.assertIn("Step 1/5", text, "no settings yet: step 1, its prerequisites to check")
-        self.assertIn('<code id="next-command">bash ~/.hive/architect/tools/hive/preflight.sh</code>', text)
+        self.assertIn("Step 1/5", text, "no settings yet: step 1")
+        self.assertIn(f'<li class="check">? {html.escape(hive.PROGRESS_PREREQUISITES, quote=True)} <small>(not read)</small></li>', text,
+                      "the prerequisites, which the doctor does not read, are to check")
+        self.assertNotIn("next-command", text, "the next action is the repository's clone, a step with no command")
         place = Path(self.tmp.name) / "pages"
         place.mkdir()
         (place / "elsewhere").mkdir()
@@ -27468,14 +27470,53 @@ class TestTheDoctorAndTheMembers(Base):
         with self.assertRaisesRegex(hive.HiveError, "index.html there is not a plain file"):
             hive.progress_write(place / "real", text)
         self.assertFalse((place / "elsewhere" / "target.html").exists(), "nothing written through the link")
+        # A link above the folder (macOS's /tmp, a home reached through a link) is the person's own path: written there.
         os.symlink(place / "elsewhere", place / "parent")
-        with self.assertRaisesRegex(hive.HiveError, "goes through a link"):
+        with mock.patch("sys.stderr", io.StringIO()):
             hive.progress_write(place / "parent" / "progress", text)
-        self.assertFalse((place / "elsewhere" / "progress").exists(), "nothing made through a link at a parent")
+        self.assertEqual((place / "elsewhere" / "progress" / "index.html").read_text(encoding="utf-8"), text)
         with mock.patch("sys.stderr", io.StringIO()):
             hive.progress_write(place / "new", text)
         self.assertEqual((place / "new" / "index.html").read_text(encoding="utf-8"), text)
         self.assertEqual(sorted(path.name for path in (place / "new").iterdir()), ["index.html"], "no file left beside it")
+
+    def test_the_progress_page_counts_the_owners_own_work_alone_and_its_settings_and_lines_as_read(self):
+        """Your own work accepted: a verdict that credits the repository's owner (its number from GitHub, --network), never
+        a volunteer's; with the number unknown, to check. A first run: the feed's time on hive-state. GitHub's settings,
+        not read: to check, never settings.sh. The doctor's lines: PROGRESS_LINES_MOST at most, the rest counted."""
+        checks = ("published", "judge", "settings", "tasks", "branch", "hive-state", "default-branch", "rulesets", "caller", "hive-commit",
+                  "judge-check", "controller", "watchdog")
+        out, seen = hive.Doctor(), hive.Seen(None, "Bee-ruche/toy", None)
+        out.lines = [("OK", check, "fine") for check in checks]
+        seen.config, seen.state = {"repo": "Bee-ruche/toy", "judge": {"kind": "common"}, "members": {"only": [101]}}, "a" * 40
+
+        class Ledger:
+            events = [{"type": "verdict", "result": "accepted", "member_id": 202}]
+        seen.ledger = Ledger()
+
+        def states(feed=b'{"generated_at": "2026-11-12T10:00:00Z"}'):
+            with mock.patch.object(hive, "blob_at", return_value=feed):
+                steps, _, _ = hive.progress_steps(out, seen)
+            return {label: state for _, subs in steps for label, state, _ in subs}
+        seen.reach = {"owner": 101}
+        self.assertEqual(states()["Your own work accepted by the judge"], "todo", "a volunteer's work is not the owner's")
+        with mock.patch.object(hive, "blob_at", return_value=b'{"generated_at": "2026-11-12T10:00:00Z"}'):
+            self.assertIn("Nothing yet: a project is shared once step 3 is complete", hive.progress_page(out, seen, instant=hive.parse_iso(NOW)),
+                          "the sharing line stays true")
+        Ledger.events.append({"type": "verdict", "result": "accepted", "member_id": 101})
+        self.assertEqual(states()["Your own work accepted by the judge"], "done")
+        self.assertEqual(states()[hive.PROGRESS_PREREQUISITES], "check", "the prerequisites are never taken as met")
+        seen.reach = None
+        self.assertEqual(states()["Your own work accepted by the judge"], "check", "the owner's number unknown: to check")
+        self.assertEqual(states(feed=None)["A first run"], "todo", "no feed on hive-state: no run wrote it")
+        out.lines = [line for line in out.lines if line[1] not in ("default-branch", "rulesets")]
+        self.assertEqual(states()["GitHub's settings (one typed yes)"], "check", "not read (no --network): to check")
+        out.lines += [("WRONG", "caller", f"line {n}") for n in range(hive.PROGRESS_LINES_MOST + 3)]
+        with mock.patch.object(hive, "blob_at", return_value=None):
+            text = hive.progress_page(out, seen, instant=hive.parse_iso(NOW))
+        self.assertEqual(text.count("<li>WRONG caller"), hive.PROGRESS_LINES_MOST)
+        self.assertIn("3 more not shown", text)
+        self.assertNotIn("settings.sh", text)
 
     def test_a_shallow_clone_of_the_hive_says_how_to_make_it_whole(self):
         # (the clean-room trial: the hive taken with --depth 1, so the commit hive/pins.json advises was not in it, and the
@@ -35546,7 +35587,9 @@ class TestThePreflight(unittest.TestCase):
     def test_each_missing_piece_names_the_persons_fix(self):
         for case, given, said in (
                 ("no gh", {"missing": ("gh",)}, "MISSING gh: install GitHub's gh (https://cli.github.com), then: gh auth login --scopes workflow"),
-                ("gh not signed in", {"signed_in": False}, "MISSING gh is not signed in to github.com: gh auth login --scopes workflow"),
+                ("gh not signed in", {"signed_in": False, "status": STATUS_FAILED}, "MISSING gh is not signed in to github.com: gh auth login --scopes workflow"),
+                ("gh says nothing it holds", {"signed_in": False, "status": "You are not logged into any GitHub hosts.\n"},
+                 "MISSING gh is not signed in to github.com: gh auth login --scopes workflow"),
                 ("no workflow scope", {"status": STATUS_NO_WORKFLOW}, "MISSING gh's token lacks the workflow scope, which every push of "
                                                                     ".github/workflows/ needs (the pin): gh auth refresh -h github.com -s workflow"),
                 ("git with no credential", {"helper": ""}, "MISSING git has no credential for github.com: gh auth setup-git"),
@@ -35575,6 +35618,19 @@ class TestThePreflight(unittest.TestCase):
         self.assertIn("OK gh signed in to github.com as octo-cat", lines)
         self.assertTrue([line for line in lines if line.startswith("MISSING gh's token lacks the workflow scope")], lines)
 
+    def test_a_stale_account_beside_the_active_one_and_the_helper_as_gh_writes_it(self):
+        """gh auth status fails when any account it holds is stale: the active one's lines decide. And gh auth setup-git
+        writes gh's path, quoted or not."""
+        stale = ("github.com\n  X Failed to log in to github.com account old-one (keyring)\n  - Active account: false\n"
+                 "  - The token in keyring is invalid.\n" + self.STATUS.split("\n", 1)[1])
+        code, lines = self.run_it(status=stale, signed_in=False)
+        self.assertEqual(code, 0, lines)
+        self.assertIn("OK gh signed in to github.com as octo-cat", lines)
+        for helper in ("!'/usr/bin/gh' auth git-credential", "!/usr/bin/gh auth git-credential", "!gh auth git-credential"):
+            with self.subTest(helper):
+                code, lines = self.run_it(helper=helper)
+                self.assertIn("OK git pushes to github.com through gh", lines)
+
     def test_what_it_cannot_tell_is_a_note(self):
         code, lines = self.run_it(status="github.com\n  ✓ Logged in to github.com account octo-cat (GH_TOKEN)\n")
         self.assertEqual(code, 0, lines)
@@ -35587,6 +35643,7 @@ class TestThePreflight(unittest.TestCase):
 
 
 STATUS_NO_WORKFLOW = TestThePreflight.STATUS.replace(", 'workflow'", "")
+STATUS_FAILED = "github.com\n  X Failed to log in to github.com account octo-cat (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n"
 
 
 if __name__ == "__main__":

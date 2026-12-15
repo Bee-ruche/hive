@@ -11648,6 +11648,8 @@ footer { margin-top: 2rem; font-size: 0.9rem; color: #555; }
 """
 PROGRESS_MARKS = {"done": "✓", "todo": "▢", "blocked": "·", "check": "?"}
 PROGRESS_WORDS = {"done": "done", "todo": "to do", "blocked": "waits", "check": "not read"}
+PROGRESS_PREREQUISITES = "Prerequisites: tools/hive/preflight.sh reads them, in your own terminal (the doctor does not)"
+PROGRESS_LINES_MOST = 200  # (the doctor's MISSING and WRONG lines the page shows; the rest counted)
 
 
 def progress_steps(out, seen):
@@ -11672,7 +11674,18 @@ def progress_steps(out, seen):
     check_again = ("Run the doctor again with --network (and --gh, on Linux, for the Actions settings); on Windows or macOS, the block of "
                    "docs/architect.md, \"On Windows or macOS\"", None)
     events = seen.ledger.events if seen.ledger is not None else []
-    accepted = any(event.get("type") == "verdict" and event.get("result") == "accepted" for event in events)
+    # A first run: the feed's time, which every run writes on hive-state (a ledger line alone may be none of a run's).
+    try:
+        feed = json.loads((blob_at(seen.repo, seen.state, "feed.json", most=STATE_BYTES) or b"null").decode("utf-8")) if is_sha(seen.state) else None
+    except (HiveError, ValueError, RecursionError):
+        feed = None
+    ran = isinstance(feed, dict) and isinstance(feed.get("generated_at"), str) and bool(stamp(feed["generated_at"]))
+    # The owner's own work accepted: a verdict that credits the repository's owner, whose number GitHub gives (--network,
+    # members_reach); with the number unknown, an accepted verdict is not taken for theirs (check).
+    owner = seen.reach.get("owner") if isinstance(seen.reach, dict) else None
+    accepted = [event for event in events if event.get("type") == "verdict" and event.get("result") == "accepted"]
+    own_accepted = "done" if owner is not None and any(event.get("member_id") == owner for event in accepted) else 
+        "check" if accepted and owner is None else "todo"
     judge = config.get("judge") if isinstance(config.get("judge"), dict) else {}
     only = (config.get("members") or {}).get("only") if isinstance(config.get("members"), dict) else None
     # The judge check is there once a workflow checks out the hive: its forty zeros wait for the pin (step 3), anything
@@ -11680,11 +11693,13 @@ def progress_steps(out, seen):
     checked = [(word, text) for word, check, text in out.lines if check == "judge-check"]
     judge_check = bool(checked) and not any(text.startswith("no workflow") or word == "CANNOT" or word == "WRONG" and "forty zeros" not in text
                                             for word, text in checked)
+    # GitHub's settings: read with --network alone; not said, or not read, is to check, never an offer to apply them.
+    settings_unread = not all(words.get(check) for check in ("default-branch", "rulesets")) or unread("default-branch", "rulesets")
     ask = "Ask your AI to go on with this step"
     steps = [
         ("Does it fit?", [
-            ("Prerequisites, as tools/hive/preflight.sh reads them (taken as met once the project's files load)",
-             "done" if seen.config is not None else "todo",
+            # (Not read by the doctor: always to check, and no step waits on it.)
+            (PROGRESS_PREREQUISITES, "check",
              ("In your own terminal", "bash ~/.hive/architect/tools/hive/preflight.sh")),
             ("The project's repository, its clone read", "done" if fine("published") else "todo", (ask, None))]),
         ("The judge", [
@@ -11694,16 +11709,16 @@ def progress_steps(out, seen):
         ("The files and the first run", [
             ("The settings, the charter and the first tasks", "done" if fine("settings", "tasks") else "todo", (ask, None)),
             ("The hive's branch and hive-state", "done" if fine("branch", "hive-state") else "todo", (ask, None)),
-            ("GitHub's settings (one typed yes)", "check" if unread("default-branch", "rulesets") else
+            ("GitHub's settings (one typed yes)", "check" if settings_unread else
              "done" if fine("default-branch", "rulesets") else "todo",
-             check_again if unread("default-branch", "rulesets") else
+             check_again if settings_unread else
              ("In your own terminal, not your AI's session", f"bash ~/.hive/architect/tools/hive/settings.sh {repository}")),
             ("The pin", "done" if fine("caller", "hive-commit") else "todo", ("Merge the pin's pull request your AI opens", None)),
             ("The pause lifted", "done" if seen.config is not None and not config.get("paused") else "todo",
              ("Merge the pull request that lifts the pause, which your AI opens", None)),
-            ("A first run", "done" if events else "todo", ("In this session, or in your own terminal", f"gh workflow run hive.yml --repo {repository}")),
-            ("Your own work accepted by the judge", "done" if accepted else "todo",
-             ("In a new session of your AI, opened in an empty folder such as ~/hive-desk, paste the trusted line of docs/join.md yourself", None))]),
+            ("A first run", "done" if ran else "todo", ("In this session, or in your own terminal", f"gh workflow run hive.yml --repo {repository}")),
+            ("Your own work accepted by the judge", own_accepted,
+             check_again if own_accepted == "check" else ("In a new session of your AI, opened in an empty folder such as ~/hive-desk, paste the trusted line of docs/join.md yourself", None))]),
         ("The controller", [
             ("Your standing orders (hive/controller.json)", "done" if said_ok("controller") else "todo", ("Ask your AI for step 4, the controller", None)),
             ("The watchdog", "done" if said_ok("watchdog") else "todo", ("Ask your AI for step 4, the controller", None))]),
@@ -11717,6 +11732,9 @@ def progress_steps(out, seen):
     for index, (title, subs) in enumerate(steps):
         marked, waiting = [], False
         for label, state, action in subs:
+            if label == PROGRESS_PREREQUISITES:
+                marked.append((label, state, action))
+                continue
             if state in ("todo", "check") and (current is not None and current < index or waiting):
                 state = "blocked"
             marked.append((label, state, action))
@@ -11732,8 +11750,9 @@ def progress_page(out, seen, instant=None):
     MISSING and WRONG lines."""
     steps, current, repository = progress_steps(out, seen)
     e = lambda value: html.escape(str(value), quote=True)
-    nxt = next(((label, action) for _, subs in steps for label, state, action in subs if state in ("todo", "check")), None)
-    shared = all(state == "done" for _, subs in steps[:3] for _, state, _ in subs)
+    nxt = next(((label, action) for _, subs in steps for label, state, action in subs if state in ("todo", "check")
+                and label != PROGRESS_PREREQUISITES), None)
+    shared = all(state == "done" for _, subs in steps[:3] for label, state, _ in subs if label != PROGRESS_PREREQUISITES)
     line = f"Step {current + 1}/5 — " + " ".join(f"{PROGRESS_MARKS[state]} {label}" for label, state, _ in steps[current][1])
     parts = ["<!DOCTYPE html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -11763,8 +11782,9 @@ def progress_page(out, seen, instant=None):
         parts.append("</ul></section>")
     failing = [(word, check, text) for word, check, text in out.lines if word in ("MISSING", "WRONG")]
     parts.append("<section><h2>What the doctor says needs mending</h2>")
-    parts += ([f'<ul class="lines">'] + [f"<li>{e(bounded_line(f'{word} {check}: {text}'))}</li>" for word, check, text in failing]
-              + ["</ul>"]) if failing else ["<p>Nothing MISSING or WRONG.</p>"]
+    parts += ([f'<ul class="lines">'] + [f"<li>{e(bounded_line(f'{word} {check}: {text}'))}</li>" for word, check, text in failing[:PROGRESS_LINES_MOST]]
+              + ["</ul>"] + ([f"<p>{len(failing) - PROGRESS_LINES_MOST} more not shown: the doctor's own output lists them all.</p>"]
+                             if len(failing) > PROGRESS_LINES_MOST else [])) if failing else ["<p>Nothing MISSING or WRONG.</p>"]
     parts += ["</section>", "<footer>",
               f"<p>Made {e(iso(instant or now()))} by hive.py doctor --page, from the clone and what the doctor read; nothing on it acts. "
               "The steps: docs/architect.md, \"Your path, in five steps\".</p>", "</footer>",
@@ -11778,8 +11798,6 @@ def progress_write(folder, text):
     folder = Path(folder).expanduser()
     if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
         raise HiveError(f"--page: {folder} is not a folder of its own")
-    if os.path.realpath(folder) != os.path.normpath(os.path.abspath(folder)):  # (a link at a parent: written nowhere through it)
-        raise HiveError(f"--page: {folder} goes through a link")
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / "index.html"
     if target.is_symlink() or (target.exists() and not target.is_file()):
