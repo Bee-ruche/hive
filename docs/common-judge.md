@@ -270,7 +270,11 @@ refusal of the judged code: after each container, the judge reads Docker's own r
 is removed), never its code or error stream, which the judged code writes; a container that was not created (daemon out of reach,
 image or runtime missing), that its runtime failed to start, or whose recorded state is not « exited » with its process's code
 stops the judge with code 2 (`reading.MachineFailure`, whose reason never quotes the container's error stream); at its
-deadline, a container that never started is one too, one that ran a refusal. With `--json`, `judge.json` is written whole or not
+deadline, a container that never started is one too, one that ran a refusal. A container whose record says it never
+started (still « created », or a runtime's error with no start time: GitHub's runners showed it as « bind-mount
+/proc/N/ns/net … no such file or directory ») ran nothing of what it was given, and is started once more with the same
+command, mounts and entry; only a second such failure stops the judge, and a container that started is never started
+again. With `--json`, `judge.json` is written whole or not
 at all (renamed into place) whatever the outcome: `judge.code` and `judge.outcome` (`correct` 0, `refusal` 1,
 `environment_error` 2), and on a stop `judge.reason` and `judge.machine_failure`, a refusal staying a refusal whatever its
 message holds; `report.py --code` publishes 0 only with its report, whole and checked, and a code only if the report does not

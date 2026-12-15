@@ -2453,6 +2453,23 @@ chmod 700 "$PROTOCOL/tools/hive" && chmod 600 "$PROTOCOL/tools/hive/hive.py"
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "the protocol's tools left the owner's alone by a umask of 077: made readable by all, writable by no one else" eval \
   '[ "$CODE" -eq 0 ] && [ -n "$(find "$PROTOCOL/tools/hive" -maxdepth 0 -perm -o=rx ! -perm -o=w)" ] && [ -n "$(find "$PROTOCOL/tools/hive/hive.py" -perm -o=r ! -perm -o=w)" ]'
+# Through every folder below, and a group's or others' write taken away (go-w,a+rX), whatever the umask left.
+mkdir -p "$PROTOCOL/tools/hive/k-sub/deeper" && echo x > "$PROTOCOL/tools/hive/k-sub/deeper/f"
+chmod 700 "$PROTOCOL/tools/hive/k-sub" "$PROTOCOL/tools/hive/k-sub/deeper" && chmod 600 "$PROTOCOL/tools/hive/k-sub/deeper/f" && chmod 666 "$PROTOCOL/tools/hive/hive.py" && chmod 777 "$PROTOCOL/tools/hive"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "the protocol's tools, every folder below, made readable by all, and a group's or others' write taken away" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(stat -c %a "$PROTOCOL/tools/hive" "$PROTOCOL/tools/hive/k-sub" "$PROTOCOL/tools/hive/k-sub/deeper" "$PROTOCOL/tools/hive/k-sub/deeper/f" "$PROTOCOL/tools/hive/hive.py" | tr "\n" " ")" = "755 755 755 644 644 " ]'
+ln "$PROTOCOL/tools/hive/k-sub/deeper/f" "$T/k-hard" && chmod 600 "$T/k-hard"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "refused: a file of the protocol's tools with another name elsewhere (a hard link), its modes untouched" eval \
+  'refused 2 "the protocol'"'"'s tools hold a link or a file that is not a plain one" && [ "$(stat -c %a "$T/k-hard")" = 600 ] && nothing_ran'
+rm -f "$T/k-hard" && ln -s "$T/secret" "$PROTOCOL/tools/hive/k-sub/link"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "refused: a symbolic link among the protocol's tools" eval 'refused 2 "the protocol'"'"'s tools hold a link or a file that is not a plain one" && nothing_ran'
+rm -rf "$PROTOCOL/tools/hive/k-sub"
+chmod 755 "$HOME/.hive/push" 2>/dev/null || true
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "the store's and the copies' folder made the owner's alone (0700)" eval '[ "$CODE" -eq 0 ] && [ "$(stat -c %a "$HOME/.hive/push")" = 700 ]'
 STUB_NO_BUILDX=1 launch hive next --project Bee-ruche/toy --login alice
 check "refused: a Docker with no buildx, before any build, with the person's fix" eval 'refused 2 "Docker'"'"'s buildx component is missing" && case "$ERR" in *"sudo apt install docker-buildx;"*) true ;; *) false ;; esac && ! grep -q "^build " "$STUB_DIR/calls" && nothing_ran'
 

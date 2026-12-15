@@ -35399,7 +35399,7 @@ if bare.startswith(repo + "/rules/branches/"):
         condition = ruleset["conditions"]["ref_name"]
         if ruleset["target"] == "branch" and ruleset["enforcement"] == "active" and any(names(p, ref) for p in condition["include"]) \
                 and not any(names(p, ref) for p in condition.get("exclude") or []):
-            found += [{"type": rule["type"], "ruleset_id": int(number)} for rule in ruleset["rules"]]
+            found += [{"type": rule["type"], "ruleset_id": ruleset.get("shown_id", int(number))} for rule in ruleset["rules"]]
     answer(found)
 if bare == repo + "/actions/permissions":
     answer(state["actions"])
@@ -35597,6 +35597,50 @@ answer(None, 404)
         code, out, err = self.settings(self.P)
         self.assertEqual(code, 2, (out, err))
         self.assertIn("several rulesets are named \"hive: other branches\", with the target branch (ids ", err)
+
+    def test_a_check_required_from_any_source_stays_so_whether_its_runs_read_or_not(self):
+        """A check the published branch's ruleset requires from any source stays required from any source: when GitHub's runs
+        of it cannot be read (the ruleset can), and when they read as GitHub Actions' own (never narrowed to that app). The
+        same check required twice there is required once, and said; the checks it removes are named whole."""
+        self.assertEqual(self.settings(self.P)[0], 0)
+        state = self.github()
+        state["rulesets"]["104"]["rules"].append({"type": "required_status_checks", "parameters": {
+            "strict_required_status_checks_policy": False, "required_status_checks": [{"context": "judge"}]}})
+        state["checks_fail"] = True
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("the check \"judge\" still required, from any source (it was already)", out)
+        put = [w for w in self.writes() if w[2:4] == ["PUT", f"repos/{self.P}/rulesets/104"]]
+        self.assertEqual(self.github()["rulesets"]["104"]["rules"][3]["parameters"]["required_status_checks"], [{"context": "judge"}])
+        self.assertTrue(put, "the ruleset was set again")
+        # Runs of it read, by GitHub Actions (app 15368): still from any source, never narrowed.
+        state = self.github()
+        state["checks_fail"] = False
+        state["checks"]["judge"] = 3
+        long = ", ".join(f"lint-{n:03d}" for n in range(60))
+        state["rulesets"]["104"]["rules"][3]["parameters"]["required_status_checks"] = [{"context": "judge"}, {"context": "judge"}] + [
+            {"context": name} for name in long.split(", ")]
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("the check \"judge\" still required, from any source (it was already)", out)
+        self.assertIn("the check \"judge\", required 2 times in that ruleset, required once", out)
+        self.assertIn(f"REMOVED: the required check(s) {long}, which", out, "every check removed, named")
+        self.assertEqual(self.github()["rulesets"]["104"]["rules"][3]["parameters"]["required_status_checks"], [{"context": "judge"}])
+        self.assertIn("OK ruleset \"hive: the published branch\" (104) reads back as set", out)
+
+    def test_a_ruleset_named_otherwise_than_by_a_number_gets_no_command_that_deletes(self):
+        state = self.github()
+        state["rulesets"]["7"] = {"id": 7, "shown_id": "seven; rm -rf ~", "name": "theirs", "target": "branch", "enforcement": "active",
+                                  "conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}}, "rules": [{"type": "update"}], "bypass_actors": []}
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("WRONG a ruleset GitHub names otherwise than by a number restricts update on main, which these leave free: leave main "
+                      "out of it in the repository's settings (Rules)", out)
+        self.assertNotIn("DELETE repos/" + self.P + "/rulesets/seven", out)
+        self.assertNotIn("rm -rf", out)
 
     def test_a_second_run_says_what_it_replaces_and_finds_its_rulesets_by_name_and_target(self):
         """GitHub replaces a ruleset whole: what the person added since (a code owner's review, a bypass) is shown before

@@ -124,17 +124,21 @@ printf '%s' "{\"name\":\"$C\",\"target\":\"tag\",\"enforcement\":\"active\",\"by
 required="" kept="" strict=false methods="merge,rebase,squash" dropped=""
 number="$(id_of "$D" branch)"
 if [ -n "$number" ]; then
-  current="$(api --method GET "repos/$project/rulesets/$number" --jq "[([.rules[] | select(.type == \"required_status_checks\") | (.parameters.required_status_checks // [])[] | select(.context == \"$check\") | ((.integration_id // \"any\")|tostring)] | first // \"\"), ([.rules[] | select(.type == \"required_status_checks\") | .parameters.strict_required_status_checks_policy] | first // false | tostring), ([.rules[] | select(.type == \"pull_request\") | .parameters.allowed_merge_methods // empty] | first // [\"merge\",\"rebase\",\"squash\"] | sort | join(\",\")), ([.rules[] | select(.type == \"required_status_checks\") | (.parameters.required_status_checks // [])[] | select(.context != \"$check\") | .context] | join(\", \"))] | join(\"|\")")" \
+  current="$(api --method GET "repos/$project/rulesets/$number" --jq "[([.rules[] | select(.type == \"required_status_checks\") | (.parameters.required_status_checks // [])[] | select(.context == \"$check\") | ((.integration_id // \"any\")|tostring)] | first // \"\"), ([.rules[] | select(.type == \"required_status_checks\") | .parameters.strict_required_status_checks_policy] | first // false | tostring), ([.rules[] | select(.type == \"pull_request\") | .parameters.allowed_merge_methods // empty] | first // [\"merge\",\"rebase\",\"squash\"] | sort | join(\",\")), ([.rules[] | select(.type == \"required_status_checks\") | (.parameters.required_status_checks // [])[] | select(.context != \"$check\") | .context] | join(\", \")), ([.rules[] | select(.type == \"required_status_checks\") | (.parameters.required_status_checks // [])[] | select(.context == \"$check\")] | length | tostring)] | join(\"|\")")" \
     || stop "the ruleset \"$D\" ($number) could not be read: nothing was set (a ruleset replaced without its reading would drop the check it requires); run this again"
-  IFS='|' read -r was_app was_strict was_methods dropped <<<"$current"  # (the first may be empty: a separator of its own)
+  IFS='|' read -r was_app was_strict was_methods dropped twice <<<"$current"  # (the first may be empty: a separator of its own)
   [ "$was_app" != 0 ] || was_app=any  # (an app numbered 0 is none: any source)
   [[ "$was_strict" =~ ^(true|false)$ && "$was_methods" =~ ^(merge|rebase|squash)(,(merge|rebase|squash)){0,2}$ ]] \
-    && [[ -z "$was_app" || "$was_app" = any || "$was_app" =~ ^[0-9]{1,12}$ ]] || stop "the ruleset \"$D\" ($number) reads in a shape this script does not take: nothing was set"
+    && [[ -z "$was_app" || "$was_app" = any || "$was_app" =~ ^[0-9]{1,12}$ ]] && [[ "$twice" =~ ^[0-9]{1,4}$ ]] || stop "the ruleset \"$D\" ($number) reads in a shape this script does not take: nothing was set"
   strict="$was_strict" methods="$was_methods"
   if [ "$runs" -eq 0 ] || [ "$app" -eq 0 ]; then
     # The check already required, and no run of it read on the published branch's newest commit (one merged since,
     # say, or GitHub's answer not read): the requirement is kept as it is, its app or any source, never dropped.
     [ -n "$was_app" ] && { runs=1; app="$was_app"; kept=1; }
+  elif [ "$was_app" = any ]; then
+    # Required from any source already, and run since by GitHub Actions: kept from any source, never narrowed to that app
+    # (the owner chose it so, and another app of theirs may report it).
+    app=any kept=1
   fi
 fi
 if [ "$runs" -gt 0 ] && [ "$app" != 0 ]; then
@@ -181,7 +185,8 @@ for one in A B C D; do
        else echo "      the check \"$check\" not required yet: it has not run on $published (run this again once it has)"; fi
        if [ "$strict" != false ] && [ -n "$required" ]; then echo "      the branch kept to be up to date before a merge (as it was)"
        elif [ "$strict" != false ]; then echo "      the rule that the branch be up to date before a merge goes with the check, not required now"; fi
-       [ -z "$dropped" ] || echo "      REMOVED: the required check(s) $(shown "$dropped"), which this script does not keep (it requires \"$check\" alone)"
+       [ -z "$dropped" ] || echo "      REMOVED: the required check(s) $(shown_whole "$dropped"), which this script does not keep (it requires \"$check\" alone)"
+       [ "${twice:-0}" -le 1 ] || echo "      the check \"$check\", required $twice times in that ruleset, required once"
        [ "$methods" = merge,rebase,squash ] || echo "      the merge methods kept as they were: $methods" ;;
   esac
 done

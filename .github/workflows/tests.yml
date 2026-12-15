@@ -1,4 +1,4 @@
-# Tests of the hive's tooling, in three jobs, each on a machine of its own: the judges' meta-tests build images and
+# Tests of the hive's tooling, in jobs each on a machine of its own: the judges' meta-tests build images and
 # run containers, and need a machine's disk of their own. The hive protocol's (docs/protocol.md): tools/hive/test_hive.py,
 # test_schedule.py, test_page.py, test_home.py (the listing and the hive's home page, GitHub's answers stood in for) and
 # test_artifact.py, on local git repositories and archives the tests make, without
@@ -65,10 +65,10 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - name: A copy made 0700, its file 0600, refused to 65534; then read once open_to_others has run
+      - name: A copy made 0700, its file 0600, refused to 65534 for its modes; then read once open_to_others has run
         run: |
           set -eu
-          image=$(sed -n 's/^FROM //p' tools/hive/Dockerfile | head -n 1)
+          image=$(sed -n 's/^FROM \([^ ]*\).*/\1/p' tools/hive/Dockerfile | head -n 1)  # (the image alone: a stage's « AS name » left out)
           docker pull --quiet "$image" > /dev/null
           eval "$(sed -n '/^open_to_others() {/,/^}/p' tools/hive/local.sh)"
           copy=$(mktemp -d "$RUNNER_TEMP/.copy.XXXXXX")
@@ -77,14 +77,26 @@ jobs:
             docker run --rm --init --network none --user 65534:65534 -w /tmp \
               --mount "type=bind,source=$copy,target=/hive/handover,readonly" "$image" cat /hive/handover/handover.txt
           }
-          if reads > /dev/null 2>&1; then
-            echo "::error::a folder made 0700 was read by another uid: this engine does not read modes, and this job proves nothing"
-            exit 1
-          fi
+          # Refused for the modes alone: the container ran (cat's own words), and the engine read the folder's mode, then the
+          # file's. Any other failure (an image, a daemon) is no proof, and fails the job.
+          refused_for_modes() {
+            local said
+            if said=$(reads 2>&1); then
+              echo "::error::$1 was read by another uid: this engine does not read modes, and this job proves nothing"; exit 1
+            fi
+            case "$said" in
+              *"cat: /hive/handover/handover.txt: Permission denied"*) ;;
+              *) echo "::error::the container failed otherwise than on the modes: $said"; exit 1 ;;
+            esac
+          }
+          refused_for_modes "a folder made 0700"
+          chmod 755 "$copy"
+          refused_for_modes "a file made 0600, in a folder open to all"
+          chmod 700 "$copy"
           open_to_others "$copy" "$copy/handover.txt" "$copy/handover.bundle"
           test "$(reads)" = hand-over
           test "$(stat -c %a "$copy") $(stat -c %a "$copy/handover.txt")" = "755 644"
-          echo "refused at 0700/0600, read at 755/644, by 65534"
+          echo "refused at 0700, and at 0600 in a folder at 755, for their modes; read at 755/644, by 65534"
 
   # The archives the run's jobs hand each other, written by the upload action at the commit run.yml names and read back,
   # within this run, by tools/hive/artifact.py (which takes one layout of archive alone) and by the download action at its

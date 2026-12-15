@@ -2529,11 +2529,20 @@ with open(os.environ["FAKE_DOCKER_LOG"], "a") as f:
     f.write(" ".join(sys.argv[1:]) + "\n")
 if sys.argv[1:3] == ["image", "inspect"]:
     print(os.environ.get("FAKE_DOCKER_ID", ""))
+once = os.environ.get("FAKE_DOCKER_ONCE")  # a marker's path: until it exists, a run fails as FAKE_DOCKER_ONCE_STATE says, once
+if sys.argv[1] == "inspect" and once and not os.path.exists(once):
+    print(os.environ["FAKE_DOCKER_ONCE_STATE"])
+    open(once, "w").close()
+    sys.exit(0)
 if sys.argv[1] == "inspect":  # ruche-0136: Docker's record of the container (FAKE_DOCKER_STATE, JSON), or none (no container)
     print(os.environ.get("FAKE_DOCKER_STATE", '{"Status": "exited", "Error": "", "ExitCode": 0}'))
     sys.exit(int(os.environ.get("FAKE_DOCKER_INSPECT", "0")))
 if sys.argv[1] != "run":
     sys.exit(0)
+if once and not os.path.exists(once):
+    sys.stdin.read()
+    sys.stderr.write("docker: Error response from daemon: bind-mount /proc/1/ns/net -> /var/run/docker/netns/0: no such file or directory\n")
+    sys.exit(127)
 sys.stdin.read()
 for i in range(int(os.environ.get("FAKE_DOCKER_MIB", "0"))):
     sys.stdout.buffer.write(bytes([65 + i % 26]) * (1 << 20))
@@ -2615,9 +2624,37 @@ class TestBounds(unittest.TestCase):
                     self.assertRaisesRegex(reading.MachineFailure, "^failure of the judge's machine") as fault:
                 container.Docker("i").launch(["x"], [])
             self.assertNotRegex(str(fault.exception), "runc|daemon|API")  # what the error stream holds stays out of the reason
-        with open(self.log) as f:
-            self.assertEqual(len(re.findall(r"^rm -f bee-judge-[0-9a-f]{12}$", f.read(), re.M)), 6)
+        with open(self.log) as f:  # (the one never started, still created, is started once more: 7 containers)
+            self.assertEqual(len(re.findall(r"^rm -f bee-judge-[0-9a-f]{12}$", f.read(), re.M)), 7)
         self.assertTrue(issubclass(reading.MachineFailure, reading.JudgeError))
+
+    def test_a_container_that_never_started_is_started_once_more(self):
+        """A container Docker's record says never started (its runtime failed while setting it up, as GitHub's runners showed
+        with « bind-mount /proc/N/ns/net … no such file or directory ») ran nothing: it is started once more, with the same
+        entry, and only a second such failure is the machine's. A container that started is never started again."""
+        zero = "0001-01-01T00:00:00Z"
+        for first, runs in ((dict(Status="created", Error="bind-mount", ExitCode=127, StartedAt=zero), 2),
+                            (dict(Status="exited", Error="bind-mount", ExitCode=127, StartedAt=zero), 2),
+                            (dict(Status="exited", Error="bind-mount", ExitCode=127, StartedAt="2026-12-15T11:33:02Z"), 1),
+                            (dict(Status="exited", Error="", ExitCode=0, StartedAt=zero), 1)):
+            marker = os.path.join(self.dir, "once-" + str(len(os.listdir(self.dir))))
+            open(self.log, "w").close()
+            env = {"FAKE_DOCKER_ONCE": marker, "FAKE_DOCKER_ONCE_STATE": json.dumps(first)}
+            with self.subTest(first=first), mock.patch.dict(os.environ, env), contextlib.redirect_stderr(io.StringIO()) as said:
+                if runs == 2:
+                    self.assertEqual(container.Docker("i").launch(["x"], [], entry=b"token\n").returncode, 0)
+                    self.assertIn("never started", said.getvalue())
+                else:
+                    with self.assertRaisesRegex(reading.MachineFailure, "^failure of the judge's machine"):
+                        container.Docker("i").launch(["x"], [], entry=b"token\n")
+            with open(self.log) as f:
+                self.assertEqual(len(re.findall(r"^run ", f.read(), re.M)), runs)
+        with mock.patch.dict(os.environ, {"FAKE_DOCKER_CODE": "127", "FAKE_DOCKER_STATE": json.dumps(
+                dict(Status="created", Error="bind-mount", ExitCode=127, StartedAt=zero))}), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(reading.MachineFailure, "^failure of the judge's machine"):
+            container.Docker("i").launch(["x"], [])  # (never started twice: the machine's, after the second)
+        self.assertFalse(container.never_started({}))
+        self.assertFalse(container.never_started({"Status": "exited", "Error": "x", "StartedAt": None}))
 
     def test_judged_code_that_mimics_a_failure_stays_a_refusal(self):
         """ruche-0136: a container that ran to its end, exiting 125 with a daemon's error on its stream (both of which the

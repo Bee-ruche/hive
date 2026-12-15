@@ -108,6 +108,20 @@ class Docker:
         self.image, self.memory = image, memory
 
     def launch(self, command, mounts, pids=2, entry=None, timeout_seconds=3600):
+        # A container Docker's own record says never started (its runtime failed while setting it up: seen on GitHub's
+        # runners as a Go runtime's crash, then "bind-mount /proc/N/ns/net … no such file or directory") ran nothing of
+        # what it was given: it is started once more, with the same command, mounts and entry, before the machine is
+        # blamed. A container that started is never started again.
+        try:
+            return self._launch(command, mounts, pids, entry, timeout_seconds)
+        except NeverStarted as first:
+            log(f"the container never started ({first}); started once more")
+        try:
+            return self._launch(command, mounts, pids, entry, timeout_seconds)
+        except NeverStarted as second:
+            raise MachineFailure(str(second)) from None
+
+    def _launch(self, command, mounts, pids, entry, timeout_seconds):
         name = "bee-judge-" + secrets.token_hex(6)
         cmd = ["docker", "run", "--name", name, "--pids-limit", str(pids),
                "--memory", self.memory, "--memory-swap", self.memory] + self.BOUNDS + ISOLATION
@@ -156,12 +170,26 @@ class Docker:
         state = survey(name)
         if (state.get("Status"), state.get("Error"), state.get("ExitCode")) != ("exited", "", p.returncode):
             log("docker run's errors (kept out of the reason): " + clean(bytes(kept[1]), 500))
-            raise MachineFailure(f"failure of the judge's machine (Docker, its runtime or the image; code {p.returncode})")
+            said = f"failure of the judge's machine (Docker, its runtime or the image; code {p.returncode})"
+            if never_started(state):
+                raise NeverStarted(said)
+            raise MachineFailure(said)
         ran = subprocess.CompletedProcess(cmd, p.returncode, bytes(kept[0]), bytes(kept[1]))
         # One more field of the same record, for a caller that must tell a container the kernel ended for its memory from
         # one the machine ended otherwise (both exit 137): True only where Docker itself says so.
         ran.oom_killed = state.get("OOMKilled") is True
         return ran
+
+
+class NeverStarted(MachineFailure):
+    """A failure of the machine before the container's process ran (Docker.launch starts it once more)."""
+
+
+def never_started(state):
+    """Whether Docker's record of a container says its process never started: still `created`, or a runtime's error with
+    no start time (Go's zero time, which Docker writes until a container starts). An empty or unread record is not that."""
+    started = state.get("StartedAt")
+    return state.get("Status") == "created" or (bool(state.get("Error")) and isinstance(started, str) and started.startswith("0001-01-01"))
 
 
 def survey(name, kill_it=False):

@@ -610,6 +610,8 @@ trap leave EXIT
 # This machine: its places, where the session stands, its programs, Docker, the clock, the image.
 
 mkdir -p "$HIVE" || die "no room under $HIVE"
+# (The store and the copies of hand-overs: the owner's alone, but for the one copy opened to its check, open_to_others.)
+mkdir -p "$HIVE/push" && chmod 700 "$HIVE/push" || die "no room under $HIVE"
 HIVE_REAL=$(cd -P "$HIVE" && pwd -P) || die "$HIVE cannot be read"
 # A launcher killed before it left kept its build's temporaries: those older than a day go (files alone, never a link;
 # a launcher running now has younger ones).
@@ -643,11 +645,20 @@ needs_own() {  # the needs' folder and the two above it: the user's own, written
 [ -d "$PROTOCOL/.git" ] && [ -f "$PROTOCOL/tools/hive/hive.py" ] || die "the hive's protocol is not at $PROTOCOL: take it as the guide's « The run » says"
 PROTOCOL_TOOLS=$(below_hive "$PROTOCOL/tools/hive" "the protocol's tools") || exit 2
 # The protocol's tools are bound for containers that run as 65534 (the gate, the check, names, needs), and native Linux
-# Docker reads a bound folder through its modes (Docker Desktop does not): each is made readable by all, public code, if
-# a umask of 077 left it the owner's alone. Nothing is made writable.
-if [ -n "$(find "$PROTOCOL_TOOLS" \( -type d ! -perm -o=rx \) -o \( -type f ! -perm -o=r \) 2>/dev/null | head -n 1)" ]; then
-  chmod -R a+rX "$PROTOCOL_TOOLS" 2>/dev/null \
-    || die "the protocol's tools ($PROTOCOL_TOOLS) are not readable by the containers that run as another user, and could not be made so: chmod -R a+rX that folder, then run the command again"
+# Docker reads a bound folder through its modes (Docker Desktop, on Windows and macOS, does not, and Git Bash's modes are
+# made up): on Linux, each is made readable by all, public code, and writable by its owner alone (go-w,a+rX), when a
+# umask left it otherwise. git writes no link of either kind there: a symbolic link, or a file with another name
+# elsewhere (a hard link, which chmod would change through), is refused, and nothing is changed.
+if [ "$SYSTEM" = linux ]; then
+  odd=$(find "$PROTOCOL_TOOLS" \( -type l -o \( -type f -links +1 \) -o \( ! -type d ! -type f \) \) -print -quit 2>/dev/null) \
+    || die "the protocol's tools ($PROTOCOL_TOOLS) could not be listed: take the hive again, as the guide's « The run » says"
+  [ -z "$odd" ] || die "the protocol's tools hold a link or a file that is not a plain one ($odd), which git does not write: take the hive again, as the guide's « The run » says"
+  modes=$(find "$PROTOCOL_TOOLS" \( \( -type d \( ! -perm -o=rx -o -perm -g=w -o -perm -o=w \) \) -o \( -type f \( ! -perm -o=r -o -perm -g=w -o -perm -o=w \) \) \) -print -quit 2>/dev/null) \
+    || die "the protocol's tools ($PROTOCOL_TOOLS) could not be listed: take the hive again, as the guide's « The run » says"
+  if [ -n "$modes" ]; then
+    chmod -R go-w,a+rX "$PROTOCOL_TOOLS" 2>/dev/null \
+      || die "the protocol's tools ($PROTOCOL_TOOLS) are not readable by the containers that run as another user, and could not be made so: chmod -R go-w,a+rX that folder, then run the command again"
+  fi
 fi
 HERE=$(pwd -P)
 if [ -d "$CLONE" ]; then CLONE_REAL=$(cd -P "$CLONE" && pwd -P); else CLONE_REAL="$CLONE"; fi
@@ -1232,14 +1243,17 @@ shares_history() {  # the fork and the project have a commit in common: asked on
   printf '%s\n' "$FORK_URL" > "$STORE/hive-fork"
 }
 
-open_to_others() {  # <folder> [file…]: readable by all, writable by its owner alone (the files that exist)
+open_to_others() {  # <folder> <file> [file that may be missing…]: readable by all, writable by its owner alone
   # Native Linux Docker reads a folder bound into a container through its modes (Docker Desktop does not): a container
   # of another uid reads a folder mktemp made 0700, or a file written under a umask of 077, only once this is done.
+  # The first file must be there, a plain file of one name; the others are optional (a withdrawal has no bundle).
   # (.github/workflows/tests.yml runs this very function against Linux Docker itself.)
-  local folder="$1" file
-  shift
-  chmod 755 "$folder" || return 1
+  local folder="$1" first="$2" file
+  shift 2
+  [ -f "$first" ] && [ ! -L "$first" ] || return 1
+  chmod 755 "$folder" && chmod 644 "$first" || return 1
   for file in "$@"; do
+    [ ! -L "$file" ] || return 1
     [ ! -f "$file" ] || chmod 644 "$file" || return 1
   done
 }
