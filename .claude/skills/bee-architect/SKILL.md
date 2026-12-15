@@ -17,7 +17,7 @@ and check; the architect decides. The hive's design is in `docs/protocol.md` and
 they decide in it, and about how long it takes.
 
 **Your first message: the whole way, once, before any work.** In the architect's language and in plain words (no
-setting's name, no command yet), tell them the five steps up to opening, as a short list. For each: what happens, what
+setting's name), tell them the five steps up to opening, as a short list. For each: what happens, what
 their own hands do, and about how long. In substance:
 
 1. **Does it fit** (about 10 minutes). You ask what counts as progress for the project and how a machine could check
@@ -26,8 +26,8 @@ their own hands do, and about how long. In substance:
 2. **The judge** (1 to 3 hours, nearly all yours). You choose its kind, write its files and measure it. Their
    hands: one « oui » to the values you propose.
 3. **The files and the first run** (1 to 2 hours, then a run). You write the settings, the charter and the first
-   tasks. Their hands: **one typed `yes`**, in their own terminal, to one command that makes the repository, pushes
-   it, sets GitHub's settings, lifts the pause and starts the first run (`tools/hive/launch.sh`). Then **the launch of
+   tasks. Their hands: **one typed `yes`**, in their own terminal, to one command that makes the repository (public),
+   pushes it, sets GitHub's settings, lifts the pause and starts the first run (`tools/hive/launch.sh`). Then **the launch of
    their first bee**: they open a new session of their AI in an empty folder (`~/hive-desk`) and paste there one line
    of `docs/join.md` themselves, the trusted line with their project's name. That bee is their own account, the
    project's first volunteer: it takes a task the hive deals (the hive chooses which, not you), and the judge decides.
@@ -51,7 +51,8 @@ line of the same page, with the project's name.) The progress page shows the lin
 
 **Then you work alone.** You ask only what targets the project's goal and how a machine can judge it (section 1, and
 the judge's figures you cannot read from the project). Every other choice gets your default, with one line of why,
-in the « oui » of its step; the architect names any one to change. You never ask them to watch something, to tell you
+in the « oui » of its step; the architect names any one to change. Their yes is still asked, as rule 3 says, for every
+push, merge and setting: working alone is no leave to do those without it. You never ask them to watch something, to tell you
 when a check ends, or to choose what the hive or this guide already decides.
 
 **Where the architect stands, every turn.** Begin every turn with one status line, in the architect's language: the
