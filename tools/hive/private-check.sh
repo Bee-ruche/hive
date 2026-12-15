@@ -17,6 +17,11 @@
 # which shows it). The digest covers the file: a change is the person's (controller.sh set, then the schedule's entry).
 # The part below the second FILLED line is the hive's, the same for every project; the bootstrap does not change it.
 #
+# Its self-test, which the person runs once by hand (docs/controller.md, "The private check, run by the tick"):
+#   <this file> --self-test <an accepted commit> <published>
+# runs the check on that commit (PASS ok expected), then on a copy one digit wrong of a unit's file it changes, made as a
+# local commit of the check's own clone, never pushed and with no address rewritten (FAIL unit-differs expected).
+#
 # What it does, in order: the arguments held to their shapes; its own bare clone of the project
 # (~/.hive/controller/<owner>__<name>.check-clone, fetched from GitHub, git given no settings but its own); the range
 # not empty; the sandbox's files and the other paths the check reads the same at the commit as on the published branch
@@ -323,6 +328,57 @@ sha256_of() {
   if command -v sha256sum > /dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -c1-64
 }
 
+self_test() {  # --self-test <accepted commit> <published>: the check on the accepted commit must say PASS ok; then on copies of
+  # it one digit wrong, made here as local commits of the check's own clone (never pushed, no address rewritten), it must
+  # say FAIL unit-differs. Up to three copies, each a different digit of a unit's file the range changes, from its end (a
+  # digit in a comment changes nothing): the first FAIL unit-differs ends it. Prints what it did; 0 when both held.
+  local commit="${1:-}" published="${2:-}" words code said lower clone path mode blob tries=0 offset digit wrong tree scratch
+  [ $# -eq 2 ] && [[ "$commit" =~ ^[0-9a-f]{40}$ && "$published" =~ ^[0-9a-f]{40}$ ]] \
+    || { echo "self-test: --self-test <accepted commit> <published commit>, each forty hexadecimal digits"; return 2; }
+  scratch="$(mktemp -d)" || { echo "self-test: no scratch folder"; return 2; }
+  words="$scratch/word"
+  ( main "$commit" "$published" "$words" ); code=$?
+  said="$(head -n 1 "$words" 2>/dev/null)"
+  echo "self-test: the accepted commit ${commit:0:12}: $said (code $code)"
+  [ "$code" = 0 ] && [ "$said" = "PASS ok" ] || { echo "self-test: FAILED: the accepted commit must give PASS ok"; rm -rf "$scratch"; return 1; }
+  lower="$(printf '%s' "$PROJECT" | tr '[:upper:]' '[:lower:]')"
+  clone="$HOME/.hive/controller/${lower/\//__}.check-clone"
+  own() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.hooksPath=/dev/null --git-dir="$clone" "$@"; }
+  own -c core.quotePath=false diff --no-renames --name-only -z "$published...$commit" > "$scratch/changed" 2>/dev/null \
+    || { echo "self-test: the range could not be read"; rm -rf "$scratch"; return 2; }
+  while IFS= read -r -d '' path; do
+    [ -n "$(unit_of "$path")" ] || continue
+    mode="$(own ls-tree "$commit" -- "$path" | cut -d' ' -f1)"
+    [ "$mode" = 100644 ] || [ "$mode" = 100755 ] || continue
+    own cat-file blob "$commit:$path" > "$scratch/file" 2>/dev/null || continue
+    for offset in $(LC_ALL=C grep -abo '[0-9]' "$scratch/file" | cut -d: -f1 | tail -n 3 | sort -rn); do
+      tries=$((tries + 1))
+      own cat-file blob "$commit:$path" > "$scratch/file"
+      digit="$(dd if="$scratch/file" bs=1 skip="$offset" count=1 2>/dev/null)"
+      printf '%s' "$(( (digit + 1) % 10 ))" | dd of="$scratch/file" bs=1 seek="$offset" count=1 conv=notrunc 2>/dev/null
+      blob="$(own hash-object -w --stdin < "$scratch/file")" || { echo "self-test: the wrong copy could not be made"; rm -rf "$scratch"; return 2; }
+      rm -f "$scratch/index"
+      GIT_INDEX_FILE="$scratch/index" own read-tree "$commit" && GIT_INDEX_FILE="$scratch/index" own update-index --cacheinfo "$mode,$blob,$path" \
+        && tree="$(GIT_INDEX_FILE="$scratch/index" own write-tree)" \
+        && wrong="$(GIT_AUTHOR_NAME="hive self-test" GIT_AUTHOR_EMAIL="self-test@invalid" GIT_COMMITTER_NAME="hive self-test" \
+             GIT_COMMITTER_EMAIL="self-test@invalid" own commit-tree "$tree" -p "$commit" -m "self-test: one digit of $path changed")" \
+        || { echo "self-test: the wrong copy could not be made"; rm -rf "$scratch"; return 2; }
+      ( main "$wrong" "$published" "$words" ); code=$?
+      said="$(head -n 1 "$words" 2>/dev/null)"
+      echo "self-test: a copy one digit wrong (byte $offset of $path, local commit ${wrong:0:12}): $said (code $code)"
+      if [ "$code" = 1 ] && [ "$said" = "FAIL unit-differs" ]; then
+        echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a copy one digit wrong"
+        rm -rf "$scratch"; return 0
+      fi
+    done
+    [ "$tries" -lt 3 ] || break
+  done < "$scratch/changed"
+  rm -rf "$scratch"
+  [ "$tries" -gt 0 ] || { echo "self-test: no unit's file of the range holds a digit to change: the self-test cannot be made here"; return 2; }
+  echo "self-test: FAILED: no copy one digit wrong gave FAIL unit-differs"
+  return 1
+}
+
 stop_all() {  # every container this check started, removed in one call; what it ran aside killed; its work folder removed
   [ -z "${ASIDE_PID:-}" ] || kill "$ASIDE_PID" 2>/dev/null
   [ -z "${LABEL:-}" ] || stop_containers "label=$LABEL"
@@ -332,4 +388,5 @@ stop_all() {  # every container this check started, removed in one call; what it
 SANDBOX_COUNT=0 CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0 ASIDE_PID="" WORK="" TREE="" PUBLISHED_TREE="" EXCHANGE="" IMAGE="" LOG="" RUN_ID="" LABEL="" WORD_FILE=""
 LOG_MOST=33554432  # the log's most, 32 MiB: past it, its newest mebibyte is kept
 OUT_FILES_MOST=10000 OUT_BYTES_MOST=1073741824  # what the unit may leave in /out for the trusted side: files, bytes
+if [ "${1:-}" = --self-test ]; then shift; self_test "$@"; exit; fi
 main "$@"; exit

@@ -33981,8 +33981,14 @@ if args[:1] == ["run"]:
     unit = "/work" in mounts
     if unit and os.environ.get("FAKE_PLANT"):  # (the unit's code leaves a link where its answers go: to what it must never read)
         os.symlink("/held-out", os.path.join(mounts["/out"], "answers"))
+    if unit and os.environ.get("FAKE_BY_TREE"):  # (the unit's answers right only where its file is the accepted one, byte for byte)
+        held = open(os.path.join(mounts["/work"], "port/src/rstrip.rs")).read()
+        open(os.path.join(fake, "tree-state"), "w").write("right" if held == os.environ["FAKE_BY_TREE"] else "wrong")
     if not unit and "/keep" in mounts and any("/keep/word" in a for a in args) and os.environ.get("FAKE_WORD", "same") != "none":
-        open(os.path.join(mounts["/keep"], "word"), "w").write(os.environ.get("FAKE_WORD", "same") + "\n")
+        said = os.environ.get("FAKE_WORD", "same")
+        if os.environ.get("FAKE_BY_TREE") and os.path.exists(os.path.join(fake, "tree-state")):
+            said = "same" if open(os.path.join(fake, "tree-state")).read() == "right" else "differs"
+        open(os.path.join(mounts["/keep"], "word"), "w").write(said + "\n")
     time.sleep(int(os.environ.get("FAKE_RUN_SLEEP", "0")))
     with open(running, "w") as f:
         f.write("\n".join(n for n in names() if n != name))
@@ -34060,6 +34066,36 @@ check_unit() {
     def docker_calls(self):
         log = self.tmp / "docker.log"
         return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def test_its_self_test_says_pass_then_fail_on_a_copy_one_digit_wrong_and_pushes_nothing(self):
+        """--self-test: PASS ok on the accepted commit, then FAIL unit-differs on a copy one digit wrong, a local commit of
+        the check's own clone: nothing pushed, no address rewritten for it. A check that cannot tell them apart fails it."""
+        source = "fn rstrip() -> u8 { 17 }\n// the end\n"
+        sh("git", "checkout", "--quiet", "-b", "figure", self.accepted, cwd=self.repo)  # (the leaf's own line, without the sandbox's change)
+        (self.repo / "port/src/rstrip.rs").write_text(source)
+        accepted = self.commit("a leaf with a figure")
+        before = sh("git", "rev-list", "--all", cwd=self.repo).stdout
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp)}
+        run = lambda more: subprocess.run([shutil.which("bash"), str(self.check), "--self-test", accepted, self.published], env={**env, **more},  # noqa: E731
+                                          cwd=str(self.tmp), capture_output=True, text=True, timeout=300)
+        ran = run({"FAKE_BY_TREE": source})
+        self.assertEqual(ran.returncode, 0, (ran.stdout, ran.stderr))
+        self.assertIn(f"self-test: the accepted commit {accepted[:12]}: PASS ok (code 0)", ran.stdout)
+        self.assertIn("self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a copy one digit wrong", ran.stdout)
+        self.assertRegex(ran.stdout, r"a copy one digit wrong \(byte 21 of port/src/rstrip\.rs, local commit [0-9a-f]{12}\): FAIL unit-differs")
+        self.assertEqual(sh("git", "rev-list", "--all", cwd=self.repo).stdout, before, "nothing pushed to the project")
+        ran = run({})  # (a check that answers the same whatever the unit holds)
+        self.assertEqual(ran.returncode, 1, ran.stdout)
+        self.assertIn("self-test: FAILED: no copy one digit wrong gave FAIL unit-differs", ran.stdout)
+        ran = run({"FAKE_WORD": "differs"})
+        self.assertEqual(ran.returncode, 1, ran.stdout)
+        self.assertIn("self-test: FAILED: the accepted commit must give PASS ok", ran.stdout)
+        (self.repo / "port/src/rstrip.rs").write_text("// no figure here\n")
+        no_digit = self.commit("a leaf with no figure")
+        ran = subprocess.run([shutil.which("bash"), str(self.check), "--self-test", no_digit, self.published], env=env, cwd=str(self.tmp),
+                             capture_output=True, text=True, timeout=300)
+        self.assertEqual(ran.returncode, 2, ran.stdout)
+        self.assertIn("no unit's file of the range holds a digit to change", ran.stdout)
 
     def test_its_word_is_the_comparers_own_and_its_exit_code_agrees(self):
         code, word, err = self.run_check(self.accepted, self.published)
