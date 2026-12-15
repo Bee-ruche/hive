@@ -27,8 +27,12 @@ fixes the prerequisites' check names for your machine, if any; a « oui » to ea
 the launch (step 3, section 7), which makes the repository, pushes it, sets its settings, lifts the pause and starts
 the first run; **the launch of your first bee**: a new session of your AI in an empty folder, where you paste
 `docs/join.md`'s trusted line with your project's name; that bee is your own account, your project's first volunteer,
-and what it meets tests the whole chain and improves the cutter and the judge; at step 4, one line for your machine's
-scheduler; at step 5, a « oui » and one command that merges the opening. Your AI does the rest, and asks you only what
+and what it meets tests the whole chain and improves the cutter and the judge; at step 4, the private check's
+self-test (one command), `controller.sh set` with its own typed yes, and one line for your machine's scheduler; at step
+5, a « oui », then your own merge of the opening's pull request (your AI never merges it). Each typed yes goes in a
+terminal of yours, never in your AI's conversation; on Windows with the hive in WSL, as `wsl -d <distribution> -- bash
+-lc '<the command>'`. A project open to any account refuses accounts younger than its age floor (90 days): say so to
+whom you share the line with. Your AI does the rest, and asks you only what
 targets your project's goal and how a machine can judge it. **What you get at the end**: the line to share, the one of
 [join.md](join.md), "On a machine of yours, through Docker", with your project's name in it, posted with the warning of
 section 8 and the address of join.md.

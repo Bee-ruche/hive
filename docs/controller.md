@@ -65,7 +65,8 @@ and says what it changes; the person runs it, and a yes an AI relays is not one.
 the new config, writes it only if they hold (the old one kept as `.conf.previous`, one `set` at a time), and prints the
 new digest and the schedule's command that carries it ("The schedule", below): the person puts the new digest in their
 entry (a change of their scheduler; with the AI scheduler, a change of the scheduled task, which the app asks them
-for). `controller.sh digest <owner/name>` prints the digest as the files are now, after the same yes at the terminal (the
+for). `controller.sh set` prints the new digest and the schedule's line itself: no `digest` after it.
+`controller.sh digest <owner/name>` prints the digest as the files are now, after the same yes at the terminal (the
 tick's own `--print-digest` prints it at a terminal alone), and `controller.sh show <owner/name>`
 the config, the orders the last tick read, its last ticks and what is due. The standing orders are not on the machine:
 they are the project's own, `hive/controller.json` on its published branch, changed by a pull request the person merges.

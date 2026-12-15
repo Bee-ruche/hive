@@ -11759,9 +11759,10 @@ def progress_steps(out, seen):
             ("Open to others: people named in members.only, or any account", "done" if seen.config is not None and (
                 isinstance(only, list) and len(only) > 1 or only is None and "WRONG" not in words.get("members", set()) and not words.get("members-open"))
              else "todo",
-             ("Ask your AI for step 5: it prepares the opening in one pull request, on your « oui », and you merge it; where the project is "
-              "open already, the doctor's lines members and members-open say what is left" if only is None else
-              "Ask your AI for step 5: it prepares the opening in one pull request, on your « oui », and you merge it", None))])]
+             ("Waiting for your merge: your AI prepares the opening in one pull request, on your « oui », and you merge it yourself (it "
+              "never does); where the project is open already, the doctor's lines members and members-open say what is left" if only is None else
+              "Waiting for your merge: your AI prepares the opening in one pull request, on your « oui », and you merge it yourself (it never does)",
+              None))])]
     current, found = None, []
     for index, (title, subs) in enumerate(steps):
         marked, waiting = [], False
@@ -11828,6 +11829,9 @@ def progress_page(out, seen, instant=None):
                      "the warning of docs/architect.md, \"8. Inviting\", and the address of the page it comes from, "
                      "https://github.com/Bee-ruche/hive/blob/main/docs/join.md, where whoever pastes it can check it.</p>")
         parts.append(f'<pre><code id="share-line">{e(share)}</code></pre><button type="button" data-copy="share-line" hidden>Copy</button>')
+        floor = ((seen.config or {}).get("members") or {}).get("min_account_age_days") if isinstance((seen.config or {}).get("members"), dict) else None
+        if isinstance(floor, int) and not isinstance(floor, bool) and floor > 0:
+            parts.append(f"<p>An account younger than {floor} days takes no task (members.min_account_age_days): tell the people you share it with.</p>")
     elif shared:
         parts.append(f"<p>Your own work is accepted by the judge: you can show the project, its repository (https://github.com/{e(repository)}) "
                      "and its page. Opening it to others is step 5, your own decision; the line to share comes here once it is done.</p>")
