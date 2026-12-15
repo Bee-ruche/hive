@@ -11786,7 +11786,9 @@ def progress_counts(subs):
 
 
 def progress_bar(done, total):
-    """A small bar, drawn by the browser alone (no script): done of total."""
+    """A small bar, drawn by the browser alone (no script): done of total (a step with nothing counted shows none)."""
+    if total <= 0:
+        return ""
     return f'<progress value="{done}" max="{total}">{done}/{total}</progress> <small>{done} of {total}</small>'
 
 
@@ -11822,7 +11824,7 @@ def progress_page(out, seen, instant=None):
     opened = all(state == "done" for _, state, _ in steps[4][1])
     share = progress_share(seen, repository) if shared and opened else None
     if share:
-        parts.append("<p>Your project is open: share this line, the one of docs/join.md with your project's name in it. Post it with "
+        parts.append(f"<p>Your project is open: share this line, docs/join.md's {'trusted line (for the people your project trusts)' if share.endswith('docs/trusted.md.') else 'line for a machine with Docker'}, with your project's name in it. Post it with "
                      "the warning of docs/architect.md, \"8. Inviting\", and the address of the page it comes from, "
                      "https://github.com/Bee-ruche/hive/blob/main/docs/join.md, where whoever pastes it can check it.</p>")
         parts.append(f'<pre><code id="share-line">{e(share)}</code></pre><button type="button" data-copy="share-line" hidden>Copy</button>')
@@ -11878,26 +11880,27 @@ def progress_write(folder, text):
         Path(temporary).unlink(missing_ok=True)
         raise
     print(f"doctor: the progress page is {target}", file=sys.stderr)
-    print(f"doctor: to open it: {progress_opener(target)}", file=sys.stderr)
+    for line in progress_opener(target):
+        print(f"doctor: {line}", file=sys.stderr)
 
 
 def progress_opener(target, environ=None, which=None):
-    """The one line that opens the page on this machine. In WSL: Windows' explorer.exe on the page's Windows path when
-    WSL may start Windows' programs here; else the address to paste in the Windows browser, from the distribution's
-    name (\\\\wsl.localhost serves a distribution's files whether or not it may start Windows' programs). Elsewhere on
-    Linux: xdg-open, or the path alone."""
+    """How the page opens on this machine, as lines each to give whole: a command alone after « to open it: », or an
+    address alone. In WSL: Windows' explorer.exe on the page's Windows path where WSL may start Windows' programs, and
+    the address to paste in the Windows browser, from the distribution's name (\\\\wsl.localhost serves a
+    distribution's files whether or not it may start Windows' programs). Elsewhere on Linux: xdg-open, or the path."""
     environ = os.environ if environ is None else environ
     which = shutil.which if which is None else which
-    target = str(target)
+    target = os.path.abspath(str(target))
     distro = environ.get("WSL_DISTRO_NAME", "")
-    if distro and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", distro) and target.startswith("/"):
+    if distro and re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}", distro) and set(distro) != {"."}:
         address = "file://wsl.localhost/" + distro + urllib.parse.quote(target)
         if which("explorer.exe") and which("wslpath") and glob.glob("/proc/sys/fs/binfmt_misc/WSLInterop*"):
-            return f"explorer.exe \"$(wslpath -w {shlex.quote(target)})\"   (or, in your Windows browser's address bar: {address})"
-        return f"in your Windows browser's address bar: {address}"
+            return [f"to open it: explorer.exe \"$(wslpath -w {shlex.quote(target)})\"", f"or paste in your Windows browser's address bar: {address}"]
+        return [f"to open it, paste in your Windows browser's address bar: {address}"]
     if which("xdg-open"):
-        return f"xdg-open {shlex.quote(target)}"
-    return f"open {target} in a browser"
+        return [f"to open it: xdg-open {shlex.quote(target)}"]
+    return [f"to open it, give your browser the file {shlex.quote(target)}"]
 
 
 def cmd_doctor(args):

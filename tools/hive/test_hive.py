@@ -27616,6 +27616,13 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertEqual((text.count("<script"), html.unescape(re.search(r"<script>(.*)</script>", text).group(1))), (1, hive.PROGRESS_SCRIPT))
         seen.config["members"].update(only=[101, 202], all_trusted=True)
         self.assertIn(html.escape(hive.share_line(REGISTRY, "Bee-ruche/toy", "trusted"), quote=True), page(), "people invited and trusted: the trusted line")
+        self.assertIn("docs/join.md's trusted line (for the people your project trusts)", page())
+        for only, trusted in (([101], True), (None, True), ([101, 202], False)):
+            seen.config["members"].update(only=only, all_trusted=trusted)
+            with self.subTest(only=only, trusted=trusted):
+                text = page()
+                if "share-line" in text:
+                    self.assertIn(html.escape(line, quote=True), text, "the line for a machine with Docker")
         seen.registry = None
         self.assertNotIn("share-line", page(), "no hive tree to read the line from: none shown")
 
@@ -27626,14 +27633,23 @@ class TestTheDoctorAndTheMembers(Base):
         address = "file://wsl.localhost/Ubuntu-24.04/home/archi/.hive/progress/a__b/index.html"
         with mock.patch.object(hive.glob, "glob", return_value=["/proc/sys/fs/binfmt_misc/WSLInterop"]):
             self.assertEqual(hive.progress_opener(page, wsl, found("explorer.exe", "wslpath")),
-                             f'explorer.exe "$(wslpath -w {page})"   (or, in your Windows browser\'s address bar: {address})')
+                             [f'to open it: explorer.exe "$(wslpath -w {page})"', f"or paste in your Windows browser's address bar: {address}"],
+                             "a command alone on its line, the address on another")
+            said = hive.progress_opener("/home/o'k $(x)/i.html", wsl, found("explorer.exe", "wslpath"))[0]
+            self.assertEqual(shlex.split(said.split("to open it: ", 1)[1].replace('"$(wslpath -w ', "").rstrip(')"')), ["explorer.exe", "/home/o'k $(x)/i.html"],
+                             "a quote or $( in the path stays one word, never run")
         with mock.patch.object(hive.glob, "glob", return_value=[]):
             self.assertEqual(hive.progress_opener(page, wsl, found("explorer.exe", "wslpath", "xdg-open")),
-                             f"in your Windows browser's address bar: {address}", "a WSL cut off from Windows: the address alone")
-        self.assertEqual(hive.progress_opener(page, {"WSL_DISTRO_NAME": "a b"}, found("xdg-open")), f"xdg-open {page}", "a name the address does not take")
-        self.assertEqual(hive.progress_opener("/tmp/a b/index.html", {}, found("xdg-open")), "xdg-open '/tmp/a b/index.html'")
-        self.assertEqual(hive.progress_opener(page, {}, found()), f"open {page} in a browser")
-        self.assertEqual(hive.progress_opener("/home/a b/x.html", wsl, found()), "in your Windows browser's address bar: file://wsl.localhost/Ubuntu-24.04/home/a%20b/x.html")
+                             [f"to open it, paste in your Windows browser's address bar: {address}"], "a WSL cut off from Windows: the address alone")
+        for name in ("a b", "x;y", 'x"y', "..", "a/b"):
+            self.assertEqual(hive.progress_opener(page, {"WSL_DISTRO_NAME": name}, found("xdg-open")), [f"to open it: xdg-open {page}"], name)
+        self.assertEqual(hive.progress_opener("/tmp/a b/index.html", {}, found("xdg-open")), ["to open it: xdg-open '/tmp/a b/index.html'"])
+        self.assertEqual(hive.progress_opener(page, {}, found()), [f"to open it, give your browser the file {page}"])
+        self.assertEqual(hive.progress_opener("rel/index.html", {}, found("xdg-open")), [f"to open it: xdg-open {os.path.abspath('rel/index.html')}"],
+                         "a relative --page, made whole")
+        self.assertEqual(hive.progress_opener("/home/a b/x.html", wsl, found()),
+                         ["to open it, paste in your Windows browser's address bar: file://wsl.localhost/Ubuntu-24.04/home/a%20b/x.html"])
+        self.assertEqual(hive.progress_bar(0, 0), "", "a step with nothing counted draws no bar")
 
     def test_a_shallow_clone_of_the_hive_says_how_to_make_it_whole(self):
         # (the clean-room trial: the hive taken with --depth 1, so the commit hive/pins.json advises was not in it, and the
