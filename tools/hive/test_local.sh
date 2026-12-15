@@ -160,6 +160,7 @@ case "${1:-}" in
     [ -z "${STUB_BUILD_SLEEP:-}" ] || exec sleep "$STUB_BUILD_SLEEP"
     if [ -n "${STUB_BUILD_FAILS:-}" ]; then
       [ -z "${STUB_BUILD_503:-}" ] || echo "E: Failed to fetch https://snapshot.ubuntu.com/ubuntu/pool/main/g/git/git.deb  503  Service Unavailable [IP: 0.0.0.0 443]" >&2
+      [ -z "${STUB_BUILD_404:-}" ] || echo "#7 3.1 E: Failed to fetch https://snapshot.ubuntu.com/ubuntu/pool/main/g/git/git.deb  404  Not Found [IP: 0.0.0.0 443]" >&2
       for i in $(seq 50); do if [ $((i % 2)) -eq 0 ]; then echo "step line $i" >&2; else echo "step line $i"; fi; done
       [ -z "${STUB_BUILD_HUGE:-}" ] || { head -c 1048576 /dev/zero | tr '\0' x; echo; } >&2
       [ -z "${STUB_BUILD_ESC:-}" ] || printf 'ERROR: \033[31mred\033[0m and a bell\a,\ta mark \342\200\256 turned\n' >&2
@@ -598,6 +599,10 @@ STUB_BUILD_FAILS=1 STUB_BUILD_503=1 launch hive next --project Bee-ruche/toy --l
 check "a build an archive of packages did not answer: said plainly, nothing started, the same command again later" eval \
   'refused 2 "Docker could not build the tool'"'"'s image: an archive of packages did not answer" && nothing_ran \
    && case "$ERR" in *"Nothing was started: run the same command again later"*) true ;; *) false ;; esac && [ -f "$HOME/.hive/build-tool.log" ]'
+rm -f "$STUB_DIR/built"
+STUB_BUILD_FAILS=1 STUB_BUILD_404=1 launch hive next --project Bee-ruche/toy --login alice
+check "a file the archive does not hold (404): the build's own line, not an outage" eval \
+  'refused 2 "Docker could not build the tool'"'"'s image: the build'"'"'s last lines are in"'
 launch hive next --project Bee-ruche/toy --login alice
 check "a build that works: an earlier build's log removed, so that it is never taken for this one's" eval '[ ! -e "$HOME/.hive/build-tool.log" ]'
 mkdir -p "$T/sweep-elsewhere" && echo kept > "$T/sweep-elsewhere/target"
