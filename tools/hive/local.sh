@@ -1232,6 +1232,18 @@ shares_history() {  # the fork and the project have a commit in common: asked on
   printf '%s\n' "$FORK_URL" > "$STORE/hive-fork"
 }
 
+open_to_others() {  # <folder> [file…]: readable by all, writable by its owner alone (the files that exist)
+  # Native Linux Docker reads a folder bound into a container through its modes (Docker Desktop does not): a container
+  # of another uid reads a folder mktemp made 0700, or a file written under a umask of 077, only once this is done.
+  # (.github/workflows/tests.yml runs this very function against Linux Docker itself.)
+  local folder="$1" file
+  shift
+  chmod 755 "$folder" || return 1
+  for file in "$@"; do
+    [ ! -f "$file" ] || chmod 644 "$file" || return 1
+  done
+}
+
 push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one line and nothing pushed
   local copy txt bundle_sum
   copy=$(mktemp -d "$HIVE/push/.copy.XXXXXX") || refuse_hand_over "no room to copy the hand-over"
@@ -1243,9 +1255,8 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
     cp "$SLOT/handover.bundle" "$copy/handover.bundle" || refuse_hand_over "the hand-over could not be copied"
   fi
   [ "$(ls -A "$SLOT" | sort | tr '\n' ' ')" = "$(ls -A "$copy" | sort | tr '\n' ' ')" ] || refuse_hand_over "the slot holds another file than the hand-over's own"
-  # The check runs as 65534, and native Linux Docker reads a bound folder through its modes (Docker Desktop does not): the
-  # copy is made readable by all and writable by its owner alone (a folder mktemp made 0700, files the tool wrote 0600).
-  chmod 755 "$copy" && chmod 644 "$copy/handover.txt" && { [ ! -f "$copy/handover.bundle" ] || chmod 644 "$copy/handover.bundle"; } \
+  # The check runs as 65534: the copy is made readable to it (open_to_others).
+  open_to_others "$copy" "$copy/handover.txt" "$copy/handover.bundle" \
     || refuse_hand_over "the hand-over's copy could not be made readable to its check"
   empty_slot
   txt=$(sha256 "$copy/handover.txt")

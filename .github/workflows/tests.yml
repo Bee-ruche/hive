@@ -53,6 +53,39 @@ jobs:
       - name: The local bee's network gate (on the loopback only)
         run: python3 tools/hive/test_egress.py
 
+  # The local bee's launcher binds folders of the owner's into containers that run as another uid (hand-over-check, as
+  # 65534). Docker on Linux reads such a folder through its modes, as Docker Desktop does not, and test_local.sh's
+  # stand-in docker only models that: here the engine itself refuses a 0700 folder, made as the launcher makes its copy
+  # of a hand-over, then reads it once local.sh's own open_to_others has run on it.
+  bound-folders:
+    name: The local bee's bound folders, on Docker for Linux itself
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: A copy made 0700, its file 0600, refused to 65534; then read once open_to_others has run
+        run: |
+          set -eu
+          image=$(sed -n 's/^FROM //p' tools/hive/Dockerfile | head -n 1)
+          docker pull --quiet "$image" > /dev/null
+          eval "$(sed -n '/^open_to_others() {/,/^}/p' tools/hive/local.sh)"
+          copy=$(mktemp -d "$RUNNER_TEMP/.copy.XXXXXX")
+          (umask 077 && echo hand-over > "$copy/handover.txt")
+          reads() {
+            docker run --rm --init --network none --user 65534:65534 -w /tmp \
+              --mount "type=bind,source=$copy,target=/hive/handover,readonly" "$image" cat /hive/handover/handover.txt
+          }
+          if reads > /dev/null 2>&1; then
+            echo "::error::a folder made 0700 was read by another uid: this engine does not read modes, and this job proves nothing"
+            exit 1
+          fi
+          open_to_others "$copy" "$copy/handover.txt" "$copy/handover.bundle"
+          test "$(reads)" = hand-over
+          test "$(stat -c %a "$copy") $(stat -c %a "$copy/handover.txt")" = "755 644"
+          echo "refused at 0700/0600, read at 755/644, by 65534"
+
   # The archives the run's jobs hand each other, written by the upload action at the commit run.yml names and read back,
   # within this run, by tools/hive/artifact.py (which takes one layout of archive alone) and by the download action at its
   # commit: a new release of either action is tried here before any project's run meets it. Three small files of the
