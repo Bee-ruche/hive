@@ -742,6 +742,12 @@ anything by mistake; a yes an AI relays is not the person's), reads what it will
 bash ~/.hive/architect/tools/hive/settings.sh <owner/name>
 ```
 
+For a new project, `tools/hive/launch.sh <owner/name> --clone <path>` runs it under its own single yes, with the
+project's other public steps (the repository made, the three branches pushed, the published one first, the judge check
+waited for, the pause lifted by a pull request of its own, the hive's branch brought forward, the first run):
+`docs/architect.md`, "7. The first run". Run from there, `settings.sh` asks no second yes (the one typed at that same
+terminal covers it); `--plan` prints its plan alone and asks nothing.
+
 It reads the project's settings on GitHub's default branch (`--published <branch>` names the published branch where
 the default one is another, as after a first push GitHub refused but for `hive-state`), then sets: the default branch
 to the published one; a ruleset « hive: other branches » (every branch but the published one, the hive's branch,

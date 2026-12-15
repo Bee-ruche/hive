@@ -599,7 +599,9 @@ settings"). Give them this line, the project filled in, as a command for their o
 bash ~/.hive/architect/tools/hive/settings.sh <PROJECT>
 ```
 
-Give it once `<published>`, `<branch>` and `hive-state` are on GitHub (`<published>` pushed first, so that GitHub's
+**For a new project, give the launch line instead** (section 7, "With one typed yes"): it runs `settings.sh` itself,
+under the same yes, twice (before the check has run, then to require it). Give `settings.sh` alone for a project
+already launched, or one whose files came by pull request. Give it once `<published>`, `<branch>` and `hive-state` are on GitHub (`<published>` pushed first, so that GitHub's
 default branch is right), and again once the judge check has run on `<published>` after the pin (section 7): its
 second run requires that check. Where GitHub's default branch is not `<published>` (a first push refused but for
 `hive-state`), add `--published <published>`. Then check, read-only: `hive doctor --network --gh` must read OK on
@@ -693,6 +695,25 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    it guards nothing and shuts that account out while it is younger, so trial's 0 is kept even where a brief asks
    more. A floor at or below that account's age is the architect's call, never a floor above it. Write the values
    asked in the charter as the next step, and say so in your report.
+
+   **A new project goes with one typed yes** (`docs/architect.md`, "7. The first run", "With one typed yes"): steps 2,
+   3 and 6 below, the repository's creation, its pushes and its settings are done by `tools/hive/launch.sh`, which the
+   architect runs in their own terminal, never you. Prepare, in `<CLONE>`, with the architect's « oui » for the set:
+   `<published>` holding every file of section 4, **the pin already written** (the hive's commit you took, in place of
+   the forty zeros) and `"paused": true` on a line of its own in `hive/project.json`; `<branch>` made from it;
+   `hive-state` as section 4 says. Run the doctor on the clone; then give the architect, for their own terminal:
+
+   ```bash
+   bash ~/.hive/architect/tools/hive/launch.sh <PROJECT> --clone <CLONE>
+   ```
+
+   Tell them what it will list before its one `yes` (the repository made, if it is not there; the three pushes, the
+   published branch first; the settings; the wait for the judge check; the pause lifted by a pull request of its own;
+   `<branch>` brought forward; the check required; the first run), and that it takes up to an hour, most of it waiting
+   for checks. It ends with its own lines (OK, NOTE, WRONG): when they tell you it ended, read the result yourself,
+   read-only (`hive doctor --network --gh`, the run's page), and go on with step 4 (or, on a WRONG, mend what is yours
+   and give the same line again: a second run passes over what is done). Never run it, nor any part of it, yourself.
+   A project whose repository already holds its files goes the way below.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in its two `uses`
    lines (a third with the page's job), and those of `.github/workflows/judge-check.yml`'s checkout of the hive,
    replaced by the commit you took (on the hive's main): three lines (four with the page's job), one commit, on

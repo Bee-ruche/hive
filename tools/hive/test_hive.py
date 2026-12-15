@@ -35860,6 +35860,8 @@ if bare.startswith(repo + "/pulls/") and bare.endswith("/merge") and method == "
     state["checks_on"][new] = [state.get("merge_check", "success")]
     state["merged"] = state.get("merged", []) + [{"sha": fields["sha"], "method": fields.get("merge_method")}]
     answer({"sha": new})
+if bare == repo + "/contents/feed.json":
+    answer({"sha": "feed"} if state.get("dispatched") else None, 200 if state.get("dispatched") else 404)
 if bare == repo + "/actions/workflows/hive.yml/dispatches" and method == "POST":
     state["dispatched"] = state.get("dispatched", []) + [fields["ref"]]
     answer({})
@@ -36017,6 +36019,8 @@ if bare == repo and method == "GET":''')
         self.assertIn("(main is on GitHub already)", out)
         self.assertIn("the ruleset \"hive: the published branch\" (104), set again as it is:", out, "settings.sh's own plan, before the yes")
         self.assertEqual(len(self.github()["pulls"]), 1, "no second pull request")
+        self.assertEqual(self.github()["dispatched"], ["main"], "no second first run")
+        self.assertIn("OK a run has written hive-state already: no first run started", out)
 
     def test_without_a_terminal_or_a_yes_nothing_is_done(self):
         code, out, err = self.launch(tty=False)

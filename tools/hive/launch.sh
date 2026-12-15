@@ -163,7 +163,7 @@ item "wait for the judge check \"$check\" on $published's newest commit ($((WAIT
 item "lift the pause, if hive/project.json on $published says \"paused\": true: a pull request from a branch $UNPAUSE that changes that one line to false, read back, merged plainly once its check is green, its branch deleted"
 item "bring $branch to $published (moved forward, never forced)"
 item "set the settings again: $published's rule then requires the check \"$check\""
-item "start the first run (hive.yml on $published) and wait for it ($((WAIT / 60)) minutes at most)"
+item "start the first run (hive.yml on $published), unless a run has written hive-state already, and wait for it ($((WAIT / 60)) minutes at most)"
 echo "Then everything is read back. Nothing is ever forced or deleted but the branch $UNPAUSE it makes."
 { exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
 printf 'Type yes to do all of it: ' >&3
@@ -297,7 +297,13 @@ settings; code=$?
 [ "$code" -eq 0 ] || halt "settings.sh ended with $code (its lines above say what)"
 did "the check required on $published"
 
-# ---- 8. the first run -----------------------------------------------------------------------------------------------------
+# ---- 8. the first run (none when a run has written hive-state's feed already) ----------------------------------------------
+if api --method GET "repos/$project/contents/feed.json?ref=hive-state" --jq .sha > /dev/null; then
+  say OK "a run has written hive-state already: no first run started"
+  readback
+  [ "$wrongs" -eq 0 ] || exit 1
+  exit 0
+fi
 since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 api --method POST "repos/$project/actions/workflows/hive.yml/dispatches" -f "ref=$published" > /dev/null || halt "the first run could not be started: $(said_gh)"
 did "the first run started"

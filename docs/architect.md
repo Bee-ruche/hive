@@ -337,6 +337,23 @@ the pin, it requires no check (it says so); run again once the check has run on 
 
 ## 7. The first run
 
+**With one typed yes.** Once your AI has the project's three branches ready in your clone (your published branch with
+every file, the pin written and `"paused": true`; the hive's branch made from it; `hive-state`), one command in your
+own terminal does every public step of steps 6 and 7 after a single `yes`: it makes the repository on GitHub if it is
+not there (public), pushes your published branch first and then the two others (never forcing anything), sets the
+repository's settings (`settings.sh`, above), waits for your judge check on the published branch, lifts the pause by
+a pull request of its own that changes that one line and nothing else (merged plainly once its check is green),
+brings the hive's branch forward to it, requires the check, starts the first run, and reads it all back. It prints the
+whole list before it asks; on a failure it stops, says what it did, and a second run does the rest.
+
+```bash
+bash ~/.hive/architect/tools/hive/launch.sh <owner/project> --clone <your clone>
+```
+
+Your AI prints this line for you and never runs it (a yes relayed by an AI is not yours). What stays your own hands':
+your logins (GitHub's and your AI's), the bee's line you paste in a session of its own (below), and, at step 4, the
+controller's scheduler line. Or, step by step, as before:
+
 Your own account is the only member (`members.only`, the `trial` preset, with no age floor: the floor is yours to set,
 and `hive.py doctor --network` says whether each account you list is old enough for it, and whether the one listed owns
 the repository, which GitHub lets fork nothing of its own). Write the hive's commit into the caller, check
