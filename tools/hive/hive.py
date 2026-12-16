@@ -11800,8 +11800,8 @@ PROGRESS_SAY = {
                "there yourself. It is your own account, the project's first volunteer; what it meets tests the whole chain.",
         "settings_unread": "The doctor (the hive's tool that checks your project) did not ask GitHub this time: your AI runs it again "
                            "with --network and --gh, or on Windows and macOS, the block of docs/architect.md, \"On Windows or macOS\".",
-        "owner_unknown": "The doctor cannot tell your own work from a volunteer's: it knows your account by its number, where "
-                         "members.only (hive/project.json) lists the account that owns the repository, and it lists none.",
+        "owner_unknown": "The doctor cannot tell your own work from a volunteer's: it knows your account by its number, which it "
+                         "reads from GitHub as the repository's owner; it could not read it, or the repository is an organization's.",
         "open_laxer": "Your project is open to anyone, with values laxer than the open preset's: your AI shows which.",
         "opening": "Your decision: invite people, or open to anyone. Once you say yes, your AI prepares one pull request and "
                    "gives you the command that merges it; you merge it yourself (it never does). Until then, the step reads "
@@ -11852,7 +11852,7 @@ PROGRESS_SAY = {
         "settings_unread": "Le docteur (l'outil de la ruche qui vérifie votre projet) n'a pas interrogé GitHub cette fois : votre IA "
                            "le relance avec --network et --gh, ou sous Windows et macOS, le bloc de docs/architect.md, « On Windows or macOS ».",
         "owner_unknown": "Le docteur ne peut pas distinguer votre travail de celui d'un bénévole : il reconnaît votre compte à son "
-                         "numéro, là où members.only (hive/project.json) nomme le compte propriétaire du dépôt, et il n'en nomme aucun.",
+                         "numéro, qu'il lit sur GitHub comme propriétaire du dépôt ; il n'a pas pu le lire, ou le dépôt est celui d'une organisation.",
         "open_laxer": "Votre projet est ouvert à tous, avec des valeurs plus souples que celles du réglage d'ouverture : votre IA vous "
                       "dit lesquelles.",
         "opening": "Votre décision : inviter des personnes, ou ouvrir à tout le monde. Quand vous dites « oui », votre IA prépare une "
@@ -11939,7 +11939,8 @@ def progress_steps(out, seen):
     ran = isinstance(feed, dict) and isinstance(feed.get("generated_at"), str) and bool(stamp(feed["generated_at"]))
     # The owner's own work accepted: a verdict that credits the repository's owner, whose number GitHub gives (--network,
     # members_reach); with the number unknown, an accepted verdict is not taken for theirs (check).
-    owner = seen.reach.get("owner") if isinstance(seen.reach, dict) else None
+    # (the repository's owner, a person's, as GitHub says it: listed in members.only or not, the project opened to anyone)
+    owner = (seen.reach.get("owner") if seen.reach.get("owner") is not None else seen.reach.get("repo_owner")) if isinstance(seen.reach, dict) else None
     accepted = [event for event in events if event.get("type") == "verdict" and event.get("result") == "accepted"]
     own_accepted = "done" if owner is not None and any(event.get("member_id") == owner for event in accepted) else \
         "check" if accepted and owner is None else "todo"
@@ -11976,8 +11977,8 @@ def progress_steps(out, seen):
             ("A first run", "done" if ran else "todo", ("In this session, or in your own terminal", f"gh workflow run hive.yml --repo {repository}")),
             ("Your own work accepted by the judge", own_accepted,
              (check_again if not seen.network else
-              ("The doctor tells your own work by your account's number, which it reads where members.only (hive/settings.json) lists the "
-               "account that owns the repository; it lists no such account (or the repository is an organization's)", None))
+              ("The doctor tells your own work by your account's number, which it reads from GitHub as the repository's owner; it "
+               "could not read it, or the repository is an organization's", None))
              if own_accepted == "check" else ("In a new session of your AI, opened in an empty folder such as ~/hive-desk, paste the trusted line of docs/join.md yourself", None))]),
         ("The controller", [
             ("Your standing orders (hive/controller.json)", "done" if said_ok("controller") else "todo", ("Ask your AI for step 4, the controller", None)),
@@ -13850,15 +13851,25 @@ def members_reach(seen):
     repository's owner is one of them, which GitHub lets fork nothing of its own (own_path_pinned). Asked once, kept on
     `seen`: {"asked": how many accounts GitHub was asked about, "unasked": why they were not (None when they were, or
     when there is nothing to ask), "young": [(account, days)], "barred": [(account, why)] (not a person's account, or
-    GitHub's answer unread), "owner": the listed account that owns the repository or None, "own_path": own_path_pinned,
+    GitHub's answer unread), "owner": the listed account that owns the repository or None, "repo_owner": the account that owns the repository, a
+    person's, listed or not (read with --network, also where members.only lists no one: the progress page tells the owner's own
+    work by it), or None, "own_path": own_path_pinned,
     "none_can": why no listed account can take a task, or None (also when that is not known)}."""
     if seen.reach is not None:
         return seen.reach
-    reach = seen.reach = {"asked": 0, "unasked": None, "young": [], "barred": [], "owner": None, "own_path": False, "none_can": None}
+    reach = seen.reach = {"asked": 0, "unasked": None, "young": [], "barred": [], "owner": None, "repo_owner": None, "own_path": False,
+                          "none_can": None}
     if seen.config is None:
         return reach
     members = seen.config["members"]
     only = members["only"]
+    if seen.network:
+        # The repository's owner first: listed, it is read with no age floor, as a member the file trusts is (unguarded).
+        repository = doctor_github(f"repos/{seen.config['repo']}")
+        owner = repository.get("owner") if isinstance(repository, dict) and isinstance(repository.get("full_name"), str) 
+            and repository["full_name"].casefold() == seen.config["repo"].casefold() else None
+        if isinstance(owner, dict) and owner.get("type") == "User" and type(owner.get("id")) is int:
+            reach["repo_owner"] = owner["id"]
     if not only:
         return reach
     if not seen.network:
@@ -13867,12 +13878,7 @@ def members_reach(seen):
                             "reads no address unless --network is given")
         return reach
     instant, floor, cannot = now(), members["min_account_age_days"], set()
-    # The repository's owner first: listed, it is read with no age floor, as a member the file trusts is (unguarded).
-    repository = doctor_github(f"repos/{seen.config['repo']}")
-    owner = repository.get("owner") if isinstance(repository, dict) and isinstance(repository.get("full_name"), str) \
-        and repository["full_name"].casefold() == seen.config["repo"].casefold() else None
-    listed_owner = owner["id"] if isinstance(owner, dict) and owner.get("type") == "User" and type(owner.get("id")) is int \
-        and owner["id"] in only else None
+    listed_owner = reach["repo_owner"] if reach["repo_owner"] in only else None
     for account in only[:MEMBERS_ASKED_MOST]:
         reach["asked"] += 1
         user = doctor_github(f"user/{account}")
@@ -13892,7 +13898,7 @@ def members_reach(seen):
     if listed_owner is not None:
         reach["owner"], reach["own_path"] = listed_owner, own_path_pinned(seen)
         if not reach["own_path"]:
-            cannot.add(owner["id"])
+            cannot.add(listed_owner)
     if len(only) <= MEMBERS_ASKED_MOST and set(only) <= cannot:
         reach["none_can"] = ("each is younger than the floor, not a person's account, or the repository's owner, who can fork nothing of their own"
                              if len(only) > 1 else "the one account is younger than the floor" if reach["young"] else

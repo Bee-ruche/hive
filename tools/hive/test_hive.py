@@ -27297,6 +27297,32 @@ class TestTheDoctorAndTheMembers(Base):
             "id": number, "name": name, "target": "branch", "enforcement": enforcement, "conditions": {"ref_name": {"include": include, "exclude": exclude}},
             "rules": [{"type": rule} for rule in rules], **({} if bypass is None else {"current_user_can_bypass": bypass})}
 
+    def test_the_repositorys_owner_is_read_also_where_members_only_lists_no_one(self):
+        """members_reach reads the repository's owner (repo_owner) with --network whatever members.only says, a person's account
+        alone: a project opened to anyone (only null) still knows its owner's own work; listed, it is also the listed owner."""
+        def reach(only, owner, network=True):
+            seen = hive.Seen(None, "Bee-ruche/toy", None)
+            seen.config, seen.network = {"repo": "Bee-ruche/toy", "members": {**hive.DEFAULTS["members"], "only": only}}, network
+            self.repository = {"full_name": "Bee-ruche/toy", "owner": owner}
+            self.user(77, 400)
+            with mock.patch.object(hive, "doctor_github", side_effect=self.answer):
+                return hive.members_reach(seen)
+        person = {"id": 77, "login": "someone", "type": "User"}
+        self.assertEqual((reach(None, person)["repo_owner"], reach(None, person)["owner"]), (77, None), "open to anyone: the owner read, listed nowhere")
+        self.assertEqual((reach([], person)["repo_owner"], reach([], person)["owner"]), (77, None))
+        self.assertEqual((reach([77], person)["repo_owner"], reach([77], person)["owner"]), (77, 77), "listed: also the listed owner")
+        self.assertEqual((reach([78], person)["repo_owner"], reach([78], person)["owner"]), (77, None), "not listed: never the listed owner")
+        self.assertIsNone(reach(None, {"id": 9, "login": "Bee-ruche", "type": "Organization"})["repo_owner"], "an organization's: no owner's work")
+        self.assertIsNone(reach(None, {"id": "77", "type": "User"})["repo_owner"], "a number that is not one")
+        self.asked.clear()
+        self.assertIsNone(reach(None, person, network=False)["repo_owner"], "without --network: GitHub is not asked")
+        self.assertEqual(self.asked, [])
+        self.repository = {"full_name": "Bee-ruche/other", "owner": person}
+        seen = hive.Seen(None, "Bee-ruche/toy", None)
+        seen.config, seen.network = {"repo": "Bee-ruche/toy", "members": {**hive.DEFAULTS["members"], "only": None}}, True
+        with mock.patch.object(hive, "doctor_github", side_effect=self.answer):
+            self.assertIsNone(hive.members_reach(seen)["repo_owner"], "another repository's answer: not this one's owner")
+
     def test_a_ruleset_that_refuses_the_branches_the_hive_makes_is_said(self):
         # (the first real publication: "only the hive branches move", on ~ALL but main, hive and hive-state, restricted the
         # creation of publish/<commit>, and publish.sh's branch was refused; nothing had said so before. A NOTE, never WRONG:
@@ -27762,8 +27788,18 @@ class TestTheDoctorAndTheMembers(Base):
                           hive.progress_page(out, seen, instant=hive.parse_iso(NOW)),
                           "the owner's own work accepted, the rest of step 3 done: the project can be shown")
         self.assertEqual(states()[hive.PROGRESS_PREREQUISITES], "check", "the prerequisites are never taken as met")
+        # Opened to anyone (members.only null): the owner is listed nowhere, and GitHub's owner of the repository tells the
+        # owner's own work all the same; the sharing line is there (the clean room's first opening: 92 %, nothing to share).
+        seen.config["members"]["only"] = None
+        seen.reach = {"owner": None, "repo_owner": 101}
+        self.assertEqual(states()["Your own work accepted by the judge"], "done", "open to anyone: the repository's owner, as GitHub says it")
+        seen.reach = {"owner": None, "repo_owner": 303}
+        self.assertEqual(states()["Your own work accepted by the judge"], "todo", "another owner's number: a volunteer's work is not the owner's")
+        seen.config["members"]["only"] = [101]
         seen.reach = None
         self.assertEqual(states()["Your own work accepted by the judge"], "check", "the owner's number unknown: to check")
+        seen.reach = {"owner": None, "repo_owner": None}
+        self.assertEqual(states()["Your own work accepted by the judge"], "check", "an organization's repository, or GitHub unread: to check")
         self.assertEqual(states(feed=None)["A first run"], "todo", "no feed on hive-state: no run wrote it")
         out.lines = [line for line in out.lines if line[1] not in ("default-branch", "rulesets")]
         self.assertEqual(states()["GitHub's settings (one typed yes)"], "check", "not read (no --network): to check")
