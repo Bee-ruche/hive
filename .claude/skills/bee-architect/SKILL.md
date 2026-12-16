@@ -41,6 +41,9 @@ nothing more of a developer: they talk to you as they would to anyone. Every mes
   however broad (« fais tout », « ouvre-le à qui tu veux »): opening or inviting, and whom; the trust given to the
   members (`members.all_trusted`); the models; and the controller's orders, above all whether it may publish to the
   published branch on its own. Each is asked at its own step, in plain words, and answered in the person's own words.
+  A proposal of several values (a step's defaults, the launch's list) may hold one of these choices: a « oui » to it
+  covers that choice only where the proposal named it, with its value, in plain words; a value it did not name is
+  never covered, and needs its own question.
 - **One step at a time.** Each message begins with where they are (the status line, below): the step you are
   working in, as « Étape 2 sur 5 », and the percentage of the way, the one printed by the doctor you ran last in this
   session with the page (its line `doctor: Step 2/5, The judge: N % of the way …`, or `doctor: Étape 2/5, Le juge : N %
@@ -57,14 +60,17 @@ nothing more of a developer: they talk to you as they would to anyone. Every mes
   said whole: brevity never cuts it, however long the list. Before the launch's typed yes, it names: the repository
   made public, the push of its branches, GitHub's settings, the pin (the version of the hive the project runs), the
   pause lifted, the first run, and the controller's orders, with whether the controller may publish to the published
-  branch on its own.
+  branch on its own; and what the pushed `hive/project.json` carries, each with its value: who may take a task
+  (`members`: the owner alone, the people invited, or any account, and the age floor), the trust given to them
+  (`members.all_trusted`), and the models.
 - **Explain on demand.** « Pourquoi ? », « c'est quoi ? » or « je ne comprends pas » gets two lines in plain words,
   not a document; then the question you were at, again. The full detail (`docs/settings-guide.md`) only when they ask
   for it (« options avancées »).
 - **Their hands, said exactly.** For each thing only they do (a login, the launch's typed yes, the bee's line, the
   check's self-test, `controller.sh set`'s yes, the scheduler's line, the opening's merge), say exactly what to type
   or paste, and where: « dans un terminal à vous, pas ici », « dans une nouvelle session de votre IA, dans un dossier
-  vide », « ici, précédé de ! ». A command that asks a typed yes (`launch.sh`, `settings.sh`, `controller.sh set`) is
+  vide », or, for a command that asks no typed yes (a login, `gh auth setup-git`), « ici, précédé de ! ». A command
+  that asks a typed yes (`launch.sh`, `settings.sh`, `controller.sh set`) is
   never given with `!`: always in a terminal of theirs. You never do it for them, and never say it is done before the
   doctor, the script's own lines or GitHub read it so.
 

@@ -16552,7 +16552,12 @@ class TestTheBootstrap(unittest.TestCase):
                 (top, "What a « oui » or a typed yes covers is always said whole: brevity never cuts it, however long the list. Before the "
                       "launch's typed yes, it names: the repository made public, the push of its branches, GitHub's settings, the pin (the "
                       "version of the hive the project runs), the pause lifted, the first run, and the controller's orders, with whether the "
-                      "controller may publish to the published branch on its own"),
+                      "controller may publish to the published branch on its own; and what the pushed `hive/project.json` carries, each "
+                      "with its value: who may take a task (`members`: the owner alone, the people invited, or any account, and the age "
+                      "floor), the trust given to them (`members.all_trusted`), and the models"),
+                (top, "a « oui » to it covers that choice only where the proposal named it, with its value, in plain words; a value it did "
+                      "not name is never covered, and needs its own question"),
+                (top, "or, for a command that asks no typed yes (a login, `gh auth setup-git`), « ici, précédé de ! »"),
                 (agent, "(the pin), `hive/project.json` or `hive/controller.json` is merged by the person"),
                 (six, "Do not run it, nor apply any setting yourself, with `gh` or otherwise, even where your tools could"),
                 (seven, "Never run it, nor any part of it, yourself"),
@@ -27977,6 +27982,87 @@ class TestTheDoctorAndTheMembers(Base):
             self.assertIn("<p>Points done: 1 of 14.</p>", hive.progress_page(out, seen, instant=hive.parse_iso(NOW), local=local))
             self.assertIn("<p>Points faits : 1 sur 14.</p>", hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang="fr", local=local))
         self.assertIn('<rect class="ready" width="1000"', hive.progress_svg(3, 9, 7))
+
+    def test_a_clone_on_the_machine_never_steers_the_doctor_nor_readies_the_persons_own_hands(self):
+        """progress_local reads a clone the person's AI wrote, as a stranger's: its git settings (core.fsmonitor,
+        core.hooksPath) and its hooks never run. A branch planted there never makes « ready », nor skips in « What you do
+        now », the person's own hands or GitHub's alone (the typed yes, the first run, their own work accepted, the
+        opening's merge, what the doctor could not read); the pin and the pause lifted only before the launch. A clone
+        that names no published branch, or holds too many branches, reads nothing more, and a hive/project.json the
+        doctor cannot read is not « not launched yet »."""
+        self.healthy()
+        self.members(None)
+
+        def run(folder):
+            said, place = io.StringIO(), Path(self.tmp.name) / f"progress-{len(os.listdir(self.tmp.name))}"
+            with mock.patch.object(hive, "doctor_github", side_effect=self.answer), mock.patch("sys.stdout", io.StringIO()), \
+                    mock.patch("sys.stderr", said), self.assertRaises(SystemExit):
+                hive.main(["doctor", "--project", "Bee-ruche/toy", "--repo", str(folder), "--registry", str(self.registry), "--page", str(place)])
+            return said.getvalue()
+
+        def behind(folder):  # (GitHub's copy, as last fetched, holds the first commit alone: the rest is on the machine)
+            published = sh("git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD", cwd=folder).stdout.strip().split("/", 1)[1]
+            root = sh("git", "rev-list", "--max-parents=0", f"refs/remotes/origin/{published}", cwd=folder).stdout.split()[0]
+            sh("git", "update-ref", f"refs/remotes/origin/{published}", root, cwd=folder)
+        clone = self.clone()
+        behind(clone)
+        marker, script, hooks = Path(self.tmp.name) / "ran", Path(self.tmp.name) / "steer.sh", Path(self.tmp.name) / "hooks"
+        script.write_text(f"#!/bin/sh\necho ran >> {shlex.quote(str(marker))}\n", encoding="utf-8")
+        script.chmod(0o755)
+        hooks.mkdir()
+        for hook in ("reference-transaction", "post-checkout", "post-index-change", "pre-commit", "fsmonitor-watchman"):
+            for folder in (hooks, clone / ".git" / "hooks"):
+                shutil.copy(script, folder / hook)
+        sh("git", "config", "core.fsmonitor", str(script), cwd=clone)
+        sh("git", "config", "core.hooksPath", str(hooks), cwd=clone)
+        said = run(clone)
+        self.assertRegex(said, r"; [0-9]+ more ready on your machine, not yet published", "the clone was read")
+        self.assertFalse(marker.exists(), "neither the clone's fsmonitor nor any hook of its ran")
+        # No published branch named (refs/remotes/origin/HEAD): unknown, never the clone's own HEAD taken for it.
+        other = self.clone()
+        behind(other)
+        sh("git", "symbolic-ref", "--delete", "refs/remotes/origin/HEAD", cwd=other)
+        self.assertNotIn("ready on your machine", run(other))
+        # More branches than PROGRESS_LOCAL_BRANCHES: not read.
+        many = self.clone()
+        behind(many)
+        for number in range(4):
+            sh("git", "branch", f"many-{number}", cwd=many)
+        with mock.patch.object(hive, "PROGRESS_LOCAL_BRANCHES", 3):
+            self.assertNotIn("ready on your machine", run(many))
+        self.assertRegex(run(many), r"; [0-9]+ more ready on your machine")
+        # A planted branch on which everything reads done: the typed yes is done on GitHub's copy, and the first run, the
+        # person's own work accepted and the opening are not ready, whatever it says; « What you do now » is the first run.
+        out, seen = hive.Doctor(), hive.Seen("/home/camille/jeu", "Bee-ruche/toy", REGISTRY)
+        out.lines = [("OK", check, "fine") for check in ("published", "judge", "settings", "tasks", "branch", "hive-state", "judge-check", "caller",
+                                                          "hive-commit", "controller", "watchdog", "default-branch", "rulesets")]
+        seen.config = {"repo": "Bee-ruche/toy", "judge": {"kind": "common"}, "members": {"only": [101]}}
+        found = hive.progress_steps(out, seen)
+        planted = ([(title, [(label, "done", action) for label, _, action in subs]) for title, subs in found[0]], 0, "Bee-ruche/toy")
+        self.assertEqual(hive.progress_ready(found[0], planted, hive.progress_unlaunched(out, seen)), {})
+        text = hive.progress_page(out, seen, instant=hive.parse_iso(NOW), found=found, local=planted)
+        self.assertIn('<code id="next-command">gh workflow run hive.yml --repo Bee-ruche/toy</code>', self.now(text))
+        self.assertNotIn('class="ready"', text)
+        self.assertNotIn("ready on your machine", hive.progress_summary(out, seen, found=found, local=planted))
+        # The person's hands, what the doctor could not read, and a verdict: never ready; the pin and the pause lifted only
+        # before the launch.
+        steps = [("A", [("Open to others: people named in members.only, or any account", "yours", None), ("Its files", "check", None),
+                        ("Your own work accepted by the judge", "todo", None), ("A first run", "blocked", None),
+                        ("GitHub's settings (one typed yes)", "todo", None), ("The pin", "todo", None), ("The pause lifted", "blocked", None),
+                        ("The hive's branch and hive-state", "todo", None)])]
+        everything = ([("A", [(label, "done", None) for label, _, _ in steps[0][1]])], 0, "a/b")
+        self.assertEqual(hive.progress_ready(steps, everything), {"The hive's branch and hive-state": True})
+        self.assertEqual(sorted(hive.progress_ready(steps, everything, unlaunched=True)), ["The hive's branch and hive-state", "The pause lifted", "The pin"])
+        # A hive/project.json GitHub's copy holds but the doctor cannot read is not a project not launched: no launch line.
+        unread_out, unread_seen = hive.Doctor(), hive.Seen("/home/camille/jeu", "Bee-ruche/toy", REGISTRY)
+        unread_out.lines = [("OK", "published", "fine"), ("WRONG", "settings", "hive/project.json: not the JSON the hive reads (ValueError)")]
+        here = [(title, [(label, "done", action) for label, _, action in subs]) for title, subs in hive.progress_steps(unread_out, unread_seen)[0]]
+        self.assertFalse(hive.progress_unlaunched(unread_out, unread_seen))
+        self.assertTrue(hive.progress_unlaunched(hive.Doctor(), unread_seen), "no hive/project.json at all: not launched yet")
+        with mock.patch.dict(os.environ, {"HOME": "/home/camille"}):
+            text = hive.progress_page(unread_out, unread_seen, instant=hive.parse_iso(NOW), local=(here, 0, "Bee-ruche/toy"))
+        self.assertNotIn("launch.sh", text)
+        self.assertNotIn("The pin", hive.progress_ready(hive.progress_steps(unread_out, unread_seen)[0], (here, 0, "Bee-ruche/toy"), False))
 
     def test_the_accent_reads_on_both_surfaces_and_the_commands_hold_a_name_the_hive_takes(self):
         def luminance(colour):

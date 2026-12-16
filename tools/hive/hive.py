@@ -12022,14 +12022,34 @@ def progress_percent(done, total):
     return 100 * done // total if total > 0 and 0 <= done <= total else 0
 
 
-def progress_ready(steps, local):
+# What the clone's own branches can never make « ready »: the person's own hands (their typed yes, their own work, their
+# merge of the opening), and what GitHub alone does or says (a run, a verdict). The pin and the pause lifted are the
+# launch's while the project is not launched (its one yes publishes them); after it, the person merges each.
+PROGRESS_NEVER_READY = ("GitHub's settings (one typed yes)", "A first run", "Your own work accepted by the judge",
+                        "Open to others: people named in members.only, or any account")
+PROGRESS_READY_UNLAUNCHED = ("The pin", "The pause lifted")
+
+
+def progress_unlaunched(out, seen):
+    """The project not launched yet, as GitHub's copy says it: its hive/project.json paused (as the launch wants it), or
+    no hive/project.json there at all. One the doctor could not read (WRONG or CANNOT on settings) is not known to be."""
+    if isinstance(seen.config, dict):
+        return seen.config.get("paused") is True
+    return not any(check == "settings" and word in ("WRONG", "CANNOT") for word, check, _ in out.lines)
+
+
+def progress_ready(steps, local, unlaunched=False):
     """{sub-step: True} for the sub-steps the doctor read as not done on GitHub's copy but as done on the clone's own
-    branches (progress_local): ready on the person's machine, not yet published. Never counted in a percentage."""
+    branches (progress_local): ready on the person's machine, not yet published. Never counted in a percentage, and
+    never one of the person's own hands or of GitHub's alone (PROGRESS_NEVER_READY; a sub-step the doctor could not
+    read, or that waits for the person's merge), whatever the clone says; the pin and the pause lifted only before the
+    launch (`unlaunched`: progress_unlaunched)."""
     if not local:
         return {}
     here = {label: state for _, subs in local[0] for label, state, _ in subs}
     return {label: True for _, subs in steps for label, state, _ in subs
-            if label != PROGRESS_PREREQUISITES and state != "done" and here.get(label) == "done"}
+            if label != PROGRESS_PREREQUISITES and state not in ("done", "check", "yours") and here.get(label) == "done"
+            and label not in PROGRESS_NEVER_READY and (unlaunched or label not in PROGRESS_READY_UNLAUNCHED)}
 
 
 def progress_svg(done, ready, total):
@@ -12071,34 +12091,40 @@ def progress_summary(out, seen, lang="en", found=None, local=None):
     the machine, not yet published (`local`: progress_local's)."""
     steps, current, _ = found or progress_steps(out, seen)
     step, done, total = progress_where(steps, current)
-    ready = len(progress_ready(steps, local))
+    ready = len(progress_ready(steps, local, progress_unlaunched(out, seen)))
     return (PROGRESS_SAY[lang]["summary"].format(step=step, title=PROGRESS_STEP_SAID[steps[current][0]][lang][0],
                                                  pct=progress_percent(done, total), done=done, total=total)
             + (PROGRESS_SAY[lang]["summary_ready"].format(ready=ready) if ready else ""))
+
+
+PROGRESS_LOCAL_BRANCHES = 200  # (a clone of more branches than this is not read for what is ready: unknown)
 
 
 def progress_local(args, repository, repo, listed):
     """The doctor's own checks on the clone's own branches (refs/heads), read as if they were published: what the
     person's AI prepared on their machine and the launch has not yet published. A view of its own is made in a
     temporary folder (the clone's objects borrowed, never written; its branches as refs/remotes/origin; the published
-    one, the clone's origin's, or else its HEAD's), and read with no network and no account; nothing of the clone
-    changes. progress_steps' answer, or None where the view cannot be made (no branch, a name git does not take)."""
+    one, the clone's origin's), and read with no network and no account; nothing of the clone changes, and git runs
+    there with its hooks and fsmonitor off (GIT_BASE). progress_steps' answer, or None where it is not known: no
+    branch the clone's origin names as published (refs/remotes/origin/HEAD, which the doctor reads too), more than
+    PROGRESS_LOCAL_BRANCHES branches, or a view that cannot be made."""
     try:
         common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir", timeout=60).stdout.strip()
         objects = os.path.join(common, "objects")
-        listed_refs = git_raw(repo, "for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads/", timeout=60)
+        listed_refs = git_raw(repo, "for-each-ref", f"--count={PROGRESS_LOCAL_BRANCHES + 1}", "--format=%(refname)%00%(objectname)",
+                              "refs/heads/", timeout=60)
         if listed_refs.returncode != 0 or not os.path.isdir(objects):
             return None
+        lines = [line for line in listed_refs.stdout.decode("utf-8", errors="replace").split("\n") if line]
+        if len(lines) > PROGRESS_LOCAL_BRANCHES:
+            return None
         branches = {}
-        for line in listed_refs.stdout.decode("utf-8", errors="replace").split("\n"):
+        for line in lines:
             name, _, commit = line.partition("\0")
             if name.startswith("refs/heads/") and plain_branch(name[len("refs/heads/"):]) and is_sha(commit):
                 branches[name[len("refs/heads/"):]] = commit
         head = git(repo, "symbolic-ref", "-q", "refs/remotes/origin/HEAD", check=False, timeout=60).stdout.strip()
         published = head[len("refs/remotes/origin/"):] if head.startswith("refs/remotes/origin/") else None
-        if published not in branches:
-            own = git(repo, "symbolic-ref", "-q", "HEAD", check=False, timeout=60).stdout.strip()
-            published = own[len("refs/heads/"):] if own.startswith("refs/heads/") else None
         if published not in branches:
             return None
         remote, _ = remote_branches(repo)
@@ -12169,7 +12195,7 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
     say, index_of = PROGRESS_SAY[lang], 0 if lang == "en" else 1
     steps, current, repository = found or progress_steps(out, seen)
     name = progress_name(repository)
-    ready = progress_ready(steps, local)
+    ready = progress_ready(steps, local, progress_unlaunched(out, seen))
     e = lambda value: html.escape(str(value), quote=True)  # noqa: E731
     label_of = lambda label: PROGRESS_LABELS[label][index_of]  # noqa: E731
     title_of = lambda title: PROGRESS_STEP_SAID[title][lang][0]  # noqa: E731
@@ -12204,8 +12230,7 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
         # GitHub's settings with the rest (docs/architect.md, "7. The first run"); its clone is the doctor's own --repo,
         # where that is a clone in the person's own home (progress_clone), and the AI is asked otherwise. A command holds
         # the project's name only where it is one the hive takes (progress_name).
-        unlaunched = label == "GitHub's settings (one typed yes)" and (isinstance(seen.config, dict) and seen.config.get("paused") is True
-                                                                       or seen.config is None and bool(ready))
+        unlaunched = label == "GitHub's settings (one typed yes)" and progress_unlaunched(out, seen) and (isinstance(seen.config, dict) or bool(ready))
         if unlaunched and name and progress_clone(seen.repo):
             parts += [f"<p>{e(say['launch'])}</p>", f"<p>{e(say['in_terminal'])}</p>",
                       progress_copy("next-command", f"bash ~/.hive/architect/tools/hive/launch.sh {name} --clone "
