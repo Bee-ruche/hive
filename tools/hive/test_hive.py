@@ -27346,13 +27346,12 @@ class TestTheDoctorAndTheMembers(Base):
         code, lines = self.run_doctor("--network")
         self.assertEqual(code, 0, "a NOTE: the doctor cannot see a bypass list")
         self.assertEqual(self.said(lines, "rulesets-branches"), [("NOTE", "\"only the hive branches move\" restricts the creation and deletion of "
-                                                                          "publish/* (publish.sh's); \"only the hive branches move\" restricts the creation "
-                                                                          "and deletion of cutter/* (the cutter's); \"only the hive branches move\" restricts "
-                                                                          "the creation and deletion of hive-pr/** (the architect's guide's): GitHub refuses the branch the hive's "
+                                                                          "publish/* (publish.sh's), cutter/* (the cutter's), hive-pr/** (the architect's guide's): "
+                                                                          "GitHub refuses the branch the hive's "
                                                                           "tool makes, unless the account that makes it is in that ruleset's bypass list, "
                                                                           "which GitHub shows its admins alone (the doctor cannot see it, and says this "
                                                                           "line while the rule covers them). Leave refs/heads/publish/*, "
-                                                                          "refs/heads/cutter/*, refs/heads/hive-pr/** out of that ruleset, in its exclusions (docs/architect.md, "
+                                                                          "refs/heads/cutter/*, refs/heads/hive-pr/** out of that ruleset (docs/architect.md, "
                                                                           "\"Who pushes and merges\")")])
         guide = "refs/heads/hive-pr/**"
         for exclude, said in ((["refs/heads/publish/*", "refs/heads/cutter/*", guide], None), (["refs/heads/publish/**", "refs/heads/cutter/**", guide], None),
@@ -27367,10 +27366,12 @@ class TestTheDoctorAndTheMembers(Base):
                 else:
                     text = self.text(lines, "rulesets-branches")
                     self.assertIn(f"restricts the creation and deletion of {said} ", text)
-                    self.assertEqual(text.count("restricts the"), 1, "the one branch left in it, alone")
+                    self.assertEqual(text.count(" (publish.sh's)") + text.count(" (the cutter's)") + text.count(" (the architect's guide's)"), 1,
+                                     "the one branch left in it, alone")
         self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/*"]
         code, lines = self.run_doctor("--network")
-        self.assertEqual(self.text(lines, "rulesets-branches").count("restricts the"), 3, "refs/heads/* is one level: publish/<commit> is two")
+        self.assertIn("restricts the creation and deletion of publish/* (publish.sh's), cutter/* (the cutter's), hive-pr/** (the architect's guide's)",
+                      self.text(lines, "rulesets-branches"), "refs/heads/* is one level: publish/<commit> is two")
         self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/main"]
         for bypass, word in (("always", "OK"), ("never", "NOTE"), ("pull_requests_only", "NOTE")):
             with self.subTest(bypass=bypass):
@@ -27387,7 +27388,8 @@ class TestTheDoctorAndTheMembers(Base):
         # (a rule the doctor does not read, on a ruleset that covers the branches: said, never read as none)
         self.github["repos/Bee-ruche/toy/rulesets/1"]["rules"] = [{"type": "update"}, {"type": "branch_name_pattern"}]
         code, lines = self.run_doctor("--network")
-        self.assertIn("\"only the hive branches move\" holds rules the doctor does not read on publish/* (publish.sh's): branch_name_pattern",
+        self.assertIn("\"only the hive branches move\" holds rules the doctor does not read on publish/* (publish.sh's), cutter/* (the cutter's), hive-pr/** "
+                      "(the architect's guide's): branch_name_pattern",
                       self.text(lines, "rulesets-branches"))
         # (a pull request, status checks or deployments required may refuse a branch's creation at a commit, as GitHub reads
         # them: rules the doctor does not read, said; the rules that act on a branch's moves alone, RULES_ON_MOVES, are none)
@@ -27396,7 +27398,8 @@ class TestTheDoctorAndTheMembers(Base):
                 self.github["repos/Bee-ruche/toy/rulesets/1"]["rules"] = [{"type": "update"}, {"type": kind}]
                 code, lines = self.run_doctor("--network")
                 self.assertEqual(self.word(lines, "rulesets-branches"), "NOTE", lines)
-                self.assertIn(f"\"only the hive branches move\" holds rules the doctor does not read on publish/* (publish.sh's): {kind}",
+                self.assertIn(f"\"only the hive branches move\" holds rules the doctor does not read on publish/* (publish.sh's), cutter/* (the cutter's), "
+                                      f"hive-pr/** (the architect's guide's): {kind}",
                               self.text(lines, "rulesets-branches"))
         self.github["repos/Bee-ruche/toy/rulesets/1"]["rules"] = [{"type": kind} for kind in hive.RULES_ON_MOVES]
         code, lines = self.run_doctor("--network")

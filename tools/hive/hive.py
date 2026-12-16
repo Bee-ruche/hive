@@ -13540,16 +13540,18 @@ def doctor_rulesets(out, seen):
             unread.append(f"the ruleset {entry['id']} names branches by a class ([...]), which the doctor does not read")
             continue
         name = safe_text(str(ruleset.get("name", entry["id"])))[:80]
-        for branches, ref, maker in HIVE_MADE_BRANCHES:
-            if any(ruleset_names(p, ref) for p in include) and not any(ruleset_names(p, ref) for p in exclude):
-                said = [f"restricts the {' and '.join(blocks)} of {branches} ({maker}'s)"] if blocks else []
-                said += [f"holds rules the doctor does not read on {branches} ({maker}'s): {', '.join(safe_text(kind) for kind in others)}"] if others else []
-                found.append(f"\"{name}\" " + " and ".join(said))
+        # (the branches one ruleset covers, said once for it: a line of LINE_MOST holds three kinds and their remedy)
+        covered = [f"{branches} ({maker}'s)" for branches, ref, maker in HIVE_MADE_BRANCHES
+                   if any(ruleset_names(p, ref) for p in include) and not any(ruleset_names(p, ref) for p in exclude)]
+        if covered:
+            said = [f"restricts the {' and '.join(blocks)} of {', '.join(covered)}"] if blocks else []
+            said += [f"holds rules the doctor does not read on {', '.join(covered)}: {', '.join(safe_text(kind) for kind in others)}"] if others else []
+            found.append(f"\"{name}\" " + " and ".join(said))
     if found:
         out.say("NOTE", "rulesets-branches", "; ".join(found) + ": GitHub refuses the branch the hive's tool makes, unless the account that "
                 "makes it is in that ruleset's bypass list, which GitHub shows its admins alone (the doctor cannot see it, and says this "
                 "line while the rule covers them). Leave " + ", ".join(f"refs/heads/{branches}" for branches, _, _ in HIVE_MADE_BRANCHES)
-                + f" out of that ruleset, in its exclusions ({WHO_PUSHES})")
+                + f" out of that ruleset ({WHO_PUSHES})")
     for said in unread:
         out.say("CANNOT", "rulesets-branches", said)
     if not found and not unread:
