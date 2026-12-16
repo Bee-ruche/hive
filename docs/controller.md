@@ -184,7 +184,11 @@ few more for each publication open, so the pace is bounded by the runs, not by G
 ## The schedule
 
 The person installs one entry in their scheduler; the bootstrap prints it, and never installs or changes it. In the
-`os-scheduler` mode the entry runs one command, the same on every system:
+`os-scheduler` mode the entry runs one command, the same on every system. **In WSL**, cron runs only while the
+distribution is awake, and WSL stops an idle one after a while: keep it awake (a terminal of it left open, or, in the
+Windows user's `.wslconfig`, `[wsl2]` then `vmIdleTimeout=-1`, which keeps WSL's virtual machine running and costs its
+memory), or schedule the entry with Windows' Task Scheduler as `wsl -d <distribution> -- bash -lc '<the entry's
+command>'`, which wakes the distribution at each tick:
 
 ```bash
 bash ~/.hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest <digest>
