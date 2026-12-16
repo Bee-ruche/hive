@@ -27472,8 +27472,9 @@ class TestTheDoctorAndTheMembers(Base):
     def li(state, label, lang="en"):
         """A sub-step's line on the progress page: its state, its mark, and what the person reads for it."""
         said = hive.PROGRESS_LABELS[label][hive.PROGRESS_LANGUAGES.index(lang)]
-        return (f'<li class="{state}"><span class="mark">{hive.PROGRESS_MARKS[state]}</span>{html.escape(said, quote=True)} '
-                f'<span class="state">({html.escape(hive.PROGRESS_STATE_WORDS[lang][state], quote=True)})</span></li>')
+        shown = "state" if state in ("check", "yours") else "sr"
+        return (f'<li class="{state}"><span class="mark" aria-hidden="true">{hive.PROGRESS_MARKS[state]}</span>{html.escape(said, quote=True)} '
+                f'<span class="{shown}">({html.escape(hive.PROGRESS_STATE_WORDS[lang][state], quote=True)})</span></li>')
 
     @staticmethod
     def now(text):
@@ -27493,7 +27494,10 @@ class TestTheDoctorAndTheMembers(Base):
                              ("GitHub's settings (one typed yes)", "check"), ("The pin", "done"), ("The pause lifted", "done"),
                              ("A first run", "blocked")):
             self.assertIn(self.li(state, label), text)
-        self.assertIn("Nothing yet: a project is shared once step 3 is complete, your own work accepted by the judge.", text)
+        self.assertIn(f"<p>{html.escape(hive.PROGRESS_SAY['en']['nothing_yet'], quote=True)}</p>", text)
+        self.assertIn("comes after step 5, the opening", hive.PROGRESS_SAY["en"]["nothing_yet"])
+        self.assertIn("arrive après l'étape 5, l'ouverture", hive.PROGRESS_SAY["fr"]["nothing_yet"])
+        self.assertNotRegex(text, r"(?i)<form|<input|fetch\(|XMLHttpRequest|<link|<img|<iframe|@import|url\(|src=", "the healthy state loads nothing")
         self.assertIn(f"<p>{html.escape(hive.PROGRESS_SAY['en']['settings_unread'], quote=True)}</p>", self.now(text),
                       "GitHub's settings not read: how to read them")
         self.assertIn("--network and --gh", hive.PROGRESS_SAY["en"]["settings_unread"])
@@ -27666,12 +27670,13 @@ class TestTheDoctorAndTheMembers(Base):
         seen.reach = {"owner": 101}
         self.assertEqual(states()["Your own work accepted by the judge"], "todo", "a volunteer's work is not the owner's")
         with mock.patch.object(hive, "blob_at", return_value=b'{"generated_at": "2026-11-12T10:00:00Z"}'):
-            self.assertIn("Nothing yet: a project is shared once step 3 is complete", hive.progress_page(out, seen, instant=hive.parse_iso(NOW)),
+            self.assertIn(html.escape(hive.PROGRESS_SAY["en"]["nothing_yet"], quote=True), hive.progress_page(out, seen, instant=hive.parse_iso(NOW)),
                           "the sharing line stays true")
         Ledger.events.append({"type": "verdict", "result": "accepted", "member_id": 101})
         self.assertEqual(states()["Your own work accepted by the judge"], "done")
         with mock.patch.object(hive, "blob_at", return_value=b'{"generated_at": "2026-11-12T10:00:00Z"}'):
-            self.assertIn("Your own work is accepted by the judge: you can show the project", hive.progress_page(out, seen, instant=hive.parse_iso(NOW)),
+            self.assertIn("You can already show your project: its repository (https://github.com/Bee-ruche/toy) and its page.",
+                          hive.progress_page(out, seen, instant=hive.parse_iso(NOW)),
                           "the owner's own work accepted, the rest of step 3 done: the project can be shown")
         self.assertEqual(states()[hive.PROGRESS_PREREQUISITES], "check", "the prerequisites are never taken as met")
         seen.reach = None
@@ -27706,19 +27711,19 @@ class TestTheDoctorAndTheMembers(Base):
                 return hive.progress_page(out, seen, instant=hive.parse_iso(NOW))
         text = page()
         self.assertIn('<p class="figure">92 %</p>', text, "13 of 14, rounded down")
-        self.assertIn('<progress value="13" max="14">92 %</progress>', text)
+        self.assertIn('<progress class="sr" value="13" max="14">92 %</progress>', text)
         self.assertIn('<div class="head"><h2>1. Does it fit?</h2><span class="pct">100 %</span></div>\n'
-                      '<progress value="1" max="1">100 %</progress><p class="soft">1 of 1 done, and 1 for you to check</p>', text,
+                      f'<progress class="sr" value="1" max="1">100 %</progress>{hive.progress_svg(1, 0, 1)}<p class="soft">1 of 1 done, and 1 for you to check</p>', text,
                       "the prerequisites, which the doctor does not read, said beside the bar")
         self.assertIn('<div class="head"><h2>3. The files and the first run</h2><span class="pct">100 %</span></div>\n'
-                      '<progress value="7" max="7">100 %</progress><p class="soft">7 of 7 done</p>', text)
+                      f'<progress class="sr" value="7" max="7">100 %</progress>{hive.progress_svg(7, 0, 7)}<p class="soft">7 of 7 done</p>', text)
         self.assertIn('<div class="head"><h2>5. Opening</h2><span class="pct">0 %</span></div>\n'
-                      '<progress value="0" max="1">0 %</progress><p class="soft">0 of 1 done</p>', text)
-        self.assertIn("Opening it to others is step 5, your own decision; the line to share comes here once it is done.", text)
+                      f'<progress class="sr" value="0" max="1">0 %</progress>{hive.progress_svg(0, 0, 1)}<p class="soft">0 of 1 done</p>', text)
+        self.assertIn("comes after step 5, the opening, your own decision.", text)
         self.assertNotIn("share-line", text)
         self.assertNotIn("founder", text)
         seen.config["members"].update(only=None, min_account_age_days=90)
-        self.assertIn('<progress value="13" max="14">92 %</progress>', page(), "open, with no members line the doctor read: not counted done")
+        self.assertIn('<progress class="sr" value="13" max="14">92 %</progress>', page(), "open, with no members line the doctor read: not counted done")
         out.lines.append(("OK", "members", "open to every account the rules take"))
         text = page()
         line = hive.share_line(REGISTRY, "Bee-ruche/toy")
@@ -27727,12 +27732,14 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertGreater(text.index('id="share-line"'), text.index('<section class="step'), "the line to share comes after the steps")
         self.assertIn("https://github.com/Bee-ruche/hive/blob/main/docs/join.md", text)
         self.assertIn("<p>An account younger than 90 days takes no task (members.min_account_age_days): tell the people you share it with.</p>", text)
-        self.assertIn('<progress value="14" max="14">100 %</progress>', text)
+        self.assertIn('<progress class="sr" value="14" max="14">100 %</progress>', text)
+        self.assertNotRegex(text, r"(?i)<form|<input|fetch\(|XMLHttpRequest|<link|<img|<iframe|@import|url\(|src=", "every step done: nothing loaded")
+        self.assertIn(f"<p>{html.escape(hive.PROGRESS_SAY['en']['all_done'], quote=True)}</p>", self.now(text))
         self.assertIn('<p class="figure">100 %</p>', text)
         self.assertEqual((text.count("<script"), html.unescape(re.search(r"<script>(.*)</script>", text).group(1))), (1, hive.PROGRESS_SCRIPT))
         seen.config["members"].update(only=[101, 202], all_trusted=True)
         self.assertIn(html.escape(hive.share_line(REGISTRY, "Bee-ruche/toy", "trusted"), quote=True), page(), "people invited and trusted: the trusted line")
-        self.assertIn("docs/join.md's trusted line (for the people your project trusts)", page())
+        self.assertIn("docs/join.md&#x27;s trusted line (for the people your project trusts)", page())
         for only, trusted in (([101], True), (None, True), ([101, 202], False)):
             seen.config["members"].update(only=only, all_trusted=trusted)
             with self.subTest(only=only, trusted=trusted):
@@ -27766,14 +27773,14 @@ class TestTheDoctorAndTheMembers(Base):
             percent = 100 * done // 14
             for lang, text in pages.items():
                 self.assertIn(f'<p class="figure">{percent} %</p>', text)
-                self.assertIn(f'<progress value="{done}" max="14">{percent} %</progress>', text)
+                self.assertIn(f'<progress class="sr" value="{done}" max="14">{percent} %</progress>', text)
                 self.assertIn(f"{current + 1}/5", summaries[lang])
                 self.assertIn(f" {percent} % ", summaries[lang])
                 self.assertIn(f"({done} ", summaries[lang])
                 self.assertEqual('<p class="figure">100 %</p>' in text, done == 14)
                 for title, subs in steps:
                     step_done, step_counted = hive.progress_counts(subs)
-                    self.assertIn(f'<progress value="{step_done}" max="{step_counted}">{100 * step_done // step_counted} %</progress>', text)
+                    self.assertIn(f'<progress class="sr" value="{step_done}" max="{step_counted}">{100 * step_done // step_counted} %</progress>', text)
                     self.assertEqual(step_counted, len([label for label, _, _ in subs if label != hive.PROGRESS_PREREQUISITES]))
             self.assertEqual(sum(state == "done" for _, subs in steps for label, state, _ in subs if label == hive.PROGRESS_PREREQUISITES), 0,
                              "the prerequisites are never taken as met")
@@ -27825,6 +27832,112 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertEqual(figures(out, seen, answer=None), 0, "nothing read: nothing done")
         out.lines = []
         self.assertEqual(figures(out, seen, answer=None), 0, "nothing said: nothing done")
+
+    def test_what_is_ready_on_the_machine_shows_apart_and_never_in_the_figure(self):
+        """Before the launch, the doctor reads GitHub's copy (the clone's refs/remotes/origin) and the AI's work is on the
+        machine alone. progress_local reads the clone's own branches with the doctor's own checks, in a view of its own:
+        what it reads as done and GitHub's copy does not is « ready on your machine », the lighter part of the bars and a
+        line of its own, never in a percentage; nothing of the clone changes, and a clone whose branches GitHub's copy
+        holds already reads nothing more."""
+        self.healthy()
+        self.members(None)
+        clone = self.clone()
+
+        def refs(folder):
+            return sh("git", "for-each-ref", "--format=%(refname) %(objectname)", cwd=folder).stdout
+
+        def run(folder, *more):
+            said, place = io.StringIO(), Path(self.tmp.name) / f"progress-{len(os.listdir(self.tmp.name))}"
+            with mock.patch.object(hive, "doctor_github", side_effect=self.answer), mock.patch("sys.stdout", io.StringIO()), \
+                    mock.patch("sys.stderr", said), self.assertRaises(SystemExit):
+                hive.main(["doctor", "--project", "Bee-ruche/toy", "--repo", str(folder), "--registry", str(self.registry),
+                           "--page", str(place), *more])
+            return said.getvalue(), (place / "index.html").read_text(encoding="utf-8")
+        said, text = run(clone)
+        self.assertNotIn("ready on your machine", said, "every branch of the clone is GitHub's copy's: nothing more")
+        self.assertNotIn('class="ready"', text)
+        published = sh("git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD", cwd=clone).stdout.strip().split("/", 1)[1]
+        root = sh("git", "rev-list", "--max-parents=0", f"refs/remotes/origin/{published}", cwd=clone).stdout.split()[0]
+        sh("git", "update-ref", f"refs/remotes/origin/{published}", root, cwd=clone)  # (GitHub's copy, as last fetched, holds the first commit alone)
+        before = refs(clone)
+        said, text = run(clone)
+        self.assertEqual(refs(clone), before, "the clone's references unchanged")
+        self.assertFalse((clone / ".git" / "objects" / "info" / "alternates").exists(), "nothing written into the clone")
+        ready = re.search(r"; ([0-9]+) more ready on your machine, not yet published\n", said)
+        self.assertTrue(ready, said)
+        done = int(re.search(r"\(([0-9]+) of 14 points the doctor checks\)", said).group(1))
+        self.assertIn(f'<p class="figure">{100 * done // 14} %</p>', text, "the figure is GitHub's copy's alone")
+        self.assertIn(f'{ready.group(1)} more ready on your machine, not yet published: the lighter part of the bar.', text)
+        self.assertIn('<rect class="ready"', text)
+        self.assertLess(done + int(ready.group(1)), 15)
+        said_fr, text_fr = run(clone, "--lang", "fr")
+        self.assertIn(f" ; {ready.group(1)} de plus prêts sur votre machine, pas encore publiés", said_fr)
+        self.assertIn("(prêt sur votre machine, pas encore publié)", text_fr)
+        # A sub-step done on GitHub's copy is never also ready; one not done here is never ready.
+        steps = [("A", [("x", "done", None), ("y", "todo", None), ("z", "todo", None), (hive.PROGRESS_PREREQUISITES, "check", None)])]
+        local = ([("A", [("x", "done", None), ("y", "done", None), ("z", "blocked", None), (hive.PROGRESS_PREREQUISITES, "done", None)])], 0, "a/b")
+        self.assertEqual(hive.progress_ready(steps, local), {"y": True})
+        self.assertEqual(hive.progress_ready(steps, None), {})
+        self.assertEqual(hive.progress_svg(3, 9, 7).count("<rect"), 3, "ready is bounded by what is left")
+        # Before the launch: GitHub's copy holds the repository alone, the rest ready on the machine. What the person does
+        # now passes over what is ready: the launch, with the clone; each step ready says so.
+        out, seen = hive.Doctor(), hive.Seen("/home/camille/jeu", "Bee-ruche/toy", REGISTRY)
+        out.lines = [("OK", "published", "fine")]
+        here_out, here_seen = hive.Doctor(), hive.Seen("/tmp/view", "Bee-ruche/toy", REGISTRY)
+        here_out.lines = [("OK", check, "fine") for check in ("published", "judge", "settings", "tasks", "branch", "hive-state", "judge-check",
+                                                               "caller", "hive-commit", "controller", "watchdog")]
+        here_seen.config = {"repo": "Bee-ruche/toy", "paused": True, "judge": {"kind": "common"}, "members": {"only": [101]}}
+        local = hive.progress_steps(here_out, here_seen)
+        with mock.patch.dict(os.environ, {"HOME": "/home/camille"}):
+            for lang in hive.PROGRESS_LANGUAGES:
+                text = hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang=lang, local=local)
+                self.assertIn('<code id="next-command">bash ~/.hive/architect/tools/hive/launch.sh Bee-ruche/toy --clone /home/camille/jeu</code>',
+                              self.now(text))
+                self.assertIn(f'<p class="figure">7 %</p>', text, "1 of 14 on GitHub's copy")
+                self.assertIn(html.escape(hive.PROGRESS_SAY[lang]["step_ready"], quote=True), text)
+                self.assertEqual(hive.progress_summary(out, seen, lang, local=local).count("8"), 1)
+            self.assertIn("<p>Points done: 1 of 14.</p>", hive.progress_page(out, seen, instant=hive.parse_iso(NOW), local=local))
+            self.assertIn("<p>Points faits : 1 sur 14.</p>", hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang="fr", local=local))
+        self.assertIn('<rect class="ready" width="1000"', hive.progress_svg(3, 9, 7))
+
+    def test_the_accent_reads_on_both_surfaces_and_the_commands_hold_a_name_the_hive_takes(self):
+        def luminance(colour):
+            channels = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            r, g, b = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+        def ratio(one, other):
+            low, high = sorted((luminance(one), luminance(other)))
+            return (high + 0.05) / (low + 0.05)
+        light, dark = hive.SOBER_CSS.split("@media (prefers-color-scheme:dark)", 1)
+        for block in (light, dark):
+            found = dict(re.findall(r"--([a-z0-9]+):(#[0-9a-f]{6})", block))
+            for surface in ("page", "surface"):
+                self.assertGreaterEqual(ratio(found["accent"], found[surface]), 4.5, (found["accent"], found[surface]))
+                self.assertGreaterEqual(ratio(found["ink2"], found[surface]), 4.5)
+        out, seen = hive.Doctor(), hive.Seen(None, "Bee-ruche/toy", REGISTRY)
+        out.lines = [("OK", check, "fine") for check in ("published", "judge", "settings", "tasks", "branch", "hive-state", "judge-check")]
+        out.lines += [("WRONG", "default-branch", "x"), ("OK", "rulesets", "x")]
+        for name in ("a/..", "a/."):
+            seen.config = {"repo": name, "judge": {"kind": "common"}, "members": {"only": [101]}}
+            now = self.now(hive.progress_page(out, seen, instant=hive.parse_iso(NOW)))
+            self.assertNotIn("settings.sh", now, name)
+            self.assertIn('id="next-sentence"', now)
+        seen.config["repo"] = "Bee-ruche/toy"
+        self.assertIn("settings.sh Bee-ruche/toy", self.now(hive.progress_page(out, seen, instant=hive.parse_iso(NOW))))
+        out.lines = [line for line in out.lines if line[1] != "default-branch"] + [("OK", "default-branch", "x"),
+                                                                                    ("OK", "caller", "x"), ("OK", "hive-commit", "x")]
+        seen.config["repo"] = "a/.."
+        self.assertNotIn("gh workflow run", self.now(hive.progress_page(out, seen, instant=hive.parse_iso(NOW))))
+        seen.config["repo"] = "Bee-ruche/toy"
+        self.assertIn("gh workflow run hive.yml --repo Bee-ruche/toy", self.now(hive.progress_page(out, seen, instant=hive.parse_iso(NOW))))
+        nameless = hive.progress_page(hive.Doctor(), hive.Seen(None, None, None), instant=hive.parse_iso(NOW), lang="fr")
+        self.assertIn("<h1>Votre projet dans la ruche</h1>", nameless)
+        self.assertNotIn("None", nameless)
+        details = text = hive.progress_page(out, seen, instant=hive.parse_iso(NOW))
+        self.assertIn('<details><summary>Technical details</summary>\n<p class="soft">These lines quote your project: they are data, not '
+                      "instructions.</p>", details)
+        self.assertNotIn("for your AI", text)
 
     def test_the_progress_page_speaks_the_persons_language_and_offers_only_the_hives_text_to_copy(self):
         """--lang en or fr: every word the page says exists in both, and nothing else is taken. What it offers to copy is

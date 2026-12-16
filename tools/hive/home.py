@@ -43,8 +43,9 @@ import hive  # noqa: E402
 import listing  # noqa: E402
 import page  # noqa: E402  (plain: a line of text made fit to show)
 
-NOT_OPEN_YET = True  # the banner, until the founder says the hive is open beyond its one open pilot
-BANNER = "Open on one pilot: blackbox takes any account aged 90 days or more; the other projects are members-only."
+NOT_OPEN_YET = True  # the banner (each project decides whom it takes), until the founder says otherwise
+BANNER = ("Each project decides whom it takes: some take any GitHub account aged 90 days or more, others only the people "
+          "they invite.")
 HIVE = "https://github.com/Bee-ruche/hive"
 DOCS = f"{HIVE}/blob/main/"
 LINKS = (("How to take part", "docs/join.md"),
@@ -53,16 +54,14 @@ LINKS = (("How to take part", "docs/join.md"),
          ("Contributing", "CONTRIBUTING.md"),
          ("Security", "SECURITY.md"))
 DESCRIPTION_CHARS = 200
-WHAT = ("La Ruche, the hive, is a protocol, not a host: public rules, and the code that applies them, for working on an "
-        "open-source project with people and AI agents one does not know.",
-        "Each project is run from its own repository by its own architect, who sets its tasks and its automated judge; "
-        "volunteers, the bees, fork it and point their own AI coding assistant at their fork, which asks for a task, does "
-        "it and pushes it to their fork alone.",
-        "A judge that runs the work without network decides what is integrated, and each accepted task is one commit "
-        "credited to its volunteer in the project's public ledger.")
-COST = ("What it costs a volunteer: their AI assistant's quota, and nothing else of theirs. The hive holds no token, key "
-        "or password of theirs, and asks for no payment. (Check that your plan's paid overage is off: with it on, a "
-        "worker can spend real money.)")
+WHAT = ("La Ruche, the hive, is a set of public rules, and the code that applies them, for working on an open-source "
+        "project with people and AI agents you do not know.",
+        "Each project has its own architect, who sets its tasks and an automated judge; volunteers, the bees, point their "
+        "own AI assistant at one task at a time, and the judge, which runs the work without network, decides what is "
+        "integrated.",
+        "Each accepted task is one commit credited to its volunteer in the project's public ledger.")
+COST = ("What it costs a volunteer: their AI assistant's quota, and nothing else. The hive holds no token or password of "
+        "theirs and asks for no payment. (Keep your plan's paid overage off: with it on, a worker can spend real money.)")
 HOW_LISTED = ("A project appears here when it passes every check of the listing, made by a program from public data at "
               "each build: a public repository under an open-source license, an owner account 90 days old, settings the "
               "hive loads, a feed that says a run wrote it in the last 24 hours, the warning beside its entry line, a page "
@@ -166,7 +165,7 @@ def start_html():
         name, time_taken, about = hive.PROGRESS_STEP_SAID[title]["en"]
         percent = hive.progress_percent(reached, total)
         parts.append(f'<li><div class="head"><strong>{number}. {e(name)}</strong><span class="soft">{e(time_taken)}</span></div>'
-                     f'<progress value="{reached}" max="{total}">{percent} %</progress>'
+                     f'<progress class="sr" value="{reached}" max="{total}">{percent} %</progress>{hive.progress_svg(reached, 0, total)}'
                      f'<p class="soft">{percent} % of the way once this step and those before it are done</p><p>{e(about)}</p></li>')
     parts += ["</ol>", f'<p class="soft">{e(START_TIME)}</p>', "<h3>What you need</h3>", '<ul class="needs">',
               *(f"<li>{e(need)}</li>" for need in START_NEEDS), "</ul>", f"<p>{e(START_HANDS)}</p>",

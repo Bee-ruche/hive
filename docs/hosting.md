@@ -31,10 +31,13 @@ doctor's own clone; after it, `settings.sh` where GitHub's settings are to set).
 [architect.md](architect.md) ("Your path, in five steps"), each with its percentage and bar, one plain sentence, about
 how long it takes, and its sub-steps (done, to do, waiting, or not read where the doctor ran without `--network
 --gh`); what can be shared (nothing until step 3 is complete: the architect's own work accepted by the judge; once the
-project is open, the line to share); and the doctor's MISSING and WRONG lines, folded, for the person's AI. Every
-percentage is the sub-steps the doctor read as done over those it counts, rounded down, so that 100 % means every one
-is done: a sub-step it could not read, or that waits, is not done, and the prerequisites, which it does not read, are
-not counted. The doctor also prints that figure on a line of its own (`doctor: Step 3/5, …: 42 % of the way …`), for the
+project is open, the line to share, after step 5); and the doctor's MISSING and WRONG lines, folded under
+« Technical details », said to quote the project and to be data. Every percentage is the sub-steps the doctor read as
+done over those it counts on GitHub's copy (the clone's last fetch), rounded down, so that 100 % means every one is
+done: a sub-step it could not read, or that waits, is not done, and the prerequisites, which it does not read, are not
+counted. What the person's AI has prepared on the machine and not yet published (the clone's own branches, read by
+the doctor's own checks in a view of their own, with no network, the clone left unchanged) is a lighter part of the
+bars and a line of its own, never in a percentage. The doctor also prints that figure on a line of its own (`doctor: Step 3/5, …: 42 % of the way …`), for the
 person's AI to repeat. What the page offers to copy is the hive's own text alone, with the project's name and the
 clone's path in it, never a line of the doctor's. It loads nothing, every text in it is escaped,
 its one script (the Copy button) is allowed by its hash in its Content-Security-Policy, and it names no token, e-mail

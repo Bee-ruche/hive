@@ -448,7 +448,7 @@ class TestThePage(Case):
             name, time_taken, about = hive.PROGRESS_STEP_SAID[title]["en"]
             percent = hive.progress_percent(reached, total)
             self.assertIn(f'<li><div class="head"><strong>{number}. {html.escape(name)}</strong><span class="soft">{html.escape(time_taken)}</span></div>'
-                          f'<progress value="{reached}" max="{total}">{percent} %</progress><p class="soft">{percent} % of the way once this step and those before it are done</p>'
+                          f'<progress class="sr" value="{reached}" max="{total}">{percent} %</progress>{hive.progress_svg(reached, 0, total)}<p class="soft">{percent} % of the way once this step and those before it are done</p>'
                           f"<p>{html.escape(about, quote=True)}</p></li>", start)
         for need in home.START_NEEDS:
             self.assertIn(f"<li>{html.escape(need, quote=True)}</li>", start)
@@ -464,7 +464,8 @@ class TestThePage(Case):
         self.assertTrue(home.NOT_OPEN_YET, "on until the hive is open beyond its one open pilot")
         self.assertIn(f'<p class="banner">{home.BANNER}</p>', self.build()[1])
         self.assertNotIn("banner", self.build(not_open=False)[1].split("</style>")[1])
-        self.assertEqual(home.BANNER, "Open on one pilot: blackbox takes any account aged 90 days or more; the other projects are members-only.")
+        self.assertEqual(home.BANNER, "Each project decides whom it takes: some take any GitHub account aged 90 days or more, others only the "
+                                      "people they invite.")
 
     def test_a_project_that_fails_a_check_is_absent_and_one_delisted_too(self):
         other = "Bee-ruche/port"
