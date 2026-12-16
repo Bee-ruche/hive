@@ -27679,6 +27679,8 @@ class TestTheDoctorAndTheMembers(Base):
                 return hive.progress_page(out, seen, instant=hive.parse_iso(NOW))
         text = page()
         self.assertIn('<p class="overall">The five steps: <progress value="13" max="14">13/14</progress> <small>13 of 14</small></p>', text)
+        self.assertIn('<h2>1. Does it fit? <progress value="1" max="1">1/1</progress> <small>1 of 1, and 1 for you to check</small></h2>', text,
+                      "the prerequisites, which the doctor does not read, said beside the bar")
         self.assertIn('<h2>3. The files and the first run <progress value="7" max="7">7/7</progress> <small>7 of 7</small></h2>', text)
         self.assertIn('<h2>5. Opening <progress value="0" max="1">0/1</progress> <small>0 of 1</small></h2>', text)
         self.assertIn("Opening it to others is step 5, your own decision; the line to share comes here once it is done.", text)
@@ -27719,8 +27721,12 @@ class TestTheDoctorAndTheMembers(Base):
         with mock.patch.object(hive.glob, "glob", return_value=[]):
             self.assertEqual(hive.progress_opener(page, wsl, found("explorer.exe", "wslpath", "xdg-open")),
                              [f"to open it, paste in your Windows browser's address bar: {address}"], "a WSL cut off from Windows: the address alone")
-        for name in ("a b", "x;y", 'x"y', "..", "a/b"):
-            self.assertEqual(hive.progress_opener(page, {"WSL_DISTRO_NAME": name}, found("xdg-open")), [f"to open it: xdg-open {page}"], name)
+        for name, said in (("a b", "a%20b"), ("x;y", "x%3By"), ('x"y', "x%22y"), ("a/b", "a%2Fb")):
+            with mock.patch.object(hive.glob, "glob", return_value=[]):
+                self.assertEqual(hive.progress_opener(page, {"WSL_DISTRO_NAME": name}, found("xdg-open")),
+                                 [f"to open it, paste in your Windows browser's address bar: file://wsl.localhost/{said}{page}"], name)
+        self.assertEqual(hive.progress_opener(page, {"WSL_DISTRO_NAME": "é" * 3}, found("xdg-open")), [f"to open it: xdg-open {page}"],
+                         "a name of other characters: not put in an address")
         self.assertEqual(hive.progress_opener("/tmp/a b/index.html", {}, found("xdg-open")), ["to open it: xdg-open '/tmp/a b/index.html'"])
         self.assertEqual(hive.progress_opener(page, {}, found()), [f"to open it, give your browser the file {page}"])
         self.assertEqual(hive.progress_opener("rel/index.html", {}, found("xdg-open")), [f"to open it: xdg-open {os.path.abspath('rel/index.html')}"],

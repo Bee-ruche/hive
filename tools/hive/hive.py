@@ -11786,11 +11786,13 @@ def progress_counts(subs):
     return sum(state == "done" for state in counted), len(counted)
 
 
-def progress_bar(done, total):
-    """A small bar, drawn by the browser alone (no script): done of total (a step with nothing counted shows none)."""
+def progress_bar(done, total, unchecked=0):
+    """A small bar, drawn by the browser alone (no script): done of total (a step with nothing counted shows none), and
+    what the doctor cannot read, said beside it (the prerequisites: preflight.sh reads them)."""
     if total <= 0:
         return ""
-    return f'<progress value="{done}" max="{total}">{done}/{total}</progress> <small>{done} of {total}</small>'
+    return (f'<progress value="{done}" max="{total}">{done}/{total}</progress> <small>{done} of {total}'
+            + (f", and {unchecked} for you to check" if unchecked else "") + "</small>")
 
 
 def progress_share(seen, repository):
@@ -11825,7 +11827,7 @@ def progress_page(out, seen, instant=None):
     opened = all(state == "done" for _, state, _ in steps[4][1])
     share = progress_share(seen, repository) if shared and opened else None
     if share:
-        parts.append(f"<p>Your project is open: share this line, docs/join.md's {'trusted line (for the people your project trusts)' if share.endswith('docs/trusted.md.') else 'line for a machine with Docker'}, with your project's name in it. Post it with "
+        parts.append(f"<p>Your project is open (its file on GitHub's published branch, as your clone last fetched it, after your merge): share this line, docs/join.md's {'trusted line (for the people your project trusts)' if share.endswith('docs/trusted.md.') else 'line for a machine with Docker'}, with your project's name in it. Post it with "
                      "the warning of docs/architect.md, \"8. Inviting\", and the address of the page it comes from, "
                      "https://github.com/Bee-ruche/hive/blob/main/docs/join.md, where whoever pastes it can check it.</p>")
         parts.append(f'<pre><code id="share-line">{e(share)}</code></pre><button type="button" data-copy="share-line" hidden>Copy</button>')
@@ -11848,7 +11850,8 @@ def progress_page(out, seen, instant=None):
             parts.append(f'<pre><code id="next-command">{e(command)}</code></pre><button type="button" data-copy="next-command" hidden>Copy</button>')
     parts.append("</section>")
     for index, (title, subs) in enumerate(steps):
-        parts.append(f'<section class="step{" current" if index == current else ""}"><h2>{index + 1}. {e(title)} {progress_bar(*done_all[index])}</h2><ul>')
+        unchecked = sum(label == PROGRESS_PREREQUISITES for label, _, _ in subs)
+        parts.append(f'<section class="step{" current" if index == current else ""}"><h2>{index + 1}. {e(title)} {progress_bar(*done_all[index], unchecked)}</h2><ul>')
         for label, state, _ in subs:
             parts.append(f'<li class="{state}">{e(PROGRESS_MARKS[state])} {e(label)} <small>({e(PROGRESS_WORDS[state])})</small></li>')
         parts.append("</ul></section>")
@@ -11897,8 +11900,8 @@ def progress_opener(target, environ=None, which=None):
     which = shutil.which if which is None else which
     target = os.path.abspath(str(target))
     distro = environ.get("WSL_DISTRO_NAME", "")
-    if distro and re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}", distro) and set(distro) != {"."}:
-        address = "file://wsl.localhost/" + distro + urllib.parse.quote(target)
+    if distro and len(distro) <= 64 and all(" " <= c <= "~" for c in distro):
+        address = "file://wsl.localhost/" + urllib.parse.quote(distro, safe="") + urllib.parse.quote(target)
         if which("explorer.exe") and which("wslpath") and glob.glob("/proc/sys/fs/binfmt_misc/WSLInterop*"):
             return [f"to open it: explorer.exe \"$(wslpath -w {shlex.quote(target)})\"", f"or paste in your Windows browser's address bar: {address}"]
         return [f"to open it, paste in your Windows browser's address bar: {address}"]
