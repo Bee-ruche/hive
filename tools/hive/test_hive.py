@@ -33761,8 +33761,12 @@ echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
         # first run on Claude Code itself is trial 2's first controller tick)
         code, told = self.role(said, *cut, more={"WSL_DISTRO_NAME": "Ubuntu"})
         self.assertEqual(code, 0, told)
+        self.assertEqual((self.tmp / "cutter-read-wsl").read_text().strip(), "unset", "WSL's marks alone tell cutter.sh nothing: never guessed")
+        code, told = self.role(said, *cut, more={"WSL_DISTRO_NAME": "Ubuntu", "HIVE_IN_WSL": "yes"})
+        self.assertEqual(code, 0, told)
         self.assertEqual(((self.tmp / "cutter-read-wsl").read_text().strip(), (self.tmp / "claude-env").read_text()), ("yes", "yes"),
-                         "in WSL, cutter.sh run by role.sh and by the session is told the controller works there")
+                         "the person's entry says it works in WSL: cutter.sh, run by role.sh and by the session, is told")
+        self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/role-running").exists(), "the role's mark taken away")
         code, told = self.role(said, *cut, more={"FAKE_READ_FAILS": "1", "WSL_DISTRO_NAME": ""})
         self.assertEqual(code, 2, told)
         self.assertIn("cutter.sh read did not read", told)
@@ -33783,11 +33787,18 @@ echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
                            (("read", "--project", self.P), "cutter.sh read is not the session's"),
                            (("merge", "--project", self.P), "cutter.sh merge is not the session's"),
                            (("check", "--project", self.P, "--proposal", str(self.tmp / "elsewhere.jsonl")), "in its work folder alone"),
-                           (("check", "--project", self.P, "--proposal", str(work / "linked.jsonl")), "plain files of its work folder")):
+                           (("check", "--project", self.P, "--proposal", str(work / "linked.jsonl")), "plain files of its work folder"),
+                           (("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"), "--timeout", "99999"), "takes no --cpus, --memory or --timeout")):
             with self.subTest(argv=argv):
                 ran = run(*argv)
                 self.assertEqual(ran.returncode, 2, (ran.stdout, ran.stderr))
                 self.assertIn(said, ran.stdout + ran.stderr)
+        # While a role's session runs (its mark, a live process), a call without the role's words is refused: fail closed.
+        (work.parent / "role-running").write_text(f"{os.getpid()}\n")
+        del env["HIVE_ROLE_PROJECT"], env["HIVE_ROLE_WORK"]
+        ran = run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"))
+        self.assertEqual(ran.returncode, 2, ran.stdout)
+        self.assertIn("the controller's cutter role runs now for this project", ran.stdout + ran.stderr)
 
     def test_the_pin_reader_and_the_cutter_are_read_by_their_schemas(self):
         pin = ("pin-reader", "--project", self.P, "--from", self.F, "--to", self.T, "--why", "hole", "--pin", "ask")

@@ -188,7 +188,9 @@ The person installs one entry in their scheduler; the bootstrap prints it, and n
 distribution is awake, and WSL stops an idle one after a while: keep it awake (a terminal of it left open, or, in the
 Windows user's `.wslconfig`, `[wsl2]` then `vmIdleTimeout=-1`, which keeps WSL's virtual machine running and costs its
 memory), or schedule the entry with Windows' Task Scheduler as `wsl -d <distribution> -- bash -lc '<the entry's
-command>'`, which wakes the distribution at each tick:
+command>'`, which wakes the distribution at each tick. A controller that works in WSL on purpose says so in its entry,
+`HIVE_IN_WSL=yes` before the command (the cutter's script refuses WSL's bash otherwise, which a scheduler may start by
+mistake):
 
 ```bash
 bash ~/.hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest <digest>
@@ -591,8 +593,8 @@ project's clone: yes when `git -C ~/.hive/controller/hive merge-base --is-ancest
 776c20b8e1fb5f3765cfea74a0350d93680d299b <commit>` holds, the hive's commit that brought probes); and the values of
 `unit` the charter gives, word for word. Where its guide names `~/.hive/protocol`, the controller's hive is
 `~/.hive/controller/hive`, at the commit the tick took. It reads no candidate, no note, no pull request. It publishes
-by `cutter.sh publish`. `role.sh` runs `cutter.sh read` itself before the session starts (in WSL with `HIVE_IN_WSL=yes`,
-the controller working there on purpose), and gives it this page among its files: the session runs `cutter.sh check`
+by `cutter.sh publish`. `role.sh` runs `cutter.sh read` itself before the session starts (in WSL, with `HIVE_IN_WSL=yes`
+where the person's scheduler entry begins with it: their word that the controller works there on purpose), and gives it this page among its files: the session runs `cutter.sh check`
 and `publish` alone, word for word, and writes only in its work folder (an `Edit` rule: Claude Code matches no
 `Write(path)` rule).
 

@@ -209,8 +209,8 @@ case "$role" in
     input="the project $project; the pin $from; the hive's commit to read up to $to; why=$why; the order pin=$pin; the hive's diff between the two, $work/read/diff.txt" ;;
   cutter)  # (what the cutter reads, made here before its session, as the other roles' inputs are: cutter.sh read writes
     # ~/.hive/cutter/<owner>__<name>/read/; the session runs check and publish alone. A controller in WSL works there on
-    # purpose: cutter.sh is told so, here and in the session's environment)
-    { [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || [ -e /proc/sys/fs/binfmt_misc/WSLInterop ]; } && export HIVE_IN_WSL=yes
+    # purpose only where the person's own scheduler entry says so (HIVE_IN_WSL=yes before its command): passed on as it
+    # is, never guessed from WSL's marks, which a scheduler starting WSL's bash by mistake would show too)
     bounded 1200 bash "$hive_dir/tools/hive/cutter.sh" read --project "$project" > "$work/cutter-read.out" 2> "$work/cutter-read.err"; read_code=$?
     read_said="$(tail -n 1 "$work/cutter-read.out")"
     head -c 262144 "$work/cutter-read.out" > "$work/read/cutter-read.out" 2> /dev/null  # (kept with the role's inputs on a cannot)
@@ -222,8 +222,12 @@ case "$role" in
       cannot "cutter.sh read did not read (what it said is kept for the person: controller.sh show)"
     fi
     cp "$hive_dir/docs/controller.md" "$work/read/controller.md" || cannot "the hive's clone holds no docs/controller.md"
-    # (cutter.sh, run by the session, takes this project alone and files of this work folder alone)
+    # (cutter.sh, run by the session, takes this project alone and files of this work folder alone; while the session runs,
+    # a mark with this script's process id makes cutter.sh refuse any call that does not carry the role's words)
     export HIVE_ROLE_PROJECT="$project" HIVE_ROLE_WORK="$HOME/.hive/cutter/${lower/\//__}/work"
+    role_mark="$HOME/.hive/cutter/${lower/\//__}/role-running"
+    printf '%s\n' "$$" > "$role_mark" || cannot "the cutter's role mark could not be written"
+    trap 'ended_=$?; rm -f "$role_mark" 2> /dev/null; { [ "$ended_" = 0 ] && [ "$verdict" != cannot ]; } || keep_the_inputs; rm -rf "$work" 2> /dev/null' EXIT
     input="the project $project; the item $item; records_cross=$cross; regressions=$regressions; the controller's brief, $work/read/controller.md (\"The roles\", the cutter: it gives the one object of JSON your answer ends with); what cutter.sh read wrote, ~/.hive/cutter/${lower/\//__}/read/, made before you started (do not run cutter.sh read); your proposals written in ~/.hive/cutter/${lower/\//__}/work/ alone; cutter.sh check and publish run word for word as bash ~/.hive/controller/hive/tools/hive/cutter.sh check … and bash ~/.hive/controller/hive/tools/hive/cutter.sh publish …" ;;
 esac
 cp "$hive_dir/$guide" "$work/read/guide.md" || cannot "its guide could not be copied"
@@ -234,7 +238,11 @@ read_rule="~/.hive/controller/${work#"$HOME/.hive/controller/"}/read"  # (from t
 case "$role" in
   cutter)  # (cutter.sh's check and publish alone, never read (made before it) nor merge; its own work folder alone to write
     # in, never its pull file. Edit's rule covers every tool that writes a file: Claude Code matches no Write(path) rule.
-    # The command by the home's « ~ » and by its whole path, whichever the session writes)
+    # The command by the home's « ~ » and by its whole path, whichever the session writes. Tried for real on Claude Code
+    # 2.1.348 on 2026-12-16 (claude -p --permission-mode dontAsk --setting-sources local --tools Bash --allowedTools
+    # "Bash(bash ~/x.sh check:*)"): the exact command allowed, a variable exported before reached it; refused: the command
+    # with « > file », « ; touch x », « $(touch x) », a « VAR= » before it, and the same command by the whole path, which
+    # a « ~ » rule does not match: both forms are listed)
     mkdir -p "$HOME/.hive/cutter/${lower/\//__}/work" 2> /dev/null
     allow="\"Read($read_rule/**)\", \"Read(~/.hive/cutter/${lower/\//__}/read/**)\", \"Read(~/.hive/cutter/${lower/\//__}/work/**)\", \"Edit(~/.hive/cutter/${lower/\//__}/work/**)\", \"Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh check:*)\", \"Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh publish:*)\""
     if [[ "$HOME" =~ ^/[A-Za-z0-9._/-]+$ ]]; then

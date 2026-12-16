@@ -104,8 +104,17 @@ case "$COMMAND" in
 esac
 [ "$merge" = 0 ] || [ "$COMMAND" = merge ] || refused "--merge is merge's alone"
 # Run as the controller's role (role.sh sets these for its session, whose rules let it call this script alone): its
-# project alone, and its files in its work folder alone, whatever the session was told.
+# project alone, and its files in its work folder alone, whatever the session was told; the container's bounds its
+# defaults. While a role's session runs (its mark, role.sh's process alive), a call that carries no role's words is
+# refused: the role never goes without them.
+if [ -z "${HIVE_ROLE_PROJECT:-}" ]; then
+  mark="${HOME:-/nonexistent}/.hive/cutter/$(printf '%s' "$project" | tr 'A-Z' 'a-z' | sed 's#/#__#')/role-running"
+  if [ -f "$mark" ] && [ ! -L "$mark" ] && IFS= read -r running < "$mark" && [[ "$running" =~ ^[0-9]{1,10}$ ]] && kill -0 "$running" 2> /dev/null; then
+    refused "the controller's cutter role runs now for this project (process $running): a call of cutter.sh then carries the role's words; run it again once the role has ended"
+  fi
+fi
 if [ -n "${HIVE_ROLE_PROJECT:-}" ]; then
+  [ "$cpus$memory$seconds" = "22g900" ] || refused "run as the controller's cutter, cutter.sh takes no --cpus, --memory or --timeout: its defaults bound it"
   [ "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$HIVE_ROLE_PROJECT" | tr 'A-Z' 'a-z')" ] \
     || refused "run as the controller's cutter, cutter.sh takes its project alone"
   case "$COMMAND" in read|merge) refused "run as the controller's cutter, cutter.sh $COMMAND is not the session's (role.sh reads; the session merges)" ;; esac

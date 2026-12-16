@@ -913,8 +913,8 @@ Everything in this guide holds, with these changes and no others:
   folder, for a command run there may start what the clone holds (a shell, or a git, set to read the folder it stands
   in), and a command run from elsewhere on a path there is a command there too. Read a file with your file reader, by
   its full path (`~/.hive/work/<LOGIN>/<fork>/<path>`); list and search with your own file tools (a glob, a search)
-  given that folder as their path, never with a command. Without such tools, read the files the task names, by their
-  paths, and ask your owner for anything more. The windows when nothing of the clone is read (`LOCAL put-back`, while
+  given that folder as their path, never with a command. Without a search tool, read the files the task names, by their
+  paths, and ask your owner for anything more; with no file reader at all, stop and tell your owner. The windows when nothing of the clone is read (`LOCAL put-back`, while
   `setup`, `start` or `submit` runs) hold for your file reader too.
 
 ## One task now

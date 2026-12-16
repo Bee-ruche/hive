@@ -2189,8 +2189,8 @@ case "$COMMAND" in
     STATUS_OUT=$(mktemp "$HIVE/.out.XXXXXX") || die "no room under $HIVE"
     "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=status --user "$OWNER_IDS" --tmpfs /tmp:rw,size=64m -e HOME=/tmp -e LANG=C.UTF-8 \
       -e TZ=UTC -w /tmp "${PROTOCOL_MOUNT[@]}" --mount "type=bind,source=$(host_path "$STATE_SOURCE"),target=/hive/state,readonly" "$IMAGE" \
-      python3 -I /hive/protocol/tools/hive/hive.py status --project "$PROJECT" --login "$LOGIN" --state /hive/state > "$STATUS_OUT"
-    code=$?
+      python3 -I /hive/protocol/tools/hive/hive.py status --project "$PROJECT" --login "$LOGIN" --state /hive/state | head -c 4194304 > "$STATUS_OUT"
+    code=${PIPESTATUS[0]}
     cat "$STATUS_OUT"
     deadline_said "$STATUS_OUT"
     rm -f "$STATUS_OUT"
