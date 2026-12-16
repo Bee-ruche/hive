@@ -33606,6 +33606,7 @@ args = sys.argv[1:]
 prompt = args[args.index("-p") + 1]
 settings = json.load(open(args[args.index("--settings") + 1]))["permissions"]["allow"]
 home = os.environ["HOME"]
+json.dump(settings, open(os.path.join(os.environ["FAKE"], "claude-rules"), "w"))
 for rule in settings:
     if rule.startswith("Write("):
         sys.stderr.write(f"Permission allow rule: {rule} is not matched by file permission checks — only Edit(path) rules are.\n")
@@ -33641,6 +33642,8 @@ if cutter:
     command = re.search(r"run word for word as (bash \S+cutter\.sh check)", prompt).group(1) + " --project x --proposal p"
     if not allowed("Bash", command):
         refused.append(f"Bash {command}")
+    if not allowed("Bash", command.replace("~", home, 1)):  # (the same command, written with the home's whole path)
+        refused.append(f"Bash {command.replace('~', home, 1)}")
     if not allowed("Edit", cutter.group(1).replace("~", home, 1) + "/work/proposal.jsonl"):
         refused.append("Edit work")
     open(os.path.join(os.environ["FAKE"], "claude-env"), "w").write(os.environ.get("HIVE_IN_WSL", "unset"))
@@ -33673,17 +33676,41 @@ echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
         self.assertEqual((code, told), (0, "ROLE cutter outcome=nothing pr=null codes=starving"))
         self.assertEqual((self.tmp / "cutter-read-wsl").read_text().strip(), "unset")
         roles = self.home / ".hive/controller/bee-ruche__toy.role-errors"
-        self.assertFalse(roles.exists() and "not matched by file permission checks" in roles.read_text())
-        asked = (self.tmp / "asked").read_text() if (self.tmp / "asked").exists() else ""
-        self.assertNotIn("Write(", asked)
+        rules = json.loads((self.tmp / "claude-rules").read_text())
+        self.assertEqual([rule for rule in rules if rule.startswith("Write(")], [], "Claude Code matches no Write(path) rule: an Edit rule instead")
+        self.assertIn("Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh check:*)", rules)
+        self.assertNotIn("Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh read:*)", rules, "read is role.sh's, before the session")
+        # (the stand-in encodes the trial's diagnosis, Claude Code's rules as its warning and documentation give them; its
+        # first run on Claude Code itself is trial 2's first controller tick)
         code, told = self.role(said, *cut, more={"WSL_DISTRO_NAME": "Ubuntu"})
         self.assertEqual(code, 0, told)
         self.assertEqual(((self.tmp / "cutter-read-wsl").read_text().strip(), (self.tmp / "claude-env").read_text()), ("yes", "yes"),
                          "in WSL, cutter.sh run by role.sh and by the session is told the controller works there")
-        code, told = self.role(said, *cut, more={"FAKE_READ_FAILS": "1"})
+        code, told = self.role(said, *cut, more={"FAKE_READ_FAILS": "1", "WSL_DISTRO_NAME": ""})
         self.assertEqual(code, 2, told)
         self.assertIn("cutter.sh read did not read", told)
         self.assertIn("CANNOT cut: Docker does not answer", roles.read_text(), "what it said kept for the person")
+
+    def test_cutter_sh_run_as_the_role_takes_its_project_and_its_work_folders_files_alone(self):
+        """Whatever the cutter's session was told: cutter.sh, under role.sh's HIVE_ROLE_PROJECT and HIVE_ROLE_WORK, refuses
+        another project, read and merge, and a file outside its work folder (or a link), before anything else."""
+        work = self.home / ".hive/cutter/bee-ruche__toy/work"
+        work.mkdir(parents=True)
+        (work / "proposal.jsonl").write_text("{}\n")
+        (self.tmp / "elsewhere.jsonl").write_text("{}\n")
+        os.symlink(self.tmp / "elsewhere.jsonl", work / "linked.jsonl")
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.home), "HIVE_ROLE_PROJECT": self.P, "HIVE_ROLE_WORK": str(work)}
+        run = lambda *argv: subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/cutter.sh"), *argv], env=env, capture_output=True,  # noqa: E731
+                                           text=True, timeout=60)
+        for argv, said in ((("check", "--project", "other/toy", "--proposal", str(work / "proposal.jsonl")), "takes its project alone"),
+                           (("read", "--project", self.P), "cutter.sh read is not the session's"),
+                           (("merge", "--project", self.P), "cutter.sh merge is not the session's"),
+                           (("check", "--project", self.P, "--proposal", str(self.tmp / "elsewhere.jsonl")), "in its work folder alone"),
+                           (("check", "--project", self.P, "--proposal", str(work / "linked.jsonl")), "plain files of its work folder")):
+            with self.subTest(argv=argv):
+                ran = run(*argv)
+                self.assertEqual(ran.returncode, 2, (ran.stdout, ran.stderr))
+                self.assertIn(said, ran.stdout + ran.stderr)
 
     def test_the_pin_reader_and_the_cutter_are_read_by_their_schemas(self):
         pin = ("pin-reader", "--project", self.P, "--from", self.F, "--to", self.T, "--why", "hole", "--pin", "ask")

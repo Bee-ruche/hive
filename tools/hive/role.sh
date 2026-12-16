@@ -213,13 +213,17 @@ case "$role" in
     { [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || [ -e /proc/sys/fs/binfmt_misc/WSLInterop ]; } && export HIVE_IN_WSL=yes
     bounded 1200 bash "$hive_dir/tools/hive/cutter.sh" read --project "$project" > "$work/cutter-read.out" 2> "$work/cutter-read.err"; read_code=$?
     read_said="$(tail -n 1 "$work/cutter-read.out")"
+    head -c 262144 "$work/cutter-read.out" > "$work/read/cutter-read.out" 2> /dev/null  # (kept with the role's inputs on a cannot)
     if [ "$read_code" != 0 ] || [ "${read_said%% *}" != READ ]; then
-      printf '%s role cutter: cutter.sh read did not read (code %s): %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$read_code" \
-        "$(printf '%s' "$read_said" | scrub | cut -c1-200)" > "$work/role-error"
+      head -c 262144 "$work/cutter-read.err" > "$work/read/cutter-read.err" 2> /dev/null
+      printf '%s role cutter: cutter.sh read did not read (code %s): %s; its errors end: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$read_code" \
+        "$(printf '%s' "$read_said" | scrub | cut -c1-200)" "$(tail -n 3 "$work/cutter-read.err" 2> /dev/null | scrub | tr '\n' ' ' | cut -c1-300)" > "$work/role-error"
       keep_for_the_person "$work/role-error"
       cannot "cutter.sh read did not read (what it said is kept for the person: controller.sh show)"
     fi
     cp "$hive_dir/docs/controller.md" "$work/read/controller.md" || cannot "the hive's clone holds no docs/controller.md"
+    # (cutter.sh, run by the session, takes this project alone and files of this work folder alone)
+    export HIVE_ROLE_PROJECT="$project" HIVE_ROLE_WORK="$HOME/.hive/cutter/${lower/\//__}/work"
     input="the project $project; the item $item; records_cross=$cross; regressions=$regressions; the controller's brief, $work/read/controller.md (\"The roles\", the cutter: it gives the one object of JSON your answer ends with); what cutter.sh read wrote, ~/.hive/cutter/${lower/\//__}/read/, made before you started (do not run cutter.sh read); your proposals written in ~/.hive/cutter/${lower/\//__}/work/ alone; cutter.sh check and publish run word for word as bash ~/.hive/controller/hive/tools/hive/cutter.sh check … and bash ~/.hive/controller/hive/tools/hive/cutter.sh publish …" ;;
 esac
 cp "$hive_dir/$guide" "$work/read/guide.md" || cannot "its guide could not be copied"

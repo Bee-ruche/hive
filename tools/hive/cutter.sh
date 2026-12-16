@@ -103,6 +103,19 @@ case "$COMMAND" in
   publish) [ -n "$proposal" ] && [ -n "$message" ] || refused "cutter.sh publish takes --proposal and --message (and --backlog)" ;;
 esac
 [ "$merge" = 0 ] || [ "$COMMAND" = merge ] || refused "--merge is merge's alone"
+# Run as the controller's role (role.sh sets these for its session, whose rules let it call this script alone): its
+# project alone, and its files in its work folder alone, whatever the session was told.
+if [ -n "${HIVE_ROLE_PROJECT:-}" ]; then
+  [ "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$HIVE_ROLE_PROJECT" | tr 'A-Z' 'a-z')" ] \
+    || refused "run as the controller's cutter, cutter.sh takes its project alone"
+  case "$COMMAND" in read|merge) refused "run as the controller's cutter, cutter.sh $COMMAND is not the session's (role.sh reads; the session merges)" ;; esac
+  for given in "$proposal" "$backlog" "$message"; do
+    [ -n "$given" ] || continue
+    [ -n "${HIVE_ROLE_WORK:-}" ] && [ -f "$given" ] && [ ! -L "$given" ] || refused "run as the controller's cutter, its files are plain files of its work folder"
+    where="$(cd "$(dirname "$given")" 2>/dev/null && pwd -P)" && [ "$where" = "$(cd "$HIVE_ROLE_WORK" 2>/dev/null && pwd -P)" ] \
+      || refused "run as the controller's cutter, its files are in its work folder alone"
+  done
+fi
 [ -z "${DOCKER_CONTEXT:-}" ] || refused "DOCKER_CONTEXT is set: the cutter talks to this machine's own Docker; unset it"
 case "${DOCKER_HOST:-}" in ""|unix://*|npipe://*) ;; *) refused "DOCKER_HOST names a daemon that is not this machine's own" ;; esac
 owner="${project%%/*}"
