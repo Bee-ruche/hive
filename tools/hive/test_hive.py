@@ -32906,7 +32906,8 @@ print(json.dumps({"asked": path}))
         self.assertEqual(len(self.asked()), 2, "an ASK line ended by a CR is the same question")
 
     def test_the_ticks_pattern_is_dues_own(self):
-        """askable (the tick's bash) and due_askable (hive.py) agree on the questions due asks and on others."""
+        """askable (the bash of both ticks, due-tick.sh and the controller's controller-tick.sh) and due_askable (hive.py) agree
+        on the questions due asks and on others."""
         P = "Bee-ruche/toy.js"
         paths = [f"repos/{P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20", f"repos/{P}/actions/runs/123/jobs?per_page=100",
                  f"repos/{P}/pulls/12", f"repos/{P}/actions/runs?head_sha={'a' * 40}&event=pull_request&branch=publish/{'a' * 40}&per_page=100&page=2",
@@ -32923,12 +32924,12 @@ print(json.dumps({"asked": path}))
                  f"repos/{P}/activity?actor=mallory&time_period=week&per_page=100", f"repos/{P}/activity?time_period=week&per_page=100",
                  f"repos/{P}/activity?activity_type=push&time_period=week&per_page=100",
                  f"repos/{P}/activity?actor=github-actions%5Bbot%5D&ref=st$able&time_period=week&per_page=100"]
-        text = self.SCRIPT.read_text()
-        function = re.search(r"^askable\(\) \{.*?^\}", text, re.M | re.S).group(0)
-        for path in paths:
-            with self.subTest(path=path):
-                bash = subprocess.run([shutil.which("bash"), "-c", function + '\naskable "$1" "$2"', "-", P, path], capture_output=True, timeout=30)
-                self.assertEqual(bash.returncode == 0, bool(hive.due_askable(P).match(path)), path)
+        for script in (self.SCRIPT, REGISTRY / "tools/hive/controller-tick.sh"):
+            function = re.search(r"^askable\(\) \{.*?^\}", script.read_text(), re.M | re.S).group(0)
+            for path in paths:
+                with self.subTest(script=script.name, path=path):
+                    bash = subprocess.run([shutil.which("bash"), "-c", function + '\naskable "$1" "$2"', "-", P, path], capture_output=True, timeout=30)
+                    self.assertEqual(bash.returncode == 0, bool(hive.due_askable(P).match(path)), path)
         self.assertTrue(hive.due_askable(P).match(paths[0]) and not hive.due_askable(P).match(paths[8]))
 
 
