@@ -120,7 +120,8 @@ git -C ~/.hive/architect fetch --unshallow origin                     # a clone 
 
 Each turn your assistant begins with one line that says where you are (the step, its sub-steps done and left) and what
 is left before you can share the project, and after each step it opens a page that shows the same
-(`hive.py doctor --page`, read-only). Know from the start that step 3 ends with a **second session** of your
+(`hive.py doctor --page`, read-only), in your language (`--lang fr` for French): how far along you are, as a
+percentage of the way and one per step, what you do now with what to paste, and what you can share. Know from the start that step 3 ends with a **second session** of your
 assistant, which you open yourself in an empty folder such as `~/hive-desk` and where you paste the trusted line of
 [join.md](join.md) yourself: that session is your own bee, the first volunteer of your project.
 
@@ -716,7 +717,8 @@ on macOS. Tried on Windows 11, in Git Bash with Docker Desktop, on 27 November 2
 a Mac with Apple silicon, where the image may need `--platform linux/amd64` on the `docker build` and `docker run`
 lines.
 
-Write your project's `owner/name` on the first line, then paste the whole block; it stops at the first step that
+Write your project's `owner/name` on the first line, and the progress page's language (`en` or `fr`) on the second,
+then paste the whole block; it stops at the first step that
 fails, and says which. Docker builds the image the first time (a few minutes, its output shown), and `docker run`
 never pulls one (`--pull=never`); `MSYS_NO_PATHCONV=1` keeps Git Bash from turning the container's paths into
 Windows ones, and changes nothing elsewhere. The doctor's progress page (`--page`) comes out with the rest, and is
@@ -724,9 +726,11 @@ written to `~/.hive/progress/index.html`.
 
 ```bash
 PROJECT='<owner/project>'
+PAGE_LANG='en'
 (
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
 [[ "$PROJECT" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "PROJECT is not owner/name: stop" >&2; exit 1; }
+[[ "$PAGE_LANG" =~ ^(en|fr)$ ]] || { echo "PAGE_LANG is en or fr: stop" >&2; exit 1; }
 mkdir -p ~/.hive
 if [ -d ~/.hive/architect/.git ]; then
   git -C ~/.hive/architect fetch --quiet origin main && git -C ~/.hive/architect reset --quiet --hard FETCH_HEAD \
@@ -741,7 +745,7 @@ docker image inspect "$IMAGE" > /dev/null 2>&1 \
   || { echo "the image could not be built (its output is above): stop" >&2; exit 1; }
 MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
   --cpus 2 --memory 2g --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e PROJECT="$PROJECT" \
-  -e HIVE_COMMIT="$HIVE_COMMIT" -w /tmp "$IMAGE" sh -s > ~/.hive/architect-status.txt 2>&1 <<'EOF'
+  -e PAGE_LANG="$PAGE_LANG" -e HIVE_COMMIT="$HIVE_COMMIT" -w /tmp "$IMAGE" sh -s > ~/.hive/architect-status.txt 2>&1 <<'EOF'
 hive() { python3 -I /tmp/hive/tools/hive/hive.py "$@"; }
 git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 2
 git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 2
@@ -753,7 +757,7 @@ elif [ "$listed" -eq 2 ]; then
 else
   echo "== GitHub could not be asked for the branch hive-state"; exit 2
 fi
-echo "== doctor"; hive doctor --project "$PROJECT" --repo /tmp/repo --network --page /tmp/page; echo "== exit $?"
+echo "== doctor"; hive doctor --project "$PROJECT" --repo /tmp/repo --network --page /tmp/page --lang "$PAGE_LANG"; echo "== exit $?"
 echo "== page"; cat /tmp/page/index.html 2>/dev/null; echo "== page end"
 echo "== tally"; hive tally --project "$PROJECT" --repo /tmp/repo --state /tmp/state; echo "== exit $?"
 echo "== cut, dry"; hive cut --project "$PROJECT" --repo /tmp/repo --state /tmp/state --out /tmp/proposal.jsonl; echo "== exit $?"

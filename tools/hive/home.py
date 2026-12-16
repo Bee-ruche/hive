@@ -4,7 +4,9 @@
     python3 tools/hive/home.py --out <folder> [--registry <the hive's repository>]
 
 It checks every project hive/projects.json names, as `listing.py check --all` does (and prints the same lines), and
-writes one file, <folder>/index.html: a card for each project that passes every check, and none for the others. No
+writes one file, <folder>/index.html: a card for each project that passes every check, and none for the others. Above
+the cards, "Start your own project": the five steps of docs/architect.md for a person who is no developer, with the
+progress page's own times and percentages, and the line to give one's AI, docs/architect.md's own. No
 person chooses what is listed; a person may only remove a listed project afterwards, on a report under
 docs/listing.md (hive/delisted.json).
 
@@ -101,27 +103,78 @@ SCRIPT = ('document.querySelectorAll("button[data-copy]").forEach(function (b) {
 CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"
        + base64.b64encode(hashlib.sha256(SCRIPT.encode("utf-8")).digest()).decode("ascii")
        + "'; base-uri 'none'; form-action 'none'")
-CSS = """
-body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.5; color: #1d1d1f; background: #fafaf7; }
-main { max-width: 52rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
-h1 { font-size: 1.8rem; margin: 0 0 1rem; }
-h2 { font-size: 1.3rem; margin: 2rem 0 0.5rem; }
-h3 { font-size: 1.1rem; margin: 0 0 0.3rem; }
-a { color: #0b5cad; }
-.banner { background: #fff4d6; border: 1px solid #e0b84a; border-radius: 6px; padding: 0.6rem 0.9rem; font-weight: 600; }
-.card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
-.card dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 1rem; margin: 0.6rem 0; }
-.card dt { color: #555; }
-.card dd { margin: 0; }
-.entry { margin: 0.6rem 0 0.2rem; }
-.entry p { margin: 0.4rem 0 0.2rem; color: #555; font-size: 0.9rem; }
-pre { white-space: pre-wrap; word-break: break-word; background: #f2f2ee; border-radius: 6px; padding: 0.6rem; margin: 0; }
-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; }
-button { margin-top: 0.3rem; font: inherit; padding: 0.2rem 0.8rem; }
-.warning { font-size: 0.9rem; color: #333; border-left: 3px solid #e0b84a; padding-left: 0.7rem; }
-footer { margin-top: 2.5rem; font-size: 0.9rem; color: #555; }
-footer ul { padding-left: 1.2rem; }
+# The same sober style as the architect's progress page (hive.SOBER_CSS), so that both read as one product, and what
+# this page adds: the banner, the projects' cards, the path's steps.
+CSS = hive.SOBER_CSS + """
+.banner{padding:.6rem .9rem;font-weight:600;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px}
+.plain{padding:0;background:none;border:0}
+.card dl{display:grid;grid-template-columns:max-content 1fr;gap:.1rem 1rem;margin:.6rem 0}
+.card dt{color:var(--ink2)}
+.card dd{margin:0}
+.entry{margin:.6rem 0 .2rem}
+.entry p{margin:.4rem 0 .2rem;color:var(--ink2);font-size:.9rem}
+.warning{padding-left:.7rem;color:var(--ink2);font-size:.9rem;border-left:3px solid var(--accent)}
+ol.path{margin:.6rem 0;padding:0;list-style:none}
+ol.path li{margin:.9rem 0}
+ol.path li p{margin:.2rem 0}
+ul.needs{margin:.4rem 0;padding-left:1.2rem}
+footer ul{padding-left:1.2rem}
 """
+# "Start your own project": for a person who is no developer. The steps, their times and what each is are the progress
+# page's own (hive.PROGRESS_STEP_SAID), and the percentage each ends at is the progress page's own count (START_SCALE),
+# so that the two pages say the same; the line to give one's AI is docs/architect.md's, word for word (test_home.py).
+START_WHAT = ("You bring a project and say what counts as progress for it; your own AI assistant, guided by the hive, sets up a "
+              "judge, a program that checks each piece of work, and cuts the work into small tasks.",
+              "Volunteers' AI assistants then take those tasks one at a time, and only what the judge accepts lands in your "
+              "repository, credited to whoever did it.")
+START_NEEDS = ("A GitHub account, and a public repository for the project (your AI can make it, with your one typed yes).",
+               "An AI assistant that works in a terminal, such as Claude Code with a Claude subscription: it does most of the work, "
+               "and asks you only what is yours to decide.",
+               "A computer where Docker runs, with git and bash. The hive's own tools run on Linux: on Windows, inside WSL (the "
+               "Linux that comes with Windows); on a Mac, through Docker, not yet tried. Measuring the judge, in step 2, needs Linux.",
+               "A project whose progress a machine can check: faster with the same outputs, the same answers as another program, "
+               "tests that pass. Your AI asks at step 1, and says plainly when the hive would cost more than the work itself.")
+START_HANDS = ("Your own hands, start to end: your logins; a yes to what your AI proposes at each step; one yes typed in your own "
+               "terminal for the launch; one line pasted in a new session of your AI, which launches your first bee (your own "
+               "account, the project's first volunteer); three commands in your terminal at step 4; and your own merge of the "
+               "opening at step 5. Your AI does the rest, and never types a yes for you.")
+START_TIME = "About 3 to 8 hours in all, most of it your AI's work, plus waits for GitHub's runs."
+START_HOW = ("Start your AI assistant in a folder that holds no copy of your project, neither inside nor above it, and give it "
+             "this line, with your project's owner/name and the place of your copy of it (or ask it to help you make one):")
+# docs/architect.md, "With your own AI": the line a person gives their AI to begin (test_home.py holds it to that text).
+START_LINE = ("Help me put <owner/project> in the hive: take https://github.com/Bee-ruche/hive afresh into ~/.hive/architect and "
+              "follow its .claude/skills/bee-architect/SKILL.md. The clone is at <path>.")
+
+
+def start_scale():
+    """[(the step's title, the percentage of the way the progress page shows once that step is done)], from the progress
+    page's own steps and counts (hive.progress_steps on nothing read: the same sub-steps the doctor counts)."""
+    steps, _, _ = hive.progress_steps(hive.Doctor(), hive.Seen(None, "a/b", None))
+    counts = [hive.progress_counts(subs)[1] for _, subs in steps]
+    total, reached, scale = sum(counts), 0, []
+    for (title, _), count in zip(steps, counts):
+        reached += count
+        scale.append((title, reached, total))
+    return scale
+
+
+def start_html():
+    """The part "Start your own project", as text."""
+    parts = ['<section class="now" id="start">', "<h2>Start your own project</h2>", *(f"<p>{e(sentence)}</p>" for sentence in START_WHAT),
+             "<h3>Five steps, with your AI</h3>", '<ol class="path">']
+    for number, (title, reached, total) in enumerate(start_scale(), 1):
+        name, time_taken, about = hive.PROGRESS_STEP_SAID[title]["en"]
+        percent = hive.progress_percent(reached, total)
+        parts.append(f'<li><div class="head"><strong>{number}. {e(name)}</strong><span class="soft">{e(time_taken)}</span></div>'
+                     f'<progress value="{reached}" max="{total}">{percent} %</progress>'
+                     f'<p class="soft">{percent} % of the way once this step and those before it are done</p><p>{e(about)}</p></li>')
+    parts += ["</ol>", f'<p class="soft">{e(START_TIME)}</p>', "<h3>What you need</h3>", '<ul class="needs">',
+              *(f"<li>{e(need)}</li>" for need in START_NEEDS), "</ul>", f"<p>{e(START_HANDS)}</p>",
+              "<h3>To begin</h3>", f"<p>{e(START_HOW)}</p>",
+              f'<pre><code id="start-line">{e(START_LINE)}</code></pre><button type="button" data-copy="start-line" hidden>Copy</button>',
+              f'<p>The whole path, for you to read: <a href="{e(DOCS)}docs/architect.md">docs/architect.md</a>. Your AI keeps a page '
+              "on your machine that shows the same steps, with your project's percentage.</p>", "</section>"]
+    return "\n".join(parts)
 
 
 def e(value):
@@ -165,7 +218,8 @@ def render(cards, checked, instant, not_open=NOT_OPEN_YET, unchecked=0):
     if not_open:
         parts.append(f'<p class="banner">{e(BANNER)}</p>')
     parts += ["<section>", *(f"<p>{e(sentence)}</p>" for sentence in WHAT), f"<p>{e(COST)}</p>", "</section>",
-              "<section>", "<h2>Projects</h2>", f"<p>{e(HOW_LISTED)}</p>",
+              start_html(),
+              '<section class="plain">', "<h2>Projects</h2>", f"<p>{e(HOW_LISTED)}</p>",
               f"<p>{len(cards)} of the {checked} projects that asked to be listed pass the checks today.</p>",
               *([f"<p>{e(UNCHECKED.format(count=unchecked))}</p>"] if unchecked else []),
               f"<p>{e(JOINING)}</p>", f"<p>{e(FIGURES)}</p>"]

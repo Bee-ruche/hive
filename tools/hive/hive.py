@@ -11622,39 +11622,229 @@ def cmd_bootstrap(args):
 # checks found and said, in the five steps of docs/architect.md ("Your path, in five steps"). Nothing in it acts: its one
 # script copies a command to the clipboard, allowed by its hash in the page's Content-Security-Policy; it loads nothing.
 # Every text in it is escaped; it names no token, no e-mail and no member's number (the repository's owner/name alone).
+# It is written for a person who is no developer, in their language (--lang en or fr): one percentage for the whole way
+# and one per step, each the sub-steps the doctor read as done over those it counts (rounded down: 100 % only when all
+# are done; a sub-step it could not read, or that waits, is not done), one plain sentence under each step, and the one
+# thing to do now at the top, with what to paste and a Copy button. What it offers to copy is the hive's own text alone
+# (a command of the hive's, a line of docs/join.md, a sentence for the person's AI), with at most the project's
+# owner/name in it; never a line of the doctor's, which can quote the project's files.
 
 PROGRESS_SCRIPT = ('document.querySelectorAll("button[data-copy]").forEach(function (b) {'
                    ' b.hidden = false;'
                    ' b.addEventListener("click", function () {'
                    ' var t = document.getElementById(b.getAttribute("data-copy")).textContent;'
-                   ' navigator.clipboard.writeText(t).then(function () { b.textContent = "Copied"; },'
-                   ' function () { b.textContent = "Select the command to copy it"; }); }); });')
+                   ' navigator.clipboard.writeText(t).then(function () { b.textContent = b.getAttribute("data-done"); },'
+                   ' function () { b.textContent = b.getAttribute("data-fail"); }); }); });')
 PROGRESS_CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"
                 + base64.b64encode(hashlib.sha256(PROGRESS_SCRIPT.encode("utf-8")).digest()).decode("ascii")
                 + "'; base-uri 'none'; form-action 'none'")
-PROGRESS_CSS = """
-body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.5; color: #1d1d1f; background: #fafaf7; }
-main { max-width: 52rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
-h1 { font-size: 1.6rem; margin: 0 0 0.5rem; }
-h2 { font-size: 1.2rem; margin: 1.6rem 0 0.4rem; }
-.step { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 0.6rem 1rem; margin: 0.7rem 0; }
-.step.current { border-color: #0b5cad; border-width: 2px; }
-.step ul { list-style: none; padding-left: 0.2rem; margin: 0.3rem 0; }
-.done { color: #1a7f37; } .todo { color: #9a6700; } .blocked { color: #6e7781; } .check { color: #9a6700; } .yours { color: #0b5cad; }
-.next, .share { background: #eef5ff; border: 1px solid #b6d4fe; border-radius: 8px; padding: 0.8rem 1rem; }
-pre { white-space: pre-wrap; word-break: break-word; background: #f2f2ee; border-radius: 6px; padding: 0.6rem; margin: 0.4rem 0 0; }
-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; }
-button { margin-top: 0.3rem; font: inherit; padding: 0.2rem 0.8rem; }
-.lines li { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; margin: 0.2rem 0; }
-progress { width: 8rem; height: 0.7rem; vertical-align: middle; margin-left: 0.5rem; }
-.overall progress { width: 16rem; }
-h2 small, .overall small { font-weight: normal; color: #555; }
-footer { margin-top: 2rem; font-size: 0.9rem; color: #555; }
+# One sober style for the progress page and the hive's home page (tools/hive/home.py), so both read as one product:
+# system fonts, one accent colour (the honey of the projects' pages, tools/hive/page.py), light and dark from the
+# system's choice, one column that fits a phone. Text is --ink or --ink2, never the accent.
+SOBER_CSS = """
+:root{color-scheme:light dark;--page:#f9f9f7;--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--line:#e1e0d9;--accent:#a86d00;--code:#f3f1ea}
+@media (prefers-color-scheme:dark){:root{--page:#0d0d0d;--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--line:#34332f;--accent:#e9ab22;--code:#24231f}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:break-word}
+main{max-width:46rem;margin:0 auto;padding:1.5rem 1rem 3rem}
+.kicker{margin:0;color:var(--ink2);font-size:.8rem;letter-spacing:.08em;text-transform:uppercase}
+h1{margin:.2rem 0 1rem;font-size:1.7rem;line-height:1.25;overflow-wrap:anywhere}
+h2{margin:0 0 .4rem;font-size:1.15rem;line-height:1.35}
+h3{margin:0 0 .3rem;font-size:1.05rem}
+p{margin:.45rem 0}
+a{color:inherit;text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:2px;text-underline-offset:3px}
+section,.card{margin:1.1rem 0;padding:1rem 1.1rem;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.now{border-left:4px solid var(--accent)}
+.soft{color:var(--ink2);font-size:.9rem}
+.figure{margin:0;font-size:2.6rem;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.pct{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.1rem 1rem}
+progress{-webkit-appearance:none;appearance:none;display:block;width:100%;height:.55rem;margin:.5rem 0 .2rem;border:0;border-radius:.3rem;background:var(--line);color:var(--accent);accent-color:var(--accent)}
+progress::-webkit-progress-bar{background:var(--line);border-radius:.3rem}
+progress::-webkit-progress-value{background:var(--accent);border-radius:.3rem}
+progress::-moz-progress-bar{background:var(--accent);border-radius:.3rem}
+ul.subs{list-style:none;margin:.6rem 0 0;padding:0}
+ul.subs li{margin:.3rem 0;padding-left:1.7rem;text-indent:-1.7rem}
+.mark{display:inline-block;width:1.7rem;text-indent:0;color:var(--ink2);font-weight:700}
+.done .mark{color:var(--accent)}
+.state{color:var(--ink2);font-size:.85rem;white-space:nowrap}
+pre{margin:.5rem 0 0;padding:.6rem .7rem;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);border:1px solid var(--line);border-radius:6px}
+code{font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+button{margin-top:.5rem;padding:.35rem .9rem;font:inherit;color:var(--ink);background:var(--surface);border:2px solid var(--accent);border-radius:6px;cursor:pointer}
+details summary{cursor:pointer;font-weight:600}
+.step.current{border-left:4px solid var(--accent)}
+.lines li{margin:.2rem 0;font:.85rem/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+footer{margin-top:2rem;color:var(--ink2);font-size:.85rem}
+@media (max-width:30rem){main{padding:1rem .7rem 2rem}h1{font-size:1.4rem}.figure{font-size:2.1rem}section,.card{padding:.8rem}}
 """
+PROGRESS_CSS = SOBER_CSS
 PROGRESS_MARKS = {"done": "✓", "todo": "▢", "blocked": "·", "check": "?", "yours": "▢"}
 PROGRESS_WORDS = {"done": "done", "todo": "to do", "blocked": "waits", "check": "not read", "yours": "waiting for your merge"}
 PROGRESS_PREREQUISITES = "Prerequisites: tools/hive/preflight.sh reads them, in your own terminal (the doctor does not)"
 PROGRESS_LINES_MOST = 200  # (the doctor's MISSING and WRONG lines the page shows; the rest counted)
+PROGRESS_LANGUAGES = ("en", "fr")
+# What the page says, in each language. The sub-steps and the steps are named by progress_steps' own labels (English,
+# which the tests and the guide read); these are what a person reads for them.
+PROGRESS_STATE_WORDS = {"en": PROGRESS_WORDS,
+                        "fr": {"done": "fait", "todo": "à faire", "blocked": "attend l'étape d'avant", "check": "à vérifier",
+                               "yours": "en attente de votre fusion"}}
+PROGRESS_LABELS = {
+    PROGRESS_PREREQUISITES: (
+        "Your machine's prerequisites: checked by preflight.sh in your own terminal (this page cannot read them)",
+        "Les prérequis de votre machine : vérifiés par preflight.sh dans votre propre terminal (cette page ne peut pas les lire)"),
+    "The project's repository, its clone read": ("Your project's copy on this machine, read", "La copie de votre projet sur cette machine, lue"),
+    "Its kind chosen": ("The kind of judge chosen", "Le type de juge choisi"),
+    "Its files": ("The judge's files written", "Les fichiers du juge écrits"),
+    "Its check on each pull request": ("The judge's check on each proposed change (a pull request)",
+                                       "La vérification du juge sur chaque proposition de changement (une pull request)"),
+    "The settings, the charter and the first tasks": ("The project's settings, its charter and its first tasks",
+                                                      "Les réglages du projet, sa charte et ses premières tâches"),
+    "The hive's branch and hive-state": ("The hive's two working branches", "Les deux branches de travail de la ruche"),
+    "GitHub's settings (one typed yes)": ("GitHub's settings (your one typed yes)", "Les réglages de GitHub (votre seul yes tapé)"),
+    "The pin": ("The pin: the version of the hive your project uses", "L'épingle : la version de la ruche que votre projet utilise"),
+    "The pause lifted": ("The pause lifted", "La pause levée"),
+    "A first run": ("A first run of the hive on GitHub", "Un premier passage de la ruche sur GitHub"),
+    "Your own work accepted by the judge": ("Your first bee's work accepted by the judge (your own AI session, the first volunteer)",
+                                            "Le travail de votre première abeille accepté par le juge (votre propre session d'IA, le premier bénévole)"),
+    "Your standing orders (hive/controller.json)": ("Your standing orders: what the controller may do alone",
+                                                    "Vos consignes : ce que le contrôleur peut faire seul"),
+    "The watchdog": ("The watchdog: it tells you, even with your machine off, when something has waited too long",
+                     "Le chien de garde : il vous prévient, même machine éteinte, quand quelque chose attend depuis trop longtemps"),
+    "Open to others: people named in members.only, or any account": ("Open to others: the people you invite, or anyone",
+                                                                      "Ouvert aux autres : les personnes que vous invitez, ou tout le monde"),
+}
+# Each step: its title, about how long it takes (docs/architect.md, "Your path, in five steps"), and what it is.
+PROGRESS_STEP_SAID = {
+    "Does it fit?": {
+        "en": ("Does it fit?", "about 10 minutes",
+               "Your AI asks what counts as progress for your project and how a machine could check it, and reads your repository."),
+        "fr": ("Est-ce que ça convient ?", "environ 10 minutes",
+               "Votre IA vous demande ce qui compte comme un progrès pour votre projet et comment une machine pourrait le vérifier, "
+               "puis elle lit votre dépôt.")},
+    "The judge": {
+        "en": ("The judge", "1 to 3 hours, nearly all your AI's",
+               "The judge is the program that accepts or refuses each piece of work. Your AI chooses its kind, writes it and measures it; "
+               "you answer yes, once, to what it proposes."),
+        "fr": ("Le juge", "1 à 3 heures, presque toutes pour votre IA",
+               "Le juge est le programme qui accepte ou refuse chaque travail. Votre IA choisit son type, l'écrit et le mesure ; "
+               "vous répondez un « oui » à ce qu'elle propose.")},
+    "The files and the first run": {
+        "en": ("The files and the first run", "1 to 2 hours, then a run",
+               "Your AI writes the project's files. You type yes once, in your own terminal, to publish and set it all up; then you "
+               "launch your first bee, your own AI session, which takes a task like any volunteer."),
+        "fr": ("Les fichiers et le premier passage", "1 à 2 heures, puis un passage",
+               "Votre IA écrit les fichiers du projet. Vous tapez yes une fois, dans votre propre terminal, pour tout publier et régler ; "
+               "puis vous lancez votre première abeille, votre propre session d'IA, qui prend une tâche comme un bénévole.")},
+    "The controller": {
+        "en": ("The controller", "an hour or two",
+               "The controller keeps the project moving from your machine, within the orders you give it, and the watchdog warns you "
+               "when something waits too long."),
+        "fr": ("Le contrôleur", "une heure ou deux",
+               "Le contrôleur fait avancer le projet depuis votre machine, dans les limites de vos consignes, et le chien de garde vous "
+               "prévient quand quelque chose attend trop longtemps.")},
+    "Opening": {
+        "en": ("Opening", "about 15 minutes",
+               "Your decision alone: invite the people you name, or open to anyone. Your AI prepares it; you merge it yourself."),
+        "fr": ("L'ouverture", "environ 15 minutes",
+               "Votre seule décision : inviter les personnes que vous nommez, ou ouvrir à tout le monde. Votre IA la prépare ; "
+               "vous la fusionnez vous-même.")},
+}
+# What the person does now, for the sub-step that comes next: (en, fr).
+PROGRESS_DO = {
+    "The project's repository, its clone read": ("Your AI reads your project's copy on this machine.",
+                                                 "Votre IA lit la copie de votre projet sur cette machine."),
+    "Its kind chosen": ("Your AI proposes the kind of judge, with its reason; you answer yes or ask for another.",
+                        "Votre IA propose le type de juge, avec sa raison ; vous répondez « oui » ou en demandez un autre."),
+    "Its files": ("Your AI writes the judge's files and checks them.", "Votre IA écrit les fichiers du juge et les vérifie."),
+    "Its check on each pull request": ("Your AI writes the judge's check for each pull request.",
+                                       "Votre IA écrit la vérification du juge pour chaque pull request."),
+    "The settings, the charter and the first tasks": ("Your AI writes the project's settings, its charter and its first tasks.",
+                                                      "Votre IA écrit les réglages du projet, sa charte et ses premières tâches."),
+    "The hive's branch and hive-state": ("Your AI prepares the hive's two branches for the launch.",
+                                         "Votre IA prépare les deux branches de la ruche pour le lancement."),
+    "The pin": ("The launch writes the pin; if your AI opened a pull request for it instead, you merge it.",
+                "Le lancement écrit l'épingle ; si votre IA a plutôt ouvert une pull request pour elle, vous la fusionnez."),
+    "The pause lifted": ("The launch lifts the pause; if your AI opened a pull request for it instead, you merge it.",
+                         "Le lancement lève la pause ; si votre IA a plutôt ouvert une pull request pour elle, vous la fusionnez."),
+    "Your standing orders (hive/controller.json)": ("Your AI proposes the controller's orders; you answer yes or change one.",
+                                                    "Votre IA propose les consignes du contrôleur ; vous répondez « oui » ou en changez une."),
+    "The watchdog": ("Your AI adds the watchdog with the controller's files.", "Votre IA ajoute le chien de garde avec les fichiers du contrôleur."),
+}
+PROGRESS_SAY = {
+    "en": {
+        "kicker": "La Ruche · your project's progress", "title": "{repository} in the hive",
+        "of_way": "of the way", "where": "Step {step} of 5: {title}.",
+        "counted": "{done} of the {total} points the doctor checks are done. It reads your project as GitHub has it: what your AI "
+                   "prepares on your machine counts once the launch has published it. Your machine's prerequisites are not "
+                   "counted: the doctor cannot read them.",
+        "now": "What you do now", "all_done": "Every step the doctor reads is done.",
+        "to_ai": "Paste this to your AI, in its conversation:",
+        "in_terminal": "In a terminal of yours, not in your AI's conversation. It shows what it will do, then asks you to type yes there "
+                       "(the English word): a yes written in the conversation is no yes there.",
+        "in_session": "In your AI's conversation, with ! in front of it, or in a terminal of yours:",
+        "launch": "The launch, once your AI has prepared the files: it makes the repository if needed, publishes it, sets GitHub's "
+                  "settings, lifts the pause and starts the first run. About an hour, most of it waiting for GitHub's checks.",
+        "bee": "Launch your first bee: open a new session of your AI in an empty folder, such as ~/hive-desk, and paste this line "
+               "there yourself. It is your own account, the project's first volunteer; what it meets tests the whole chain.",
+        "settings_unread": "The doctor did not ask GitHub this time (it ran without --network and --gh): your AI runs it again with "
+                           "them, or on Windows and macOS, the block of docs/architect.md, \"On Windows or macOS\".",
+        "owner_unknown": "The doctor cannot tell your own work from a volunteer's: it knows your account by its number, where "
+                         "members.only (hive/project.json) lists the account that owns the repository, and it lists none.",
+        "open_laxer": "Your project is open to anyone, with values laxer than the open preset's: your AI shows which.",
+        "opening": "Your decision: invite people, or open to anyone. Once you say yes, your AI prepares one pull request and "
+                   "gives you the command that merges it; you merge it yourself (it never does). Until then, the step reads "
+                   "« waiting for your merge ».",
+        "go_on": "Where are we in step {step} of the hive ({title})? Tell me what comes next, and wait for my answer before "
+                 "anything that needs my yes.",
+        "steps": "The five steps", "step_head": "{step}. {title}", "done_of": "{done} of {total} done",
+        "unchecked": ", and 1 for you to check", "takes": "Takes {time}.",
+        "step_done": "Done.", "step_now": "Now: {label}.", "step_later": "Comes after step {before}.",
+        "share": "What you can share", "copy": "Copy", "copied": "Copied", "copy_fail": "Select the text to copy it",
+        "details": "What the doctor says needs mending (for your AI)", "nothing_wrong": "Nothing MISSING or WRONG.",
+        "more": "{count} more not shown: the doctor's own output lists them all.",
+        "footer": "Made {when} by hive.py doctor --page, from your project's copy and what the doctor read; nothing on this page "
+                  "acts. The steps: docs/architect.md, \"Your path, in five steps\".",
+        "summary": "Step {step}/5, {title}: {pct} % of the way ({done} of {total} points the doctor checks)",
+    },
+    "fr": {
+        "kicker": "La Ruche · l'avancement de votre projet", "title": "{repository} dans la ruche",
+        "of_way": "du chemin", "where": "Étape {step} sur 5 : {title}.",
+        "counted": "{done} des {total} points que le docteur vérifie sont faits. Il lit votre projet tel que GitHub l'a : ce que "
+                   "votre IA prépare sur votre machine compte une fois publié par le lancement. Les prérequis de votre machine ne "
+                   "sont pas comptés : le docteur ne peut pas les lire.",
+        "now": "Ce que vous faites maintenant", "all_done": "Toutes les étapes que le docteur lit sont faites.",
+        "to_ai": "Collez ceci à votre IA, dans sa conversation :",
+        "in_terminal": "Dans un terminal à vous, pas dans la conversation de votre IA. La commande montre ce qu'elle va faire, puis "
+                       "vous demande de taper yes (le mot anglais) dans ce terminal : un yes écrit dans la conversation n'en est pas un.",
+        "in_session": "Dans la conversation de votre IA, précédée de !, ou dans un terminal à vous :",
+        "launch": "Le lancement, une fois les fichiers préparés par votre IA : il crée le dépôt si besoin, le publie, règle GitHub, "
+                  "lève la pause et démarre le premier passage. Environ une heure, surtout de l'attente des vérifications de GitHub.",
+        "bee": "Lancez votre première abeille : ouvrez une nouvelle session de votre IA dans un dossier vide, comme ~/hive-desk, et "
+               "collez-y cette ligne vous-même. C'est votre propre compte, le premier bénévole du projet ; ce qu'il rencontre teste "
+               "toute la chaîne.",
+        "settings_unread": "Le docteur n'a pas interrogé GitHub cette fois (il a tourné sans --network ni --gh) : votre IA le relance "
+                           "avec, ou sous Windows et macOS, le bloc de docs/architect.md, « On Windows or macOS ».",
+        "owner_unknown": "Le docteur ne peut pas distinguer votre travail de celui d'un bénévole : il reconnaît votre compte à son "
+                         "numéro, là où members.only (hive/project.json) nomme le compte propriétaire du dépôt, et il n'en nomme aucun.",
+        "open_laxer": "Votre projet est ouvert à tous, avec des valeurs plus souples que celles du réglage d'ouverture : votre IA vous "
+                      "dit lesquelles.",
+        "opening": "Votre décision : inviter des personnes, ou ouvrir à tout le monde. Quand vous dites « oui », votre IA prépare une "
+                   "pull request et vous donne la commande qui la fusionne ; vous la fusionnez vous-même (elle ne le fait jamais). "
+                   "D'ici là, l'étape reste « en attente de votre fusion ».",
+        "go_on": "Où en est l'étape {step} de la ruche ({title}) ? Dites-moi la suite, et attendez ma réponse avant tout ce qui "
+                 "demande mon accord.",
+        "steps": "Les cinq étapes", "step_head": "{step}. {title}", "done_of": "Fait : {done} sur {total}",
+        "unchecked": ", et 1 à vérifier vous-même", "takes": "Durée : {time}.",
+        "step_done": "Fait.", "step_now": "Maintenant : {label}.", "step_later": "Vient après l'étape {before}.",
+        "share": "Ce que vous pouvez partager", "copy": "Copier", "copied": "Copié", "copy_fail": "Sélectionnez le texte pour le copier",
+        "details": "Ce que le docteur demande de réparer (pour votre IA)", "nothing_wrong": "Rien de MISSING ni de WRONG.",
+        "more": "{count} de plus, non montrées : la sortie du docteur les donne toutes.",
+        "footer": "Faite le {when} par hive.py doctor --page, à partir de la copie de votre projet et de ce que le docteur a lu ; rien sur "
+                  "cette page n'agit. Les étapes : docs/architect.md, « Your path, in five steps ».",
+        "summary": "Étape {step}/5, {title} : {pct} % du chemin ({done} sur {total} points vérifiés par le docteur)",
+    },
+}
 
 
 JOIN_DOC = "docs/join.md"
@@ -11716,9 +11906,9 @@ def progress_steps(out, seen):
     judge = config.get("judge") if isinstance(config.get("judge"), dict) else {}
     only = (config.get("members") or {}).get("only") if isinstance(config.get("members"), dict) else None
     # The judge check is there once a workflow checks out the hive: its forty zeros wait for the pin (step 3), anything
-    # else it says WRONG or cannot be read is to mend first.
+    # else it says WRONG or MISSING, or cannot be read, is to mend first (never counted done).
     checked = [(word, text) for word, check, text in out.lines if check == "judge-check"]
-    judge_check = bool(checked) and not any(text.startswith("no workflow") or word == "CANNOT" or word == "WRONG" and "forty zeros" not in text
+    judge_check = bool(checked) and not any(text.startswith("no workflow") or word in ("CANNOT", "MISSING") or word == "WRONG" and "forty zeros" not in text
                                             for word, text in checked)
     # GitHub's settings: read with --network alone; not said, or not read, is to check, never an offer to apply them.
     settings_unread = not all(words.get(check) for check in ("default-branch", "rulesets")) or unread("default-branch", "rulesets")
@@ -11754,10 +11944,11 @@ def progress_steps(out, seen):
             ("The watchdog", "done" if said_ok("watchdog") else "todo", ("Ask your AI for step 4, the controller", None))]),
         ("Opening", [
             # (the architect's own decision: people named in members.only beside the owner, or any account, members.only null)
-            # (open to every account counts once the doctor reads its guards as the open preset's: no members WRONG, no
-            # members-open NOTE of values laxer than the preset's)
+            # (open to every account counts once the doctor reads its guards as the open preset's: an OK of its own on
+            # members and no WRONG there, no members-open NOTE of values laxer than the preset's; members not said, not done;
+            # people invited, the same OK of its own on members)
             ("Open to others: people named in members.only, or any account", "done" if seen.config is not None and (
-                isinstance(only, list) and len(only) > 1 or only is None and "WRONG" not in words.get("members", set()) and not words.get("members-open"))
+                said_ok("members") and fine("members") and (isinstance(only, list) and len(only) > 1 or only is None and not words.get("members-open")))
              else "todo" if only is None else "yours",
              ("Your « oui », then waiting for your merge: your AI prepares the opening in one pull request, and you merge it yourself (it "
               "never does); where the project is open already, the doctor's lines members and members-open say what is left" if only is None else
@@ -11786,83 +11977,183 @@ def progress_counts(subs):
     return sum(state == "done" for state in counted), len(counted)
 
 
-def progress_bar(done, total, unchecked=0):
-    """A small bar, drawn by the browser alone (no script): done of total (a step with nothing counted shows none), and
-    what the doctor cannot read, said beside it (the prerequisites: preflight.sh reads them)."""
+def progress_percent(done, total):
+    """done of total as a whole percentage, rounded down: 100 only when every one is done, and nothing counted is 0."""
+    return 100 * done // total if total > 0 and 0 <= done <= total else 0
+
+
+def progress_bar(done, total, unchecked=0, lang="en"):
+    """A small bar, drawn by the browser alone (no script), with its percentage and done of total said beside it (a step
+    with nothing counted shows none), and what the doctor cannot read (the prerequisites: preflight.sh reads them)."""
     if total <= 0:
         return ""
-    return (f'<progress value="{done}" max="{total}">{done}/{total}</progress> <small>{done} of {total}'
-            + (f", and {unchecked} for you to check" if unchecked else "") + "</small>")
+    say = PROGRESS_SAY[lang]
+    percent = progress_percent(done, total)
+    return (f'<progress value="{done}" max="{total}">{percent} %</progress>'
+            f'<p class="soft">{html.escape(say["done_of"].format(done=done, total=total) + (say["unchecked"] if unchecked else ""), quote=True)}</p>')
 
 
-def progress_share(seen, repository):
+def progress_where(steps, current):
+    """(the step's number, its sub-steps done, those counted) for the whole way: the figures the page and the doctor's
+    summary line both give."""
+    counts = [progress_counts(subs) for _, subs in steps]
+    return current + 1, sum(done for done, _ in counts), sum(total for _, total in counts)
+
+
+def progress_summary(out, seen, lang="en", found=None):
+    """One line for the person's AI to repeat (doctor --page prints it): the step, its title and the percentage of the
+    way, from the same counts as the page (`found`: progress_steps' answer, read once for both)."""
+    steps, current, _ = found or progress_steps(out, seen)
+    step, done, total = progress_where(steps, current)
+    return PROGRESS_SAY[lang]["summary"].format(step=step, title=PROGRESS_STEP_SAID[steps[current][0]][lang][0],
+                                                pct=progress_percent(done, total), done=done, total=total)
+
+
+def progress_share(seen, repository, way=None):
     """The line to share (share_line), the trusted line where the project lists the people it invited and trusts them
-    all; None where it cannot be read (no hive tree, a name the hive does not take)."""
+    all (or the way asked); None where it cannot be read (no hive tree, a name the hive does not take)."""
     members = (seen.config or {}).get("members") if isinstance((seen.config or {}).get("members"), dict) else {}
     trusted = isinstance(members.get("only"), list) and len(members["only"]) > 1 and members.get("all_trusted") is True
     try:
-        return share_line(seen.registry, repository, "trusted" if trusted else "docker") if seen.registry else None
+        return share_line(seen.registry, repository, way or ("trusted" if trusted else "docker")) if seen.registry else None
     except (HiveError, OSError, UnicodeDecodeError):
         return None
 
 
-def progress_page(out, seen, instant=None):
-    """index.html, as text: the steps, each with a small bar, and all five with one; what can be shared now (once the
-    project is open, the line to share, with a Copy button); the next action with its command, and the doctor's MISSING
-    and WRONG lines."""
-    steps, current, repository = progress_steps(out, seen)
-    e = lambda value: html.escape(str(value), quote=True)
-    nxt = next(((label, action) for _, subs in steps for label, state, action in subs if state in ("todo", "check", "yours")
-                and label != PROGRESS_PREREQUISITES), None)
+def progress_clone(repo, home=None):
+    """The doctor's clone (--repo) as a whole path to give the launch, or None: a path of one printable line inside the
+    person's home folder, and the home no /tmp (the doctor of docs/architect.md's block for Windows and macOS runs in a
+    container whose home is /tmp, on a clone of its own that is no path of the person's machine)."""
+    home = os.path.expanduser("~") if home is None else home
+    if not isinstance(repo, (str, Path)) or not str(repo) or not isinstance(home, str):
+        return None
+    path, home = os.path.abspath(str(repo)), os.path.abspath(home)
+    if not path.isprintable() or home in ("/", "/tmp") or home.startswith("/tmp/") or not path.startswith(home.rstrip("/") + "/"):
+        return None
+    return path
+
+
+def progress_copy(mark, text, say):
+    """A text to copy, in its own block, and its Copy button (shown by the page's one script; hidden where none runs)."""
+    e = lambda value: html.escape(str(value), quote=True)  # noqa: E731
+    return (f'<pre><code id="{mark}">{e(text)}</code></pre><button type="button" data-copy="{mark}" data-done="{e(say["copied"])}" '
+            f'data-fail="{e(say["copy_fail"])}" hidden>{e(say["copy"])}</button>')
+
+
+def progress_page(out, seen, instant=None, lang="en", found=None):
+    """index.html, as text, in the person's language (en or fr): how far along the five steps (one percentage and its
+    bar), what they do now (with the command, the line or the sentence to paste, and a Copy button), the five steps each
+    with its percentage, its bar, one plain sentence and its sub-steps, what can be shared (once the project is open,
+    the line to share), and the doctor's MISSING and WRONG lines, folded, for their AI."""
+    if lang not in PROGRESS_LANGUAGES:
+        raise HiveError(f"--lang: one of {', '.join(PROGRESS_LANGUAGES)}")
+    say, index_of = PROGRESS_SAY[lang], 0 if lang == "en" else 1
+    steps, current, repository = found or progress_steps(out, seen)
+    e = lambda value: html.escape(str(value), quote=True)  # noqa: E731
+    label_of = lambda label: PROGRESS_LABELS[label][index_of]  # noqa: E731
+    title_of = lambda title: PROGRESS_STEP_SAID[title][lang][0]  # noqa: E731
+    nxt = next(((number, title, label, state, action) for number, (title, subs) in enumerate(steps, 1) for label, state, action in subs
+                if state in ("todo", "check", "yours") and label != PROGRESS_PREREQUISITES), None)
     shared = all(state == "done" for _, subs in steps[:3] for label, state, _ in subs if label != PROGRESS_PREREQUISITES)
-    line = f"Step {current + 1}/5 — " + " ".join(f"{PROGRESS_MARKS[state]} {label}" for label, state, _ in steps[current][1])
-    parts = ["<!DOCTYPE html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
+    step, done, total = progress_where(steps, current)
+    percent = progress_percent(done, total)
+    parts = ["<!DOCTYPE html>", f'<html lang="{lang}">', "<head>", '<meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
              f'<meta http-equiv="Content-Security-Policy" content="{e(PROGRESS_CSP)}">', '<meta name="referrer" content="no-referrer">',
-             f"<title>{e(repository)}: in the hive</title>", f"<style>{PROGRESS_CSS}</style>", "</head>", "<body>", "<main>",
-             f"<h1>{e(repository)} in the hive</h1>", f"<p><strong>{e(line)}</strong></p>"]
-    done_all = [progress_counts(subs) for _, subs in steps]
-    parts.append(f'<p class="overall">The five steps: {progress_bar(sum(d for d, _ in done_all), sum(t for _, t in done_all))}</p>')
-    parts.append('<section class="share"><h2>What you can share now</h2>')
+             f"<title>{e(say['title'].format(repository=repository))}</title>", f"<style>{PROGRESS_CSS}</style>", "</head>", "<body>", "<main>",
+             f'<p class="kicker">{e(say["kicker"])}</p>', f"<h1>{e(say['title'].format(repository=repository))}</h1>",
+             '<section class="overall">', f'<p class="figure">{percent} %</p>', f'<p class="soft">{e(say["of_way"])}</p>',
+             f'<progress value="{done}" max="{total}">{percent} %</progress>',
+             f"<p><strong>{e(say['where'].format(step=step, title=title_of(steps[current][0])))}</strong></p>",
+             f'<p class="soft">{e(say["counted"].format(done=done, total=total))}</p>', "</section>",
+             f'<section class="now"><h2>{e(say["now"])}</h2>']
+    if nxt is None:
+        parts.append(f"<p>{e(say['all_done'])}</p>")
+    else:
+        number, title, label, state, (_, command) = nxt
+        go_on = say["go_on"].format(step=number, title=title_of(title))
+        parts.append(f"<p><strong>{e(label_of(label))}</strong></p>")
+        # A project not launched yet (still paused, as the launch wants it) gets the launch, whose one typed yes sets
+        # GitHub's settings with the rest (docs/architect.md, "7. The first run"); its clone is the doctor's own --repo,
+        # where that is a clone in the person's own home (progress_clone), and the AI is asked otherwise.
+        unlaunched = label == "GitHub's settings (one typed yes)" and isinstance(seen.config, dict) and seen.config.get("paused") is True
+        launch = (unlaunched and progress_clone(seen.repo) and REPO_NAME.fullmatch(repository or "")
+                  and not set(repository.partition("/")[2]) <= {"."})
+        if launch:
+            parts += [f"<p>{e(say['launch'])}</p>", f"<p>{e(say['in_terminal'])}</p>",
+                      progress_copy("next-command", f"bash ~/.hive/architect/tools/hive/launch.sh {repository} --clone "
+                                                    f"{shlex.quote(progress_clone(seen.repo))}", say)]
+        elif label == "GitHub's settings (one typed yes)" and command and not unlaunched:
+            parts += [f"<p>{e(say['in_terminal'])}</p>", progress_copy("next-command", command, say)]
+        elif label == "A first run" and command:
+            parts += [f"<p>{e(say['in_session'])}</p>", progress_copy("next-command", command, say)]
+        elif label == "Your own work accepted by the judge" and state == "todo" and progress_share(seen, repository, "trusted"):
+            parts += [f"<p>{e(say['bee'])}</p>", progress_copy("next-line", progress_share(seen, repository, "trusted"), say)]
+        else:
+            said = (say["launch"] if unlaunched else
+                    say["settings_unread"] if label in ("GitHub's settings (one typed yes)",) or label == "Your own work accepted by the judge"
+                    and state == "check" and not seen.network else
+                    say["owner_unknown"] if label == "Your own work accepted by the judge" and state == "check" else
+                    say["opening"] if label.startswith("Open to others") and state == "yours" else
+                    say["open_laxer"] if label.startswith("Open to others") else
+                    PROGRESS_DO.get(label, ("", ""))[index_of])
+            parts += ([f"<p>{e(said)}</p>"] if said else []) + [f"<p>{e(say['to_ai'])}</p>", progress_copy("next-sentence", go_on, say)]
+    parts.append("</section>")
+    parts.append(f'<h2 class="kicker">{e(say["steps"])}</h2>')
+    for index, (title, subs) in enumerate(steps):
+        counted_done, counted = progress_counts(subs)
+        unchecked = sum(label == PROGRESS_PREREQUISITES for label, _, _ in subs)
+        name, time_taken, about = PROGRESS_STEP_SAID[title][lang]
+        left = next((label for label, state, _ in subs if state != "done" and label != PROGRESS_PREREQUISITES), None)
+        status = (say["step_done"] if left is None else say["step_now"].format(label=label_of(left)) if index == current
+                  else say["step_later"].format(before=index))
+        parts += [f'<section class="step{" current" if index == current else ""}">',
+                  f'<div class="head"><h2>{e(say["step_head"].format(step=index + 1, title=name))}</h2>'
+                  f'<span class="pct">{progress_percent(counted_done, counted)} %</span></div>',
+                  progress_bar(counted_done, counted, unchecked, lang),
+                  f"<p>{e(about)} <strong>{e(status)}</strong></p>", f'<p class="soft">{e(say["takes"].format(time=time_taken))}</p>',
+                  '<ul class="subs">']
+        for label, state, _ in subs:
+            parts.append(f'<li class="{state}"><span class="mark">{e(PROGRESS_MARKS[state])}</span>{e(label_of(label))} '
+                         f'<span class="state">({e(PROGRESS_STATE_WORDS[lang][state])})</span></li>')
+        parts += ["</ul>", "</section>"]
+    parts.append(f'<section class="share"><h2>{e(say["share"])}</h2>')
     opened = all(state == "done" for _, state, _ in steps[4][1])
     share = progress_share(seen, repository) if shared and opened else None
-    if share:
-        parts.append(f"<p>Your project is open (its file on GitHub's published branch, as your clone last fetched it, after your merge): share this line, docs/join.md's {'trusted line (for the people your project trusts)' if share.endswith('docs/trusted.md.') else 'line for a machine with Docker'}, with your project's name in it. Post it with "
+    trusted_line = bool(share) and share.endswith("docs/trusted.md.")
+    if share and lang == "fr":
+        parts.append("<p>Votre projet est ouvert (son fichier sur la branche publiée de GitHub, tel que votre copie l'a lu en dernier, après "
+                     f"votre fusion) : partagez cette ligne, {'la ligne de confiance de docs/join.md (pour les personnes à qui votre projet fait confiance)' if trusted_line else 'la ligne de docs/join.md pour une machine avec Docker'}, "
+                     "avec le nom de votre projet. Publiez-la avec l'avertissement de docs/architect.md, « 8. Inviting », et l'adresse de la "
+                     "page d'où elle vient, https://github.com/Bee-ruche/hive/blob/main/docs/join.md, où celui qui la colle peut la vérifier.</p>")
+    elif share:
+        parts.append(f"<p>Your project is open (its file on GitHub's published branch, as your clone last fetched it, after your merge): share this line, docs/join.md's {'trusted line (for the people your project trusts)' if trusted_line else 'line for a machine with Docker'}, with your project's name in it. Post it with "
                      "the warning of docs/architect.md, \"8. Inviting\", and the address of the page it comes from, "
                      "https://github.com/Bee-ruche/hive/blob/main/docs/join.md, where whoever pastes it can check it.</p>")
-        parts.append(f'<pre><code id="share-line">{e(share)}</code></pre><button type="button" data-copy="share-line" hidden>Copy</button>')
+    if share:
+        parts.append(progress_copy("share-line", share, say))
         floor = ((seen.config or {}).get("members") or {}).get("min_account_age_days") if isinstance((seen.config or {}).get("members"), dict) else None
         if isinstance(floor, int) and not isinstance(floor, bool) and floor > 0:
-            parts.append(f"<p>An account younger than {floor} days takes no task (members.min_account_age_days): tell the people you share it with.</p>")
+            parts.append(f"<p>Un compte de moins de {floor} jours ne prend aucune tâche (members.min_account_age_days) : dites-le aux personnes "
+                         "avec qui vous la partagez.</p>" if lang == "fr" else
+                         f"<p>An account younger than {floor} days takes no task (members.min_account_age_days): tell the people you share it with.</p>")
     elif shared:
-        parts.append(f"<p>Your own work is accepted by the judge: you can show the project, its repository (https://github.com/{e(repository)}) "
+        parts.append(f"<p>Le travail de votre abeille est accepté par le juge : vous pouvez montrer le projet, son dépôt (https://github.com/{e(repository)}) "
+                     "et sa page. L'ouvrir aux autres est l'étape 5, votre propre décision ; la ligne à partager viendra ici une fois faite.</p>"
+                     if lang == "fr" else
+                     f"<p>Your own work is accepted by the judge: you can show the project, its repository (https://github.com/{e(repository)}) "
                      "and its page. Opening it to others is step 5, your own decision; the line to share comes here once it is done.</p>")
     else:
-        parts.append("<p>Nothing yet: a project is shared once step 3 is complete, your own work accepted by the judge.</p>")
+        parts.append("<p>Rien pour l'instant : un projet se partage une fois l'étape 3 finie, le travail de votre abeille accepté par le juge.</p>"
+                     if lang == "fr" else
+                     "<p>Nothing yet: a project is shared once step 3 is complete, your own work accepted by the judge.</p>")
     parts.append("</section>")
-    parts.append('<section class="next"><h2>Next</h2>')
-    if nxt is None:
-        parts.append("<p>Every step the doctor reads is done.</p>")
-    else:
-        label, (where, command) = nxt
-        parts.append(f"<p>{e(label)}: {e(where)}.</p>")
-        if command:
-            parts.append(f'<pre><code id="next-command">{e(command)}</code></pre><button type="button" data-copy="next-command" hidden>Copy</button>')
-    parts.append("</section>")
-    for index, (title, subs) in enumerate(steps):
-        unchecked = sum(label == PROGRESS_PREREQUISITES for label, _, _ in subs)
-        parts.append(f'<section class="step{" current" if index == current else ""}"><h2>{index + 1}. {e(title)} {progress_bar(*done_all[index], unchecked)}</h2><ul>')
-        for label, state, _ in subs:
-            parts.append(f'<li class="{state}">{e(PROGRESS_MARKS[state])} {e(label)} <small>({e(PROGRESS_WORDS[state])})</small></li>')
-        parts.append("</ul></section>")
     failing = [(word, check, text) for word, check, text in out.lines if word in ("MISSING", "WRONG")]
-    parts.append("<section><h2>What the doctor says needs mending</h2>")
+    parts.append(f'<section class="details"><details{" open" if failing else ""}><summary>{e(say["details"])}</summary>')
     parts += ([f'<ul class="lines">'] + [f"<li>{e(bounded_line(f'{word} {check}: {text}'))}</li>" for word, check, text in failing[:PROGRESS_LINES_MOST]]
-              + ["</ul>"] + ([f"<p>{len(failing) - PROGRESS_LINES_MOST} more not shown: the doctor's own output lists them all.</p>"]
-                             if len(failing) > PROGRESS_LINES_MOST else [])) if failing else ["<p>Nothing MISSING or WRONG.</p>"]
-    parts += ["</section>", "<footer>",
-              f"<p>Made {e(iso(instant or now()))} by hive.py doctor --page, from the clone and what the doctor read; nothing on it acts. "
-              "The steps: docs/architect.md, \"Your path, in five steps\".</p>", "</footer>",
+              + ["</ul>"] + ([f"<p>{e(say['more'].format(count=len(failing) - PROGRESS_LINES_MOST))}</p>"]
+                             if len(failing) > PROGRESS_LINES_MOST else [])) if failing else [f"<p>{e(say['nothing_wrong'])}</p>"]
+    parts += ["</details>", "</section>", "<footer>", f"<p>{e(say['footer'].format(when=iso(instant or now())))}</p>", "</footer>",
               "</main>", f"<script>{PROGRESS_SCRIPT}</script>", "</body>", "</html>", ""]
     return "\n".join(parts)
 
@@ -11939,7 +12230,10 @@ def cmd_doctor(args):
         kept = []
         failed = doctor(args, repository, repo, listed, kept=kept)
         if getattr(args, "page", None):
-            progress_write(args.page, progress_page(*kept))
+            lang = getattr(args, "lang", None) or "en"
+            found = progress_steps(*kept)
+            progress_write(args.page, progress_page(*kept, lang=lang, found=found))
+            print(f"doctor: {progress_summary(*kept, lang=lang, found=found)}", file=sys.stderr)
     finally:
         if saved is None:
             os.environ.pop("GIT_NO_LAZY_FETCH", None)
@@ -20522,6 +20816,8 @@ def main(argv=None):
                                                      "settings, which GitHub shows an admin of the repository alone")
     p.add_argument("--page", help="also write the architect's progress page there (a folder of this machine): one static index.html, "
                                   "the five steps and their sub-steps, what can be shared now, the next action with its command")
+    p.add_argument("--lang", choices=PROGRESS_LANGUAGES, default="en",
+                   help="the progress page's language (with --page): en (the default) or fr, the person's own")
     p.add_argument("--plan", help="the backlog as the architect means to publish it (a plain file of this machine), read in place of the "
                                   "published one by every check that reads the backlog; everything else is read on the published branch")
     p.set_defaults(run=cmd_doctor)

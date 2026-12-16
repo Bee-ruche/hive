@@ -433,6 +433,33 @@ class TestThePage(Case):
             self.assertIn(f'href="https://github.com/Bee-ruche/hive/blob/main/{path}"', text)
         self.assertIn("1 of the 1 projects that asked to be listed pass the checks today.", text)
 
+    def test_start_your_own_project_says_the_path_in_plain_words_with_the_progress_pages_figures(self):
+        """For a person who is no developer: what the hive does for them, the five steps with their times and the share of
+        the way each ends at (the progress page's own steps, times and counts: the two pages say the same), what they need,
+        what their own hands do, and docs/architect.md's line to give their AI, with a Copy button; above the projects."""
+        text = self.build()[1]
+        start = text.split('<section class="now" id="start">', 1)[1].split("</section>", 1)[0]
+        self.assertIn("<h2>Start your own project</h2>", start)
+        steps, _, _ = hive.progress_steps(hive.Doctor(), hive.Seen(None, "a/b", None))
+        self.assertEqual([hive.progress_counts(subs)[1] for _, subs in steps], [1, 3, 7, 2, 1])
+        self.assertEqual([(title, hive.progress_percent(reached, total)) for title, reached, total in home.start_scale()],
+                         [(title, percent) for (title, _), percent in zip(steps, (7, 28, 78, 92, 100))])
+        for number, (title, reached, total) in enumerate(home.start_scale(), 1):
+            name, time_taken, about = hive.PROGRESS_STEP_SAID[title]["en"]
+            percent = hive.progress_percent(reached, total)
+            self.assertIn(f'<li><div class="head"><strong>{number}. {html.escape(name)}</strong><span class="soft">{html.escape(time_taken)}</span></div>'
+                          f'<progress value="{reached}" max="{total}">{percent} %</progress><p class="soft">{percent} % of the way once this step and those before it are done</p>'
+                          f"<p>{html.escape(about, quote=True)}</p></li>", start)
+        for need in home.START_NEEDS:
+            self.assertIn(f"<li>{html.escape(need, quote=True)}</li>", start)
+        self.assertIn(f'<pre><code id="start-line">{html.escape(home.START_LINE)}</code></pre><button type="button" data-copy="start-line" hidden>Copy</button>', start)
+        self.assertIn('<a href="https://github.com/Bee-ruche/hive/blob/main/docs/architect.md">docs/architect.md</a>', start)
+        self.assertLess(text.index('id="start"'), text.index("<h2>Projects</h2>"))
+        self.assertIn("never types a yes for you", home.START_HANDS)
+        self.assertNotRegex(start.lower(), r"\b(deal|deals|ruleset|rulesets|tick|digest|preset|bees?-line)\b", "none of the hive's own words")
+        self.assertNotIn("founder", start)
+        self.assertEqual(start.count("<button"), 1)
+
     def test_the_banner_while_not_open(self):
         self.assertTrue(home.NOT_OPEN_YET, "on until the hive is open beyond its one open pilot")
         self.assertIn(f'<p class="banner">{home.BANNER}</p>', self.build()[1])
@@ -615,6 +642,8 @@ class TestThePage(Case):
         flat = " ".join(line[2:] for line in quoted.splitlines()).replace("**", "").replace("`", "")
         self.assertEqual(flat, f"{home.WARNING_HEAD} {home.WARNING.format(repository='<owner/project>')} {home.WARNING_LINK}.")
         self.assertIn(listing.WARNING_SENTENCE, home.WARNING_HEAD)
+        begin = re.search(r"give it one line:\n\n(> Help me put .*?)\n\n", architect, re.S).group(1)
+        self.assertEqual(" ".join(line[2:] for line in begin.splitlines()), home.START_LINE, "the line to give one's AI is architect.md's own")
         self.assertIs(home.ENTRY_LINES[0][1], listing.ENTRY_LINE, "the line the listing looks for is the line the page shows")
 
 
