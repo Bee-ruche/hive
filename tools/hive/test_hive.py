@@ -97,6 +97,7 @@ try:
     fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
 except OSError:
     pass
+os.dup2(terminal, 0)  # (its standard input that terminal too, as a person's command has it)
 os.close(terminal)
 os.write(int(sys.argv[2]), b"!")
 os.close(int(sys.argv[2]))
@@ -33806,6 +33807,14 @@ echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
         ran = run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"))
         self.assertEqual(ran.returncode, 2, ran.stdout)
         self.assertIn("the controller's cutter role runs now for this project", ran.stdout + ran.stderr)
+        for held, said in (("999999999\n", "names a process that ended"), ("not a number\n", "does not read")):
+            (work.parent / "role-running").write_text(held)
+            ran = run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"))
+            self.assertEqual(ran.returncode, 2, ran.stdout)
+            self.assertIn(said, ran.stdout + ran.stderr, "a mark that does not read, or a stale one, refuses and names itself")
+        (work.parent / "role-running").unlink()
+        os.symlink(self.tmp / "elsewhere.jsonl", work.parent / "role-running")
+        self.assertIn("does not read", run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl")).stdout)
 
     def test_the_pin_reader_and_the_cutter_are_read_by_their_schemas(self):
         pin = ("pin-reader", "--project", self.P, "--from", self.F, "--to", self.T, "--why", "hole", "--pin", "ask")
@@ -36212,18 +36221,23 @@ if bare.startswith(repo + "/pulls/") and bare.endswith("/merge") and method == "
     pull["merged"] = True
     answer({"sha": new})
 if bare == repo + "/contents/feed.json":
-    there = state.get("dispatched") or state.get("feed_planted")
+    there = any(run["conclusion"] == "success" and run["status"] == "completed" for run in state.get("runs", [])) or state.get("feed_planted")
     answer({"sha": "feed"} if there else None, 200 if there else 404)
 if bare == repo + "/actions/workflows/hive.yml/dispatches" and method == "POST":
     state["dispatched"] = state.get("dispatched", []) + [fields["ref"]]
-    new = "%040x" % (0xfeed000 + state["next"])  # (the run writes hive-state)
-    state["commits"][new] = {"parent": state["heads"]["hive-state"], "files": ["feed.json"]}
-    state["heads"]["hive-state"] = new
-    state["next"] += 1
+    state.setdefault("runs", []).append({"id": 77 + len(state["runs"]), "head_sha": state["heads"][fields["ref"]],
+                                         "status": state.get("run_status", "completed"), "conclusion": state.get("run", "success")})
+    if state["runs"][-1]["status"] == "completed" and state["runs"][-1]["conclusion"] == "success":
+        new = "%040x" % (0xfeed000 + state["next"])  # (the run writes hive-state)
+        state["commits"][new] = {"parent": state["heads"]["hive-state"], "files": ["feed.json"]}
+        state["heads"]["hive-state"] = new
+        state["next"] += 1
     answer({})
 if bare == repo + "/actions/workflows/hive.yml/runs":
-    runs = [{"id": 77, "status": "completed", "conclusion": state.get("run", "success"), "created_at": "2999-01-01T00:00:00Z"}] if state.get("dispatched") else []
-    answer({"workflow_runs": runs})
+    for run in state.get("runs", []):  # (a run going ends as the test now says)
+        if run["status"] != "completed" and state.get("run_status", "completed") == "completed":
+            run.update(status="completed", conclusion=state.get("run", "success"))
+    answer({"workflow_runs": [{**run, "created_at": "2999-01-01T00:00:00Z"} for run in reversed(state.get("runs", []))]})
 """
     GIT = r"""#!/usr/bin/env python3
 import json, os, subprocess, sys
@@ -36285,7 +36299,7 @@ if bare == repo and method == "GET":''')
     held = state["files"][ref]
     text = held if isinstance(held, str) else json.dumps(held)
     answer({"content": base64.encodebytes(text.encode()).decode(), "sha": "blob-" + ref})''')  # (lines of base64, as GitHub's)
-        self.assertEqual((gh.count('"visibility"'), gh.count("conclusion"), gh.count('"blob-"'), gh.count("exists")), (2, 2, 1, 2), "each change made once")
+        self.assertEqual((gh.count('"visibility"'), gh.count("conclusion"), gh.count('"blob-"'), gh.count("exists")), (2, 5, 1, 2), "each change made once")
         (self.bin / "gh").write_text(gh)
         (self.bin / "git").write_text(self.GIT)
         os.chmod(self.bin / "gh", 0o755)
@@ -36477,12 +36491,66 @@ if bare == repo and method == "GET":''')
 
     def test_a_first_run_an_earlier_launch_started_is_waited_for_never_started_twice(self):
         state = self.github()
-        state["dispatched"] = ["main"]  # (a run started by hand, before hive-state was written)
+        state["run_status"] = "in_progress"  # (the first launch's run still going when its wait ran out)
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("WRONG the first run has not ended after 0 minutes", out)
+        state = self.github()
+        state["run_status"] = "completed"
         self.github(state)
         code, out, err = self.launch()
         self.assertEqual(code, 0, (out, err))
-        self.assertIn("NOTE a run started by hand is there already: the newest waited for, no other started", out)
-        self.assertEqual(self.github()["dispatched"], ["main"])
+        self.assertRegex(out, r"NOTE a run started by hand at this commit is there already \(77\): waited for, no other started")
+        self.assertEqual(self.github()["dispatched"], ["main"], "never started twice")
+        # A first run that failed at this commit is no first run: the next launch starts another.
+        self.setUp()
+        state = self.github()
+        state["run"] = "failure"
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("WRONG the first run ended failure", out)
+        state = self.github()
+        state["run"] = "success"
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(self.github()["dispatched"], ["main", "main"], "a failed first run: another started")
+        self.assertIn("OK the first run ended well: https://github.com/Owner/toyBee/actions/runs/78", out)
+
+    def test_workflows_reach_github_by_the_published_branch_alone_and_the_pin_is_the_hives(self):
+        """The hive's branch changes nothing of .github/ from the published branch, hive-state holds none (GitHub runs a
+        branch's workflows at its push); the pin is read on a « uses: » line of Bee-ruche/hive's own, never on one that
+        merely ends with its name."""
+        git = lambda *a: sh(self.real_git, *a, cwd=self.clone)  # noqa: E731
+        git("checkout", "--quiet", "hive")
+        (self.clone / ".github/workflows/hive-own.yml").write_text("on: push\njobs: {}\n")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "a workflow")
+        git("checkout", "--quiet", "main")
+        self.assertIn("hive changes .github/ from main", self.launch()[2])
+        self.make_clone(self.FILE)
+        git("checkout", "--quiet", "hive-state")
+        (self.clone / ".github/workflows").mkdir(parents=True, exist_ok=True)
+        (self.clone / ".github/workflows/x.yml").write_text("on: push\n")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "a workflow")
+        git("checkout", "--quiet", "-f", "main")
+        self.assertIn("hive-state holds .github/", self.launch()[2])
+        self.make_clone(self.FILE)
+        (self.clone / ".github/workflows/hive.yml").write_text(f"    uses: evil-bee-ruche/hive/.github/workflows/run.yml@{'a' * 40}\n")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "elsewhere")
+        git("branch", "-f", "hive", "main")
+        self.assertIn("names the hive by other than one commit of forty hexadecimal digits", self.launch()[2])
+        self.make_clone(self.FILE)
+        (self.clone / ".github/workflows/hive.yml").write_text(f"    uses: 'Bee-ruche/hive/.github/workflows/run.yml@{'a' * 40}'\n")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "quoted")
+        git("branch", "-f", "hive", "main")
+        self.assertEqual(self.launch(answer="no\n")[2].strip(), "launch.sh: not confirmed: nothing done", "a quoted uses: line read")
+        self.assertEqual((self.writes(), self.pushes()), ([], []))
 
     def test_a_clone_that_borrows_another_store_is_refused(self):
         (self.clone / ".git/objects/info").mkdir(parents=True, exist_ok=True)

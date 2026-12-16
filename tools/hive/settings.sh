@@ -8,7 +8,8 @@
 # launch.sh's list held this plan, or what it makes on a repository not yet there; and it stops, setting nothing, where a
 # ruleset of its names holds anything else than what it sets (or, for the published branch's, than what it set before
 # the check was required), or where it would drop a required check: run alone, it says what it would replace and asks.
-# Run as a command, it always asks its own yes, whatever its environment holds.
+# Run as a command, it always asks its own yes, whatever its environment holds. (A guard against a run by mistake, as the
+# yes is: not against an agent that holds the person's gh and goes round its guide, which could call GitHub itself.)
 #
 # Run by the person, in their own terminal, with their own gh signed in as an admin of the repository. It reads the
 # project's settings (hive/project.json on GitHub's default branch, or on --published when that branch is another),
@@ -250,7 +251,7 @@ if [ "${launch_yes:-}" = given ] && [ "${BASH_SOURCE[0]}" != "$0" ]; then
   [ -z "$unseen$dropped$off" ] || stop "a ruleset holds what launch.sh's list did not show ($(shown "$unseen${dropped:+, checks $dropped}${off:+, rulesets to turn off:$off}")): nothing was set. Run settings.sh alone in your own terminal, read what it would replace, and answer it; then run launch.sh again"
   echo "  (the yes typed for launch.sh covers these)"
 else
-  { exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
+  [ -t 0 ] && { exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
   printf 'Type yes to set them: ' >&3
   said=""
   IFS= read -r -t 600 said <&3 || said=""

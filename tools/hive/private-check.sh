@@ -91,7 +91,8 @@ main() {
   WORK="$(mktemp -d "$base.check-work.XXXXXX")" && chmod 700 "$WORK" || { word CANNOT no-work-folder; return; }
   cd "$WORK" || { word CANNOT no-work-folder; return; }   # (never the tick's folder)
 
-  # Its own bare clone, fetched from GitHub alone, git given no settings of the person's; no checkout, no hook.
+  # Its own bare clone, fetched from GitHub alone: git given no system settings, no hook and no monitor of a work tree;
+  # the person's own (global) settings are read as their git reads them (an address they rewrite, a proxy); no checkout.
   [ ! -L "$clone" ] || { word CANNOT clone; return; }
   if [ ! -d "$clone" ] || [ -z "$(ls -A "$clone" 2>/dev/null)" ]; then
     git init --quiet --bare "$clone" >> "$LOG" 2>&1 || { word CANNOT clone; return; }

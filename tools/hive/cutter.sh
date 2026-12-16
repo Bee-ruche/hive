@@ -108,9 +108,14 @@ esac
 # defaults. While a role's session runs (its mark, role.sh's process alive), a call that carries no role's words is
 # refused: the role never goes without them.
 if [ -z "${HIVE_ROLE_PROJECT:-}" ]; then
-  mark="${HOME:-/nonexistent}/.hive/cutter/$(printf '%s' "$project" | tr 'A-Z' 'a-z' | sed 's#/#__#')/role-running"
-  if [ -f "$mark" ] && [ ! -L "$mark" ] && IFS= read -r running < "$mark" && [[ "$running" =~ ^[0-9]{1,10}$ ]] && kill -0 "$running" 2> /dev/null; then
-    refused "the controller's cutter role runs now for this project (process $running): a call of cutter.sh then carries the role's words; run it again once the role has ended"
+  [ -n "${HOME:-}" ] && [ -d "$HOME" ] || refused "HOME is not a folder: cutter.sh cannot tell whether the controller's cutter role runs"
+  mark="$HOME/.hive/cutter/$(printf '%s' "$project" | tr 'A-Z' 'a-z' | sed 's#/#__#')/role-running"
+  if [ -e "$mark" ] || [ -L "$mark" ]; then
+    running=""
+    [ -f "$mark" ] && [ ! -L "$mark" ] && IFS= read -r running < "$mark"
+    [[ "$running" =~ ^[0-9]{1,10}$ ]] || refused "the controller's cutter role's mark ($mark) does not read: remove it once no role runs, then run this again"
+    kill -0 "$running" 2> /dev/null && refused "the controller's cutter role runs now for this project (process $running): a call of cutter.sh then carries the role's words; run it again once the role has ended"
+    refused "the controller's cutter role's mark ($mark) names a process that ended (a role killed before it cleaned up): remove it, then run this again"
   fi
 fi
 if [ -n "${HIVE_ROLE_PROJECT:-}" ]; then

@@ -90,7 +90,7 @@ gone() { grep -q "HTTP 404" "$scratch/said"; }  # (the last answer: not there, a
 gitc() {
   "$git" --no-pager -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.pager=cat -c log.showSignature=false \
     -c core.alternateRefsCommand= -c core.alternateRefsPrefixes= -c diff.external= -c core.sshCommand= -c core.gitProxy= \
-    -c core.askPass= -c credential.helper= -C "$clone" "$@"
+    -c core.askPass= -c credential.helper= -c core.commitGraph=false -C "$clone" "$@"
 }
 here="$(cd "$(dirname "$0")" && pwd -P)" || stop "the hive's tools cannot be found"
 settings_sh="$here/settings.sh"
@@ -128,9 +128,14 @@ done
 gitc cat-file -e "$local_P:hive/project.json" 2>/dev/null || stop "$published holds no hive/project.json: your AI writes the project's files first"
 caller="$(gitc cat-file blob "$local_P:.github/workflows/hive.yml" 2>/dev/null)" || stop "$published holds no .github/workflows/hive.yml: your AI writes the project's files first"
 case "$caller" in *@0000000000000000000000000000000000000000*) stop "the caller on $published still names forty zeros: your AI writes the pin (the hive's commit) first" ;; esac
-pin="$(printf '%s\n' "$caller" | grep -o -i -E 'bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@[^[:space:]]*' | sed 's/.*@//' | LC_ALL=C sort -u)"
+pin="$(printf '%s\n' "$caller" | grep -i -E "^[[:space:]-]*uses:[[:space:]]*['\"]?bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@" \
+  | sed -E "s/.*@([^[:space:]'\"]*).*/\1/" | LC_ALL=C sort -u)"
 [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || stop "the caller on $published names the hive by other than one commit of forty hexadecimal digits: $(shown "$(printf '%s' "$pin" | tr '\n' ' ')")"
 gitc merge-base --is-ancestor "$local_P" "$local_B" || stop "$branch, in the clone, is not made from $published: your AI makes it from $published"
+# (GitHub runs a branch's workflows at its push: the hive's branch holds the published branch's alone, shown below, and
+# hive-state none)
+gitc diff --quiet --no-ext-diff --no-textconv "$local_P" "$local_B" -- .github || stop "$branch changes .github/ from $published: the workflows pushed are the published branch's alone"
+[ -z "$(gitc ls-tree --name-only "$local_S" .github 2>/dev/null)" ] || stop "hive-state holds .github/: it holds the hive's state alone"
 
 # ---- what GitHub holds ------------------------------------------------------------------------------------------------
 said_pin="$(api --method GET "repos/Bee-ruche/hive/compare/$pin...main" --jq .status)" || stop "the hive's commit the caller names ($pin) could not be read on GitHub: $(said_gh)"
@@ -225,7 +230,7 @@ item "start the first run (hive.yml on $published), unless a run has written hiv
 echo "Then everything is read back. Nothing is ever forced or deleted but the branch $UNPAUSE it makes."
 } > "$scratch/list"
 cat "$scratch/list"
-{ exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
+[ -t 0 ] && { exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
 [ -t 1 ] || cat "$scratch/list" >&3  # (the person sees what they answer, even where this command's output goes elsewhere)
 printf 'Type yes to do all of it: ' >&3
 answer=""
@@ -386,7 +391,9 @@ settings; code=$?
 did "the check required on $published"
 
 # ---- 8. the first run: none when a run has written hive-state since its push (its feed there, its commit moved on) ---------
-if [ -z "$push_S" ]; then
+failed_here="$(api --method GET "repos/$project/actions/workflows/hive.yml/runs?event=workflow_dispatch&per_page=50" \
+  --jq '[.workflow_runs[] | select(.head_sha == "'"$head"'" and .status == "completed" and .conclusion != "success")] | length')" || failed_here=0
+if [ -z "$push_S" ] && [ "$failed_here" = 0 ]; then
   if api --method GET "repos/$project/contents/feed.json?ref=hive-state" --jq .sha > /dev/null; then ran_before=1
   elif gone; then ran_before=""
   else halt "hive-state's feed could not be read: $(said_gh)"; fi
@@ -400,10 +407,14 @@ if [ -z "$push_S" ]; then
 fi
 runs_known() { api --method GET "repos/$project/actions/workflows/hive.yml/runs?event=workflow_dispatch&per_page=50" --jq '[.workflow_runs[].id | tostring] | join(" ")'; }
 before="$(runs_known)" || halt "the project's runs could not be read: $(said_gh)"
-if [ -n "$before" ]; then
-  # (a first run an earlier launch started, before it wrote hive-state: waited for, never started twice)
-  say NOTE "a run started by hand is there already: the newest waited for, no other started"
-  case "$before" in *" "*) before="${before#* }" ;; *) before="" ;; esac  # (the newest left out of those known: the one waited for)
+# (a first run an earlier launch started at this commit, still going or ended well, is waited for, never started twice; one
+# that failed there, or one of another commit, is no first run of this launch's: another is started)
+live="$(api --method GET "repos/$project/actions/workflows/hive.yml/runs?event=workflow_dispatch&per_page=50" \
+  --jq '[.workflow_runs[] | select(.head_sha == "'"$head"'" and (.status != "completed" or .conclusion == "success")) | .id | tostring] | first // empty')" \
+  || halt "the project's runs could not be read: $(said_gh)"
+if [[ "$live" =~ ^[0-9]{1,15}$ ]]; then
+  say NOTE "a run started by hand at this commit is there already ($live): waited for, no other started"
+  before="$(printf '%s\n' $before | grep -vx "$live" | tr '\n' ' ')"  # (the one waited for left out of those known)
 else
   tries=0
   until api --method POST "repos/$project/actions/workflows/hive.yml/dispatches" -f "ref=$published" > /dev/null; do
