@@ -275,7 +275,8 @@ started (still « created », or a runtime's error with no start time: GitHub's 
 /proc/N/ns/net … no such file or directory ») ran nothing of what it was given, and is started once more with the same
 command, mounts and entry; only a second such failure stops the judge, and a container that started is never started
 again. (A start failed by what the container was given, an image that cannot run its command say, so costs one start
-more, and is the machine's failure as before.) With `--json`, `judge.json` is written whole or not
+more, and is the machine's failure as before. The retry runs within the judgement's own budget, `--budget`, which
+bounds the whole of it: past it the judge stops, its containers removed, whatever start it is in.) With `--json`, `judge.json` is written whole or not
 at all (renamed into place) whatever the outcome: `judge.code` and `judge.outcome` (`correct` 0, `refusal` 1,
 `environment_error` 2), and on a stop `judge.reason` and `judge.machine_failure`, a refusal staying a refusal whatever its
 message holds; `report.py --code` publishes 0 only with its report, whole and checked, and a code only if the report does not

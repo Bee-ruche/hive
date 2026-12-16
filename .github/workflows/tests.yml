@@ -52,7 +52,7 @@ jobs:
         run: python3 tools/hive/test_hive.py
 
   hive:
-    name: The hive's tool
+    name: The hive's tool, its other suites
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

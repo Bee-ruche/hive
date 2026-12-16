@@ -611,6 +611,7 @@ trap leave EXIT
 
 mkdir -p "$HIVE" || die "no room under $HIVE"
 # (The store and the copies of hand-overs: the owner's alone, but for the one copy opened to its check, open_to_others.)
+[ ! -L "$HIVE/push" ] || die "$HIVE/push is a link: the launcher's store is a folder of its own"
 mkdir -p "$HIVE/push" && chmod 700 "$HIVE/push" || die "no room under $HIVE"
 HIVE_REAL=$(cd -P "$HIVE" && pwd -P) || die "$HIVE cannot be read"
 # A launcher killed before it left kept its build's temporaries: those older than a day go (files alone, never a link;

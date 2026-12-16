@@ -16469,6 +16469,14 @@ class TestTheBootstrap(unittest.TestCase):
                      "--self-test <the last accepted commit> <the published branch's tip>"):
             self.assertIn(said, guide)
         self.assertNotIn("insteadOf", guide, "the private check's proof needs no address rewritten")
+        for said in ("Inviting people and opening the project to any account are the architect's own decision",
+                     "Nobody else's word is needed: not the hive's founder's, nor anyone's",
+                     "`hive/project.json` is merged by the architect, never by you",
+                     "only when it is the person's own message in this conversation",
+                     "Listing the project among the hive's projects (`hive/projects.json`) is optional"):
+            self.assertIn(said, guide)
+        for gate in ("founder's word", "on the founder's word", "the founder's decision alone", "once the founder"):
+            self.assertNotIn(gate, guide, "no founder's gate on opening (new judge kinds stay the founder's decision, as written)")
         self.assertNotIn("Then print the digest again", guide)
         steps, _, _ = hive.progress_steps(hive.Doctor(), hive.Seen(None, "a/b", None))
         self.assertTrue(dict(steps)["Opening"][0][2][0].startswith("Your « oui », then waiting for your merge"), "step 5 waits on the person, never on a founder")
@@ -27535,7 +27543,8 @@ class TestTheDoctorAndTheMembers(Base):
                            "The bootstrap's LATER lines for --opening open give every value an opening writes (docs/architect.md, \"8. Inviting\")")])
         step5 = lambda: next(state for title, subs in hive.progress_steps(out, seen)[0] if title == "Opening" for _, state, _ in subs)  # noqa: E731
         self.assertNotEqual(step5(), "done")
-        for change in ({"most_active": 20}, {"most_active": 20, "deals_per_day": 50}, {"most_active": 20, "min_account_age_days": 0}):
+        for change in ({"most_active": 20}, {"most_active": 20, "deals_per_day": 50}, {"most_active": 20, "min_account_age_days": 0},
+                       {"most_active": 20, "min_account_age_days": 30}):
             out = hive.Doctor()
             seen.config["members"] = {**hive.DEFAULTS["members"], "only": None, **change}
             hive.doctor_members(out, seen)
@@ -27546,6 +27555,31 @@ class TestTheDoctorAndTheMembers(Base):
         seen.config["backoff_hours"] = 0
         hive.doctor_members(out, seen)
         self.assertIn("backoff_hours 0 (open: 2)", " ".join(text for _, check, text in out.lines if check == "members-open"))
+        out = hive.Doctor()
+        seen.config["members"] = {**hive.DEFAULTS["members"], "only": None, "most_active": 20, "min_account_age_days": 30}
+        seen.config["backoff_hours"] = 2
+        hive.doctor_members(out, seen)
+        self.assertIn("members.min_account_age_days 30 (open: 90)", " ".join(text for _, check, text in out.lines if check == "members-open"),
+                      "an age floor under the open preset's, said (no WRONG: only 0 is)")
+        # The hive's list of settings unread: CANNOT, and step 5 not counted done.
+        out, seen.registry = hive.Doctor(), None
+        seen.config["members"] = {**hive.DEFAULTS["members"], "only": None, "most_active": 20}
+        hive.doctor_members(out, seen)
+        self.assertEqual([word for word, check, _ in out.lines if check == "members-open"], ["CANNOT"])
+        self.assertNotEqual(step5(), "done")
+        seen.registry = REGISTRY
+        # Not opened yet (the owner alone): step 5 waits for the person's merge, said so.
+        out = hive.Doctor()
+        seen.config["members"] = {**hive.DEFAULTS["members"], "only": [101]}
+        out.lines = [("OK", check, "fine") for check in ("published", "judge", "settings", "tasks", "branch", "hive-state", "default-branch",
+                                                          "rulesets", "caller", "hive-commit", "judge-check", "controller", "watchdog")]
+        seen.config.update(judge={"kind": "common"}, repo="Bee-ruche/toy")
+        with mock.patch.object(hive, "blob_at", return_value=b'{"generated_at": "2026-11-12T10:00:00Z"}'):
+            seen.ledger, seen.state, seen.reach = type("L", (), {"events": [{"type": "verdict", "result": "accepted", "member_id": 101}]})(), "a" * 40, {"owner": 101}
+            text = hive.progress_page(out, seen, instant=hive.parse_iso(NOW))
+        self.assertIn('<li class="yours">▢ Open to others: people named in members.only, or any account <small>(waiting for your merge)</small></li>', text)
+        self.assertIn("<p>Open to others: people named in members.only, or any account: Your « oui », then waiting for your merge", text)
+        seen.reach = seen.ledger = seen.state = None
         out = hive.Doctor()
         seen.config["members"] = {**hive.DEFAULTS["members"], "only": None, "all_trusted": True}
         with mock.patch.object(hive, "trust_pinned", return_value="pinned"):

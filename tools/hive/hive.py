@@ -11640,7 +11640,7 @@ h2 { font-size: 1.2rem; margin: 1.6rem 0 0.4rem; }
 .step { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 0.6rem 1rem; margin: 0.7rem 0; }
 .step.current { border-color: #0b5cad; border-width: 2px; }
 .step ul { list-style: none; padding-left: 0.2rem; margin: 0.3rem 0; }
-.done { color: #1a7f37; } .todo { color: #9a6700; } .blocked { color: #6e7781; } .check { color: #9a6700; }
+.done { color: #1a7f37; } .todo { color: #9a6700; } .blocked { color: #6e7781; } .check { color: #9a6700; } .yours { color: #0b5cad; }
 .next, .share { background: #eef5ff; border: 1px solid #b6d4fe; border-radius: 8px; padding: 0.8rem 1rem; }
 pre { white-space: pre-wrap; word-break: break-word; background: #f2f2ee; border-radius: 6px; padding: 0.6rem; margin: 0.4rem 0 0; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; }
@@ -11651,8 +11651,8 @@ progress { width: 8rem; height: 0.7rem; vertical-align: middle; margin-left: 0.5
 h2 small, .overall small { font-weight: normal; color: #555; }
 footer { margin-top: 2rem; font-size: 0.9rem; color: #555; }
 """
-PROGRESS_MARKS = {"done": "✓", "todo": "▢", "blocked": "·", "check": "?"}
-PROGRESS_WORDS = {"done": "done", "todo": "to do", "blocked": "waits", "check": "not read"}
+PROGRESS_MARKS = {"done": "✓", "todo": "▢", "blocked": "·", "check": "?", "yours": "▢"}
+PROGRESS_WORDS = {"done": "done", "todo": "to do", "blocked": "waits", "check": "not read", "yours": "waiting for your merge"}
 PROGRESS_PREREQUISITES = "Prerequisites: tools/hive/preflight.sh reads them, in your own terminal (the doctor does not)"
 PROGRESS_LINES_MOST = 200  # (the doctor's MISSING and WRONG lines the page shows; the rest counted)
 
@@ -11758,7 +11758,7 @@ def progress_steps(out, seen):
             # members-open NOTE of values laxer than the preset's)
             ("Open to others: people named in members.only, or any account", "done" if seen.config is not None and (
                 isinstance(only, list) and len(only) > 1 or only is None and "WRONG" not in words.get("members", set()) and not words.get("members-open"))
-             else "todo",
+             else "todo" if only is None else "yours",
              ("Your « oui », then waiting for your merge: your AI prepares the opening in one pull request, and you merge it yourself (it "
               "never does); where the project is open already, the doctor's lines members and members-open say what is left" if only is None else
               "Your « oui », then waiting for your merge: your AI prepares the opening in one pull request, and you merge it yourself (it never does)",
@@ -11770,10 +11770,10 @@ def progress_steps(out, seen):
             if label == PROGRESS_PREREQUISITES:
                 marked.append((label, state, action))
                 continue
-            if state in ("todo", "check") and (current is not None and current < index or waiting):
+            if state in ("todo", "check", "yours") and (current is not None and current < index or waiting):
                 state = "blocked"
             marked.append((label, state, action))
-            waiting = waiting or state in ("todo", "check", "blocked")
+            waiting = waiting or state in ("todo", "check", "blocked", "yours")
         if current is None and waiting:
             current = index
         found.append((title, marked))
@@ -11810,7 +11810,7 @@ def progress_page(out, seen, instant=None):
     and WRONG lines."""
     steps, current, repository = progress_steps(out, seen)
     e = lambda value: html.escape(str(value), quote=True)
-    nxt = next(((label, action) for _, subs in steps for label, state, action in subs if state in ("todo", "check")
+    nxt = next(((label, action) for _, subs in steps for label, state, action in subs if state in ("todo", "check", "yours")
                 and label != PROGRESS_PREREQUISITES), None)
     shared = all(state == "done" for _, subs in steps[:3] for label, state, _ in subs if label != PROGRESS_PREREQUISITES)
     line = f"Step {current + 1}/5 — " + " ".join(f"{PROGRESS_MARKS[state]} {label}" for label, state, _ in steps[current][1])
@@ -12934,12 +12934,17 @@ def doctor_members(out, seen):
         # Open to every account: the pace the open preset gives the accounts nobody knows, said where the file is laxer (an
         # opening that kept the trial's values, or part of them).
         try:
-            entries = settings_list(seen.registry) if seen.registry else {}
+            entries = settings_list(seen.registry) if seen.registry else None
         except (HiveError, SystemExit):
+            entries = None
+        if not entries:
+            out.say("CANNOT", "members-open", "the project is open to every account, and the hive's list of settings could not be read here: "
+                    "its values are not compared with the open preset's (run the doctor from a clone of the hive)")
             entries = {}
         preset = lambda key: (entries.get(key) or {}).get("presets", {}).get("open")  # noqa: E731
         laxer = []
-        for key, held, worse in (("members.deals_per_day", members["deals_per_day"], lambda held, open_: held > open_),
+        for key, held, worse in (("members.min_account_age_days", members["min_account_age_days"], lambda held, open_: held < open_),
+                                 ("members.deals_per_day", members["deals_per_day"], lambda held, open_: held > open_),
                                  ("members.most_active", members.get("most_active"), lambda held, open_: held is None or held > open_),
                                  ("backoff_hours", seen.config.get("backoff_hours"), lambda held, open_: held < open_)):
             open_ = preset(key)
