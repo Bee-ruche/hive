@@ -238,6 +238,10 @@ for probe in "$published" "$branch" hive-state; do
   done <<<"$applied"
 done
 [ -z "$plan_only" ] || exit 0
+# (launch.sh's yes covers this script only where launch.sh itself, the one beside it, reads it after that yes: neither an
+# environment's word nor a shell that sources it otherwise carries it)
+caller="${BASH_SOURCE[1]:-}" beside="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)/launch.sh"
+[ -n "$caller" ] && [ "$(cd "$(dirname "$caller")" 2>/dev/null && pwd -P)/$(basename "$caller")" = "$beside" ] || builtin unset launch_yes
 if [ "${launch_yes:-}" = given ] && [ "${BASH_SOURCE[0]}" != "$0" ]; then
   # (Read by launch.sh after its yes: still at a terminal of the person's, as that yes was; only the reading of a second
   # yes is left out.)

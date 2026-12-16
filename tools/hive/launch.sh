@@ -42,6 +42,8 @@ builtin unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTE
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 set -u
 export LC_ALL=C GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+# (git reads objects as they are: no replacement ref, no graft, no object fetched as it is read)
+export GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1
 
 stop() { echo "launch.sh: $1" >&2; exit 2; }
 wrongs=0
@@ -87,7 +89,8 @@ gone() { grep -q "HTTP 404" "$scratch/said"; }  # (the last answer: not there, a
 # its configuration's to list other stores' refs (the clone holding none of those stores, below).
 gitc() {
   "$git" --no-pager -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.pager=cat -c log.showSignature=false \
-    -c core.alternateRefsCommand= -c core.alternateRefsPrefixes= -c diff.external= -C "$clone" "$@"
+    -c core.alternateRefsCommand= -c core.alternateRefsPrefixes= -c diff.external= -c core.sshCommand= -c core.gitProxy= \
+    -c core.askPass= -c credential.helper= -C "$clone" "$@"
 }
 here="$(cd "$(dirname "$0")" && pwd -P)" || stop "the hive's tools cannot be found"
 settings_sh="$here/settings.sh"
@@ -100,6 +103,16 @@ clone="$(cd "$clone" && pwd -P)" || stop "--clone cannot be read"
 stores="$(gitc rev-parse --git-path objects/info/alternates 2>/dev/null)" || stop "--clone: $clone is not a clone git reads"
 case "$stores" in /*) ;; *) stores="$clone/$stores" ;; esac
 [ ! -e "$stores" ] || stop "the clone borrows objects from another store (objects/info/alternates): a clone of its own, made with git clone, is pushed"
+# What would make the list show other objects than those pushed, or fetch some as they are read, is refused: a replacement
+# ref, a graft, a shallow clone, a partial one.
+[ -z "$(gitc for-each-ref --count 1 refs/replace/ 2>/dev/null)" ] || stop "the clone holds replacement refs (refs/replace/): what it shows would not be what it pushes; a clone made with git clone, with none, is pushed"
+for kept in info/grafts shallow; do
+  where="$(gitc rev-parse --git-path "$kept" 2>/dev/null)" || stop "--clone: $clone is not a clone git reads"
+  case "$where" in /*) ;; *) where="$clone/$where" ;; esac
+  [ ! -e "$where" ] || stop "the clone holds $kept: a whole clone made with git clone is pushed"
+done
+[ -z "$(gitc config --get extensions.partialClone 2>/dev/null)$(gitc config --get-regexp '^remote\..*\.(promisor|partialclonefilter)$' 2>/dev/null)" ] \
+  || stop "the clone is a partial one (a promisor remote): a whole clone made with git clone is pushed"
 # The three branches by their role (P the published one, B the hive's, S hive-state): name_R, local_R (the clone's commit),
 # remote_R (GitHub's, or empty), subject_R, push_R (new, forward, or empty: nothing to push). (No arrays: bash 3.2.)
 name_P="$published" name_B="$branch" name_S=hive-state
@@ -115,9 +128,13 @@ done
 gitc cat-file -e "$local_P:hive/project.json" 2>/dev/null || stop "$published holds no hive/project.json: your AI writes the project's files first"
 caller="$(gitc cat-file blob "$local_P:.github/workflows/hive.yml" 2>/dev/null)" || stop "$published holds no .github/workflows/hive.yml: your AI writes the project's files first"
 case "$caller" in *@0000000000000000000000000000000000000000*) stop "the caller on $published still names forty zeros: your AI writes the pin (the hive's commit) first" ;; esac
+pin="$(printf '%s\n' "$caller" | grep -o -i -E 'bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@[^[:space:]]*' | sed 's/.*@//' | LC_ALL=C sort -u)"
+[[ "$pin" =~ ^[0-9a-f]{40}$ ]] || stop "the caller on $published names the hive by other than one commit of forty hexadecimal digits: $(shown "$(printf '%s' "$pin" | tr '\n' ' ')")"
 gitc merge-base --is-ancestor "$local_P" "$local_B" || stop "$branch, in the clone, is not made from $published: your AI makes it from $published"
 
 # ---- what GitHub holds ------------------------------------------------------------------------------------------------
+said_pin="$(api --method GET "repos/Bee-ruche/hive/compare/$pin...main" --jq .status)" || stop "the hive's commit the caller names ($pin) could not be read on GitHub: $(said_gh)"
+case "$said_pin" in ahead|identical) ;; *) stop "the hive's commit the caller names ($pin) is not on the hive's main: your AI pins a commit of it" ;; esac
 login="$(api --method GET user --jq .login)" || stop "gh is not signed in (gh auth login --scopes workflow, in your own terminal): $(said_gh)"
 [[ "$login" =~ ^[A-Za-z0-9-]{1,39}$ ]] || stop "gh's account does not read"
 exists=""
@@ -162,7 +179,8 @@ brings() {  # brings ROLE
     echo "       $commits commit(s), $files file(s)"
   fi
 }
-echo "On $project, with the gh of this terminal (signed in as $login), from the clone $clone:"
+{  # (the list, kept to be shown at the terminal too: in this shell, so that a stop in it stops here)
+echo "On $project, with the gh of this terminal (signed in as $login), from the clone $(shown "$clone"):"
 step=0
 item() { step=$((step + 1)); echo "  $step. $1"; }
 [ -n "$exists" ] || item "make the repository $project on GitHub, public"
@@ -174,10 +192,14 @@ for role in P B S; do
     *) echo "     ($name is on GitHub already)"; continue ;;
   esac
   if [ "$role" = P ]; then
-    for flow in $(gitc ls-tree --name-only "$mine" .github/workflows/ | LC_ALL=C tr -c 'A-Za-z0-9._/\n-' '?'); do
-      echo "       $(shown "$flow"):"
-      gitc cat-file blob "$mine:$flow" 2>/dev/null | sed -n 's/^[[:space:]-]*uses:[[:space:]]*//p' | LC_ALL=C tr -c ' -~\n' '?' | head -n 20 | sed 's/^/         uses /'
-    done
+    # Every workflow GitHub will run, shown whole (its lines, printable ASCII alone): names of another shape refused.
+    gitc ls-tree -z --name-only "$mine" .github/workflows/ > "$scratch/flows" || stop "the published branch's workflows could not be listed"
+    while IFS= read -r -d '' flow; do
+      [[ "$flow" =~ ^\.github/workflows/[A-Za-z0-9._-]{1,100}\.ya?ml$ ]] || stop "a workflow's name of another shape on $published: $(shown "$flow")"
+      gitc cat-file blob "$mine:$flow" > "$scratch/flow" 2>/dev/null || stop "the workflow $flow could not be read"
+      echo "       $flow, whole ($(wc -l < "$scratch/flow" | tr -d ' ') lines):"
+      LC_ALL=C tr -c ' -~\n' '?' < "$scratch/flow" | sed 's/^/         | /'
+    done < "$scratch/flows"
   fi
 done
 item "set the repository's settings (settings.sh), as follows:"
@@ -201,7 +223,10 @@ item "bring $branch to $published (moved forward, never forced)"
 item "set the settings again: $published's rule then requires the check \"$check\""
 item "start the first run (hive.yml on $published), unless a run has written hive-state since this push, and wait for it ($((WAIT / 60)) minutes at most)"
 echo "Then everything is read back. Nothing is ever forced or deleted but the branch $UNPAUSE it makes."
+} > "$scratch/list"
+cat "$scratch/list"
 { exec 3<> /dev/tty; } 2> /dev/null || stop "it asks the person's own yes, typed at their terminal, and there is none here: the person runs this command in their own terminal (a yes an AI relays is not one)"
+[ -t 1 ] || cat "$scratch/list" >&3  # (the person sees what they answer, even where this command's output goes elsewhere)
 printf 'Type yes to do all of it: ' >&3
 answer=""
 IFS= read -r -t 600 answer <&3 || answer=""
@@ -374,14 +399,20 @@ if [ -z "$push_S" ]; then
   fi
 fi
 runs_known() { api --method GET "repos/$project/actions/workflows/hive.yml/runs?event=workflow_dispatch&per_page=50" --jq '[.workflow_runs[].id | tostring] | join(" ")'; }
-before="$(runs_known)" || before=""
-tries=0
-until api --method POST "repos/$project/actions/workflows/hive.yml/dispatches" -f "ref=$published" > /dev/null; do
-  tries=$((tries + 1))
-  [ "$tries" -lt 5 ] || halt "the first run could not be started: $(said_gh)"
-  sleep "$PAUSE"  # (a workflow pushed a moment ago: GitHub may not know it yet)
-done
-did "the first run started"
+before="$(runs_known)" || halt "the project's runs could not be read: $(said_gh)"
+if [ -n "$before" ]; then
+  # (a first run an earlier launch started, before it wrote hive-state: waited for, never started twice)
+  say NOTE "a run started by hand is there already: the newest waited for, no other started"
+  case "$before" in *" "*) before="${before#* }" ;; *) before="" ;; esac  # (the newest left out of those known: the one waited for)
+else
+  tries=0
+  until api --method POST "repos/$project/actions/workflows/hive.yml/dispatches" -f "ref=$published" > /dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 5 ] || halt "the first run could not be started: $(said_gh)"
+    sleep "$PAUSE"  # (a workflow pushed a moment ago: GitHub may not know it yet)
+  done
+  did "the first run started"
+fi
 deadline=$(( $(now_s) + WAIT ))
 while :; do
   run="$(api --method GET "repos/$project/actions/workflows/hive.yml/runs?event=workflow_dispatch&per_page=50" \

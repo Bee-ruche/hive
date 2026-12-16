@@ -36132,6 +36132,8 @@ class TestTheLaunch(unittest.TestCase):
     MORE = r"""
 if bare == "user" and method == "GET":
     answer({"login": state.get("login", "Owner")})
+if bare.startswith("repos/Bee-ruche/hive/compare/"):  # (the pin, on the hive's main or not)
+    answer({"status": state.get("pin_status", "ahead")})
 if bare == "user/repos" and method == "POST":
     state["exists"] = True
     answer({"full_name": state["repo"]})
@@ -36381,7 +36383,8 @@ if bare == repo and method == "GET":''')
         sourced = [shutil.which("bash"), "-c", f"launch_yes=given; set -- {self.P}; . {shlex.quote(str(REGISTRY / 'tools/hive/settings.sh'))}"]
         ran = subprocess.run(sourced, env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, start_new_session=True)
         self.assertEqual(ran.returncode, 2, (ran.stdout, ran.stderr))
-        self.assertIn("it runs at the person's own terminal, and there is none here", ran.stderr)
+        self.assertIn("it asks the person's own yes, typed at their terminal, and there is none here", ran.stderr,
+                      "sourced by another shell than launch.sh: its own yes asked, as run as a command")
         self.assertEqual(self.writes(), [])
 
     def test_what_it_refuses_before_the_yes(self):
@@ -36408,6 +36411,61 @@ if bare == repo and method == "GET":''')
             self.assertIn(said, self.launch(*argv)[2])
         self.assertEqual((self.writes(), self.pushes()), ([], []))
 
+    def test_what_would_show_other_objects_than_those_pushed_is_refused(self):
+        """A replacement ref, a graft or a shallow clone would make the list show other objects than those the bundle pushes;
+        a partial clone fetches as it reads; a workflow's name of another shape; a pin off the hive's main or not one commit."""
+        git = lambda *a: sh(self.real_git, *a, cwd=self.clone)  # noqa: E731
+        main = git("rev-parse", "main").stdout.strip()
+        state_ = git("rev-parse", "hive-state").stdout.strip()
+        cases = (("replace", lambda: git("replace", main, state_), "the clone holds replacement refs"),
+                 ("graft", lambda: (self.clone / ".git/info").mkdir(exist_ok=True) or (self.clone / ".git/info/grafts").write_text(main + "\n"),
+                  "the clone holds info/grafts"),
+                 ("shallow", lambda: (self.clone / ".git/shallow").write_text(main + "\n"), "the clone holds shallow"),
+                 ("partial", lambda: git("config", "extensions.partialClone", "origin"), "the clone is a partial one"))
+        for name, make, said in cases:
+            with self.subTest(name):
+                self.make_clone(self.FILE)
+                make()
+                code, out, err = self.launch()
+                self.assertEqual(code, 2, (out, err))
+                self.assertIn(said, err)
+        self.make_clone(self.FILE)
+        (self.clone / ".github/workflows/a b.yml").write_text("on: push\n")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "another")
+        git("branch", "-f", "hive", "main")
+        self.assertIn("a workflow's name of another shape", self.launch()[2])
+        self.make_clone(self.FILE, pin="b" * 39 + "Z")
+        self.assertIn("names the hive by other than one commit of forty hexadecimal digits", self.launch()[2])
+        self.make_clone(self.FILE)
+        state = self.github()
+        state["pin_status"] = "diverged"
+        self.github(state)
+        self.assertIn("is not on the hive's main", self.launch()[2])
+        self.assertEqual((self.writes(), self.pushes()), ([], []))
+
+    def test_settings_sh_read_by_another_shell_than_launch_sh_asks_its_own_yes(self):
+        """(the builder's read of #166: a shell that set launch_yes and sourced settings.sh, at a terminal, skipped the yes)"""
+        state = self.github()
+        state.update(exists=True, default="main", branches=["main", "hive", "hive-state"], files={"main": json.loads(self.FILE)})
+        self.github(state)
+        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "FAKE": str(self.tmp)}
+        script = shlex.quote(str(REGISTRY / "tools/hive/settings.sh"))
+        for how in (f"launch_yes=given; set -- {self.P}; . {script}", f"launch_yes=given; settings() ( set -- {self.P}; . {script} ); settings"):
+            with self.subTest(how=how):
+                code, out, err = on_tty([shutil.which("bash"), "-c", how], env, "no\n")
+                self.assertEqual((code, err.strip()), (2, "settings.sh: not confirmed: nothing changed"), out)
+        self.assertEqual(self.writes(), [])
+
+    def test_a_first_run_an_earlier_launch_started_is_waited_for_never_started_twice(self):
+        state = self.github()
+        state["dispatched"] = ["main"]  # (a run started by hand, before hive-state was written)
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("NOTE a run started by hand is there already: the newest waited for, no other started", out)
+        self.assertEqual(self.github()["dispatched"], ["main"])
+
     def test_a_clone_that_borrows_another_store_is_refused(self):
         (self.clone / ".git/objects/info").mkdir(parents=True, exist_ok=True)
         (self.clone / ".git/objects/info/alternates").write_text("/elsewhere/objects\n")
@@ -36424,8 +36482,9 @@ if bare == repo and method == "GET":''')
         code, out, err = self.launch(answer="no\n")
         self.assertEqual(code, 2, (out, err))
         self.assertIn("       2 commit(s), 3 file(s)\n", out)
-        self.assertIn("       .github/workflows/extra.yml:\n         uses someone/else@v1\n", out)
-        self.assertIn("         uses Bee-ruche/hive/.github/workflows/run.yml@" + "a" * 40, out)
+        self.assertIn("       .github/workflows/extra.yml, whole (4 lines):\n         | jobs:\n         |   x:\n         |     steps:\n"
+                      "         |       - uses: someone/else@v1\n", out, "every workflow GitHub will run, shown whole")
+        self.assertIn("         |     uses: Bee-ruche/hive/.github/workflows/run.yml@" + "a" * 40, out)
         self.assertIn("(« more ??? words »)", out, "printable ASCII alone: no reordering mark")
 
     def test_a_ruleset_holding_what_the_list_did_not_show_stops_the_settings(self):
