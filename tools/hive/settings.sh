@@ -18,7 +18,8 @@
 # its guide, which forbids it), then sets, with that gh:
 #   - GitHub's default branch: the published branch;
 #   - « hive: other branches »: every branch but the published one, the hive's branch, hive-state, publish/*, cutter/*,
-#     revert/* and the owner's own hive-own/**: their creation, update and deletion restricted, the Repository admin role in its
+#     revert/*, the owner's own hive-own/** and hive-pr/** (the branches the architect's guide and launch.sh push for their
+#     own pull requests: never through the admin's bypass): their creation, update and deletion restricted, the Repository admin role in its
 #     bypass list (a personal repository's bypass list takes roles alone);
 #   - « hive: the hive's branches »: the hive's branch and hive-state, no force-push, no deletion (the run writes them);
 #   - « hive: tags »: the creation of tags restricted, the Repository admin role in its bypass list;
@@ -125,7 +126,7 @@ for one in A B C D; do
   case "$same" in *" "*" "*) stop "several rulesets are named \"$name\", with the target $(target_of "$one") (ids$same): delete the one you do not keep (gh api -X DELETE repos/$project/rulesets/<its id>), then run this again" ;; esac
 done
 ADMIN='{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}'
-printf '%s' "{\"name\":\"$A\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[$ADMIN],\"conditions\":{\"ref_name\":{\"include\":[\"~ALL\"],\"exclude\":[\"refs/heads/$published\",\"refs/heads/$branch\",\"refs/heads/hive-state\",\"refs/heads/publish/*\",\"refs/heads/cutter/*\",\"refs/heads/revert/*\",\"refs/heads/hive-own/**\"]}},\"rules\":[{\"type\":\"creation\"},{\"type\":\"update\"},{\"type\":\"deletion\"}]}" > "$scratch/A"
+printf '%s' "{\"name\":\"$A\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[$ADMIN],\"conditions\":{\"ref_name\":{\"include\":[\"~ALL\"],\"exclude\":[\"refs/heads/$published\",\"refs/heads/$branch\",\"refs/heads/hive-state\",\"refs/heads/publish/*\",\"refs/heads/cutter/*\",\"refs/heads/revert/*\",\"refs/heads/hive-own/**\",\"refs/heads/hive-pr/**\"]}},\"rules\":[{\"type\":\"creation\"},{\"type\":\"update\"},{\"type\":\"deletion\"}]}" > "$scratch/A"
 printf '%s' "{\"name\":\"$B\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[],\"conditions\":{\"ref_name\":{\"include\":[\"refs/heads/$branch\",\"refs/heads/hive-state\"],\"exclude\":[]}},\"rules\":[{\"type\":\"non_fast_forward\"},{\"type\":\"deletion\"}]}" > "$scratch/B"
 printf '%s' "{\"name\":\"$C\",\"target\":\"tag\",\"enforcement\":\"active\",\"bypass_actors\":[$ADMIN],\"conditions\":{\"ref_name\":{\"include\":[\"~ALL\"],\"exclude\":[]}},\"rules\":[{\"type\":\"creation\"}]}" > "$scratch/C"
 # The published branch's ruleset, made before: what of it this script keeps is read first (the check already required,
@@ -166,7 +167,7 @@ printf '%s' "{\"name\":\"$D\",\"target\":\"branch\",\"enforcement\":\"active\",\
 joined() { local IFS=,; printf '%s' "$*"; }
 sorted() { printf '%s\n' "$@" | LC_ALL=C sort | { local all=() one; while IFS= read -r one; do all+=("$one"); done; joined "${all[@]}"; }; }
 CANON='[.name, .target, .enforcement, (.conditions.ref_name.include|sort|join(",")), ((.conditions.ref_name.exclude // [])|sort|join(",")), ([.rules[].type]|sort|join(",")), ([(.bypass_actors // [])[] | "\(.actor_type):\(.actor_id):\(.bypass_mode)"]|sort|join(",")), ([.rules[] | select(.type=="required_status_checks") | .parameters | "strict=\(.strict_required_status_checks_policy // false):create=\(.do_not_enforce_on_create // false):" + ([(.required_status_checks // [])[] | "\(.context)@\(.integration_id // "any")"]|sort|join(","))] | join("")), ([.rules[] | select(.type=="pull_request") | .parameters as $p | (["dismiss_stale_reviews_on_push","require_code_owner_review","require_last_push_approval","required_approving_review_count","required_review_thread_resolution"] | map("\(.)=\($p[.])")) + ["reviewers=\(($p.required_reviewers // []) | length)", "merges=" + (($p.allowed_merge_methods // ["merge","rebase","squash"]) | sort | join(","))] | join(";")] | join(""))] | join("|")'
-expect_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$branch" refs/heads/hive-state 'refs/heads/publish/*' 'refs/heads/cutter/*' 'refs/heads/revert/*' 'refs/heads/hive-own/**')|creation,deletion,update|RepositoryRole:5:always||"
+expect_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$branch" refs/heads/hive-state 'refs/heads/publish/*' 'refs/heads/cutter/*' 'refs/heads/revert/*' 'refs/heads/hive-own/**' 'refs/heads/hive-pr/**')|creation,deletion,update|RepositoryRole:5:always||"
 expect_B="$B|branch|active|$(sorted "refs/heads/$branch" refs/heads/hive-state)||deletion,non_fast_forward|||"
 expect_C="$C|tag|active|~ALL||creation|RepositoryRole:5:always||"
 expect_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request ${required:+required_status_checks})||${required:+strict=$strict:create=false:$check@$app}|dismiss_stale_reviews_on_push=false;require_code_owner_review=false;require_last_push_approval=false;required_approving_review_count=0;required_review_thread_resolution=false;reviewers=0;merges=$methods"
@@ -191,7 +192,7 @@ for one in A B C D; do
     else unseen="$unseen \"$name\""; echo "  - the ruleset \"$name\" ($number), REPLACED WHOLE: what it holds now and these do not set (a rule, a bypass, a check or a pull request's setting added since) is dropped. It reads now: $(shown_whole "$reads")"; fi
   fi
   case "$one" in
-    A) echo "      every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/* and hive-own/**: creation, update and deletion restricted; bypass: Repository admin (an account with the write role alone pushes only to the branches left out)" ;;
+    A) echo "      every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/*, hive-own/** and hive-pr/** (the architect's guide's own pull requests): creation, update and deletion restricted; bypass: Repository admin (an account with the write role alone pushes only to the branches left out)" ;;
     B) echo "      $branch and hive-state: no force-push, no deletion; no bypass" ;;
     C) echo "      every tag: creation restricted; bypass: Repository admin" ;;
     D) echo "      $published: changed by pull request (no approval asked), no deletion, no force-push; no bypass: you merge your own pull requests plainly"

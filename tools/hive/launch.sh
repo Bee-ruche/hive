@@ -18,7 +18,9 @@
 #      list did not show;
 #   4. waits for the judge check on the published branch's newest commit (30 minutes at most): on a failure it stops,
 #      and nothing below is done;
-#   5. lifts the pause: a pull request of its own, from a branch it makes (hive-unpause), that changes the one line
+#   5. lifts the pause: a pull request of its own, from a branch it makes (hive-pr/unpause, under the guide's own prefix,
+#      which settings.sh leaves out of « hive: other branches »: no push of it goes through the admin's bypass), that
+#      changes the one line
 #      "paused": true of hive/project.json to false and nothing else, read back before it is merged; merged plainly, at
 #      its head, once its check is green; its branch deleted. A branch or a pull request it left on a stop is taken up
 #      again where it reads as that change, and refused otherwise;
@@ -67,12 +69,12 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$clone" ] || stop "--clone <path>: the clone of the project your AI prepared"
-UNPAUSE=hive-unpause
+UNPAUSE=hive-pr/unpause  # (under hive-pr/, the branches the guide and this script push for their own pull requests)
 branch_name() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ && ! "$1" =~ \.\. && ! "$1" =~ // && ! "$1" =~ /$ && ! "$1" =~ \.lock$ && ! "$1" =~ /\. ]] \
-    && [ "$1" != "$UNPAUSE" ]
+    && [[ ! "$1" =~ ^hive-pr/ ]]
 }
-branch_name "$published" && branch_name "$branch" || stop "--published, --branch: a branch's name, other than $UNPAUSE (this script's own)"
+branch_name "$published" && branch_name "$branch" || stop "--published, --branch: a branch's name, none under hive-pr/ (the guide's own, and this script's $UNPAUSE)"
 [ "$published" != "$branch" ] && [ "$published" != hive-state ] && [ "$branch" != hive-state ] || stop "the published branch, the hive's branch and hive-state are three branches"
 named='^[A-Za-z0-9][A-Za-z0-9 ._/()-]{0,99}$'
 [[ "$check" =~ $named ]] || stop "--check: a check's name"
@@ -216,8 +218,8 @@ else
   echo "     - the default branch: $published"
   echo "     - rulesets made, or set again as they are (a ruleset of these names that holds anything else stops it: run"
   echo "       settings.sh alone to see what it would replace):"
-  echo "       « hive: other branches » (every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/* and"
-  echo "       hive-own/**: creation, update and deletion restricted; bypass: Repository admin), « hive: the hive's branches »"
+  echo "       « hive: other branches » (every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/*,"
+  echo "       hive-own/** and hive-pr/**: creation, update and deletion restricted; bypass: Repository admin), « hive: the hive's branches »"
   echo "       ($branch and hive-state: no force-push, no deletion), « hive: tags » (creation restricted; bypass: Repository"
   echo "       admin), « hive: the published branch » ($published: by pull request, no deletion, no force-push, no bypass)"
   echo "     - the Actions settings read, not changed"
@@ -390,10 +392,14 @@ settings; code=$?
 [ "$code" -eq 0 ] || halt "settings.sh ended with $code (its lines above say what)"
 did "the check required on $published"
 
-# ---- 8. the first run: none when a run has written hive-state since its push (its feed there, its commit moved on) ---------
-failed_here="$(api --method GET "repos/$project/actions/workflows/hive.yml/runs?event=workflow_dispatch&per_page=50" \
-  --jq '[.workflow_runs[] | select(.head_sha == "'"$head"'" and .status == "completed" and .conclusion != "success")] | length')" || failed_here=0
-if [ -z "$push_S" ] && [ "$failed_here" = 0 ]; then
+# ---- 8. the first run: none when a run at this very commit ended well and has written hive-state since its push (its feed
+# there, its commit moved on): a run at an older commit of the published branch exercised neither the pause lifted, nor the
+# workflows, nor the pin of this one (lot K's read). The runs read, or no shortcut: a question that failed never skips it.
+runs_here="$(api --method GET "repos/$project/actions/workflows/hive.yml/runs?event=workflow_dispatch&per_page=50" \
+  --jq '[.workflow_runs[] | select(.head_sha == "'"$head"'" and .status == "completed")] | [([.[] | select(.conclusion != "success")] | length), ([.[] | select(.conclusion == "success")] | length)] | map(tostring) | join(" ")')" || runs_here=""
+failed_here=1 succeeded_here=0
+[[ "$runs_here" =~ ^([0-9]{1,3})\ ([0-9]{1,3})$ ]] && failed_here="${BASH_REMATCH[1]}" succeeded_here="${BASH_REMATCH[2]}"
+if [ -z "$push_S" ] && [ "$failed_here" = 0 ] && [ "$succeeded_here" != 0 ]; then
   if api --method GET "repos/$project/contents/feed.json?ref=hive-state" --jq .sha > /dev/null; then ran_before=1
   elif gone; then ran_before=""
   else halt "hive-state's feed could not be read: $(said_gh)"; fi

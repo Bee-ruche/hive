@@ -13451,8 +13451,12 @@ def doctor_github(path):
 
 
 # The branches the hive's tools make on the project's repository, each read as a name of its kind against the repository's
-# rulesets (doctor_rulesets): publish.sh's (an architect working alone, docs/architect.md, "Working alone") and the cutter's.
-HIVE_MADE_BRANCHES = (("publish/*", "refs/heads/publish/" + "0" * 40, "publish.sh"), ("cutter/*", "refs/heads/cutter/" + "0" * 40, "the cutter"))
+# rulesets (doctor_rulesets): publish.sh's (an architect working alone, docs/architect.md, "Working alone"), the cutter's,
+# and those the architect's guide and launch.sh push for their own pull requests (GUIDE_PREFIX: trial 1 pushed one past
+# « hive: other branches » through the owner's admin bypass, which GitHub said in the push's output).
+GUIDE_PREFIX = "hive-pr/"
+HIVE_MADE_BRANCHES = (("publish/*", "refs/heads/publish/" + "0" * 40, "publish.sh"), ("cutter/*", "refs/heads/cutter/" + "0" * 40, "the cutter"),
+                      (GUIDE_PREFIX + "**", "refs/heads/" + GUIDE_PREFIX + "doctor-probe", "the architect's guide"))
 RULESET_BLOCKS = ("creation", "deletion")  # the rules that stop a branch being made, or removed once merged
 RULESETS_READ_MOST = 20  # the rulesets the doctor reads one by one (GitHub answers 60 questions an hour with no account)
 RULESETS_PAGE = 100  # one page of GitHub's list: a list that fills it may hold more
@@ -13544,13 +13548,13 @@ def doctor_rulesets(out, seen):
     if found:
         out.say("NOTE", "rulesets-branches", "; ".join(found) + ": GitHub refuses the branch the hive's tool makes, unless the account that "
                 "makes it is in that ruleset's bypass list, which GitHub shows its admins alone (the doctor cannot see it, and says this "
-                "line while the rule covers them). Leave " + " and ".join(f"refs/heads/{branches}" for branches, _, _ in HIVE_MADE_BRANCHES)
+                "line while the rule covers them). Leave " + ", ".join(f"refs/heads/{branches}" for branches, _, _ in HIVE_MADE_BRANCHES)
                 + f" out of that ruleset, in its exclusions ({WHO_PUSHES})")
     for said in unread:
         out.say("CANNOT", "rulesets-branches", said)
     if not found and not unread:
         out.say("OK", "rulesets-branches", f"{len(active)} active ruleset(s) on branches read: none restricts the creation or deletion of "
-                + " or ".join(branches for branches, _, _ in HIVE_MADE_BRANCHES))
+                + ", ".join(branches for branches, _, _ in HIVE_MADE_BRANCHES))
 
 
 # The repository's settings on GitHub (docs/hosting.md, "The repository's settings"), read by the doctor with --network
@@ -13691,7 +13695,7 @@ def doctor_branch_rules(out, seen, repository, published, fix):
     lacking = [rule for rule in OTHER_BRANCH_RULES if rule not in applied["other"]]
     if lacking:
         wrong.append(f"no active ruleset restricts the {', '.join(lacking)} of a branch the hive does not name (any branch but {published}, "
-                     f"{branch}, {STATE_BRANCH}, publish/* and cutter/*)")
+                     f"{branch}, {STATE_BRANCH}, publish/*, cutter/*, revert/*, {OWN_PREFIX}** and {GUIDE_PREFIX}**)")
     else:
         said.append("other branches: creation, update and deletion restricted")
     for name in ("branch", "state"):
