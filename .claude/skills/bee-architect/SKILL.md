@@ -97,7 +97,9 @@ an account younger than its age floor (90 days). In substance:
 4. **The controller** (an hour or two). You write its configuration and the private check; its orders and its
    watchdog went with the launch's push already. Their hands, each in a terminal of theirs: the check's self-test (one
    command: right on an accepted commit, wrong on a copy one digit wrong), `controller.sh set` with its own typed yes
-   (it names the check and prints the scheduler's line), and that one line for their machine's scheduler.
+   (it names the check and prints the scheduler's line), and that one line for their machine's scheduler. Then, once
+   the self-test held, their merge of the pull request you prepare that lets the controller publish alone (`publish`
+   yes): until then nothing is published.
 5. **Opening** (about 15 minutes). Their decision alone: invite people they name, or open to any account. Their
    hands: one « oui », then their own merge of the pull request you prepare (you never merge it; until they do, the
    step waits for their merge). An open project refuses accounts younger than its age floor (90 days): they tell the
@@ -1255,10 +1257,27 @@ install it.
    It runs the check as the tick runs it on that commit (`PASS ok`), then on a copy one digit wrong of a unit's file the
    commit changes, made as a local commit of the check's own clone, pushed nowhere and with no address rewritten
    (`FAIL unit-differs`), and says whether both held. Its first build of the sandbox's image takes minutes, which this
-   run spends once, before any tick. A check copied from an older skeleton has no self-test: copy the skeleton again
+   run spends once, before any tick. When both held, it records so, for those very bytes of the check
+   (`~/.hive/controller/<owner>__<name>.check-proven`), and `bash ~/.hive/controller/hive/tools/hive/controller.sh show
+   <owner/name>`, which you may run (it reads, and changes nothing), says « Your private check is PROVEN » while the check
+   is the one it proved: then the proof is made, and you never make it again, nor a wrong copy of your own. « NOT PROVEN »,
+   or a record of other bytes, is the person's self-test to run (again). The record is a guard against redoing it, not
+   the person's word: it stands for no « oui ». A check copied from an older skeleton has no self-test: copy the skeleton again
    and fill it. A kind the skeleton does not yet serve (`docs/controller.md` says which) gets a check written by hand
-   to the same contract. Then propose `publish: yes` by a second pull request on the orders, which
-   the person merges or not. Without a check, `publish` stays `no` and every acceptance is told to the person.
+   to the same contract.
+
+   **Publishing: the second pull request, the one way.** Once the check is proven, propose `publish: yes` by a second
+   pull request on the orders, `hive/controller.json` alone, its one line changed: say back what it lets the controller
+   do (publish to `<published>`, and merge there, the work its own check and its reviewer passed, with no person reading
+   it first; for a project open to any account, strangers' work too), ask their « oui », and give them its merge
+   command (they merge it, never you: a change of the orders). That pull request is the way to publish under a
+   controller. While `publish` is `no`, the tick runs no private check, `publish.sh` refuses every commit
+   (`REFUSED … state=unchecked`, its words naming this pull request), and due's `accept`, `publish` and `sync` items say
+   the same: tell the person so, and propose this pull request, whenever publishing comes up. Never propose
+   `controller.sh release` for it: release is the person's, at their terminal, for a commit a check failed or the
+   reviewer held that they read, and it skips both. Once the person merges it, the next tick wakes the acceptances the
+   orders held by itself (no `controller.sh retry`), checks the newest and, its check and its reviewer passing, publishes
+   it. Without a check, `publish` stays `no` and every acceptance is told to the person.
 5. **The schedule**, in the cheapest mode the machine offers (`docs/controller.md`, "The schedule": the entries of
    cron, launchd and the Task Scheduler, word for word):
    - **the system's scheduler and a headless AI** (a quiet tick costs no model call): print the one entry for the

@@ -1,6 +1,7 @@
 # The action each fixture's first DUE line asks of the session: <fixture> <item> <words its row of docs/controller.md holds>
 # (tools/hive/test_hive.py, TestTheControllerTable, holds every fixture to its row; « - » for a fixture with no DUE line)
 accept-failed.out accept revert.sh --project <owner/name> --sha <commit>
+accept-held.out accept waits for the person's pull request that sets `publish` yes
 accept.out accept role.sh reviewer --project <owner/name> --commit <commit>
 backlog.out backlog role.sh cutter --project <owner/name> --item backlog
 cut.out cut cutter.sh merge --merge

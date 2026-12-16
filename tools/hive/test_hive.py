@@ -31150,6 +31150,32 @@ class TestWhatIsDue(Base):
         self.synced()
         self.assertEqual(self.due("--since", "2")[0], 0, "published and brought back: nothing due")
 
+    def test_under_the_orders_publish_no_the_items_of_a_publication_name_the_pull_request_that_sets_publish_yes(self):
+        """Trial 1: nothing reminded anyone that the way to publish under a controller held by publish no is the person's
+        pull request that sets publish yes, once the check is proven, and an AI proposed controller.sh release. due reads
+        the orders where the published branch holds them: under publish no, the accept, publish and sync items say the way
+        (told, the HELD line says it too); orders that do not read, or none, leave the hints as they were."""
+        self.quiet_project()
+        commit = self.accepted_commit()
+        self.state_branch(self.verdict("toy-0001", commit), {"generated_at": NOW})
+        hint = lambda lines, level, item: next(line.split(": ", 1)[1] for line in lines if line.startswith(f"{level} {item} "))  # noqa: E731
+        self.assertTrue(hint(self.due()[1], "DUE", "accept").startswith("the private check of the hive's branch at this commit"))
+        for raw, held in ((json.dumps({"publish": "no", "cut": "yes"}), True), ("{", False), (json.dumps({"publish": "yes"}), False)):
+            with self.subTest(orders=raw):
+                self.published_file("hive/controller.json", raw + "\n")
+                code, lines = self.due()
+                self.assertEqual(code, hive.DUE_ACT, lines)
+                self.assertEqual(hint(lines, "DUE", "accept") == hive.DUE_PUBLISH_NO, held, lines)
+                self.assertEqual(hint(lines, "DUE", "sync").endswith(hive.DUE_SYNC_NO), held, lines)
+                if held:
+                    told = self.due("--told", f"accept:{commit[:12]}")[1]
+                    self.assertEqual(hint(told, "HELD", "accept"), hive.DUE_PUBLISH_NO, "told, it still says the way")
+        for said in ("pull request that sets publish yes", "the person merges", "Not controller.sh release"):
+            self.assertIn(said, hive.DUE_PUBLISH_NO)
+        fixture = (REGISTRY / "tools/hive/controller-fixtures/accept-held.out").read_text()
+        self.assertEqual(re.search(r"(?m)^DUE accept [^:]*: (.*)$", fixture.replace("accept:", "accept;")).group(1), hive.DUE_PUBLISH_NO,
+                         "the fixture the table is rehearsed on says due's own words")
+
     def test_the_lines_print_no_word_a_member_or_a_candidate_wrote(self):
         self.quiet_project()
         commit = self.accepted_commit()
@@ -31829,6 +31855,25 @@ sys.exit(done.returncode)
         unanswered = {**world, f"GET repos/{self.P}/contents/hive/controller.json?ref=stable": {"__error__": "gh: Server Error (HTTP 502)"}}
         self.assertEqual(self.publish(unanswered, "--project", self.P, "--sha", S)[1].split(":")[0],
                          f"CANNOT publish commit={S} state=controller-unread", "GitHub not saying whether there is a controller: no publication")
+
+    def test_under_publish_no_its_refusal_names_the_pull_request_that_sets_publish_yes_never_a_release(self):
+        """Trial 1: under the orders' publish no the tick runs no private check, so « the next tick checks it » was false,
+        and the architect's AI proposed controller.sh release, which skips the check and the reviewer. The refusal says the
+        way: the person's pull request that sets publish yes, once the check is proven."""
+        S = self.S
+        world = self.world(**{f"GET repos/{self.P}/compare/{self.PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 1,
+                                                                             "commits": [{"sha": S}]}})
+        conf = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n"}
+        for orders, named in (("publish=no\nrevert=yes\n", True), ("publish=yes\nrevert=yes\n", False), (None, False)):
+            with self.subTest(orders=orders):
+                files = {**conf, **({"bee-ruche__toy.seen/orders": orders} if orders is not None else {})}
+                code, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller=files)
+                self.assertEqual((code, said.split(":")[0]), (2, f"REFUSED publish commit={S} state=unchecked"), said)
+                self.assertEqual("a pull request that sets \"publish\": \"yes\" in hive/controller.json" in said, named, said)
+                self.assertEqual("the next tick checks it" in said, not named, "never a promise no tick keeps")
+                if named:
+                    self.assertIn("Not controller.sh release: it is for a commit a check failed or the reviewer held", said)
+                self.assertEqual(self.writes(asked), [], "nothing opened")
 
     def test_it_opens_the_branch_and_the_pull_request_at_the_commit_given(self):
         code, said, asked = self.publish(self.world(), "--project", self.P, "--sha", self.S)
@@ -33171,6 +33216,62 @@ print("{}")
         self.assertEqual((self.tmp / "due.log").read_text().count("--daily"), 1, "once a day")
         self.assertEqual(len(self.file("journal").splitlines()), 2)
         self.assertEqual({entry["args"][3] for entry in map(json.loads, (self.tmp / "gh.log").read_text().splitlines())}, {"user"})
+
+    def test_a_change_of_the_orders_wakes_the_items_they_held_in_that_very_tick(self):
+        """Trial 1: an acceptance told under publish no stayed told once publish became yes, until controller.sh retry. The
+        tick keeps the orders it read (.orders-last); when they change, the told keys of the items a changed order governs
+        are taken out of due's arguments in that tick, written to .args, and the journal says so. Other keys stay told."""
+        accept, pin, backlog = "accept:" + "a" * 12, "pin:advised:" + "b" * 12, "backlog:4:1"
+        told_new = self.dir / "bee-ruche__toy.told-new"
+        more = {"FAKE_ORDERS": json.dumps({"publish": "no"}), "FAKE_KEEP_TOLD": "1"}
+        self.assertEqual(self.tick(more)[0], 10)
+        self.assertIn("publish=no\n", self.file("orders-last"), "the orders this tick read, kept")
+        told_new.write_text(f"told {accept}\ntold {pin}\ntold {backlog}\n")
+        self.assertEqual(self.tick(more)[0], 10)
+        self.assertEqual(self.file("args"), f"--since 7 --told {accept} --told {pin} --told {backlog}\n")
+        self.assertEqual(self.tick(more)[0], 10)
+        self.assertIn(f"--told {accept}", self.file("args"), "the same orders: nothing taken out")
+        more["FAKE_ORDERS"] = json.dumps({"publish": "yes"})
+        self.assertEqual(self.tick(more)[0], 10)
+        given = (self.tmp / "due.log").read_text().splitlines()[-1]
+        self.assertNotIn(accept, given, "this very due names the acceptance DUE again")
+        self.assertIn(f"--told {pin}", given)
+        self.assertIn(f"--told {backlog}", given)
+        self.assertEqual(self.file("args"), f"--since 7 --told {pin} --told {backlog}\n")
+        self.assertIn("publish=yes\n", self.file("orders-last"))
+        self.assertRegex(self.file("journal"), rf"\S+Z tick orders changed \(publish\): told again to the session: {accept}\n")
+        more["FAKE_ORDERS"] = json.dumps({"publish": "yes", "cut": "no"})
+        self.assertEqual(self.tick(more)[0], 10)
+        self.assertEqual(self.file("args"), f"--since 7 --told {pin}\n", "cut governs the backlog's item")
+        # (a link planted at the record is not followed: removed, and the orders written in its place)
+        (self.dir / "bee-ruche__toy.orders-last").unlink()
+        (self.tmp / "elsewhere").write_text("publish=no\n")
+        (self.dir / "bee-ruche__toy.orders-last").symlink_to(self.tmp / "elsewhere")
+        told_new.write_text(f"told {accept}\n")
+        self.assertEqual(self.tick(more)[0], 10)
+        self.assertEqual((self.tmp / "elsewhere").read_text(), "publish=no\n")
+        self.assertFalse((self.dir / "bee-ruche__toy.orders-last").is_symlink())
+        self.assertIn(f"--told {accept}", self.file("args"), "no record to compare with: nothing taken out")
+
+    def test_the_items_each_order_governs_are_those_the_controllers_table_reads(self):
+        """ORDER_ITEMS in the tick, against docs/controller.md: every order a row of the session's table names, in its
+        orders' cell or its step (« with revert=yes », « --records-cross <order> »), governs that row's items."""
+        tick = (REGISTRY / "tools/hive/controller-tick.sh").read_text()
+        pairs = re.search(r'^ORDER_ITEMS="([^"]*)"$', tick, re.M).group(1).split()
+        held = {pair.split(":")[0]: set(pair.split(":")[1].split(",")) for pair in pairs}
+        self.assertLessEqual(set(held), set(hive.CONTROLLER_ORDERS), "orders hive.py reads")
+        table = (REGISTRY / "docs/controller.md").read_text().split("## What the session does for each item", 1)[1].split("\n## ", 1)[0]
+        found = {}
+        for line in table.splitlines():
+            if not line.startswith("| `"):
+                continue
+            cells = line.split("|")
+            items = re.findall(r"`([a-z][a-z-]*)`", cells[1])
+            named = set(re.findall(r"\b([a-z_]+)=(?:yes|no|ask|daily|off)\b", cells[2] + cells[3]))
+            named |= {"records_cross", "regressions"} if "--records-cross" in cells[3] or "As `backlog`" in cells[3] else set()
+            for order in named & set(hive.CONTROLLER_ORDERS):
+                found.setdefault(order, set()).update(items)
+        self.assertEqual(found, held, "each order, the items its rows name")
 
     def test_the_digest_holds_the_config_and_the_check_each_framed(self):
         first = self.digest()
@@ -34736,14 +34837,27 @@ check_unit() {
         self.assertIn("self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a copy one digit wrong", ran.stdout)
         self.assertRegex(ran.stdout, r"a copy one digit wrong \(byte 21 of port/src/rstrip\.rs, local commit [0-9a-f]{12}\): FAIL unit-differs")
         self.assertEqual(sh("git", "rev-list", "--all", cwd=self.repo).stdout, before, "nothing pushed to the project")
+        # (its record: the proof made, for these very bytes, which controller.sh show reads, so that no session makes it again)
+        record = self.home / ".hive/controller/owner__toy.check-proven"
+        wrong = re.search(r"local commit ([0-9a-f]{12})\): FAIL unit-differs", ran.stdout).group(1)
+        self.assertRegex(record.read_text(), rf"\Aproven at=\S+Z check={hashlib.sha256(self.check.read_bytes()).hexdigest()} commit={accepted} "
+                                             rf"published={self.published} wrong={wrong}[0-9a-f]{{28}}\n\Z")
+        self.assertIn(f"self-test: recorded in {record}", ran.stdout)
         (self.home / ".hive/controller/owner__toy.busy").mkdir()
         ran = run({"FAKE_BY_TREE": source})
         self.assertEqual((ran.returncode, ran.stdout.splitlines()[:1]), (2, ["self-test: a tick of this project runs now (its busy mark): run the "
                                                                             "self-test again once it has ended, or with the schedule off"]))
         (self.home / ".hive/controller/owner__toy.busy").rmdir()
+        self.assertTrue(record.exists(), "a self-test that could not run leaves the record as it was")
         ran = run({})  # (a check that answers the same whatever the unit holds)
         self.assertEqual(ran.returncode, 1, ran.stdout)
         self.assertIn("self-test: FAILED: no copy one digit wrong gave FAIL unit-differs", ran.stdout)
+        self.assertFalse(record.exists(), "a self-test that failed leaves no earlier record standing")
+        (self.tmp / "elsewhere").write_text("kept\n")
+        record.symlink_to(self.tmp / "elsewhere")  # (a link planted at its name: replaced, never followed)
+        self.assertEqual(run({"FAKE_BY_TREE": source}).returncode, 0)
+        self.assertFalse(record.is_symlink())
+        self.assertEqual((self.tmp / "elsewhere").read_text(), "kept\n")
         ran = run({"FAKE_WORD": "differs"})
         self.assertEqual(ran.returncode, 1, ran.stdout)
         self.assertIn("self-test: FAILED: the accepted commit must give PASS ok", ran.stdout)
@@ -35418,6 +35532,35 @@ class TestTheControllerTool(unittest.TestCase):
             self.assertIn(part, out)
         code, out, err = self.tool("digest", self.P)
         self.assertEqual((code, out.splitlines()[0]), (0, f"digest {self.digest()}"))
+        code, out, err = self.tool("show", self.P, tty=False)  # (an AI's shell: no terminal, which says nothing of the config)
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("== its digest now\nshown at your own terminal alone", out)
+        self.assertNotIn("the tick refuses this config", out)
+
+    def test_show_says_whether_the_private_check_is_proven_and_the_way_to_publish_under_publish_no(self):
+        """The self-test's record (private-check.sh --self-test), read against the check the config names now: proven for
+        these bytes, for others, or not at all; and under publish no, the way to publish (the pull request that sets publish
+        yes), never a release."""
+        record = self.dir / "bee-ruche__toy.check-proven"
+        line = lambda sha: f"proven at=2026-12-16T22:00:00Z check={sha} commit={'c' * 40} published={'d' * 40} wrong={'e' * 40}\n"  # noqa: E731
+        record.write_text(line(hashlib.sha256(self.check.read_bytes()).hexdigest()))
+        out = self.tool("show", self.P)[1]
+        self.assertIn(f"Your private check is PROVEN: its self-test gave PASS on {'c' * 12} and FAIL on a copy one digit wrong", out)
+        record.write_text(line("0" * 64))
+        self.assertIn("Your private check's self-test record (2026-12-16T22:00:00Z) is of other bytes than the check", self.tool("show", self.P)[1])
+        record.write_text("proven at=yesterday\n")
+        self.assertIn("Your private check is NOT PROVEN on this machine yet", self.tool("show", self.P)[1])
+        record.unlink()
+        (self.tmp / "elsewhere").write_text(line(hashlib.sha256(self.check.read_bytes()).hexdigest()))
+        record.symlink_to(self.tmp / "elsewhere")
+        self.assertIn("NOT PROVEN", self.tool("show", self.P)[1], "a link at its name is no record")
+        self.assertNotIn("publishes nothing alone", self.tool("show", self.P)[1])
+        self.run_tick(self.P, "--digest", self.digest(), more={"FAKE_ORDERS": json.dumps({"publish": "no"})})
+        out = self.tool("show", self.P)[1]
+        self.assertIn("It publishes nothing alone (publish no)", out)
+        self.assertIn("a pull request that sets \"publish\": \"yes\" in hive/controller.json, which you merge", out)
+        self.conf(private_check=None)
+        self.assertIn("No private check is named in the config", self.tool("show", self.P)[1])
 
 
 class TestTheSettingsGuide(unittest.TestCase):

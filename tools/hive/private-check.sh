@@ -333,13 +333,17 @@ self_test() {  # --self-test <accepted commit> <published>: the check on the acc
   # it one digit wrong, made here as local commits of the check's own clone (never pushed, no address rewritten), it must
   # say FAIL unit-differs. Up to three copies, each a different digit of a unit's file the range changes, from its end (a
   # digit in a comment changes nothing): the first FAIL unit-differs ends it. Prints what it did; 0 when both held.
-  local commit="${1:-}" published="${2:-}" words code said lower clone path mode blob tries=0 offset digit wrong tree scratch
+  local commit="${1:-}" published="${2:-}" words code said lower clone path mode blob tries=0 offset digit wrong tree scratch record bytes
   [ $# -eq 2 ] && [[ "$commit" =~ ^[0-9a-f]{40}$ && "$published" =~ ^[0-9a-f]{40}$ ]] \
     || { echo "self-test: --self-test <accepted commit> <published commit>, each forty hexadecimal digits"; return 2; }
   lower="$(printf '%s' "$PROJECT" | tr '[:upper:]' '[:lower:]')"
   # (The tick's own folder, clone and containers are the check's: never run beside a tick of this project.)
   [ ! -e "$HOME/.hive/controller/${lower/\//__}.busy" ] \
     || { echo "self-test: a tick of this project runs now (its busy mark): run the self-test again once it has ended, or with the schedule off"; return 2; }
+  # (its record, beside the config: the check proven, for these very bytes: read once, now, before anything runs)
+  record="$HOME/.hive/controller/${lower/\//__}.check-proven"
+  bytes="$(sha256_of < "${BASH_SOURCE[0]}")"
+  [[ "$bytes" =~ ^[0-9a-f]{64}$ ]] || { echo "self-test: this check's own bytes could not be read"; return 2; }
   scratch="$(mktemp -d)" || { echo "self-test: no scratch folder"; return 2; }
   trap 'rm -rf "$scratch"' EXIT INT TERM
   words="$scratch/word"
@@ -347,7 +351,7 @@ self_test() {  # --self-test <accepted commit> <published>: the check on the acc
   ( main "$commit" "$published" "$words" ) < /dev/null; code=$?
   said="$(head -n 1 "$words" 2>/dev/null)"
   echo "self-test: the accepted commit ${commit:0:12}: $said (code $code)"
-  [ "$code" = 0 ] && [ "$said" = "PASS ok" ] || { echo "self-test: FAILED: the accepted commit must give PASS ok"; rm -rf "$scratch"; return 1; }
+  [ "$code" = 0 ] && [ "$said" = "PASS ok" ] || { echo "self-test: FAILED: the accepted commit must give PASS ok"; unproven "$record"; rm -rf "$scratch"; return 1; }
   clone="$HOME/.hive/controller/${lower/\//__}.check-clone"
   own() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.hooksPath=/dev/null --git-dir="$clone" "$@"; }
   own -c core.quotePath=false diff --no-renames --name-only -z "$published...$commit" > "$scratch/changed" 2>/dev/null \
@@ -375,6 +379,7 @@ self_test() {  # --self-test <accepted commit> <published>: the check on the acc
       echo "self-test: a copy one digit wrong (byte $offset of $(printf '%s' "$path" | LC_ALL=C tr -c ' -~' '?' | head -c 200), local commit ${wrong:0:12}): $said (code $code)"
       if [ "$code" = 1 ] && [ "$said" = "FAIL unit-differs" ]; then
         echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a copy one digit wrong"
+        proven "$record" "$bytes" "$commit" "$published" "$wrong"
         rm -rf "$scratch"; return 0
       fi
     done
@@ -383,7 +388,24 @@ self_test() {  # --self-test <accepted commit> <published>: the check on the acc
   rm -rf "$scratch"
   [ "$tries" -gt 0 ] || { echo "self-test: no unit's file of the range holds a digit to change: the self-test cannot be made here"; return 2; }
   echo "self-test: FAILED: no copy one digit wrong gave FAIL unit-differs (the digits changed may change nothing the unit computes, a comment's or a data file's: if so, run it on an accepted commit whose unit holds a figure in its code)"
+  unproven "$record"
   return 1
+}
+
+# The self-test's record (docs/controller.md, "The private check, run by the tick"), ~/.hive/controller/<owner>__<name>.check-proven:
+# one line, « proven at=<time> check=<the SHA-256 of the check's bytes> commit=<the accepted commit> published=<its tip>
+# wrong=<the local copy one digit wrong> », written by a rename (a link planted at its name is replaced, never followed),
+# which controller.sh show reads against the check the config names now: the next session does not run the proof again.
+# A self-test that fails takes it out. A guard against redoing work and against error, never a proof the person typed
+# anything: the person's merge of the pull request that sets publish yes stays theirs.
+proven() {  # proven RECORD CHECK COMMIT PUBLISHED WRONG
+  rm -f "$1.new.$$" && printf 'proven at=%s check=%s commit=%s published=%s wrong=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" "$3" "$4" "$5" > "$1.new.$$" \
+    && mv -f "$1.new.$$" "$1" && echo "self-test: recorded in $1 (controller.sh show reads it)" \
+    || { rm -f "$1.new.$$"; echo "self-test: its record could not be written ($1)"; }
+}
+
+unproven() {  # unproven RECORD: a self-test that failed leaves no record of an earlier one standing
+  [ ! -e "$1" ] && [ ! -L "$1" ] || { rm -f "$1" && echo "self-test: the record of an earlier self-test taken out ($1)"; }
 }
 
 stop_all() {  # every container this check started, removed in one call; what it ran aside killed; its work folder removed

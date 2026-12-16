@@ -137,7 +137,7 @@ line, `CANNOT due code=<n>`, and never reads as nothing due; the session reads i
 `--told` keys, the tick its one writer), `.told-new` (the keys told since the last tick: the session's last line, by
 `controller-run.sh`, and the person's `controller.sh retry`, which the tick folds into `.args`), `.failed` (each key told
 as failed, with the hive's commit it failed at), `.daily` (the day the daily items were last read), `.daily-tried`,
-`.build` (the image's build), `.heartbeat`, `.journal`; and `controller-run.sh`'s `.reply` and `.reply-err` (the last
+`.orders-last` (the orders the last tick read, kept to see them change), `.build` (the image's build), `.heartbeat`, `.journal`; and `controller-run.sh`'s `.reply` and `.reply-err` (the last
 session's output and errors), `.unjournaled` (the sessions in a row that queued no key).
 
 **Told keys, and trying again.** The session gives each item it acted on one word in its reply's last line, `JOURNAL
@@ -147,7 +147,12 @@ arguments: the item then wakes no one. A key told as `told` (an item that waits 
 stays told while due names it. A key told as `failed` (a command that failed, a role's answer that did not read) is kept
 in `.failed` with the hive's commit: once the hive's commit is another (a new `advised`), the tick takes it out, and the
 session tries the item once more. The person asks for that at any time: `controller.sh retry <owner/name> <key>` (the
-key as the DUE line's `key=` gives it; no yes asked), which the next tick reads. Only a key of a `DUE` line of the tick
+key as the DUE line's `key=` gives it; no yes asked), which the next tick reads. **A change of the orders wakes what they held**:
+when the orders a tick reads differ from those the tick before read (`.orders-last`), the keys told of the items a changed
+order governs (`publish`: `accept`, `publish`, `sync`; `revert`: `accept`; `cut`: `cut`, `backlog`, `stuck`;
+`recut_released`: `released`; `records_cross` and `regressions`: `backlog`, `stuck`, `released`; `pin`, `measure`,
+`report`: their own item) are taken out of due's arguments in that very tick, which says so in its journal (« orders
+changed »): an acceptance told under `publish` no is checked, and wakes the session, once a merged change says yes. Only a key of a `DUE` line of the tick
 that woke this session is queued: one the session gives that was in none (an item to come, which a project's text could
 steer it to hold) is journaled as not held. The last line is read from what the session wrote on its output, never its
 errors, which `.replies` keeps apart; the journal's line is made of the items as read, and a failed key is kept with the
@@ -400,6 +405,17 @@ machine that writes both the check and its record.
   Each container call returns 0, 1, or 2 for anything else. Seeds come from `seed`. A unit for which no container ran,
   or one whose call failed while `check_unit` still says it holds, is `CANNOT`.
 
+**Its self-test, and its record.** The person proves the check once, in their own terminal, before `publish` is yes:
+`bash ~/.hive/controller/<owner>__<name>.check --self-test <an accepted commit> <the published tip>` runs it on that
+commit (`PASS ok`), then on a copy one digit wrong of a unit's file the commit changes, a local commit of the check's own
+clone, pushed nowhere (`FAIL unit-differs`). When both held it writes one line, by a rename, to
+`<owner>__<name>.check-proven` (`proven at=<time> check=<the SHA-256 of the check's bytes> commit=… published=… wrong=…`),
+and a self-test that fails takes it out. `controller.sh show` reads it against the check the config names now: « PROVEN »
+while the bytes are those it proved, so that no later session makes the proof again; « NOT PROVEN » otherwise. It is a
+guard against redoing work and against error, never the person's word: the pull request that sets `publish` yes stays
+theirs to merge (the architect's guide, section 11, step 4). While `publish` is `no`, the tick runs no check at all, and
+`publish.sh` refuses every commit (`REFUSED … state=unchecked`, its hint naming that pull request).
+
 Left unfilled, the check says `CANNOT not-filled`. The judge itself does not run off Linux: it mounts memory file systems,
 as root or through `sudo -n`. So the check is built around the project's own sandbox, as its bees' check is, with what
 the bees never see. The image's first build can take minutes. Run the check once by hand (section 11, step 4) before the
@@ -505,9 +521,9 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 | `cut` | `cut=no` | `cutter.sh merge`, which merges nothing: tell its word. |
 | `tick` | any | Tell: the controller's last ticks failed, with the `.out`'s CANNOT line. |
 | `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=pass`: `role.sh reviewer --project <owner/name> --commit <commit>`; its `verdict=pass`: `publish.sh --sha <commit>` (which holds the commit to the gate below); its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, `revert.sh --project <owner/name> --sha <commit>` (below), then tell; otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell. |
-| `accept` | `publish=no` | Tell. |
+| `accept` | `publish=no` | Tell that it waits for the person's pull request that sets `publish` yes, once the private check is proven (the line's hint says so; never `controller.sh release`, the person's for a commit a check failed or the reviewer held). |
 | `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
-| `publish`, `sync` | `publish=no` | Tell. |
+| `publish`, `sync` | `publish=no` | Tell, as for `accept`: the line's hint names the person's pull request that sets `publish` yes. |
 | `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. |
 | `backlog` | `cut=yes` | When no `cut` item is in the `.out` (no cut's pull request open): `role.sh cutter --project <owner/name> --item backlog --records-cross <order> --regressions <order>`. Its `outcome=opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
 | `stuck` | `cut=yes` | As `backlog`, its item the task. |
