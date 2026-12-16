@@ -13866,7 +13866,7 @@ def members_reach(seen):
     if seen.network:
         # The repository's owner first: listed, it is read with no age floor, as a member the file trusts is (unguarded).
         repository = doctor_github(f"repos/{seen.config['repo']}")
-        owner = repository.get("owner") if isinstance(repository, dict) and isinstance(repository.get("full_name"), str) 
+        owner = repository.get("owner") if isinstance(repository, dict) and isinstance(repository.get("full_name"), str) \
             and repository["full_name"].casefold() == seen.config["repo"].casefold() else None
         if isinstance(owner, dict) and owner.get("type") == "User" and type(owner.get("id")) is int:
             reach["repo_owner"] = owner["id"]
