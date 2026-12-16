@@ -27886,7 +27886,7 @@ class TestTheDoctorAndTheMembers(Base):
                 steps, current, _ = hive.progress_steps(out, seen)
                 pages = {lang: hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang=lang) for lang in hive.PROGRESS_LANGUAGES}
                 summaries = {lang: hive.progress_summary(out, seen, lang) for lang in hive.PROGRESS_LANGUAGES}
-            counted = [state for _, subs in steps for label, state, _ in subs if label != hive.PROGRESS_PREREQUISITES]
+            counted = [state for _, subs in steps for label, state, _ in subs if label not in hive.PROGRESS_UNCOUNTED]
             self.assertEqual(len(counted), 14)
             done = counted.count("done")
             percent = 100 * done // 14
@@ -27900,7 +27900,7 @@ class TestTheDoctorAndTheMembers(Base):
                 for title, subs in steps:
                     step_done, step_counted = hive.progress_counts(subs)
                     self.assertIn(f'<progress class="sr" value="{step_done}" max="{step_counted}">{100 * step_done // step_counted} %</progress>', text)
-                    self.assertEqual(step_counted, len([label for label, _, _ in subs if label != hive.PROGRESS_PREREQUISITES]))
+                    self.assertEqual(step_counted, len([label for label, _, _ in subs if label not in hive.PROGRESS_UNCOUNTED]))
             self.assertEqual(sum(state == "done" for _, subs in steps for label, state, _ in subs if label == hive.PROGRESS_PREREQUISITES), 0,
                              "the prerequisites are never taken as met")
             return done
@@ -28007,6 +28007,8 @@ class TestTheDoctorAndTheMembers(Base):
                                                                "caller", "hive-commit", "controller", "watchdog")]
         here_seen.config = {"repo": "Bee-ruche/toy", "paused": True, "judge": {"kind": "common"}, "members": {"only": [101]}}
         local = hive.progress_steps(here_out, here_seen)
+        self.assertFalse({"Your standing orders (hive/controller.json)", "The watchdog", hive.PROGRESS_PUBLISH_ALONE}
+                         & set(hive.progress_ready(hive.progress_steps(out, seen)[0], local, True)), "the person's own decisions: never ready (the lot L read)")
         with mock.patch.dict(os.environ, {"HOME": "/home/camille"}):
             for lang in hive.PROGRESS_LANGUAGES:
                 text = hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang=lang, local=local)
@@ -28014,10 +28016,41 @@ class TestTheDoctorAndTheMembers(Base):
                               self.now(text))
                 self.assertIn(f'<p class="figure">7 %</p>', text, "1 of 14 on GitHub's copy")
                 self.assertIn(html.escape(hive.PROGRESS_SAY[lang]["step_ready"], quote=True), text)
-                self.assertEqual(hive.progress_summary(out, seen, lang, local=local).count("8"), 1)
+                self.assertRegex(hive.progress_summary(out, seen, lang, local=local), r"; 6 ", "the orders and the watchdog are never ready from the clone")
             self.assertIn("<p>Points done: 1 of 14.</p>", hive.progress_page(out, seen, instant=hive.parse_iso(NOW), local=local))
             self.assertIn("<p>Points faits : 1 sur 14.</p>", hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang="fr", local=local))
         self.assertIn('<rect class="ready" width="1000"', hive.progress_svg(3, 9, 7))
+
+    def test_step_four_shows_whether_the_controller_may_publish_alone_never_counted_nor_ready(self):
+        """Trial 1: nothing reminded anyone of the pull request that sets publish yes once the check is proven. Step 4 shows it,
+        done when the doctor's own OK on the orders says the controller may publish alone; never counted (a project may keep
+        publish no, and nothing waits on it), never what is done now, never ready from a branch of the clone."""
+        out, seen = hive.Doctor(), hive.Seen(None, "Bee-ruche/toy", REGISTRY)
+
+        class Ledger:
+            events = [{"type": "verdict", "result": "accepted", "member_id": 101}]
+        seen.config, seen.state, seen.reach, seen.ledger = ({"repo": "Bee-ruche/toy", "judge": {"kind": "common"}, "members": {"only": [101]}},
+                                                            "a" * 40, {"owner": 101}, Ledger())
+        checks = [check for check in self.PROGRESS_CHECKS if check != "controller"]
+        feed = b'{"generated_at": "2026-11-12T10:00:00Z"}'
+        for alone, state in (("revert, cut", "todo"), ("publish, revert, cut", "done"), ("nothing", "todo")):
+            with self.subTest(alone=alone):
+                out.lines = [("OK", check, "fine") for check in checks] + [("OK", "controller", f"hive/controller.json: alone it may {alone}; alarm after 6 hours")]
+                with mock.patch.object(hive, "blob_at", return_value=feed):
+                    steps, current, _ = hive.progress_steps(out, seen)
+                    text = hive.progress_page(out, seen, instant=hive.parse_iso(NOW))
+                subs = dict(steps)["The controller"]
+                self.assertEqual([label for label, _, _ in subs][-1], hive.PROGRESS_PUBLISH_ALONE)
+                self.assertEqual(subs[-1][1], state)
+                self.assertEqual(hive.progress_counts(subs), (2, 2), "never counted: step 4 is whole without it")
+                self.assertEqual(current, 4, "step 5 waits on nothing of it")
+                self.assertIn(html.escape(hive.PROGRESS_LABELS[hive.PROGRESS_PUBLISH_ALONE][0], quote=True), text)
+                self.assertNotIn(html.escape(hive.PROGRESS_LABELS[hive.PROGRESS_PUBLISH_ALONE][0], quote=True), self.now(text), "never what is done now")
+        planted = ([(title, [(label, "done", action) for label, _, action in subs]) for title, subs in steps], 0, "Bee-ruche/toy")
+        out.lines = [("OK", check, "fine") for check in checks] + [("OK", "controller", "hive/controller.json: alone it may revert; alarm after 6 hours")]
+        with mock.patch.object(hive, "blob_at", return_value=feed):
+            steps = hive.progress_steps(out, seen)[0]
+        self.assertNotIn(hive.PROGRESS_PUBLISH_ALONE, hive.progress_ready(steps, planted, True), "never ready from the clone's branches")
 
     def test_a_clone_on_the_machine_never_steers_the_doctor_nor_readies_the_persons_own_hands(self):
         """progress_local reads a clone the person's AI wrote, as a stranger's: its git settings (core.fsmonitor,
