@@ -27305,7 +27305,7 @@ class TestTheDoctorAndTheMembers(Base):
             seen.config, seen.network = {"repo": "Bee-ruche/toy", "members": {**hive.DEFAULTS["members"], "only": only}}, network
             self.repository = {"full_name": "Bee-ruche/toy", "owner": owner}
             self.user(77, 400)
-            with mock.patch.object(hive, "doctor_github", side_effect=self.answer):
+            with mock.patch.object(hive, "doctor_github", side_effect=self.answer), mock.patch.object(hive, "own_path_pinned", return_value=True):
                 return hive.members_reach(seen)
         person = {"id": 77, "login": "someone", "type": "User"}
         self.assertEqual((reach(None, person)["repo_owner"], reach(None, person)["owner"]), (77, None), "open to anyone: the owner read, listed nowhere")
@@ -27320,7 +27320,7 @@ class TestTheDoctorAndTheMembers(Base):
         self.repository = {"full_name": "Bee-ruche/other", "owner": person}
         seen = hive.Seen(None, "Bee-ruche/toy", None)
         seen.config, seen.network = {"repo": "Bee-ruche/toy", "members": {**hive.DEFAULTS["members"], "only": None}}, True
-        with mock.patch.object(hive, "doctor_github", side_effect=self.answer):
+        with mock.patch.object(hive, "doctor_github", side_effect=self.answer), mock.patch.object(hive, "own_path_pinned", return_value=True):
             self.assertIsNone(hive.members_reach(seen)["repo_owner"], "another repository's answer: not this one's owner")
 
     def test_a_ruleset_that_refuses_the_branches_the_hive_makes_is_said(self):
