@@ -1262,8 +1262,10 @@ install it.
    <owner/name>`, which you may run (it reads, and changes nothing), says « Your private check is PROVEN » while the check
    is the one it proved: then the proof is made, and you never make it again, nor a wrong copy of your own. « NOT PROVEN »,
    or a record of other bytes, is the person's self-test to run (again). The record is a guard against redoing it, not
-   the person's word: it stands for no « oui ». A check copied from an older skeleton has no self-test: copy the skeleton again
-   and fill it. A kind the skeleton does not yet serve (`docs/controller.md` says which) gets a check written by hand
+   the person's word: it stands for no « oui ». A controller whose hive (the advised commit) is older than this record
+   keeps none, and its `show` says nothing of it: there, the self-test's own last line, `self-test: held`, in the person's
+   terminal and said to you in this conversation, is the proof. A check copied from an older skeleton has no self-test:
+   copy the skeleton again and fill it. A kind the skeleton does not yet serve (`docs/controller.md` says which) gets a check written by hand
    to the same contract.
 
    **Publishing: the second pull request, the one way.** Once the check is proven, propose `publish: yes` by a second
@@ -1276,8 +1278,9 @@ install it.
    the same: tell the person so, and propose this pull request, whenever publishing comes up. Never propose
    `controller.sh release` for it: release is the person's, at their terminal, for a commit a check failed or the
    reviewer held that they read, and it skips both. Once the person merges it, the next tick wakes the acceptances the
-   orders held by itself (no `controller.sh retry`), checks the newest and, its check and its reviewer passing, publishes
-   it. Without a check, `publish` stays `no` and every acceptance is told to the person.
+   orders held by itself (no `controller.sh retry`; at an advised hive older than this, the person runs
+   `controller.sh retry <owner/name> accept:<the key due gave>` once), checks the newest and, its check and its reviewer
+   passing, publishes it. Without a check, `publish` stays `no` and every acceptance is told to the person.
 5. **The schedule**, in the cheapest mode the machine offers (`docs/controller.md`, "The schedule": the entries of
    cron, launchd and the Task Scheduler, word for word):
    - **the system's scheduler and a headless AI** (a quiet tick costs no model call): print the one entry for the
