@@ -16466,7 +16466,8 @@ class TestTheBootstrap(unittest.TestCase):
                      "« waiting for your merge » (« en attente de votre fusion »)",
                      "is said to be typed « in a terminal of yours, not in this session », and its yes too",
                      "`wsl -d <distribution> -- bash -lc '<the command>'`",
-                     "--self-test <the last accepted commit> <the published branch's tip>"):
+                     "--self-test <the last accepted commit> <the published branch's tip>",
+                     "You never type, relay or pipe that yes", "never read `settings.sh` or `launch.sh` into a shell", "never set `launch_yes`"):
             self.assertIn(said, guide)
         self.assertNotIn("insteadOf", guide, "the private check's proof needs no address rewritten")
         for said in ("Inviting people and opening the project to any account are the architect's own decision",

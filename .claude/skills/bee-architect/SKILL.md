@@ -85,7 +85,9 @@ browser), or one for another terminal, says which terminal: « in your own termi
 (`settings.sh`, which asks a yes typed there), « in a new session » (the bee's, step 3). `sudo …` and `settings.sh` are never
 given as `! <command>`: they go to the architect's own terminal, always. A command that asks a typed yes (`launch.sh`,
 `settings.sh`, `controller.sh set`) is said to be typed « in a terminal of yours, not in this session », and its yes
-too: a yes written in this conversation is no yes there. For an architect on Windows whose hive runs in WSL, give it
+too: a yes written in this conversation is no yes there. You never type, relay or pipe that yes, never run such a script
+in a terminal of your own making (a pseudo-terminal, `script`, `expect`), never read `settings.sh` or `launch.sh` into a
+shell (`.` or `source`), and never set `launch_yes`: their yes is the person's alone. For an architect on Windows whose hive runs in WSL, give it
 also in PowerShell's form, the command between single quotes (PowerShell then changes nothing in it, `$` and `~`
 included): `wsl -d <distribution> -- bash -lc '<the command>'`, the distribution's name as `wsl -l -q` lists it. That form
 holds for a command with no quote of either kind and nothing but printable ASCII (Windows PowerShell 5.1 mangles quotes
