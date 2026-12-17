@@ -718,8 +718,8 @@ alone, as on Linux. The hive gives no script for it.
   machine that reaches the folders Docker Desktop shares with the host; on Windows, its drives). Give it no
   credential, no token, no folder of the machine (no bind mount) and not the machine's own Docker socket. The clone
   it judges is made inside it; a private project's clone is copied in by the architect, with no token. The
-  architect starts it, or says yes to it by name, off Linux alone: on a Linux machine it is never the way round a
-  `sudo` that asks a password or is missing (above), whoever proposes it.
+  architect starts it, or says yes to it by name; it is never the way round a `sudo` that asks a password or is
+  missing on a Linux machine (above), whoever proposes it.
 - **`--plugin-runs-here`** is given there as above, and only once the plug-in has been read in that same fresh
   clone, at the commit `measure` then judges: it runs in the judge's process, as root of that container, with the
   network that container holds for the image's build. So the reading is also for what the plug-in would reach: the
