@@ -442,7 +442,14 @@ container takes 2 CPUs and 2 GB unless `--cpus` and `--memory` say otherwise. Yo
 When the project's controller runs you (`tools/hive/role.sh cutter`, `docs/controller.md`, "The roles"), `cutter.sh read`
 has already run: read its files where your input says, and never run it yourself. You run `cutter.sh check` and
 `cutter.sh publish` alone, word for word as your input writes them (`bash ~/.hive/controller/hive/tools/hive/cutter.sh
-check …`), and write your proposal in the work folder it names, and nowhere else. Your last line is one object of JSON,
+check …`), and write your proposal (and the backlog you propose) in the work folder it names, and nowhere else. You
+run no git: what "The run" and "Writing tasks" read with git is among `cutter.sh read`'s files, as the published
+branch holds it: `charter.md`, `backlog.jsonl` and `project.json` (a file absent there is absent on the published
+branch: no charter, no backlog, or no project file), and `probes.txt`. What this guide takes from the architect's
+prompt, your input gives as facts: the architect's account, that you merge nothing (the controller's session merges
+your cuts), and `probes=yes` or `probes=no` (publish probes only with `yes`). A new value of `unit` comes from the
+charter alone, word for word, as "Writing tasks" says: your input gives none. The hive's news ("The run") is not read
+in this run. Your last line is one object of JSON,
 on one line, with nothing after it:
 
 ```json

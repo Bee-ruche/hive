@@ -19,6 +19,9 @@ for imported in $(builtin compgen -A function); do builtin unset -f "$imported";
 set -u
 export LC_ALL=C
 ROLE_SECONDS=1800  # the most one role's session may take
+NOTES_SECONDS=600  # the most the volunteers' notes' container may take (then killed, by its name)
+DIFF_BYTES=4194304  # the most of a diff a role reads: a diff larger than this is not read at all, never read cut
+RANGE_BYTES=1048576  # the most the list of the reviewed range's commits may weigh (the notes are read for those alone)
 
 cannot() { printf 'CANNOT role %s: %s\n' "${role:-?}" "$1"; exit 2; }
 role="${1:-}"; shift || true
@@ -89,7 +92,7 @@ mkdir -p "$base.roles" && [ ! -L "$base.roles" ] || cannot "$base.roles is not a
 # later, when no role's run, bounded by ROLE_SECONDS, holds it)
 find "$base.roles" -mindepth 1 -maxdepth 1 -type d \( -name 'reviewer.*' -o -name 'pin-reader.*' -o -name 'cutter.*' \) -mmin +1440 -exec rm -rf {} + 2> /dev/null
 work="$(mktemp -d "$base.roles/$role.XXXXXX")" || cannot "no room for the role's files"
-notes_why="" decided="" verdict=""
+notes_why="" diff_why="" decided="" verdict=""
 keep_for_the_person() {  # keep_for_the_person FILE: its lines added to .role-errors (20000 bytes at most), which controller-run.sh
   # puts first in .replies, where controller.sh show prints it: the person reads it, the session never
   if [ ! -L "$base.role-errors" ] && [ "$(wc -c < "$base.role-errors" 2> /dev/null || echo 0)" -lt 20000 ]; then
@@ -143,7 +146,16 @@ case "$role" in
     bounded 600 env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null --git-dir="$clone" fetch --quiet --no-tags "https://github.com/$project" \
       "+refs/heads/$published:refs/heads/published" "$commit" < /dev/null > /dev/null 2>&1 || cannot "the project could not be fetched"
     plain --git-dir="$clone" cat-file -e "$commit^{commit}" 2> /dev/null || cannot "the project's clone does not hold the commit"
-    plain --git-dir="$clone" diff --no-ext-diff --no-textconv --stat --patch "refs/heads/published...$commit" 2> /dev/null | head -c 4194304 > "$work/read/diff.txt"
+    # (the diff read whole or not at all: one larger than DIFF_BYTES, or one git could not make, is never given cut; the
+    # reviewer then answers cannot, cannot-read, here, without the AI: a file past the cut would go unread)
+    plain --git-dir="$clone" diff --no-ext-diff --no-textconv --stat --patch "refs/heads/published...$commit" 2> /dev/null \
+      | head -c $((DIFF_BYTES + 1)) > "$work/read/diff.txt"; diffed="${PIPESTATUS[0]}"
+    diff_why=""
+    if [ "$(wc -c < "$work/read/diff.txt" | tr -d ' ')" -gt "$DIFF_BYTES" ]; then
+      diff_why="the diff is larger than the reviewer reads ($DIFF_BYTES bytes): none of it was given"
+    elif [ "$diffed" != 0 ]; then
+      diff_why="git diff ended with $diffed"
+    fi
     image="hive-tool:$(plain -C "$hive_dir" rev-parse HEAD:tools/hive/Dockerfile 2> /dev/null)"
     hive_commit="$(plain -C "$hive_dir" rev-parse HEAD 2> /dev/null)"
     # (the volunteers' notes, read in the hive's tool image as the tick runs due: no account, no token, the network alone.
@@ -151,19 +163,44 @@ case "$role" in
     # own, NOTES first and READ last (READ 0 note(s), 0 could not be read: read, with nothing to check); anything else is
     # sources-unread, answered here without the AI, its reason kept for the person. Real run 6: an empty notes file read
     # by the AI as unread, and no trace of why.)
+    # (the notes of the candidates the diff holds alone: the accepted candidates whose commits are on the hive's branch
+    # between the published branch and the commit, git rev-list published..commit, given to the container on its input,
+    # and to hive.py notes --commits; a note of any other candidate or release is not read, and counts for nothing)
     notes_why=""
-    if [[ "$image" =~ ^hive-tool:[0-9a-f]{40}$ && "$hive_commit" =~ ^[0-9a-f]{40}$ ]] && docker image inspect "$image" > /dev/null 2>&1; then
-      bounded 600 env MSYS_NO_PATHCONV=1 docker run --pull=never --rm --init --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
-        --memory 2g --memory-swap 2g --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e HIVE_COMMIT="$hive_commit" \
-        -e PROJECT="$project" -w /tmp "$image" sh -c 'git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" \
-          && git clone --quiet --depth 1 --branch hive-state "https://github.com/$PROJECT" /tmp/state && python3 -I /tmp/hive/tools/hive/hive.py notes --state /tmp/state' \
-        > "$work/notes.out" 2> "$work/notes.err"
-      ended=$?
+    if [ -n "$diff_why" ]; then
+      :  # (the diff not read whole: cannot-read, below; the notes not read)
+    elif ! plain --git-dir="$clone" rev-list "refs/heads/published..$commit" > "$work/range" 2> /dev/null; then
+      notes_why="the commits between the published branch and the commit could not be listed"
+    elif [ "$(wc -c < "$work/range" | tr -d ' ')" -gt "$RANGE_BYTES" ]; then
+      notes_why="the commits between the published branch and the commit are more than the notes are read for ($RANGE_BYTES bytes of their ids)"
+    elif [[ "$image" =~ ^hive-tool:[0-9a-f]{40}$ && "$hive_commit" =~ ^[0-9a-f]{40}$ ]] && docker image inspect "$image" > /dev/null 2>&1; then
+      range_lines="$(grep -c . "$work/range")"
+      notes_name="hive-role-notes-$$-$RANDOM$RANDOM"
+      # (its input the range's file, named in the function itself: a command run in the background could be given none;
+      # the container told how many lines it must read, so that a range it did not get whole is no range of none)
+      run_the_notes() {
+        MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$notes_name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
+          --memory 2g --memory-swap 2g --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e HIVE_COMMIT="$hive_commit" \
+          -e PROJECT="$project" -e RANGE_LINES="$range_lines" -w /tmp "$image" sh -c 'cat > /tmp/range && [ "$(grep -c . /tmp/range)" = "$RANGE_LINES" ] || exit 12
+git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive < /dev/null && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" \
+  && git clone --quiet --depth 1 --branch hive-state "https://github.com/$PROJECT" /tmp/state < /dev/null \
+  && python3 -I /tmp/hive/tools/hive/hive.py notes --state /tmp/state --commits /tmp/range --last 200 < /dev/null' \
+          < "$work/range" > "$work/notes.out" 2> "$work/notes.err"
+      }
+      # (bounded as what it runs; past its time the container itself is killed, by its name: killing its docker client
+      # alone would leave it running)
+      bounded_group "$NOTES_SECONDS" run_the_notes; ended=$?
+      if [ "$ended" = 124 ]; then
+        docker kill "$notes_name" > /dev/null 2>&1
+        docker rm -f "$notes_name" > /dev/null 2>&1
+      fi
       head -c 1048576 "$work/notes.out" > "$work/read/notes.txt"
       # (the READ line, the notes' last: a volunteer's words are a stranger's, and a line of theirs shaped as READ, wherever
       # it stood, is never the one read; one NOTES line, the first, and one READ line, the last, or the output is not the notes')
       notes_last="$(tail -n 1 "$work/read/notes.txt")"
-      if [ "$ended" != 0 ]; then
+      if [ "$ended" = 124 ]; then
+        notes_why="its container ran out of its $NOTES_SECONDS seconds and was killed"
+      elif [ "$ended" != 0 ]; then
         notes_why="its container ended with $ended"
       elif ! head -n 1 "$work/read/notes.txt" | grep -q '^NOTES: ' || [ "$(grep -a -c '^NOTES: ' "$work/read/notes.txt")" != 1 ] \
         || [ "$(grep -a -c '^READ ' "$work/read/notes.txt")" != 1 ] || [[ ! "$notes_last" =~ ^READ\ [0-9]{1,9}\ note[(]s[)]\  ]]; then
@@ -178,7 +215,7 @@ case "$role" in
     else
       notes_why="the hive's tool image ($image) is not on this machine: the tick builds it at each hive commit"
     fi
-    input="the project $project; the commit $commit; the diff of the hive's branch at that commit against the published branch, $work/read/diff.txt; the volunteers' notes and the sources they name, $work/read/notes.txt, read (its last line, READ, says how many: READ 0 note(s), 0 could not be read, is read with nothing to check)" ;;
+    input="the project $project; the commit $commit; the diff of the hive's branch at that commit against the published branch, $work/read/diff.txt; the volunteers' notes and the sources they name, of the candidates that diff holds, $work/read/notes.txt, read (its last line, READ, says how many: READ 0 note(s), 0 could not be read, is read with nothing to check)" ;;
   pin-reader)  # the hive's own diff between the pin and the commit to read up to, of what the project calls
     if [ "$why" = advised ] || [ "$why" = judge ] || [ "$why" = old ]; then
       # (the pin and a later commit of the hive: the DUE line's pin= and to=. One commit read against itself says nothing of
@@ -206,8 +243,12 @@ case "$role" in
       plain -C "$hive_dir" merge-base --is-ancestor "$from" "$to" 2> /dev/null || cannot "--to is not a later commit of the hive than --from (the DUE line's to=)"
       plain -C "$hive_dir" merge-base --is-ancestor "$to" FETCH_HEAD 2> /dev/null \
         || cannot "--to is not a commit of the hive's main as the tick last fetched it (the DUE line's to=)"
+      # (read whole or not at all, as the reviewer's: a diff larger than DIFF_BYTES, or one git could not make, is a CANNOT)
       plain -C "$hive_dir" diff --no-ext-diff --no-textconv --stat --patch "$from" "$to" -- tools/judge .github/workflows tools/hive/watchdog.sh \
-        examples/project 2> /dev/null | head -c 4194304 > "$work/read/diff.txt" || cannot "the hive's clone does not hold both commits"
+        examples/project 2> /dev/null | head -c $((DIFF_BYTES + 1)) > "$work/read/diff.txt"; diffed="${PIPESTATUS[0]}"
+      [ "$(wc -c < "$work/read/diff.txt" | tr -d ' ')" -le "$DIFF_BYTES" ] \
+        || cannot "the hive's diff between the two is larger than the pin reader reads ($DIFF_BYTES bytes)"
+      [ "$diffed" = 0 ] || cannot "the hive's clone does not hold both commits"
       [ -s "$work/read/diff.txt" ] || printf '(no change of these paths between the two commits)\n' > "$work/read/diff.txt"
     fi
     input="the project $project; the pin $from; the hive's commit to read up to $to; why=$why; the order pin=$pin; the hive's diff between the two, $work/read/diff.txt" ;;
@@ -215,6 +256,11 @@ case "$role" in
     # ~/.hive/cutter/<owner>__<name>/read/; the session runs check and publish alone. A controller in WSL works there on
     # purpose only where the person's own scheduler entry says so (HIVE_IN_WSL=yes before its command): passed on as it
     # is, never guessed from WSL's marks, which a scheduler starting WSL's bash by mistake would show too)
+    # (what the cutter's guide takes from the architect's prompt, given here as facts: the account that publishes, the
+    # config's own; that the session, not the cutter, merges its cuts; whether the hive the project's caller runs holds
+    # probes, as cutter.sh read found it, no unless it says yes)
+    account="$(grep -a -m 1 '^account=' "$base.conf" | tr -d '\r' | cut -d= -f2-)"
+    [[ "$account" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || cannot "the config's account is not a GitHub login"
     bounded 1200 bash "$hive_dir/tools/hive/cutter.sh" read --project "$project" > "$work/cutter-read.out" 2> "$work/cutter-read.err"; read_code=$?
     read_said="$(tail -n 1 "$work/cutter-read.out")"
     head -c 262144 "$work/cutter-read.out" > "$work/read/cutter-read.out" 2> /dev/null  # (kept with the role's inputs on a cannot)
@@ -226,13 +272,15 @@ case "$role" in
       cannot "cutter.sh read did not read (what it said is kept for the person: controller.sh show)"
     fi
     cp "$hive_dir/docs/controller.md" "$work/read/controller.md" || cannot "the hive's clone holds no docs/controller.md"
+    probes="$(head -c 8 "$HOME/.hive/cutter/${lower/\//__}/read/probes.txt" 2> /dev/null | head -n 1)"
+    [ "$probes" = yes ] || probes=no
     # (cutter.sh, run by the session, takes this project alone and files of this work folder alone; while the session runs,
     # a mark with this script's process id makes cutter.sh refuse any call that does not carry the role's words)
     export HIVE_ROLE_PROJECT="$project" HIVE_ROLE_WORK="$HOME/.hive/cutter/${lower/\//__}/work"
     role_mark="$HOME/.hive/cutter/${lower/\//__}/role-running"
     printf '%s\n' "$$" > "$role_mark" || cannot "the cutter's role mark could not be written"
     trap 'ended_=$?; rm -f "$role_mark" 2> /dev/null; { [ "$ended_" = 0 ] && [ "$verdict" != cannot ]; } || keep_the_inputs; rm -rf "$work" 2> /dev/null' EXIT
-    input="the project $project; the item $item; records_cross=$cross; regressions=$regressions; the controller's brief, $work/read/controller.md (\"The roles\", the cutter: it gives the one object of JSON your answer ends with); what cutter.sh read wrote, ~/.hive/cutter/${lower/\//__}/read/, made before you started (do not run cutter.sh read); your proposals written in ~/.hive/cutter/${lower/\//__}/work/ alone; cutter.sh check and publish run word for word as bash ~/.hive/controller/hive/tools/hive/cutter.sh check … and bash ~/.hive/controller/hive/tools/hive/cutter.sh publish …" ;;
+    input="the project $project; the item $item; records_cross=$cross; regressions=$regressions; the controller's brief, $work/read/controller.md (\"The roles\", the cutter: it gives the one object of JSON your answer ends with); what cutter.sh read wrote, ~/.hive/cutter/${lower/\//__}/read/, made before you started (do not run cutter.sh read), with the published branch's charter.md, backlog.jsonl and project.json where it holds them (absent there, absent on the published branch: you run no git); the architect's account, $account, as which cutter.sh publish pushes and opens the pull request; you do not merge your own cuts (the controller's session merges them, at later ticks); probes=$probes (yes: the commit of the hive the project's caller runs holds probes, and you may publish them; no: publish none); the values of unit: only those the charter (charter.md) gives word for word, as your guide says, none from this input; your proposals written in ~/.hive/cutter/${lower/\//__}/work/ alone; cutter.sh check and publish run word for word as bash ~/.hive/controller/hive/tools/hive/cutter.sh check … and bash ~/.hive/controller/hive/tools/hive/cutter.sh publish …" ;;
 esac
 cp "$hive_dir/$guide" "$work/read/guide.md" || cannot "its guide could not be copied"
 
@@ -264,8 +312,14 @@ is read by anyone."
 [ "$role" != cutter ] || prompt="$prompt
 For the cutter, that object is, its values from your cut and its report: {\"role\": \"cutter\", \"outcome\": \"opened|nothing|refused|cannot\", \"pr\": <the pull request's number when opened, null otherwise>, \"codes\": [<at most eight of: starving, no-charter, no-rule, at-the-floor, under-the-floor, signalled, not-shown-failing, shown-passing, files, gate, needs-closed, unit, alarms, one-account, judge-cannot-check>]}."
 
+# (the reviewer, its diff not read whole: answered here, cannot cannot-read, without the AI; why, for the person)
+if [ "$role" = reviewer ] && [ -n "$diff_why" ]; then
+  printf '%s role reviewer: the diff was not read whole, so the reviewer answered cannot cannot-read without its AI: %s\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$diff_why" > "$work/role-error"
+  keep_for_the_person "$work/role-error"
+  decided="{\"role\": \"reviewer\", \"commit\": \"$commit\", \"verdict\": \"cannot\", \"reason\": \"cannot-read\"}"
 # (the reviewer, its notes not read: answered here, cannot sources-unread, without the AI; why, for the person)
-if [ "$role" = reviewer ] && [ -n "$notes_why" ]; then
+elif [ "$role" = reviewer ] && [ -n "$notes_why" ]; then
   printf '%s role reviewer: the volunteers'"'"' notes were not read, so the reviewer answered cannot sources-unread without its AI: %s; what the container said first: %s\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$notes_why" "$(head -c 4096 "$work/notes.err" 2> /dev/null | head -n 1 | scrub | cut -c1-200)" > "$work/role-error"
   keep_for_the_person "$work/role-error"
@@ -344,7 +398,7 @@ case "$role" in
     [ "${BASH_REMATCH[1]}" = "$from" ] && [ "${BASH_REMATCH[2]}" = "$to" ] || cannot "its answer names other commits"
     verdict="${BASH_REMATCH[3]}" pr="${BASH_REMATCH[5]}"
     reasons="$(list "${BASH_REMATCH[4]}" 'none|judge-changed|workflow-changed|permissions-changed|new-network|pin-unsafe' 6)" || cannot "its answer is not of its schema"
-    case "$verdict:$reasons" in safe:none|concern:*) ;; *) cannot "its answer is not of its schema" ;; esac
+    case "$verdict:$reasons" in safe:none|concern:?*) ;; *) cannot "its answer is not of its schema" ;; esac  # (a concern names its reasons)
     [ "$verdict" = concern ] && [[ ",$reasons," == *,none,* ]] && cannot "its answer is not of its schema"
     [ "$pr" = null ] || cannot "a pull request: the pin reader opens none"
     printf 'ROLE pin-reader from=%s to=%s verdict=%s reasons=%s pr=%s\n' "$from" "$to" "$verdict" "$reasons" "$pr" ;;
