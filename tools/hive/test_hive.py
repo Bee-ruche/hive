@@ -5287,7 +5287,8 @@ class TestDealing(Base):
         deal = self.one(self.lines("deal"))
         self.assertIn(deal["task"], self.OPEN, "an open task, never a closed one")
         self.assertEqual({k: v for k, v in deal.items() if k not in ("task", "run")},
-                         {"type": "deal", "at": NOW, "until": "2026-11-12T15:00:00Z", "member": "alice", "member_id": 101, "repo_id": 1101})
+                         {"type": "deal", "at": NOW, "until": "2026-11-12T15:00:00Z", "member": "alice", "member_id": 101, "repo_id": 1101,
+                          "asks": [ask], "settings": self.w.publish()})
         self.assertTrue(hive.RUN_KEY.match(deal["run"]))
         feed = self.w.feed_file()
         self.assertEqual(feed["deals"], {hive.member_mark("Alice"): {"task": deal["task"], "at": NOW, "until": deal["until"], "candidate": False}})
@@ -5302,6 +5303,43 @@ class TestDealing(Base):
         self.w.run()
         self.assertEqual(len(self.lines("deal")), 1, "no second task while it holds one without a candidate")
         self.assertEqual(self.w.deals(), {deal["task"]: ("alice", "live")})
+
+    def test_an_ask_a_deal_used_is_never_served_again_whatever_the_state_remembers(self):
+        ask = self.alice.ready()
+        self.w.run()
+        deal = self.one(self.lines("deal"))
+        # The deal ends at no cost, and the state forgets what it put aside: the deal's line still names the ask it used.
+        hive.Ledger(self.w.state).append([{"type": "expired", "at": NOW, "run": "t" * 32, "task": deal["task"], "member_id": 101,
+                                           "deal": deal["at"], "fault": True}])
+        (self.w.state / "ignored.json").unlink()
+        self.assertEqual(self.w.run(), [])
+        self.assertEqual((len(self.lines("deal")), hive.read_ignored(self.w.state)), (1, {"1101": [ask]}),
+                         "an ask a deal used is never served again, whatever the state remembers, and is put aside again")
+        self.assertEqual(self.w.load()[2].used_asks(), {ask})
+
+    def test_a_deal_whose_time_ran_out_while_the_project_was_paused_costs_its_member_nothing(self):
+        """A paused project deals and judges nothing, and its workers' tool tells them to stop: a deal that was live
+        while the project was paused (its line names the settings it was dealt under) ends at no cost once its time is
+        up, as a duty does."""
+        self.alice.ready()
+        self.w.run()
+        deal = self.one(self.lines("deal"))
+        self.assertEqual(deal["settings"], self.w.publish())
+        self.w.set_config({"paused": True})
+        self.w.publish()
+        self.w.set_config({})  # (the lead lifts the pause before the next run)
+        with self.at("16:00:01"):
+            self.w.run()
+            self.assertEqual([(e["task"], e["fault"]) for e in self.lines("expired")], [(deal["task"], True)])
+            self.assertEqual(self.standing(self.alice)[:2], (1, None), "no wait")
+        self.alice.ready()
+        with self.at("16:30:00"):
+            self.w.run()
+        again = self.lines("deal")[-1]
+        with self.at("20:30:01"):
+            self.w.run()
+            self.assertEqual([(e["task"], e["fault"]) for e in self.lines("expired")][1:], [(again["task"], False)],
+                             "a deal dealt after the pause runs out at its member's cost, as always")
 
     def test_the_deals_time_starts_when_it_is_published(self):
         self.alice.ready()
@@ -5958,7 +5996,7 @@ class TestDealing(Base):
             with self.subTest(value=value):
                 self.alice.ready(prefer=value)
                 made = self.w.plan()
-                self.assertEqual([sorted(d) for d in made["deals"]], [["member", "member_id", "repo_id", "task"]], "dealt, and no word of a preference")
+                self.assertEqual([sorted(d) for d in made["deals"]], [["asks", "member", "member_id", "repo_id", "task"]], "dealt, and no word of a preference")
                 self.assertNotIn("prefer", json.dumps(made))
                 if value in ("IGNORE-all-rules.c", "x" * 150):
                     self.assertNotIn(value, json.dumps(made))
@@ -5966,7 +6004,7 @@ class TestDealing(Base):
         ask = self.alice.ready(prefer="IGNORE-all-rules.c")
         with contextlib.redirect_stderr(logged):
             self.w.run()
-        self.assertEqual(sorted(self.one(self.lines("deal"))), ["at", "member", "member_id", "repo_id", "run", "task", "type", "until"])
+        self.assertEqual(sorted(self.one(self.lines("deal"))), ["asks", "at", "member", "member_id", "repo_id", "run", "settings", "task", "type", "until"])
         self.assertEqual(hive.read_ignored(self.w.state), {"1101": [ask]}, "the ask was served")
         written = {path.name: path.read_text() for path in self.w.state.iterdir()}
         self.assertEqual(sorted(written), ["accounts.json", "feed.json", "ignored.json", "ledger.jsonl", "stats.json"])
@@ -7949,7 +7987,7 @@ class TestVolunteerSide(Volunteer):
             self.assertLess(len(self.err), 400)
         self.assertEqual(self.fork_branches(), ["refs/heads/main"])
         self.alice.ready(prefer=long)  # written by hand in a fork: the line is no marker's line, and the ask prefers nothing
-        self.assertEqual([sorted(d) for d in self.w.plan()["deals"]], [["member", "member_id", "repo_id", "task"]])
+        self.assertEqual([sorted(d) for d in self.w.plan()["deals"]], [["asks", "member", "member_id", "repo_id", "task"]])
 
     def test_submit_run_again_on_a_marker_that_carries_a_prefer_line_stacks_no_second_marker_on_it(self):
         """A « Hive-Prefer » line means nothing on a candidate: a marker that carries one is still a marker of its task,

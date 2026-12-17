@@ -344,7 +344,9 @@ Each run, after the forks were read, in this order:
 1. **Deals whose time is up.** A deal lasts three hours from the moment it is published, plus one hour of grace.
    After that, if the member's fork was read whole in this run and holds no candidate for the task, the deal
    *expires*. If the fork could not be read, nothing is decided; a day later the task is freed at no cost to the
-   member. A deal on a task the project closed meanwhile ends at once, at no cost either. **A deal its member gives
+   member. A deal on a task the project closed meanwhile ends at once, at no cost either; so does a deal whose time
+   is up when the project was paused while it was live (its file said `"paused": true` on the published branch after
+   the commit the deal was dealt at: the member's tool told it to stop). **A deal its member gives
    back** (a release of that deal in the member's fork) ends at once too, whatever time it has left, and its task
    is free for others in the same run. A candidate for the same deal wins: it is judged, and the release is spent.
    A release counts as long as the ledger holds the deal as live, whenever the run that reads it comes (its time
@@ -371,7 +373,8 @@ Each run, after the forks were read, in this order:
    out of no one else's:
    the rule still never names a task to a member, it only lets a member refuse one. A release because the machine
    cannot run the sandbox, or because the assistant would not do the task, keeps the rule above. The draws use a key
-   drawn *after* the forks were read: nobody can push something that steers them. An ask is used once.
+   drawn *after* the forks were read: nobody can push something that steers them. An ask is used once: the deal's line
+   names it, and no later run serves it again.
 
 **A project's trusted base keeps pace with its members.** A project may say how many active members it takes at
 most (`members.most_active` in its file) (a member the file trusts, and the owner, are neither held back nor counted: "Three levels of trust"), and a project that names guardians ("Guardians") may say how many one
@@ -455,7 +458,7 @@ What ends a deal, and what it costs its member:
 | its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | a wait that doubles |
 | its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | the same wait as when the judge refused a candidate (two hours for the first three such endings since the last acceptance, then doubling): the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach, it is never dealt to that member again |
 | its time is up and the fork holds no candidate | the same wait that doubles |
-| the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task, or the judge the deal was dealt under could not be rebuilt for it (`judge_retired`), or the project retired that judge and the current one refused the candidate (`judge_changed`) | none: not the member's doing |
+| the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task, or the judge the deal was dealt under could not be rebuilt for it (`judge_retired`), or the project retired that judge and the current one refused the candidate (`judge_changed`) | none: not the member's doing (nor is a deal whose time ran out while the project was paused) |
 
 These are a project's defaults (two hours as the first wait); a project whose file names one account alone may
 set the wait to nothing while it is tried, and then only the day's count is left of what follows.
@@ -1195,10 +1198,14 @@ The hive's files there:
   tasks are dealt">}`. An ask that named no part of the project's leaves no `prefer` at all: a deal's line written
   before this rule, or for such an ask, stays valid, and whatever reads the ledger takes both. The jobs that write
   copy nothing of a preference from the plan: before they write or push anything, they hold that it has that shape
-  and names a file of the project as its tasks write it, and they write the project's own string.
+  and names a file of the project as its tasks write it, and they write the project's own string. A `deal` line
+  also names the asks it used (`asks`: their commit ids), which no run serves again, and the commit of the published
+  branch the run read the project's settings at (`settings`), from which a later run reads whether the project was
+  paused while the deal was live. A line without them (written before this rule) reads as before.
 
   An `expired` line carries the task, the deal it ends, the account's number and `fault` (true when the deal ended
-  at no cost to its member: the fork could not be read for a day, or the project closed the task). One whose member
+  at no cost to its member: the fork could not be read for a day, the project closed the task, or it was paused
+  while the deal was live). One whose member
   gave the deal back adds `released`, the release's code (`out_of_reach`, `cannot_run` or `assistant_refused`), and
   `release`, the
   release's commit id, which anyone can find in the member's public fork: a hive at an older commit reads the line as

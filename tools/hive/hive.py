@@ -1768,6 +1768,12 @@ class Ledger:
         return {e.get("task") for e in self.events if e.get("member_id") == member_id and e.get("type") == "expired"
                 and e.get("released") == "out_of_reach" and not e.get("fault")}
 
+    def used_asks(self):
+        """The asks the deals used, as their lines name them (« asks »: deal_lines): an ask is used once, and the ledger
+        remembers it whatever the state's list of what is not read again (ignored.json) holds. Lines written before
+        this rule name none."""
+        return {sha for e in self.events if e.get("type") == "deal" and isinstance(e.get("asks"), list) for sha in e["asks"] if is_sha(sha)}
+
     def accepted_members(self):
         return {e.get("member_id") for e in self.events if e.get("type") == "verdict" and e.get("result") == "accepted"}
 
@@ -4496,7 +4502,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
        hive reads holds no candidate: the project bars its account, or the fork is gone; a fork GitHub's list did
        not hold is gone only once GitHub says so of the fork the deal was dealt in (fork_gone), and otherwise it
        was not read. A deal on a task the
-       project closed meanwhile ends at once, at no cost either. An expired deal is over: what its member pushes
+       project closed meanwhile ends at once, at no cost either. A deal whose time is up, and during which the project was
+       paused (paused_between, from the settings its line names), ends at no cost to its member too. An expired deal is over: what its member pushes
        for it afterwards is not a candidate.
        A deal its member GIVES BACK ends at once, whatever time it has left: a release (read_marker) in the member's
        fork, for the task and the deal it holds, when the fork holds no candidate for that deal (a candidate is
@@ -4611,6 +4618,7 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     deals, done, models, rivals = ledger.deals(), ledger.done(), set(config["models"]), rivals_of(tasks)
 
     submits, asks, rulings, releases, duty_entries = {}, {}, [], {}, []
+    used = ledger.used_asks()
     for entry in sorted(entries, key=lambda e: e["sha"]):
         if entry["action"] in ("duty", "cut"):
             duty_entries.append(entry)  # a trusted account's ask for a duty, its release of one, or its proposal: step 5, apart from every task
@@ -4632,6 +4640,11 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
         elif entry["action"] == "release":
             releases.setdefault((entry["member_id"], entry["task"]), []).append(entry)
         else:
+            if entry["sha"] in used:
+                # An ask a deal already used (its line names it): never served again, whatever the state remembers (a
+                # fork the list once left out, an entry the state lost), and put aside again.
+                ignored[str(entry["repo_id"])].append(entry["sha"])
+                continue
             asks.setdefault(entry["member_id"], []).append(entry)
 
     def is_open(task_id):
@@ -4664,6 +4677,11 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             continue
         over = parse_iso(deal["until"]) + dt.timedelta(hours=config["grace_hours"])
         if instant <= over:
+            continue
+        if paused_between(repo, (ledger.deal_line(task_id, deal["member_id"], deal["at"]) or {}).get("settings"), settings):
+            # The project was paused while the deal was live (its line names the settings it was dealt under): the
+            # member's tool told it to stop, and the deal ends at no cost to it, as a duty does.
+            expiries.append({"task": task_id, "member_id": deal["member_id"], "deal": deal["at"], "fault": True})
             continue
         read = reads.get(deal["member_id"])
         if read is None:
@@ -4863,7 +4881,7 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             conditional_deals.append({**line, "after": sorted(c["sha"] for c in queue if c["member_id"] == member_id and "admit" not in c),
                                       "asks": sorted(e["sha"] for e in asks[member_id])})
         else:
-            dealt.append(line)
+            dealt.append({**line, "asks": sorted(e["sha"] for e in asks[member_id])})  # (the asks it uses, named on its line: Ledger.used_asks)
             for entry in asks[member_id]:
                 ignored[str(entry["repo_id"])].append(entry["sha"])  # an ask is used once
 
@@ -6405,18 +6423,22 @@ def events_of(outcomes, instant, run, hive=None):
     return events
 
 
-def deal_lines(deals, key, config, tasks, judge=None):
+def deal_lines(deals, key, config, tasks, judge=None, settings=None):
     """The ledger lines of deals: their time starts now, when they are written and can be seen, not when they were
     planned. A deal whose ask named a part of the project says which, and whether the hive kept it (« prefer », as
     deal_prefer builds it again from the project's tasks); a deal whose ask named none has no such field. « judge »:
     the judge version the deal is dealt under (judge_version, the plan's), which judges its candidate (judged_under);
-    a deal written by a step given none has no such field."""
+    a deal written by a step given none has no such field. « asks »: the commits of the asks the deal used, which no
+    later run serves again, whatever the state remembers (plan). « settings »: the commit of the published branch the plan
+    read the project's settings at, from which a later plan reads whether the project was paused while the deal was
+    live (paused_between). A line written before these rules has neither, and reads as before."""
     at, lines = now(), []
     for d in deals:
         prefer = deal_prefer(d, tasks)
         lines.append({"type": "deal", "at": iso(at), "until": iso(at + dt.timedelta(hours=config["deal_hours"])), "run": key,
                       "task": d["task"], "member": d["member"], "member_id": d["member_id"], "repo_id": d["repo_id"],
-                      **({"prefer": prefer} if prefer else {}), **({"judge": dict(judge)} if judge else {})})
+                      **({"prefer": prefer} if prefer else {}), **({"judge": dict(judge)} if judge else {}),
+                      **({"asks": sorted(d["asks"])} if d.get("asks") else {}), **({"settings": settings} if is_sha(settings) else {})})
     return lines
 
 
@@ -6521,7 +6543,7 @@ def record(plan_, config, tasks, ledger, state_folder):
     # find there is left open: its push may land after the plan was made, and only the write step, which checks that
     # the project's tip has not moved since, can say that it never did.
     ledger.append(settle(ledger, instant, {commit: True for commit, landed in plan_["landed"].items() if landed}, own=key))
-    ledger.append(expired_lines(plan_) + duty_end_lines(plan_) + deal_lines(plan_["deals"], key, config, tasks, plan_.get("judge"))
+    ledger.append(expired_lines(plan_) + duty_end_lines(plan_) + deal_lines(plan_["deals"], key, config, tasks, plan_.get("judge"), plan_["settings"])
                   + duty_lines(plan_.get("duties", ()), key, config, plan_["settings"]))
     # Run again once the write step has run, this step leaves what that step decided: an ask that a conditional deal
     # of this plan used stays used (the ledger holds that deal's line for this run), and the feed names the tip the
@@ -6685,7 +6707,7 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
             kept_deals.append(deal)
             if new:
                 admitted.add(deal["member_id"])
-    ledger.append(deal_lines(kept_deals, run, config, tasks, plan_.get("judge")))
+    ledger.append(deal_lines(kept_deals, run, config, tasks, plan_.get("judge"), plan_["settings"]))
     if kept_deals:
         ignored = read_ignored(state_folder)
         for deal in kept_deals:
