@@ -31746,6 +31746,17 @@ class TestWhatIsDue(Base):
         self.assertIn(("DUE", "plan-complete"), [(e[0], e[1]) for e in self.items(self.due()[1])],
                       "on a pin that does not know the key, the project's run refuses the whole file: due says so too")
 
+    def test_the_pins_age_counts_mains_own_line_not_a_merged_branchs_older_commits(self):
+        """The pin's age is that of the oldest commit of main's own line past it (its first parents): a branch merged
+        into main later may hold commits made long before, which never make the pin older."""
+        self.quiet_project(ref=self.hive_commit)
+        sh("git", "checkout", "--quiet", "-b", "late", cwd=self.registry)
+        sh("env", "GIT_COMMITTER_DATE=2026-10-01T00:00:00Z", "git", "commit", "--quiet", "--allow-empty", "-m", "a branch's older commit", cwd=self.registry)
+        sh("git", "checkout", "--quiet", "main", cwd=self.registry)
+        sh("git", "merge", "--quiet", "--no-ff", "-m", "the branch merged", "late", cwd=self.registry)
+        pin = [(e[0], e[2]["days"]) for e in self.items(self.due()[1]) if e[1] == "pin"]
+        self.assertEqual(pin, [("NOTE", "11")], "11 days, as main's own commits say, never the 42 of the merged branch's")
+
     def test_what_the_hive_advises_of_pins(self):
         """hive/pins.json on the hive's main: a pin older than « advised », or one listed in « holes », is due (keyed on what
         the file says, so that it moves only when the hive moves it); a file that does not read is CANNOT, and the rest of

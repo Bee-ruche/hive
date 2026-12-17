@@ -15722,7 +15722,7 @@ def pin_reading(registry, pin, main, at):
     the clone lacks), when it is older than the pin the file advises (why=advised: keyed on that pin, so it moves only when
     the hive moves it), when main changed the judges or the workflows a caller calls since the pin (why=judge, keyed on
     those files at main, so that a later change of them is due again), or when the pin is DUE_PIN_DAYS behind (why=old,
-    from the oldest commit after it, by this machine's clock; a date to come is not counted). A NOTE otherwise: tools and
+    from the oldest commit of main's own line (its first parents) after it, by this machine's clock; a date to come is not counted). A NOTE otherwise: tools and
     docs move often. CANNOT when git cannot tell. « unread »: why hive/pins.json was not read, or None."""
     advised, holes, unread = pins_advice(registry, main)
 
@@ -15746,7 +15746,7 @@ def pin_reading(registry, pin, main, at):
         return None if unread is None else {"level": "note", "why": None, "fields": [("pin", pin)], "hint": "the pin is the hive's main",
                                              "key": None, "unread": unread}
     listed = git_raw(registry, "diff", "--name-only", "-z", "--no-renames", pin, main, "--")
-    dated = git_raw(registry, "log", "--format=%ct", f"{pin}..{main}")
+    dated = git_raw(registry, "log", "--first-parent", "--format=%ct", f"{pin}..{main}")  # (main's own commits: a merged branch's may be older)
     held = git(registry, "merge-base", "--is-ancestor", advised, pin, check=False).returncode if advised else 0
     if listed.returncode != 0 or dated.returncode != 0 or held not in (0, 1):
         return cannot("git could not list what the hive's main changed since the pin")
