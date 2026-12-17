@@ -2753,7 +2753,9 @@ class TestFirstReview(Base):
                  "figures": lambda v: all(k in ("files", "lines") and type(n) is int for k, n in v.items()),
                  "report": lambda v: v == {"gain": 0.05, "sure_gain": 1},
                  "prefer": lambda v: v == {"file": "lib.c", "kept": False, "because": "needs_an_accepted_deal"},  # a file as the registry names it
-                 "hive": lambda v: v == HIVE_COMMIT}  # the commit of the hive the run names
+                 "hive": lambda v: v == HIVE_COMMIT,  # the commit of the hive the run names
+                 "asks": lambda v: isinstance(v, list) and all(hive.is_sha(x) for x in v), "settings": hive.is_sha,  # (a deal's: commit ids)
+                 "changes": lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9a-f]{64}", v))}  # (a verdict's: a digest)
         self.assertEqual([e["member"] for e in events if "prefer" in e], ["erin"])
         self.assertTrue([e for e in events if "hive" in e])
         for event in events:
