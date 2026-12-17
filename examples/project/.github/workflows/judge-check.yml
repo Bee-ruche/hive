@@ -63,7 +63,7 @@ jobs:
           mkdir tip
           git -C project archive HEAD > tip.tar
           tar -x -C tip -f tip.tar
-      - name: What the hive gives the judge (judge.repetitions; judge.options, with the options of the task the hive's image uses)
+      - name: What the hive gives the judge (the time of a judgement, less what the hive keeps; judge.repetitions; judge.options, with the options of the task the hive's image uses)
         run: |
           set -euo pipefail
           python3 -I -B - "$GITHUB_WORKSPACE/protocol" tip > arguments.txt <<'EOF'
@@ -74,6 +74,7 @@ jobs:
               judge = json.load(f)["judge"]
           with open(sys.argv[2] + "/hive/tasks.jsonl", encoding="utf-8") as f:
               tasks = hive.tasks_of(f.read().split("\n"), "hive/tasks.jsonl")
+          print(f"--budget={max(1, int(judge.get('timeout_seconds', 3600)) - hive.REFERENCE_MARGIN)}")
           print(f"--repetitions={judge.get('repetitions', 10)}")
           for key, value in hive.judge_options({"judge": judge}, tasks).items():
               print(f"--option={key}={value}")

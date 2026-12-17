@@ -523,7 +523,8 @@ It prints, in the doctor's form:
 - each figure the judge gave, exact or with its spread over the judgements;
 - for a relay judge, each phase's processor time and memory as the judge measured the tip's program, against what
   the manifest gives a candidate and the tip;
-- the judgements' own duration on this machine, against `judge.timeout_seconds`;
+- the judgements' own duration on this machine, against the judge's own time: `judge.timeout_seconds` less the hive's
+  120 s (WRONG above it);
 - for a proof judge, the seconds each step took as its report says them (its workspace, the statements compiled, the
   three steps of the runner): the longest, over the canary's judgements and the proofs', against the manifest's
   `seconds`; and `judge.proof.seconds` proposed at `--factor` times the longest step of the project's own (the
@@ -573,9 +574,11 @@ decides:
     the kind caps below that says so;
   - the memory: `--factor` times what a phase used, and never below the manifest's own value. The builds share this
     bound, and no build's memory is measured.
-- **The time of a judgement**: `--factor` times the longest judgement on this machine, and no less than the manifest's
-  worst case (the kind's own count) with the judge's margin of 120 s, with the manifest's bounds as they are and as
-  proposed. A runner may be slower than this machine.
+- **The time of a judgement**: `--factor` times the longest judgement on this machine, with the hive's margin of 120 s
+  added (every kind's judge, the common one included, is given the time of a judgement less those 120 s), no less than
+  180 s (the least the file takes: the judge's own 60 s at least), and no less than the manifest's worst case (the
+  kind's own count) with that margin, with the manifest's bounds as they are and as proposed. A runner may be slower
+  than this machine.
 
 It ends with 1 when a judgement fails to judge (code 2) or a phase passes its bound, and 0 otherwise: a refusal
 (code 1) alone fails nothing. It ends with one line, `hive: …`, and 2, when it cannot start:
