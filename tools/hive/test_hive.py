@@ -34977,7 +34977,8 @@ echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
         self.assertEqual(self.role(said % (self.F, self.T, "concern", '"judge-changed", "new-network"', "null"), *pin),
                          (0, f"ROLE pin-reader from={self.F} to={self.T} verdict=concern reasons=judge-changed,new-network pr=null"))
         for bad in (said % (self.F, self.T, "concern", '"none"', "null"), said % (self.F, self.T, "safe", '"judge-changed"', "null"),
-                    said % (self.F, self.T, "safe", '"none"', "12"), said % (self.F, self.T, "safe", '"fine"', "null")):
+                    said % (self.F, self.T, "safe", '"none"', "12"), said % (self.F, self.T, "safe", '"fine"', "null"),
+                    said % (self.F, self.T, "concern", "", "null")):  # (a concern names its reasons)
             with self.subTest(bad=bad):
                 self.assertEqual(self.role(bad, *pin)[0], 2)
         # (a pin read against itself says nothing of a move: the first real runs gave the reader a clone's own lagging

@@ -340,7 +340,7 @@ case "$role" in
     [ "${BASH_REMATCH[1]}" = "$from" ] && [ "${BASH_REMATCH[2]}" = "$to" ] || cannot "its answer names other commits"
     verdict="${BASH_REMATCH[3]}" pr="${BASH_REMATCH[5]}"
     reasons="$(list "${BASH_REMATCH[4]}" 'none|judge-changed|workflow-changed|permissions-changed|new-network|pin-unsafe' 6)" || cannot "its answer is not of its schema"
-    case "$verdict:$reasons" in safe:none|concern:*) ;; *) cannot "its answer is not of its schema" ;; esac
+    case "$verdict:$reasons" in safe:none|concern:?*) ;; *) cannot "its answer is not of its schema" ;; esac  # (a concern names its reasons)
     [ "$verdict" = concern ] && [[ ",$reasons," == *,none,* ]] && cannot "its answer is not of its schema"
     [ "$pr" = null ] || cannot "a pull request: the pin reader opens none"
     printf 'ROLE pin-reader from=%s to=%s verdict=%s reasons=%s pr=%s\n' "$from" "$to" "$verdict" "$reasons" "$pr" ;;
