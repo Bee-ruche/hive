@@ -123,10 +123,10 @@ list refuses until they are read.
 **4. Limits, and failure kept apart.** The check runs under a time limit and a memory limit, to be measured on the
 project (such checks can be long and heavy), with no network, read-only
 outside a scratch folder. The second kernel check counts within the time. A candidate's check that runs out of time or
-memory, whose stack overflows, or whose compiled module is over its bound, is refused: the candidate's proof exceeds the
-judge's bounds. A step stopped at its time bound is first run once more (one step of a judgement at most, which the
+memory, whose stack overflows, or whose compiled module or export is over its bound, is refused: the candidate's proof
+exceeds the judge's bounds. A step stopped at its time bound is first run once more (one step of a judgement at most, which the
 kind's budget counts): the load of a busy machine can stop an honest proof near its bound once, and only a second stop
-refuses it; memory, a stack overflow and the module's size are the file's own, refused at once. Taking such a check for the judge's failure (P15: it says nothing of whether a proof exists) would
+refuses it; memory, a stack overflow and the module's or the export's size are the file's own, refused at once. Taking such a check for the judge's failure (P15: it says nothing of whether a proof exists) would
 leave it to the candidate's own file whether it is judged at all. The bounds are the project's, published in its manifest and measured on the run's machine
 (`hive.py measure`), and the kind's canary shows, at each question about the tip, that this machine runs every step
 within them: a proof that does not fit them is the candidate's doing, as a unit past its time is in the reference kind.
@@ -267,7 +267,11 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     against a bug in that kernel's type checking. (In the runner's tests nanoda also refuses an export that holds an
     axiom or a `sorry`, by an error of its own; the judge does not rely on it.) The export must leave no error and end with
     a theorem whose name ends in `solution` (the exporter writes the constant asked for after all it rests on), since
-    the exporter ends well even where it finds no such constant and then exports nothing. A
+    the exporter ends well even where it finds no such constant and then exports nothing. The export is written in a
+    memory file system of its own, mounted on the host as the first step's is, of 192 MiB and a mebibyte more
+    (`run.EXPORT_MAX`, below the 256 MiB any container may write in a file; its pages count in the step's memory): an
+    export over 192 MiB, written whole or stopped by that full file system, is a « limit » whatever the step then said,
+    never the judge's failure. A
     disagreement is the judge's failure, never an acceptance. (`lean4lean`, also in the release, could not read this
     release's compiled files when we tried it.)
   - Its tests play misbehaving steps with shell scripts: a first step that prints `ACCEPTED`, leaves another file, a
@@ -360,8 +364,8 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
 
 ## Not built yet
 
-- The measured limits of section 4: each step's bounds are the manifest's, and the third step writes its export in the
-  container's `/tmp` (64 MiB). A limit hit by a candidate is its refusal (section 4).
+- The measured limits of section 4: each step's bounds are the manifest's, and the third step's export has a fixed bound
+  (192 MiB, `run.EXPORT_MAX`), not the manifest's. A limit hit by a candidate is its refusal (section 4).
 - Bounds that fit the run's machine: the canary passes on any machine, so a manifest whose `memory_mb` or `seconds` the
   machine that judges cannot give (the hosted runner of the project's run) stops honest proofs at a limit, and each
   is refused. `hive.py measure` says `memory_mb` beside the memory of the machine it runs on (NOTE
