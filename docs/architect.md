@@ -293,8 +293,12 @@ for you to decide (`DECIDE`). Until the first run, three lines are the pin's and
 times, on your machine (Linux, Docker, and root or `sudo` without a password), and proposes the step, the judge's
 bounds and the time of a judgement from what it measured. You run it, and decide each number. Where `sudo` asks your
 password, the rule that lets your account mount and unmount without it is yours to write, in your own terminal
-(`sudo visudo -f /etc/sudoers.d/hive-mount`: `<your login> ALL=(root) NOPASSWD: /usr/bin/mount, /usr/bin/umount`, as good as
-root on that machine, as the `docker` group is); where your account has no `sudo` at all, the machine's owner writes it
+(one line, `<your login> ALL=(root) NOPASSWD: /usr/bin/mount, /usr/bin/umount`, as good as root on that machine, as
+the `docker` group is; written with no editor, and checked before it takes effect: `printf '%s\n' '<your login>
+ALL=(root) NOPASSWD: /usr/bin/mount, /usr/bin/umount' | sudo tee /etc/sudoers.d/.hive-mount.new > /dev/null`, then
+`sudo visudo -c -f /etc/sudoers.d/.hive-mount.new`, and only once it says `parsed OK`, `sudo install -m 0440
+/etc/sudoers.d/.hive-mount.new /etc/sudoers.d/hive-mount && sudo rm /etc/sudoers.d/.hive-mount.new`: sudo reads no file
+of `/etc/sudoers.d` whose name holds a dot, so a wrong line takes no effect); where your account has no `sudo` at all, the machine's owner writes it
 (on WSL, you, from `wsl -d <distribution> -u root`), or `measure` runs on another machine. Your AI never gets round
 it, with a privileged container or otherwise. Leave room for the
 program to grow. One pilot's experience, as its charter says it (`hive/charter.md` of

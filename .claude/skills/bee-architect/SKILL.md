@@ -741,17 +741,24 @@ the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the n
   the architect's own container ("Off Linux", below) is that container's.
 - **When `sudo` asks a password** (`measure` stops on its trial mount, and `sudo -n true` fails), the rule that lets
   their account mount and unmount without one is the architect's to write, in their own terminal, never in this
-  session, and never with their password given to you: `sudo visudo -f /etc/sudoers.d/hive-mount`, a file holding one
-  line, `<their login> ALL=(root) NOPASSWD: /usr/bin/mount, /usr/bin/umount` (visudo checks it before it saves; the
-  paths are those `command -v mount umount` prints). Say what it grants: mounting at will is as good as root on that
+  session, and never with their password given to you. Three commands, no editor (`visudo` alone opens one, nano or vi,
+  where a person who does not know it is stuck): first the line, into a file whose name holds a dot, which sudo never
+  reads (its includedir of `/etc/sudoers.d` skips such names), so that a wrong line takes no effect,
+  `printf '%s\n' '<their login> ALL=(root) NOPASSWD: /usr/bin/mount, /usr/bin/umount' | sudo tee /etc/sudoers.d/.hive-mount.new > /dev/null`;
+  then its check, `sudo visudo -c -f /etc/sudoers.d/.hive-mount.new`, whose answer ends `parsed OK`; and only then
+  `sudo install -m 0440 /etc/sudoers.d/.hive-mount.new /etc/sudoers.d/hive-mount && sudo rm /etc/sudoers.d/.hive-mount.new`
+  (any other answer: the first command again, the line mended, never the third). The paths are those
+  `command -v mount umount` prints. Say what it grants: mounting at will is as good as root on that
   machine, as the `docker` group already is. That line only: never a wider one (no `NOPASSWD: ALL`), in that file
   or another. Once they have written it, run `measure` again; take nothing else of theirs for it.
 - **When their account has no `sudo` at all**, `measure` cannot run there as it is, and you never get round it: no
   privileged container, no `docker run` as the machine's root, no other way to a root the account was not given, as a
   proposal of yours or a command you run. The way is the machine's owner's, in their own terminal: on a WSL
   distribution, the Windows account that holds it opens a root shell there itself (`wsl -d <distribution> -u root`, in
-  their PowerShell) and writes the same rule with `visudo -f /etc/sudoers.d/hive-mount` (installing `sudo` first, where the
-  system has none); on a machine someone else
+  their PowerShell) and writes the same rule by the same three commands, with no `sudo` before them in that root shell
+  (`printf … | tee /etc/sudoers.d/.hive-mount.new > /dev/null`, `visudo -c -f /etc/sudoers.d/.hive-mount.new`, then
+  `install -m 0440 /etc/sudoers.d/.hive-mount.new /etc/sudoers.d/hive-mount && rm /etc/sudoers.d/.hive-mount.new`),
+  installing `sudo` first, where the system has none; on a machine someone else
   administers, that person writes it, or not. Without it, what is lost is what `measure` gives: the step and the bounds
   proposed from judgements on this machine. A `reference` project may still open on the architect's word (below); any
   kind may be measured on another Linux machine where they are root or have that `sudo`.
