@@ -188,6 +188,10 @@ case "$command" in
         10) echo "That tick found work, and woke the session." ;;
         *) echo "That tick failed (exit $code): the lines below say why." ;;
       esac
+      # (controller-run.sh's own line, last in the journal, when the session's AI was not signed in where the scheduler runs it)
+      if [ "$code" = 10 ] && [ ! -L "$base.journal" ] && tail -n 1 "$base.journal" 2> /dev/null | grep -a -q 'session (its AI is not signed in where the scheduler runs it'; then
+        echo "But the session's AI is NOT SIGNED IN where the scheduler runs it, and did nothing: sign it in once, in a terminal of yours, as the account the scheduler runs as (for Claude: claude auth login), so that its sign-in is kept on disk; never a token in an environment variable, the entry or a file (docs/controller.md, \"The schedule\")."
+      fi
       # (the sessions that queued no key, counted by controller-run.sh: from two in a row, it wakes the session less often,
       # at the hive's commit and with the config the last tick ran with; another of either wakes it at once)
       if [ -f "$base.unjournaled" ] && [ ! -L "$base.unjournaled" ] && read -r misses_ _ hive_ digest_ _ < "$base.unjournaled" \

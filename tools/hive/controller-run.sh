@@ -27,7 +27,7 @@ SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it
 main() {
   set -u
   export LC_ALL=C
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok timed_out
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok timed_out signedout
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -206,6 +206,14 @@ main() {
   if [[ "$last" =~ ^[[:space:]]*CANNOT\ shell[[:space:].]*$ ]]; then
     noshell=1
   fi
+  # (a headless AI not signed in where the scheduler runs it, its sign-in only a variable of the person's terminal, which a
+  # scheduler does not give, ends in error at once and says so: a failed run, said in fixed words, never a quiet one. A
+  # simulated trial of 17 December 2026: the first cron tick's session said « Not logged in »)
+  signedout=0
+  if [ "$code" != 0 ] && [ "$timed_out" = 0 ] && [ "$noshell" = 0 ] \
+    && { head -c 4096 "$base.reply"; head -c 4096 "$base.reply-err"; } 2> /dev/null | grep -a -q -i -E 'not logged in|please run /login|invalid api key|not signed in'; then
+    signedout=1
+  fi
   # The session's journal and the keys it told, from its last line (JOURNAL <key> <word>; ..., or JOURNAL none), held to its
   # shape item by item: the journal's line written here, with the time, from the items as read (never the line's own
   # bytes), and each key it gives the word told or failed queued in .told-new, which the tick, under its own mark, adds to
@@ -215,7 +223,7 @@ main() {
   # it by its edit tool with a time it made up.)
   journal="" queued="" kept="" dropped="" journal_ok=0
   # (a session stopped past its time tells nothing: its last line, if a JOURNAL one, may not be its end)
-  if [ "$noshell" = 0 ] && [ "$timed_out" = 0 ] && [[ "$last" =~ ^[[:space:]]*JOURNAL\ (.+)$ ]] && [ "${#last}" -le 2400 ]; then
+  if [ "$noshell" = 0 ] && [ "$signedout" = 0 ] && [ "$timed_out" = 0 ] && [[ "$last" =~ ^[[:space:]]*JOURNAL\ (.+)$ ]] && [ "${#last}" -le 2400 ]; then
     items="${BASH_REMATCH[1]}"
     items="${items%"${items##*[![:space:]]}"}"
     if [ "$items" = none ]; then
@@ -253,7 +261,9 @@ main() {
     queued="" dropped=""
   fi
   if [ ! -L "$base.journal" ]; then
-    if [ "$journal_ok" = 1 ]; then
+    if [ "$signedout" = 1 ]; then
+      printf '%s session (its AI is not signed in where the scheduler runs it: nothing was done; sign it in once, in a terminal of yours: docs/controller.md, "The schedule")\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
+    elif [ "$journal_ok" = 1 ]; then
       printf '%s session %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$journal" >> "$base.journal"
     else
       printf '%s session (its last line is no JOURNAL line of its shape: nothing told)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
@@ -283,10 +293,15 @@ main() {
     # (what the session wrote on its errors, apart: never its reply's last line)
     [ ! -s "$base.reply-err" ] || { echo "(on its errors:)"; head -c 20000 "$base.reply-err" | head -n 20 | cut -c1-500; }
     [ "$noshell" = 0 ] || echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")"
-    [ "$noshell" = 1 ] || [ "$journal_ok" = 1 ] || echo "(its last line was no JOURNAL line of its shape: no item was told, and each wakes the session again; after two sessions in a row that queued no key, the next waits an hour, then longer)"
+    [ "$signedout" = 0 ] || echo "(its AI is NOT SIGNED IN where the scheduler runs it, and did nothing: sign it in once, in a terminal of yours, as the account the scheduler runs as (for Claude: claude auth login), so that its sign-in is kept on disk; never a token in an environment variable, the entry or a file: docs/controller.md, \"The schedule\")"
+    [ "$noshell" = 1 ] || [ "$signedout" = 1 ] || [ "$journal_ok" = 1 ] || echo "(its last line was no JOURNAL line of its shape: no item was told, and each wakes the session again; after two sessions in a row that queued no key, the next waits an hour, then longer)"
     [ -z "$dropped" ] || echo "(not held: $dropped)"
     [ ! -f "$base.replies" ] || [ -L "$base.replies" ] || cat "$base.replies"
   } | head -n 400 > "$base.replies.new" && mv -f "$base.replies.new" "$base.replies"
+  if [ "$signedout" = 1 ]; then
+    echo "controller-run.sh: the session's AI is not signed in where the scheduler runs it: nothing it was woken for was done (docs/controller.md, \"The schedule\")" >&2
+    return 2
+  fi
   if [ "$noshell" = 1 ]; then
     echo "controller-run.sh: the session had no shell (CANNOT shell): nothing it was woken for was done" >&2
     return 2

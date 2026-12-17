@@ -198,7 +198,24 @@ Windows user's `.wslconfig`, `[wsl2]` then `vmIdleTimeout=-1`, which keeps WSL's
 memory), or schedule the entry with Windows' Task Scheduler as `wsl -d <distribution> -- bash -lc '<the entry's
 command>'`, which wakes the distribution at each tick. A controller that works in WSL on purpose says so in its entry,
 `HIVE_IN_WSL=yes` before the command (the cutter's script refuses WSL's bash otherwise, which a scheduler may start by
-mistake):
+mistake). For a person whose terminals are WSL's alone, the bootstrap gives the Task Scheduler's entry, whole, to type
+in Windows' own PowerShell (the Start menu, « PowerShell », then « Windows PowerShell »; not a WSL terminal), the
+distribution as `wsl -l -q` lists it, and `--path <folder>` added after the digest where a login shell of the
+distribution lacks the folder of `docker` or of the AI:
+
+```powershell
+$wsl = "-d <distribution> -- bash -lc 'HIVE_IN_WSL=yes bash ~/.hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest <digest>'"
+$action = New-ScheduledTaskAction -Execute "$env:windir\System32\conhost.exe" -Argument "--headless wsl.exe $wsl"
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes <pace>)
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable
+Register-ScheduledTask -TaskName "hive <owner>__<name>" -Action $action -Trigger $trigger -Settings $settings
+```
+
+It runs while the person is signed in to Windows, in a console with no window (below, "The Task Scheduler"). What
+stops it: Windows asleep or off, the person signed out, and WSL shut down while a tick runs (`wsl --shutdown`, an
+update of WSL or of Windows), whose next tick starts it again; under cron, also WSL stopped when idle. The watchdog's
+issue tells the person when an item stays due past `alarm_hours`. Not tried for real yet: this entry (the trials' WSL
+controllers ran under cron, WSL kept awake). The entry's command, on every system:
 
 ```bash
 bash ~/.hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest <digest>
@@ -241,6 +258,17 @@ GitHub notifies.
   -Minutes <pace>)`, its settings `New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew`, both given to
   `Register-ScheduledTask` with the action. The session's shell needs
   nothing more: `controller-run.sh` names Git Bash for it ("The session's shell", below).
+
+**The AI signed in, for the scheduler.** A scheduler starts the entry with none of the environment of the person's
+terminal: a headless AI signed in there only by a variable (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`) is not
+signed in under the scheduler. Before the entry is installed, the person signs the AI in once, in a terminal of theirs,
+as the account the scheduler runs as (for Claude, `claude auth login`; in WSL, inside the distribution), which keeps the
+sign-in on disk; `env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY claude auth status --text`, in that terminal, says
+whether it holds without the variables. Never a token in an environment variable of the entry, nor in the entry, the
+config, a file of the project, or a log. When the session's AI ends in error and says it is not signed in,
+`controller-run.sh` ends with 2 and says so in fixed words: on the journal's line, which `controller.sh show` prints with
+the last ticks and says first, and in `.replies`. (A simulated trial's first cron tick, 17 December 2026, found « Not
+logged in »: the sign-in lived only in the shell's variable.)
 
 In the `ai-scheduler` mode the AI's own scheduler runs a short session at each pace: its prompt is the session's below,
 step 0 included, with the project and the digest written in, a change of the scheduled task the app asks the person for.
