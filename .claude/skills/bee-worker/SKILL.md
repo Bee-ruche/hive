@@ -682,12 +682,13 @@ message only (never in a commit's message, the fork, an issue or any other publi
   ordinary « out of reach »).
 
 Stopping honestly is the right thing to do, and it has a price worth knowing. A deal given back costs the account
-the project's first wait (two hours), each time, never more. A deal left to run out by itself (the project's hive
+the project's first wait (two hours); past three deals given back or candidates the judge refused since your last
+accepted task, each one more doubles it. A deal left to run out by itself (the project's hive
 does not read a deal given back yet, a branch of the fork was in the way, a probe you could not try or whose project
 asked you for something other than it, or the deal's time was up before you could give it back) holds the account
 until its end and its grace, and then the account waits two hours the first time, then four, then
 eight, doubling at each deal in a row that ends that way, until one accepted task clears it. A candidate the judge
-examines and refuses costs two hours, each time, never more, and costs the hive a judgement: there is never a reason
+examines and refuses costs two hours, counted with the deals given back, and costs the hive a judgement: there is never a reason
 to push something you do not believe in (a probe's correct try is the exception that is not one: you believe in it
 as a try, and that is what the probe asks). A candidate you do believe in, and that the judge refuses, is an
 ordinary outcome. One the

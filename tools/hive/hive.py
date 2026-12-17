@@ -258,6 +258,7 @@ UNANSWERED_RUNS = 6  # a deal the hive spent this many runs on without an answer
 VOID_MEMORY_DAYS = 7  # how long a promised push the hive gave up on is still looked for in the project's history
 UNREAD_HOURS = 24  # a deal whose member's fork could not be read for this long after its time is closed, at no cost to the member
 BACKOFF_MAX_HOURS = 7 * 24
+FLAT_ENDINGS = 3  # the judged refusals and releases in a row since a member's last acceptance that cost the first wait alone; each later one doubles it
 ACTIVE_DAYS_MAX = 3650  # the longest a project may count a member active after a deal (members.active_days)
 CUTTER_BOUNDS = {"changes": (1, 500), "open": (1, 1000), "open_more": (0, 1000), "context_chars": (100, 20000)}  # the cutter's settings (cutter.*)
 PACE_HOURS = 72  # the hours of acceptances the cutter reads its pace from, with cutter.open_more (open_aim)
@@ -1813,9 +1814,13 @@ class Ledger:
             gain at all, and the figure reached may be one a candidate can flatter: so it is still a deal that did not
             end in an acceptance, it cost a judgement, and it counts in the day's limit, which is the bound on the
             judge's time an account can take, and in the member's class;
-          - a deal its member gave back (a release, RELEASES): the first wait, each time, as a judged refusal, never
-            doubled. A member that finds a task out of its reach and says so at once costs the hive no judgement, and
-            frees the task for others, and itself, hours earlier than a deal left to run out would;
+          - a deal its member gave back (a release, RELEASES): the first wait, each time, as a judged refusal. A member
+            that finds a task out of its reach and says so at once costs the hive no judgement, and frees the task for
+            others, and itself, hours earlier than a deal left to run out would;
+          - but past FLAT_ENDINGS judged refusals and releases since the member's last acceptance (counted together, in
+            the ledger's order), the wait after each further one doubles (4 hours, then 8, ...), BACKOFF_MAX_HOURS at
+            most: an account that takes tasks and gives them back, or keeps sending what the judge refuses, is dealt
+            fewer and fewer, as one that lets them run out is;
           - a deal held for nothing (no candidate in time, or a candidate refused before the judge could examine
             it): the same wait, doubled at each such deal in a row, until an acceptance.
           What the hive's own side caused (a task closed meanwhile, a candidate it could not answer, a fork it could
@@ -1846,19 +1851,22 @@ class Ledger:
                              else "accepted" if e.get("result") == "accepted" else "judged" if e.get("reason") in JUDGED_REASONS
                              else "near" if e.get("reason") in NEAR_REASONS
                              else "fault" if e.get("reason") in HIVE_SIDE_REASONS else "penalty"))
-        streak, last, judged = 0, None, None
+        streak, last, judged, flat = 0, None, None, 0
         for at, kind in ends:
             if kind == "accepted":
-                streak, judged = 0, None
+                streak, judged, flat = 0, None, 0
             elif kind == "penalty":
                 streak, last = streak + 1, at
             elif kind in ("judged", "released"):  # (a release costs what a judged refusal costs: RELEASES)
-                judged = at
+                judged, flat = at, flat + 1
         waits = []
         if streak:
             waits.append(parse_iso(last) + dt.timedelta(hours=min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(streak - 1, 20))))
         if judged:
-            waits.append(parse_iso(judged) + dt.timedelta(hours=config["backoff_hours"]))
+            # The first wait for the first FLAT_ENDINGS of them since the last acceptance; doubled at each one after.
+            hours = config["backoff_hours"] if flat <= FLAT_ENDINGS else \
+                min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(flat - FLAT_ENDINGS, 20))
+            waits.append(parse_iso(judged) + dt.timedelta(hours=hours))
         wait = iso(max(waits)) if waits and instant < max(waits) else None
         counted = [kind for _, kind in ends if kind not in ("fault", "answer")]
         return (1 if not counted else 0 if counted[-1] == "accepted" else 2), wait, sum(1 for deal in today if deal not in accepted)

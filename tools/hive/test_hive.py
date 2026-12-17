@@ -20966,6 +20966,31 @@ class TestWhatAReleaseCosts(unittest.TestCase):
                               self.deal(1, u, "10:30:00"), self.end(1, u, "10:30:00", "11:00:00"))
         self.assertEqual(self.standing(cleared, "11:00:01"), (0, None, 1), "an acceptance clears it")
 
+    def test_past_three_judged_refusals_and_releases_in_a_row_the_first_wait_doubles(self):
+        """FLAT_ENDINGS judged refusals and releases since the last acceptance cost the first wait each; each one after
+        doubles it, seven days at most. An acceptance starts the count again; an ending at no cost, a candidate short of
+        its proof alone, and a deal left to run out neither add to it nor clear it."""
+        self.assertEqual(hive.FLAT_ENDINGS, 3)
+        ended = lambda hour, kind="released": [self.deal(1, f"toy-{hour:04d}", f"{hour:02d}:00:00"),  # noqa: E731
+                                               self.released(1, f"toy-{hour:04d}", f"{hour:02d}:00:00", f"{hour:02d}:30:00") if kind == "released"
+                                               else self.end(1, f"toy-{hour:04d}", f"{hour:02d}:00:00", f"{hour:02d}:30:00", kind)]
+        three = [*ended(1), *ended(2, "judge_refused"), *ended(3)]
+        self.assertEqual(self.standing(self.ledger(*three), "03:30:01")[1], self.at("05:30:00"), "three in a row: the first wait still")
+        four = [*three, *ended(4, "goal_not_met")]
+        self.assertEqual(self.standing(self.ledger(*four), "04:30:01")[1], self.at("08:30:00"), "the fourth: four hours")
+        five = [*four, *ended(5)]
+        self.assertEqual(self.standing(self.ledger(*five), "05:30:01")[1], self.at("13:30:00"), "the fifth: eight")
+        many = [line for hour in range(1, 15) for line in ended(hour)]
+        self.assertEqual(self.standing(self.ledger(*many), "14:30:01")[1], self.at("14:30:00", "19"), "seven days at most")
+        cleared = [*four, *ended(5, None), *ended(6)]
+        self.assertEqual(self.standing(self.ledger(*cleared), "06:30:01")[1], self.at("08:30:00"), "an acceptance starts the count again")
+        between = [*three, *ended(4, "not_proven"), *ended(5, "not_answered"), *ended(6)]
+        self.assertEqual(self.standing(self.ledger(*between), "06:30:01")[1], self.at("10:30:00"),
+                         "a candidate short of its proof and an ending at no cost add nothing and clear nothing: the fourth")
+        ran_out = [*three, self.deal(1, "toy-0004", "04:00:00"), self.expired(1, "toy-0004", "04:00:00", "08:00:01"), *ended(9)]
+        self.assertEqual(self.standing(self.ledger(*ran_out), "09:30:01")[1], self.at("13:30:00"),
+                         "a deal left to run out clears nothing: the release after it is the fourth")
+
     def test_a_line_that_is_no_release_is_read_as_what_it_is(self):
         t = "toy-0001"
         free = self.ledger(self.deal(1, t, "09:00:00"), self.released(1, t, "09:00:00", "10:00:00", fault=True))

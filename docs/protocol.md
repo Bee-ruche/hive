@@ -447,11 +447,11 @@ What ends a deal, and what it costs its member:
 | The deal ends when | Cost to the member |
 | --- | --- |
 | its candidate is accepted | none; it clears any wait |
-| the judge examined its candidate and refused it (`judge_refused`, `goal_not_met`, `requirement_not_met`) | a wait of two hours, each time, never doubled: a refusal there is ordinary, on tasks that ask for a measured gain |
+| the judge examined its candidate and refused it (`judge_refused`, `goal_not_met`, `requirement_not_met`) | a wait of two hours, each time, for the first three such endings (judged refusals and releases together) since the member's last accepted candidate: a refusal there is ordinary, on tasks that ask for a measured gain. From the fourth on, the wait doubles at each (four hours, then eight...), seven days at most |
 | its task is a probe, and the judge found its candidate correct, within every figure the project requires, and short of the probe's goal (`goal_not_met`): the probe's answer ("How a candidate is judged and integrated") | **no wait**, and no credit either: the class is left as it was, and the deal counts in the day's limit |
 | the judge examined its candidate, found it correct, nothing degraded and the figure the task asks for reached, and only the proof of it is missing or did not come out beyond the measure's noise (`not_proven`) | **no wait**: the hive does not charge a member for what its own stopwatch could not tell. It cost the hive a judgement all the same, and it is a deal that did not end in an acceptance: it counts in the day's limit and in the member's class |
 | its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | a wait that doubles |
-| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | a wait of two hours, each time, never doubled, as when the judge refused a candidate: the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach, it is never dealt to that member again |
+| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | the same wait as when the judge refused a candidate (two hours for the first three such endings since the last acceptance, then doubling): the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach, it is never dealt to that member again |
 | its time is up and the fork holds no candidate | the same wait that doubles |
 | the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task, or the judge the deal was dealt under could not be rebuilt for it (`judge_retired`), or the project retired that judge and the current one refused the candidate (`judge_changed`) | none: not the member's doing |
 
@@ -462,12 +462,15 @@ set the wait to nothing while it is tried, and then only the day's count is left
 wait, or, for a candidate that lacks a proof alone, its place in the day's limit. When the judge examined the
 candidate, the wait is two hours; there is none when the candidate is correct, reaches the task's own figure and
 lacks only a proof (`not_proven`): the hive cannot tell a gain the noise hid from no gain, so it neither accepts
-nor charges. **A deal given back costs two hours, each time**, as a judged refusal, never doubled, whatever signals the
+nor charges. **A deal given back costs two hours**, as a judged refusal, whatever signals the
 release carries. A worker that finds its task out of reach (or too large for one deal, another task's work, or that
 something in the project asked it for anything other than the task: the signals `too_large`, `duplicate` and
 `off_task_request`, whose releases count toward « stuck » as any `out_of_reach` from an established member does) and
 says so at once frees it for others hours earlier, spends no judgement, and is free itself
-as much sooner than after a deal it lets run out. When the task was held for nothing (no candidate, or one
+as much sooner than after a deal it lets run out. Those two hours hold for the first three judged refusals and
+releases (counted together) since the member's last accepted candidate; from the fourth on, the wait after each
+doubles (four hours, then eight, ...), seven days at most: an account that takes tasks and gives them back, or keeps
+sending what the judge refuses, waits longer and longer, as one that lets them run out does. When the task was held for nothing (no candidate, or one
 refused before the judge), it is two hours doubled at each such deal since the member's last accepted candidate,
 seven days at most; an acceptance clears both, and nothing else does. A project also limits the deals an account
 is given in a day (5 by default), **not counting those whose candidate was accepted**: the limit bounds what an
