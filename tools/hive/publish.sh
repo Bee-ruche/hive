@@ -242,7 +242,7 @@ own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <mer
 # No such file (GitHub's 404 on its own error stream): no orders, so no tick acts and no session runs, and the call is
 # the architect's own, unless this machine shows that a controller read orders here before (.orders-last, .seen/orders):
 # then the orders went missing, and nothing is published. As good as the gh this script finds on its PATH.
-ORDERS_READ=""
+ORDERS_READ="" ORDERS_NONE=""
 orders_live() {  # orders_live COMMIT: returns when the orders let a publication go on (or there are none, as above); else ends
   local both_ out_="" err_="" code_="" one_ base_="${HOME:-}/.hive/controller/${lower/\//__}"
   # (its output and its error stream apart, each line marked, then gh's own exit code: a notice gh writes on its error
@@ -258,7 +258,7 @@ orders_live() {  # orders_live COMMIT: returns when the orders let a publication
         if [ -e "$base_.orders-last" ] || [ -L "$base_.orders-last" ] || [ -e "$base_.seen/orders" ] || [ -L "$base_.seen/orders" ]; then
           line REFUSED publish "commit=$1 state=orders-missing" "hive/controller.json is not on $published, though this machine's controller read orders before: nothing is published until the person's orders are back" 2
         fi
-        return 0 ;;
+        ORDERS_NONE=1; return 0 ;;
       *) line WAIT publish "commit=$1 state=orders-unread" "GitHub did not give the orders (hive/controller.json on $published) now: nothing published; call again later" 11 ;;
     esac
   fi
@@ -293,6 +293,7 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
     esac
   fi
   orders_live "$1"  # (the orders first: read live, at this call)
+  [ -z "$ORDERS_NONE" ] || return 0  # (no orders on the published branch, and none read here before: the architect's own call)
   said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
   [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)
   [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \
