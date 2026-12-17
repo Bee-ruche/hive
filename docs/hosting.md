@@ -255,12 +255,14 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `guardians`: what the file names (the settings' loader holds their rules).
 - `rulesets-branches`: CANNOT unless the command is given `--network`. With it, the repository's active rulesets on
   branches (20 at most, from one page of GitHub's list) are asked of GitHub's public API, with no account: a NOTE when
-  one restricts the creation or the deletion of `publish/*` (`publish.sh`'s) or `cutter/*` (the cutter's) and does not
+  one restricts the creation or the deletion of `publish/*` (`publish.sh`'s), `cutter/*` (the cutter's) or `hive-pr/**`
+  (the branches of the architect's guide's own pull requests, and `launch.sh`'s `hive-pr/unpause`) and does not
   leave it out, or holds a rule it does not read (one that acts neither on a branch's moves once made nor on its
   creation or deletion: `branch_name_pattern`, for one), unless GitHub says the account asking may bypass it (its word to
   an account alone; a bypass list's roles are not counted, whose holder the doctor cannot tell). Never WRONG: an account in the ruleset's bypass
   list makes the branch all the same, and the bypass list is shown to the repository's admins alone, so the doctor
-  cannot tell; the remedy it says is the exclusion, `refs/heads/publish/*` and `refs/heads/cutter/*`. OK when none
+  cannot tell; the remedy it says is the exclusion, `refs/heads/publish/*`, `refs/heads/cutter/*` and
+  `refs/heads/hive-pr/**` (a project whose rulesets `settings.sh` set before `hive-pr/**` was left out runs it again). OK when none
   restricts them; CANNOT when GitHub's list cannot be read whole (a page full), and, beside what it found, for each
   ruleset it cannot read (an answer that does not read, a pattern with a class `[...]`). The
   controller's daily reading does not retry it by the hour, as it does not the repository's other settings.
@@ -764,7 +766,9 @@ not show; run as a command, it always asks its own. `--plan` prints its plan alo
 It reads the project's settings on GitHub's default branch (`--published <branch>` names the published branch where
 the default one is another, as after a first push GitHub refused but for `hive-state`), then sets: the default branch
 to the published one; a ruleset « hive: other branches » (every branch but the published one, the hive's branch,
-`hive-state`, `publish/*`, `cutter/*`, `revert/*` (the controller's revert) and the owner's own `hive-own/**`: their
+`hive-state`, `publish/*`, `cutter/*`, `revert/*` (the controller's revert), the owner's own `hive-own/**` and
+`hive-pr/**` (the branches the architect's guide and `launch.sh` push for their own pull requests, so that none goes
+through the admin's bypass): their
 creation, update and deletion
 restricted, the Repository admin role in its bypass list; on a personal repository the bypass list takes roles alone,
 so it is that role, not an account); « hive: the hive's branches » (the hive's branch and `hive-state`: no force-push,
@@ -815,7 +819,8 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
     branches `hive-own/**` a project's owner pushes as its own bee ([join.md](join.md), "The project's owner, as its own
     bee") are left out too, by pattern: the run reads there only what the owner's account pushed. The branches the hive's tools make on the project and
     delete once merged are left out by pattern, in the ruleset's exclusions: `refs/heads/publish/*` (`publish.sh`, an
-    architect working alone) and `refs/heads/cutter/*` (the cutter); a ruleset that restricts their creation refuses
+    architect working alone), `refs/heads/cutter/*` (the cutter) and `refs/heads/hive-pr/**` (the architect's guide's own pull
+    requests, and the launch's pause lifted); a ruleset that restricts their creation refuses
     them (unless the account is in its bypass list), which `hive.py doctor --network` notes on its line `rulesets-branches`. The published branch's own rule is its architect's choice:
     [architect.md](architect.md), "6. The repository's settings", recommends one under which publishing is a plain
     merge, in place of "Restrict updates" there: updates only through a pull request whose check is green, with

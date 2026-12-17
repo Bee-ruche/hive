@@ -671,7 +671,9 @@ anyone; the publication's pull request says you wrote it (`publish.sh --own`). A
 branches of its pull requests, opens them and merges them. Under the rule section 6 recommends (a pull request whose
 check is green, no deletion, no force-push) a publication is a plain merge, with no bypass of the published branch's
 rule. Its branches are created as section 6's rulesets allow: your account in their bypass list, or `publish/*` left
-out of "Restrict creations" and "Restrict deletions", as `cutter/*` is. What still needs your bypass list or a person
+out of "Restrict creations" and "Restrict deletions", as `cutter/*` is, and `hive-pr/**`, the branches your AI pushes
+for its own pull requests (`settings.sh` leaves all three out). A push GitHub lets through only by your bypass (its
+output says « Bypassed rule violations ») is one your AI stops at, and tells you of. What still needs your bypass list or a person
 is as section 6 says: a cutter that publishes directly, and a change of the pin under the code owners' review. What
 the person decides when the architect is an AI (the settings, the pin, inviting, opening the project) stays theirs
 ([bee-architect's guide](../.claude/skills/bee-architect/SKILL.md), "When the architect is an agent session").

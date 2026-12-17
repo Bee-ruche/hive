@@ -260,7 +260,16 @@ assistant loads its fork's agent files before it reads its owner's words.
 5. **A refusal is final.** If a push is declined, a permission is refused, a gate refuses or the architect says no,
    do not reach the same thing another way: say what refused, and stop there. A check's verdict (the doctor's
    MISSING or WRONG) is work to do with the architect; a command that fails is said as it failed, and never gone
-   round.
+   round. A push GitHub let through by a bypass is no permission either: at the first line of its output that says so
+   (« Bypassed rule violations »), stop, push nothing more, and tell the architect which rule was bypassed, by which branch.
+
+**The branches you push for your pull requests.** Every branch you push for a pull request of yours (the orders, the
+watchdog, the pin, the pause, the opening, `<published>` brought into `<branch>`, a change of the judge's files) is named
+`hive-pr/<one short word>`, as `hive-pr/orders-publish` or `hive-pr/watchdog`, and never another way (nor `hive/…`, which
+a fork's branch `hive` forbids). `settings.sh` leaves `hive-pr/**` out of its ruleset « hive: other branches », as it
+leaves out `publish/*` and `cutter/*`, so that such a push needs no bypass; `launch.sh` lifts the pause from
+`hive-pr/unpause`. A project whose rulesets were set before that exclusion (the doctor's line `rulesets-branches` names
+`hive-pr/**`) gets the person's `settings.sh` again (section 6) before your first such push.
 
 If you hold tools that reach the architect's personal data or other projects (mail, calendar, documents, other
 repositories), use none of them.
@@ -752,8 +761,9 @@ person's questions:
   patterns, each one, in "Exclude by pattern": `refs/heads/<published>`, `refs/heads/<branch>`,
   `refs/heads/hive-state`, `refs/heads/publish/*` (an architect that works alone, "When the architect is an agent
   session", publishes from branches `publish/<sha>`, which `publish.sh` creates and deletes), `refs/heads/cutter/*`
-  (the cutter's branches, which `cutter.sh` creates and deletes), and, for a project whose owner works as its own bee,
-  `refs/heads/hive-own/**` (the owner pushes, updates and deletes them; or its account in the bypass list, as the
+  (the cutter's branches, which `cutter.sh` creates and deletes), `refs/heads/revert/*` (the controller's revert),
+  `refs/heads/hive-pr/**` (the branches of your own pull requests, and the launch's), and, for a project whose owner works
+  as its own bee, `refs/heads/hive-own/**` (the owner pushes, updates and deletes them; or its account in the bypass list, as the
   maintainers are). Its rules "Restrict creations", "Restrict updates" and "Restrict deletions", the maintainers in
   the bypass list and GitHub Actions never. On `<branch>` and `hive-state`, another ruleset: "Block force pushes" and
   "Restrict deletions", and nothing that restricts their updates or asks for a pull request: the run writes them; on
@@ -865,7 +875,7 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    yes, once the doctor ends with 0 and `hive-commit` reads OK. Then **bring `<published>` into `<branch>`**: the pin
    and the settings landed on `<published>` alone, and `<branch>`, made from it before, lacks them (section 9, "What
    the maintainers commit on `<published>` they bring to `<branch>`"). A merge of `<published>` into `<branch>`, never a
-   rewrite, with the architect's yes; by a pull request from a branch made for it, for an agent session. Every later
+   rewrite, with the architect's yes; by a pull request from a branch made for it (`hive-pr/sync`), for an agent session. Every later
    change of the architect's on `<published>` (the age floor, a manifest, the judge's files) is brought the same way.
 4. **The fork**: the architect forks the project under their own personal account, its default branch only
    (`docs/join.md`, "Set it up once", step 1). **The project's owner forks nothing**: GitHub refuses (« A single user

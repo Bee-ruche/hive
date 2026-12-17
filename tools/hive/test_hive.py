@@ -27340,21 +27340,24 @@ class TestTheDoctorAndTheMembers(Base):
         self.ruleset(5, "no force push anywhere", ["~ALL"], [], ["non_fast_forward", "update"])
         code, lines = self.run_doctor("--network")
         self.assertEqual((code, self.said(lines, "rulesets-branches")),
-                         (0, [("OK", "3 active ruleset(s) on branches read: none restricts the creation or deletion of publish/* or cutter/*")]), lines)
+                         (0, [("OK", "3 active ruleset(s) on branches read: none restricts the creation or deletion of publish/*, cutter/*, hive-pr/**")]), lines)
         self.ruleset(1, "only the hive branches move", ["~ALL"], ["refs/heads/main", "refs/heads/hive", "refs/heads/hive-state"],
                      ["creation", "update", "deletion"])
         code, lines = self.run_doctor("--network")
         self.assertEqual(code, 0, "a NOTE: the doctor cannot see a bypass list")
         self.assertEqual(self.said(lines, "rulesets-branches"), [("NOTE", "\"only the hive branches move\" restricts the creation and deletion of "
-                                                                          "publish/* (publish.sh's); \"only the hive branches move\" restricts the creation "
-                                                                          "and deletion of cutter/* (the cutter's): GitHub refuses the branch the hive's "
+                                                                          "publish/* (publish.sh's), cutter/* (the cutter's), hive-pr/** (the architect's guide's): "
+                                                                          "GitHub refuses the branch the hive's "
                                                                           "tool makes, unless the account that makes it is in that ruleset's bypass list, "
                                                                           "which GitHub shows its admins alone (the doctor cannot see it, and says this "
-                                                                          "line while the rule covers them). Leave refs/heads/publish/* and "
-                                                                          "refs/heads/cutter/* out of that ruleset, in its exclusions (docs/architect.md, "
+                                                                          "line while the rule covers them). Leave refs/heads/publish/*, "
+                                                                          "refs/heads/cutter/*, refs/heads/hive-pr/** out of that ruleset (docs/architect.md, "
                                                                           "\"Who pushes and merges\")")])
-        for exclude, said in ((["refs/heads/publish/*", "refs/heads/cutter/*"], None), (["refs/heads/publish/**", "refs/heads/cutter/**"], None),
-                              (["refs/heads/publish/*"], "cutter/*"), (["refs/heads/cutter/*"], "publish/*")):
+        guide = "refs/heads/hive-pr/**"
+        for exclude, said in ((["refs/heads/publish/*", "refs/heads/cutter/*", guide], None), (["refs/heads/publish/**", "refs/heads/cutter/**", guide], None),
+                              (["refs/heads/publish/*", guide], "cutter/*"), (["refs/heads/cutter/*", guide], "publish/*"),
+                              (["refs/heads/publish/*", "refs/heads/cutter/*"], "hive-pr/**"),
+                              (["refs/heads/publish/*", "refs/heads/cutter/*", "refs/heads/hive-pr/*"], None)):
             with self.subTest(exclude=exclude):
                 self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/main", *exclude]
                 code, lines = self.run_doctor("--network")
@@ -27363,10 +27366,12 @@ class TestTheDoctorAndTheMembers(Base):
                 else:
                     text = self.text(lines, "rulesets-branches")
                     self.assertIn(f"restricts the creation and deletion of {said} ", text)
-                    self.assertEqual(text.count("restricts the"), 1, "the one branch left in it, alone")
+                    self.assertEqual(text.count(" (publish.sh's)") + text.count(" (the cutter's)") + text.count(" (the architect's guide's)"), 1,
+                                     "the one branch left in it, alone")
         self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/*"]
         code, lines = self.run_doctor("--network")
-        self.assertEqual(self.text(lines, "rulesets-branches").count("restricts the"), 2, "refs/heads/* is one level: publish/<commit> is two")
+        self.assertIn("restricts the creation and deletion of publish/* (publish.sh's), cutter/* (the cutter's), hive-pr/** (the architect's guide's)",
+                      self.text(lines, "rulesets-branches"), "refs/heads/* is one level: publish/<commit> is two")
         self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/main"]
         for bypass, word in (("always", "OK"), ("never", "NOTE"), ("pull_requests_only", "NOTE")):
             with self.subTest(bypass=bypass):
@@ -27383,7 +27388,8 @@ class TestTheDoctorAndTheMembers(Base):
         # (a rule the doctor does not read, on a ruleset that covers the branches: said, never read as none)
         self.github["repos/Bee-ruche/toy/rulesets/1"]["rules"] = [{"type": "update"}, {"type": "branch_name_pattern"}]
         code, lines = self.run_doctor("--network")
-        self.assertIn("\"only the hive branches move\" holds rules the doctor does not read on publish/* (publish.sh's): branch_name_pattern",
+        self.assertIn("\"only the hive branches move\" holds rules the doctor does not read on publish/* (publish.sh's), cutter/* (the cutter's), hive-pr/** "
+                      "(the architect's guide's): branch_name_pattern",
                       self.text(lines, "rulesets-branches"))
         # (a pull request, status checks or deployments required may refuse a branch's creation at a commit, as GitHub reads
         # them: rules the doctor does not read, said; the rules that act on a branch's moves alone, RULES_ON_MOVES, are none)
@@ -27392,7 +27398,8 @@ class TestTheDoctorAndTheMembers(Base):
                 self.github["repos/Bee-ruche/toy/rulesets/1"]["rules"] = [{"type": "update"}, {"type": kind}]
                 code, lines = self.run_doctor("--network")
                 self.assertEqual(self.word(lines, "rulesets-branches"), "NOTE", lines)
-                self.assertIn(f"\"only the hive branches move\" holds rules the doctor does not read on publish/* (publish.sh's): {kind}",
+                self.assertIn(f"\"only the hive branches move\" holds rules the doctor does not read on publish/* (publish.sh's), cutter/* (the cutter's), "
+                                      f"hive-pr/** (the architect's guide's): {kind}",
                               self.text(lines, "rulesets-branches"))
         self.github["repos/Bee-ruche/toy/rulesets/1"]["rules"] = [{"type": kind} for kind in hive.RULES_ON_MOVES]
         code, lines = self.run_doctor("--network")
@@ -36584,7 +36591,8 @@ answer(None, 404)
         other = rulesets["hive: other branches"]
         self.assertEqual((other["target"], other["enforcement"], other["bypass_actors"]), ("branch", "active", admin))
         self.assertEqual(other["conditions"]["ref_name"], {"include": ["~ALL"], "exclude": [
-            "refs/heads/main", "refs/heads/hive", "refs/heads/hive-state", "refs/heads/publish/*", "refs/heads/cutter/*", "refs/heads/revert/*", "refs/heads/hive-own/**"]})
+            "refs/heads/main", "refs/heads/hive", "refs/heads/hive-state", "refs/heads/publish/*", "refs/heads/cutter/*", "refs/heads/revert/*", "refs/heads/hive-own/**",
+            "refs/heads/hive-pr/**"]})
         self.assertEqual([rule["type"] for rule in other["rules"]], ["creation", "update", "deletion"])
         written = rulesets["hive: the hive's branches"]
         self.assertEqual((written["conditions"]["ref_name"]["include"], [rule["type"] for rule in written["rules"]], written["bypass_actors"]),
@@ -36763,6 +36771,35 @@ answer(None, 404)
                       "out of it in the repository's settings (Rules)", out)
         self.assertNotIn("DELETE repos/" + self.P + "/rulesets/seven", out)
         self.assertNotIn("rm -rf", out)
+
+    def test_every_branch_the_hives_scripts_and_its_guide_push_is_left_out_of_the_other_branches_ruleset(self):
+        """Trial 1: the guide's AI pushed controller-publish-yes past « hive: other branches » through the owner's admin bypass
+        (GitHub said so in the push's output). Every branch a script of the hive pushes (publish.sh, cutter.sh, revert.sh,
+        launch.sh), the owner's own bee's, and every one the guide names for its own pull requests (hive-pr/<word>) is one
+        that ruleset leaves out, read as GitHub reads its patterns: no push of the hive's own needs a bypass. Any other name
+        stays restricted; and the guide stops at the first « Bypassed rule violations »."""
+        self.assertEqual(self.settings(self.P)[0], 0)
+        exclude = self.by_name()["hive: other branches"]["conditions"]["ref_name"]["exclude"]
+        left_out = lambda ref: any(hive.ruleset_names(pattern, ref) for pattern in exclude)  # noqa: E731
+        scripts = {name: (REGISTRY / "tools/hive" / name).read_text() for name in ("publish.sh", "cutter.sh", "revert.sh", "launch.sh")}
+        self.assertIn('"ref=refs/heads/publish/$sha"', scripts["publish.sh"])
+        self.assertIn('"$cut:refs/heads/cutter/$cut"', scripts["cutter.sh"])
+        self.assertIn('"$revert:refs/heads/revert/$sha"', scripts["revert.sh"])
+        unpause = re.search(r"^UNPAUSE=(\S+)", scripts["launch.sh"], re.M).group(1)
+        guide = " ".join((REGISTRY / ".claude/skills/bee-architect/SKILL.md").read_text(encoding="utf-8").split())
+        named = sorted(set(re.findall(r"`(hive-pr/[a-z0-9-]+)`", guide)))
+        self.assertGreaterEqual(len(named), 3, named)
+        sha = "0" * 40
+        for ref in [f"refs/heads/publish/{sha}", f"refs/heads/cutter/{sha}", f"refs/heads/revert/{sha}", f"refs/heads/{unpause}",
+                    f"refs/heads/{hive.OWN_BRANCH_PROBE}", *(ref for _, ref, _ in hive.HIVE_MADE_BRANCHES), *(f"refs/heads/{name}" for name in named)]:
+            with self.subTest(ref=ref):
+                self.assertTrue(left_out(ref), "left out of « hive: other branches »")
+        self.assertTrue(unpause.startswith(hive.GUIDE_PREFIX))
+        for ref in ("refs/heads/controller-publish-yes", "refs/heads/hive-unpause", "refs/heads/feature", "refs/heads/hive-prx/a"):
+            self.assertFalse(left_out(ref), f"{ref}: restricted, as any branch the hive does not name")
+        for said in ("Every branch you push for a pull request of yours", "is named `hive-pr/<one short word>`",
+                     "(« Bypassed rule violations »), stop, push nothing more, and tell the architect which rule was bypassed"):
+            self.assertIn(said, guide)
 
     def test_a_second_run_says_what_it_replaces_and_finds_its_rulesets_by_name_and_target(self):
         """GitHub replaces a ruleset whole: what the person added since (a code owner's review, a bypass) is shown before
@@ -37094,9 +37131,9 @@ if bare == repo and method == "GET":''')
         self.assertEqual([rule["parameters"]["required_status_checks"] for rule in published["rules"] if rule["type"] == "required_status_checks"],
                          [[{"context": "judge", "integration_id": 15368}]], "the check required at the second setting")
         (pull,) = state["pulls"].values()
-        self.assertEqual((pull["head"], pull["base"]), ("hive-unpause", "main"))
+        self.assertEqual((pull["head"], pull["base"]), ("hive-pr/unpause", "main"))
         self.assertEqual(state["merged"], [{"sha": pull["sha"], "method": "merge"}], "merged plainly, at the head it read")
-        self.assertEqual(state["deleted"], ["hive-unpause"])
+        self.assertEqual(state["deleted"], ["hive-pr/unpause"])
         self.assertIn('"paused": false,', state["files"]["main"])
         self.assertEqual(state["files"]["main"].replace('"paused": false', '"paused": true'), self.FILE, "that one line changed alone")
         self.assertEqual(state["heads"]["hive"], state["heads"]["main"], "the hive's branch brought to the published one")
@@ -37106,7 +37143,7 @@ if bare == repo and method == "GET":''')
         self.assertNotIn("WRONG", out)
         self.assertIn("(the yes typed for launch.sh covers these)", out, "settings.sh asked no second yes")
         self.assertEqual(out.count("Type yes"), 0)
-        self.assertFalse([w for w in self.writes() if "--force" in w or w[3:4] == ["DELETE"] and "hive-unpause" not in w[4]], "nothing forced")
+        self.assertFalse([w for w in self.writes() if "--force" in w or w[3:4] == ["DELETE"] and "hive-pr/unpause" not in w[4]], "nothing forced")
         # Run again: nothing to push, the settings' own plan shown, nothing more to lift; still one yes.
         code, out, err = self.launch()
         self.assertEqual(code, 0, (out, err))
@@ -37115,6 +37152,16 @@ if bare == repo and method == "GET":''')
         self.assertEqual(len(self.github()["pulls"]), 1, "no second pull request")
         self.assertEqual(self.github()["dispatched"], ["main"], "no second first run")
         self.assertIn("OK a run has written hive-state already: no first run started", out)
+        # (lot K's read: the run that wrote hive-state was at an older commit of main, and main moved since: that run
+        # exercised neither the pause lifted, nor the workflows, nor the pin of this one. A first run at this commit is made.)
+        state = self.github()
+        for run in state["runs"]:
+            run["head_sha"] = "0" * 40
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 0, (out, err))
+        self.assertNotIn("no first run started", out)
+        self.assertEqual(self.github()["dispatched"], ["main", "main"], "a first run at the published branch's own commit")
 
     def test_without_a_terminal_or_a_yes_nothing_is_done(self):
         code, out, err = self.launch(tty=False)
@@ -37163,7 +37210,7 @@ if bare == repo and method == "GET":''')
         self.github(state)
         self.assertIn("is private: the hive's run reads it with no account", self.launch()[2])
         for argv, said in ((("--branch", "main"), "three branches"), (("--published", "a b"), "a branch's name"), (("--check", "a\\b"), "a check's name"),
-                           (("--branch", "hive-unpause"), "other than hive-unpause"), (("--published", "hive-unpause"), "other than hive-unpause")):
+                           (("--branch", "hive-pr/unpause"), "none under hive-pr/"), (("--published", "hive-pr/x"), "none under hive-pr/")):
             self.assertIn(said, self.launch(*argv)[2])
         self.assertEqual((self.writes(), self.pushes()), ([], []))
 
@@ -37332,13 +37379,13 @@ if bare == repo and method == "GET":''')
         self.github(state)
         self.assertEqual(self.launch()[0], 1)
         state = self.github()
-        left = state["heads"]["hive-unpause"]
+        left = state["heads"]["hive-pr/unpause"]
         state["touched"] = ["hive/project.json", ".github/workflows/hive.yml"]  # (the branch now reads as more than that change)
         self.github(state)
         code, out, err = self.launch()
         self.assertEqual(code, 1, (out, err))
-        self.assertIn("a branch hive-unpause is on GitHub that reads otherwise than this script's one change", out)
-        self.assertEqual((self.github()["heads"]["hive-unpause"], self.github().get("merged")), (left, None), "never moved, nothing merged")
+        self.assertIn("a branch hive-pr/unpause is on GitHub that reads otherwise than this script's one change", out)
+        self.assertEqual((self.github()["heads"]["hive-pr/unpause"], self.github().get("merged")), (left, None), "never moved, nothing merged")
 
     def test_a_feed_planted_in_the_clones_hive_state_starts_the_first_run_all_the_same(self):
         state = self.github()
