@@ -19706,6 +19706,72 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertEqual(re.findall(r'"([a-z]+)": \(', images), ["common", "rust", "wasm"])
         self.assertIn("The manifest names one of the three images, and nothing more", page)
 
+    def test_every_merge_command_names_its_head_and_no_pull_request_has_the_published_branch_as_its_head(self):
+        """Simulated trials of 17 December 2026: a merge of a pull request whose head was main printed « Deleted remote branch
+        main »; a backlog's pull request came from a branch the session named, and its merge named no head; the rulesets set
+        before hive-pr/** were read with no --network; two pull requests had to land in order, which only the session said.
+        Every `gh pr merge` the guides give names its head; the guide opens every pull request from hive-pr/…, never from
+        the published branch or the hive's, chains two merges in their order, and reads the rulesets with --network."""
+        for name in (".claude/skills/bee-architect/SKILL.md", ".claude/skills/bee-cutter/SKILL.md", "docs/architect.md", "docs/controller.md",
+                     "docs/hosting.md", "docs/settings-guide.md"):
+            for command in re.findall(r"gh pr merge[^`]*", self.flat(name)):
+                self.assertIn("--match-head-commit", command, (name, command))
+        guide = self.flat(".claude/skills/bee-architect/SKILL.md")
+        for said in ("Every pull request you open, whatever it changes", "the tasks or the backlog, a revert",
+                     "**Never open a pull request whose head is `<published>` or `<branch>` itself**",
+                     "push `hive-pr/sync` at `<published>`'s tip and open the pull request from it",
+                     "their command is the one below without `--delete-branch`", "`--delete-branch` for a `hive-pr/…` head alone",
+                     "The doctor reads the rulesets with `--network` alone: run it so before your first such push of a session, a project "
+                     "resumed included", "**Two to merge in an order**", "the merges chained with `&&` in that order, each with its own head",
+                     "Windows PowerShell 5.1 does not read `&&`", "by a pull request on `<published>` from `hive-pr/backlog`",
+                     "(`hive-pr/sync`, never `<published>` itself as the head"):
+            self.assertIn(said, guide)
+        self.assertIn("land them by a pull request from a branch `hive-pr/backlog` (never `<published>` or the hive's branch as its head)",
+                      self.flat("docs/architect.md"))
+        self.assertIn("hive-pr/sync made at $published's tip, never from $published itself", self.read("tools/hive/launch.sh"))
+        self.assertIn("open_pull number sync \"$published\" \"$hive\"", self.read("tools/hive/publish.sh"),
+                      "publish.sh's own pull request from the published branch, the one the guide names")
+        self.assertIn('step sync "$pull" "$head" "the hive\'s branch holds the published one: done" ""', self.read("tools/hive/publish.sh"),
+                      "and merged with no branch deleted (its last argument, the branch to delete, empty)")
+
+    def test_a_session_on_a_project_already_begun_reads_where_it_stands_before_it_asks(self):
+        """Simulated trials of 17 December 2026: at each restart the architect's AI started from nothing, and the person told
+        it all again. A session on a project already begun reads what the hive already writes (the doctor and its page,
+        the clone and its charter, the controller's show), says where it stands, and only then asks; it keeps no notes of
+        its own. What it names is the tools' own."""
+        guide = self.flat(".claude/skills/bee-architect/SKILL.md")
+        for said in ("**A session that starts on a project already begun.**", "give no first message of the whole way",
+                     "before you ask them anything, read where it stands from what the hive already writes, read-only",
+                     "whose first section holds the answers of section 1 (never asked again)",
+                     "`bash ~/.hive/controller/hive/tools/hive/controller.sh show <PROJECT>` (it reads and changes nothing)",
+                     "Write no notes of your own for the next session", "the page's « What you do now » is what the next session reads first",
+                     "(on a project already begun, \"A session that starts on a project already begun\", below, instead)"):
+            self.assertIn(said, guide)
+        self.assertIn("\n  show)\n", self.read("tools/hive/controller.sh"))
+        self.assertIn('"now": "What you do now"', self.read("tools/hive/hive.py"))
+        self.assertIn("After a restart, or in a new conversation, give it the same line", self.flat("docs/architect.md"))
+
+    def test_the_controllers_schedule_keeps_the_ais_sign_in_on_disk_and_chooses_for_wsl(self):
+        """Simulated trials of 17 December 2026: the first cron tick's session said « Not logged in » (the sign-in lived only
+        in the shell's variable), and a person with WSL's terminals alone found the Task Scheduler's text of no use. The
+        guide says, before the entry, a sign-in kept on disk and no token anywhere; it chooses the WSL entry for the person,
+        given whole for Windows' own PowerShell, the entry's command word for word inside it."""
+        guide, controller = self.flat(".claude/skills/bee-architect/SKILL.md"), self.read("docs/controller.md")
+        for said in ("**Before the entry is installed, the AI's own sign-in.**", "(for Claude, `claude auth login`; in WSL, inside the distribution)",
+                     "never a token in an environment variable", "never a token written into the entry, a file of the project, the config or a log",
+                     "**On Windows with the hive in WSL**", "never in a WSL terminal: say how to open it (the Start menu, « PowerShell », then « Windows PowerShell »)",
+                     "Say what stops the controller"):
+            self.assertIn(said, guide)
+        self.assertIn("**The AI signed in, for the scheduler.**", controller)
+        block = re.search(r"```powershell\n(.*?)\n```", controller, re.S).group(1)
+        entry = re.search(r"```bash\n(bash ~/\.hive/controller/hive/tools/hive/controller-run\.sh <owner/name> --digest <digest>)\n```", controller).group(1)
+        quoted = re.search(r"bash -lc '([^']*)'", block).group(1)
+        self.assertEqual(quoted, "HIVE_IN_WSL=yes " + entry, "the entry's own command, said to work in WSL on purpose")
+        self.assertIn('$wsl = "-d <distribution> -- ', block)
+        self.assertIn('-Argument "--headless wsl.exe $wsl"', block)
+        self.assertNotIn("$", quoted, "nothing PowerShell would read inside its double quotes")
+        self.assertIn("-MultipleInstances IgnoreNew", block)
+
 
 class TestTheCuttersGuide(unittest.TestCase):
     def test_the_guide_names_every_reason_the_cut_gives_for_a_task_it_leaves(self):
@@ -35623,6 +35689,35 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertIn("role reviewer: its AI ended in error", self.file("replies").split("\n== ")[0])
         self.assertFalse((self.dir / "bee-ruche__toy.role-errors").exists(), "told once")
 
+    def test_an_ai_not_signed_in_where_the_scheduler_runs_it_is_said_plainly(self):
+        # (a simulated trial, 17 December 2026: the first cron tick's session said « Not logged in », its sign-in only a variable
+        # of the person's terminal: a failed run, said in fixed words on the journal's line and in .replies, never a quiet one,
+        # and never counted among the sessions that queued no key)
+        digest = self.digest()
+        misses = self.dir / "bee-ruche__toy.unjournaled"
+        for more in ({"FAKE_AI_SAY": "Not logged in - Please run /login", "FAKE_AI_CODE": "1"},
+                     {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "Invalid API key - Please run /login\n", "FAKE_AI_CODE": "1"},
+                     {"FAKE_AI_SAY": "JOURNAL backlog:4:1 told\nError: not signed in", "FAKE_AI_CODE": "1"}):
+            with self.subTest(more=more):
+                code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more=more)
+                self.assertEqual(code, 2, err)
+                self.assertIn("the session's AI is not signed in where the scheduler runs it: nothing it was woken for was done", err)
+                self.assertRegex(self.file("journal").splitlines()[-1],
+                                 r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ session \(its AI is not signed in where the scheduler runs it: nothing was done; "
+                                 r"sign it in once, in a terminal of yours: docs/controller.md, \"The schedule\"\)$", "fixed words, none of the AI's")
+                replies = self.file("replies").split("\n== ")[0]
+                self.assertIn("(its AI is NOT SIGNED IN where the scheduler runs it, and did nothing: sign it in once", replies)
+                self.assertNotIn("(its last line was no JOURNAL line", replies)
+                self.assertFalse((self.dir / "bee-ruche__toy.told-new").exists(), "nothing told by a session that did nothing")
+                self.assertFalse(misses.exists(), "not counted among the sessions that queued no key")
+        for more, want in (({"FAKE_AI_SAY": "Told: the backlog runs low.", "FAKE_AI_CODE": "1"}, 1),
+                           ({"FAKE_AI_SAY": "Told: someone must run /login on their own machine.\nJOURNAL none"}, 0)):
+            with self.subTest(more=more):
+                code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more=more)
+                self.assertEqual(code, want, "an AI's other error keeps its code; a session that ended well is never read as signed out")
+                self.assertNotIn("not signed in", self.file("journal").splitlines()[-1])
+                self.assertNotIn("NOT SIGNED IN", self.file("replies").split("\n== ")[0])
+
     def test_the_sessions_last_line_is_its_journal_and_its_keys_told(self):
         # (real run 5: told to write its journal line, which its rules refused, the session wrote it by its edit tool with a
         # time it made up: its last line now says what it did, and controller-run.sh writes the journal and the keys told)
@@ -35841,6 +35936,21 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "the scheduled entry with the old digest is refused, never repaired")
         code, out, err = self.run_tick(self.P, "--digest", new)
         self.assertEqual(code, 10, (out, err))
+
+    def test_show_says_first_a_session_whose_ai_was_not_signed_in(self):
+        # (controller-run.sh's own line, last in the journal after the tick's: the person reads it at the top, in plain words)
+        said = "session (its AI is not signed in where the scheduler runs it"
+        self.assertIn(said, (REGISTRY / "tools/hive/controller-run.sh").read_text(), "the very words controller-run.sh writes")
+        code, out, err = self.run_tick(self.P, "--digest", self.digest())
+        self.assertEqual(code, 10, (out, err))
+        code, out, err = self.tool("show", self.P)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("NOT SIGNED IN", out)
+        with open(self.dir / "bee-ruche__toy.journal", "a") as journal:
+            journal.write(f"2026-12-17T00:00:00Z {said}: nothing was done; sign it in once, in a terminal of yours: docs/controller.md, \"The schedule\")\n")
+        code, out, err = self.tool("show", self.P)
+        self.assertEqual(code, 0, err)
+        self.assertIn("That tick found work, and woke the session.\nBut the session's AI is NOT SIGNED IN where the scheduler runs it", out.replace("\r", ""))
 
     def test_show_tells_a_tick_that_only_waited_and_reads_a_pace_of_08_as_eight(self):
         self.conf(pace_minutes="08")
@@ -37219,7 +37329,7 @@ answer(None, 404)
         self.assertTrue(unpause.startswith(hive.GUIDE_PREFIX))
         for ref in ("refs/heads/controller-publish-yes", "refs/heads/hive-unpause", "refs/heads/feature", "refs/heads/hive-prx/a"):
             self.assertFalse(left_out(ref), f"{ref}: restricted, as any branch the hive does not name")
-        for said in ("Every branch you push for a pull request of yours", "is named `hive-pr/<one short word>`",
+        for said in ("Every pull request you open, whatever it changes", "has its head on a branch you push for it, named `hive-pr/<one short word>`",
                      "(« Bypassed rule violations »), stop, push nothing more, and tell the architect which rule was bypassed"):
             self.assertIn(said, guide)
 
@@ -37883,7 +37993,7 @@ if bare == repo and method == "GET":''')
         self.github(state)
         code, out, err = self.launch()
         self.assertEqual(code, 1, (out, err))
-        self.assertIn("hive could not be moved forward to main (it holds commits main lacks): your AI merges main into it by a pull request", out)
+        self.assertIn("hive could not be moved forward to main (it holds commits main lacks): your AI merges main into it by a pull request from a branch hive-pr/sync made at main's tip, never from main itself", out)
         self.assertFalse(self.github().get("dispatched"))
 
 

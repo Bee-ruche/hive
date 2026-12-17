@@ -383,7 +383,7 @@ fi
 at="$(api --method GET "repos/$project/branches/$branch" --jq .commit.sha)" || halt "$branch could not be read: $(said_gh)"
 if [ "$at" != "$head" ]; then
   api --method PATCH "repos/$project/git/refs/heads/$branch" -f "sha=$head" -F force=false --jq .object.sha > /dev/null \
-    || halt "$branch could not be moved forward to $published (it holds commits $published lacks): your AI merges $published into it by a pull request"
+    || halt "$branch could not be moved forward to $published (it holds commits $published lacks): your AI merges $published into it by a pull request from a branch hive-pr/sync made at $published's tip, never from $published itself"
   did "$branch brought to $published"
 fi
 
