@@ -7,8 +7,9 @@
 #   role.sh reviewer   --project <owner/name> --commit <40 hex>
 #   role.sh pin-reader --project <owner/name> --from <40 hex> --to <40 hex> --why <advised|judge|old|hole|offmain> --pin <yes|ask|no>
 #   role.sh cutter     --project <owner/name> --item <backlog|task id> --records-cross <yes|no> --regressions <yes|no>
-#   (the AI's command and the role's model are the config's alone, ~/.hive/controller/<owner>__<name>.conf: ai,
-#   model_reviewer, model_cutter; nothing on its command line chooses them. Its rights are this script's to give.)
+#   (the AI's command and the role's model are the config's alone, ~/.hive/controller/<owner>__<name>.conf, or under the
+#   controller's session the copy its tick read, .seen/conf: ai, model_reviewer, model_cutter; nothing on its command line
+#   chooses them. Its rights are this script's to give.)
 #
 # One line on its standard output and its exit code:
 #   0  ROLE <role> <field=value…>   the answer, read whole;
@@ -46,14 +47,21 @@ lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 base="$HOME/.hive/controller/${lower/\//__}"
 [ -d "$HOME/.hive/controller" ] || cannot "no ~/.hive/controller"
 
-# The AI and the role's model: the config's, never an argument's. (role.sh reads the config as it is: the session runs a
-# role only after a tick that held the config to the digest of the person's schedule entry, the same hour.)
-[ -f "$base.conf" ] && [ ! -L "$base.conf" ] || cannot "no config at $base.conf"
-said_ai="$(grep -a -m 1 '^ai=' "$base.conf" | cut -d= -f2- | tr -d '\r')"
+# The AI and the role's model: the config's, never an argument's. Run by the controller's session (HIVE_CONTROLLER_PROJECT),
+# the config as the tick that woke it read it and held it to the digest of the person's schedule entry, its copy .seen/conf,
+# as controller-run.sh reads it: never the file itself, which a set may have changed since. Run by hand, the config as it is.
+conf="$base.conf"
+if [ -n "${HIVE_CONTROLLER_PROJECT:-}" ]; then
+  conf="$base.seen/conf"
+  [ -f "$conf" ] && [ ! -L "$conf" ] && [ ! -L "$base.seen" ] || cannot "no copy of the config the tick read ($conf)"
+else
+  [ -f "$conf" ] && [ ! -L "$conf" ] || cannot "no config at $conf"
+fi
+said_ai="$(grep -a -m 1 '^ai=' "$conf" | cut -d= -f2- | tr -d '\r')"
 [ -z "$said_ai" ] || ai="$said_ai"
 [[ "$ai" =~ ^((/|[A-Za-z]:/)[^\"\'\`\$\;\&\|\<\>]+|[A-Za-z0-9._-]{1,64})$ ]] || cannot "the config's ai is not a command's name or whole path"
 case "$role" in cutter) key=model_cutter ;; *) key=model_reviewer ;; esac
-model="$(grep -a -m 1 "^$key=" "$base.conf" | tr -d '\r' | cut -d= -f2-)"
+model="$(grep -a -m 1 "^$key=" "$conf" | tr -d '\r' | cut -d= -f2-)"
 [ -z "$model" ] || [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || cannot "the config's $key is not a model's name"
 case "$role" in
   reviewer)
@@ -114,8 +122,45 @@ trap 'ended_=$?; { [ "$ended_" = 0 ] && [ "$verdict" != cannot ]; } || keep_the_
 mkdir "$work/read" "$work/session" || cannot "no room for the role's files"
 # The bound on what it runs: tools/hive/bounded.sh, beside this script in the hive's clone (in bash alone: macOS has no
 # timeout; its process group, and on Windows the tree Windows knows, killed past the bound; no git asks anything)
-. "$(dirname "${BASH_SOURCE[0]}")/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null || cannot "the hive's clone holds no tools/hive/bounded.sh beside role.sh"
-bounded() { bounded_group "$@" < /dev/null; }  # bounded SECONDS COMMAND…: the command, its input none, killed past SECONDS (124)
+. "$(dirname "${BASH_SOURCE[0]}")/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null && declare -F kill_group > /dev/null \
+  || cannot "the hive's clone holds no tools/hive/bounded.sh beside role.sh"
+# Stopped itself (TERM, INT or HUP: the controller's session killed with its process group at its time bound, or a person's
+# Ctrl-C), it stops what it runs: each command it bounds runs in a process group of its own, which a kill of the session's
+# group never reaches, and a container lives on in Docker whatever ends its client. The group running now is sent TERM at
+# once, then killed whole (kill_group: TERM then KILL, and on Windows the tree Windows knows), and the notes' container
+# killed by its name; that part in a process group of its own too (bounded_group), so that it is done even if this script
+# is killed meanwhile (the session's KILL comes a second after its TERM). Then a CANNOT, its inputs kept for the person.
+# (its CANNOT line on role.sh's own output, fd 5, whatever the command it stopped had for its output; fd 5 closed for every
+# command bounded, so that nothing one leaves behind holds role.sh's output open)
+exec 5>&1
+running_="" before_="" container_=""
+without_5() { "$@" 5>&-; }
+held_group() {  # held_group SECONDS COMMAND…: bounded_group, the process group it starts ($!) known to stopped while it runs
+  local code_ seconds_="$1"
+  shift
+  before_="${!:-}" running_=1
+  bounded_group "$seconds_" without_5 "$@"; code_=$?
+  running_=""
+  return "$code_"
+}
+stop_them() {  # stop_them GROUP CONTAINER: the group killed whole, the container by its name (each one where it is given)
+  [ -z "$1" ] || kill_group "$1"
+  [ -z "$2" ] || { docker kill "$2"; docker rm -f "$2"; } > /dev/null 2>&1
+}
+stopped() {
+  local group_="${!:-}"
+  trap '' TERM INT HUP PIPE
+  if [ -n "$running_" ] && [[ "$group_" =~ ^[1-9][0-9]{0,19}$ ]] && [ "$group_" != "$before_" ]; then
+    kill -TERM -- "-$group_" 2> /dev/null || kill -TERM "$group_" 2> /dev/null
+  else
+    group_=""
+  fi
+  [ -z "$group_$container_" ] || bounded_group 60 stop_them "$group_" "$container_" < /dev/null > /dev/null 2>&1 5>&-
+  exec 1>&5 2> /dev/null
+  cannot "it was stopped before its answer (what it ran, stopped with it)"
+}
+trap stopped TERM INT HUP
+bounded() { held_group "$@" < /dev/null; }  # bounded SECONDS COMMAND…: the command, its input none, killed past SECONDS (124)
 plain() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 # scrub: what a program said, made fit for the person's .role-errors: printable, and anything like a key cut short. A value
 # after a name like a key's, whatever its case (quoted, "…" or '…', whole; else up to the next space), a cookie's line, a
@@ -189,11 +234,13 @@ git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive < /dev/null && git
       }
       # (bounded as what it runs; past its time the container itself is killed, by its name: killing its docker client
       # alone would leave it running)
-      bounded_group "$NOTES_SECONDS" run_the_notes; ended=$?
+      container_="$notes_name"  # (killed by its name too if role.sh is stopped meanwhile: stopped, above)
+      held_group "$NOTES_SECONDS" run_the_notes; ended=$?
       if [ "$ended" = 124 ]; then
         docker kill "$notes_name" > /dev/null 2>&1
         docker rm -f "$notes_name" > /dev/null 2>&1
       fi
+      container_=""
       head -c 1048576 "$work/notes.out" > "$work/read/notes.txt"
       # (the READ line, the notes' last: a volunteer's words are a stranger's, and a line of theirs shaped as READ, wherever
       # it stood, is never the one read; one NOTES line, the first, and one READ line, the last, or the output is not the notes')
@@ -259,7 +306,7 @@ git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive < /dev/null && git
     # (what the cutter's guide takes from the architect's prompt, given here as facts: the account that publishes, the
     # config's own; that the session, not the cutter, merges its cuts; whether the hive the project's caller runs holds
     # probes, as cutter.sh read found it, no unless it says yes)
-    account="$(grep -a -m 1 '^account=' "$base.conf" | tr -d '\r' | cut -d= -f2-)"
+    account="$(grep -a -m 1 '^account=' "$conf" | tr -d '\r' | cut -d= -f2-)"
     [[ "$account" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || cannot "the config's account is not a GitHub login"
     bounded 1200 bash "$hive_dir/tools/hive/cutter.sh" read --project "$project" > "$work/cutter-read.out" 2> "$work/cutter-read.err"; read_code=$?
     read_said="$(tail -n 1 "$work/cutter-read.out")"
@@ -345,7 +392,7 @@ run_the_ai() {  # the AI's output to $said (fd 3), its errors kept to their firs
   exec "$ai" -p "$prompt" "${extra[@]}" 2> >(exec sh -c 'head -c 1000000 > "$1"; exec cat > /dev/null' drain "$work/err" 3>&-) 1>&3 3>&-
 }
 # (bounded as what it runs: its process group, and on Windows its tree, killed past ROLE_SECONDS)
-bounded_group "$ROLE_SECONDS" run_the_ai < /dev/null 3> "$said" > /dev/null 2>&1; ran=$?
+held_group "$ROLE_SECONDS" run_the_ai < /dev/null 3> "$said" > /dev/null 2>&1; ran=$?
 [ "$ran" != 124 ] || cannot "the role's session ran out of its time"
 if [ "$ran" != 0 ]; then
   sleep 1  # (the reader of its errors, a moment to write what the AI said last)

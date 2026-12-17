@@ -13,7 +13,9 @@
 # One line on its standard output, « <WORD> revert name=value…: what next », and its exit code:
 #   0  OPENED (the pull request), DONE (one already open for this commit);
 #   10 PERSON (the hive's branch moved past the commit, or the commit is not one revert.sh reverts: a person looks);
-#   2  REFUSED (a command line it does not read) or CANNOT (git, gh, GitHub).
+#   11 WAIT (GitHub did not answer now: no answer within its bound, a server's error, no network, a rate limit; nothing
+#      more done: call again at the next tick, which finds what GitHub may have made unseen);
+#   2  REFUSED (a command line it does not read) or CANNOT (git, gh, or GitHub's plain refusal of a question, HTTP 4xx).
 # Needs bash, git and gh signed in as the project's publisher. tools/hive/test_hive.py (TestTheRevert) runs it.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
 builtin unset GH_HOST GH_REPO GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
@@ -45,28 +47,53 @@ lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 bare="$HOME/.hive/controller/${lower/\//__}.revert.git"
 short="${sha:0:12}"
 
-ask() {  # ask VAR PATH JQ: one GET by gh; its answer in VAR, or CANNOT
-  local got_
-  got_="$("$gh" api --method GET "$2" --jq "$3" 2>/dev/null)" || line CANNOT "commit=$sha" "GitHub's API did not answer (gh auth status)" 2
-  printf -v "$1" '%s' "$got_"
-}
 # The bound on what it runs: tools/hive/bounded.sh, beside this script in the hive's clone (in bash alone: macOS has no
 # timeout; its process group, and on Windows the tree Windows knows, killed past the bound; no git asks anything)
 . "$(dirname "${BASH_SOURCE[0]}")/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null || line CANNOT "commit=$sha" "the hive's clone holds no tools/hive/bounded.sh beside revert.sh" 2
 bounded() { bounded_group "$@" < /dev/null; }  # bounded SECONDS COMMAND…: the command, its input none, killed past SECONDS (124)
 plain() { GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -c core.fsmonitor=false --git-dir="$bare" "$@"; }
+GH_SECONDS=120  # (each question to GitHub, as publish.sh's: gh, and what it started, killed past it)
+
+# Each question to GitHub as publish.sh asks it (github, unanswered: the same split): its answer, or a line that ends here.
+github() {  # github VAR ARG…: gh api ARG…, bounded (GH_SECONDS); its answer in VAR, what gh said on its error stream apart in
+  # GITHUB_SAID (each line marked, then gh's own exit code: a notice of gh's never reads as the answer), and gh's exit code
+  # (124 past its time)
+  local both_ one_ out_="" err_="" code_=""
+  both_="$( { bounded_group "$GH_SECONDS" "$gh" api "${@:2}" < /dev/null 2>&3 3>&- | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } \
+             3> >(awk '{ print "E" $0 }') )"
+  while IFS= read -r one_; do
+    case "$one_" in O*) out_="$out_${out_:+$'\n'}${one_#O}" ;; E*) err_="$err_ ${one_#E}" ;; S*) code_="${one_#S}" ;; esac
+  done <<< "$both_"
+  while [[ "$out_" == *$'\n' ]]; do out_="${out_%$'\n'}"; done  # (as $(…) gives an answer: no newline at its end)
+  printf -v "$1" '%s' "$out_"
+  GITHUB_SAID="$err_"
+  return "${code_:-1}"
+}
+unanswered() {  # unanswered FIELDS HINT: a question GitHub did not answer (github's last): CANNOT (2) when GitHub refused it
+  # plainly (HTTP 4xx, but a rate limit, 408 or 429), else WAIT (11), nothing more done: its time ran out, GitHub or the
+  # network failed, and the next call asks again (never a failure told for good)
+  case "$GITHUB_SAID" in
+    *[Rr]"ate limit"*|*"HTTP 408"*|*"HTTP 429"*) ;;
+    *"HTTP 4"[0-9][0-9]*) line CANNOT "$1" "$2" 2 ;;
+  esac
+  case " $1" in *" state="*) ;; *) set -- "$1${1:+ }state=unanswered" "$2" ;; esac
+  line WAIT "$1" "GitHub did not answer now: nothing more done; call again at the next tick" 11
+}
+ask() {  # ask VAR PATH JQ: one GET by gh; its answer in VAR, or the line CANNOT or WAIT
+  github "$1" --method GET "$2" --jq "$3" || unanswered "commit=$sha" "GitHub's API refused the question (gh auth status)"
+}
 
 ask published "repos/$project" '"\(.default_branch) \(.permissions.push)"'
 # (the account gh answers as may push to the project: a session that took the machine's other account, its gh config not
 # passed on, wrote nothing as the architect; GitHub says so of the account asking, in the same answer)
 can_push="${published#* }" published="${published%% *}"
 if [ "$can_push" != true ]; then
-  login="$("$gh" api --method GET user --jq .login 2>/dev/null)"
+  github login --method GET user --jq .login || login=""
   [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || login="an account GitHub did not name"
   line CANNOT "commit=$sha account=$login" "gh answers as $login, which cannot push to $project: every write here would be refused, or made as the wrong account (the config's gh_config_dir; gh auth status)" 2
 fi
-hive="$("$gh" api --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq .branch 2>/dev/null)" \
-  || line CANNOT "commit=$sha" "hive/project.json could not be read" 2
+github hive --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq .branch \
+  || unanswered "commit=$sha" "hive/project.json could not be read"
 [[ "$hive" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && "$hive" != *..* && "$published" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] \
   || line CANNOT "commit=$sha" "a branch's name of a shape this script does not read" 2
 # (only an acceptance the tick's own private check failed against the published tip as it is now: the word the tick kept
@@ -95,7 +122,12 @@ plain cat-file -e "$sha^{commit}" 2> /dev/null || line PERSON "commit=$sha state
 [ "$(plain rev-parse "$tip^{tree}")" = "$(plain rev-parse "$sha^{tree}")" ] && plain merge-base --is-ancestor "$sha" "$tip" \
   || line PERSON "commit=$sha state=moved" "the hive's branch moved past this commit: a person reverts what must be" 10
 parent_tree="$(plain rev-parse --verify --quiet "$sha^1^{tree}")" || line PERSON "commit=$sha state=root" "the commit has no parent to go back to" 10
-revert="$(printf 'Revert %s: the private check failed\n' "$short" | plain -c user.name=hive-controller -c user.email=hive-controller@users.noreply.github.com \
+# (its dates the commit's own: the same revert made again is the same commit, so that a call after a WAIT pushes the very
+# branch it pushed before, never one that would not move it forward)
+when="$(plain log -1 --no-show-signature --format='%ct +0000' "$sha" 2> /dev/null)"
+[[ "$when" =~ ^[0-9]{1,11}\ \+0000$ ]] || line CANNOT "commit=$sha" "the commit's date does not read" 2
+revert="$(printf 'Revert %s: the private check failed\n' "$short" | GIT_AUTHOR_DATE="$when" GIT_COMMITTER_DATE="$when" \
+  plain -c user.name=hive-controller -c user.email=hive-controller@users.noreply.github.com \
   commit-tree "$parent_tree" -p "$tip" 2> /dev/null)" || line CANNOT "commit=$sha" "the revert's commit could not be made" 2
 [[ "$revert" =~ ^[0-9a-f]{40}$ ]] || line CANNOT "commit=$sha" "the revert's commit could not be made" 2
 # (pushed with gh's own account, the one that opens the pull request)
@@ -103,7 +135,8 @@ bounded 600 env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -c credent
   --git-dir="$bare" push --quiet "https://github.com/$project" "$revert:refs/heads/revert/$sha" < /dev/null > /dev/null 2>&1 \
   || line CANNOT "commit=$sha" "git could not push the branch revert/$sha" 2
 title="Revert $short: the private check failed"
-number="$("$gh" api --method POST "repos/$project/pulls" -f "title=$title" -f "head=revert/$sha" -f "base=$hive" -f "body=$title" --jq .number 2>/dev/null)" \
-  || line CANNOT "commit=$sha" "GitHub did not open the pull request (its branch revert/$sha is pushed)" 2
+# (no answer is a WAIT: the next call finds the pull request if GitHub opened it, else pushes the same commit again and opens it)
+github number --method POST "repos/$project/pulls" -f "title=$title" -f "head=revert/$sha" -f "base=$hive" -f "body=$title" --jq .number \
+  || unanswered "commit=$sha" "GitHub did not open the pull request (its branch revert/$sha is pushed)"
 [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT "commit=$sha" "GitHub's answer named no pull request" 2
 line OPENED "pr=$number commit=$sha" "the revert's pull request: the person merges it, then cuts the task again" 0

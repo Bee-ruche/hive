@@ -245,7 +245,9 @@ longer than a run lasts (`SESSION_SECONDS`, a quarter of an hour more), so that 
 holds nothing for good. The session runs in a process group of its own, bounded as the tick's commands are
 ([`tools/hive/bounded.sh`](../tools/hive/bounded.sh)): past its time, and once it has ended, what is left of that group is
 killed; what outlives that keeps the lock (its group written in it) until it ends or the lock's age passes. A role's own
-AI is in a group of `role.sh`'s, which `role.sh` bounds itself.
+AI is in a group of `role.sh`'s, which `role.sh` bounds itself, and stops itself, with the notes' container (killed by its
+name), when it is stopped (TERM, INT or HUP: the session's group killed at its bound reaches `role.sh`, which then says
+`CANNOT role`). A role run by the session reads the config as its tick read it, `.seen/conf`, as `controller-run.sh` does.
 What the session tells the person is kept in `<owner>__<name>.replies` (the last 400 lines, the newest first), which
 `controller.sh show` prints; an item due longer than `alarm_hours` also reaches them by the watchdog's issue, which
 GitHub notifies.
@@ -580,17 +582,19 @@ roles' models: the config's `model_reviewer` and `model_cutter`, the session's o
 | `publish.sh` | `OPENED`, `MERGED`, `DONE` (0); `READY`, `PERSON` (10); `WAIT` (11); `REFUSED`, `CANNOT` (2) |
 | `cutter.sh merge` | `MERGED`, `DONE` (0); `READY`, `CLOSED`, `PERSON` (10); `WAIT` (11); `CANNOT` (2, 3, 4) |
 | `cutter.sh publish` | `OPENED`, `DONE` (0); `REFUSED` by the gate (1); `WAIT` (11); `REFUSED`, `CANNOT` (2, 3, 4) |
+| `revert.sh` | `OPENED`, `DONE` (0); `PERSON` (10); `WAIT` (11); `REFUSED`, `CANNOT` (2) |
 
 `PERSON` (the state says why) and `REFUSED` are the person's; `WAIT` is nothing this tick; `CLOSED` is a cut to make
 again, at a later tick. A line `HELD` is an item already told, waiting on the person: nothing to do. `WAIT` and `NOTE`
 lines of `due` are nothing to do, but `NOTE check` (the private check's word) and `NOTE asked`; a `NOTE doctor` or
 `NOTE measure` that says "not read all day" is told to the person as checks not seen that day, never as fine.
 A question GitHub does not answer now (no answer within two minutes, `gh` then killed with what it started; a server's
-error; no network; a rate limit) is a `WAIT` of `publish.sh` and `cutter.sh` (`state=unanswered`, or the state it was
+error; no network; a rate limit) is a `WAIT` of `publish.sh`, `cutter.sh` and `revert.sh` (`state=unanswered`, or the state it was
 asking), never a `CANNOT`, which the session tells as `failed` until the hive's commit changes: their `CANNOT` is GitHub's
 plain refusal (HTTP 4xx) or a fault of this machine. A write GitHub may have made unseen is read again by the next call
 (a merge that landed unseen: `publish.sh` goes on to its next step and leaves the branch `publish/<sha>`; `cutter.sh
-merge` says `DONE`, without reading back what GitHub made or deleting its branch).
+merge` says `DONE`, without reading back what GitHub made or deleting its branch; a revert's pull request opened unseen:
+`revert.sh` says `DONE`, and one not opened it opens, after pushing the very same revert again, its dates the commit's own).
 
 ## What the session does for each item
 
@@ -607,7 +611,7 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 | `accept` | `publish=no` | Tell that it waits for the person's pull request that sets `publish` yes, once the private check is proven (the line's hint says so; never `controller.sh release`, the person's for a commit a check failed or the reviewer held). |
 | `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
 | `publish`, `sync` | `publish=no` | Tell, as for `accept`: the line's hint names the person's pull request that sets `publish` yes. |
-| `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. |
+| `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. Its `WAIT sync … state=person` is the architect's own pull request from `hive-pr/sync`, which the person merges: nothing more (it opens none beside it). |
 | `backlog` | `cut=yes` | When no `cut` item is in the `.out` (no cut's pull request open): `role.sh cutter --project <owner/name> --item backlog --records-cross <order> --regressions <order>`. Its `outcome=opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
 | `stuck` | `cut=yes` | As `backlog`, its item the task. |
 | `released` | `recut_released=yes` | As `backlog`, its item the task. |
@@ -623,7 +627,8 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 --project <owner/name> --sha <commit>`. It makes the revert with git's plumbing alone, in a bare clone of its own: its tree
 the commit's first parent's, its one parent the commit, its message fixed (« Revert <12>: the private check failed »),
 nothing checked out, no filter or hook run, no word of the commit's own read, printed or copied; only while the hive's
-branch is that very commit's tree (else `PERSON state=moved`: the person reverts what must be). It pushes the branch
+branch is that very commit's tree (else `PERSON state=moved`: the person reverts what must be); GitHub not answering is a
+`WAIT` (nothing more done: the next tick's session runs it again, no word told). It pushes the branch
 `revert/<commit>` with `gh`'s own account and opens the pull request to the hive's branch, its title and body fixed. The
 person merges it, and then cuts the task again. With `pending` above 1 the failure may lie in an older acceptance: tell
 the person, revert nothing.

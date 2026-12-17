@@ -395,6 +395,22 @@ own_pulls listed open "$hive" "$published"
 pull="${listed%%$'\n'*}"
 pull="${pull%% *}"
 if [ -z "$pull" ]; then
+  # (or the architect's guide brings it by a pull request of its own, from hive-pr/sync, a branch it pushed at the published
+  # branch's tip: the person merges it, and none is opened beside it. As due reads it: the project's own branch of that
+  # name, its head a commit the published branch holds and the hive's branch lacks; due then says WAIT sync state=person)
+  ask guided pulls "repos/$project/pulls?state=open&base=$hive&head=$owner:hive-pr/sync&per_page=100" \
+    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"hive-pr/sync\") | \"\(.number) \(.head.sha)\""
+  while read -r number at; do
+    [ -n "${number:-}" ] || continue
+    [[ "$number" =~ ^[1-9][0-9]{0,9}$ && "$at" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=pulls" "an answer of a shape this script does not read" 2
+    compare held "$at" "$published_tip"
+    case "$held" in identical|ahead) ;; *) continue ;; esac  # (the published branch holds it)
+    compare held "$at" "$hive_tip"
+    case "$held" in identical|ahead) continue ;; esac  # (the hive's branch lacks it)
+    line WAIT sync "pr=$number commit=$at state=person" "a pull request from hive-pr/sync, the architect's own, brings the published branch to the hive's: the person merges it, and none is opened beside it" 11
+  done <<EOF
+$guided
+EOF
   body="The published branch ($published) brought into the hive's branch ($hive), as every commit of it is (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly once its checks are green and no run of the hive goes; a change of .github/, hive/project.json or hive/controller.json is merged by a person."
   open_pull number sync "$published" "$hive" "$published_tip" "Bring $published into $hive" "$body"
   line OPENED sync "pr=$number commit=$published_tip" "call again at the next tick: it merges once the checks are green" 0

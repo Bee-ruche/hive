@@ -85,8 +85,10 @@ entry() {
   [ "$here" != "$(cd "$HOME/.hive/controller/hive/tools/hive" 2>/dev/null && pwd -P)" ] || run="~/.hive/controller/hive/tools/hive/controller-run.sh"
   # (the folders of docker and of the AI, as this terminal's PATH finds them, but those cron's own PATH holds)
   found="$(grep -a -m 1 '^ai=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
-  [ -n "$found" ] || found="$(command -v claude 2>/dev/null)"
-  case "$found" in /*) ;; *) found=""; echo "(the AI: no ai= in the config and no claude on this PATH: its folder is not in the entry; add --path <its folder> where cron's PATH lacks it)" ;; esac
+  [ -n "$found" ] || found=claude
+  # (the config's ai by its name, as controller-run.sh runs it, found on this PATH; by its whole path, that path)
+  case "$found" in /*) ;; *) found="$(command -v "$found" 2>/dev/null)" ;; esac
+  case "$found" in /*) ;; *) found=""; echo "(the AI: the config's ai, or claude where it names none, is not on this PATH: its folder is not in the entry; add --path <its folder> where cron's PATH lacks it)" ;; esac
   for folder in "$(dirname "$(command -v docker 2>/dev/null || echo .)")" "${found:+$(dirname "$found")}"; do
     case "$folder" in /*) ;; *) continue ;; esac
     case " $folders " in *" $folder "*) continue ;; esac

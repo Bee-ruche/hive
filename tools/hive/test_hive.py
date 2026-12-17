@@ -20,6 +20,7 @@ import inspect
 import re
 import shlex
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -32198,6 +32199,7 @@ sys.exit(done.returncode)
                 f"GET repos/{P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
                 f"GET repos/{P}/pulls?state=closed&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
                 f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:stable&per_page=100": [],
+                f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:hive-pr/sync&per_page=100": [],
                 f"GET repos/{P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
                     {"id": 7, "status": "completed", "created_at": "2026-11-12T11:40:00Z", "run_started_at": "2026-11-12T11:40:00Z"}]}}
         base.update(more)
@@ -32592,6 +32594,31 @@ sys.exit(done.returncode)
         done = {**published, f"GET repos/{self.P}/compare/{self.PT}...{self.HT}?per_page=100": {**self.own_run(), "status": "ahead"}}
         self.assertEqual(self.publish(self.world(**done), "--project", self.P, "--sha", self.S)[:2], (0, f"DONE sync commit={self.PT}: the hive's branch "
                                                                                                           "holds the published one: nothing left to do"))
+
+    def test_the_architects_own_sync_pull_request_is_waited_for_never_doubled(self):
+        """The architect's guide may bring the published branch to the hive's by a pull request of its own, from hive-pr/sync
+        at the published tip, which the person merges: publish.sh then opens no second one beside it, and says WAIT sync
+        state=person, as due does (its head a commit the published branch holds and the hive's branch lacks; the project's
+        own branch of that name, never a fork's)."""
+        P, PT, HT, G = self.P, self.PT, self.HT, "4" * 40
+        sync = f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:hive-pr/sync&per_page=100"
+        guided = {sync: [self.pull(number=6, head=PT, ref="hive-pr/sync")], f"GET repos/{P}/compare/{PT}...{PT}?per_page=100": {"status": "identical"}}
+        code, said, asked = self.publish(self.world(**guided), "--project", P)
+        self.assertEqual((code, said), (11, f"WAIT sync pr=6 commit={PT} state=person: a pull request from hive-pr/sync, the architect's own, brings "
+                                            "the published branch to the hive's: the person merges it, and none is opened beside it"))
+        self.assertEqual(self.writes(asked), [], "no second pull request")
+        for case, more in (("a fork's branch of that name", {sync: [self.pull(number=6, head=PT, ref="hive-pr/sync", repo="mallory/toy")]}),
+                           ("another branch", {sync: [self.pull(number=6, head=PT, ref="hive-pr/other")]}),
+                           ("a head the published branch lacks", {sync: [self.pull(number=6, head=G, ref="hive-pr/sync")],
+                                                                  f"GET repos/{P}/compare/{G}...{PT}?per_page=100": {"status": "diverged"}}),
+                           ("a head the hive's branch holds", {sync: [self.pull(number=6, head=G, ref="hive-pr/sync")],
+                                                               f"GET repos/{P}/compare/{G}...{PT}?per_page=100": {"status": "ahead"},
+                                                               f"GET repos/{P}/compare/{G}...{HT}?per_page=100": {"status": "ahead"}})):
+            with self.subTest(case):
+                code, said, asked = self.publish(self.world(**more), "--project", P)
+                self.assertEqual((code, said.split(":")[0]), (0, f"OPENED sync pr=40 commit={PT}"), said)
+        code, said, _ = self.publish(self.world(**{sync: {"__error__": "gh: Server Error (HTTP 502)"}}), "--project", P)
+        self.assertEqual((code, said.split(":")[0]), (11, "WAIT github asked=pulls state=unanswered"), "unread is never none: nothing opened")
 
     def test_what_it_cannot_read_or_cannot_take_is_said_on_one_line_with_two(self):
         for case, argv in (("no project", ["--sha", self.S]), ("a project of another shape", ["--project", "a/b/c"]),
@@ -34798,6 +34825,34 @@ class TestTheRevert(unittest.TestCase):
         self.assertEqual((code, said.split(":")[0]), (10, f"PERSON revert commit={self.accepted} state=moved"))
         self.assertEqual(sh("git", "branch", "--list", "revert/*", cwd=self.upstream).stdout.strip(), "", "nothing pushed")
 
+    def test_a_question_github_does_not_answer_is_a_wait_and_one_it_refuses_a_cannot(self):
+        """As publish.sh's: each question to gh bounded (bounded.sh), GitHub that does not answer now (a server's error, no
+        network, a rate limit, gh past its bound) a WAIT (11), asked again at the next call; its plain refusal (HTTP 4xx) a
+        CANNOT (2), which the session tells as failed."""
+        quick_sleep(self.bin)  # (bounded_group's rounds: gh's bound of 120 rounds kept in a few seconds)
+        S = self.accepted
+        waits = f"WAIT revert commit={S} state=unanswered: GitHub did not answer now: nothing more done; call again at the next tick"
+        for answer, want in (({"__error__": "gh: Server Error (HTTP 502)"}, (11, waits)), ({"__error__": "error connecting to api.github.com"}, (11, waits)),
+                             ({"__error__": "gh: API rate limit exceeded for user ID 1. (HTTP 403)"}, (11, waits)), ({"__sleep__": 60}, (11, waits)),
+                             ({"__error__": "gh: Bad credentials (HTTP 401)"}, (2, f"CANNOT revert commit={S}: GitHub's API refused the question (gh auth status)"))):
+            with self.subTest(answer=answer):
+                self.world(**{f"GET repos/{self.P}": answer})
+                (self.tmp / "gh.log").unlink(missing_ok=True)
+                started = time.monotonic()
+                self.assertEqual(self.revert(), want)
+                self.assertLess(time.monotonic() - started, 50, "gh killed past its bound")
+                asked = [json.loads(line) for line in (self.tmp / "gh.log").read_text().splitlines()]
+                self.assertEqual(TestThePublishStep.writes(asked), [], "nothing written")
+        # (the pull request GitHub did not say it opened: a WAIT; the next call pushes the very same commit and opens it)
+        self.world(**{f"POST repos/{self.P}/pulls": {"__error__": "gh: Server Error (HTTP 500)"}})
+        code, said = self.revert()
+        self.assertEqual((code, said.split(":")[0]), (11, f"WAIT revert commit={S} state=unanswered"), said)
+        pushed = sh("git", "rev-parse", f"revert/{S}", cwd=self.upstream).stdout.strip()
+        self.world()
+        code, said = self.revert()
+        self.assertEqual((code, said.split(":")[0]), (0, f"OPENED revert pr=40 commit={S}"), said)
+        self.assertEqual(sh("git", "rev-parse", f"revert/{S}", cwd=self.upstream).stdout.strip(), pushed, "the same revert, the same commit")
+
     def test_run_by_the_controllers_session_it_takes_the_sessions_project_alone(self):
         """controller-run.sh exports HIVE_CONTROLLER_PROJECT for its session, whose rules let it neither set nor change it:
         revert.sh then takes that project alone, in any case of its letters, before it asks anything."""
@@ -34888,6 +34943,8 @@ class TestTheBound(unittest.TestCase):
                 self.assertIn(sourced, text)
                 self.assertNotIn("set -m", text, "no bound of its own")
                 self.assertNotRegex(text, r'(?m)^[^#]*"\$gh" api (?!"\$\{@:2\}")', "every question to gh asked through the bound")
+        self.assertNotRegex((REGISTRY / "tools/hive/revert.sh").read_text(), r'(?m)^[^#]*"\$gh" api (?!"\$\{@:2\}")',
+                            "revert.sh's questions to gh too, through the bound")
 
     def test_past_the_bound_124_with_what_the_command_started(self):
         code, took = self.bound("2", "sh", "-c", 'sleep 30 & echo $! > grandchild; wait')
@@ -35367,6 +35424,73 @@ echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
                 code, said = self.role('{"role": "reviewer"}', *argv, more={"HIVE_CONTROLLER_PROJECT": self.P.upper()})
                 self.assertEqual((code, said), (2, f"CANNOT role {argv[0]}: run by the controller's session, role.sh takes the session's own project alone"))
         self.assertFalse((self.home / ".hive/controller/bee-ruche__toy.roles").exists(), "no role run")
+
+    def test_run_by_the_controllers_session_it_reads_the_config_its_tick_read(self):
+        """Under the controller's session (HIVE_CONTROLLER_PROJECT), role.sh reads the AI, the role's model and the account
+        from .seen/conf, the copy of the config the tick held to the digest of the person's entry, as controller-run.sh does:
+        never the config itself, which a set may have changed since. No such copy: nothing runs. By hand: the config."""
+        answer = '{"role": "reviewer", "commit": "%s", "verdict": "pass", "reason": "ok"}' % self.C
+        argv = ("reviewer", "--project", self.P, "--commit", self.C)
+        bound = {"HIVE_CONTROLLER_PROJECT": self.P}
+        code, said = self.role(answer, *argv, more=bound)
+        self.assertEqual(code, 2, said)
+        self.assertIn("CANNOT role reviewer: no copy of the config the tick read (", said)
+        self.assertFalse((self.tmp / "asked").exists(), "no AI run")
+        seen = self.home / ".hive/controller/bee-ruche__toy.seen"
+        seen.mkdir()
+        (seen / "conf").write_text("ai=ai\nmodel_reviewer=claude-seen-by-the-tick\naccount=toy-architect\n")
+        model = lambda: (lambda asked: asked[asked.index("--model") + 1])((self.tmp / "asked").read_text().splitlines())  # noqa: E731
+        self.assertEqual(self.role(answer, *argv, more=bound), (0, f"ROLE reviewer commit={self.C} verdict=pass reason=ok"))
+        self.assertEqual(model(), "claude-seen-by-the-tick", "the tick's copy, not the config role() writes (claude-opus-5-5)")
+        self.assertEqual(self.role(answer, *argv)[0], 0)
+        self.assertEqual(model(), "claude-opus-5-5", "by hand, the config itself")
+
+    @unittest.skipIf(sys.platform == "win32", "bash's pids are read by a Python of bash's own (MSYS2, Cygwin)")
+    def test_stopped_it_stops_its_ai_and_its_notes_container(self):
+        """controller-run.sh kills the session's process group at its bound; the role's AI and the notes' container run in
+        process groups of role.sh's own (bounded_group), which that kill never reaches, and a container lives on in Docker
+        whatever ends its client. role.sh, sent TERM, INT or HUP, stops them itself, then says CANNOT."""
+        (self.home / ".hive/controller/bee-ruche__toy.conf").write_text("ai=ai\naccount=toy-architect\n")
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp)}
+        def start(argv, more=None):
+            return subprocess.Popen([shutil.which("bash"), str(self.hive_dir / "tools/hive/role.sh"), *argv], env={**env, **(more or {})},
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        def until(test, within=30):
+            deadline = time.monotonic() + within
+            while not test() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            return test()
+        (self.bin / "ai").write_text('#!/bin/sh\nsleep 60 &\necho "$$ $!" > "$FAKE/ai-pids"\nwait\n')
+        os.chmod(self.bin / "ai", 0o755)
+        pin = ("pin-reader", "--project", self.P, "--from", self.F, "--to", self.T, "--why", "hole", "--pin", "ask")
+        # (INT too, by its trap; not sent here: a runner started in the background hands its children INT ignored, which no
+        # trap of bash's then takes)
+        for sent in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=sent):
+                (self.tmp / "ai-pids").unlink(missing_ok=True)
+                ran = start(pin)
+                self.assertTrue(until(lambda: (self.tmp / "ai-pids").exists() and (self.tmp / "ai-pids").read_text().strip()), "the AI started")
+                pids = [int(p) for p in (self.tmp / "ai-pids").read_text().split()]
+                started = time.monotonic()
+                ran.send_signal(sent)
+                out, _ = ran.communicate(timeout=60)
+                self.assertLess(time.monotonic() - started, 20)
+                self.assertEqual((ran.returncode, out.strip()), (2, "CANNOT role pin-reader: it was stopped before its answer (what it ran, stopped with it)"))
+                for pid in pids:
+                    self.assertTrue(TestTheBound.gone(pid), "the AI, and what it started, stopped with role.sh")
+        # (the notes' container: its client's group stopped, and the container itself killed by its name)
+        ran = start(("reviewer", "--project", self.P, "--commit", self.C), more={"FAKE_NOTES_SLEEP": "60"})
+        self.assertTrue(until(lambda: any(c[:1] == ["run"] for c in self.docker_calls())), "the notes' container started")
+        ran.terminate()
+        out, _ = ran.communicate(timeout=60)
+        self.assertEqual((ran.returncode, out.strip()), (2, "CANNOT role reviewer: it was stopped before its answer (what it ran, stopped with it)"))
+        calls = self.docker_calls()
+        run = [call for call in calls if call[:1] == ["run"]][-1]
+        name = run[run.index("--name") + 1]
+        self.assertIn(["kill", name], calls)
+        self.assertIn(["rm", "-f", name], calls)
+        self.assertFalse((self.tmp / "asked").exists(), "no AI run")
+        self.assertTrue((self.home / ".hive/controller/bee-ruche__toy.roles/last-reviewer").is_dir(), "what it was given, kept for the person")
 
     def test_cutter_sh_run_as_the_role_takes_its_project_and_its_work_folders_files_alone(self):
         """Whatever the cutter's session was told: cutter.sh, under role.sh's HIVE_ROLE_PROJECT and HIVE_ROLE_WORK, refuses
@@ -36585,6 +36709,16 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual(code, 0, (out, err))
         self.assertIn("cron: no even entry for a pace of 45 minutes", out)
         self.assertNotIn("crontab -", out)
+        # (the config's ai by its name, as controller-run.sh runs it: the folder this PATH finds it in, in the entry)
+        folder = self.tmp / "ai-folder"
+        folder.mkdir()
+        (folder / "named-ai").write_text("#!/bin/sh\nexit 0\n")
+        os.chmod(folder / "named-ai", 0o755)
+        self.conf(ai="named-ai", pace_minutes="30")
+        code, out, err = self.tool("digest", self.P, more={"PATH": f"{folder}:{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}"})
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn(f" --path {folder}", out.split("the entry for cron (os-scheduler), every 30 minutes:\n", 1)[1].splitlines()[0])
+        self.assertNotIn("is not on this PATH", out)
         self.conf(mode="ai-scheduler")
         code, out, err = self.tool("digest", self.P)
         self.assertEqual(code, 0, (out, err))
