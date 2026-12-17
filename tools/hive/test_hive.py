@@ -16675,14 +16675,15 @@ class TestTheBootstrap(unittest.TestCase):
                       "inviting, and whom; the trust given to the members (`members.all_trusted`); the models; and the controller's orders, above "
                       "all whether it may publish to the published branch on its own. Each is asked at its own step"),
                 (top, "What a « oui » or a typed yes covers is always said whole: brevity never cuts it, however long the list. Before the "
-                      "launch's typed yes, it names: the repository made public, the push of its branches, GitHub's settings, the pin (the "
+                      "launch's typed yes, it names: the repository made, public, where it is not there yet (one already there is public before the launch: section 4), the push of its branches, GitHub's settings, the pin (the "
                       "version of the hive the project runs), the pause lifted, the first run, and the controller's orders, with whether the "
                       "controller may publish to the published branch on its own; and what the pushed `hive/project.json` carries, each "
                       "with its value: who may take a task (`members`: the owner alone, the people invited, or any account, and the age "
                       "floor), the trust given to them (`members.all_trusted`), and the models"),
                 (top, "a « oui » to it covers that choice only where the proposal named it, with its value, in plain words; a value it did "
                       "not name is never covered, and needs its own question"),
-                (top, "or, for a command that asks no typed yes (a login, `gh auth setup-git`), « ici, précédé de ! »"),
+                (top, "or, for a command that asks nothing as it runs (`gh auth setup-git`, a merge), « ici, précédé de ! ». A login (`gh auth login`, which "
+                      "asks questions and shows a code for the browser; the AI's own) goes in a terminal of theirs"),
                 (agent, "(the pin), `hive/project.json` or `hive/controller.json` is merged by the person"),
                 (six, "Do not run it, nor apply any setting yourself, with `gh` or otherwise, even where your tools could"),
                 (seven, "Never run it, nor any part of it, yourself"),
@@ -19661,11 +19662,13 @@ class TestTheArchitectsGuide(unittest.TestCase):
 
     def test_the_three_lines_an_agent_architect_hands_over_are_join_mds_own(self):
         """An agent architect does not start the bee's session: it hands the person three lines. The first is
-        join.md's line for the local bee, the second join.md's login sentence, the third join.md's sentence for a
-        session nobody types in, each word for word."""
+        join.md's trusted line, the one the guide's step 5 gives every architect (one line for the first bee), the second
+        join.md's login sentence, the third join.md's sentence for a session nobody types in, each word for word."""
         join, guide = self.read("docs/join.md"), self.read(".claude/skills/bee-architect/SKILL.md")
-        local = re.search(r"```text\n(Work for the hive on <owner/project> with me, one task now, on this machine with Docker: [^\n]*)\n```",
+        local = re.search(r"```text\n(Work for the hive on <owner/project> with me, one task now, on this machine with Docker, as a member it trusts: [^\n]*)\n```",
                           join).group(1)
+        self.assertIn("   ```text\n   " + local.replace("<owner/project>", "<PROJECT>") + "\n   ```\n", guide, "step 5's line, the same")
+        self.assertNotIn("\"One task now, with your assistant\"", guide, "no second way for the first bee")
         unattended = "This session runs without me typing in it: stop and tell me on anything that needs my answer."
         self.assertIn(unattended, " ".join(join.split()))
         self.assertIn("\"My GitHub login is <your-login>.\"", join)
@@ -36525,9 +36528,9 @@ class TestTheControllerTool(unittest.TestCase):
         shutil.copy(REGISTRY / "tools/hive/controller-settings.json", self.tmp / "controller-settings.json")
         shutil.copy(REGISTRY / "tools/hive/private-check.sh", self.tmp / "private-check.sh")  # (the skeleton the shown check is held to)
 
-    def tool(self, *argv, answer="yes\n", tty=True):
+    def tool(self, *argv, answer="yes\n", tty=True, more=None):
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
-               "HIVE_CONTROLLER_ORIGIN": str(self.origin)}
+               "HIVE_CONTROLLER_ORIGIN": str(self.origin), **(more or {})}
         argv = [shutil.which("bash"), str(self.tmp / "controller.sh"), *argv]
         if tty:
             return on_tty(argv, env, answer)
@@ -36552,6 +36555,40 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "the scheduled entry with the old digest is refused, never repaired")
         code, out, err = self.run_tick(self.P, "--digest", new)
         self.assertEqual(code, 10, (out, err))
+
+    def test_set_and_digest_print_the_whole_cron_entry_and_the_line_that_installs_it(self):
+        """The schedule's entry for this machine, whole: under cron its time fields from the pace, --path for docker's folder
+        (cron's PATH is short), HIVE_IN_WSL=yes in WSL, and one line that installs it with no editor in place of the
+        project's earlier one; a pace cron cannot keep evenly gets no line. Off Linux and macOS, the doc's entry is named."""
+        system = subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip()
+        code, out, err = self.tool("set", self.P, "pace_minutes=30")
+        self.assertEqual(code, 0, (out, err))
+        new = re.search(r"new digest ([0-9a-f]{64})", out).group(1)
+        if system not in ("Linux", "Darwin"):
+            self.assertIn("the entry: a task of Windows' Task Scheduler that runs the os-scheduler command above", out)
+            return
+        run = f"bash {os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest {new} --path {self.bin}"
+        entry = re.search(r"\nthe entry for cron \(os-scheduler\), every 30 minutes:\n  (\S.*)\n", out).group(1)
+        self.assertRegex(entry, r"^\*/30 \* \* \* \* " + re.escape(run) + r"( --path \S+)?$", "every 30 minutes; the AI's folder too, where one is found")
+        self.assertIn(f"\n  (crontab -l 2>/dev/null | grep -v -F 'controller-run.sh {self.P} '; echo '{entry}') | crontab -\n", out,
+                      "installed with no editor, in place of the project's earlier entry")
+        self.assertNotIn("HIVE_IN_WSL", out)
+        code, out, err = self.tool("set", self.P, "pace_minutes=120", more={"WSL_DISTRO_NAME": "Ubuntu"})
+        self.assertEqual(code, 0, (out, err))
+        new = re.search(r"new digest ([0-9a-f]{64})", out).group(1)
+        self.assertRegex(out, r"\n  0 \*/2 \* \* \* HIVE_IN_WSL=yes bash " + re.escape(f"{os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest {new} --path {self.bin}"))
+        self.assertIn("in WSL, cron ticks only while the distribution is awake", out)
+        code, out, err = self.tool("digest", self.P)
+        self.assertEqual((code, out.splitlines()[0]), (0, f"digest {new}"), err)
+        self.assertRegex(out, r"\n  0 \*/2 \* \* \* bash \S+/controller-run\.sh " + re.escape(f"{self.P} --digest {new}"), "digest prints it too")
+        code, out, err = self.tool("set", self.P, "pace_minutes=45")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("cron: no even entry for a pace of 45 minutes", out)
+        self.assertNotIn("crontab -", out)
+        self.conf(mode="ai-scheduler")
+        code, out, err = self.tool("digest", self.P)
+        self.assertEqual(code, 0, (out, err))
+        self.assertNotIn("the entry for cron", out, "the AI's own scheduler: no cron entry")
 
     def test_show_says_first_a_session_whose_ai_was_not_signed_in(self):
         # (controller-run.sh's own line, last in the journal after the tick's: the person reads it at the top, in plain words)
@@ -38629,6 +38666,60 @@ if bare == repo and method == "GET":''')
         self.assertEqual(code, 1, (out, err))
         self.assertIn("hive could not be moved forward to main (it holds commits main lacks): your AI merges main into it by a pull request from a branch hive-pr/sync made at main's tip, never from main itself", out)
         self.assertFalse(self.github().get("dispatched"))
+
+    def test_a_push_of_the_published_branch_refused_after_its_ruleset_names_it_and_the_pull_request(self):
+        """Once a launch has set the settings, the published branch takes pull requests alone: a mend pushed to it from the
+        clone is refused, and the launch says so by the ruleset's name, with the way (a hive-pr/ pull request the person
+        merges, then the same line), never by the token's scope."""
+        state = self.github()
+        state["push_check"] = "failure"
+        self.github(state)
+        self.assertEqual(self.launch()[0], 1)
+        git = lambda *a: sh(self.real_git, *a, cwd=self.clone)  # noqa: E731
+        (self.clone / "mend.txt").write_text("mended\n")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "a mend")
+        git("branch", "-f", "hive", "main")
+        state = self.github()
+        state["push_refused"] = True
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 1, (out, err))
+        self.assertRegex(out, r"WRONG the push of main was refused \(GitHub's words: remote: refused\): the ruleset « hive: the published "
+                              r"branch » \(\d+\) takes every change of main by pull request alone")
+        self.assertIn("Your AI makes its mend on a branch hive-pr/<one word> from GitHub's main, never on the clone's, and opens its pull "
+                      "request; you merge it; then run this same line again", out)
+        self.assertNotIn("workflow scope", out)
+        # A refusal with no such rule (a first push): the token's scope, as before.
+        self.setUp()
+        state = self.github()
+        state.update(exists=True, default="main")
+        state["push_refused"] = True
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("a token without the workflow scope is refused any change of .github/workflows", out)
+        self.assertNotIn("by pull request alone", out)
+
+    def test_the_published_branch_is_the_one_the_clones_settings_name_unless_given(self):
+        """A project that publishes master: the launch reads it in the clone's hive/project.json, and shows it before the yes;
+        a clone whose settings name none, with no main, is told the flag that names it."""
+        self.make_clone(self.FILE.replace('"published": "main"', '"published": "master"'))
+        sh(self.real_git, "branch", "-m", "main", "master", cwd=self.clone)
+        code, out, err = self.launch(answer="no\n")
+        self.assertEqual((code, err.strip()), (2, "launch.sh: not confirmed: nothing done"), out)
+        for said in ("push master, new, at ", "     - the default branch: master\n", "wait for the judge check \"judge\" on master's newest commit"):
+            self.assertIn(said, out)
+        self.assertNotIn("push main", out)
+        self.make_clone(self.FILE.replace('  "published": "main",\n', ""))
+        sh(self.real_git, "branch", "-m", "main", "master", cwd=self.clone)
+        code, out, err = self.launch()
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("the clone holds no branch main, the published branch as hive/project.json names it where the clone stands (or main)", err)
+        self.assertIn("--published <branch> names the branch the project publishes", err)
+        code, out, err = self.launch("--published", "master", answer="no\n")
+        self.assertEqual((code, err.strip()), (2, "launch.sh: not confirmed: nothing done"), out)
+        self.assertEqual((self.writes(), self.pushes()), ([], []))
 
 
 class TestThePreflight(unittest.TestCase):

@@ -3,6 +3,9 @@
 #
 #   launch.sh <owner/name> --clone <path> [--published <branch>] [--branch <branch>] [--check <name>]
 #
+# Without --published, the published branch is the one the clone's hive/project.json names ("published", read where the
+# clone stands), or main; --check names the judge check where its job is not called judge.
+#
 # Run by the person, in their own terminal, with their own gh signed in (gh auth login --scopes workflow) and git pushing
 # through it (gh auth setup-git). The architect's AI prepares the project's three branches in the clone, the pin written
 # and the project paused; it never runs this. This script reads what GitHub and the clone hold, prints the whole list of
@@ -58,11 +61,11 @@ project="${1:-}"
 [ $# -ge 1 ] && shift || stop "launch.sh <owner/name> --clone <path> [--published <branch>] [--branch <branch>] [--check <name>]"
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
   || stop "the project as owner/name"
-clone="" published="main" branch="hive" check="judge" check_given=""
+clone="" published="" published_given="" branch="hive" check="judge" check_given=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --clone) [ $# -ge 2 ] || stop "--clone <path>"; clone="$2"; shift 2 ;;
-    --published) [ $# -ge 2 ] || stop "--published <branch>"; published="$2"; shift 2 ;;
+    --published) [ $# -ge 2 ] || stop "--published <branch>"; published="$2" published_given=1; shift 2 ;;
     --branch) [ $# -ge 2 ] || stop "--branch <branch>"; branch="$2"; shift 2 ;;
     --check) [ $# -ge 2 ] || stop "--check <name>"; check="$2" check_given=1; shift 2 ;;
     *) stop "unknown argument: $1" ;;
@@ -74,8 +77,6 @@ branch_name() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ && ! "$1" =~ \.\. && ! "$1" =~ // && ! "$1" =~ /$ && ! "$1" =~ \.lock$ && ! "$1" =~ /\. ]] \
     && [[ ! "$1" =~ ^hive-pr/ ]]
 }
-branch_name "$published" && branch_name "$branch" || stop "--published, --branch: a branch's name, none under hive-pr/ (the guide's own, and this script's $UNPAUSE)"
-[ "$published" != "$branch" ] && [ "$published" != hive-state ] && [ "$branch" != hive-state ] || stop "the published branch, the hive's branch and hive-state are three branches"
 named='^[A-Za-z0-9][A-Za-z0-9 ._/()-]{0,99}$'
 [[ "$check" =~ $named ]] || stop "--check: a check's name"
 
@@ -115,13 +116,24 @@ for kept in info/grafts shallow; do
 done
 [ -z "$(gitc config --get extensions.partialClone 2>/dev/null)$(gitc config --get-regexp '^remote\..*\.(promisor|partialclonefilter)$' 2>/dev/null)" ] \
   || stop "the clone is a partial one (a promisor remote): a whole clone made with git clone is pushed"
+# The published branch, where --published does not name it: the one hive/project.json names where the clone stands (each
+# of the project's branches made from it names the same), else main. Shown in the list, and read back on GitHub after the
+# push.
+if [ -z "$published_given" ]; then
+  published="$(gitc cat-file blob HEAD:hive/project.json 2>/dev/null | sed -n 's/^[[:space:]]*"published"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p' | head -n 1)"
+  branch_name "$published" || published=main
+fi
+branch_name "$published" && branch_name "$branch" || stop "--published, --branch: a branch's name, none under hive-pr/ (the guide's own, and this script's $UNPAUSE)"
+[ "$published" != "$branch" ] && [ "$published" != hive-state ] && [ "$branch" != hive-state ] || stop "the published branch, the hive's branch and hive-state are three branches"
 # The three branches by their role (P the published one, B the hive's, S hive-state): name_R, local_R (the clone's commit),
 # remote_R (GitHub's, or empty), subject_R, push_R (new, forward, or empty: nothing to push). (No arrays: bash 3.2.)
 name_P="$published" name_B="$branch" name_S=hive-state
 of() { eval "printf '%s' \"\${$1_$2}\""; }
 for role in P B S; do
   name="$(of name $role)"
-  sha="$(gitc rev-parse --verify --quiet "refs/heads/$name^{commit}")" || stop "the clone holds no branch $name: your AI makes the three branches first (the published one, $branch, hive-state)"
+  sha="$(gitc rev-parse --verify --quiet "refs/heads/$name^{commit}")" || {
+    [ "$role" != P ] || [ -n "$published_given" ] || stop "the clone holds no branch $name, the published branch as hive/project.json names it where the clone stands (or main): your AI makes the three branches first; --published <branch> names the branch the project publishes"
+    stop "the clone holds no branch $name: your AI makes the three branches first (the published one, $branch, hive-state)"; }
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || stop "the clone's branch $name does not read"
   eval "local_$role=\$sha"
   words="$(shown "$(gitc log -1 --format=%s "$sha")")"
@@ -293,6 +305,20 @@ unpause_reads() {
   before="$(api --method GET "repos/$project/contents/hive/project.json?ref=$head" --jq '.content | gsub("\n"; "") | @base64d | fromjson | del(.paused) | tojson')" || return 1
   [ "$same" = "false $before" ]
 }
+# by_pull_request: the rulesets GitHub applies to the published branch that take its changes by pull request alone, as
+# « name » (id), joined; nothing when none, or when GitHub's answer does not read
+by_pull_request() {
+  local ids listed number found="" named n rest
+  ids="$(api --method GET "repos/$project/rules/branches/$published?per_page=100" --jq '[.[] | select(.type == "pull_request") | .ruleset_id | tostring] | unique | join(" ")')" || return 0
+  listed="$(api --method GET "repos/$project/rulesets?includes_parents=false&per_page=100" --jq '.[] | "\(.id) \(.name)"')" || listed=""
+  for number in $ids; do
+    [[ "$number" =~ ^[0-9]{1,12}$ ]] || continue
+    named=""
+    while IFS=' ' read -r n rest; do [ "$n" = "$number" ] && { named="$rest"; break; }; done <<<"$listed"
+    found="${found:+$found, }« $(shown "${named:-unnamed}") » ($number)"
+  done
+  printf '%s' "$found"
+}
 
 # ---- 1. the repository --------------------------------------------------------------------------------------------------
 if [ -z "$exists" ]; then
@@ -316,8 +342,12 @@ if [ -n "$push_P$push_B$push_S" ]; then
   for role in P B S; do  # (the published branch first: GitHub makes the first branch it receives the default one)
     [ -n "$(of push $role)" ] || continue
     name="$(of name $role)"
-    "$git" -C "$scratch/out.git" push --quiet "https://github.com/$project.git" "refs/heads/$name:refs/heads/$name" 2>"$scratch/said" \
-      || halt "the push of $name was refused (GitHub's words: $(said_gh); a token without the workflow scope is refused any change of .github/workflows: gh auth refresh -h github.com -s workflow)"
+    if ! "$git" -C "$scratch/out.git" push --quiet "https://github.com/$project.git" "refs/heads/$name:refs/heads/$name" 2>"$scratch/said"; then
+      refused="$(said_gh)" rules=""
+      [ "$role" != P ] || [ -z "$(of remote P)" ] || rules="$(by_pull_request)"
+      [ -z "$rules" ] || halt "the push of $name was refused (GitHub's words: $refused): the ruleset $rules takes every change of $name by pull request alone (an earlier launch set it). Your AI makes its mend on a branch hive-pr/<one word> from GitHub's $name, never on the clone's, and opens its pull request; you merge it; then run this same line again"
+      halt "the push of $name was refused (GitHub's words: $refused; a token without the workflow scope is refused any change of .github/workflows: gh auth refresh -h github.com -s workflow)"
+    fi
     did "$name pushed"
   done
 fi

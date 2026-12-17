@@ -58,7 +58,7 @@ nothing more of a developer: they talk to you as they would to anyone. Every mes
 - **Short messages.** A few lines; no list of more than five items; at most one question per message. The one
   exception is a step's defaults, proposed together for one « oui ». What a « oui » or a typed yes covers is always
   said whole: brevity never cuts it, however long the list. Before the launch's typed yes, it names: the repository
-  made public, the push of its branches, GitHub's settings, the pin (the version of the hive the project runs), the
+  made, public, where it is not there yet (one already there is public before the launch: section 4), the push of its branches, GitHub's settings, the pin (the version of the hive the project runs), the
   pause lifted, the first run, and the controller's orders, with whether the controller may publish to the published
   branch on its own; and what the pushed `hive/project.json` carries, each with its value: who may take a task
   (`members`: the owner alone, the people invited, or any account, and the age floor), the trust given to them
@@ -66,11 +66,12 @@ nothing more of a developer: they talk to you as they would to anyone. Every mes
 - **Explain on demand.** « Pourquoi ? », « c'est quoi ? » or « je ne comprends pas » gets two lines in plain words,
   not a document; then the question you were at, again. The full detail (`docs/settings-guide.md`) only when they ask
   for it (« options avancées »).
-- **Their hands, said exactly.** For each thing only they do (a login, the launch's typed yes, the bee's line, the
-  check's self-test, `controller.sh set`'s yes, the scheduler's line, the opening's merge), say exactly what to type
+- **Their hands, said exactly.** For each thing only they do (a login, the launch's typed yes, the bee's line,
+  `controller.sh set`'s yes, the check's self-test, the scheduler's line, the opening's merge), say exactly what to type
   or paste, and where: « dans un terminal à vous, pas ici », « dans une nouvelle session de votre IA, dans un dossier
-  vide », or, for a command that asks no typed yes (a login, `gh auth setup-git`), « ici, précédé de ! ». A command
-  that asks a typed yes (`launch.sh`, `settings.sh`, `controller.sh set`) is
+  vide », or, for a command that asks nothing as it runs (`gh auth setup-git`, a merge), « ici, précédé de ! ». A login
+  (`gh auth login`, which asks questions and shows a code for the browser; the AI's own) goes in a terminal of theirs. A
+  command that asks a typed yes (`launch.sh`, `settings.sh`, `controller.sh set`) is
   never given with `!`: always in a terminal of theirs. You never do it for them, and never say it is done before the
   doctor, the script's own lines or GitHub read it so.
 
@@ -96,9 +97,10 @@ an account younger than its age floor (90 days). In substance:
    It tests the whole chain, the tasks, the judge, the sandbox, and what it meets is how the cutter and the judge get
    better. About an hour.
 4. **The controller** (an hour or two). You write its configuration and the private check; its orders and its
-   watchdog went with the launch's push already. Their hands, each in a terminal of theirs: the check's self-test (one
-   command: right on an accepted commit, wrong on a copy one digit wrong), `controller.sh set` with its own typed yes
-   (it names the check and prints the scheduler's line), and that one line for their machine's scheduler. Then, once
+   watchdog went with the launch's push already. Their hands, each in a terminal of theirs: `controller.sh set` with
+   its own typed yes (it shows the check written for their project, which they read before that yes, and prints the
+   scheduler's entry), then the check's self-test (one command: right on an accepted commit, wrong on a copy one digit
+   wrong), and the entry for their machine's scheduler (one line that installs it). Then, once
    the self-test held, their merge of the pull request you prepare that lets the controller publish alone (`publish`
    yes): until then nothing is published.
 5. **Opening** (about 15 minutes). Their decision alone: invite people they name, or open to any account. Their
@@ -204,8 +206,9 @@ prepare its prerequisites with the others: `bash ~/.hive/architect/tools/hive/pr
 gh signed in with the workflow scope, git pushing to github.com through gh (`gh auth setup-git`), Docker answering
 without sudo (on Linux, the architect in the docker group, which is as good as root there: they add it themselves),
 git, bash and, on Linux, python3. The account gh is signed in as is read with `gh auth status` or `gh api user --jq
-.login`, never from gh's own files (`~/.config/gh/hosts.yml`) or git's configuration, which may hold a token. Each MISSING line names the architect's fix; give it to them as `! <command>` or for
-their own terminal (a `sudo` one always for their own terminal).
+.login`, never from gh's own files (`~/.config/gh/hosts.yml`) or git's configuration, which may hold a token. Each MISSING line names the architect's fix; give it to them as `! <command>` where it
+asks nothing as it runs (`gh auth setup-git`), and otherwise for their own terminal: a login or a refresh of its scopes
+(`gh auth login`, `gh auth refresh`, which ask questions and show a code for the browser), and a `sudo` one, always.
 
 **Defaults first, with a reason each.** For every choice of a step, propose a value from your reading of the project and
 of the machine (the judge's kind, the step and the bounds from `hive measure`, the preset, the orders, the pace, the
@@ -701,6 +704,24 @@ git clone --quiet https://github.com/<PROJECT> "$pr/clone" \
 What it says is about the pull request's head as it stands, not about `<base>` once merged (a head behind `<base>`
 lacks its later commits): run the doctor on `<CLONE>` again after the merge.
 
+**Before the launch** (a new project, section 7), nothing of what you prepared is on GitHub, and a repository not made
+yet gives `<CLONE>` no `origin` to read: the doctor on `<CLONE>` says `MISSING published`, or reads GitHub's older
+branches. Read what you prepared in a throwaway clone of `<CLONE>` itself, never `<CLONE>`: its branches are there the
+clone's own, under `refs/remotes/origin`, and `<published>` named as its origin's default one:
+
+```bash
+(
+view=$(mktemp -d) && trap 'rm -rf "$view"' EXIT
+git clone --quiet "<CLONE>" "$view/clone" \
+  && git -C "$view/clone" remote set-head origin <published> \
+  && hive doctor --project <PROJECT> --repo "$view/clone"
+)
+```
+
+Without `--network` there: its `origin` is a folder of this machine, not GitHub. What it says holds for the branches as
+the clone holds them now; the launch pushes those very branches. Off Linux, the tool's container of `docs/architect.md`,
+"On Windows or macOS", reads only what GitHub holds: there, this reading waits for the launch.
+
 ## 5. Measuring: the step and the bounds
 
 **The architect runs it**, on a Linux machine of theirs with Docker, or as "Off Linux" says below; you prepare the
@@ -846,24 +867,18 @@ person's questions:
   `hive-state` refuses `publish.sh` its first branch (the first real publication met it), unless the architect's
   account is in its bypass list: `hive.py doctor --network` notes it on its line `rulesets-branches`, before any
   publication, and cannot see a bypass list; the exclusions above are the way it can read.
-- **On `<published>`**: its protection is the architect's choice. No one else decides the repository's rules, the
-  hive included. Recommend the rule that makes publication from `<branch>` a plain merge: `<published>` changes only
-  through a pull request whose check is green ("Require a pull request before merging", with the code owners' review
-  the `CODEOWNERS` line asks for `.github/workflows/hive.yml`, so that nobody changes the pin alone, and "Require
-  status checks to pass", naming the judge check), and it may be neither deleted nor force-pushed ("Restrict
-  deletions", "Block force pushes"). Prefer it to a rule that lets nothing update `<published>` but a bypass
-  ("Restrict updates", the maintainers in the bypass list): that one turns every publication into a bypass, which
-  skips the check as well. The code owners' review binds only a pull request that changes a file it names: with one
-  maintainer, who cannot approve their own pull request, a change of the pin is then the one merge that needs the
-  person's bypass. Under that rule, an open pull request whose check is green may be merged by anyone who may write
-  the repository, which may include a run's token while its job runs (not tried): say so to the architect.
-- **One account alone, no second hand.** Where the project has one maintainer and nobody else to approve (a lone
-  architect, or an agent session working with the person's one account, which may neither approve its own pull
-  request nor use a bypass: "When the architect is an agent session"), the code owners' review can be met only by the
-  person's bypass. Tell the architect so; they choose: the rule without the code owners' review (a pull request and
-  the green check still guard `<published>`, and the `CODEOWNERS` line stays for the day a second maintainer comes),
-  or the review kept, each change of the pin then merged by the person themself with their bypass. Either is theirs
-  to take: the hive imposes neither.
+- **On `<published>`**: `settings.sh` sets « hive: the published branch », the rule that makes publication from
+  `<branch>` a plain merge: `<published>` changes only through a pull request (no approval asked) whose judge check is
+  green (required once it has run there), and it may be neither deleted nor force-pushed; no bypass, so every change,
+  the owner's own, is a plain merge of a pull request (never `--admin`). It asks no code owners' review: the
+  `CODEOWNERS` line on `.github/workflows/hive.yml` stays for the day a second maintainer comes, and binds nothing
+  under it (with one maintainer, who cannot approve their own pull request, such a review would make every change of
+  the pin a bypass). The repository's rules are the architect's own: one they add by hand on GitHub's site (a code
+  owners' review, a bypass, another required check) is theirs to add, but say first what follows: GitHub replaces a
+  ruleset whole, so `settings.sh` run again shows it, before its yes, as REPLACED WHOLE and drops it on that yes, and
+  `launch.sh` stops rather than replace it. Under that rule, an open pull request whose check is green may be merged by
+  anyone who may write the repository, which may include a run's token while its job runs (not tried): say so to the
+  architect.
 
 **In what order.** Apply the Actions settings and the rulesets on the other branches, `<branch>`, `hive-state` and
 tags at once. The rule on `<published>` that requires the judge check waits until the pin has landed ("7. The first
@@ -877,20 +892,18 @@ check judged nothing: the judge's files of that pull request are read as code, a
 section 4 says). A check that fails at any other step is a failure to mend first.
 
 One decision goes with the rule on `<published>`, and it is the architect's: **how the cutter publishes**. The cutter runs
-with the architect's account and publishes the tasks on `<published>` (`.claude/skills/bee-cutter/`, "Publish"):
+with the architect's account and publishes the tasks on `<published>` (`.claude/skills/bee-cutter/`, "Publish"). Under
+`settings.sh`'s rule no account pushes there, the architect's included, so the cutter opens a pull request from a
+branch `cutter/…`, which « hive: other branches » leaves free to create and delete:
 
-- **with the architect's account in the rule's bypass list**, it pushes its cut directly; the gate, the bound on each
-  cycle and one commit to go back are what hold if it errs. That account can then change anything on `<published>`,
-  the pin included, without a review: whoever holds the cutter's session holds that right;
-- **without it**, the charter says that a person reads each cut before it lands, and the cutter pushes its cut to a
-  branch `cutter/<the date>` and opens one pull request per cut, which a maintainer merges. The architect's account
-  must then be allowed to create those branches under the rule "Restrict creations" (in its bypass list, or the
-  branches `cutter/*` left out of that rule).
-- **by `tools/hive/cutter.sh`** (any machine with Docker), the cutter always opens a pull request from a branch
-  `cutter/<commit>`, and `cutter.sh merge --merge` merges it plainly once its checks are green, between runs, where
-  the architect lets the cutter merge its cuts (a maintainer merges it otherwise), then deletes the branch: no bypass,
-  and the branches `cutter/*` left out of "Restrict creations" and "Restrict deletions" (or the account in their bypass
-  list).
+- **by `tools/hive/cutter.sh`** (any machine with Docker), from a branch `cutter/<commit>`: `cutter.sh merge --merge`
+  merges it plainly once its checks are green, between runs, where the architect lets the cutter merge its cuts, then
+  deletes the branch;
+- **or a maintainer merges each cut**, where the charter says that a person reads each cut before it lands.
+
+A cutter that pushes its cut directly needs the architect's account in the bypass list of « hive: the published
+branch », which `settings.sh` does not set and drops when run again; that account could then change anything on
+`<published>`, the pin included, with no pull request: whoever holds the cutter's session holds that right.
 Write the choice down for the architect, with what each way lets the cutter's account do.
 
 The architect runs `settings.sh` and tells you when it is done. Do not run it, nor apply any setting yourself, with
@@ -920,19 +933,42 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    3 and 6 below, the repository's creation, its pushes and its settings are done by `tools/hive/launch.sh`, which the
    architect runs in their own terminal, never you. Prepare, in `<CLONE>`, with the architect's « oui » for the set:
    `<published>` holding every file of section 4, **the pin already written** (the advised commit you took from `hive/pins.json`, in place of
-   the forty zeros) and `"paused": true` on a line of its own in `hive/project.json`; `<branch>` made from it;
-   `hive-state` as section 4 says. Run the doctor on the clone; then give the architect, for their own terminal:
+   the forty zeros), `"paused": true` on a line of its own in `hive/project.json`, and the controller's two files that
+   ride in the same push (section 11): `hive/controller.json`, its orders with `publish` no (step 3 there), and
+   `.github/workflows/watchdog.yml`, its `COMMIT:` line the same commit as the pin (step 6 there); `<branch>` made from
+   it; `hive-state` as section 4 says. Run the doctor on what the clone holds, in a throwaway clone of it (section 4,
+   "Before the launch"); then give the architect, for their own terminal:
 
    ```bash
    bash ~/.hive/architect/tools/hive/launch.sh <PROJECT> --clone <CLONE>
    ```
 
-   Tell them what it will list before its one `yes` (the repository made, public, if it is not there; the three pushes, the
+   It takes as published the branch `hive/project.json` names where the clone stands (else `main`): where that is not
+   the clone's `<published>`, add `--published <published>`; and `--check <name>` where the judge check's job is not
+   called `judge`. Tell them what it will list before its one `yes` (the repository made, public, if it is not there; the three pushes, the
    published branch first; the settings; the wait for the judge check; the pause lifted by a pull request of its own;
-   `<branch>` brought forward; the check required; the first run), and that it takes up to an hour, most of it waiting
-   for checks. It ends with its own lines (OK, NOTE, WRONG): when they tell you it ended, read the result yourself,
-   read-only (`hive doctor --network --gh`, the run's page), and go on with step 4 (or, on a WRONG, mend what is yours
-   and give the same line again: a second run passes over what is done). Never run it, nor any part of it, yourself.
+   `<branch>` brought forward; the check required; the first run), and how long: most often under an hour, two at
+   worst, nearly all of it waiting (up to 30 minutes each for the judge check on `<published>`, for the pause's pull
+   request, for the check once it is merged, and for the first run). It ends with its own lines (OK, NOTE, WRONG): when
+   they tell you it ended, read the result yourself, read-only (`hive doctor --network --gh`, the run's page), and go
+   on with step 4. A repository the launch made leaves `<CLONE>` with no `origin` (`git -C <CLONE> remote get-url origin`
+   fails), and the doctor reads nothing there: before that reading, add it (it fetches, and pushes nothing):
+   `git -C <CLONE> remote add origin https://github.com/<PROJECT> && git -C <CLONE> fetch --quiet origin && git -C
+   <CLONE> remote set-head origin <published>`. Never run it, nor any part of it, yourself: the launch is the person's.
+
+   **On a WRONG, mend what is yours, and give the same line again**: a second run passes over what is done. Once its
+   settings are set (its WRONG lines say what was done before the stop: « the settings set »), `<published>` changes by
+   pull request alone (the ruleset « hive: the published branch »), and a mend pushed there from `<CLONE>` is refused:
+   every mend of `<published>` then goes by a pull request from a branch `hive-pr/<one short word>` made from GitHub's
+   `<published>`, in a throwaway clone of the project, never on `<CLONE>`'s own branches (the branches you push for your
+   pull requests, above). Show its diff, wait for its checks, and give the person its merge command
+   (`! gh pr merge <n> --repo <PROJECT> --merge --delete-branch --match-head-commit <its head>`); once they merged it,
+   the same launch line again: it reads GitHub's `<published>` further on than the clone's, pushes nothing there, and
+   brings `<branch>` forward to it. A mend you committed on `<CLONE>`'s `<published>` before (the launch then stops on
+   GitHub's `<published>` not behind the clone's) is taken back there first, with the person's yes, once the pull
+   request holds it: both branches brought to GitHub's `<published>` (`git -C <CLONE> fetch --quiet origin`, then, on
+   `<published>`, `git -C <CLONE> reset --keep origin/<published>`, and `git -C <CLONE> branch -f <branch>
+   origin/<published>`), so that `<branch>` is still made from it.
    A project whose repository already holds its files goes the way below.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in its two `uses`
    lines (a third with the page's job), and those of `.github/workflows/judge-check.yml`'s checkout of the hive,
@@ -956,29 +992,38 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    rewrite, with the architect's yes; by a pull request from a branch made for it at `<published>`'s tip (`hive-pr/sync`, never
    `<published>` itself as the head: "The branches you push for your pull requests"), for an agent session. Every later
    change of the architect's on `<published>` (the age floor, a manifest, the judge's files) is brought the same way.
-4. **The fork**: the architect forks the project under their own personal account, its default branch only
-   (`docs/join.md`, "Set it up once", step 1). **The project's owner forks nothing**: GitHub refuses (« A single user
-   account cannot own both a parent and fork »), and its API answers 202 with the repository itself (`"fork": false`),
-   which is no fork; their bee works in a clone of the project, from its branches `hive-own/hive/...` (`docs/join.md`,
-   "The project's owner, as its own bee"). The rest of this section is the same for them, "that fork" read as the
-   project.
-5. **The bee**: the architect points their assistant at that fork, in a session apart from this one, as
-   `docs/join.md`, "One task now, with your assistant", says. You are not that bee: this conversation can write the
+4. **The fork**, for a project of an organization alone: the architect forks it under their own personal account, its
+   default branch only (`docs/join.md`, "Set it up once", step 1). **The project's owner forks nothing**: GitHub refuses
+   (« A single user account cannot own both a parent and fork »), and its API answers 202 with the repository itself
+   (`"fork": false`), which is no fork; their bee works in a clone of the project, from its branches
+   `hive-own/hive/...` (`docs/join.md`, "The project's owner, as its own bee"), which the local bee's launcher takes by
+   itself. The rest of this section is the same for them, "that fork" read as the project.
+5. **The bee**, one line for everyone, on every system with Docker (the one step 3 and the launch's last line name):
+   the architect opens a new session of their AI in an empty folder outside every clone (`~/hive-desk`), apart from
+   this one, and pastes there themselves `docs/join.md`'s trusted line ("The trusted line"), their project's name in
+   it (the trial's settings trust their account, `members.all_trusted`):
+
+   ```text
+   Work for the hive on <PROJECT> with me, one task now, on this machine with Docker, as a member it trusts: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/trusted.md.
+   ```
+
+   That line goes through the local bee's launcher (`docs/local.md`), which works in the architect's fork, or for the
+   owner in the project itself. You are not that bee: this conversation can write the
    project; a worker holds a fork and nothing else. One account, one worker at a time: no second bee on the same
    account while one works.
 
-   **When the architect is an agent session**, it does not start the bee's session itself. It prepares the fork
-   (step 4, under the person's account, with their yes) and an empty folder for the bee's session, outside every
+   **When the architect is an agent session**, it does not start the bee's session itself. It prepares the fork where
+   there is one (step 4, under the person's account, with their yes) and an empty folder for the bee's session, outside every
    clone (`docs/join.md`, "On a machine of yours, through Docker", step 4). Then it hands the person these three
    lines, the project's repository and the person's login put in:
 
    ```text
-   Work for the hive on <PROJECT> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.
+   Work for the hive on <PROJECT> with me, one task now, on this machine with Docker, as a member it trusts: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/trusted.md.
    My GitHub login is <login>.
    This session runs without me typing in it: stop and tell me on anything that needs my answer.
    ```
 
-   The first is `docs/join.md`'s line for the local bee. The second and third are its sentences for a session the
+   The first is `docs/join.md`'s trusted line, as in step 5. The second and third are its sentences for a session the
    person does not type in (its scheduled-task way): the login, and the stop on anything that needs their answer.
    The person starts that session, in that folder, and pastes them. If the account the launcher reads is not that
    login, the bee stops (`docs/local.md`, "Start, and wait"); the session does not switch the machine's credentials.
@@ -986,7 +1031,7 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    **A second account as a bee** (a machine account of the architect's, say) is not covered by this guide. A trial
    uses the architect's own account, through the local bee's launcher (`tools/hive/local.sh`), which pushes as the
    account the machine's git holds for github.com.
-6. **A run by hand** rather than a wait: "Run workflow" on the workflow's page, or `gh workflow run hive.yml`, by the
+6. **A run by hand** rather than a wait: "Run workflow" on the workflow's page, or `gh workflow run hive.yml --repo <PROJECT>`, by the
    architect. Read what it did with them, as data: the run's log on GitHub, the feed and the ledger on `hive-state`,
    and, once a task is accepted, its commit on `<branch>`. To count what the ledger holds, take the state into a
    folder outside the clone:
@@ -1305,12 +1350,14 @@ install it.
      (`claude -p` for Claude: `command -v claude`, and its folder); else the AI's own scheduled tasks.
 2. **The config.** Take the hive into the controller's clone and the commit the hive advises:
    ```bash
-   git clone --quiet --no-checkout https://github.com/Bee-ruche/hive ~/.hive/controller/hive
-   : > ~/.hive/controller/hive/.git/hive-controller-clone
+   if [ -d ~/.hive/controller/hive/.git ]; then git -C ~/.hive/controller/hive fetch --quiet origin
+   else git clone --quiet --no-checkout https://github.com/Bee-ruche/hive ~/.hive/controller/hive \
+     && : > ~/.hive/controller/hive/.git/hive-controller-clone; fi
    git -C ~/.hive/controller/hive show origin/main:hive/pins.json      # its "advised": forty hexadecimal digits
    git -C ~/.hive/controller/hive checkout --quiet --detach <advised>
    ls ~/.hive/controller/hive/tools/hive/controller-tick.sh
    ```
+   (A clone there already, from an earlier session or another project of this machine, is fetched, never made again.)
    When that commit holds no `controller-tick.sh`, stop here: the hive does not advise its controller yet, and every
    tick would say `CANNOT advised`; tell the architect, and do the rest once it does. Draw the machine's id
    (`head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'`), and write `~/.hive/controller/<owner>__<name>.conf` (lower
@@ -1342,9 +1389,12 @@ install it.
    expected answers and the comparison in `sandbox_trusted`, which alone sees the held-out file), more cases than the
    bee's and seeds from `seed`. That part runs on the person's machine: the person reads it whole and types their yes to
    it, at their terminal, when they name it in the config (`controller.sh set <owner/name> private_check=<its whole
-   path>`, which shows it, and prints the digest and the schedule's line); a yes an AI relays is not one. Before it, the
-   person proves the check, in a terminal of theirs, with one command, its self-test:
-   `bash ~/.hive/controller/<owner>__<name>.check --self-test <the last accepted commit> <the published branch's tip>`.
+   path>`, which shows it, and prints the digest and the schedule's entry); a yes an AI relays is not one. Only after
+   that yes, the person proves the check, in a terminal of theirs, with one command, its self-test, never run before
+   they read it:
+   `bash ~/.hive/controller/<owner>__<name>.check --self-test <the last accepted commit> <the published branch's tip>`,
+   which you give them with both commits written in, forty hexadecimal digits each, read by you, as they cannot know
+   them: the newest commit of `<branch>` that the ledger accepted, and `git rev-parse origin/<published>` after a fetch.
    It runs the check as the tick runs it on that commit (`PASS ok`), then on a copy one digit wrong of a unit's file the
    commit changes, made as a local commit of the check's own clone, pushed nowhere and with no address rewritten
    (`FAIL unit-differs`), and says whether both held. Its first build of the sandbox's image takes minutes, which this
@@ -1390,7 +1440,15 @@ install it.
      your own, into the entry or a file: the entry holds nothing else. The session's rights are the hive's own
      settings file, which `controller-run.sh` gives it (`docs/controller.md`, "The session's rights"): show it to the
      person, and add nothing of it to their user-level settings, which every other session of theirs would inherit;
-     never a flag that skips the AI's permissions;
+     never a flag that skips the AI's permissions. Under cron (Linux, WSL, macOS), `controller.sh set` (and `digest`)
+     prints that entry whole at the person's terminal, after their yes: its time fields from the pace, its `--path`
+     folders, `HIVE_IN_WSL=yes` before the command in WSL (the cutter's script refuses WSL's bash without it), and the one
+     line, for that same terminal, that installs it with no editor in place of the project's earlier entry:
+     `(crontab -l 2>/dev/null | grep -v -F 'controller-run.sh <owner/name> '; echo '<the entry>') | crontab -`. Cron
+     must be running on that machine, which it says too (in WSL it often is not: `sudo service cron start`, or systemd
+     turned on in `/etc/wsl.conf`). The digest is printed at their terminal alone: ask them to paste here its one line,
+     `new digest …` (sixty-four hexadecimal digits, no secret), so that you read the ticks against it; nothing else of
+     that terminal's;
    - **the AI's own scheduler** (each tick one short session): create the task with the person's yes, its prompt the
      session's, step 0 included, its pace and its model named, and its rules those `controller.sh digest` prints for it
      (the hive's settings file's, and the tick's own, which that file leaves out), no other.
@@ -1410,7 +1468,9 @@ install it.
    only where they keep WSL awake anyway (a terminal of it left open, or `vmIdleTimeout=-1` in their `.wslconfig`). Say
    what stops the controller: Windows asleep or off, their signing out of Windows, and WSL shut down (`wsl --shutdown`, an
    update), the next tick starting it again; under cron, WSL stopped when idle too. The watchdog's issue tells them when an
-   item stays due past `alarm_hours`.
+   item stays due past `alarm_hours`. That Task Scheduler entry has not been tried for real yet (the trials' WSL
+   controllers ran under cron, WSL kept awake): say so to them, and that the supervised tick (step 7) is its test;
+   where it fails there, cron in WSL with WSL kept awake is the way that was tried.
 
    Say what each costs: no model call when quiet in the first, one short session a tick in the second; and, for both,
    the image's build (a few minutes and about a gigabyte of disk, once per hive commit), a container of the config's
@@ -1428,7 +1488,8 @@ install it.
    line, to the example at that commit), and the signal's job taken out of the caller if it has one. Check that the repository's issues are on.
    Then the doctor's line `watchdog` must say OK. A new pin moves its `COMMIT:` line with the others.
 7. **One supervised tick**, end to end, with the architect watching, started by the installed entry itself, as its
-   scheduler starts it: the person runs `schtasks /run /tn <the task's name>` (Windows), `launchctl kickstart
+   scheduler starts it: the person runs `schtasks /run /tn "hive <owner>__<name>"` (Windows: the task's name, between double quotes for
+   its space), `launchctl kickstart
    gui/$(id -u)/<the agent's label>` (macOS), or waits for its next minute (cron); never the command by hand, which
    would carry their own terminal's sign-in and environment, which the scheduler's may lack (a headless AI not signed in
    where the scheduler runs it fails only there). Then read the heartbeat's code, the `.out`, what the session did or
@@ -1441,7 +1502,7 @@ install it.
    things stand (`controller.sh show`), how to change a choice (an order: a pull request; the config: `controller.sh
    set`, then the new digest in the entry), how to pause it (the scheduler's entry disabled, at once; or
    `"paused": "yes"` in the orders, by a pull request, while the watchdog still keeps its issue), and how to remove it:
-   the scheduler's entry and the allow-list; then, once the person has kept what they want of it (the private check,
+   the scheduler's entry (under cron, `crontab -l | grep -v -F 'controller-run.sh <owner/name> ' | crontab -`); then, once the person has kept what they want of it (the private check,
    the page, the journal), `~/.hive/controller/` and the images `hive-tool:*`; and in the project, by a pull request,
    `.github/workflows/watchdog.yml` and `hive/controller.json`.
 

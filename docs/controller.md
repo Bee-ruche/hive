@@ -65,7 +65,8 @@ and says what it changes; the person runs it, and a yes an AI relays is not one.
 the new config, writes it only if they hold (the old one kept as `.conf.previous`, one `set` at a time), and prints the
 new digest and the schedule's command that carries it ("The schedule", below): the person puts the new digest in their
 entry (a change of their scheduler; with the AI scheduler, a change of the scheduled task, which the app asks them
-for). `controller.sh set` prints the new digest and the schedule's line itself: no `digest` after it.
+for). `controller.sh set` prints the new digest and the schedule's line itself, and under cron the whole entry with the
+line that installs it: no `digest` after it.
 `controller.sh digest <owner/name>` prints the digest as the files are now, after the same yes at the terminal (the
 tick's own `--print-digest` prints it at a terminal alone), and `controller.sh show <owner/name>`
 the config, the orders the last tick read, its last ticks and what is due. The standing orders are not on the machine:
@@ -254,7 +255,14 @@ GitHub notifies.
   (`/usr/bin:/bin`; `~` there is the person's folder, a space in it no harm): the folders are `dirname "$(command -v docker)"` and `dirname "$(command -v claude)"`, read in the
   person's own shell. `*/<pace>` keeps an even pace only when the pace divides 60 (5, 10, 15, 20, 30, 60): for another
   pace, list the minutes (`7,52`), or take the nearest that divides 60; above 60, a whole number of hours, its
-  line `<minute> */<hours> * * *` (`*/<pace>` in the minutes' field never goes past 59).
+  line `<minute> */<hours> * * *` (`*/<pace>` in the minutes' field never goes past 59). `controller.sh set` (and
+  `digest`) prints this entry whole for the machine it runs on, after the person's yes: the time fields from
+  `pace_minutes` where cron keeps it evenly, `--path` for the folders of `docker` and of the AI that `/usr/bin:/bin`
+  lacks, `HIVE_IN_WSL=yes` before `bash` in WSL, and the line that installs it with no editor, in place of the
+  project's earlier entry (each `set` changes the digest): `(crontab -l 2>/dev/null | grep -v -F 'controller-run.sh
+  <owner/name> '; echo '<the entry>') | crontab -`, which the person runs in their own terminal. cron itself must be
+  running there: in WSL it often is not (`sudo service cron start`, or `systemd=true` under `[boot]` in
+  `/etc/wsl.conf`), and `controller.sh set` says whether it is, on Linux.
 - **launchd** (macOS): a LaunchAgent in `~/Library/LaunchAgents/`, `StartInterval` the pace in seconds, and
   `ProgramArguments` the words of the command one by one, each its own string (`/bin/bash`, the script's whole path,
   the project, `--digest`, the digest, `--path`, a folder…): no quoting at all.
