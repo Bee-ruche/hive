@@ -31846,6 +31846,9 @@ elif answer is None and method == "PUT":
     answer = {"merged": True}
 elif answer is None and method == "DELETE":
     answer = {}
+if isinstance(answer, dict) and "__stderr__" in answer:  # (a notice gh writes on its error stream, its answer given all the same)
+    sys.stderr.write(answer["__stderr__"] + "\n")
+    answer = {key: value for key, value in answer.items() if key != "__stderr__"}
 if isinstance(answer, dict) and "__error__" in answer:  # (GitHub failing some other way than a 404)
     sys.stderr.write(answer["__error__"] + "\n")
     sys.exit(1)
@@ -32040,6 +32043,64 @@ sys.exit(done.returncode)
         # (no hive/controller.json on the published branch yet: no tick acts, no session runs: the architect's own call)
         got, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller={"bee-ruche__toy.conf": "project=Bee-ruche/toy\n"})
         self.assertEqual(said.split(":")[0], f"OPENED publish pr=40 commit={S}", said)
+
+    def test_the_gate_takes_only_orders_hive_py_takes_whole_and_reads_them_again_right_before_the_merge(self):
+        """The #182 read: the gate read publish and paused alone, so orders the tick refuses (CANNOT orders) could still
+        publish; a newline in a value passed its first line; gh's notices could read as the orders; a 404 on a machine whose
+        controller read orders before passed as the architect's own call; and the merge came a while after the gate's read.
+        The gate takes what hive.py orders takes whole, its whole output exactly; a notice of gh's is apart; orders gone
+        missing refuse; and the orders are read again right before the merge itself."""
+        S, PT = self.S, self.PT
+        world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 1,
+                                                                             "commits": [{"sha": S}]}})
+        passed = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n", f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n",
+                  f"bee-ruche__toy.reviewed/{S}": "pass ok\n"}
+        whole = {key: values[0] for key, values in hive.CONTROLLER_ORDERS.items()} | {"alarm_hours": hive.CONTROLLER_ALARM[0]}
+        long = json.dumps({"publish": "yes"}).encode()[:-1] + b" " * hive.CONTROLLER_BYTES + b"}"
+        for raw, taken in ((json.dumps(whole).encode(), True), (json.dumps({**whole, "alarm_hours": hive.CONTROLLER_ALARM[2]}).encode(), True),
+                           (b'{\n  "publish" : "yes",\n  "alarm_hours" : 1\n}\n', True),
+                           (json.dumps({"publish": "yes", "colour": "blue"}).encode(), False), (json.dumps({"publsh": "no"}).encode(), False),
+                           (b'{"publish": "yes", "publish": "no"}', False), (b'{"publish": "no", "pub\\u006cish": "yes"}', False),
+                           (json.dumps({"publish": "yes", "paused": "no\nx"}).encode(), False), (json.dumps({"revert": "maybe"}).encode(), False),
+                           (json.dumps({"pin": "no"}).encode(), False), (json.dumps({"alarm_hours": 0}).encode(), False),
+                           (json.dumps({"alarm_hours": hive.CONTROLLER_ALARM[2] + 1}).encode(), False), (b'{"alarm_hours": 6.0}', False),
+                           (b'{"alarm_hours": "6"}', False), (b'{"alarm_hours": true}', False), (b'{"publish": {"publish": "yes"}}', False), (long, False)):
+            with self.subTest(raw=raw[:60]):
+                self.assertEqual(hive.controller_orders(raw)[0] is not None, taken, "the case is hive.py's own reading")
+                got, said, asked = self.publish({**world, **self.live(raw=raw)}, "--project", self.P, "--sha", S, controller=passed)
+                self.assertEqual(said.split(":")[0], f"OPENED publish pr=40 commit={S}" if taken else f"REFUSED publish commit={S} state=orders-invalid", said)
+        # (a notice gh writes on its error stream never reads as the orders)
+        noticed = {f"GET repos/{self.P}/contents/hive/controller.json?ref=stable": {**self.live({"publish": "yes"})[
+            f"GET repos/{self.P}/contents/hive/controller.json?ref=stable"], "__stderr__": "A new release of gh is available"}}
+        self.assertEqual(self.publish({**world, **noticed}, "--project", self.P, "--sha", S, controller=passed)[1].split(":")[0],
+                         f"OPENED publish pr=40 commit={S}")
+        # (no orders on the published branch: the architect's own call, unless this machine's controller read orders before)
+        for kept, expected in (({}, f"OPENED publish pr=40 commit={S}"), ({"bee-ruche__toy.orders-last": "publish=yes\n"}, None),
+                               ({"bee-ruche__toy.seen/orders": "publish=yes\n"}, None)):
+            with self.subTest(kept=sorted(kept)):
+                got, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller={**passed, **kept})
+                self.assertEqual(said.split(":")[0], expected or f"REFUSED publish commit={S} state=orders-missing", said)
+                if expected is None:
+                    self.assertEqual(self.writes(asked), [])
+        # (the orders read again right before the merge: yes at the gate, no a moment after, and no merge)
+        listed = {f"GET repos/{self.P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [self.pull()]}
+        path = f"GET repos/{self.P}/contents/hive/controller.json?ref=stable"
+        turned = {path: {"__seq__": [self.live({"publish": "yes"})[path], self.live({"publish": "no"})[path]]}}
+        got, said, asked = self.publish({**world, **listed, **self.open_pull(), **turned}, "--project", self.P, "--sha", S, "--merge", controller=passed)
+        self.assertEqual((got, said.split(":")[0], self.writes(asked)), (2, f"REFUSED publish commit={S} state=orders-no", []), said)
+        got, said, asked = self.publish({**world, **listed, **self.open_pull(), **self.live({"publish": "yes"})}, "--project", self.P, "--sha", S, "--merge",
+                                        controller=passed)
+        self.assertEqual(said.split(":")[0], f"MERGED publish pr=12 commit={S}", said)
+
+    def test_the_gates_lists_of_orders_are_hive_pys(self):
+        """ORDERS_JQ in publish.sh holds hive.py's own lists (CONTROLLER_ORDERS, CONTROLLER_ALARM, CONTROLLER_BYTES): one
+        changed alone fails here, as the ticks' copies do (M6)."""
+        text = self.SCRIPT.read_text()
+        jq = re.search(r"^ORDERS_JQ='(.*?)'$", text, re.M | re.S).group(1)
+        values = json.loads(re.search(r"(\{\"publish\": \[.*?\]\}) as \$v", jq).group(1))
+        self.assertEqual(values, {key: list(vals) for key, vals in hive.CONTROLLER_ORDERS.items()})
+        least, most, size = json.loads(re.search(r"(\[[0-9, ]+\]) as \$alarm", jq).group(1))
+        self.assertEqual((least, most, size), (hive.CONTROLLER_ALARM[1], hive.CONTROLLER_ALARM[2], hive.CONTROLLER_BYTES))
 
     def test_it_opens_the_branch_and_the_pull_request_at_the_commit_given(self):
         code, said, asked = self.publish(self.world(), "--project", self.P, "--sha", self.S)

@@ -300,7 +300,7 @@ orders_untell() {  # the orders read now (.seen/orders) against those the last t
   # session, and the tick checks it, once publish is yes: no controller.sh retry needed). The record is written first: one
   # that cannot be written takes nothing out, and the journal says so, so that a fault never wakes the same items at every
   # tick (the #181 read). No record yet (the first tick at a hive that holds this): nothing taken out.
-  local line key value pair items="" changed="" word pending=0 kept="" untold=""
+  local line key value pair items="" changed="" word pending=0 kept="" untold="" was=""
   [ ! -L "$notes.orders-last" ] || rm -f "$notes.orders-last"
   if [ -f "$notes.orders-last" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
@@ -317,7 +317,8 @@ orders_untell() {  # the orders read now (.seen/orders) against those the last t
   if ! put "$notes.orders-last" < "$base.seen/orders"; then
     # (said once while it lasts, for the same change: .orders-unwritten keeps which change was said)
     [ ! -L "$notes.orders-unwritten" ] || rm -f "$notes.orders-unwritten"
-    if [ -n "$changed" ] && [ "$(head -n 1 "$notes.orders-unwritten" 2>/dev/null)" != "$changed" ]; then
+    was=""; [ ! -f "$notes.orders-unwritten" ] || IFS= read -r was < "$notes.orders-unwritten"  # (a plain file alone: a pipe planted there blocks nothing)
+    if [ -n "$changed" ] && [ "$was" != "$changed" ]; then
       [ -L "$notes.journal" ] || printf '%s tick orders changed (%s) but %s could not be written: nothing taken out (controller.sh retry wakes an item)\n' \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$changed" "$notes.orders-last" >> "$notes.journal"
       printf '%s\n' "$changed" | put "$notes.orders-unwritten"

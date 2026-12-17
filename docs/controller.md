@@ -564,11 +564,16 @@ the controller"), never a default, and the bootstrap does not ask for it.
 
 **The publication gate.** Where the controller runs the project on this machine (its config there), `publish.sh` opens
 or merges a publication only while the orders say `publish` yes and `paused` no, read live on the published branch
-(`hive/controller.json`) at each call, before opening and before each merge, never from a copy on the machine (`publish`
-no: `REFUSED state=orders-no`, whatever passes are kept, so that the person's merge of `no` stops publications at once;
-`paused` yes: `REFUSED state=paused`; a file the controller does not take: `REFUSED state=orders-invalid`; GitHub not
-answering: `WAIT state=orders-unread`, exit 11, call again later; no `hive/controller.json` there yet, so no tick acts and
-no session runs: the call is the architect's own, as with no config here), and only for a commit whose private check the tick passed against the published tip (`.checked/`)
+(`hive/controller.json`) before opening, before each merge and once more right before the merge itself, never from a copy
+on the machine (`publish` no: `REFUSED state=orders-no`, whatever passes are kept, so that the person's merge of `no` stops
+publications from the next call on; `paused` yes: `REFUSED state=paused`; a file that `hive.py orders` would not take whole
+(an unknown key, a value of any order off its list, a key said twice, `alarm_hours` out of its bounds, a file too long):
+`REFUSED state=orders-invalid`; GitHub not answering: `WAIT state=orders-unread`, exit 11, call again later; no
+`hive/controller.json` there yet, so no tick acts and no session runs: the call is the architect's own, as with no config
+here, unless this machine's controller read orders before (`.orders-last`, `.seen/orders`): then `REFUSED
+state=orders-missing`). The gate is as good as the `gh` on the caller's PATH, which answers for GitHub: it guards against
+error and against text that steers a session, not against a program of the machine that stands in for `gh` (the same
+session could call `gh` itself), and only for a commit whose private check the tick passed against the published tip (`.checked/`)
 and that the reviewer passed (`.reviewed/<commit>`, written by `role.sh`), and none whose range holds a commit a check
 failed or the reviewer held (`PERSON state=fail|held held=<commit>`): a held commit stays held until the person reads it
 and releases it, at their terminal: `bash ~/.hive/controller/hive/tools/hive/controller.sh release <owner/name> <commit>`

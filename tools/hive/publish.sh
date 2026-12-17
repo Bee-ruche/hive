@@ -46,10 +46,18 @@ line() {  # line WORD ITEM "name=value…" "hint" CODE: the one line, then the e
   exit "$5"
 }
 refused() { line REFUSED publish "" "$1" 2; }
-# The two orders the gate reads, from hive/controller.json as GitHub gives it (base64): « <publish> <paused> », each its
-# default where the file does not name it (yes, no, as hive.py orders reads them); « invalid » for anything that is not an
-# object of JSON whose values are words.
-ORDERS_JQ='try ((.content | gsub("\n"; "") | @base64d | fromjson) as $o | if ($o | type) == "object" then [(if ($o | has("publish")) then $o.publish else "yes" end), (if ($o | has("paused")) then $o.paused else "no" end)] | map(if type == "string" then . else "invalid" end) | join(" ") else "invalid" end) catch "invalid"'
+# The orders the gate reads, from hive/controller.json as GitHub gives it (base64): « <publish> <paused> », each its
+# default where the file does not name it, only for a file hive.py orders takes whole (controller_orders: CONTROLLER_ORDERS'
+# keys and values, alarm_hours a whole number within CONTROLLER_ALARM, CONTROLLER_BYTES at most, no key said twice: the
+# keys GitHub's text names counted against the object's, as no value of a known order holds a quote or a colon);
+# « invalid » for anything else. TestThePublishStep holds its lists to hive.py's.
+ORDERS_JQ='try ((.content | gsub("\n"; "") | @base64d) as $t | ($t | fromjson) as $o | {"publish": ["yes", "no"], "revert": ["yes", "no"], "cut": ["yes", "no"], "recut_released": ["ask", "yes"], "records_cross": ["yes", "no"], "regressions": ["yes", "no"], "pin": ["ask", "yes"], "measure": ["ask", "no"], "report": ["daily", "off"], "paused": ["no", "yes"]} as $v | [1, 168, 65536] as $alarm
+  | if ($t | utf8bytelength) > $alarm[2] or ($o | type) != "object" then "invalid"
+    elif ([$t | scan("\"(?:[^\"\\\\]|\\\\.)*\"\\s*:")] | length) != ($o | keys | length) then "invalid"
+    elif any($o | to_entries[]; .key != "alarm_hours" and (.value as $x | ($v[.key] // []) | any(. == $x) | not)) then "invalid"
+    elif ($o | has("alarm_hours")) and (($o.alarm_hours | type) != "number" or $o.alarm_hours < $alarm[0] or $o.alarm_hours > $alarm[1]
+         or ($t | test("\"alarm_hours\"\\s*:\\s*[0-9]+\\s*[,}]") | not)) then "invalid"
+    else [(if ($o | has("publish")) then $o.publish else "yes" end), (if ($o | has("paused")) then $o.paused else "no" end)] | join(" ") end) catch "invalid"'
 
 project="" sha="" merge=0 own=0 workflow="hive.yml"
 while [ $# -gt 0 ]; do
@@ -198,6 +206,8 @@ step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine'
     ready)
       [ "$merge" = 1 ] || line READY "$item" "pr=$pr commit=$head" "green, mergeable, the window open: call again with --merge to merge it" 10
       window || line WAIT "$item" "pr=$pr commit=$head state=window" "a run began: call again at the next tick" 11  # (read again right before the merge)
+      # (the orders too, read live once more right before the merge: a merge of publish no a moment ago stops it)
+      [ "$item" != publish ] || [ -z "$ORDERS_READ" ] || orders_live "$head"
       merged="$("$gh" api --method PUT "repos/$project/pulls/$pr/merge" -f merge_method=merge -f "sha=$head" --jq .merged 2>/dev/null)" || merged=""
       [ "$merged" = true ] || line CANNOT "$item" "pr=$pr commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick" 2
       if [ -n "$gone" ]; then "$gh" api --method DELETE "repos/$project/git/refs/heads/$gone" > /dev/null 2>&1 || true; fi
@@ -224,6 +234,45 @@ own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <mer
     ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"$4\"${5:+ and .head.sha == \"$5\"}) | \"\(.number) \(.merged_at // \"\")\""
 }
 
+# The orders, read live on the published branch (hive/controller.json as the person's merges left it), by the gate before
+# opening and before each merge, and again by step right before the merge itself: never the last tick's copy
+# (.seen/orders), which a tick writes late. Under publish no, or paused yes, nothing is published here, whatever passes or
+# releases are kept from before: the person's merge stops publications from the next call on. A file the controller does
+# not take whole (ORDERS_JQ: what hive.py orders takes): nothing either. GitHub not answering: a wait, never a refusal.
+# No such file (GitHub's 404 on its own error stream): no orders, so no tick acts and no session runs, and the call is
+# the architect's own, unless this machine shows that a controller read orders here before (.orders-last, .seen/orders):
+# then the orders went missing, and nothing is published. As good as the gh this script finds on its PATH.
+ORDERS_READ=""
+orders_live() {  # orders_live COMMIT: returns when the orders let a publication go on (or there are none, as above); else ends
+  local both_ out_="" err_="" code_="" one_ base_="${HOME:-}/.hive/controller/${lower/\//__}"
+  # (its output and its error stream apart, each line marked, then gh's own exit code: a notice gh writes on its error
+  # stream never reads as the orders, and a 404 is read on the error stream alone)
+  both_="$( { "$gh" api --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq "$ORDERS_JQ" \
+               2> >(awk '{ print "E" $0 }') | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } )"
+  while IFS= read -r one_; do
+    case "$one_" in O*) out_="$out_${out_:+$'\n'}${one_#O}" ;; E*) err_="$err_ ${one_#E}" ;; S*) code_="${one_#S}" ;; esac
+  done <<< "$both_"
+  if [ "$code_" != 0 ]; then
+    case "$err_" in
+      *"HTTP 404"*)
+        if [ -e "$base_.orders-last" ] || [ -L "$base_.orders-last" ] || [ -e "$base_.seen/orders" ] || [ -L "$base_.seen/orders" ]; then
+          line REFUSED publish "commit=$1 state=orders-missing" "hive/controller.json is not on $published, though this machine's controller read orders before: nothing is published until the person's orders are back" 2
+        fi
+        return 0 ;;
+      *) line WAIT publish "commit=$1 state=orders-unread" "GitHub did not give the orders (hive/controller.json on $published) now: nothing published; call again later" 11 ;;
+    esac
+  fi
+  case "$out_" in  # (the whole output, exactly: one line of two words, or no orders)
+    "yes no") ORDERS_READ=1 ;;
+    "no no"|"no yes")
+      line REFUSED publish "commit=$1 state=orders-no" "Not controller.sh release, which is for a commit a check failed or the reviewer held, which the person read: the orders say publish no, so the controller checks and publishes nothing alone, whatever passed before. The way to publish: once the check's self-test held, a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges (the architect's guide, section 11, step 4)" 2 ;;
+    "yes yes")
+      line REFUSED publish "commit=$1 state=paused" "the orders say paused yes: nothing is published until a merged change of hive/controller.json says no" 2 ;;
+    *)
+      line REFUSED publish "commit=$1 state=orders-invalid" "hive/controller.json on $published does not read as the controller's orders (its tick says CANNOT orders; hive.py doctor's line controller says why): nothing is published" 2 ;;
+  esac
+}
+
 # Where the project's controller runs on this machine (~/.hive/controller/<owner>__<name>.conf), a publication is the
 # controller's: only a commit the tick's own private check passed against this published tip (.checked) and the reviewer
 # passed (.reviewed, written by role.sh), and none whose range holds a commit a check failed or the reviewer held, until
@@ -243,28 +292,7 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
       *) line CANNOT publish "commit=$1 state=controller-unread" "GitHub did not say whether the project has a controller (hive/controller.json): try again" 2 ;;
     esac
   fi
-  # The orders first, read live on the published branch (hive/controller.json as the person's merges left it), at each
-  # call, before opening and before each merge: never the last tick's copy (.seen/orders), which a tick writes late and
-  # which anything on this machine could write. Under publish no, or paused yes, nothing is published here, whatever
-  # passes or releases are kept from before: the person's merge stops publications at once. A file the controller does
-  # not take: nothing either. No such file (GitHub's 404): no orders yet, so no tick acts and no session runs, and the
-  # call is the architect's own. GitHub not answering: a wait, never a refusal; the next call reads them again.
-  if ! said="$("$gh" api --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq "$ORDERS_JQ" 2>&1)"; then
-    case "$said" in
-      *"HTTP 404"*) return 0 ;;
-      *) line WAIT publish "commit=$1 state=orders-unread" "GitHub did not give the orders (hive/controller.json on $published) now: nothing published; call again later" 11 ;;
-    esac
-  fi
-  said="${said%%$'\n'*}"  # (its one line)
-  case "$said" in
-    "yes no") ;;
-    "no "*)
-      line REFUSED publish "commit=$1 state=orders-no" "Not controller.sh release, which is for a commit a check failed or the reviewer held, which the person read: the orders say publish no, so the controller checks and publishes nothing alone, whatever passed before. The way to publish: once the check's self-test held, a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges (the architect's guide, section 11, step 4)" 2 ;;
-    "yes yes")
-      line REFUSED publish "commit=$1 state=paused" "the orders say paused yes: nothing is published until a merged change of hive/controller.json says no" 2 ;;
-    *)
-      line REFUSED publish "commit=$1 state=orders-invalid" "hive/controller.json on $published does not read as the controller's orders (its tick says CANNOT orders; hive.py doctor's line controller says why): nothing is published" 2 ;;
-  esac
+  orders_live "$1"  # (the orders first: read live, at this call)
   said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
   [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)
   [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \

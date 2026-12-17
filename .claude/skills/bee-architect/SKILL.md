@@ -1289,12 +1289,12 @@ install it.
    it first; for a project open to any account, strangers' work too), ask their « oui », and give them its merge
    command (they merge it, never you: a change of the orders). That pull request is the way to publish under a
    controller. While `publish` is `no`, the tick runs no private check, `publish.sh` refuses every commit
-   (`REFUSED … state=orders-no`, its words naming this pull request; it reads the orders live on `<published>` at each
-   call, so a commit checked and reviewed while `publish` was `yes` too: the person's merge of `no` stops every
-   publication at once; `paused` yes stops them as well, `state=paused`; `WAIT … state=orders-unread`, exit 11, is GitHub
+   (`REFUSED … state=orders-no`, its words naming this pull request; it reads the orders live on `<published>` before
+   opening, before each merge and right before the merge itself, so a commit checked and reviewed while `publish` was
+   `yes` too: the person's merge of `no` stops every publication from the next call on; `paused` yes stops them as well, `state=paused`; `WAIT … state=orders-unread`, exit 11, is GitHub
    not answering: nothing was done, call it again later, never a refusal to tell as final; and with a config on this
    machine but no `hive/controller.json` on `<published>` yet, no tick acts, and `publish.sh` takes the call as the
-   architect's own), and due's `accept`, `publish` and `sync` items say
+   architect's own, unless this machine's controller read orders before: `REFUSED … state=orders-missing`), and due's `accept`, `publish` and `sync` items say
    the same: tell the person so, and propose this pull request, whenever publishing comes up. Never propose
    `controller.sh release` for it: release is the person's, at their terminal, for a commit a check failed or the
    reviewer held that they read, and it skips both. Once the person merges it, the next tick wakes the acceptances the
