@@ -31237,15 +31237,15 @@ class TestWhatIsDue(Base):
         code, lines, _ = self.due_with_answers(folder)
         self.assertEqual(code, 2, lines)
         self.assertIn(("CANNOT", "github", {"asked": "runs", "answer": "missing"}), self.items([l for l in lines if not l.startswith("ASK ")]))
-        self.assertEqual([l for l in lines if l.startswith("ASK ")], [f"ASK {path}" for path in [self.RUNS, *hive.activity_questions(self.PROJECT, "stable")]],
+        self.assertEqual([l for l in lines if l.startswith("ASK ")], [f"ASK {path}" for path in [self.RUNS, *hive.due_activity_questions(self.PROJECT, "stable", "main")]],
                          "the questions still to ask, whole")
-        for path in hive.activity_questions(self.PROJECT, "stable"):
+        for path in hive.due_activity_questions(self.PROJECT, "stable", "main"):
             self.answer_file(folder, path, "ok", [])
         self.assertTrue(lines[-1].startswith("NEXT"), lines)
         self.answer_file(folder, self.RUNS, "ok", {"workflow_runs": [self.run_(7, "completed", "success")]})
         code, lines, _ = self.due_with_answers(folder)
         self.assertEqual((code, [l for l in lines if l.startswith("ASK ")]), (0, []), lines)
-        self.assertIn(("NOTE", "asked", {"questions": "5", "account": "host"}), self.items(lines))
+        self.assertIn(("NOTE", "asked", {"questions": "7", "account": "host"}), self.items(lines))
         for how in ("bound", "absent", "error"):
             with self.subTest(how=how):
                 self.answer_file(folder, self.RUNS, how)
@@ -31347,8 +31347,13 @@ class TestWhatIsDue(Base):
         self.assertEqual((code, self.items(lines, "DUE"), self.items(lines, "WAIT"), self.items(lines, "CANNOT")), (0, [], [], []), lines)
         self.assertEqual(self.asked, [self.RUNS], "a run over, no publication opened, nothing to bring to the hive's branch: one question")
         self.assertEqual(lines[-1], "NEXT --since 0")
-        self.assertIn(("NOTE", "asked", {"questions": "5", "account": "none"}), self.items(lines))
-        self.assertEqual(self.activity_asked, hive.activity_questions(self.PROJECT, "stable"), "and GitHub's activity, four pages")
+        self.assertIn(("NOTE", "asked", {"questions": "7", "account": "none"}), self.items(lines))
+        self.assertEqual(self.activity_asked, hive.due_activity_questions(self.PROJECT, "stable", "main"),
+                         "and GitHub's activity, six pages: the force-pushes to each guarded branch, then the run's account's three")
+        self.assertEqual([path.split("?")[1].split("&time_period")[0] for path in self.activity_asked[:3]],
+                         ["activity_type=force_push&ref=stable", "activity_type=force_push&ref=main", "activity_type=force_push&ref=hive-state"],
+                         "the force-pushes asked one guarded branch at a time: those to other branches never fill a page")
+        self.assertEqual(len(hive.due_activity_questions(self.PROJECT, "main", "main")), 5, "a branch both published and the hive's: asked once")
 
     def activity(self, number, kind, ref, actor="github-actions[bot]"):
         return {"id": number, "activity_type": kind, "ref": ref, "timestamp": "2026-11-12T10:00:00Z", "actor": {"login": actor, "id": 5}}
@@ -31358,7 +31363,7 @@ class TestWhatIsDue(Base):
         another branch than the hive's (main here) and hive-state, and a force-push to the published branch (stable), the
         hive's or hive-state, are each due, keyed on the activity's id; the branch is said by its role, never by its name."""
         self.quiet_project()
-        force, bot, made, published = hive.activity_questions(self.PROJECT, "stable")
+        force, force_hive, force_state, bot, made, published = hive.due_activity_questions(self.PROJECT, "stable", "main")
         self.answers[force] = ("ok", [self.activity(11, "force_push", "refs/heads/stable", actor="alice"),
                                       self.activity(12, "force_push", "refs/heads/feature/x", actor="alice"),
                                       self.activity(18, "force_push", "refs/heads/hive-state", actor="alice")])
@@ -31408,7 +31413,7 @@ class TestWhatIsDue(Base):
         another branch, a push or a merge, not a deletion; on the published branch, a deletion too; on the hive's branch and
         hive-state, a merge or a deletion, not a push. An entry of another shape is CANNOT, what reads is said all the same."""
         self.quiet_project()
-        force, bot, made, published = hive.activity_questions(self.PROJECT, "stable")
+        force, force_hive, force_state, bot, made, published = hive.due_activity_questions(self.PROJECT, "stable", "main")
         self.answers[bot] = ("ok", [self.activity(1000 + n, "push", "refs/heads/hive-state") for n in range(hive.ACTIVITY_PAGE)]
                              + [self.activity(31, "pr_merge", "refs/heads/x"), self.activity(32, "branch_deletion", "refs/heads/y"),
                                 self.activity(33, "push", "refs/heads/z"), self.activity(37, "branch_deletion", "refs/heads/hive-state"),
@@ -31427,7 +31432,7 @@ class TestWhatIsDue(Base):
         self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "shape"}), self.items(lines))
         self.assertIn("bot-push:42", [fields["key"] for _, _, fields in self.items(lines, "DUE")])
         self.answers[made] = ("ok", [])
-        for page in (force, made, published):
+        for page in (force, force_hive, force_state, made, published):
             with self.subTest(page=page):
                 self.answers[page] = ("ok", [self.activity(2000 + n, "force_push", "refs/heads/feature", actor="alice") for n in range(hive.ACTIVITY_PAGE)])
                 code, lines = self.due()
@@ -33474,6 +33479,7 @@ print(json.dumps({"asked": path}))
                  f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:repository&per_page=100", f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:owner_2&per_page=100",
                  f"repos/{P}/pulls?state=open&base={'b' * 1700}&head=Bee-ruche:{'h' * 400}&per_page=100",
                  *hive.activity_questions(P, "stable"), *hive.activity_questions(P, "feature/x"),
+                 *hive.due_activity_questions(P, "stable", "main"), *hive.due_activity_questions(P, "feature/x", "hive"),
                  f"repos/{P}/activity?actor=mallory&time_period=week&per_page=100", f"repos/{P}/activity?time_period=week&per_page=100",
                  f"repos/{P}/activity?activity_type=push&time_period=week&per_page=100",
                  f"repos/{P}/activity?actor=github-actions%5Bbot%5D&ref=st$able&time_period=week&per_page=100"]

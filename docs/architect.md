@@ -605,12 +605,13 @@ stays told while its item stays as it is; when the item changes, its key changes
 another pin), the old key is dropped, and the new one is due until you tell it in turn.
 
 **What a tick costs GitHub.** Its line `NOTE asked questions=<n> account=none` says how many questions it asked
-GitHub's API: one on a quiet tick (the latest runs), one more while a run goes, and for each publication open three
+GitHub's API: seven on a quiet tick (the latest runs, and six pages of GitHub's activity of the repository), one more while a run goes, and for each publication open three
 (its pull request, its state, its checks) to seven (its checks paged). With no account GitHub answers 60 questions an hour for each address,
 shared by every program of the machine: every project you tick from it, the doctor with `--network`, `hive.py notes`.
 So keep the projects you tick times the questions a tick asks within 60 an hour, with room for the rest: N projects
-ticking every 20 minutes ask 3 × N questions an hour when quiet, and about 15 × N with one publication open each, so
-four projects every 20 minutes (12 to 60) are at the edge, and every 30 minutes (8 to 40) are not; count three to seven
+ticking every 20 minutes ask 21 × N questions an hour when quiet, and about 36 × N with one publication open each, so
+one project every 20 minutes (21 to 36) is within it, two are past the edge (42 to 72), and two every 30 minutes (28 to 48)
+are not; count three to seven
 more a tick for each further publication open. When a tick says
 `CANNOT github answer=bound`, tick less often, or give the tick `--gh`: GitHub is then asked with this machine's own
 `gh`, signed in as your account (its limit, 5,000 questions an hour), on this machine and never in the container. The

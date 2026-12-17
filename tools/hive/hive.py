@@ -15378,7 +15378,7 @@ def due_askable(project):
                       rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&per_page=100&page=[0-9]{{1,2}}"
                       rf"|actions/workflows/[A-Za-z0-9._-]{{1,100}}(?:/runs\?branch={value}&per_page=[0-9]{{1,3}})?"
                       rf"|pulls\?state=open&base={value}&head=[A-Za-z0-9._/%:-]+&per_page=100"
-                      rf"|activity\?(?:activity_type=force_push|actor=github-actions%5Bbot%5D(?:&activity_type=branch_creation|&ref={value})?)"
+                      rf"|activity\?(?:activity_type=force_push(?:&ref={value})?|actor=github-actions%5Bbot%5D(?:&activity_type=branch_creation|&ref={value})?)"
                       r"&time_period=week&per_page=100)\Z")
 
 
@@ -15774,8 +15774,9 @@ def pin_reading(registry, pin, main, at):
 # What GitHub's activity of the project's repository shows of pushes the hive's run never makes (due_pushes; the
 # watchdog reads the same: tools/hive/watchdog.sh): a push by the run's account (github-actions[bot]) to another branch
 # than the hive's and hive-state, and a force-push to the published branch, the hive's or hive-state. Each of the last
-# seven days, on four pages GitHub filters: the force-pushes; the run's account's activity; its branches made; its
-# activity on the published branch. due asks one page of each (it may ask with no account, sixty questions an hour): a
+# seven days, on pages GitHub filters: the force-pushes (due asks them one guarded branch at a time, so that the
+# force-pushes to other branches, a worker's own among them, never fill its pages); the run's account's activity; its
+# branches made; its activity on the published branch. due asks one page of each (it may ask with no account, sixty questions an hour): a
 # page GitHub fills (ACTIVITY_PAGE entries) is not read whole, CANNOT, but the run's account's own page, full as a rule (it
 # pushes hive-state every run: its last hundred entries are about a day and a half), which is read as that. The watchdog
 # reads every page of each, the whole week, with the issues' token. An entry of another shape is CANNOT too.
@@ -15793,13 +15794,22 @@ ACTIVITY_BOT = {"other": ("push", "force_push", "branch_creation", "pr_merge", "
 
 
 def activity_questions(project, published):
-    """The four questions due_pushes asks of GitHub's activity of the project's repository; the second is the run's
-    account's own page, read as its last ACTIVITY_PAGE entries."""
+    """The four questions the watchdog asks of GitHub's activity of the project's repository (tools/hive/watchdog.sh,
+    which reads every page of each); the second is the run's account's own page."""
     bot = urllib.parse.quote(RUN_ACCOUNT, safe="")
     return [f"repos/{project}/activity?activity_type=force_push&{ACTIVITY_WINDOW}",
             f"repos/{project}/activity?actor={bot}&{ACTIVITY_WINDOW}",
             f"repos/{project}/activity?actor={bot}&activity_type=branch_creation&{ACTIVITY_WINDOW}",
             f"repos/{project}/activity?actor={bot}&ref={urllib.parse.quote(published, safe='/')}&{ACTIVITY_WINDOW}"]
+
+
+def due_activity_questions(project, published, branch):
+    """The questions due_pushes asks of GitHub's activity of the project's repository, one page each: the force-pushes to
+    each guarded branch, one question a branch (the published one, the hive's, hive-state), then the watchdog's other
+    three, the first of which is the run's account's own page, read as its last ACTIVITY_PAGE entries."""
+    guarded = list(dict.fromkeys((published, branch, STATE_BRANCH)))
+    return [f"repos/{project}/activity?activity_type=force_push&ref={urllib.parse.quote(ref, safe='/')}&{ACTIVITY_WINDOW}" for ref in guarded] \
+        + activity_questions(project, published)[1:]
 
 
 def push_findings(entries, published, branch):
@@ -15833,7 +15843,7 @@ def due_pushes(out, project, published, branch, asked, use_gh):
     read it. CANNOT github when a page cannot be read, or not whole (a full page but the run's account's own), or holds an
     entry of another shape."""
     found, unread = {}, None
-    questions = activity_questions(project, published)
+    questions, own = due_activity_questions(project, published, branch), activity_questions(project, published)[1]
     for path in questions:
         how, data = due_api(asked, path, use_gh)
         seen = push_findings(data, published, branch) if how == "ok" and isinstance(data, list) else None
@@ -15843,7 +15853,7 @@ def due_pushes(out, project, published, branch, asked, use_gh):
         found.update(seen[0])
         if seen[1]:
             unread = unread or "shape"
-        if len(data) >= ACTIVITY_PAGE and path != questions[1]:
+        if len(data) >= ACTIVITY_PAGE and path != own:
             unread = unread or "full"
     if unread is not None:
         out.say("CANNOT", "github", [("asked", "activity"), ("answer", unread)], "GitHub's activity of the repository could not be read whole: "
