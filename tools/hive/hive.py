@@ -6792,7 +6792,10 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None):
     the same hash of their logins: whole numbers, a yes or a no, and hashes. A probe's answers (probe_answer) are
     counted apart from its refusals, and raise no hint: a probe lists how many answers it asks and how many it has.
     « releases » lists the codes of a release this run reads (RELEASES): a run at a commit before releases writes no
-    such key, and a worker's tool then gives nothing back (cmd_release). A task's releases are not in the feed: what a
+    such key, and a worker's tool then gives nothing back (cmd_release). « probe_releases », true, says the run takes a probe
+    back as out of reach. « cannot_run » lists, under the same hash of their logins, the members whose latest deal that
+    came to an end was given back for want of a machine that runs the sandbox: their tool asks for no task by itself
+    (cmd_next), whatever the member's wait; it says nothing of a task. A task's releases are not in the feed: what a
     worker reads of a task is the judge's word on its candidates, never another member's that it could not do it.
     « signals » lists, in the same way, the codes of a signal this run reads (SIGNALS): never a count of them, nor a
     task's, for the same reason; a run at a commit before signals writes no such key, and a worker's tool then writes
@@ -6852,6 +6855,14 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None):
         wait = None if unguarded(config, member_id, owner) else ledger.standing(member_id, instant, config)[1]  # (no wait: unguarded)
         if wait:
             waits[member_mark(login)] = wait
+    # The members whose latest deal that came to an end was given back for want of a machine that runs the project's
+    # sandbox (« cannot_run »), under the same hash: their tool asks for no task by itself (cmd_next: CANNOT-ASK) until
+    # their user asks again. Any later ending says nothing more of it.
+    ended = {}
+    for event in ledger.events:
+        if type(event.get("member_id")) is int and (event.get("type") == "expired" or (event.get("type") == "verdict" and event.get("deal"))):
+            ended[event["member_id"]] = event.get("released") if event.get("type") == "expired" and not event.get("fault") else None
+    machines = sorted(member_mark(members[member_id]) for member_id, why in ended.items() if why == "cannot_run" and member_id in members)
     # Duties, under the same hash of the account's login: the live one of each role, and the wait of each account that
     # was dealt one. Apart from the deals and the waits above, which read none of it.
     duties, duty_waits, holders = {}, {}, {}
@@ -6880,7 +6891,7 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None):
             "generated_at": iso(instant), "tip": tip, "check": config.get("check", ""),
             "min_account_age_days": config["members"]["min_account_age_days"],
             "deals_per_day": config["members"]["deals_per_day"], "deals": held, "wait": waits, "tasks": listed,
-            "members": base, "releases": list(RELEASES), "probe_releases": True, "signals": sorted(SIGNALS), "duties": duties, "duty_wait": duty_waits,
+            "members": base, "releases": list(RELEASES), "probe_releases": True, "cannot_run": machines, "signals": sorted(SIGNALS), "duties": duties, "duty_wait": duty_waits,
             "models": list(config["models"]), **judges_in_feed(config, ledger, plan_), **({"settings": settings} if settings else {})}
 
 
@@ -19993,6 +20004,11 @@ def cmd_next(args):
         elif asked is None and needs_stop(args, config, clone, commit):
             print("CANNOT-ASK: this machine lacks what the project needs, or the user has not accepted them (the NEEDS lines above): "
                   "ask for no task; tell the user each of those lines")
+        elif asked is None and isinstance(feed.get("cannot_run"), list) and member_mark(args.login) in feed["cannot_run"]:
+            # The member's last deal was given back for want of a machine that runs the sandbox (build_feed): a worker run
+            # by a schedule would otherwise ask, be dealt, and give back, run after run. Its user asks again (ready).
+            print("CANNOT-ASK: your last deal was given back because this machine cannot run the project's sandbox: ask for no task; "
+                  "tell the user, who asks again (hive.py ready) once a machine runs it")
         elif asked is None:
             print(f"ASK: you hold no task. If this worker runs at least every {again} hours, ask for one: hive.py ready --project "
                   f"{config['repo']} {said_again(args)}{said_needs(args)}")

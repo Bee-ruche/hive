@@ -7193,6 +7193,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"\(hive\.py needs --project Bee-ruche/toy gives them, and this digest\): nothing was fetched",
     r"CANNOT-ASK: this machine lacks what the project needs, or the user has not accepted them \(the NEEDS lines above\): ask for no "
     r"task; tell the user each of those lines",
+    r"CANNOT-ASK: your last deal was given back because this machine cannot run the project's sandbox: ask for no task; tell the user, "
+    r"who asks again \(hive\.py ready\) once a machine runs it",
     r"THEN: this machine lacks what the project needs, or the user has not accepted them \(the NEEDS lines above\): do not start\. If "
     r"this next was given the digest the user accepted \(--needs-accepted\) and no line says NEEDS-UNACCEPTED, or their own words list the "
     r"packages those lines name, install those alone, from the system's archive, as the guide says, and run next again; otherwise give the "
@@ -21285,6 +21287,20 @@ class TestGivingADealBack(Volunteer):
         self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here, and ask for no task: this machine cannot run the project's sandbox. "
                                                             "The hive ends the deal at its next run (about an hour). Tell the user, and ask again "
                                                             "only from a machine that runs it"), self.err)
+        # A worker run by a schedule has no memory of its own: the feed says the member's last deal was given back so, and
+        # next asks for no task by itself, whatever its wait, until the user asks again.
+        self.w.run()
+        self.assertEqual(self.w.feed_file()["cannot_run"], [hive.member_mark("alice")])
+        with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T14:00:01Z"}):  # (the release's wait is over)
+            self.assertEqual(self.next(), (0, "CANNOT-ASK: your last deal was given back because this machine cannot run the project's sandbox: "
+                                              "ask for no task; tell the user, who asks again (hive.py ready) once a machine runs it\n"))
+            self.alice.ready()  # the user asks again, from a machine that runs it
+            self.assertFalse(self.next()[1].startswith("CANNOT-ASK"), "an ask of the user's is waited for as any")
+        later = self.w.deal(self.alice, "toy-0002", fresh=True)
+        hive.Ledger(self.w.state).append([{"type": "expired", "at": NOW, "run": "u" * 32, "task": "toy-0002", "member_id": 101, "deal": later,
+                                           "fault": True}])
+        self.w.run()
+        self.assertEqual(self.w.feed_file()["cannot_run"], [], "a later ending says nothing more of it")
 
     def test_a_task_the_assistant_would_not_do_is_given_back_and_the_worker_asks_again_after_the_wait(self):
         dealt = self.w.deal(self.alice, "toy-0001")

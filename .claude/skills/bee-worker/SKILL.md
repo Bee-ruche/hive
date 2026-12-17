@@ -281,6 +281,8 @@ hive ready --project <PROJECT> --login <LOGIN> --prefer <file>
 
 Ask for no task. The `NEEDS-…` lines before it say what is missing; tell the user each of them, word for word, in
 a `Note:` line of your final message. Nothing was asked, and nothing costs the account anything.
+After a deal given back as `cannot_run`, `CANNOT-ASK` says that instead, with no `NEEDS-…` line: ask for no task, and
+tell the user that this machine cannot run the project's sandbox; they ask again (`hive.py ready`) once a machine runs it.
 
 - `NEEDS-MISSING program <name>: …; the system's package <package> provides it`:
   An install needs one of two sentences of the owner's prompt: "I accept the project's needs <digest>.", and then only

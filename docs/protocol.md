@@ -1252,7 +1252,10 @@ The hive's files there:
   that changed its login since is found there again once it is dealt a task under the new one. `releases` lists the
   codes of a release the run reads (a run at an older commit lists none, and a worker's tool then gives nothing
   back). `probe_releases`, true, says the run takes a probe back as out of reach (a run at an older commit
-  writes no such key, and the tool then gives no probe back so). How often a task was given back is not in the feed: a worker reads the judge's word on a task, never
+  writes no such key, and the tool then gives no probe back so). `cannot_run` lists, under the same hash, the members whose
+  latest deal that came to an end was given back for want of a machine that runs the project's sandbox: their tool
+  then asks for no task by itself (`CANNOT-ASK`) until their user asks again (a run at an older commit writes no such
+  key). How often a task was given back is not in the feed: a worker reads the judge's word on a task, never
   another member's that it could not do it. `signals` lists, in the same way, the codes of a signal the run reads (a
   run at an older commit lists none, and a worker's tool then refuses `--signal`): never a count of them, for the same
   reason. `duties` holds, under the same hash, the live duty of each account that
