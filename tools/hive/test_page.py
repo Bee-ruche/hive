@@ -309,7 +309,7 @@ class TestFigures(Case):
         files = self.make("--repo-url", "https://github.com/Bee-ruche/toy")
         data, seen = self.summary(files), self.harmless(files)
         self.assertEqual(data["totals"], {"verdicts": 6, "judged": 4, "accepted": 3, "integrations": 3, "refused": 3, "answered": 0, "ended_by_hive": 0,
-                                          "judge_failures": 2, "judge_runs": 8})
+                                          "judge_failures": 2, "judge_runs": 8, "judge_answers": 4})
         self.assertEqual(data["tasks"], {"done": 3, "dealt": 1, "open": 2, "closed": 1, "total": 7})
         self.assertEqual(data["week"], {"since": "2026-11-05T12:00:00Z", "integrations": 2, "members": 2, "judged": 3, "accepted": 2,
                                         "acceptance_rate": 0.6667})
@@ -906,6 +906,9 @@ class TestRefusals(Case):
         self.assertEqual(seen.rows[seen.rows.index(head) + 1][:3], ["2026-11-01", "toy-0001 Title of toy-0001", "goal_not_met"])
         self.assertIn("Probes answered: 1. What the judge measured.", seen.said)
         self.assertNotIn("bob", json.dumps(data["probe_answers"]), "no member is named")
+        # The answer was a run of the judge that ended in its answer, as the two others were: none « did not ».
+        self.assertEqual({key: data["totals"][key] for key in ("judge_runs", "judge_answers")}, {"judge_runs": 3, "judge_answers": 3})
+        self.assertIn("Judge runs per integrationn/aruns of the judge: 3; 3 ended in a candidate's answer, 0 did not; integrations: 0", seen.said)
 
     def test_a_candidate_refused_for_a_figure_is_listed_with_what_was_asked_and_what_the_judge_measured(self):
         goals = self.tasks([task("toy-0001", gain_goal("gain_instructions_n6")), task("toy-0002", gain_goal("gain_x", max=0.5))])
@@ -1263,7 +1266,7 @@ class TestHostile(Case):
         self.assertEqual({r["task"] for r in data["recent"]}, {"toy-0001", "toy-0002", None}, "a task id that is not one is unknown")
         self.assertEqual(data["tasks"], {"done": 2, "dealt": 0, "open": 0, "closed": 0, "total": 2}, "a task counts once, under a real id and status")
         self.assertEqual(data["totals"], {"verdicts": 38, "judged": 35, "accepted": 32, "integrations": 35, "refused": 3, "answered": 0, "ended_by_hive": 0,
-                                          "judge_failures": 0, "judge_runs": 35}, "« judged » is true or it is not; a line too long to be honest is not read")
+                                          "judge_failures": 0, "judge_runs": 35, "judge_answers": 35}, "« judged » is true or it is not; a line too long to be honest is not read")
         self.assertEqual({r["commit"] for r in data["recent"] if r["member_id"] == 300 and r["at"] == "2026-11-10T01:00:00Z"},
                          {None, sha(5040), sha(5041), sha(5042), sha(5055)})
         self.assertEqual(data["refusals"], [{"reason": None, "count": 3}])
@@ -2481,8 +2484,20 @@ class TestEmpty(Case):
         self.harmless(files)
 
     def test_a_project_is_named_by_an_identifier_or_not_at_all(self):
-        self.put("feed.json", feed({"toy-0001": "open"}, project="p" * 41))
+        self.put("feed.json", feed({"toy-0001": "open"}, project="p" * hive.ID_CHARS))
+        self.assertEqual(self.summary(self.make())["project"], "p" * hive.ID_CHARS, "as long a name as the hive's health prints")
+        self.put("feed.json", feed({"toy-0001": "open"}, project="p" * (hive.ID_CHARS + 1)))
         self.assertEqual(self.summary(self.make())["project"], "toy", "too long for a project's id: the folder's name")
+        # The project's file of settings (--project) names it before the folder does: a page made from a folder named
+        # « state » (.github/workflows/page.yml) is not named « state ».
+        settings = self.root / "project.json"
+        for named, expected in (("port", "port"), ("Not an <id>", "toy"), ("p" * (hive.ID_CHARS + 1), "toy"), (None, "toy")):
+            with self.subTest(named=named):
+                settings.write_text(json.dumps({"protocol": 1, "project": named, "judge": {}}))
+                self.assertEqual(self.summary(self.make("--project", str(settings)))["project"], expected)
+        self.put("feed.json", feed({"toy-0001": "open"}, project="zip"))
+        settings.write_text(json.dumps({"protocol": 1, "project": "port", "judge": {}}))
+        self.assertEqual(self.summary(self.make("--project", str(settings)))["project"], "zip", "the feed's own first")
         self.put("feed.json", feed({"toy-0001": "done"}, project="a" * 40))
         self.ledger([verdict(1, "2026-11-10T00:00:00Z", "alice", 101, "toy-0001")])
         files = self.make()
