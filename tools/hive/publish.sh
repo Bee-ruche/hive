@@ -245,7 +245,11 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
   # reads them (fail closed).
   said=""
   if [ -f "$base.seen/orders" ] && [ ! -L "$base.seen/orders" ]; then
-    said="$(head -c 4096 "$base.seen/orders" 2>/dev/null | tr -d '\r' | grep -x -E 'publish=(yes|no)')" || said=""
+    local order_ seen_=0
+    while IFS= read -r order_ || [ -n "$order_" ]; do  # (bash's own reading: 64 lines at most, each publish line kept)
+      seen_=$((seen_ + 1)); [ "$seen_" -le 64 ] || break
+      case "${order_%$'\r'}" in publish=yes|publish=no) said="$said${said:+ }${order_%$'\r'}" ;; esac
+    done < "$base.seen/orders"
   fi
   case "$said" in
     publish=yes) ;;
