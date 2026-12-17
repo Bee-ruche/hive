@@ -16229,7 +16229,20 @@ def due(out, args, project, repo):
             if head and head.get("ref") == seen.published and head["sha"] in published and head["sha"] not in in_hive:
                 pull = (candidate["number"], head["sha"])
                 break
-        if pull is None and pulls is not None:
+        # (or by the architect's guide's own pull request, from a branch it pushed at the published branch's tip: its
+        # guide's way, which publish.sh does not follow; the person merges it)
+        guided = None
+        if pull is None and pulls is not None and online:
+            pulls = pulls_of(GUIDE_PREFIX + "sync", branch)
+            for candidate in pulls or []:
+                head = own(candidate, branch)
+                if head and head.get("ref") == GUIDE_PREFIX + "sync" and head["sha"] in published and head["sha"] not in in_hive:
+                    guided = (candidate["number"], head["sha"])
+                    break
+        if guided is not None:
+            out.say("WAIT", "sync", [("pr", guided[0]), ("commit", guided[1]), ("state", "person")], f"a pull request from {GUIDE_PREFIX}sync, "
+                    "the architect's own, brings the published branch to the hive's: the person merges it, and nothing is to be run for it")
+        elif pull is None and pulls is not None:
             out.say("DUE", "sync", [("commit", seen.commit)], "the published branch holds commits the hive's branch lacks: publish.sh brings "
                     "them by a pull request" + (DUE_SYNC_NO if held_back else ""), key=f"sync:{seen.commit[:12]}")
         elif pull is not None and online:

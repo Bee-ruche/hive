@@ -31670,6 +31670,18 @@ class TestWhatIsDue(Base):
         published = sh("git", "rev-parse", "refs/heads/stable", cwd=self.w.upstream).stdout.strip()
         code, lines = self.due()
         self.assertEqual(self.items(lines, "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})])
+        # The architect's guide brings it by a pull request of its own, from hive-pr/sync: the person merges it, and nothing
+        # sends the routine to publish.sh, which would open another beside it.
+        guided = {"number": 6, "head": {"ref": "hive-pr/sync", "sha": published, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "main"}}
+        self.answers[self.PULLS] = ("ok", [guided])
+        self.asked = []
+        code, lines = self.due()
+        self.assertEqual((code, self.items(lines, "DUE"), self.items(lines, "WAIT")),
+                         (hive.DUE_WAIT, [], [("WAIT", "sync", {"pr": "6", "commit": published, "state": "person"})]), lines)
+        self.assertIn(f"repos/{self.PROJECT}/pulls?state=open&base=main&head=Bee-ruche:hive-pr/sync&per_page=100", self.asked)
+        self.answers[self.PULLS] = ("ok", [{**guided, "head": {**guided["head"], "repo": {"full_name": "mallory/toy"}}}])
+        self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})],
+                         "a fork's branch of that name is not the project's")
         pull = {"number": 5, "head": {"ref": "stable", "sha": published, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "main"}}
         self.answers[self.PULLS] = ("ok", [{**pull, "head": {**pull["head"], "ref": "other"}}])
         self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})],

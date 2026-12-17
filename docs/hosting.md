@@ -364,7 +364,8 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   `publish` (a publication opened: `state=ready` when its pull request is green, mergeable and the window open;
   `no-pr`; or why a person looks: `person` for a change of `.github/`, `hive/project.json` or `hive/controller.json`, `check-failed`,
   `no-check` after an hour, `conflict`, `blocked`, `behind`, `draft`, `checks-many`), `sync` (the published branch
-  holds commits the hive's branch lacks; with `pr=` and `state=` once its pull request is open, as `publish`),
+  holds commits the hive's branch lacks; with `pr=` and `state=` once its pull request is open, as `publish`; a `WAIT sync
+  state=person` where the pull request open is the architect's guide's own, from `hive-pr/sync`, which the person merges),
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
   below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned), `stuck` (three
   members with an acceptance failed on it: the tally's `stuck`), `released` (every member active now with an
