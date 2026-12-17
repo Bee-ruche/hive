@@ -1654,11 +1654,23 @@ class Ledger:
             self.folder.mkdir(parents=True, exist_ok=True)
             if self.path.exists():
                 # A last line cut short (a run stopped while writing it) was left out when the ledger was read: it is
-                # removed before anything is added, so that a new line is never glued to it.
+                # removed before anything is added, so that a new line is never glued to it. A last line that is whole
+                # JSON without its end of line (written by hand, or by another tool) was read as a line: it is kept, and
+                # ended, never removed.
                 content = self.path.read_bytes()
                 if content and not content.endswith(b"\n"):
-                    with open(self.path, "rb+") as f:
-                        f.truncate(content.rfind(b"\n") + 1)
+                    last = content[content.rfind(b"\n") + 1:]
+                    try:
+                        json.loads(last.decode("utf-8"))
+                        whole = bool(last.strip())
+                    except ValueError:
+                        whole = False
+                    if whole:
+                        with open(self.path, "ab") as f:
+                            f.write(b"\n")
+                    else:
+                        with open(self.path, "rb+") as f:
+                            f.truncate(content.rfind(b"\n") + 1)
             with open(self.path, "a", encoding="utf-8") as f:
                 for event in fresh:
                     f.write(json.dumps(event, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False) + "\n")

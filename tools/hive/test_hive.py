@@ -6515,6 +6515,20 @@ class TestLedger(unittest.TestCase):
     def standing(self, ledger, clock, member=1, day="12"):
         return ledger.standing(member, hive.parse_iso(self.at(clock, day)), self.CONFIG)
 
+    def test_a_whole_last_line_without_its_end_of_line_is_kept_when_a_line_is_added(self):
+        path = Path(self.tmp.name) / "ledger.jsonl"
+        path.write_bytes(b'{"type":"deal","task":"toy-0001","run":"1"}\n{"type":"deal","task":"toy-0002","run":"1"}')
+        ledger = hive.Ledger(self.tmp.name)
+        self.assertEqual([e["task"] for e in ledger.events], ["toy-0001", "toy-0002"], "a whole line without its end, read as a line")
+        ledger.append([{"type": "deal", "task": "toy-0003", "run": "1"}])
+        self.assertEqual([e["task"] for e in hive.Ledger(self.tmp.name).events], ["toy-0001", "toy-0002", "toy-0003"],
+                         "kept and ended, never removed: the new line comes after it")
+        self.assertTrue(path.read_bytes().endswith(b"}\n"))
+        path.write_bytes(path.read_bytes() + b'{"type":"deal","task":"toy-0004"')  # a run stopped while writing its last line
+        hive.Ledger(self.tmp.name).append([{"type": "deal", "task": "toy-0005", "run": "1"}])
+        self.assertEqual([e["task"] for e in hive.Ledger(self.tmp.name).events], ["toy-0001", "toy-0002", "toy-0003", "toy-0005"],
+                         "a line cut short is still removed before a line is added")
+
     def test_who_holds_a_task(self):
         deal, t = self.deal(1, "toy-0001", "09:00:00"), "toy-0001"
         state = lambda *events: {task: (d["member_id"], d["state"]) for task, d in self.ledger(*events).deals().items()}  # noqa: E731
