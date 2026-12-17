@@ -32027,8 +32027,8 @@ class TestWhatIsDue(Base):
                                                             self.run_(7, "completed", "failure", made="2026-11-12T11:30:00Z")]})
         self.assertEqual([(e[1], e[2]["run"]) for e in self.items(self.due()[1], "DUE")], [("run-failed", "7")],
                          "the superseded cancelled run passed over, the failed run before it read")
-        self.answers[self.RUNS] = ("ok", {"workflow_runs": [self.run_(9, "queued", made="2026-11-12T04:00:00Z"),
-                                                            self.run_(8, "completed", "cancelled", made="2026-11-12T03:45:00Z")]})
+        self.answers[self.RUNS] = ("ok", {"workflow_runs": [self.run_(9, "queued", made="2026-11-11T18:00:00Z"),
+                                                            self.run_(8, "completed", "cancelled", made="2026-11-11T17:45:00Z")]})
         self.assertEqual([(e[1], e[2]["run"]) for e in self.items(self.due()[1], "DUE")], [("run-failed", "8")],
                          "a ghost supersedes nothing")
         self.answers[self.RUNS] = ("ok", {"workflow_runs": [{**self.run_(9, "queued", made="2026-11-12T11:50:00Z"), "head_branch": "other"},
