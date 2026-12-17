@@ -36676,7 +36676,7 @@ class TestTheWatchdogWorkflow(unittest.TestCase):
         guard = re.search(r'\n( *)(if ! \[\[ "\$COMMIT" =~ .*?\n)\1fi\n', pinned, re.S)
         self.assertIsNotNone(guard)
         indent = guard.group(1)
-        lines = (guard.group(2) + indent + "fi").splitlines()
+        lines = (indent + guard.group(2) + indent + "fi").splitlines()
         self.assertTrue(all(line.startswith(indent) for line in lines))
         script = "set -euo pipefail\n" + "".join(line[len(indent):] + "\n" for line in lines) + "echo TAKEN\n"
         for commit, taken in (("0" * 40, False), (pin, True), ("a" * 40, True), ("0" * 39 + "1", True), ("0" * 41, False), ("", False), ("pin", False)):
