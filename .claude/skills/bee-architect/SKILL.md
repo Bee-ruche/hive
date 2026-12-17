@@ -692,7 +692,8 @@ alone, as on Linux. The hive gives no script for it.
   network, and what that machine reaches. A Linux machine set aside for it, where one is at hand, is better.
 
 Read its lines with the architect: each figure, exact or with its spread; for `relay`, each phase's processor time
-and memory against its bound; each judgement's duration against `judge.timeout_seconds`. Then its `DECIDE` lines,
+and memory against its bound; each judgement's duration against the judge's own time (`judge.timeout_seconds` less the
+hive's 120 s). Then its `DECIDE` lines,
 each with the rule it used and the numbers it came from. Propose each to the architect, with what it rests on and
 what it costs:
 
@@ -709,7 +710,10 @@ what it costs:
   `--factor` (2 unless said) is that room, and a hosted runner may be slower than this machine. Say when to measure
   again: when the tip has moved far, or refusals show a phase near its bound.
 - **The time of a judgement** (`judge.timeout_seconds`): no less than what `measure` proposes; the run gives each
-  judgement that long at most.
+  judgement that long at most, and every kind's judge, the common one included, is given it less the 120 s the hive
+  keeps for its own copies and checks. `measure`'s proposal adds those 120 s; never write twice the longest judgement
+  alone (a project that wrote 120 gave its judge 1 s: every judgement failed, the tip's against itself first, and the
+  run judged nothing). The file takes 180 at least.
 
 The architect decides each number. You write it where its line says (`hive/project.json`; a manifest on both
 branches), push with their yes, and run the doctor again.

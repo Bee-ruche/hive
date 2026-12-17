@@ -565,6 +565,10 @@ ACCOUNT_AGE_MOST = 3650  # the oldest a project may ask an account to be (member
 MEMBERS_NAMED_MOST = 1000  # the most accounts a project's file names in members.only and members.banned together (members_named_refusal)
 REPETITIONS_MOST = 1_000  # how many times the common judge may take each measure (judge.repetitions)
 JUDGEMENT_SECONDS_MOST = 3_600  # the longest one judgement may take (judge.timeout_seconds): the judging job keeps an hour for one
+REFERENCE_MARGIN = 120  # seconds of a judgement's time kept for what is not a container: copies, the image's check (every kind's
+                        # judge is given the rest of judge.timeout_seconds as its own time: --budget)
+JUDGE_SECONDS_LEAST = 60  # the least time a judge itself is given in a judgement (its --budget): judge.timeout_seconds less the margin
+JUDGEMENT_SECONDS_LEAST = REFERENCE_MARGIN + JUDGE_SECONDS_LEAST  # the least one judgement may be given (judge.timeout_seconds): 180 s
 REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "task_closed": "the task was closed while the candidate waited",
     "unrelated": "the candidate shares no history with the project",
@@ -961,9 +965,14 @@ def config_of(raw, path, repository=None):
         raise HiveError(f"{path}: judge.kind: a kind of judge this tool holds ({', '.join(sorted(JUDGES))})")
     # Read by the judge's own functions when the judging step makes them (the_common_judge, the_reference_judge):
     # held here, so that a file that gives them otherwise stops every step, not the judging alone.
-    for key, most in (("repetitions", REPETITIONS_MOST), ("timeout_seconds", JUDGEMENT_SECONDS_MOST)):
-        if key in judge and (type(judge[key]) is not int or not 1 <= judge[key] <= most):
-            raise HiveError(f"{path}: judge.{key}: a whole number, from 1 to {most}")
+    # The time of a judgement: every kind's judge is given it less REFERENCE_MARGIN (--budget), and JUDGE_SECONDS_LEAST of
+    # its own at least; below, every judgement would fail, the tip's against itself first, and the run would judge nothing.
+    for key, least, most, why in (("repetitions", 1, REPETITIONS_MOST, ""),
+                                  ("timeout_seconds", JUDGEMENT_SECONDS_LEAST, JUDGEMENT_SECONDS_MOST,
+                                   f": the judge is given the time of a judgement less the {REFERENCE_MARGIN} s the hive keeps for its "
+                                   f"copies and checks, and {JUDGE_SECONDS_LEAST} s of its own at least (hive.py measure proposes it)")):
+        if key in judge and (type(judge[key]) is not int or not least <= judge[key] <= most):
+            raise HiveError(f"{path}: judge.{key}: a whole number, from {least} to {most}{why}")
     if judge.get("options_task") is not None and not (isinstance(judge["options_task"], str) and TASK_ID.match(judge["options_task"])):
         raise HiveError(f"{path}: judge.options_task: the id of a task of the project (project-0001), whose options the common judge "
                         "is given when it judges no task's candidate (its image, the tip measured)")
@@ -5846,7 +5855,7 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
     judges = judges or Judges(repo, {"judge": {"metrics": metrics, "history": list(history), "require": [], "confirm": []}}, judge)
     stale = {"code": 2, "stale": True}
 
-    def ask(tip, tree, task, commit, label, version=None, base=None, **named):
+    def ask(tip, tree, task, commit, label, version=None, base=None, read=None, **named):
         chosen = judges.of(version)
         if chosen is None:
             return dict(stale)
@@ -5859,7 +5868,7 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
                 return dict(stale)
         folder = Path(tempfile.mkdtemp(prefix="judge-", dir=workdir))
         try:
-            answer = judge_trees(repo, function, folder, tip, tree, task, commit, settings.get("history", history), base=base, **named)  # (the trees written, judged, the folder removed)
+            answer = judge_trees(repo, function, folder, tip, tree, task, commit, settings.get("history", history), base=base, read=read, **named)  # (the trees written, judged, the folder removed)
         except HiveError:
             raise
         except Exception as error:  # noqa: BLE001 (a timeout, a crash: the candidate is not answered by it)
@@ -5875,7 +5884,16 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
     def machine_works(tip, task, version=None):
         mark = (tip, task["id"], None if judges.is_current(version) else version["id"])
         if mark not in state["works"]:
-            state["works"][mark] = ask(tip, tree_of(repo, tip), task, tip, "the project's tip against itself", version=version)["code"] == 0
+            # (the judge's own reason, read from the report it wrote, for this question alone: both trees are the project's
+            # tip, nothing of a candidate's; never for a candidate's judgement)
+            heard = []
+            state["works"][mark] = ask(tip, tree_of(repo, tip), task, tip, "the project's tip against itself", version=version,
+                                       read=lambda folder: heard.append(judges_reason(folder)))["code"] == 0
+            if not state["works"][mark]:
+                reason = next((said for said in heard if said), None)
+                log(f"the project's tip against itself, task {safe_text(task['id'], 40)}"
+                    + ("" if judges.is_current(version) else f", judge version {version['id']}") + ": the judge failed"
+                    + (f"; it said: {safe_text(reason, 240)}" if reason else ", and wrote no reason"))
         return state["works"][mark]
 
     def keep(commit, answer):
@@ -7253,7 +7271,7 @@ def the_common_judge(registry_root, settings, workdir):
                         workdir=workdir, timeout=settings.get("timeout_seconds", 3600))
 
 
-REFERENCE_MARGIN = 120  # seconds of a judgement's time kept for what is not a container: copies, the image's check
+# (REFERENCE_MARGIN, the seconds of a judgement kept for what is not the judge's own: above, with judge.timeout_seconds' bounds)
 
 
 def reference_judge(registry_root, workdir=None, timeout=3600):
@@ -14007,7 +14025,14 @@ def doctor_judge(out, seen):
             declared = plugin_exact(data)
             seen.exact = declared if isinstance(declared, (set, frozenset)) else None
             doctor_exact(out, seen, data, judge_module(seen.registry, "stats").sign_threshold)
-        seen.bounds = [f"judge.timeout_seconds: {given_seconds} s for one judgement (the hive takes 1 to {JUDGEMENT_SECONDS_MOST}); "
+        # (the common judge's own time held as the other kinds' worst case is: settings that load give it the least already)
+        if given_seconds - REFERENCE_MARGIN < JUDGE_SECONDS_LEAST:
+            out.say("WRONG", "judge", f"judge.timeout_seconds is {given_seconds} s, and the judge is given it less the hive's {REFERENCE_MARGIN} s "
+                                      f"({room} s): every judgement fails, the tip's against itself first, and the run judges nothing; give it "
+                                      f"{REFERENCE_MARGIN + JUDGE_SECONDS_LEAST} s at least, no less than hive.py measure proposes")
+        seen.bounds = [f"judge.timeout_seconds: {given_seconds} s for one judgement, of which the judge is given {room} s (the hive keeps "
+                       f"{REFERENCE_MARGIN} s for its own copies and checks; it takes {JUDGEMENT_SECONDS_LEAST} to {JUDGEMENT_SECONDS_MOST}): "
+                       f"no less than hive.py measure proposes; "
                        f"judge.repetitions: {settings.get('repetitions', 10)} measures of each figure (1 to {REPETITIONS_MOST})."]
         return
     data = doctor_file(out, "judge", repo, config, tip, module.MANIFEST, f"the {kind} judge's manifest (docs/{kind}-judge.md)", said=False,
@@ -15039,8 +15064,9 @@ def measure_bounds(out, kind, module, manifest, settings, runs, factor, steps=No
     says them (steps: the canary's judgements, then the project's proofs'), the longest against the manifest's bound, and
     a proposal of `factor` times the longest step of the project's own (its statements compiled, or a step of one of its
     proofs), within the kind's bounds, or a NOTE that no proof of the project's was timed; for every kind, the
-    judgements' own duration against judge.timeout_seconds, and a proposal of `factor` times the longest, no less
-    than the manifest's worst case and the judge's margin."""
+    judgements' own duration against the judge's own time (judge.timeout_seconds less REFERENCE_MARGIN), and a proposal
+    of `factor` times the longest with the margin added, no less than JUDGEMENT_SECONDS_LEAST and the manifest's worst case
+    with the margin."""
     lines, answered = [], [figures for _, code, figures, _, _, _ in runs if code == 0 or (code == 1 and figures)]
     given = settings.get("timeout_seconds", 3600)
     proposed = dict(manifest or {})
@@ -15110,9 +15136,11 @@ def measure_bounds(out, kind, module, manifest, settings, runs, factor, steps=No
         out.say("CANNOT", "phases", "the common judge's plug-in measures the project's own figures; no bound of a phase is the hive's to propose")
     durations = [seconds for _, code, _, seconds, _, _ in runs if code in (0, 1)]
     if durations:
-        longest = max(durations)
-        out.say("WRONG" if longest > given else "OK", "duration",
-                f"{len(durations)} judgement(s) took {', '.join(f'{s:.0f}' for s in durations)} s on this machine; the hive gives one {given} s")
+        longest, own = max(durations), max(1, given - REFERENCE_MARGIN)  # (the judge's own time: what every kind's judge is given, --budget)
+        out.say("WRONG" if longest > own else "OK", "duration",
+                f"{len(durations)} judgement(s) took {', '.join(f'{s:.0f}' for s in durations)} s on this machine; the hive gives one {given} s, "
+                f"of which the judge has {own} s (it keeps {REFERENCE_MARGIN} s for its own copies and checks)"
+                + (": a judgement as long runs out of time on the run, the tip's against itself too" if longest > own else ""))
         floor = 0
         if manifest is not None and kind in ("relay", "reference", "proof"):
             now_floor, floor = module.budget(manifest) + REFERENCE_MARGIN, module.budget(proposed) + REFERENCE_MARGIN
@@ -15120,15 +15148,21 @@ def measure_bounds(out, kind, module, manifest, settings, runs, factor, steps=No
                          f"are, and {module.budget(proposed)} s with the bounds proposed; the judge gives it the time of a judgement less its "
                          f"{REFERENCE_MARGIN} s, so judge.timeout_seconds must be {now_floor} s at least with the first, {floor} s with the second.")
             floor = max(floor, now_floor)
-        timeout = max(math.ceil(factor * longest), floor)
+        # (every kind: the judge is given the time of a judgement less the margin, so the margin is added to what it needs)
+        needed = math.ceil(factor * longest) + REFERENCE_MARGIN
+        timeout = max(needed, floor, JUDGEMENT_SECONDS_LEAST)
+        worst = f", the worst case with the judge's margin ({floor} s)" if floor else ""
         if timeout > JUDGEMENT_SECONDS_MOST:
-            lines.append(f"judge.timeout_seconds: no proposal fits: {factor} times the longest judgement, {math.ceil(factor * longest)} s, and the "
-                         f"worst case, {floor} s, call for {timeout} s; the hive gives a judgement {JUDGEMENT_SECONDS_MOST} s at most. Lower the "
+            lines.append(f"judge.timeout_seconds: no proposal fits: {factor} times the longest judgement with the hive's {REFERENCE_MARGIN} s, "
+                         f"{needed} s{worst}, call for {timeout} s; the hive gives a judgement {JUDGEMENT_SECONDS_MOST} s at most. Lower the "
                          "manifest's bounds or the work of a judgement. The architect decides.")
         else:
             lines.append(f"judge.timeout_seconds: propose {timeout}. Rule: {factor} times the longest judgement on this machine ({longest:.0f} s), "
-                         f"and no less than the worst case with the judge's margin ({floor} s), with the manifest's bounds as they are or as "
-                         f"proposed; the file says {given}. A runner may be slower than this machine. The architect decides.")
+                         f"with the {REFERENCE_MARGIN} s the hive keeps of every judgement for its own copies and checks added ({needed} s: the "
+                         f"judge is given the time less those {REFERENCE_MARGIN} s), and no less than {JUDGEMENT_SECONDS_LEAST} s{worst}"
+                         + (", with the manifest's bounds as they are or as proposed" if floor else "")
+                         + f"; the file says {given}. Never less: a shorter time leaves the judge too little, and every judgement fails, "
+                           "the tip's against itself first. A runner may be slower than this machine. The architect decides.")
     return lines
 
 

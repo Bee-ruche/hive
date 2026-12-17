@@ -16,6 +16,7 @@ import io
 import json
 import os
 import importlib.util
+import inspect
 import re
 import shlex
 import shutil
@@ -6207,6 +6208,32 @@ class TestDealing(Base):
         self.assertEqual(([(o["login"], o["result"]) for o in outcomes], down), ([("bob", "accepted"), ("alice", "skipped")], True))
         self.assertEqual((self.w.load()[2].marks("toy-0001", self.alice.id, second), self.w.deals()["toy-0001"]), ([], ("alice", "live")))
 
+    def test_the_run_says_the_judges_own_reason_for_the_tip_against_itself_alone(self):
+        """When the judge fails on the tip against itself, the run's log says the reason the judge wrote in its report (a
+        time too short for it, say), made plain: both trees are the project's. The reason it wrote for a candidate's
+        judgement is never said."""
+        def judge(base, candidate, task, tip, commit):
+            itself = commit == tip
+            (Path(base).parent / "judge.json").write_text(json.dumps({"judge": {"code": 2, "reason": (
+                "the judgement's time is used up (--budget)\x1b[31m" if itself else "CANDIDATE WORDS")}}), encoding="utf-8")
+            return {"code": 2}
+
+        first = self.hold(self.bob, "toy-0002")[0]
+        self.bob.attempt("toy-0002", first)
+        with self.at("12:00:00"):
+            self.w.plan()
+            self.w.record()
+            with mock.patch.object(hive, "log", wraps=hive.log) as logged:
+                self.w.judge(judge)
+        said = [call.args[0] for call in logged.call_args_list]
+        itself = [line for line in said if line.startswith("the project's tip against itself")]
+        self.assertEqual(len(itself), 1, said)
+        self.assertRegex(itself[0], r"^the project's tip against itself, task toy-0002: the judge failed; it said: the judgement's time is used up "
+                                    r"\(--budget\)\S*$")
+        self.assertNotIn("\x1b", itself[0])
+        self.assertFalse([line for line in said if "CANDIDATE WORDS" in line], said)
+        self.assertIn("the judge fails on the project's own tip: nothing more is judged in this run", said)
+
     def test_a_judge_that_finds_the_tip_at_fault_charges_nobody_and_stops_the_judging(self):
         """A failure to judge (2) whose answer says, as the judge's own report says it, that the failure is the tip's own
         doing (`"fault": "tip"`) is taken as the judge failing on the project's own tip: nothing more is judged in the
@@ -11207,6 +11234,30 @@ class TestTheJudgeCheckExample(unittest.TestCase):
         self.assertIn("> arguments.txt <<'EOF'\n", self.runs[2])
         self.assertIn('print(f"--repetitions={judge.get(\'repetitions\', 10)}")\nfor key, value in hive.judge_options({"judge": judge}, tasks).items():\n'
                       '    print(f"--option={key}={value}")\n', self.runs[2])
+
+    def test_it_gives_the_judge_the_time_the_run_gives_it(self):
+        """The run gives the common judge judge.timeout_seconds less REFERENCE_MARGIN (common_judge: --budget); the check
+        gives it the same, so that a time too short for the judge fails the project's own check as it fails the run.
+        Its step that writes the arguments, run as it is on the example project, and on one whose time is 600 s."""
+        self.assertIn('"--budget", str(max(1, timeout - REFERENCE_MARGIN))', inspect.getsource(hive.common_judge))
+        self.assertIn('parser.add_argument("--budget"', (self.ROOT / "tools/judge/judge.py").read_text(encoding="utf-8"))
+        self.assertIn('print(f"--budget={max(1, int(judge.get(\'timeout_seconds\', 3600)) - hive.REFERENCE_MARGIN)}")\n', self.runs[2])
+        script = self.runs[2].split("<<'EOF'\n", 1)[1].rsplit("\nEOF", 1)[0] + "\n"
+        with tempfile.TemporaryDirectory() as folder:
+            tip = Path(folder) / "tip"
+            shutil.copytree(self.ROOT / "examples/project/hive", tip / "hive")
+            said = []
+            for timeout in (None, 600):
+                if timeout is not None:
+                    data = json.loads((tip / "hive/project.json").read_text(encoding="utf-8"))
+                    data["judge"]["timeout_seconds"] = timeout
+                    (tip / "hive/project.json").write_text(json.dumps(data), encoding="utf-8")
+                ran = subprocess.run([sys.executable, "-I", "-B", "-", str(self.ROOT), str(tip)], input=script, capture_output=True, text=True,
+                                     timeout=60)
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                said.append([line for line in ran.stdout.splitlines() if line.startswith("--budget")])
+        given = json.loads((self.ROOT / "examples/project/hive/project.json").read_text(encoding="utf-8"))["judge"].get("timeout_seconds", 3600)
+        self.assertEqual(said, [[f"--budget={given - hive.REFERENCE_MARGIN}"], ["--budget=480"]])
 
     def test_it_reads_only_holds_no_secret_and_names_each_action_by_a_commit(self):
         self.assertEqual(self.flow["permissions"], {"contents": "read"})
@@ -16250,12 +16301,29 @@ class TestTheSettingsList(unittest.TestCase):
         for key, wrong in (("paused", "no"), ("paused", 1), ("paused", None), ("members.min_account_age_days", "90"), ("members.min_account_age_days", -1),
                            ("members.min_account_age_days", 9.5), ("protected", "tests/**"), ("protected", [5]), ("protected", ["/abs"]),
                            ("protected", ["a/../b"]), ("protected", [""]), ("protected", ["a\tb"]), ("judge.repetitions", 0), ("judge.repetitions", "10"),
-                           ("judge.timeout_seconds", 3601), ("judge.timeout_seconds", 1.5), ("judge.timeout_seconds", None)):
+                           ("judge.timeout_seconds", 3601), ("judge.timeout_seconds", 1.5), ("judge.timeout_seconds", None),
+                           ("judge.timeout_seconds", 120), ("judge.timeout_seconds", hive.JUDGEMENT_SECONDS_LEAST - 1)):
             with self.subTest(key, wrong=wrong):
                 self.assertFalse(self.loads(self.laid(self.MINIMAL, key, wrong)))
         for key, fine in (("paused", True), ("members.min_account_age_days", 0), ("protected", ["bee/**", ".gitignore", "src/*.h"]),
-                          ("judge.repetitions", 1), ("judge.timeout_seconds", 3600)):
+                          ("judge.repetitions", 1), ("judge.timeout_seconds", 3600), ("judge.timeout_seconds", hive.JUDGEMENT_SECONDS_LEAST)):
             self.assertTrue(self.loads(self.laid(self.MINIMAL, key, fine)), key)
+
+    def test_the_time_of_a_judgement_leaves_the_judge_time_of_its_own(self):
+        """Every kind's judge is given judge.timeout_seconds less REFERENCE_MARGIN (--budget): a project that gave 120 s left
+        its judge 1 s, every judgement failed, the tip's against itself first, and the run judged nothing. The least the
+        file takes is the margin and the judge's own least, and the list says it."""
+        self.assertEqual((hive.REFERENCE_MARGIN, hive.JUDGE_SECONDS_LEAST, hive.JUDGEMENT_SECONDS_LEAST), (120, 60, 180))
+        self.assertEqual(self.settings["judge.timeout_seconds"]["least"], hive.JUDGEMENT_SECONDS_LEAST)
+        with self.assertRaisesRegex(hive.HiveError, r"judge\.timeout_seconds: a whole number, from 180 to 3600: the judge is given the time of a "
+                                                    r"judgement less the 120 s the hive keeps"):
+            self.load(self.laid(self.MINIMAL, "judge.timeout_seconds", 120))
+        for kind in ("common", "reference", "relay", "proof"):
+            judge = hive.judge_of("/registry", {"kind": kind, "timeout_seconds": hive.JUDGEMENT_SECONDS_LEAST}, None)
+            with mock.patch.object(hive, "judge_process", return_value=None) as process, mock.patch.object(hive.subprocess, "run"):
+                judge("/x/base", "/x/candidate", {"id": "toy-0001", "options": {"unit": "u"}, "files": ["Proofs/s.lean"]}, "3" * 40, "4" * 40)
+            command = process.call_args.args[0]
+            self.assertEqual(command[command.index("--budget") + 1], str(hive.JUDGE_SECONDS_LEAST), kind)
 
     def test_an_account_the_file_bans_is_never_one_of_its_guardians(self):
         self.assertTrue(self.loads(self.laid({**self.MINIMAL, **self.GUARDED}, "members.banned", [8, "gina"])))
@@ -21543,6 +21611,25 @@ class TestJudgeVersions(Base):
         self.assertIsNone(ledger.standing(self.alice.id, hive.now(), config)[1], "no wait")
         self.assertEqual(judge_by_rule.seen, [], "no judgement spent on it")
 
+    def test_an_older_versions_settings_that_leave_its_judge_no_time_are_not_read(self):
+        """A version named from settings that gave a judgement less than the least (120 s: its judge had 1 s and failed on
+        the tip itself) is read no more: its settings do not load, so its judge is not made and its deals end at no cost
+        (judge_retired), as for any version whose settings cannot be read; the run goes on with the current judge."""
+        saved = self.w.config_file.read_text()
+        data = json.loads(saved)
+        data["judge"] = {**data["judge"], "timeout_seconds": 120}
+        self.w.config_file.write_text(json.dumps(data))
+        settings = self.w.publish()
+        self.w.config_file.write_text(saved)
+        self.w.publish()
+        version = {"id": "abcdefabcdef", "tip": self.w.tip(), "settings": settings, "hive": None}
+        with mock.patch.object(hive, "log") as logged:
+            self.assertIsNone(hive.version_settings(str(self.w.published), version, self.w.repository))
+        self.assertIn("judge.timeout_seconds: a whole number, from 180 to 3600", logged.call_args.args[0])
+        judges = hive.Judges(str(self.w.published), {"judge": {"metrics": [], "history": [], "require": [], "confirm": []}, "repo": self.w.repository})
+        judges.current, judges.settings = {"id": "123456123456"}, {version["id"]: None}
+        self.assertIsNone(judges.of(version), "no judge made for it: its deals end at no cost")
+
     def test_an_older_judge_whose_judging_step_could_not_rebuild_it_ends_the_deal_at_no_cost(self):
         self.alice.ready()
         self.go()
@@ -21912,6 +21999,24 @@ class TestTheDoctor(Base):
 
     def decided(self, lines):
         return [line[len("DECIDE "):] for line in lines if line.startswith("DECIDE ")]
+
+    def test_a_common_projects_time_is_held_against_the_hives_margin(self):
+        """The common judge is given judge.timeout_seconds less REFERENCE_MARGIN, as the other kinds are: its DECIDE line says
+        what the judge is given, and a time that leaves it less than its least is WRONG (the loader refuses one first: held
+        here with the loader's least taken away)."""
+        self.healthy()
+        code, lines = self.doctor()
+        self.assertIn("judge.timeout_seconds: 3600 s for one judgement, of which the judge is given 3480 s (the hive keeps 120 s for its own copies "
+                      "and checks; it takes 180 to 3600): no less than hive.py measure proposes; ", " ".join(self.decided(lines)))
+        self.assertNotIn("WRONG", self.word(lines, "judge"))
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "judge": {**JUDGE, "timeout_seconds": 120}})
+        self.assertIn("from 180 to 3600: the judge is given", self.text(self.doctor()[1], "settings"))
+        with mock.patch.object(hive, "JUDGEMENT_SECONDS_LEAST", 1):
+            code, lines = self.doctor()
+        self.assertEqual(code, 1)
+        self.assertIn(("WRONG", "judge.timeout_seconds is 120 s, and the judge is given it less the hive's 120 s (1 s): every judgement fails, the "
+                                "tip's against itself first, and the run judges nothing; give it 180 s at least, no less than hive.py measure proposes"),
+                      self.said(lines, "judge"))
 
     def test_a_project_set_up_as_hosting_says_is_all_ok_and_the_command_ends_with_zero(self):
         self.healthy()
@@ -23645,7 +23750,8 @@ class TestTheMeasure(Base):
                                                               "encode_seconds": 6, "decode_seconds": 3, "memory_mb": 98})
         self.assertTrue(any(line.startswith(f"judge.timeout_seconds: propose {budget + hive.REFERENCE_MARGIN}. ") for line in decided),
                         "no less than the worst case of the bounds proposed, with the judge's margin")
-        self.assertEqual(self.line(lines, "OK duration: "), "OK duration: 3 judgement(s) took 10, 10, 10 s on this machine; the hive gives one 3600 s")
+        self.assertEqual(self.line(lines, "OK duration: "), "OK duration: 3 judgement(s) took 10, 10, 10 s on this machine; the hive gives one 3600 s, of which the judge has 3480 s "
+                                                           "(it keeps 120 s for its own copies and checks)")
 
     def test_a_tip_past_a_candidates_bound_is_measured_as_itself_and_fails_the_command(self):
         """A relay tip whose program passes a candidate's bound is refused as a candidate (the judge's answer is a refusal,
@@ -23733,7 +23839,29 @@ class TestTheMeasure(Base):
                                          "itself (0.006000 over 3 judgement(s): 0.004000, -0.006000, 0.002000), rounded up to 0.0001"), floor)
         self.assertIn("the judge's own proof called that noise a gain 1 time(s) of 3, which only a floor guards", floor)
         self.assertTrue(self.line(lines, "CANNOT phases: ").startswith("CANNOT phases: the common judge's plug-in"))
-        self.assertIn("judge.timeout_seconds: propose 240. Rule: 2 times the longest judgement on this machine (120 s)", " ".join(self.decided(lines)))
+        self.assertIn("judge.timeout_seconds: propose 360. Rule: 2 times the longest judgement on this machine (120 s), with the 120 s the hive keeps of "
+                      "every judgement for its own copies and checks added (360 s: the judge is given the time less those 120 s), and no less than "
+                      "180 s; the file says 3600.", " ".join(self.decided(lines)))
+
+    def test_a_short_judgement_is_proposed_its_time_with_the_hives_margin(self):
+        """A common project whose judgements take 6 s: twice that is 12 s, which a project once took for its time, and its
+        judge was then given 1 s (the time less the hive's 120 s): every judgement failed, the tip's against itself first.
+        The proposal adds the margin, and is never below the least the file takes; a judgement longer than the judge's
+        own time (the time less the margin) is WRONG, though shorter than the time itself."""
+        self.healthy()
+        answers = [{"code": 0, "report": {"gain": 0.0, "sure_gain": 0, "outputs_compared": 12}}]
+        code, lines, _ = self.measure(answers, "--times", "1", "--plugin-runs-here", durations=[6])
+        self.assertEqual(code, 0, lines)
+        self.assertTrue(self.line(self.decided(lines), "judge.timeout_seconds: ").startswith(
+            f"judge.timeout_seconds: propose {hive.JUDGEMENT_SECONDS_LEAST}. Rule: 2 times the longest judgement on this machine (6 s), with the "
+            "120 s the hive keeps of every judgement for its own copies and checks added (132 s: "), lines)
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "judge": {**JUDGE, "timeout_seconds": 180}})
+        code, lines, _ = self.measure(answers, "--times", "1", "--plugin-runs-here", durations=[70])
+        self.assertEqual(code, 1, lines)
+        self.assertEqual(self.line(lines, "WRONG duration: "), "WRONG duration: 1 judgement(s) took 70 s on this machine; the hive gives one 180 s, "
+                         "of which the judge has 60 s (it keeps 120 s for its own copies and checks): a judgement as long runs out of time on the "
+                         "run, the tip's against itself too")
+        self.assertTrue(self.line(self.decided(lines), "judge.timeout_seconds: ").startswith("judge.timeout_seconds: propose 260. "), lines)
 
     def test_a_common_project_is_measured_and_its_image_made_with_the_options_of_its_first_or_named_task(self):
         """The common judge's plug-in, when no task's candidate is judged, is given the project's options and those of one
@@ -23776,7 +23904,7 @@ class TestTheMeasure(Base):
         self.assertIn("toy-measure-upper: the judge refused the tip as a candidate", self.line(lines, "NOTE judgement: "))
         self.assertTrue(self.line(lines, "CANNOT phases: ").startswith("CANNOT phases: the reference judge bounds each container's time"))
         budget = hive.judge_module(REGISTRY, "reference").budget(json.loads((self.TOY / "bee/reference/project.json").read_text()))
-        self.assertIn(f"judge.timeout_seconds: propose {max(600, budget + hive.REFERENCE_MARGIN)}. ", " ".join(self.decided(lines)))
+        self.assertIn(f"judge.timeout_seconds: propose {max(2 * 300 + hive.REFERENCE_MARGIN, budget + hive.REFERENCE_MARGIN)}. ", " ".join(self.decided(lines)))
 
     def test_no_credential_reaches_the_judge_and_nothing_is_left(self):
         self.relay()
@@ -24129,7 +24257,8 @@ class TestTheMeasure(Base):
         self.assertTrue(self.line(self.decided(lines), "judge.proof.seconds: ").startswith(
             "judge.proof.seconds: propose 12. Rule: 2 times the longest step of the project's own (6 s, compile: the statements compiled, "
             "or a step of one of the 1 proof(s) judged), within the kind's 10 to 600; the manifest says 300."))
-        self.assertEqual(self.line(lines, "OK duration: "), "OK duration: 3 judgement(s) took 4, 9, 5 s on this machine; the hive gives one 1800 s")
+        self.assertEqual(self.line(lines, "OK duration: "), "OK duration: 3 judgement(s) took 4, 9, 5 s on this machine; the hive gives one 1800 s, of which the judge has 1680 s "
+                                                           "(it keeps 120 s for its own copies and checks)")
 
     def test_a_proof_project_with_stubs_alone_times_the_canary_and_says_so(self):
         self.proof_project()

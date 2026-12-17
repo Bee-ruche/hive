@@ -341,11 +341,11 @@ under ([common-judge.md](common-judge.md), "Changing the judge while deals run")
 - **Where it is explained:** [cutter.md](cutter.md), "The gate" and "The backlog and the charter"; [protocol.md](protocol.md), "Guardians".
 
 ### `judge.timeout_seconds`
-- **What it does:** The longest one judgement may take.
-- **Default:** `3600`, from 1 to 3600. No preset sets it.
-- **How the bootstrap chooses it:** `hive.py measure` proposes twice (`--factor`) the longest judgement on the architect's machine; for a reference, relay or proof judge, no less than the manifest's worst case with the judge's margin of 120 s.
+- **What it does:** The longest one judgement may take. Every kind of judge, the common one included, is given it less the 120 s the hive keeps for its own copies and checks (`--budget`): 600 gives the judge 480 s of its own, 120 would give it none.
+- **Default:** `3600`, from 180 to 3600 (the judge's 60 s at least, beside the hive's 120). No preset sets it.
+- **How the bootstrap chooses it:** `hive.py measure` proposes twice (`--factor`) the longest judgement on the architect's machine, with the hive's 120 s added, for every kind; for a reference, relay or proof judge, no less than the manifest's worst case with that margin. A value well above what it proposes is no fault; one below is.
 - **When to change it:** After `hive.py measure`, and again when the tip has moved far or refusals show a judgement near its time.
-- **What changing it risks:** A judgement that runs out of time fails; three such failures on a deal's candidates refuse it (`judge_failed`), with a wait that doubles.
+- **What changing it risks:** A judgement that runs out of time fails; three such failures on a deal's candidates refuse it (`judge_failed`), with a wait that doubles. When the judge runs out of time on the tip against itself too, the run says « the judge fails on the project's own tip » and judges nothing until the time is raised.
 - **Where it is explained:** [hosting.md](hosting.md), "Measuring a project"; `.claude/skills/bee-architect/`, "5. Measuring: the step and the bounds"; [reference-judge.md](reference-judge.md), "One judgement".
 
 ### `judge.retire`
