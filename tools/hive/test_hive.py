@@ -37183,7 +37183,7 @@ if bare == repo and method == "GET":''')
                     git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},.github/module")
                 else:
                     shutil.rmtree(self.clone / ".github")
-                    (self.clone / ".github").symlink_to("docs")
+                    (self.clone / ".github").symlink_to("hive")  # (a target that is there: MSYS2's nativestrict links refuse any other)
                     git("add", "-A")
                 commit(how)
                 git("checkout", "--quiet", "-f", "main")
