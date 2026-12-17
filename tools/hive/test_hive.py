@@ -31602,7 +31602,9 @@ class TestWhatIsDue(Base):
                 ("written, only the next run asked for", [self.run_(8, "in_progress")],
                  [job("plan", "completed"), job("record", "completed"), job("judge", "completed"), job("apply", "completed"),
                   {"name": "next / next", "status": "in_progress"}], True, None),
-                ("a ghost, seven hours on", [self.run_(8, "in_progress", made="2026-11-12T05:00:00Z")], None, True, None),
+                ("a long run, seven hours on, judges still", [self.run_(8, "in_progress", made="2026-11-12T05:00:00Z")],
+                 [job("plan", "completed"), job("record", "completed"), job("judge", "in_progress")], False, "judge"),
+                ("a ghost, a day on", [self.run_(8, "in_progress", made="2026-11-11T12:00:00Z")], None, True, None),
                 ("waiting for its turn", [self.run_(8, "queued")], None, True, None)):
             with self.subTest(case):
                 self.answers[self.RUNS] = ("ok", {"workflow_runs": listed + [self.run_(7, "completed", "success")]})
@@ -31613,6 +31615,10 @@ class TestWhatIsDue(Base):
                 self.assertEqual((publish[0], publish[2]["state"]), ("DUE", "ready") if window else ("WAIT", "window"), lines)
                 self.assertEqual(self.items(lines, "WAIT")[:1], [] if window else [("WAIT", "window", {"run": "8", "job": at})])
                 self.assertEqual(code, hive.DUE_ACT if window else hive.DUE_WAIT)
+        # (a ghost is past what a live run may take: its jobs' bounds in run.yml, and as long again waiting behind the run before it)
+        bounds = re.findall(r"(?m)^    timeout-minutes: ([0-9]+)\r?$", (REGISTRY / ".github/workflows/run.yml").read_text())
+        self.assertEqual(len(bounds), 4, "plan, record, judge, apply")
+        self.assertGreater(hive.DUE_GHOST_HOURS * 60, 2 * sum(int(bound) for bound in bounds))
         self.answers[self.RUNS] = ("ok", {"workflow_runs": [self.run_(8, "in_progress")]})
         self.answers[jobs] = ("bound", None)
         code, lines = self.due()

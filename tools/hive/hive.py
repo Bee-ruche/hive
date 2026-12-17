@@ -15319,7 +15319,10 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
 
 DUE_ACT, DUE_WAIT = 10, 11  # due's exit codes: something to do now; nothing to do but wait (0: nothing at all; 2: it could not read)
 DUE_RUNS = 20  # the latest runs of the caller's workflow due asks GitHub for (one question)
-DUE_GHOST_HOURS = 6  # a run not over after this long is a ghost, counted for nothing (as next.yml counts it)
+# A run not over after this long is a ghost, counted for nothing: past what a live run may take, from when GitHub made it,
+# its jobs' bounds in run.yml (400 minutes of plan, record, judge and apply) and as long again waiting behind the run before
+# it in its concurrency group. (next.yml counts a ghost after six hours: a run it starts then waits its turn.)
+DUE_GHOST_HOURS = 16
 DUE_NO_CHECK_MINUTES = 60  # a pull request on which no check ran for this long waits on a person
 DUE_STALE_MOST = 360  # with no job that asks for the next run, a feed older than this, while no run goes, is stale
 DUE_ANSWER_BYTES = 8 << 20  # the most one of GitHub's answers may weigh

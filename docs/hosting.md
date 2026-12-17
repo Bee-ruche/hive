@@ -389,7 +389,7 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   and it is due again.
 - `WAIT <item> …`: nothing to do but wait: the window closed (`window run=<id> job=<plan|record|judge|apply|starting>`:
   a run plans, records, judges or writes; a run whose job `apply` is over, and that only asks for the next run, holds
-  no window, nor does one waiting for its turn, nor a run not over after six hours, a ghost), checks still running,
+  no window, nor does one waiting for its turn, nor a run not over after sixteen hours, a ghost: past its jobs' bounds and a wait behind the run before it), checks still running,
   mergeability not computed yet.
 - `NOTE <item> …`: what was read (`read`, `verdicts` since `--since`, `asked`), and what is worth knowing; it changes
   nothing.
