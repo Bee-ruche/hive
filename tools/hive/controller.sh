@@ -164,6 +164,7 @@ case "$command" in
     [ ! -L "$base.told-new" ] || stop "$base.told-new is a link: not a file of the controller's"
     printf 'retry %s\n' "$1" >> "$base.told-new" || stop "it could not be written"
     rm -f "$base.unjournaled"  # (and the sessions that queued no key forgotten: the next tick wakes it at once)
+    rm -f "$base.signedout"    # (and those whose AI was not signed in: the person has signed it in, or will be told again)
     echo "the next tick takes $1 out of what is told: the session is woken for it again, if due still names it" ;;
   show)
     [ $# -eq 0 ] || stop "show takes the project alone"
@@ -188,8 +189,12 @@ case "$command" in
         10) echo "That tick found work, and woke the session." ;;
         *) echo "That tick failed (exit $code): the lines below say why." ;;
       esac
-      # (controller-run.sh's own line, last in the journal, when the session's AI was not signed in where the scheduler runs it)
-      if [ "$code" = 10 ] && [ ! -L "$base.journal" ] && tail -n 1 "$base.journal" 2> /dev/null | grep -a -q 'session (its AI is not signed in where the scheduler runs it'; then
+      # (controller-run.sh's own line, last in the journal, when the session's AI was not signed in where the scheduler runs
+      # it; or its count of such sessions, .signedout, which holds the next back until its wait is past)
+      signedout_=""
+      if [ -f "$base.signedout" ] && [ ! -L "$base.signedout" ] && read -r signedout_ _ < "$base.signedout" && [[ "$signedout_" =~ ^[0-9]{1,4}$ ]] && [ "$signedout_" -ge 1 ]; then
+        echo "But the session's AI was NOT SIGNED IN where the scheduler runs it at the last $((10#$signedout_)) sessions, which did nothing: sign it in once, in a terminal of yours, as the account the scheduler runs as (for Claude: claude auth login), so that its sign-in is kept on disk; never a token in an environment variable, the entry or a file (docs/controller.md, \"The schedule\"). Until a session finds it signed in, the next is woken half an hour later at the earliest, then an hour, two, four at most; once it is signed in, rm $base.signedout wakes it at the next tick."
+      elif [ "$code" = 10 ] && [ ! -L "$base.journal" ] && tail -n 1 "$base.journal" 2> /dev/null | grep -a -q 'session (its AI is not signed in where the scheduler runs it'; then
         echo "But the session's AI is NOT SIGNED IN where the scheduler runs it, and did nothing: sign it in once, in a terminal of yours, as the account the scheduler runs as (for Claude: claude auth login), so that its sign-in is kept on disk; never a token in an environment variable, the entry or a file (docs/controller.md, \"The schedule\")."
       fi
       # (the sessions that queued no key, counted by controller-run.sh: from two in a row, it wakes the session less often,

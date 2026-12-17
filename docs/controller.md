@@ -138,7 +138,8 @@ line, `CANNOT due code=<n>`, and never reads as nothing due; the session reads i
 `controller-run.sh`, and the person's `controller.sh retry`, which the tick folds into `.args`), `.failed` (each key told
 as failed, with the hive's commit it failed at), `.daily` (the day the daily items were last read), `.daily-tried`,
 `.orders-last` (the orders the last tick read, kept to see them change), `.build` (the image's build), `.heartbeat`, `.journal`; and `controller-run.sh`'s `.reply` and `.reply-err` (the last
-session's output and errors), `.unjournaled` (the sessions in a row that queued no key).
+session's output and errors), `.unjournaled` (the sessions in a row that queued no key), `.signedout` (the sessions in a
+row whose AI was not signed in: "The AI signed in, for the scheduler").
 
 **Told keys, and trying again.** The session gives each item it acted on one word in its reply's last line, `JOURNAL
 <key> <word>; …` (its prompt, step 7); `controller-run.sh` holds that line to its shape, writes the journal's line from
@@ -165,7 +166,8 @@ its items wake the session again at the next tick. After two sessions in a row t
 (`.unjournaled`). Other items, another hive commit or another digest wake it at once; a session that queues a key, and
 `controller.sh retry`, forget them; `controller.sh show` says when it is held back. A session stopped past its time
 tells nothing and is counted, each one costing the whole bound; one with no shell, or whose AI ended in error (not signed
-in, a `HOME` refused), is not: it fails at once, the run ends in error, and the next tick wakes it once the person mends it. (Real run 4's failure stayed told
+in, a `HOME` refused), is not: it fails at once, the run ends in error, and the next tick wakes it once the person mends it
+(an AI not signed in: once its wait is past, or at once when the person removes `.signedout`, "The schedule"). (Real run 4's failure stayed told
 for good, and real run 5's session, told to write its journal's line itself, which its rules refused, made up its time.)
 In the `ai-scheduler` mode no script reads the session's last line yet: that mode is not tried.
 
@@ -211,7 +213,12 @@ $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhen
 Register-ScheduledTask -TaskName "hive <owner>__<name>" -Action $action -Trigger $trigger -Settings $settings
 ```
 
-It runs while the person is signed in to Windows, in a console with no window (below, "The Task Scheduler"). What
+The trigger names no `-RepetitionDuration`, on purpose: left out, the repetition has no duration, which the Task
+Scheduler reads as « indefinitely » (Windows PowerShell 5.1 on Windows 11 builds it with an empty `Duration`; a task whose
+time trigger repeats with no duration was seen ticking for weeks on Windows 11). Never `-RepetitionDuration
+([TimeSpan]::MaxValue)`: it writes `P99999999DT23H59M59S`, which Windows 10 and 11 are reported to refuse when the task
+is registered (not tried here: no task was registered to check it). It runs while the person
+is signed in to Windows, in a console with no window (below, "The Task Scheduler"). What
 stops it: Windows asleep or off, the person signed out, and WSL shut down while a tick runs (`wsl --shutdown`, an
 update of WSL or of Windows), whose next tick starts it again; under cron, also WSL stopped when idle. The watchdog's
 issue tells the person when an item stays due past `alarm_hours`. Not tried for real yet: this entry (the trials' WSL
@@ -255,7 +262,7 @@ GitHub notifies.
   `New-ScheduledTaskAction -Execute "$env:windir\System32\conhost.exe" -Argument "--headless `"$bash`"
   .hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest <digest>" -WorkingDirectory $env:USERPROFILE`,
   `$bash` the path above; its trigger `New-ScheduledTaskTrigger -Once -At <a time> -RepetitionInterval (New-TimeSpan
-  -Minutes <pace>)`, its settings `New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew`, both given to
+  -Minutes <pace>)`, no `-RepetitionDuration` (left out, it repeats indefinitely: above, the WSL entry), its settings `New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew`, both given to
   `Register-ScheduledTask` with the action. The session's shell needs
   nothing more: `controller-run.sh` names Git Bash for it ("The session's shell", below).
 
@@ -268,8 +275,18 @@ ANTHROPIC_API_KEY claude auth status --text`, in that terminal (a bash one: Git 
 says whether it holds without the variables. Never a token in an environment variable of the entry, nor in the entry, the
 config, a file of the project, or a log. When the session's AI ends in error and says it is not signed in,
 `controller-run.sh` ends with 2 and says so in fixed words: on the journal's line, which `controller.sh show` prints with
-the last ticks and says first, and in `.replies`. (A simulated trial's first cron tick, 17 December 2026, found « Not
-logged in »: the sign-in lived only in the shell's variable.)
+the last ticks and says first, and once in `.replies`. (A simulated trial's first cron tick, 17 December 2026, found « Not
+logged in »: the sign-in lived only in the shell's variable.) Until the person signs it in, every session would fail so:
+after one, the tick still runs at the pace, but the next session is woken half an hour later at the earliest, then an
+hour after the second, two after the third, and four after each one after that (`SIGNEDOUT_FIRST` and
+`SIGNEDOUT_MOST` in `controller-run.sh`; each wait from the last one's end). A run held back wakes no session, ends with
+11 and writes one line in the journal (« run (not woken: its AI was not signed in … ») and nothing in `.replies`; a
+session refused again after its wait writes its journal's line, and `.replies` is not told again. The count is kept in
+`<owner>__<name>.signedout` (the sessions in a row, the last one's time, the digest): the first session that is not
+refused so forgets it, and so does another digest. **To try at once** once the AI is signed in, the person removes that
+file, in the terminal where they signed in: `rm ~/.hive/controller/<owner>__<name>.signedout` (the project's name in
+lower case, as the config's; `controller.sh retry <owner/name> <key>` forgets it too); the next tick then wakes the
+session.
 
 In the `ai-scheduler` mode the AI's own scheduler runs a short session at each pace: its prompt is the session's below,
 step 0 included, with the project and the digest written in, a change of the scheduled task the app asks the person for.

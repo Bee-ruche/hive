@@ -35546,9 +35546,11 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
     DUES = {"FAKE_FORGE_LINE": "DUE pin key=pin:advised:f36693a84605 why=advised: the pin\nDUE accept key=accept:cccccccccccc task=toy-0007: a check\n"
                                "DUE accept key=accept:b5e06b132096 task=toy-0002: a check"}
 
-    def go(self, *argv, more=None, misses=False):
+    def go(self, *argv, more=None, misses=False, signedout=False):
         if not misses:  # (sessions that ended with no JOURNAL line, counted: kept only where a test reads them)
             (self.dir / "bee-ruche__toy.unjournaled").unlink(missing_ok=True)
+        if not signedout:  # (sessions whose AI was not signed in, counted: kept only where a test reads them)
+            (self.dir / "bee-ruche__toy.signedout").unlink(missing_ok=True)
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
                "HIVE_CONTROLLER_ORIGIN": str(self.origin), **(more or {})}
         ran = subprocess.run([shutil.which("bash"), str(self.hive / "tools/hive/controller-run.sh"), *argv], env=env,
@@ -35719,6 +35721,80 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                 self.assertEqual(code, want, "an AI's other error keeps its code; a session that ended well is never read as signed out")
                 self.assertNotIn("not signed in", self.file("journal").splitlines()[-1])
                 self.assertNotIn("NOT SIGNED IN", self.file("replies").split("\n== ")[0])
+
+    def test_an_ai_not_signed_in_is_woken_less_often_and_the_person_told_once(self):
+        # (an AI not signed in fails at every tick until the person signs it in: after one such session the next waits half an
+        # hour, then an hour, two, four at most, the tick run all the same; a run held back calls no AI, writes one line in
+        # the journal and nothing in .replies, and the person is told once; the first session that is not refused forgets
+        # them, and so do another digest and the person's removing .signedout)
+        digest = self.digest()
+        state = self.dir / "bee-ruche__toy.signedout"
+        out = {"FAKE_AI_SAY": "Not logged in - Please run /login", "FAKE_AI_CODE": "1"}
+        code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=out)
+        self.assertEqual((code, len(self.told())), (2, 1), err)
+        count, at, given = state.read_text().split()
+        self.assertEqual((count, given), ("1", digest), "one session refused so, at this digest")
+        self.assertLessEqual(abs(int(at) - int(time.time())), 120, "the last one's time")
+        self.assertEqual(self.file("replies").count("NOT SIGNED IN"), 1, "the person told")
+        self.assertIn(f"remove {state} to wake it at the next tick", self.file("replies"), "and how to try at once")
+        replies, kept = self.file("replies"), state.read_text()
+        code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=out)
+        self.assertEqual((code, len(self.told())), (11, 1), "the next tick, within half an hour, calls no AI")
+        self.assertIn("the session's AI was not signed in at the last 1 sessions: this run woke none (it waits 1800 seconds from the last", err)
+        self.assertRegex(self.file("journal").splitlines()[-1],
+                         r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ run \(not woken: its AI was not signed in where the scheduler runs it, the last 1 sessions; "
+                         r"it waits 1800 seconds from the last; once it is signed in, remove .*bee-ruche__toy\.signedout to wake it at the next tick: "
+                         r"docs/controller\.md, \"The AI signed in, for the scheduler\"\)$", "one line in the journal")
+        self.assertEqual((self.file("replies"), state.read_text()), (replies, kept), "nothing in .replies, nothing counted")
+        self.assertFalse((self.dir / "bee-ruche__toy.session").exists(), "no lock taken")
+        # (the wait doubles with each session refused so, four hours at most; each one past its wait is counted, and the person
+        # is not told again)
+        for count, wait in ((1, 1800), (2, 3600), (3, 7200), (4, 14400), (5, 14400), (40, 14400)):
+            for ago, held in ((wait - 60, True), (wait + 60, False)):
+                with self.subTest(count=count, ago=ago):
+                    state.write_text(f"{count} {int(time.time()) - ago} {digest}\n")
+                    woken, kept = len(self.told()), state.read_text()
+                    code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=out)
+                    if held:
+                        self.assertEqual((code, len(self.told()) - woken), (11, 0), err)
+                        self.assertIn(f"this run woke none (it waits {wait} seconds from the last", err)
+                        self.assertEqual(state.read_text(), kept, "a run held back counts nothing")
+                    else:
+                        self.assertEqual((code, len(self.told()) - woken), (2, 1), err)
+                        self.assertEqual(state.read_text().split()[0::2], [str(count + 1), digest], "one more, counted")
+                        self.assertRegex(self.file("journal").splitlines()[-1], r" session \(its AI is not signed in where the scheduler runs it: ",
+                                         "its journal's line all the same")
+                    self.assertEqual(self.file("replies"), replies, "the person is not told again")
+        # (a time ahead of this machine's clock holds nothing back; another digest forgets the count, and tells the person)
+        state.write_text(f"3 {int(time.time()) + 3600} {digest}\n")
+        woken = len(self.told())
+        code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=out)
+        self.assertEqual((code, len(self.told()) - woken), (2, 1), "a clock set back never stops the controller")
+        self.assertEqual(self.file("replies"), replies)
+        state.write_text(f"3 {int(time.time())} {'0' * 64}\n")
+        code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=out)
+        self.assertEqual((code, len(self.told()) - woken), (2, 2), "another digest: woken at once")
+        self.assertEqual(state.read_text().split()[0::2], ["1", digest], "and counted from one")
+        self.assertEqual(self.file("replies").count("NOT SIGNED IN"), 2, "told again: the config changed")
+        # (the person removes .signedout once signed in: the next tick wakes it; a session not refused so forgets the count)
+        code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=out)
+        self.assertEqual((code, len(self.told()) - woken), (11, 2), err)
+        state.unlink()
+        code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True)
+        self.assertEqual((code, len(self.told()) - woken), (0, 3), "the file removed: woken at the next tick")
+        self.assertFalse(state.exists())
+        state.write_text(f"9 {int(time.time()) - 99999} {digest}\n")
+        for more, want in (({"FAKE_AI_CODE": "1"}, 1), ({"FAKE_AI_SAY": "CANNOT shell"}, 2), ({}, 0)):
+            with self.subTest(more=more):
+                code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=more)
+                self.assertEqual(code, want, err)
+                self.assertFalse(state.exists(), "the first session not refused so forgets the count")
+                state.write_text(f"9 {int(time.time()) - 99999} {digest}\n")
+        state.unlink()
+        told = self.file("replies").count("NOT SIGNED IN")
+        code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=out)
+        self.assertEqual((code, state.read_text().split()[0]), (2, "1"), "refused so again: counted from one")
+        self.assertEqual(self.file("replies").count("NOT SIGNED IN"), told + 1, "and the person told again, once")
 
     def test_the_sessions_last_line_is_its_journal_and_its_keys_told(self):
         # (real run 5: told to write its journal line, which its rules refused, the session wrote it by its edit tool with a
@@ -35953,6 +36029,18 @@ class TestTheControllerTool(unittest.TestCase):
         code, out, err = self.tool("show", self.P)
         self.assertEqual(code, 0, err)
         self.assertIn("That tick found work, and woke the session.\nBut the session's AI is NOT SIGNED IN where the scheduler runs it", out.replace("\r", ""))
+        # (and while controller-run.sh holds the sessions back, its count read, whatever the journal's last line: a run held
+        # back writes its own, and a tick with nothing to do none of controller-run.sh's)
+        state = self.dir / "bee-ruche__toy.signedout"
+        state.write_text(f"2 1700000000 {self.digest()}\n")
+        with open(self.dir / "bee-ruche__toy.journal", "a") as journal:
+            journal.write("2026-12-17T00:20:00Z run (not woken: its AI was not signed in where the scheduler runs it, the last 2 sessions; ...)\n")
+        code, out, err = self.tool("show", self.P)
+        self.assertEqual(code, 0, err)
+        self.assertIn("But the session's AI was NOT SIGNED IN where the scheduler runs it at the last 2 sessions", out)
+        self.assertIn(f"rm {state} wakes it at the next tick", out)
+        state.unlink()
+        self.assertNotIn("NOT SIGNED IN", self.tool("show", self.P)[1], "forgotten, and the journal's last line is no session's")
 
     def test_show_tells_a_tick_that_only_waited_and_reads_a_pace_of_08_as_eight(self):
         self.conf(pace_minutes="08")
@@ -35994,6 +36082,9 @@ class TestTheControllerTool(unittest.TestCase):
         (self.dir / "bee-ruche__toy.unjournaled").write_text(f"3 1700000000 {'e' * 40} {'0' * 64} 123 4\n")
         self.assertEqual(self.tool("retry", self.P, "accept:b5e06b132096", tty=False)[0], 0)
         self.assertFalse((self.dir / "bee-ruche__toy.unjournaled").exists(), "the sessions that told nothing, forgotten: the next tick wakes it")
+        (self.dir / "bee-ruche__toy.signedout").write_text(f"3 1700000000 {'0' * 64}\n")
+        self.assertEqual(self.tool("retry", self.P, "accept:b5e06b132096", tty=False)[0], 0)
+        self.assertFalse((self.dir / "bee-ruche__toy.signedout").exists(), "and those whose AI was not signed in: the next tick wakes it")
         for bad in ("accept", "Accept:x", "accept:x;rm", "accept:" + "a" * 81):
             with self.subTest(bad=bad):
                 self.assertEqual(self.tool("retry", self.P, bad, tty=False)[0], 2)
