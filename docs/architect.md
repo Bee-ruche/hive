@@ -18,7 +18,7 @@ to open.
 | --- | --- | --- | --- | --- |
 | 1. Does it fit? | A few questions on the work and how a machine could judge it | Whether to go on | 10 minutes | Asks, reads your repository, says plainly when the hive would cost more than the work |
 | 2. The judge | The judge chosen and written, its step and bounds measured | The goal, the kind of judge, the figures | 1 to 3 hours | Proposes the kind and its settings with a reason each, writes the files, runs the doctor and the measure |
-| 3. The files and the first run | The settings, the charter, the first tasks, the repository's settings, one run with your account as the only volunteer | Each default it proposes (one « oui » per step), what you click on GitHub's site | 1 to 2 hours, then a run | Writes and checks every file, prints the list of clicks, reads the run with you |
+| 3. The files and the first run | The settings, the charter, the first tasks, the repository's settings, one run with your account as the only volunteer | Each default it proposes (one « oui » per step), and one typed `yes` to the launch, in your own terminal | 1 to 2 hours, then a run | Writes and checks every file, prints the launch's line, reads the run with you |
 | 4. The controller | A tick on your machine that keeps the project moving, your standing orders, the watchdog | What it may do alone, the pace, the models | an hour or two, most of it the private check | Detects your machine, writes the config, proposes the orders, prints the scheduler's line for you to install |
 | 5. Opening | People join, or the project opens to any account | Whom to invite, or to open to any account | 15 minutes | Prepares the settings in one pull request you merge, and the line you share; invites and writes to no one |
 
@@ -71,8 +71,8 @@ add the line the installer prints, `echo 'export PATH="$HOME/.local/bin:$PATH"' 
 | --- | --- | --- | --- |
 | The doctor, the tally, a dry cut | yes | in the tool's container ("On Windows or macOS") | in the tool's container, not yet tried |
 | The cutter | yes | `tools/hive/cutter.sh` | `tools/hive/cutter.sh`, not yet tried |
-| The controller | yes, not yet tried on a real tick | its ticks run by hand in Git Bash; the Task Scheduler's entry not yet tried | not yet tried |
-| `hive measure` (step 2) | yes, with Docker (your account may reach it, as the `docker` group does) and root or `sudo -n` for its memory mounts | no: a Linux machine or a Linux virtual machine | no: the same |
+| The controller | yes, under cron (real ticks since December 2026) | its ticks run by hand in Git Bash; the Task Scheduler's entry not yet tried | not yet tried |
+| `hive measure` (step 2) | yes, with Docker (your account may reach it, as the `docker` group does) and root or `sudo -n` for its memory mounts | not on the machine itself: a Linux machine, or a privileged Linux container of your own with its own Docker (no script yet: your AI's guide, "5. Measuring", "Off Linux") | the same |
 
 ## Is the hive the right tool for this?
 
@@ -372,7 +372,12 @@ public, yours to type), pushes your published branch first and then the two othe
 repository's settings (`settings.sh`, above), waits for your judge check on the published branch, lifts the pause by
 a pull request of its own that changes that one line and nothing else (merged plainly once its check is green),
 brings the hive's branch forward to it, requires the check, starts the first run, and reads it all back. It prints the
-whole list before it asks; on a failure it stops, says what it did, and a second run does the rest.
+whole list before it asks; on a failure it stops, says what it did, and a second run does the rest. It takes most often
+under an hour, two at worst: four waits of 30 minutes at most (the check, the pause's pull request, the check once it
+is merged, the first run). Once it has set the settings, your published branch takes pull requests alone: a mend
+your AI makes after a stop there comes as a pull request from a branch `hive-pr/…`, which you merge, and then the same
+line again. It takes as published the branch your `hive/project.json` names (else `main`): `--published <branch>`
+names another, and `--check <name>` the judge check where its job is not called `judge`.
 
 ```bash
 bash ~/.hive/architect/tools/hive/launch.sh <owner/project> --clone <your clone>
@@ -387,10 +392,11 @@ and `hive.py doctor --network` says whether each account you list is old enough 
 the repository, which GitHub lets fork nothing of its own). Write the hive's commit into the caller, check
 with the doctor that it is on the hive's main (`hive-commit` must read OK), then take `"paused"` out, and merge your
 published branch into the hive's branch (it lacks the pin and the settings you just changed, as every later change of
-yours made on the published branch: section 9); fork the project with your account, and point your assistant at your
-fork as [join.md](join.md), "One task now, with your assistant", says (for a repository of your personal account, no
-fork: your assistant works in a clone of the project itself, as [join.md](join.md), "The project's owner, as its own
-bee", says). Start a run by hand ("Run workflow", or `gh workflow run hive.yml`) and read what it did. A
+yours made on the published branch: section 9). For a project of an organization, fork it with your account; for one
+of your personal account, no fork ([join.md](join.md), "The project's owner, as its own bee"). Your bee is then a new
+session of your AI, in an empty folder, where you paste [join.md](join.md)'s trusted line ("The trusted line") with
+your project's name: the same line as after the launch. Start a run by hand ("Run workflow", or `gh workflow run
+hive.yml --repo <owner/project>`) and read what it did. A
 judge that refuses your own honest work is mended before anyone else is asked in.
 
 ## 8. Inviting
@@ -833,7 +839,10 @@ memory, and is removed as it ends.
 
 **Not yet possible off Linux**, and what is missing:
 - `hive.py measure`: it starts the judge's own containers, so it needs Docker and root or `sudo` without a password
-  on the machine that runs it; the tool's container has neither. Run it on a Linux machine with Docker.
+  on the machine that runs it; the tool's container has neither. Run it on a Linux machine with Docker, or, as the
+  pilots' architects did in December 2026, in a Linux container of your own, privileged, that holds its own Docker
+  engine, on a fresh clone made inside it: no script of the hive's yet, and that container is no sandbox (it holds
+  Docker's whole machine). Your AI's guide, "5. Measuring", "Off Linux", says what to give it and what never.
 - A trusted account's cut duty (`hive duty` and its push to the account's fork): Linux only. The architect's own
   cutter runs anywhere Docker does: [`tools/hive/cutter.sh`](../tools/hive/cutter.sh) runs its read, its gate and its
   publication by a pull request ([cutter.md](cutter.md), "Where the cutter runs"; the cutter's guide, "On any machine

@@ -980,7 +980,8 @@ So the lead copies the id from the main branch of `Bee-ruche/hive` itself (its `
 code is: a `CODEOWNERS` line that names the project's maintainers for `.github/workflows/hive.yml`, with a ruleset on
 the published branch that requires a pull request and the code owners' review, so that no one changes the pin alone.
 A project with one maintainer and no second hand cannot meet that review without the maintainer's bypass: whether to
-keep it is the lead's choice (`.claude/skills/bee-architect/`, section 6, "One account alone, no second hand").
+keep it is the lead's choice: `settings.sh` sets none, and one added by hand on GitHub's site is replaced when it runs again
+([architect.md](architect.md), "6. The repository's settings", "Alone, with no second hand").
 
 **What the hive advises: `hive/pins.json`.** On the hive's main, `advised` names the oldest commit of main the hive still
 advises a project to pin: it moves forward when a change of main matters to projects that run (their run, their judge,

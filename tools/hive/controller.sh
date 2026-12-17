@@ -8,7 +8,8 @@
 #
 # set shows the change, asks the person's own yes, typed at their terminal (/dev/tty: an AI's shell, a schedule has none, and a
 # yes an AI relays is not one), has the tick's own rules check the new config (controller-tick.sh --print-digest), and writes it
-# only if they hold; it then prints the new digest and the schedule's command line that carries it. The schedule entry the
+# only if they hold; it then prints the new digest and the schedule's command line that carries it, and under cron the whole entry
+# for this machine with the one line that installs it (entry, below). The schedule entry the
 # person installed carries the old one, so a scheduled tick refuses with CANNOT conf until the person installs the new
 # entry (with the AI scheduler, a change of the scheduled task, which the app asks the person for): nothing repairs that
 # by itself. The controller's session never runs set: it is the person's, or their AI's at their word.
@@ -56,6 +57,63 @@ digest() {  # the tick's own reading: its digest line, or its CANNOT line and th
   return 2
 }
 
+# entry DIGEST: the schedule's entry for this machine, whole (docs/controller.md, "The schedule"), printed after the person's
+# yes as the digest is. In the os-scheduler mode, under cron (Linux, WSL, macOS): its time fields from the config's pace,
+# --path for the folders of docker and of the AI that cron's short PATH lacks, HIVE_IN_WSL=yes in WSL (the cutter's script
+# refuses WSL's bash otherwise), and the one line that installs it with no editor, in place of this project's earlier
+# entry (each set changes the digest). It installs nothing: the person runs that line. Elsewhere, where the doc gives it.
+entry() {
+  local mode pace fields hours run folder found folders="" paths="" odd="" wsl="" line safe='^[A-Za-z0-9/_.+-]+$' plain='^(~/|/)[A-Za-z0-9/_.+-]+$'
+  mode="$(grep -a -m 1 '^mode=' "$conf" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
+  [ "$mode" = os-scheduler ] || return 0
+  case "$(uname -s 2>/dev/null)" in
+    Linux|Darwin) ;;
+    *) echo "the entry: a task of Windows' Task Scheduler that runs the os-scheduler command above (docs/controller.md, \"The schedule\")"; return 0 ;;
+  esac
+  pace="$(grep -a -m 1 '^pace_minutes=' "$conf" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
+  [[ "$pace" =~ ^[0-9]{1,4}$ ]] && pace=$((10#$pace)) || pace=0
+  if [ "$pace" -ge 5 ] && [ "$pace" -lt 60 ] && [ $((60 % pace)) -eq 0 ]; then fields="*/$pace * * * *"
+  elif [ "$pace" -ge 60 ] && [ "$pace" -le 1440 ] && [ $((pace % 60)) -eq 0 ]; then
+    hours=$((pace / 60))
+    if [ "$hours" -eq 1 ]; then fields="0 * * * *"; elif [ "$hours" -eq 24 ]; then fields="0 0 * * *"; else fields="0 */$hours * * *"; fi
+  else
+    echo "cron: no even entry for a pace of $pace minutes: a pace that divides 60, or a whole number of hours (controller.sh set $project pace_minutes=<it>), or the minutes listed by hand (docs/controller.md, \"The schedule\")"
+    return 0
+  fi
+  # (the script by the controller's clone's own path, ~ as cron's shell reads it, where this is that clone)
+  run="$here/controller-run.sh"
+  [ "$here" != "$(cd "$HOME/.hive/controller/hive/tools/hive" 2>/dev/null && pwd -P)" ] || run="~/.hive/controller/hive/tools/hive/controller-run.sh"
+  # (the folders of docker and of the AI, as this terminal's PATH finds them, but those cron's own PATH holds)
+  found="$(grep -a -m 1 '^ai=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
+  [ -n "$found" ] || found="$(command -v claude 2>/dev/null)"
+  case "$found" in /*) ;; *) found=""; echo "(the AI: no ai= in the config and no claude on this PATH: its folder is not in the entry; add --path <its folder> where cron's PATH lacks it)" ;; esac
+  for folder in "$(dirname "$(command -v docker 2>/dev/null || echo .)")" "${found:+$(dirname "$found")}"; do
+    case "$folder" in /*) ;; *) continue ;; esac
+    case " $folders " in *" $folder "*) continue ;; esac
+    folders="$folders $folder"
+    case "$folder" in /usr/bin|/bin) continue ;; esac
+    if [[ "$folder" =~ $safe && ! "$folder" =~ : ]]; then paths="$paths --path $folder"; else odd="$odd $folder"; fi
+  done
+  if { [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || [ -e /proc/sys/fs/binfmt_misc/WSLInterop ]; }; then wsl="HIVE_IN_WSL=yes "; fi
+  line="$fields ${wsl}bash $run $project --digest $1$paths"
+  echo "the entry for cron (os-scheduler), every $pace minutes:"
+  echo "  $line"
+  [[ "$run" =~ $plain ]] || odd="$odd $run"
+  if [ -n "$odd" ]; then
+    echo "(a folder holds a space or a sign a cron line reads otherwise:$odd): write the entry by hand (crontab -e), with that folder"
+  else
+    echo "to install it in place of this project's earlier entry, with no editor, in a terminal of yours on this machine:"
+    echo "  (crontab -l 2>/dev/null | grep -v -F 'controller-run.sh $project '; echo '$line') | crontab -"
+  fi
+  if [ "$(uname -s 2>/dev/null)" = Linux ]; then
+    command -v crontab > /dev/null 2>&1 || echo "no crontab command on this machine: install cron first (on Ubuntu and in WSL: sudo apt install cron)"
+    if pgrep -x cron > /dev/null 2>&1 || pgrep -x crond > /dev/null 2>&1; then echo "cron runs on this machine."
+    else echo "cron does not seem to run on this machine, and the entry ticks only where it does: start it (sudo service cron start; with systemd: sudo systemctl enable --now cron)."; fi
+  fi
+  [ -z "$wsl" ] || echo "in WSL, cron ticks only while the distribution is awake (a terminal of it left open, or vmIdleTimeout=-1 in .wslconfig); or Windows' Task Scheduler entry that wakes it at each tick, not tried for real yet (docs/controller.md, \"The schedule\")."
+  return 0
+}
+
 case "$command" in
   digest)
     [ $# -eq 0 ] || stop "digest takes the project alone"
@@ -67,6 +125,7 @@ case "$command" in
     confirm "The digest of $conf and of the private check it names, for the schedule entry you install."
     printf 'digest %s\n' "$found"
     printf 'the schedule (os-scheduler): bash %s/controller-run.sh %s --digest %s\n' "$here" "$project" "$found"
+    entry "$found"
     printf 'the tick alone (ai-scheduler, step 0 of the prompt): bash %s %s --digest %s\n' "$tick" "$project" "$found"
     # (the ai-scheduler task's rules: the session's own, tools/hive/controller-settings.json's allow list, and the one rule
     # that file leaves out, the tick's, its step 0: the session controller-run.sh wakes never runs the tick)
@@ -149,6 +208,7 @@ case "$command" in
     echo "the scheduled tick now refuses (CANNOT conf) until the person puts the new digest in its entry:"
     printf '  os-scheduler: bash %s/controller-run.sh %s --digest %s\n' "$here" "$project" "$found"
     printf '  ai-scheduler: step 0 of the task'"'"'s prompt: bash %s %s --digest %s\n' "$tick" "$project" "$found"
+    entry "$found"
     echo "(to go back: mv $conf.previous $conf, and the old entry holds again; a private check changed: set it again, for your yes)" ;;
   release)  # (a commit a check failed or the reviewer held, which the person read: publish.sh may publish past it again)
     [ $# -eq 1 ] && [[ "$1" =~ ^[0-9a-f]{40}$ ]] || stop "release takes the commit, forty hexadecimal digits"
@@ -216,10 +276,10 @@ case "$command" in
       if [ -f "$check" ] && [ "$(file_sha256 "$check" 2>/dev/null)" = "${BASH_REMATCH[2]}" ]; then
         echo "Your private check is PROVEN: its self-test gave PASS on ${BASH_REMATCH[3]:0:12} and FAIL on a copy one digit wrong, at ${BASH_REMATCH[1]}, for the check as it is now (no need to run it again)."
       else
-        echo "Your private check's self-test record (${BASH_REMATCH[1]}) is of other bytes than the check the config names now: run its self-test again (bash $check --self-test <an accepted commit> <the published tip>)."
+        echo "Your private check's self-test record (${BASH_REMATCH[1]}) is of other bytes than the check the config names now: run its self-test again (bash $check --self-test <an accepted commit> <the published tip>, the line your AI gives you with both commits written in)."
       fi
     else
-      echo "Your private check is NOT PROVEN on this machine yet: run its self-test once, in your own terminal (bash $check --self-test <an accepted commit> <the published tip>)."
+      echo "Your private check is NOT PROVEN on this machine yet: run its self-test once, in your own terminal (bash $check --self-test <an accepted commit> <the published tip>, the line your AI gives you with both commits written in)."
     fi
     if [ -f "$base.seen/orders" ] && grep -q -x 'publish=no' "$base.seen/orders"; then
       echo "It publishes nothing alone (publish no), and its tick runs no private check. Once the check is proven, the way to publish is a pull request that sets \"publish\": \"yes\" in hive/controller.json, which you merge (the architect's guide, section 11, step 4); controller.sh release is only for a commit a check failed or the reviewer held, which you read."
