@@ -297,8 +297,9 @@ ORDER_ITEMS="publish:accept,publish,sync revert:accept cut:cut,backlog,stuck rec
 orders_untell() {  # the orders read now (.seen/orders) against those the last tick read (.orders-last, the tick's own record):
   # for each order that changed, the told keys of the items it governs (ORDER_ITEMS) are taken out of due's arguments,
   # written at once to .args, so that this very due names them DUE again (an acceptance told under publish no wakes the
-  # session, and the tick checks it, once publish is yes: no controller.sh retry needed). The record is written last: a
-  # tick that dies before keeps the old one, and the next tick sees the change again. No record yet: nothing taken out.
+  # session, and the tick checks it, once publish is yes: no controller.sh retry needed). The record is written first: one
+  # that cannot be written takes nothing out, and the journal says so, so that a fault never wakes the same items at every
+  # tick (the #181 read). No record yet (the first tick at a hive that holds this): nothing taken out.
   local line key value pair items="" changed="" word pending=0 kept="" untold=""
   [ ! -L "$notes.orders-last" ] || rm -f "$notes.orders-last"
   if [ -f "$notes.orders-last" ]; then
@@ -313,6 +314,12 @@ orders_untell() {  # the orders read now (.seen/orders) against those the last t
     done < <(head -n 32 "$notes.orders-last")
   fi
   items=" ${items//,/ } "
+  if ! put "$notes.orders-last" < "$base.seen/orders"; then
+    [ -z "$changed" ] || [ -L "$notes.journal" ] \
+      || printf '%s tick orders changed (%s) but %s could not be written: nothing taken out (controller.sh retry wakes an item)\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$changed" "$notes.orders-last" >> "$notes.journal"
+    return 0
+  fi
   if [ "$items" != "  " ]; then
     for word in $args; do  # (words of the shape .args was held to: no character a shell would expand)
       if [ "$word" = --told ]; then pending=1; continue; fi
@@ -325,11 +332,10 @@ orders_untell() {  # the orders read now (.seen/orders) against those the last t
     done
     if [ -n "$untold" ]; then
       args="$kept" TOLD_LINE="$kept"
-      printf '%s\n' "$args" | put "$notes.args" || return 0
+      printf '%s\n' "$args" | put "$notes.args"  # (due's NEXT writes them again after it, from these very arguments)
       [ -L "$notes.journal" ] || printf '%s tick orders changed (%s): told again to the session: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$changed" "$untold" >> "$notes.journal"
     fi
   fi
-  put "$notes.orders-last" < "$base.seen/orders"
 }
 
 private_check() {  # private_check COMMIT PUBLISHED: the private check (the very bytes the digest holds, $TICK_WORK/check) run on

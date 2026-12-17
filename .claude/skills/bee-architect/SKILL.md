@@ -1273,9 +1273,11 @@ install it.
    run spends once, before any tick. When both held, it records so, for those very bytes of the check
    (`~/.hive/controller/<owner>__<name>.check-proven`), and `bash ~/.hive/controller/hive/tools/hive/controller.sh show
    <owner/name>`, which you may run (it reads, and changes nothing), says « Your private check is PROVEN » while the check
-   is the one it proved: then the proof is made, and you never make it again, nor a wrong copy of your own. « NOT PROVEN »,
-   or a record of other bytes, is the person's self-test to run (again). The record is a guard against redoing it, not
-   the person's word: it stands for no « oui ». A controller whose hive (the advised commit) is older than this record
+   is the one it recorded. That record is a file any program of the machine could write: it is what the record says, not
+   the proof itself. Say to the person what it says (the time, the commit), and ask them to confirm, in their own words,
+   that they ran the self-test and saw it hold; on their yes, the proof is made, and you make none of your own (no wrong
+   copy of yours). « NOT PROVEN », or a record of other bytes, is the person's self-test to run (again). Neither the
+   record nor their confirmation is a « oui » to anything else. A controller whose hive (the advised commit) is older than this record
    keeps none, and its `show` says nothing of it: there, the self-test's own last line, `self-test: held`, in the person's
    terminal and said to you in this conversation, is the proof. A check copied from an older skeleton has no self-test:
    copy the skeleton again and fill it. A kind the skeleton does not yet serve (`docs/controller.md` says which) gets a check written by hand
@@ -1287,11 +1289,13 @@ install it.
    it first; for a project open to any account, strangers' work too), ask their « oui », and give them its merge
    command (they merge it, never you: a change of the orders). That pull request is the way to publish under a
    controller. While `publish` is `no`, the tick runs no private check, `publish.sh` refuses every commit
-   (`REFUSED … state=unchecked`, its words naming this pull request), and due's `accept`, `publish` and `sync` items say
+   (`REFUSED … state=orders-no`, its words naming this pull request; a commit checked and reviewed while `publish` was
+   `yes` too: a change back to `no` stops every publication at once), and due's `accept`, `publish` and `sync` items say
    the same: tell the person so, and propose this pull request, whenever publishing comes up. Never propose
    `controller.sh release` for it: release is the person's, at their terminal, for a commit a check failed or the
    reviewer held that they read, and it skips both. Once the person merges it, the next tick wakes the acceptances the
-   orders held by itself (no `controller.sh retry`; at an advised hive older than this, the person runs
+   orders held by itself (no `controller.sh retry`; at an advised hive older than this, and at the first tick of a hive
+   that holds it, which has no record yet of the orders before it, the person runs
    `controller.sh retry <owner/name> accept:<the key due gave>` once), checks the newest and, its check and its reviewer
    passing, publishes it. Without a check, `publish` stays `no` and every acceptance is told to the person.
 5. **The schedule**, in the cheapest mode the machine offers (`docs/controller.md`, "The schedule": the entries of

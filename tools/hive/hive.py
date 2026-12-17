@@ -15312,10 +15312,8 @@ DUE_HOWS = ("ok", "bound", "absent", "error")  # how an answer of --answers says
 # The hint of the items a publication is under the orders' publish no (docs/controller.md): the way to publish is the person's
 # pull request that sets publish yes, once the private check is proven; never controller.sh release, which is for a commit a
 # check failed or the reviewer held (trial 1: an AI proposed the release, which skips both the check and the reviewer).
-DUE_PUBLISH_NO = ("the orders say publish no: the controller publishes nothing alone, and its tick runs no private check. The way to publish: "
-                  "once the check is proven (its self-test, PASS then FAIL: controller.sh show says it), a pull request that sets publish yes in "
-                  "hive/controller.json, which the person merges (the architect's guide, section 11, step 4). Not controller.sh release: it is "
-                  "for a commit a check failed or the reviewer held, which the person read")
+DUE_PUBLISH_NO = ("Not controller.sh release (a held commit's): the orders say publish no, so nothing is checked or published alone. "
+                  "The way: a pull request that sets publish yes in hive/controller.json, once the check's self-test held, which the person merges")
 DUE_SYNC_NO = (" (the orders say publish no: the controller brings nothing in alone, and the person merges it; or the person sets publish yes, "
                "the architect's guide, section 11, step 4)")
 

@@ -239,16 +239,25 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
       *) line CANNOT publish "commit=$1 state=controller-unread" "GitHub did not say whether the project has a controller (hive/controller.json): try again" 2 ;;
     esac
   fi
+  # The orders first, as the last tick read them (.seen/orders, the tick's copy of hive/controller.json on the published
+  # branch): under publish no nothing is published here, whatever passes or releases are kept from before (the person's
+  # change back to no stops publications at once); orders not there, a link, or not read: nothing either, until a tick
+  # reads them (fail closed).
+  said=""
+  if [ -f "$base.seen/orders" ] && [ ! -L "$base.seen/orders" ]; then
+    said="$(head -c 4096 "$base.seen/orders" 2>/dev/null | tr -d '\r' | grep -x -E 'publish=(yes|no)')" || said=""
+  fi
+  case "$said" in
+    publish=yes) ;;
+    publish=no)
+      line REFUSED publish "commit=$1 state=orders-no" "Not controller.sh release, which is for a commit a check failed or the reviewer held, which the person read: the orders say publish no, so the controller checks and publishes nothing alone, whatever passed before. The way to publish: once the check's self-test held, a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges (the architect's guide, section 11, step 4)" 2 ;;
+    *)
+      line REFUSED publish "commit=$1 state=orders-unread" "the orders the controller's last tick read ($base.seen/orders) are not there or do not read: nothing is published until a tick has read them (the next tick)" 2 ;;
+  esac
   said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
   [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)
-  if ! [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]]; then
-    # (under publish no, as the last tick read the orders, no tick runs the check: « the next tick checks it » would be
-    # false, and the way to publish is the person's pull request on the orders, never a release of what nothing held)
-    if [ -f "$base.seen/orders" ] && [ ! -L "$base.seen/orders" ] && grep -q -x 'publish=no' "$base.seen/orders"; then
-      line REFUSED publish "commit=$1 state=unchecked" "the orders say publish no, so the controller's tick runs no private check and publishes nothing alone. The way to publish: once the check is proven (its self-test, PASS then FAIL: controller.sh show says it), a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges (the architect's guide, section 11, step 4). Not controller.sh release: it is for a commit a check failed or the reviewer held, which the person read" 2
-    fi
-    line REFUSED publish "commit=$1 state=unchecked" "the controller's tick holds no pass of the private check for this commit against the published tip: the next tick checks it" 2
-  fi
+  [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \
+    || line REFUSED publish "commit=$1 state=unchecked" "the controller's tick holds no pass of the private check for this commit against the published tip: the next tick checks it" 2
   said=""; [ ! -f "$base.reviewed/$1" ] || IFS= read -r said < "$base.reviewed/$1"
   [ ! -e "$base.released/$1" ] || said="pass ok"
   [ "$said" = "pass ok" ] || line REFUSED publish "commit=$1 state=unreviewed" "the reviewer has not passed this commit (role.sh reviewer)" 2

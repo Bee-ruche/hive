@@ -152,7 +152,10 @@ when the orders a tick reads differ from those the tick before read (`.orders-la
 order governs (`publish`: `accept`, `publish`, `sync`; `revert`: `accept`; `cut`: `cut`, `backlog`, `stuck`;
 `recut_released`: `released`; `records_cross` and `regressions`: `backlog`, `stuck`, `released`; `pin`, `measure`,
 `report`: their own item) are taken out of due's arguments in that very tick, which says so in its journal (« orders
-changed »): an acceptance told under `publish` no is checked, and wakes the session, once a merged change says yes. Only a key of a `DUE` line of the tick
+changed »): an acceptance told under `publish` no is checked, and wakes the session, once a merged change says yes. The
+record is written before the keys are taken out: one that cannot be written takes nothing out, and the journal says so
+(« orders changed … not written »), so that a fault never wakes the same items at every tick. A tick with no record yet
+(the first at a hive that holds this) takes nothing out: a change of the orders made before it needs `controller.sh retry`. Only a key of a `DUE` line of the tick
 that woke this session is queued: one the session gives that was in none (an item to come, which a project's text could
 steer it to hold) is journaled as not held. The last line is read from what the session wrote on its output, never its
 errors, which `.replies` keeps apart; the journal's line is made of the items as read, and a failed key is kept with the
@@ -411,10 +414,12 @@ commit (`PASS ok`), then on a copy one digit wrong of a unit's file the commit c
 clone, pushed nowhere (`FAIL unit-differs`). When both held it writes one line, by a rename, to
 `<owner>__<name>.check-proven` (`proven at=<time> check=<the SHA-256 of the check's bytes> commit=… published=… wrong=…`),
 and a self-test that fails takes it out. `controller.sh show` reads it against the check the config names now: « PROVEN »
-while the bytes are those it proved, so that no later session makes the proof again; « NOT PROVEN » otherwise. It is a
-guard against redoing work and against error, never the person's word: the pull request that sets `publish` yes stays
+while the bytes are those it recorded; « NOT PROVEN » otherwise. Any program of the machine could write that file: it is
+what the record says, which the person's AI tells them, asking them to confirm they ran the self-test, so that no later
+session makes the proof again on its own. It is a guard against redoing work and against error, never the person's word: the pull request that sets `publish` yes stays
 theirs to merge (the architect's guide, section 11, step 4). While `publish` is `no`, the tick runs no check at all, and
-`publish.sh` refuses every commit (`REFUSED … state=unchecked`, its hint naming that pull request).
+`publish.sh` refuses every commit (`REFUSED … state=orders-no`, its hint naming that pull request), passes kept from
+before included.
 
 Left unfilled, the check says `CANNOT not-filled`. The judge itself does not run off Linux: it mounts memory file systems,
 as root or through `sudo -n`. So the check is built around the project's own sandbox, as its bees' check is, with what
@@ -558,7 +563,9 @@ GitHub itself holds; it is an advanced option of the settings guide (`docs/setti
 the controller"), never a default, and the bootstrap does not ask for it.
 
 **The publication gate.** Where the controller runs the project on this machine (its config there), `publish.sh` opens
-or merges a publication only for a commit whose private check the tick passed against the published tip (`.checked/`)
+or merges a publication only while the orders the last tick read (`.seen/orders`) say `publish` yes (`no`: `REFUSED
+state=orders-no`, whatever passes are kept, so that the person's change back to `no` stops publications at once; orders
+not there or not read: `REFUSED state=orders-unread`, until a tick reads them), and only for a commit whose private check the tick passed against the published tip (`.checked/`)
 and that the reviewer passed (`.reviewed/<commit>`, written by `role.sh`), and none whose range holds a commit a check
 failed or the reviewer held (`PERSON state=fail|held held=<commit>`): a held commit stays held until the person reads it
 and releases it, at their terminal: `bash ~/.hive/controller/hive/tools/hive/controller.sh release <owner/name> <commit>`

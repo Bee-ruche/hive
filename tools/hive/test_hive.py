@@ -28150,17 +28150,21 @@ class TestTheDoctorAndTheMembers(Base):
         copy = Path(self.tmp.name) / "steered-copy"
         shutil.copytree(clone, copy, symlinks=True)
         fired = lambda: marker.exists() and (marker.unlink() or True)  # noqa: E731
-        for command in (("status", "--porcelain"), ("update-ref", "refs/heads/probe", "HEAD")):
-            with self.subTest(command=command[0]):
-                subprocess.run(["git", "-C", str(copy), *command], capture_output=True, timeout=60, env={**os.environ, "GIT_OPTIONAL_LOCKS": "1"})
+        # (each update-ref makes a ref of its own: an update to what a ref already holds may run no hook at all, and the helper's
+        # « fires nothing » would hold for no reason; every git_raw is held to its exit code, which it does not raise on)
+        for plain, helper in ((("status", "--porcelain"), ("status", "--porcelain")),
+                              (("update-ref", "refs/heads/probe", "HEAD"), ("update-ref", "refs/heads/probe-helper", "HEAD"))):
+            with self.subTest(command=plain[0]):
+                subprocess.run(["git", "-C", str(copy), *plain], capture_output=True, timeout=60, env={**os.environ, "GIT_OPTIONAL_LOCKS": "1"})
                 self.assertTrue(fired(), "the plant fires for a plain git: the control")
-                hive.git_raw(copy, *command)
+                self.assertEqual(hive.git_raw(copy, *helper).returncode, 0)
                 self.assertFalse(fired(), "the helper's git fires nothing")
+        self.assertTrue(sh("git", "rev-parse", "--verify", "refs/heads/probe-helper", cwd=copy).stdout.strip(), "the helper's update-ref made its ref")
         for guard, command in (("core.fsmonitor=false", ("status", "--porcelain")), ("core.hooksPath=/dev/null", ("update-ref", "refs/heads/probe2", "HEAD"))):
             with self.subTest(guard=guard):
                 at = hive.GIT_BASE.index(guard)
                 with mock.patch.object(hive, "GIT_BASE", hive.GIT_BASE[:at - 1] + hive.GIT_BASE[at + 1:]):
-                    hive.git_raw(copy, *command)
+                    self.assertEqual(hive.git_raw(copy, *command).returncode, 0)
                 self.assertTrue(fired(), f"without {guard}, the helper's git fires the plant: that guard is what holds")
         # No published branch named (refs/remotes/origin/HEAD): unknown, never the clone's own HEAD taken for it.
         other = self.clone()
@@ -31280,6 +31284,18 @@ class TestWhatIsDue(Base):
                     self.assertEqual(hint(told, "HELD", "accept"), hive.DUE_PUBLISH_NO, "told, it still says the way")
         for said in ("pull request that sets publish yes", "the person merges", "Not controller.sh release"):
             self.assertIn(said, hive.DUE_PUBLISH_NO)
+        # (the #181 read: on the accept line, a long task id cut the hint at LINE_MOST, and « not controller.sh release » went
+        # first. It leads now, and the whole hint holds beside the longest fields due prints whole)
+        self.assertTrue(hive.DUE_PUBLISH_NO.startswith("Not controller.sh release"))
+        for length in (100, hive.DUE_FIELD_MOST, 400):
+            with self.subTest(task=length):
+                out = io.StringIO()
+                with mock.patch("sys.stdout", out):
+                    hive.DueOut([]).say("DUE", "accept", [("task", "t" * length), ("commit", "a" * 40), ("line", 9999999), ("pending", 9999)],
+                                        hive.DUE_PUBLISH_NO, key="accept:" + "a" * 12)
+                printed = out.getvalue().rstrip("\n")
+                self.assertLessEqual(len(printed), hive.LINE_MOST)
+                self.assertTrue(printed.endswith(": " + hive.DUE_PUBLISH_NO), printed)
         fixture = (REGISTRY / "tools/hive/controller-fixtures/accept-held.out").read_text()
         self.assertEqual(re.search(r"(?m)^DUE accept [^:]*: (.*)$", fixture.replace("accept:", "accept;")).group(1), hive.DUE_PUBLISH_NO,
                          "the fixture the table is rehearsed on says due's own words")
@@ -31883,7 +31899,7 @@ sys.exit(done.returncode)
                 f"GET repos/{self.P}/actions/runs?head_sha={head}&event=pull_request&branch=publish/{head}&per_page=100&page=1": checks if checks is not None else {
                     "total_count": 1, "workflow_runs": [{**self.own_run(), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 1}]}}
 
-    def publish(self, world, *argv, gh=True, trace=False, controller=None):
+    def publish(self, world, *argv, gh=True, trace=False, controller=None, link=None):
         """(exit code, what it printed, the questions gh was asked) of one call; `controller`: files of a controller that
         runs the project on this machine ({name under ~/.hive/controller/: text})."""
         folder = Path(tempfile.mkdtemp(prefix="publish-step-"))
@@ -31891,6 +31907,8 @@ sys.exit(done.returncode)
         for name, text in (controller or {}).items():
             (folder / ".hive/controller" / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / ".hive/controller" / name).write_text(text)
+        if link:  # (a link planted at a name of the controller's: (name, target))
+            (folder / ".hive/controller" / link[0]).symlink_to(link[1])
         (folder / "bin").mkdir()
         if gh:
             (folder / "bin/gh").write_text(self.GH)
@@ -31933,7 +31951,7 @@ sys.exit(done.returncode)
         S, PT, other = self.S, self.PT, "4" * 40
         world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 2,
                                                                         "commits": [{"sha": other}, {"sha": S}]}})
-        conf = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n"}
+        conf = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n", "bee-ruche__toy.seen/orders": "publish=yes\nrevert=yes\n"}
         checked = {f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n"}
         reviewed = {f"bee-ruche__toy.reviewed/{S}": "pass ok\n"}
         for files, expected in (({}, f"OPENED publish pr=40 commit={S}"),
@@ -31964,24 +31982,40 @@ sys.exit(done.returncode)
         self.assertEqual(self.publish(unanswered, "--project", self.P, "--sha", S)[1].split(":")[0],
                          f"CANNOT publish commit={S} state=controller-unread", "GitHub not saying whether there is a controller: no publication")
 
-    def test_under_publish_no_its_refusal_names_the_pull_request_that_sets_publish_yes_never_a_release(self):
-        """Trial 1: under the orders' publish no the tick runs no private check, so « the next tick checks it » was false,
-        and the architect's AI proposed controller.sh release, which skips the check and the reviewer. The refusal says the
-        way: the person's pull request that sets publish yes, once the check is proven."""
-        S = self.S
-        world = self.world(**{f"GET repos/{self.P}/compare/{self.PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 1,
+    def test_under_publish_no_nothing_is_published_whatever_passed_and_the_refusal_names_the_pull_request(self):
+        """Trial 1: under the orders' publish no the tick runs no private check, and the architect's AI proposed controller.sh
+        release. And (the #181 read, HIGH) a commit checked and reviewed while publish was yes stayed publishable once the
+        person set publish back to no: a woken session could publish it. Under publish no, as the last tick read the orders,
+        publish.sh refuses first, whatever passes and releases are kept, and its words name the pull request that sets
+        publish yes; orders not there, a link or not read: refused too (fail closed)."""
+        S, PT = self.S, self.PT
+        world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 1,
                                                                              "commits": [{"sha": S}]}})
-        conf = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n"}
-        for orders, named in (("publish=no\nrevert=yes\n", True), ("publish=yes\nrevert=yes\n", False), (None, False)):
-            with self.subTest(orders=orders):
-                files = {**conf, **({"bee-ruche__toy.seen/orders": orders} if orders is not None else {})}
-                code, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller=files)
-                self.assertEqual((code, said.split(":")[0]), (2, f"REFUSED publish commit={S} state=unchecked"), said)
-                self.assertEqual("a pull request that sets \"publish\": \"yes\" in hive/controller.json" in said, named, said)
-                self.assertEqual("the next tick checks it" in said, not named, "never a promise no tick keeps")
-                if named:
-                    self.assertIn("Not controller.sh release: it is for a commit a check failed or the reviewer held", said)
-                self.assertEqual(self.writes(asked), [], "nothing opened")
+        passed = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n", f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n",
+                  f"bee-ruche__toy.reviewed/{S}": "pass ok\n"}
+        for orders, state in (("publish=no\nrevert=yes\n", "orders-no"), (None, "orders-unread"), ("revert=yes\n", "orders-unread"),
+                              ("publish=yes\npublish=no\n", "orders-unread"), ("publish=maybe\n", "orders-unread")):
+            for released in (False, True):
+                with self.subTest(orders=orders, released=released):
+                    files = {**passed, **({"bee-ruche__toy.seen/orders": orders} if orders is not None else {}),
+                             **({f"bee-ruche__toy.released/{S}": ""} if released else {})}
+                    for merge in ((), ("--merge",)):
+                        code, said, asked = self.publish(world, "--project", self.P, "--sha", S, *merge, controller=files)
+                        self.assertEqual((code, said.split(":")[0]), (2, f"REFUSED publish commit={S} state={state}"), said)
+                        self.assertEqual(self.writes(asked), [], "nothing opened, nothing merged")
+                    if state == "orders-no":
+                        self.assertTrue(said.split(": ", 1)[1].startswith("Not controller.sh release"), "its first words, whatever cuts the line")
+                        self.assertIn("a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges", said)
+                        self.assertNotIn("the next tick checks it", said, "never a promise no tick keeps")
+        code, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller={**passed, "bee-ruche__toy.seen/orders": "publish=yes\n"})
+        self.assertEqual(said.split(":")[0], f"OPENED publish pr=40 commit={S}", "the same passes, under publish yes: published")
+        # (a link planted at the orders' name is no orders)
+        planted = Path(tempfile.mkdtemp(prefix="planted-")) / "orders"
+        self.addCleanup(shutil.rmtree, planted.parent, True)
+        planted.write_text("publish=yes\n")
+        code, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller={**passed, "bee-ruche__toy.seen/link": ""},
+                                         link=("bee-ruche__toy.seen/orders", planted))
+        self.assertEqual(said.split(":")[0], f"REFUSED publish commit={S} state=orders-unread", said)
 
     def test_it_opens_the_branch_and_the_pull_request_at_the_commit_given(self):
         code, said, asked = self.publish(self.world(), "--project", self.P, "--sha", self.S)
@@ -33128,6 +33162,13 @@ print(json.dumps({"asked": path}))
         taken = set(re.findall(r"\b([a-z_]+:[a-z]+)(?=[|)])", re.search(r'case "\$key:\$value" in.*?esac', controller, re.S).group(0)))
         self.assertEqual(taken, {f"{key}:{value}" for key, values in hive.CONTROLLER_ORDERS.items() for value in values})
         self.assertIn(f'[ "$value" -le {hive.CONTROLLER_ALARM[2]} ]', controller)
+        # (and the least: a whole number from 1, ^[1-9], in the tick and in the watchdog, which reads the same file)
+        self.assertEqual(hive.CONTROLLER_ALARM[1], 1, "the patterns below take no 0")
+        self.assertIn('alarm_hours:*) [[ "$value" =~ ^[1-9][0-9]{0,2}$ ]]', controller)
+        watchdog = (REGISTRY / "tools/hive/watchdog.sh").read_text()
+        self.assertIn(f"elif type(hours) is int and {hive.CONTROLLER_ALARM[1]} <= hours <= int(sys.argv[2]):", watchdog)
+        self.assertIn('if [[ "$got" =~ ^[1-9][0-9]{0,2}$ ]]; then HOURS="$got"', watchdog)
+        self.assertRegex(watchdog, rf"(?m)^HOURS={hive.CONTROLLER_ALARM[0]} HOURS_MOST={hive.CONTROLLER_ALARM[2]} ")
         # (every word the private check's skeleton may say is one the tick takes: CHECK_PASSES, CHECK_FAILS, CHECK_CANNOTS)
         skeleton = (REGISTRY / "tools/hive/private-check.sh").read_text()
         lists = {kind: set(re.search(rf'^CHECK_{kind}="([a-z|-]+)"', controller, re.M).group(1).split("|")) for kind in ("PASSES", "FAILS", "CANNOTS")}
@@ -33367,6 +33408,38 @@ print("{}")
         self.assertEqual((self.tmp / "due.log").read_text().count("--daily"), 1, "once a day")
         self.assertEqual(len(self.file("journal").splitlines()), 2)
         self.assertEqual({entry["args"][3] for entry in map(json.loads, (self.tmp / "gh.log").read_text().splitlines())}, {"user"})
+
+    def test_a_record_of_the_orders_that_cannot_be_written_takes_nothing_out(self):
+        """The #181 read: had .orders-last never been written, every tick would see the same change and wake the same items
+        again. The record is written first: one that cannot be written takes nothing out, and the journal says so. Run on
+        the tick's own orders_untell, its record's writer made to fail (no file can be made to fail it whole otherwise)."""
+        tick = self.SCRIPT.read_text()
+        function = re.search(r"^orders_untell\(\) \{.*?^\}\n", tick, re.M | re.S).group(0)
+        items = re.search(r'^ORDER_ITEMS="[^"]*"$', tick, re.M).group(0)
+        notes = self.dir / "bee-ruche__toy"
+        (self.dir / "bee-ruche__toy.seen").mkdir()
+        (self.dir / "bee-ruche__toy.seen/orders").write_text("publish=yes\ncut=yes\n")
+        (self.dir / "bee-ruche__toy.orders-last").write_text("publish=no\ncut=yes\n")
+        accept = "accept:" + "a" * 12
+        script = (f"{items}\n{function}\n"
+                  'put() { case "$1" in *.orders-last) return 1 ;; *) cat > "$1" ;; esac; }\n'
+                  f'notes="$1" base="$1" args="--since 7 --told {accept} --told pin:x" TOLD_LINE="$args"\n'
+                  'orders_untell; printf "%s\\n" "$args"')
+        for fails in (True, False):
+            with self.subTest(fails=fails):
+                body = script if fails else script.replace("*.orders-last) return 1 ;; ", "")
+                ran = subprocess.run([shutil.which("bash"), "-c", body, "-", str(notes)], capture_output=True, text=True, timeout=30)
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                journal = self.file("journal") or ""
+                if fails:
+                    self.assertEqual(ran.stdout, f"--since 7 --told {accept} --told pin:x\n", "nothing taken out")
+                    self.assertRegex(journal, r"tick orders changed \(publish\) but \S+orders-last could not be written: nothing taken out")
+                    self.assertIsNone(self.file("args"))
+                else:
+                    self.assertEqual(ran.stdout, "--since 7 --told pin:x\n")
+                    self.assertEqual(self.file("orders-last"), "publish=yes\ncut=yes\n")
+                    self.assertEqual(self.file("args"), "--since 7 --told pin:x\n")
+                    self.assertIn(f"told again to the session: {accept}", journal)
 
     def test_a_change_of_the_orders_wakes_the_items_they_held_in_that_very_tick(self):
         """Trial 1: an acceptance told under publish no stayed told once publish became yes, until controller.sh retry. The
