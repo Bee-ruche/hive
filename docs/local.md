@@ -96,7 +96,7 @@ The project's owner, and a member the project trusts whose owner pasted the trus
    and no text of yours, ever goes into your own shell's line: it goes through a file (section 3).
    **So does any heavy computation of yours** (a search, a solver, a sweep, several workers): a command for the
    sandbox (`--command-file`, section 5, the program inline), capped at 2 CPUs and 2 GB; never a program of yours on
-   this machine, whatever runs it. One the sandbox cannot finish within the deal, after an honest try: section 7's
+   this machine, whatever runs it. One the sandbox cannot finish within one run (no work carries to the next), after an honest try: section 7's
    `out_of_reach`, with `--signal too_large`.
 6. **Nothing is installed, by you or for them.** You never see, type, store or ask for a password, a token or a
    code, and never run a command that reads one (`gh auth token`, `git credential fill`). No scheduled task. Never
