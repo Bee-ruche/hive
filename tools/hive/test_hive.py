@@ -34735,6 +34735,7 @@ class TestTheRevert(unittest.TestCase):
         self.bin.mkdir()
         (self.bin / "gh").write_text(TestThePublishStep.GH)
         os.chmod(self.bin / "gh", 0o755)
+        quick_sleep(self.bin)  # (bounded_group's rounds: each question to gh bounded, none costing a whole second)
         no_timeout(self.bin)
         self.addCleanup(lambda: self.assertFalse((self.tmp / "timeout-called").exists(), "revert.sh called GNU's timeout, which macOS lacks"))
         sh("git", "init", "--quiet", "--bare", "-b", "stable", str(self.upstream), cwd=self.tmp)
@@ -34829,7 +34830,6 @@ class TestTheRevert(unittest.TestCase):
         """As publish.sh's: each question to gh bounded (bounded.sh), GitHub that does not answer now (a server's error, no
         network, a rate limit, gh past its bound) a WAIT (11), asked again at the next call; its plain refusal (HTTP 4xx) a
         CANNOT (2), which the session tells as failed."""
-        quick_sleep(self.bin)  # (bounded_group's rounds: gh's bound of 120 rounds kept in a few seconds)
         S = self.accepted
         waits = f"WAIT revert commit={S} state=unanswered: GitHub did not answer now: nothing more done; call again at the next tick"
         for answer, want in (({"__error__": "gh: Server Error (HTTP 502)"}, (11, waits)), ({"__error__": "error connecting to api.github.com"}, (11, waits)),
@@ -35447,14 +35447,27 @@ echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
 
     @unittest.skipIf(sys.platform == "win32", "bash's pids are read by a Python of bash's own (MSYS2, Cygwin)")
     def test_stopped_it_stops_its_ai_and_its_notes_container(self):
-        """controller-run.sh kills the session's process group at its bound; the role's AI and the notes' container run in
-        process groups of role.sh's own (bounded_group), which that kill never reaches, and a container lives on in Docker
-        whatever ends its client. role.sh, sent TERM, INT or HUP, stops them itself, then says CANNOT."""
+        """controller-run.sh kills the session's process group at its bound, TERM then KILL a second later; the role's AI and
+        the notes' container run in process groups of role.sh's own (bounded_group), which that kill never reaches, and a
+        container lives on in Docker whatever ends its client. role.sh, sent TERM, INT or HUP, stops them itself (the group
+        running, and the container by its name, in a group of their own that outlives a KILL of role.sh's), and first says
+        CANNOT, keeps what the role was given and takes its folder away."""
         (self.home / ".hive/controller/bee-ruche__toy.conf").write_text("ai=ai\naccount=toy-architect\n")
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp)}
-        def start(argv, more=None):
+        roles = self.home / ".hive/controller/bee-ruche__toy.roles"
+        said = "CANNOT role {}: it was stopped before its answer (what it ran, stopped with it)"
+        def start(argv, more=None):  # (role.sh leading a process group of its own, as the session leads its own)
             return subprocess.Popen([shutil.which("bash"), str(self.hive_dir / "tools/hive/role.sh"), *argv], env={**env, **(more or {})},
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        def stop(ran, how):
+            if how == "group":  # (as controller-run.sh's kill_group: the whole group, TERM, then KILL a second later)
+                os.killpg(ran.pid, signal.SIGTERM)
+                time.sleep(1)
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(ran.pid, signal.SIGKILL)
+            else:
+                ran.send_signal(how)
+            return ran.communicate(timeout=90)[0]
         def until(test, within=30):
             deadline = time.monotonic() + within
             while not test() and time.monotonic() < deadline:
@@ -35465,32 +35478,33 @@ echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
         pin = ("pin-reader", "--project", self.P, "--from", self.F, "--to", self.T, "--why", "hole", "--pin", "ask")
         # (INT too, by its trap; not sent here: a runner started in the background hands its children INT ignored, which no
         # trap of bash's then takes)
-        for sent in (signal.SIGTERM, signal.SIGHUP):
-            with self.subTest(signal=sent):
+        for how in ("group", signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(how=how):
                 (self.tmp / "ai-pids").unlink(missing_ok=True)
                 ran = start(pin)
                 self.assertTrue(until(lambda: (self.tmp / "ai-pids").exists() and (self.tmp / "ai-pids").read_text().strip()), "the AI started")
                 pids = [int(p) for p in (self.tmp / "ai-pids").read_text().split()]
                 started = time.monotonic()
-                ran.send_signal(sent)
-                out, _ = ran.communicate(timeout=60)
-                self.assertLess(time.monotonic() - started, 20)
-                self.assertEqual((ran.returncode, out.strip()), (2, "CANNOT role pin-reader: it was stopped before its answer (what it ran, stopped with it)"))
+                out = stop(ran, how)
+                self.assertLess(time.monotonic() - started, 30)
+                self.assertEqual(out.strip(), said.format("pin-reader"))
+                self.assertIn(ran.returncode, (2, -signal.SIGKILL) if how == "group" else (2,))
                 for pid in pids:
                     self.assertTrue(TestTheBound.gone(pid), "the AI, and what it started, stopped with role.sh")
+                self.assertEqual(sorted(p.name for p in roles.iterdir()), ["last-pin-reader"], "its folder taken away, its inputs kept")
         # (the notes' container: its client's group stopped, and the container itself killed by its name)
-        ran = start(("reviewer", "--project", self.P, "--commit", self.C), more={"FAKE_NOTES_SLEEP": "60"})
-        self.assertTrue(until(lambda: any(c[:1] == ["run"] for c in self.docker_calls())), "the notes' container started")
-        ran.terminate()
-        out, _ = ran.communicate(timeout=60)
-        self.assertEqual((ran.returncode, out.strip()), (2, "CANNOT role reviewer: it was stopped before its answer (what it ran, stopped with it)"))
-        calls = self.docker_calls()
-        run = [call for call in calls if call[:1] == ["run"]][-1]
-        name = run[run.index("--name") + 1]
-        self.assertIn(["kill", name], calls)
-        self.assertIn(["rm", "-f", name], calls)
-        self.assertFalse((self.tmp / "asked").exists(), "no AI run")
-        self.assertTrue((self.home / ".hive/controller/bee-ruche__toy.roles/last-reviewer").is_dir(), "what it was given, kept for the person")
+        for how in ("group", signal.SIGTERM):
+            with self.subTest(notes=how):
+                (self.tmp / "docker.log").unlink(missing_ok=True)
+                ran = start(("reviewer", "--project", self.P, "--commit", self.C), more={"FAKE_NOTES_SLEEP": "60"})
+                self.assertTrue(until(lambda: any(c[:1] == ["run"] for c in self.docker_calls())), "the notes' container started")
+                self.assertEqual(stop(ran, how).strip(), said.format("reviewer"))
+                run = [call for call in self.docker_calls() if call[:1] == ["run"]][-1]
+                name = run[run.index("--name") + 1]
+                self.assertTrue(until(lambda: ["rm", "-f", name] in self.docker_calls(), within=20), self.docker_calls())
+                self.assertIn(["kill", name], self.docker_calls())
+                self.assertFalse((self.tmp / "asked").exists(), "no AI run")
+                self.assertTrue((roles / "last-reviewer").is_dir(), "what it was given, kept for the person")
 
     def test_cutter_sh_run_as_the_role_takes_its_project_and_its_work_folders_files_alone(self):
         """Whatever the cutter's session was told: cutter.sh, under role.sh's HIVE_ROLE_PROJECT and HIVE_ROLE_WORK, refuses

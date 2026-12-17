@@ -147,7 +147,8 @@ stop_them() {  # stop_them GROUP CONTAINER: the group killed whole, the containe
   [ -z "$1" ] || kill_group "$1"
   [ -z "$2" ] || { docker kill "$2"; docker rm -f "$2"; } > /dev/null 2>&1
 }
-stopped() {
+stopped() {  # (in this order: the session's KILL may end role.sh a second after its TERM, while it waits on stop_them, which
+  # then goes on alone: its line, its inputs kept and its marks taken away first)
   local group_="${!:-}"
   trap '' TERM INT HUP PIPE
   if [ -n "$running_" ] && [[ "$group_" =~ ^[1-9][0-9]{0,19}$ ]] && [ "$group_" != "$before_" ]; then
@@ -155,9 +156,13 @@ stopped() {
   else
     group_=""
   fi
-  [ -z "$group_$container_" ] || bounded_group 60 stop_them "$group_" "$container_" < /dev/null > /dev/null 2>&1 5>&-
   exec 1>&5 2> /dev/null
-  cannot "it was stopped before its answer (what it ran, stopped with it)"
+  printf 'CANNOT role %s: %s\n' "$role" "it was stopped before its answer (what it ran, stopped with it)"
+  [ -z "${role_mark:-}" ] || rm -f "$role_mark"
+  keep_the_inputs
+  rm -rf "$work" 2> /dev/null  # (again after stop_them, by the EXIT trap: on Windows a program still running holds it)
+  [ -z "$group_$container_" ] || bounded_group 60 stop_them "$group_" "$container_" < /dev/null > /dev/null 2>&1 5>&-
+  exit 2
 }
 trap stopped TERM INT HUP
 bounded() { held_group "$@" < /dev/null; }  # bounded SECONDS COMMAND…: the command, its input none, killed past SECONDS (124)
