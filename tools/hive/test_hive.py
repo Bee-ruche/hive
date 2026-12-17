@@ -6974,7 +6974,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"LOGIN {WHO}",
     r"UPSTREAM upstream/[A-Za-z0-9._/-]+",
     r"NOTE this fork holds (\.claude/settings\.json|\.claude/settings\.local\.json|\.mcp\.json|\.cursor|\.claude/skills|\.claude/agents|\.claude/commands|GEMINI\.md|\.gemini|\.vscode) at its root: your tool may "
-    r"already have run something from it\. Stop, and tell the user\.",
+    r"already have run something from it\. Stop, and tell the user: (the project itself holds it \(its architect takes it out: the doctor's tool-files\)"
+    r"|the project does not hold it \(the fork's own: the user may take it out of the fork\))\.",
     rf"ASK: you hold no task\. If this worker runs at least every [0-9]+ hours, ask for one: hive\.py ready --project Bee-ruche/toy {WHOSE}{AGAIN}",
     rf"ASK-UNANSWERED since {INSTANT}: the hive has not dealt you a task for 6 hours: stop, do not ask again in this run, tell the user",
     r"WAIT: the project is paused: the hive deals nothing and judges nothing for now",
@@ -7588,7 +7589,7 @@ class TestVolunteerSide(Volunteer):
         self.assertEqual((code, len(notes)), (0, 4), text)
         for name in (".claude/settings.json", ".mcp.json", ".cursor", ".claude/skills"):
             self.assertIn(f"NOTE this fork holds {name} at its root: your tool may already have run something from it. Stop, and tell "
-                          "the user.", notes)
+                          "the user: the project does not hold it (the fork's own: the user may take it out of the fork).", notes)
         # A fork's own skill, agent or command is offered by the session under its own name (a .claude/skills/bee-worker
         # beside the guide's): each is noted, and so are the other tools' instructions and settings, at the root alone.
         for name, noted in ((".claude/skills/bee-worker/SKILL.md", ".claude/skills"), (".claude/agents/x.md", ".claude/agents"),
@@ -7598,7 +7599,14 @@ class TestVolunteerSide(Volunteer):
                 self.alice.write(name, "x")
                 notes = [line for line in self.spoken(self.setup()[1]) if line.startswith("NOTE ")]
                 self.assertIn(f"NOTE this fork holds {noted} at its root: your tool may already have run something from it. Stop, and tell "
-                              "the user.", notes)
+                              "the user: the project does not hold it (the fork's own: the user may take it out of the fork).", notes)
+        # The project itself holds it: the line says so, for its architect (the doctor's tool-files says it WRONG).
+        self.w.upstream_commit(".mcp.json", "{}")
+        notes = [line for line in self.spoken(self.setup()[1]) if line.startswith("NOTE ")]
+        self.assertIn("NOTE this fork holds .mcp.json at its root: your tool may already have run something from it. Stop, and tell the user: "
+                      "the project itself holds it (its architect takes it out: the doctor's tool-files).", notes)
+        self.assertIn("NOTE this fork holds .vscode at its root: your tool may already have run something from it. Stop, and tell the user: "
+                      "the project does not hold it (the fork's own: the user may take it out of the fork).", notes)
 
     def test_setup_notes_nothing_to_the_owner_of_its_own_projects_settings(self):
         """The project's owner, in a clone of its own project (OWN_BRANCHES): the settings at its root are its own, and
@@ -23011,6 +23019,20 @@ class TestTheDoctor(Base):
         code, lines = self.doctor()
         self.assertEqual((code, self.word(lines, "charter"), self.word(lines, "members")), (1, "WRONG", "OK"), lines)
 
+    def test_a_coding_tools_settings_at_the_projects_root_are_wrong(self):
+        """The settings and instructions of coding tools (TOOL_FILES) at the root of the published branch or of the
+        hive's: a worker's setup stops on each, so the doctor says them WRONG, compared without case. Nothing is said of
+        a project that holds none, nor of such a folder deeper in its tree."""
+        self.healthy()
+        self.assertEqual(self.said(self.doctor()[1], "tool-files"), [])
+        self.w.upstream_commit("src/.vscode/tasks.json", "{}")
+        self.assertEqual(self.said(self.doctor()[1], "tool-files"), [], "deeper in the tree: not at the root")
+        self.w.upstream_commit(".Claude/Skills/x/SKILL.md", "x")
+        self.published_file(".mcp.json", "{}")
+        self.assertEqual(self.said(self.doctor()[1], "tool-files"), [("WRONG", ".claude/skills, .mcp.json at the root of the project: a worker's "
+                                                                              "setup stops on it, as a coding tool may already have run it on the "
+                                                                              "worker's machine; take it out of the project")])
+
     def test_a_cutter_with_gain_figures_and_no_floor_at_all_is_wrong(self):
         """cutter.floors is none by default, and then the floor rule holds nothing, without a word: a project that keeps
         gain figures and has a cutter (a cutter block, or an account trusted with cut) and names no floor at all is
@@ -31237,15 +31259,15 @@ class TestWhatIsDue(Base):
         code, lines, _ = self.due_with_answers(folder)
         self.assertEqual(code, 2, lines)
         self.assertIn(("CANNOT", "github", {"asked": "runs", "answer": "missing"}), self.items([l for l in lines if not l.startswith("ASK ")]))
-        self.assertEqual([l for l in lines if l.startswith("ASK ")], [f"ASK {path}" for path in [self.RUNS, *hive.activity_questions(self.PROJECT, "stable")]],
+        self.assertEqual([l for l in lines if l.startswith("ASK ")], [f"ASK {path}" for path in [self.RUNS, *hive.due_activity_questions(self.PROJECT, "stable", "main")]],
                          "the questions still to ask, whole")
-        for path in hive.activity_questions(self.PROJECT, "stable"):
+        for path in hive.due_activity_questions(self.PROJECT, "stable", "main"):
             self.answer_file(folder, path, "ok", [])
         self.assertTrue(lines[-1].startswith("NEXT"), lines)
         self.answer_file(folder, self.RUNS, "ok", {"workflow_runs": [self.run_(7, "completed", "success")]})
         code, lines, _ = self.due_with_answers(folder)
         self.assertEqual((code, [l for l in lines if l.startswith("ASK ")]), (0, []), lines)
-        self.assertIn(("NOTE", "asked", {"questions": "5", "account": "host"}), self.items(lines))
+        self.assertIn(("NOTE", "asked", {"questions": "7", "account": "host"}), self.items(lines))
         for how in ("bound", "absent", "error"):
             with self.subTest(how=how):
                 self.answer_file(folder, self.RUNS, how)
@@ -31341,14 +31363,39 @@ class TestWhatIsDue(Base):
             code, lines = self.due("--daily")
         self.assertNotIn(("CANNOT", "doctor"), [(word, item) for word, item, _ in self.items(lines)], "a repository's setting needs an account")
 
+    def test_the_daily_doctor_asks_no_address_offline_and_its_checks_keep_the_lines_shape(self):
+        """due --offline --daily: the doctor asks no address either. A check whose name holds a space (« needs-fetch
+        <name> ») is said in the shape of a field's value, and the names of several checks not seen are joined by « + »:
+        every line keeps the shape the signal and the tick read (the due helper holds each to it)."""
+        self.quiet_project()
+        given = []
+
+        def reading(args, project, repo, listed, out=None):
+            given.append(args.network)
+            out.say("WRONG", "needs-fetch data.bin", "another SHA-256")
+            out.say("CANNOT", "needs-fetch other.txt", "not reached")
+            out.say("CANNOT", "caller", "not read today")
+            return False
+        with mock.patch.object(hive, "doctor", reading):
+            lines = self.due("--daily")[1]
+            self.due("--daily", offline=True)
+        self.assertEqual(given, [True, False], "with --network, but offline")
+        self.assertIn(("DUE", "doctor", {"key": "doctor:needs-fetch:data.bin:wrong", "check": "needs-fetch:data.bin", "word": "WRONG"}), self.items(lines))
+        self.assertIn(("CANNOT", "doctor", {"cannot": "2", "checks": "caller+needs-fetch:other.txt"}), self.items(lines))
+
     def test_a_quiet_project_ends_with_zero_and_asks_github_two_questions(self):
         self.quiet_project()
         code, lines = self.due()
         self.assertEqual((code, self.items(lines, "DUE"), self.items(lines, "WAIT"), self.items(lines, "CANNOT")), (0, [], [], []), lines)
         self.assertEqual(self.asked, [self.RUNS], "a run over, no publication opened, nothing to bring to the hive's branch: one question")
         self.assertEqual(lines[-1], "NEXT --since 0")
-        self.assertIn(("NOTE", "asked", {"questions": "5", "account": "none"}), self.items(lines))
-        self.assertEqual(self.activity_asked, hive.activity_questions(self.PROJECT, "stable"), "and GitHub's activity, four pages")
+        self.assertIn(("NOTE", "asked", {"questions": "7", "account": "none"}), self.items(lines))
+        self.assertEqual(self.activity_asked, hive.due_activity_questions(self.PROJECT, "stable", "main"),
+                         "and GitHub's activity, six pages: the force-pushes to each guarded branch, then the run's account's three")
+        self.assertEqual([path.split("?")[1].split("&time_period")[0] for path in self.activity_asked[:3]],
+                         ["activity_type=force_push&ref=stable", "activity_type=force_push&ref=main", "activity_type=force_push&ref=hive-state"],
+                         "the force-pushes asked one guarded branch at a time: those to other branches never fill a page")
+        self.assertEqual(len(hive.due_activity_questions(self.PROJECT, "main", "main")), 5, "a branch both published and the hive's: asked once")
 
     def activity(self, number, kind, ref, actor="github-actions[bot]"):
         return {"id": number, "activity_type": kind, "ref": ref, "timestamp": "2026-11-12T10:00:00Z", "actor": {"login": actor, "id": 5}}
@@ -31358,7 +31405,7 @@ class TestWhatIsDue(Base):
         another branch than the hive's (main here) and hive-state, and a force-push to the published branch (stable), the
         hive's or hive-state, are each due, keyed on the activity's id; the branch is said by its role, never by its name."""
         self.quiet_project()
-        force, bot, made, published = hive.activity_questions(self.PROJECT, "stable")
+        force, force_hive, force_state, bot, made, published = hive.due_activity_questions(self.PROJECT, "stable", "main")
         self.answers[force] = ("ok", [self.activity(11, "force_push", "refs/heads/stable", actor="alice"),
                                       self.activity(12, "force_push", "refs/heads/feature/x", actor="alice"),
                                       self.activity(18, "force_push", "refs/heads/hive-state", actor="alice")])
@@ -31408,7 +31455,7 @@ class TestWhatIsDue(Base):
         another branch, a push or a merge, not a deletion; on the published branch, a deletion too; on the hive's branch and
         hive-state, a merge or a deletion, not a push. An entry of another shape is CANNOT, what reads is said all the same."""
         self.quiet_project()
-        force, bot, made, published = hive.activity_questions(self.PROJECT, "stable")
+        force, force_hive, force_state, bot, made, published = hive.due_activity_questions(self.PROJECT, "stable", "main")
         self.answers[bot] = ("ok", [self.activity(1000 + n, "push", "refs/heads/hive-state") for n in range(hive.ACTIVITY_PAGE)]
                              + [self.activity(31, "pr_merge", "refs/heads/x"), self.activity(32, "branch_deletion", "refs/heads/y"),
                                 self.activity(33, "push", "refs/heads/z"), self.activity(37, "branch_deletion", "refs/heads/hive-state"),
@@ -31427,7 +31474,7 @@ class TestWhatIsDue(Base):
         self.assertIn(("CANNOT", "github", {"asked": "activity", "answer": "shape"}), self.items(lines))
         self.assertIn("bot-push:42", [fields["key"] for _, _, fields in self.items(lines, "DUE")])
         self.answers[made] = ("ok", [])
-        for page in (force, made, published):
+        for page in (force, force_hive, force_state, made, published):
             with self.subTest(page=page):
                 self.answers[page] = ("ok", [self.activity(2000 + n, "force_push", "refs/heads/feature", actor="alice") for n in range(hive.ACTIVITY_PAGE)])
                 code, lines = self.due()
@@ -31597,7 +31644,9 @@ class TestWhatIsDue(Base):
                 ("written, only the next run asked for", [self.run_(8, "in_progress")],
                  [job("plan", "completed"), job("record", "completed"), job("judge", "completed"), job("apply", "completed"),
                   {"name": "next / next", "status": "in_progress"}], True, None),
-                ("a ghost, seven hours on", [self.run_(8, "in_progress", made="2026-11-12T05:00:00Z")], None, True, None),
+                ("a long run, seven hours on, judges still", [self.run_(8, "in_progress", made="2026-11-12T05:00:00Z")],
+                 [job("plan", "completed"), job("record", "completed"), job("judge", "in_progress")], False, "judge"),
+                ("a ghost, a day on", [self.run_(8, "in_progress", made="2026-11-11T12:00:00Z")], None, True, None),
                 ("waiting for its turn", [self.run_(8, "queued")], None, True, None)):
             with self.subTest(case):
                 self.answers[self.RUNS] = ("ok", {"workflow_runs": listed + [self.run_(7, "completed", "success")]})
@@ -31608,6 +31657,10 @@ class TestWhatIsDue(Base):
                 self.assertEqual((publish[0], publish[2]["state"]), ("DUE", "ready") if window else ("WAIT", "window"), lines)
                 self.assertEqual(self.items(lines, "WAIT")[:1], [] if window else [("WAIT", "window", {"run": "8", "job": at})])
                 self.assertEqual(code, hive.DUE_ACT if window else hive.DUE_WAIT)
+        # (a ghost is past what a live run may take: its jobs' bounds in run.yml, and as long again waiting behind the run before it)
+        bounds = re.findall(r"(?m)^    timeout-minutes: ([0-9]+)\r?$", (REGISTRY / ".github/workflows/run.yml").read_text())
+        self.assertEqual(len(bounds), 4, "plan, record, judge, apply")
+        self.assertGreater(hive.DUE_GHOST_HOURS * 60, 2 * sum(int(bound) for bound in bounds))
         self.answers[self.RUNS] = ("ok", {"workflow_runs": [self.run_(8, "in_progress")]})
         self.answers[jobs] = ("bound", None)
         code, lines = self.due()
@@ -31639,6 +31692,18 @@ class TestWhatIsDue(Base):
         published = sh("git", "rev-parse", "refs/heads/stable", cwd=self.w.upstream).stdout.strip()
         code, lines = self.due()
         self.assertEqual(self.items(lines, "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})])
+        # The architect's guide brings it by a pull request of its own, from hive-pr/sync: the person merges it, and nothing
+        # sends the routine to publish.sh, which would open another beside it.
+        guided = {"number": 6, "head": {"ref": "hive-pr/sync", "sha": published, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "main"}}
+        self.answers[self.PULLS] = ("ok", [guided])
+        self.asked = []
+        code, lines = self.due()
+        self.assertEqual((code, self.items(lines, "DUE"), self.items(lines, "WAIT")),
+                         (hive.DUE_WAIT, [], [("WAIT", "sync", {"pr": "6", "commit": published, "state": "person"})]), lines)
+        self.assertIn(f"repos/{self.PROJECT}/pulls?state=open&base=main&head=Bee-ruche:hive-pr/sync&per_page=100", self.asked)
+        self.answers[self.PULLS] = ("ok", [{**guided, "head": {**guided["head"], "repo": {"full_name": "mallory/toy"}}}])
+        self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})],
+                         "a fork's branch of that name is not the project's")
         pull = {"number": 5, "head": {"ref": "stable", "sha": published, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "main"}}
         self.answers[self.PULLS] = ("ok", [{**pull, "head": {**pull["head"], "ref": "other"}}])
         self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})],
@@ -31734,6 +31799,17 @@ class TestWhatIsDue(Base):
         self.synced()
         self.assertIn(("DUE", "plan-complete"), [(e[0], e[1]) for e in self.items(self.due()[1])],
                       "on a pin that does not know the key, the project's run refuses the whole file: due says so too")
+
+    def test_the_pins_age_counts_mains_own_line_not_a_merged_branchs_older_commits(self):
+        """The pin's age is that of the oldest commit of main's own line past it (its first parents): a branch merged
+        into main later may hold commits made long before, which never make the pin older."""
+        self.quiet_project(ref=self.hive_commit)
+        sh("git", "checkout", "--quiet", "-b", "late", cwd=self.registry)
+        sh("env", "GIT_COMMITTER_DATE=2026-10-01T00:00:00Z", "git", "commit", "--quiet", "--allow-empty", "-m", "a branch's older commit", cwd=self.registry)
+        sh("git", "checkout", "--quiet", "main", cwd=self.registry)
+        sh("git", "merge", "--quiet", "--no-ff", "-m", "the branch merged", "late", cwd=self.registry)
+        pin = [(e[0], e[2]["days"]) for e in self.items(self.due()[1]) if e[1] == "pin"]
+        self.assertEqual(pin, [("NOTE", "11")], "11 days, as main's own commits say, never the 42 of the merged branch's")
 
     def test_what_the_hive_advises_of_pins(self):
         """hive/pins.json on the hive's main: a pin older than « advised », or one listed in « holes », is due (keyed on what
@@ -33570,6 +33646,7 @@ print(json.dumps({"asked": path}))
                  f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:repository&per_page=100", f"repos/{P}/pulls?state=open&base=main&head=Bee-ruche:owner_2&per_page=100",
                  f"repos/{P}/pulls?state=open&base={'b' * 1700}&head=Bee-ruche:{'h' * 400}&per_page=100",
                  *hive.activity_questions(P, "stable"), *hive.activity_questions(P, "feature/x"),
+                 *hive.due_activity_questions(P, "stable", "main"), *hive.due_activity_questions(P, "feature/x", "hive"),
                  f"repos/{P}/activity?actor=mallory&time_period=week&per_page=100", f"repos/{P}/activity?time_period=week&per_page=100",
                  f"repos/{P}/activity?activity_type=push&time_period=week&per_page=100",
                  f"repos/{P}/activity?actor=github-actions%5Bbot%5D&ref=st$able&time_period=week&per_page=100"]

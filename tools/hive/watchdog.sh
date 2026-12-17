@@ -271,7 +271,7 @@ esac
 # (github-actions[bot]) does that the run never does (by the branch's role: on another branch or the published one, a
 # push, a force-push, a branch made or a merge; a deletion of the published branch, the hive's or hive-state; a merge
 # into the hive's or hive-state), and a force-push to the published branch, the hive's or hive-state (hive.py
-# due_pushes asks the same four questions, ACTIVITY_BOT). Each is said at once, its key the activity's id; a branch is
+# due_pushes asks the same, but the force-pushes one guarded branch at a time, ACTIVITY_BOT). Each is said at once, its key the activity's id; a branch is
 # said by its role alone, never by the name GitHub gives; the force-pushes first, then the newest, PUSHES_MOST keys,
 # then one for the rest, their count in its key. Every page of each question is read (gh --paginate: the whole week,
 # under the issues' token); more than ACTIVITY_MOST entries for one question, or an entry of another shape, is CANNOT.

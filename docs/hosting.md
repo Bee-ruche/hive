@@ -218,6 +218,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   unit of the manifest (`options.unit`), with exactly that unit's files; a relay task's files lie under the program; a
   proof task's files are exactly one, `Proofs/<statement>.lean`, for a statement of the manifest.
 - `sandbox`: `bee/sandbox/sans-docker.sh` at that tip, protected: a worker runs project code only through it.
+- `tool-files`: WRONG for a coding tool's settings or instructions at the root of the published branch or of the hive's
+  (`.claude/settings.json`, `.mcp.json`, `.cursor`, `.claude/skills`, `.vscode` and the like, without case): a worker's
+  `setup` stops on each, as its tool may already have run it. Nothing is said of a project that holds none.
 - `needs`: what the settings say a worker's machine needs ([protocol.md](protocol.md), "What a worker's machine
   needs"), counted by kind; the settings' loader holds their rules. A NOTE when they name files or documents and the
   sandbox's launcher does not name `.hive/needs` (a test of its bytes: item 7 below gives the lines); a NOTE for a
@@ -342,13 +345,14 @@ past and never counted (the fifth page full, whatever it holds: `state=checks-ma
 go on beyond it). A check is proven only
 where the published branch's ruleset requires it: GitHub's « mergeable » holds it there. The published branch brought
 to the hive's asks no check, as its commits already passed the published branch's rules; the workflow's state is
-asked only when the feed looks stale. And four pages of GitHub's activity of the repository over the last seven days
-(the force-pushes; the activity of `github-actions[bot]`, the account the run pushes as; its branches made; its activity on
+asked only when the feed looks stale. And six pages of GitHub's activity of the repository over the last seven days
+(the force-pushes to the published branch, to the hive's and to `hive-state`, one page a branch, so that force-pushes to
+other branches never fill them; the activity of `github-actions[bot]`, the account the run pushes as; its branches made; its activity on
 the published branch), one page of each, read for what the hive's run never does. A page GitHub fills (its hundred
 entries) is not read whole: `CANNOT github asked=activity answer=full`, but the run's account's own page, full as a rule
 (it pushes `hive-state` every run), which is read as its last hundred entries, about a day and a half at the run's pace:
-the watchdog reads every page of it, the whole week ("The watchdog"). An entry of another shape is `answer=shape`. A quiet tick asks five questions; one with a
-publication open, about nine. `--offline` asks
+the watchdog reads every page of it, the whole week ("The watchdog"). An entry of another shape is `answer=shape`. A quiet tick asks seven questions; one with a
+publication open, about eleven. `--offline` asks
 none: no window, no pull request, no run is read, and a publication opened stays due (`publish state=open`) until it is
 published.
 
@@ -363,7 +367,8 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   `publish` (a publication opened: `state=ready` when its pull request is green, mergeable and the window open;
   `no-pr`; or why a person looks: `person` for a change of `.github/`, `hive/project.json` or `hive/controller.json`, `check-failed`,
   `no-check` after an hour, `conflict`, `blocked`, `behind`, `draft`, `checks-many`), `sync` (the published branch
-  holds commits the hive's branch lacks; with `pr=` and `state=` once its pull request is open, as `publish`),
+  holds commits the hive's branch lacks; with `pr=` and `state=` once its pull request is open, as `publish`; a `WAIT sync
+  state=person` where the pull request open is the architect's guide's own, from `hive-pr/sync`, which the person merges),
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
   below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned), `stuck` (three
   members with an acceptance failed on it: the tally's `stuck`), `released` (every member active now with an
@@ -388,7 +393,7 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   and it is due again.
 - `WAIT <item> …`: nothing to do but wait: the window closed (`window run=<id> job=<plan|record|judge|apply|starting>`:
   a run plans, records, judges or writes; a run whose job `apply` is over, and that only asks for the next run, holds
-  no window, nor does one waiting for its turn, nor a run not over after six hours, a ghost), checks still running,
+  no window, nor does one waiting for its turn, nor a run not over after sixteen hours, a ghost: past its jobs' bounds and a wait behind the run before it), checks still running,
   mergeability not computed yet.
 - `NOTE <item> …`: what was read (`read`, `verdicts` since `--since`, `asked`), and what is worth knowing; it changes
   nothing.
@@ -1284,8 +1289,8 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
   gives) and its time. The words say what was seen and where to read it (the repository's activity page). Twenty such
   lines at most, the force-pushes first, then the newest, then one `DUE pushes key=pushes:more:<count>` (a new count is a new key). An activity that cannot be
   read, one that holds an entry of another shape, or more than 5000 entries of one question, is `CANNOT activity`; branches'
-  names that `read` could not take from the clone, `CANNOT names`. `hive.py due` reads the same four pages ("What is
-  due"). Such a line stays due while the activity shows it, seven days: a force-push of the person's own keeps the issue
+  names that `read` could not take from the clone, `CANNOT names`. `hive.py due` reads the same, but the force-pushes one guarded branch at a time
+  ("What is due"). Such a line stays due while the activity shows it, seven days: a force-push of the person's own keeps the issue
   open for that long, unless they close it (a person who closed it is not overruled).
 - **Nothing due that long:** the issue is closed. Its text changes only when what is due changes, and that notifies
   nobody.

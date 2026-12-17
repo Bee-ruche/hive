@@ -12460,7 +12460,7 @@ def doctor(args, repository, repo, listed, out=None, kept=None):
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("judges", doctor_judges), ("tasks", doctor_tasks),
                         ("goals-require", doctor_goals),
                         ("goals-cases", doctor_cases), ("caller", doctor_caller), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
-                        ("sandbox", doctor_sandbox), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
+                        ("sandbox", doctor_sandbox), ("tool-files", doctor_tool_files), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians),
                         ("rulesets-branches", doctor_rulesets)):
         guarded(out, check, step, seen)
@@ -13264,6 +13264,17 @@ def doctor_sandbox(out, seen):
                                    "the plain way has no sandbox for this project")
     else:
         doctor_file(out, "sandbox", seen.repo, seen.config, seen.tip, SANDBOX, "a worker runs project code only through it")
+
+
+def doctor_tool_files(out, seen):
+    """The settings and instructions of coding tools (TOOL_FILES) at the root of the published branch or of the hive's:
+    a worker's setup stops on each (its tool may already have run it on the worker's machine), so a project holds none.
+    WRONG when it does; nothing said otherwise."""
+    held = sorted({name for commit in dict.fromkeys((seen.commit, seen.tip)) if commit
+                   for name in tool_files_held(lambda *words: git(seen.repo, *words, check=False), commit)})
+    if held:
+        out.say("WRONG", "tool-files", f"{', '.join(held)} at the root of the project: a worker's setup stops on it, as a coding tool may "
+                                       "already have run it on the worker's machine; take it out of the project")
 
 
 def doctor_needs(out, seen):
@@ -15319,7 +15330,10 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
 
 DUE_ACT, DUE_WAIT = 10, 11  # due's exit codes: something to do now; nothing to do but wait (0: nothing at all; 2: it could not read)
 DUE_RUNS = 20  # the latest runs of the caller's workflow due asks GitHub for (one question)
-DUE_GHOST_HOURS = 6  # a run not over after this long is a ghost, counted for nothing (as next.yml counts it)
+# A run not over after this long is a ghost, counted for nothing: past what a live run may take, from when GitHub made it,
+# its jobs' bounds in run.yml (400 minutes of plan, record, judge and apply) and as long again waiting behind the run before
+# it in its concurrency group. (next.yml counts a ghost after six hours: a run it starts then waits its turn.)
+DUE_GHOST_HOURS = 16
 DUE_NO_CHECK_MINUTES = 60  # a pull request on which no check ran for this long waits on a person
 DUE_STALE_MOST = 360  # with no job that asks for the next run, a feed older than this, while no run goes, is stale
 DUE_ANSWER_BYTES = 8 << 20  # the most one of GitHub's answers may weigh
@@ -15378,7 +15392,7 @@ def due_askable(project):
                       rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&per_page=100&page=[0-9]{{1,2}}"
                       rf"|actions/workflows/[A-Za-z0-9._-]{{1,100}}(?:/runs\?branch={value}&per_page=[0-9]{{1,3}})?"
                       rf"|pulls\?state=open&base={value}&head=[A-Za-z0-9._/%:-]+&per_page=100"
-                      rf"|activity\?(?:activity_type=force_push|actor=github-actions%5Bbot%5D(?:&activity_type=branch_creation|&ref={value})?)"
+                      rf"|activity\?(?:activity_type=force_push(?:&ref={value})?|actor=github-actions%5Bbot%5D(?:&activity_type=branch_creation|&ref={value})?)"
                       r"&time_period=week&per_page=100)\Z")
 
 
@@ -15719,7 +15733,7 @@ def pin_reading(registry, pin, main, at):
     the clone lacks), when it is older than the pin the file advises (why=advised: keyed on that pin, so it moves only when
     the hive moves it), when main changed the judges or the workflows a caller calls since the pin (why=judge, keyed on
     those files at main, so that a later change of them is due again), or when the pin is DUE_PIN_DAYS behind (why=old,
-    from the oldest commit after it, by this machine's clock; a date to come is not counted). A NOTE otherwise: tools and
+    from the oldest commit of main's own line (its first parents) after it, by this machine's clock; a date to come is not counted). A NOTE otherwise: tools and
     docs move often. CANNOT when git cannot tell. « unread »: why hive/pins.json was not read, or None."""
     advised, holes, unread = pins_advice(registry, main)
 
@@ -15743,7 +15757,7 @@ def pin_reading(registry, pin, main, at):
         return None if unread is None else {"level": "note", "why": None, "fields": [("pin", pin)], "hint": "the pin is the hive's main",
                                              "key": None, "unread": unread}
     listed = git_raw(registry, "diff", "--name-only", "-z", "--no-renames", pin, main, "--")
-    dated = git_raw(registry, "log", "--format=%ct", f"{pin}..{main}")
+    dated = git_raw(registry, "log", "--first-parent", "--format=%ct", f"{pin}..{main}")  # (main's own commits: a merged branch's may be older)
     held = git(registry, "merge-base", "--is-ancestor", advised, pin, check=False).returncode if advised else 0
     if listed.returncode != 0 or dated.returncode != 0 or held not in (0, 1):
         return cannot("git could not list what the hive's main changed since the pin")
@@ -15774,8 +15788,9 @@ def pin_reading(registry, pin, main, at):
 # What GitHub's activity of the project's repository shows of pushes the hive's run never makes (due_pushes; the
 # watchdog reads the same: tools/hive/watchdog.sh): a push by the run's account (github-actions[bot]) to another branch
 # than the hive's and hive-state, and a force-push to the published branch, the hive's or hive-state. Each of the last
-# seven days, on four pages GitHub filters: the force-pushes; the run's account's activity; its branches made; its
-# activity on the published branch. due asks one page of each (it may ask with no account, sixty questions an hour): a
+# seven days, on pages GitHub filters: the force-pushes (due asks them one guarded branch at a time, so that the
+# force-pushes to other branches, a worker's own among them, never fill its pages); the run's account's activity; its
+# branches made; its activity on the published branch. due asks one page of each (it may ask with no account, sixty questions an hour): a
 # page GitHub fills (ACTIVITY_PAGE entries) is not read whole, CANNOT, but the run's account's own page, full as a rule (it
 # pushes hive-state every run: its last hundred entries are about a day and a half), which is read as that. The watchdog
 # reads every page of each, the whole week, with the issues' token. An entry of another shape is CANNOT too.
@@ -15793,13 +15808,22 @@ ACTIVITY_BOT = {"other": ("push", "force_push", "branch_creation", "pr_merge", "
 
 
 def activity_questions(project, published):
-    """The four questions due_pushes asks of GitHub's activity of the project's repository; the second is the run's
-    account's own page, read as its last ACTIVITY_PAGE entries."""
+    """The four questions the watchdog asks of GitHub's activity of the project's repository (tools/hive/watchdog.sh,
+    which reads every page of each); the second is the run's account's own page."""
     bot = urllib.parse.quote(RUN_ACCOUNT, safe="")
     return [f"repos/{project}/activity?activity_type=force_push&{ACTIVITY_WINDOW}",
             f"repos/{project}/activity?actor={bot}&{ACTIVITY_WINDOW}",
             f"repos/{project}/activity?actor={bot}&activity_type=branch_creation&{ACTIVITY_WINDOW}",
             f"repos/{project}/activity?actor={bot}&ref={urllib.parse.quote(published, safe='/')}&{ACTIVITY_WINDOW}"]
+
+
+def due_activity_questions(project, published, branch):
+    """The questions due_pushes asks of GitHub's activity of the project's repository, one page each: the force-pushes to
+    each guarded branch, one question a branch (the published one, the hive's, hive-state), then the watchdog's other
+    three, the first of which is the run's account's own page, read as its last ACTIVITY_PAGE entries."""
+    guarded = list(dict.fromkeys((published, branch, STATE_BRANCH)))
+    return [f"repos/{project}/activity?activity_type=force_push&ref={urllib.parse.quote(ref, safe='/')}&{ACTIVITY_WINDOW}" for ref in guarded] \
+        + activity_questions(project, published)[1:]
 
 
 def push_findings(entries, published, branch):
@@ -15833,7 +15857,7 @@ def due_pushes(out, project, published, branch, asked, use_gh):
     read it. CANNOT github when a page cannot be read, or not whole (a full page but the run's account's own), or holds an
     entry of another shape."""
     found, unread = {}, None
-    questions = activity_questions(project, published)
+    questions, own = due_activity_questions(project, published, branch), activity_questions(project, published)[1]
     for path in questions:
         how, data = due_api(asked, path, use_gh)
         seen = push_findings(data, published, branch) if how == "ok" and isinstance(data, list) else None
@@ -15843,7 +15867,7 @@ def due_pushes(out, project, published, branch, asked, use_gh):
         found.update(seen[0])
         if seen[1]:
             unread = unread or "shape"
-        if len(data) >= ACTIVITY_PAGE and path != questions[1]:
+        if len(data) >= ACTIVITY_PAGE and path != own:
             unread = unread or "full"
     if unread is not None:
         out.say("CANNOT", "github", [("asked", "activity"), ("answer", unread)], "GitHub's activity of the repository could not be read whole: "
@@ -15987,12 +16011,17 @@ def due_daily(out, args, project, repo):
     """--daily, the items the controller's tick adds once a day (docs/controller.md): each MISSING or WRONG of the
     doctor's own whole reading, with --network (DUE doctor, one line a check: the doctor says what to mend), the day's
     report (DUE report), and a new measure once DUE_MEASURE_EVERY more acceptances were made (DUE measure, its key the
-    count of acceptances rounded down to that step: told once, it waits for the next step)."""
+    count of acceptances rounded down to that step: told once, it waits for the next step). With --offline, the doctor reads no
+    address either: the checks that need one are said as not seen. A check's name is said in the shape of a field's value
+    (« needs-fetch <name> » as needs-fetch:<name>), the names of several joined by « + »."""
+
+    def named(check):
+        return re.sub(r"[^A-Za-z0-9._-]+", ":", check)
     at, quiet, seen = now(), DueQuiet(), Seen(repo, project, args.registry)
     found, printed, stopped = DueQuiet(), sys.stdout, None
     try:
         with open(os.devnull, "w", encoding="utf-8") as sys.stdout:  # (a check that prints of its own: never one of due's lines)
-            doctor(argparse.Namespace(network=True, planned=None, registry=args.registry), project, repo, settings_list(args.registry), out=found)
+            doctor(argparse.Namespace(network=not args.offline, planned=None, registry=args.registry), project, repo, settings_list(args.registry), out=found)
     except Exception as error:  # (a reading: whatever stops it is said, never taken for nothing to mend)
         stopped = type(error).__name__
     finally:
@@ -16004,12 +16033,12 @@ def due_daily(out, args, project, repo):
         # retried by the hour, which would spend GitHub's sixty questions an hour again)
         unseen = sorted({check for word, check in found.said if word == "CANNOT"} - {check for check, _ in REPOSITORY_SETTINGS} - {"rulesets-branches"})
         if unseen:
-            out.say("CANNOT", "doctor", [("cannot", len(unseen)), ("checks", ",".join(unseen))], "checks the doctor could not see today (GitHub's answers with no "
+            out.say("CANNOT", "doctor", [("cannot", len(unseen)), ("checks", "+".join(named(check) for check in unseen))], "checks the doctor could not see today (GitHub's answers with no "
                     "account, a file it could not read): the day is not read; the tick reads it again an hour later")
         failing = sorted({(check, word) for word, check in found.said if word in ("MISSING", "WRONG")})
         for check, word in failing[:DUE_SAME_MOST]:
-            out.say("DUE", "doctor", [("check", check), ("word", word)], "the doctor finds the project lacks or holds wrongly what this check "
-                    "reads: run the doctor, mend what is the project's own, tell the person what is theirs", key=f"doctor:{check}:{word.lower()}")
+            out.say("DUE", "doctor", [("check", named(check)), ("word", word)], "the doctor finds the project lacks or holds wrongly what this check "
+                    "reads: run the doctor, mend what is the project's own, tell the person what is theirs", key=f"doctor:{named(check)}:{word.lower()}")
         if len(failing) > DUE_SAME_MOST:
             out.say("NOTE", "doctor", [("more", len(failing) - DUE_SAME_MOST)], "more checks MISSING or WRONG: the doctor lists them all")
     day = at.date().isoformat()
@@ -16211,7 +16240,20 @@ def due(out, args, project, repo):
             if head and head.get("ref") == seen.published and head["sha"] in published and head["sha"] not in in_hive:
                 pull = (candidate["number"], head["sha"])
                 break
-        if pull is None and pulls is not None:
+        # (or by the architect's guide's own pull request, from a branch it pushed at the published branch's tip: its
+        # guide's way, which publish.sh does not follow; the person merges it)
+        guided = None
+        if pull is None and pulls is not None and online:
+            pulls = pulls_of(GUIDE_PREFIX + "sync", branch)
+            for candidate in pulls or []:
+                head = own(candidate, branch)
+                if head and head.get("ref") == GUIDE_PREFIX + "sync" and head["sha"] in published and head["sha"] not in in_hive:
+                    guided = (candidate["number"], head["sha"])
+                    break
+        if guided is not None:
+            out.say("WAIT", "sync", [("pr", guided[0]), ("commit", guided[1]), ("state", "person")], f"a pull request from {GUIDE_PREFIX}sync, "
+                    "the architect's own, brings the published branch to the hive's: the person merges it, and nothing is to be run for it")
+        elif pull is None and pulls is not None:
             out.say("DUE", "sync", [("commit", seen.commit)], "the published branch holds commits the hive's branch lacks: publish.sh brings "
                     "them by a pull request" + (DUE_SYNC_NO if held_back else ""), key=f"sync:{seen.commit[:12]}")
         elif pull is not None and online:
@@ -19372,6 +19414,33 @@ def cmd_status(args):
         print("NO-ENDING: no candidate of this account has a verdict yet, and none of its deals has ended")
 
 
+TOOL_FILES_HELD = {True: "the project itself holds it (its architect takes it out: the doctor's tool-files)",
+                   False: "the project does not hold it (the fork's own: the user may take it out of the fork)"}
+
+
+def tool_files_held(run, commit):
+    """The paths of TOOL_FILES that the tree of `commit` holds, each compared without case (as a work tree of macOS or
+    Windows holds it). run(*arguments): git, run on the clone that holds the commit, its output text."""
+    listed = {}
+
+    def entries(tree):
+        if tree not in listed:
+            shown = run("ls-tree", "-z", tree)
+            records = [record.partition("\t") for record in shown.stdout.split("\0")] if shown.returncode == 0 else []
+            listed[tree] = {name.lower(): meta.split()[2] for meta, _, name in records if len(meta.split()) == 3}
+        return listed[tree]
+    held = []
+    for name in TOOL_FILES:
+        tree, parts = f"{commit}^{{tree}}", name.lower().split("/")
+        for part in parts[:-1]:
+            tree = entries(tree).get(part)
+            if tree is None:
+                break
+        if tree is not None and parts[-1] in entries(tree):
+            held.append(name)
+    return held
+
+
 def cmd_setup(args):
     """Volunteer side: checks that this is a plain clone of the volunteer's own fork of the project it is told about,
     adds the project as the « upstream » remote and fetches its tip, and the whole of its history if the clone was cut
@@ -19442,9 +19511,12 @@ def cmd_setup(args):
     print(f"PROJECT {config['repo']}")
     print(f"LOGIN {login}")
     print(f"UPSTREAM upstream/{branch}")
-    for name in TOOL_FILES if not OWN_BRANCHES["prefix"] else ():  # (the owner's own project: its own settings, nothing to tell it of)
-        if os.path.lexists(clone.root / name):
-            print(f"NOTE this fork holds {name} at its root: your tool may already have run something from it. Stop, and tell the user.")
+    noted = [name for name in TOOL_FILES if os.path.lexists(clone.root / name)] if not OWN_BRANCHES["prefix"] else []  # (the owner's own
+    # project: its own settings, nothing to tell it of)
+    held = tool_files_held(lambda *words: clone.git(*words, check=False), f"refs/remotes/upstream/{branch}") if noted else []
+    for name in noted:
+        print(f"NOTE this fork holds {name} at its root: your tool may already have run something from it. Stop, and tell the user: "
+              f"{TOOL_FILES_HELD[name in held]}.")
 
 
 def instant(value):
@@ -21069,7 +21141,7 @@ def main(argv=None):
     p.add_argument("--offline", action="store_true", help="ask GitHub's API nothing: no window, no pull request, no run read (what the "
                                                           "clone alone says)")
     p.add_argument("--daily", action="store_true", help="the controller's daily items too: the doctor's MISSING and WRONG (it asks with "
-                                                        "no account), the day's report, a new measure every 10 acceptances")
+                                                        "no account, and nothing with --offline), the day's report, a new measure every 10 acceptances")
     p.add_argument("--answers", help="a folder of GitHub's answers the tick's host asked with its own gh (tools/hive/due-tick.sh --gh): "
                                      "due reads them and asks GitHub nothing; a question not answered yet is a CANNOT and an ASK line")
     p.set_defaults(run=cmd_due)
