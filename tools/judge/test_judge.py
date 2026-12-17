@@ -107,7 +107,13 @@ import stats  # noqa: E402
 import suspects  # noqa: E402
 
 sys.path.insert(0, os.path.join(TOY, "bee", "judge"))
+sys.dont_write_bytecode, WRITES_BYTECODE = True, sys.dont_write_bytecode
 import project as toy_plugin  # noqa: E402
+
+sys.dont_write_bytecode = WRITES_BYTECODE
+# The toy is a candidate's tree in several tests, and a candidate's tree holds no compiled Python code under bee/
+# (judges_files_untouched): none written above, and none left from an earlier run.
+shutil.rmtree(os.path.join(TOY, "bee", "judge", "__pycache__"), ignore_errors=True)
 
 TOY_FILES = {"plugin": "project.py", "build": "build.sh", "harness": "execution.c"}
 
@@ -1090,6 +1096,23 @@ class TestPlugin(unittest.TestCase):
         self.changed_plugin("ALLOWED = ()", 'ALLOWED = ("qsort",)')
         judge.load_plugin(self.base, {})
 
+    def test_the_plugin_runs_from_its_source_never_from_a_compiled_file_beside_it(self):
+        """A compiled file at the plugin's cache path, hash-based and unchecked (which Python's own loader takes without
+        reading the source), of another text: the plugin loaded is its source's, the fingerprint that of the bytes run."""
+        import importlib.util
+        import py_compile
+        self.changed_plugin('NAME = "toy"', 'NAME = "source"')
+        other = os.path.join(self.base, "other.py")
+        with open(toy_file(TOY, "plugin"), encoding="utf-8") as f, open(other, "w", encoding="utf-8") as g:
+            g.write(f.read().replace('NAME = "toy"', 'NAME = "compiled"'))
+        cached = importlib.util.cache_from_source(toy_file(self.base, "plugin"))
+        py_compile.compile(other, cfile=cached, doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+        self.assertTrue(os.path.isfile(cached))
+        plugin, fingerprint = judge.load_plugin(self.base, {})
+        self.assertEqual(plugin.NAME, "source")
+        with open(toy_file(self.base, "plugin"), "rb") as f:
+            self.assertEqual(fingerprint, hashlib.sha256(f.read()).hexdigest())
+
     def test_diff_no_longer_exists(self):
         self.changed_plugin('\n    SOURCES = ["rle.c", "rle.h"]', '\n    SOURCES = ["rle.c", "rle.h"]\n    DIFF = ["rle.c"]')
         with self.assertRaises(reading.JudgeError):
@@ -1359,6 +1382,40 @@ class TestTheJudgesOwnFiles(unittest.TestCase):
         os.symlink("/etc/hostname", os.path.join(d, "bee", "judge", "build.sh"))
         with self.assertRaises(reading.Refusal):
             judge.judges_files_untouched(a, d, self.Plugin)  # (a link in place of the base's file)
+
+    def test_the_candidate_brings_no_compiled_python_where_the_judge_takes_its_files(self):
+        """Python's caches are left out of the base's side alone: in the candidate's tree, a __pycache__ folder (even
+        empty) or a .pyc file under the judge's paths is refused, whether the base holds the same or not, and whether the
+        candidate holds anything else there or not; outside those paths, they are its own."""
+        a = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, a)
+        self.tree(a)
+        os.makedirs(os.path.join(a, "bee", "judge", "__pycache__"))
+        with open(os.path.join(a, "bee", "judge", "__pycache__", "project.cpython-312.pyc"), "wb") as f:
+            f.write(b"the base's own")
+        for relative, alone in (("bee/judge/__pycache__/", False), ("bee/judge/__pycache__/project.cpython-312.pyc", False),
+                                ("bee/judge/project.pyc", False), ("bee/judge/helper.pyc", False), ("bee/corpus/__pycache__/", False),
+                                ("bee/judge/harness/x.pyc", False), ("bee/gen.pyc", True), ("bee/judge/__pycache__/", True)):
+            with self.subTest(relative=relative, alone=alone):
+                b = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, b)
+                if not alone:
+                    self.tree(b)
+                if relative.endswith("/"):
+                    os.makedirs(os.path.join(b, relative), exist_ok=True)
+                else:
+                    os.makedirs(os.path.dirname(os.path.join(b, relative)), exist_ok=True)
+                    with open(os.path.join(b, relative), "wb") as f:
+                        f.write(b"the base's own")
+                with self.assertRaisesRegex(reading.Refusal, "compiled code"):
+                    judge.judges_files_untouched(a, b, self.Plugin)
+        c = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, c)
+        self.tree(c)
+        os.makedirs(os.path.join(c, "src", "__pycache__"))
+        with open(os.path.join(c, "tools.pyc"), "wb") as f:
+            f.write(b"x")
+        judge.judges_files_untouched(a, c, self.Plugin)  # (outside the judge's paths: the candidate's own)
 
 
 class TestImage(unittest.TestCase):
