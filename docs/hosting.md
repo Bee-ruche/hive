@@ -976,7 +976,7 @@ that catches an honest mistake, nothing more:
   fork's `run.yml`, which simply leaves the check out;
 - **a downgrade is not caught** either: an older commit of main passes the check, with whatever that commit lacked.
 
-So the lead copies the id from the main branch of `Bee-ruche/hive` itself, and a change of that line is reviewed as
+So the lead copies the id from the main branch of `Bee-ruche/hive` itself (its `hive/pins.json`, below), and a change of that line is reviewed as
 code is: a `CODEOWNERS` line that names the project's maintainers for `.github/workflows/hive.yml`, with a ruleset on
 the published branch that requires a pull request and the code owners' review, so that no one changes the pin alone.
 A project with one maintainer and no second hand cannot meet that review without the maintainer's bypass: whether to
@@ -988,6 +988,11 @@ their safety), and not for each commit. `holes` may list pins the hive advises a
 at the hive's main and says `DUE pin why=advised` (or `why=hole`) while the project's pin is older than `advised` (or
 listed), keyed on what the file says, so it wakes the architect once each time the hive moves it; a pin that is no
 commit of the hive's main is due too (`why=offmain`); the doctor says them on its line `pin`, MISSING or WRONG. A new pin stays the person's change of the judge, reviewed as below.
+**A new project pins `advised` itself**, not main's head: main moves with every merge, reviewed for projects or
+not, and `advised` is the commit the hive has weighed for them (the architect's controller runs it too). The files a
+project copies from the hive's `examples/` are taken as that commit holds them (`git show <advised>:examples/...`):
+the doctor holds the watchdog to the example at the pinned commit. A pin newer than `advised` is the lead's own
+choice.
 
 **Taking a newer version is changing the lines that name that commit, and nothing else**, unless the hive's own
 change says otherwise. Three lines name it, and all three name the same commit: in the caller, the `uses:` line of

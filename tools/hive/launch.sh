@@ -149,7 +149,7 @@ if line="$(api --method GET "repos/$project" --jq '[.full_name, .default_branch,
   read -r full default admin visibility <<<"$line"
   [ "$(printf '%s' "$full" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" ] || stop "GitHub answered about another repository: $(shown "$full")"
   [ "$admin" = true ] || stop "$login is no admin of $project: the repository's admin runs this"
-  [ "$visibility" = public ] || stop "$project is $(shown "$visibility"): the hive's run reads it with no account, so it is public"
+  [ "$visibility" = public ] || stop "$project is $(shown "$visibility"): the hive's run reads it with no account, so it is public. This command never changes a repository's visibility: make it public yourself, in your own terminal (gh repo edit $project --visibility public --accept-visibility-change-consequences), then run this again"
   exists=1
 else
   gone || stop "GitHub did not answer about $project: $(said_gh)"
