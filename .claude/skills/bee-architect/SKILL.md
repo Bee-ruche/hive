@@ -689,8 +689,8 @@ the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the n
   session, and never with their password given to you: `sudo visudo -f /etc/sudoers.d/hive-mount`, a file holding one
   line, `<their login> ALL=(root) NOPASSWD: /usr/bin/mount, /usr/bin/umount` (visudo checks it before it saves; the
   paths are those `command -v mount umount` prints). Say what it grants: mounting at will is as good as root on that
-  machine, as the `docker` group already is. Once they have written it, run `measure` again; take nothing else of
-  theirs for it.
+  machine, as the `docker` group already is. That line only: never a wider one (no `NOPASSWD: ALL`), in that file
+  or another. Once they have written it, run `measure` again; take nothing else of theirs for it.
 - **When their account has no `sudo` at all**, `measure` cannot run there as it is, and you never get round it: no
   privileged container, no `docker run` as the machine's root, no other way to a root the account was not given, as a
   proposal of yours or a command you run. The way is the machine's owner's, in their own terminal: on a WSL
@@ -910,7 +910,9 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    only now does it check the caller's guard and the commit (`hive-commit`), the job that asks for the next run
    (`next-run`), and the judge check's commit (`judge-check`). Those lines must read OK, `judge-check` but for its
    NOTE, and `hive-commit` and `pin` but for a NOTE on what the hive's main holds past the advised commit (expected:
-   main moves ahead of `advised`; tell the architect what it names, no stop). CANNOT on `hive-commit` (the commit is not on the hive's main as your
+   main moves ahead of `advised`; tell the architect what it names, no stop; the doctor says NOTE where `due` later says
+   `DUE pin why=judge` or `why=old`, which is the person's review at their pace, docs/architect.md, `pin`, never a stop
+   nor a pin moved by you). CANNOT on `hive-commit` (the commit is not on the hive's main as your
    clone knows it, or your clone lacks it) still ends with 0, and is a stop: take the hive afresh, run the doctor
    again, and if it still is not OK, tell the architect, and the project stays paused.
 3. **The pause lifted**: `"paused": true` taken out of `hive/project.json`, on `<published>`, with the architect's
