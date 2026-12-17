@@ -224,11 +224,22 @@ if [ -d ~/.hive/architect/.git ]; then
 else
   git clone --quiet https://github.com/Bee-ruche/hive ~/.hive/architect
 fi
-git -C ~/.hive/architect rev-parse HEAD   # the hive's commit you read: the one you will propose to pin
+git -C ~/.hive/architect rev-parse HEAD   # the hive's main as you read it: this guide and the tools you run
+git -C ~/.hive/architect show HEAD:hive/pins.json   # its "advised", forty hexadecimal digits: the commit you will propose to pin
 ```
 
-Read this guide from that copy. **Write no file for an agent into the project's repository** (no `CLAUDE.md`,
-`AGENTS.md` or `.claude/`, this guide included), unless the architect means it for every volunteer: a worker's
+Read this guide from that copy. **The pin is the advised commit**, never main's head: `advised` in `hive/pins.json`
+on the hive's main is the commit the hive advises projects to run (the controller runs it too), and main moves with
+every merge, reviewed for projects or not (`docs/hosting.md`, "What the hive advises: `hive/pins.json`"). Write it in
+every line that names the hive's commit (section 7, step 2), and take each file you copy from the hive's `examples/`
+as that commit holds it, never from the clone's own tree, which is main's:
+`git -C ~/.hive/architect show <advised>:examples/project/.github/workflows/hive.yml` and the like (the doctor holds the
+watchdog to the example at the pinned commit, line for line). Where the advised commit lacks something a step of this
+guide needs (a script it names), that step says to stop and wait for a pin that holds it; never pin main's head
+instead. A pin newer than `advised` is the architect's own choice, named to them as such, never yours.
+
+**Write no file for an agent into the project's repository** (no `CLAUDE.md`, `AGENTS.md` or `.claude/`, this guide
+included), unless the architect means it for every volunteer: a worker's
 assistant loads its fork's agent files before it reads its owner's words.
 
 ## Before anything: five rules
@@ -543,6 +554,12 @@ names their account, and the pin is a commit of the hive that reads those branch
 `members-owner`); or in **an organization** (made on GitHub's site, by a person), from which their personal account
 forks as any member does. Moving a repository later is GitHub's transfer, which the architect makes on its site.
 
+**The repository is public from its creation, and you do not make it.** `tools/hive/launch.sh` makes it, public, when it
+is not there (section 7). One the architect made already must be public before the launch: `launch.sh` never changes
+a repository's visibility, and stops on a private one. Never tell them the launch will make it public. If it is
+private, the command is theirs, for their own terminal, once they have said yes to publishing all it holds (section 1,
+question 3): `gh repo edit <PROJECT> --visibility public --accept-visibility-change-consequences`.
+
 On `<published>`:
 
 1. **`hive/project.json`**, every key described in `hive/settings.json`. Start from its `trial` preset: one
@@ -667,6 +684,21 @@ the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the n
   systems for its containers, and `measure` tries it before it starts, for every kind (it mounts a small one and
   unmounts it; root without the right to mount fails too). Never use `sudo` or root on the machine itself; root in
   the architect's own container ("Off Linux", below) is that container's.
+- **When `sudo` asks a password** (`measure` stops on its trial mount, and `sudo -n true` fails), the rule that lets
+  their account mount and unmount without one is the architect's to write, in their own terminal, never in this
+  session, and never with their password given to you: `sudo visudo -f /etc/sudoers.d/hive-mount`, a file holding one
+  line, `<their login> ALL=(root) NOPASSWD: /usr/bin/mount, /usr/bin/umount` (visudo checks it before it saves; the
+  paths are those `command -v mount umount` prints). Say what it grants: mounting at will is as good as root on that
+  machine, as the `docker` group already is. Once they have written it, run `measure` again; take nothing else of
+  theirs for it.
+- **When their account has no `sudo` at all**, `measure` cannot run there as it is, and you never get round it: no
+  privileged container, no `docker run` as the machine's root, no other way to a root the account was not given, as a
+  proposal of yours or a command you run. The way is the machine's owner's, in their own terminal: on a WSL
+  distribution, the Windows account that holds it opens a root shell there itself (`wsl -d <distribution> -u root`, in
+  their PowerShell) and writes the same rule with `visudo -f /etc/sudoers.d/hive-mount`; on a machine someone else
+  administers, that person writes it, or not. Without it, what is lost is what `measure` gives: the step and the bounds
+  proposed from judgements on this machine. A `reference` project may still open on the architect's word (below); any
+  kind may be measured on another Linux machine where they are root or have that `sudo`.
 - **A `common` project's plug-in runs on this machine**, in the judge's own process, as it does on the run's.
   `measure` stops unless given `--plugin-runs-here`. That flag is the architect's to give, once they have read
   `bee/judge/project.py` at the tip of `<branch>`, which no candidate can change; never add it in their place. An
@@ -685,7 +717,8 @@ alone, as on Linux. The hive gives no script for it.
   machine that reaches the folders Docker Desktop shares with the host; on Windows, its drives). Give it no
   credential, no token, no folder of the machine (no bind mount) and not the machine's own Docker socket. The clone
   it judges is made inside it; a private project's clone is copied in by the architect, with no token. The
-  architect starts it, or says yes to it by name.
+  architect starts it, or says yes to it by name, off Linux alone: on a Linux machine it is never the way round a
+  `sudo` that asks a password or is missing (above), whoever proposes it.
 - **`--plugin-runs-here`** is given there as above, and only once the plug-in has been read in that same fresh
   clone, at the commit `measure` then judges: it runs in the judge's process, as root of that container, with the
   network that container holds for the image's build. So the reading is also for what the plug-in would reach: the
@@ -847,7 +880,7 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    **A new project goes with one typed yes** (`docs/architect.md`, "7. The first run", "With one typed yes"): steps 2,
    3 and 6 below, the repository's creation, its pushes and its settings are done by `tools/hive/launch.sh`, which the
    architect runs in their own terminal, never you. Prepare, in `<CLONE>`, with the architect's « oui » for the set:
-   `<published>` holding every file of section 4, **the pin already written** (the hive's commit you took, in place of
+   `<published>` holding every file of section 4, **the pin already written** (the advised commit you took from `hive/pins.json`, in place of
    the forty zeros) and `"paused": true` on a line of its own in `hive/project.json`; `<branch>` made from it;
    `hive-state` as section 4 says. Run the doctor on the clone; then give the architect, for their own terminal:
 
@@ -855,7 +888,7 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    bash ~/.hive/architect/tools/hive/launch.sh <PROJECT> --clone <CLONE>
    ```
 
-   Tell them what it will list before its one `yes` (the repository made, if it is not there; the three pushes, the
+   Tell them what it will list before its one `yes` (the repository made, public, if it is not there; the three pushes, the
    published branch first; the settings; the wait for the judge check; the pause lifted by a pull request of its own;
    `<branch>` brought forward; the check required; the first run), and that it takes up to an hour, most of it waiting
    for checks. It ends with its own lines (OK, NOTE, WRONG): when they tell you it ended, read the result yourself,
@@ -864,7 +897,7 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    A project whose repository already holds its files goes the way below.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in its two `uses`
    lines (a third with the page's job), and those of `.github/workflows/judge-check.yml`'s checkout of the hive,
-   replaced by the commit you took (on the hive's main): three lines (four with the page's job), one commit, on
+   replaced by the advised commit you took (`hive/pins.json`, never main's head): three lines (four with the page's job), one commit, on
    `<published>`, with the architect's yes and through
    the review their rules ask. From then on GitHub starts the run as it can (`docs/hosting.md`, "GitHub starts it
    when it can"), each run asks for the next, and a paused project's runs do no work. Leave that chain turning while
@@ -1325,9 +1358,11 @@ install it.
    the hour"). When the hive's clone at the advised commit holds no `tools/hive/watchdog.sh` (or the caller's pin
    holds none), stop here and say so: the watchdog waits for a pin that holds it. By one pull request the person merges
    (a change of `.github/`): the hive's
-   `examples/project/.github/workflows/watchdog.yml` copied to `.github/workflows/watchdog.yml`, the forty zeros of its
-   `COMMIT:` line replaced by the commit the caller's `uses:` lines name (it must hold `tools/hive/watchdog.sh`, or the pin moves
-   first), and the signal's job taken out of the caller if it has one. Check that the repository's issues are on.
+   `examples/project/.github/workflows/watchdog.yml` as the pinned commit holds it (`git -C ~/.hive/architect show
+   <pin>:examples/project/.github/workflows/watchdog.yml`) copied to `.github/workflows/watchdog.yml`, the forty zeros of its
+   `COMMIT:` line, and of that line only, replaced by the commit the caller's `uses:` lines name (it must hold
+   `tools/hive/watchdog.sh`, or the pin moves first; nothing else of the file changes: the doctor holds it, line for
+   line, to the example at that commit), and the signal's job taken out of the caller if it has one. Check that the repository's issues are on.
    Then the doctor's line `watchdog` must say OK. A new pin moves its `COMMIT:` line with the others.
 7. **One supervised tick**, end to end, with the architect watching, started by the installed entry itself, as its
    scheduler starts it: the person runs `schtasks /run /tn <the task's name>` (Windows), `launchctl kickstart

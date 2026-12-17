@@ -287,7 +287,12 @@ for you to decide (`DECIDE`). Until the first run, three lines are the pin's and
 
 [hosting.md](hosting.md), "Measuring a project": `hive.py measure` judges your project's tip with its own judge, a few
 times, on your machine (Linux, Docker, and root or `sudo` without a password), and proposes the step, the judge's
-bounds and the time of a judgement from what it measured. You run it, and decide each number. Leave room for the
+bounds and the time of a judgement from what it measured. You run it, and decide each number. Where `sudo` asks your
+password, the rule that lets your account mount and unmount without it is yours to write, in your own terminal
+(`sudo visudo -f /etc/sudoers.d/hive-mount`: `<your login> ALL=(root) NOPASSWD: /usr/bin/mount, /usr/bin/umount`, as good as
+root on that machine, as the `docker` group is); where your account has no `sudo` at all, the machine's owner writes it
+(on WSL, you, from `wsl -d <distribution> -u root`), or `measure` runs on another machine. Your AI never gets round
+it, with a privileged container or otherwise. Leave room for the
 program to grow. One pilot's experience, as its charter says it (`hive/charter.md` of
 [Bee-ruche/squeezeBee](https://github.com/Bee-ruche/squeezeBee)): its tip took 54 seconds to encode by 23 November
 2026, the whole margin of its 90-second bound, which was raised to 150; and its floor went from 0.25 % to 0.1 % once
@@ -355,9 +360,11 @@ the pin, it requires no check (it says so); run again once the check has run on 
 ## 7. The first run
 
 **With one typed yes.** Once your AI has the project's three branches ready in your clone (your published branch with
-every file, the pin written and `"paused": true`; the hive's branch made from it; `hive-state`), one command in your
-own terminal does every public step of steps 6 and 7 after a single `yes`: it makes the repository on GitHub if it is
-not there (public), pushes your published branch first and then the two others (never forcing anything), sets the
+every file, the pin written, the commit `advised` names in the hive's `hive/pins.json`, and `"paused": true`; the
+hive's branch made from it; `hive-state`), one command in your own terminal does every public step of steps 6 and 7
+after a single `yes`: it makes the repository on GitHub, public, if it is not there (a repository that is there already
+must be public: it never changes a repository's visibility, and stops on a private one with the command that makes it
+public, yours to type), pushes your published branch first and then the two others (never forcing anything), sets the
 repository's settings (`settings.sh`, above), waits for your judge check on the published branch, lifts the pause by
 a pull request of its own that changes that one line and nothing else (merged plainly once its check is green),
 brings the hive's branch forward to it, requires the check, starts the first run, and reads it all back. It prints the
@@ -559,9 +566,11 @@ Three tools carry it:
   due longer than `alarm_hours` (your orders, `hive/controller.json`: 6 unless you choose), or when no run wrote the
   feed for that long, so you hear of it with your machine and your controller off. Put it in by a pull request, which
   you review as any change of `.github/` (its token writes the repository's issues, and nothing else):
-  1. copy the hive's `examples/project/.github/workflows/watchdog.yml` to `.github/workflows/watchdog.yml`;
+  1. copy the hive's `examples/project/.github/workflows/watchdog.yml`, as the commit your caller's `uses:` lines name holds it,
+     to `.github/workflows/watchdog.yml`;
   2. write, on its `COMMIT:` line, in place of the forty zeros there, the commit your caller's `uses:` lines name (a commit of the hive's main that
-     holds `tools/hive/watchdog.sh`); a new pin moves it with them;
+     holds `tools/hive/watchdog.sh`), on that line only: change nothing else (the doctor holds the file to the hive's example at
+     that commit); a new pin moves it with them;
   3. take the signal's job out of your caller if it has one: two writers of one issue, and the watchdog's job fails
      while it is there;
   4. keep your repository's issues on (Settings, General, Features, Issues).

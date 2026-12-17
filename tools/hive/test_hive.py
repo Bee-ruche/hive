@@ -36659,10 +36659,32 @@ class TestTheWatchdogWorkflow(unittest.TestCase):
     commit."""
 
     PATH = REGISTRY / "examples/project/.github/workflows/watchdog.yml"
-    SHA256 = "3efa8a13abf9ece14bf16ecfae1b2782a991a1437a486350d7c36d4b95564dcd"
+    SHA256 = "969c833ad37bd9b196b7ac4f5c32339535a788d2f2f54c507ba5d1d71eacf94a"
 
     def test_the_file_is_this_one(self):
         self.assertEqual(hashlib.sha256(self.PATH.read_bytes()).hexdigest(), self.SHA256)
+
+    def test_its_guard_still_refuses_the_forty_zeros_once_every_forty_zeros_are_the_pin(self):
+        """The file holds the forty zeros once, on its COMMIT: line: its guard names none. A copy whose every forty zeros
+        were replaced by the pin (an architect's assistant did it while the guard held them too: the guard then refused
+        the pin itself and let the zeros through) still has its guard refuse forty zeros and take the pin. The guard is
+        run with bash, as the step runs it."""
+        text = self.PATH.read_text(encoding="utf-8")
+        self.assertEqual((text.count("0" * 40), text.count(f'COMMIT: "{"0" * 40}"')), (1, 1))
+        pin = "1f" * 20
+        pinned = text.replace("0" * 40, pin)
+        guard = re.search(r'\n( *)(if ! \[\[ "\$COMMIT" =~ .*?\n)\1fi\n', pinned, re.S)
+        self.assertIsNotNone(guard)
+        indent = guard.group(1)
+        lines = (guard.group(2) + indent + "fi").splitlines()
+        self.assertTrue(all(line.startswith(indent) for line in lines))
+        script = "set -euo pipefail\n" + "".join(line[len(indent):] + "\n" for line in lines) + "echo TAKEN\n"
+        for commit, taken in (("0" * 40, False), (pin, True), ("a" * 40, True), ("0" * 39 + "1", True), ("0" * 41, False), ("", False), ("pin", False)):
+            with self.subTest(commit=commit):
+                ran = subprocess.run(["bash", "-c", script], env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "COMMIT": commit},
+                                     capture_output=True, text=True, timeout=30)
+                self.assertEqual((ran.returncode, ran.stdout.splitlines()[-1:]), (0, ["TAKEN"]) if taken else (1, ["::error::write the commit of "
+                                 "Bee-ruche/hive's main this project runs in place of the forty zeros"]), ran.stdout + ran.stderr)
 
     def test_its_schedule_its_rights_and_where_the_token_goes(self):
         text = self.PATH.read_text(encoding="utf-8")
@@ -37479,7 +37501,10 @@ if bare == repo and method == "GET":''')
         self.assertIn("GitHub's main (ffffffffffff) is not behind the clone's: nothing is forced", err)
         state["visibility"] = "private"
         self.github(state)
-        self.assertIn("is private: the hive's run reads it with no account", self.launch()[2])
+        said = self.launch()[2]
+        self.assertIn("is private: the hive's run reads it with no account", said)
+        self.assertIn("This command never changes a repository's visibility: make it public yourself, in your own terminal (gh repo edit "
+                      f"{self.P} --visibility public --accept-visibility-change-consequences), then run this again", said)
         for argv, said in ((("--branch", "main"), "three branches"), (("--published", "a b"), "a branch's name"), (("--check", "a\\b"), "a check's name"),
                            (("--branch", "hive-pr/unpause"), "none under hive-pr/"), (("--published", "hive-pr/x"), "none under hive-pr/")):
             self.assertIn(said, self.launch(*argv)[2])
