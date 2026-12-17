@@ -247,8 +247,8 @@ orders_live() {  # orders_live COMMIT: returns when the orders let a publication
   local both_ out_="" err_="" code_="" one_ base_="${HOME:-}/.hive/controller/${lower/\//__}"
   # (its output and its error stream apart, each line marked, then gh's own exit code: a notice gh writes on its error
   # stream never reads as the orders, and a 404 is read on the error stream alone)
-  both_="$( { "$gh" api --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq "$ORDERS_JQ" \
-               2> >(awk '{ print "E" $0 }') | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } )"
+  both_="$( { "$gh" api --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq "$ORDERS_JQ" 2>&3 3>&- \
+               | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } 3> >(awk '{ print "E" $0 }') )"
   while IFS= read -r one_; do
     case "$one_" in O*) out_="$out_${out_:+$'\n'}${one_#O}" ;; E*) err_="$err_ ${one_#E}" ;; S*) code_="${one_#S}" ;; esac
   done <<< "$both_"
