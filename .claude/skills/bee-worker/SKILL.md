@@ -204,6 +204,8 @@ another project's state (and `hive next` refuses a feed that names another repos
 If `setup` prints a `NOTE` line, stop and tell the user: the fork holds settings (`.claude/settings.json`,
 `.mcp.json`, `.cursor/`, `.gemini/`, `.vscode/`), instructions (`GEMINI.md`) or skills, agents and commands
 (`.claude/skills/`, `.claude/agents/`, `.claude/commands/`) that your tool may already have run or offered you.
+The line ends by saying whose it is: the project's own (its architect takes it out, and every worker stops on it
+until then) or the fork's alone (the user may take it out of their fork). Tell the user that too.
 
 **What the project needs of this machine.** A project's settings may name what a worker's machine needs (programs
 of the system, files and documents, resources: `docs/protocol.md`, "What a worker's machine needs"). `next`,

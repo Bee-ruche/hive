@@ -6974,7 +6974,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"LOGIN {WHO}",
     r"UPSTREAM upstream/[A-Za-z0-9._/-]+",
     r"NOTE this fork holds (\.claude/settings\.json|\.claude/settings\.local\.json|\.mcp\.json|\.cursor|\.claude/skills|\.claude/agents|\.claude/commands|GEMINI\.md|\.gemini|\.vscode) at its root: your tool may "
-    r"already have run something from it\. Stop, and tell the user\.",
+    r"already have run something from it\. Stop, and tell the user: (the project itself holds it \(its architect takes it out: the doctor's tool-files\)"
+    r"|the project does not hold it \(the fork's own: the user may take it out of the fork\))\.",
     rf"ASK: you hold no task\. If this worker runs at least every [0-9]+ hours, ask for one: hive\.py ready --project Bee-ruche/toy {WHOSE}{AGAIN}",
     rf"ASK-UNANSWERED since {INSTANT}: the hive has not dealt you a task for 6 hours: stop, do not ask again in this run, tell the user",
     r"WAIT: the project is paused: the hive deals nothing and judges nothing for now",
@@ -7588,7 +7589,7 @@ class TestVolunteerSide(Volunteer):
         self.assertEqual((code, len(notes)), (0, 4), text)
         for name in (".claude/settings.json", ".mcp.json", ".cursor", ".claude/skills"):
             self.assertIn(f"NOTE this fork holds {name} at its root: your tool may already have run something from it. Stop, and tell "
-                          "the user.", notes)
+                          "the user: the project does not hold it (the fork's own: the user may take it out of the fork).", notes)
         # A fork's own skill, agent or command is offered by the session under its own name (a .claude/skills/bee-worker
         # beside the guide's): each is noted, and so are the other tools' instructions and settings, at the root alone.
         for name, noted in ((".claude/skills/bee-worker/SKILL.md", ".claude/skills"), (".claude/agents/x.md", ".claude/agents"),
@@ -7598,7 +7599,14 @@ class TestVolunteerSide(Volunteer):
                 self.alice.write(name, "x")
                 notes = [line for line in self.spoken(self.setup()[1]) if line.startswith("NOTE ")]
                 self.assertIn(f"NOTE this fork holds {noted} at its root: your tool may already have run something from it. Stop, and tell "
-                              "the user.", notes)
+                              "the user: the project does not hold it (the fork's own: the user may take it out of the fork).", notes)
+        # The project itself holds it: the line says so, for its architect (the doctor's tool-files says it WRONG).
+        self.w.upstream_commit(".mcp.json", "{}")
+        notes = [line for line in self.spoken(self.setup()[1]) if line.startswith("NOTE ")]
+        self.assertIn("NOTE this fork holds .mcp.json at its root: your tool may already have run something from it. Stop, and tell the user: "
+                      "the project itself holds it (its architect takes it out: the doctor's tool-files).", notes)
+        self.assertIn("NOTE this fork holds .vscode at its root: your tool may already have run something from it. Stop, and tell the user: "
+                      "the project does not hold it (the fork's own: the user may take it out of the fork).", notes)
 
     def test_setup_notes_nothing_to_the_owner_of_its_own_projects_settings(self):
         """The project's owner, in a clone of its own project (OWN_BRANCHES): the settings at its root are its own, and
@@ -23010,6 +23018,20 @@ class TestTheDoctor(Base):
         os.symlink("project.json", self.w.published / hive.CHARTER_FILE)
         code, lines = self.doctor()
         self.assertEqual((code, self.word(lines, "charter"), self.word(lines, "members")), (1, "WRONG", "OK"), lines)
+
+    def test_a_coding_tools_settings_at_the_projects_root_are_wrong(self):
+        """The settings and instructions of coding tools (TOOL_FILES) at the root of the published branch or of the
+        hive's: a worker's setup stops on each, so the doctor says them WRONG, compared without case. Nothing is said of
+        a project that holds none, nor of such a folder deeper in its tree."""
+        self.healthy()
+        self.assertEqual(self.said(self.doctor()[1], "tool-files"), [])
+        self.w.upstream_commit("src/.vscode/tasks.json", "{}")
+        self.assertEqual(self.said(self.doctor()[1], "tool-files"), [], "deeper in the tree: not at the root")
+        self.w.upstream_commit(".Claude/Skills/x/SKILL.md", "x")
+        self.published_file(".mcp.json", "{}")
+        self.assertEqual(self.said(self.doctor()[1], "tool-files"), [("WRONG", ".claude/skills, .mcp.json at the root of the project: a worker's "
+                                                                              "setup stops on it, as a coding tool may already have run it on the "
+                                                                              "worker's machine; take it out of the project")])
 
     def test_a_cutter_with_gain_figures_and_no_floor_at_all_is_wrong(self):
         """cutter.floors is none by default, and then the floor rule holds nothing, without a word: a project that keeps

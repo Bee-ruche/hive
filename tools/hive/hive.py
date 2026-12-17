@@ -12460,7 +12460,7 @@ def doctor(args, repository, repo, listed, out=None, kept=None):
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("judges", doctor_judges), ("tasks", doctor_tasks),
                         ("goals-require", doctor_goals),
                         ("goals-cases", doctor_cases), ("caller", doctor_caller), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
-                        ("sandbox", doctor_sandbox), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
+                        ("sandbox", doctor_sandbox), ("tool-files", doctor_tool_files), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians),
                         ("rulesets-branches", doctor_rulesets)):
         guarded(out, check, step, seen)
@@ -13264,6 +13264,17 @@ def doctor_sandbox(out, seen):
                                    "the plain way has no sandbox for this project")
     else:
         doctor_file(out, "sandbox", seen.repo, seen.config, seen.tip, SANDBOX, "a worker runs project code only through it")
+
+
+def doctor_tool_files(out, seen):
+    """The settings and instructions of coding tools (TOOL_FILES) at the root of the published branch or of the hive's:
+    a worker's setup stops on each (its tool may already have run it on the worker's machine), so a project holds none.
+    WRONG when it does; nothing said otherwise."""
+    held = sorted({name for commit in dict.fromkeys((seen.commit, seen.tip)) if commit
+                   for name in tool_files_held(lambda *words: git(seen.repo, *words, check=False), commit)})
+    if held:
+        out.say("WRONG", "tool-files", f"{', '.join(held)} at the root of the project: a worker's setup stops on it, as a coding tool may "
+                                       "already have run it on the worker's machine; take it out of the project")
 
 
 def doctor_needs(out, seen):
@@ -19403,6 +19414,33 @@ def cmd_status(args):
         print("NO-ENDING: no candidate of this account has a verdict yet, and none of its deals has ended")
 
 
+TOOL_FILES_HELD = {True: "the project itself holds it (its architect takes it out: the doctor's tool-files)",
+                   False: "the project does not hold it (the fork's own: the user may take it out of the fork)"}
+
+
+def tool_files_held(run, commit):
+    """The paths of TOOL_FILES that the tree of `commit` holds, each compared without case (as a work tree of macOS or
+    Windows holds it). run(*arguments): git, run on the clone that holds the commit, its output text."""
+    listed = {}
+
+    def entries(tree):
+        if tree not in listed:
+            shown = run("ls-tree", "-z", tree)
+            records = [record.partition("\t") for record in shown.stdout.split("\0")] if shown.returncode == 0 else []
+            listed[tree] = {name.lower(): meta.split()[2] for meta, _, name in records if len(meta.split()) == 3}
+        return listed[tree]
+    held = []
+    for name in TOOL_FILES:
+        tree, parts = f"{commit}^{{tree}}", name.lower().split("/")
+        for part in parts[:-1]:
+            tree = entries(tree).get(part)
+            if tree is None:
+                break
+        if tree is not None and parts[-1] in entries(tree):
+            held.append(name)
+    return held
+
+
 def cmd_setup(args):
     """Volunteer side: checks that this is a plain clone of the volunteer's own fork of the project it is told about,
     adds the project as the « upstream » remote and fetches its tip, and the whole of its history if the clone was cut
@@ -19473,9 +19511,12 @@ def cmd_setup(args):
     print(f"PROJECT {config['repo']}")
     print(f"LOGIN {login}")
     print(f"UPSTREAM upstream/{branch}")
-    for name in TOOL_FILES if not OWN_BRANCHES["prefix"] else ():  # (the owner's own project: its own settings, nothing to tell it of)
-        if os.path.lexists(clone.root / name):
-            print(f"NOTE this fork holds {name} at its root: your tool may already have run something from it. Stop, and tell the user.")
+    noted = [name for name in TOOL_FILES if os.path.lexists(clone.root / name)] if not OWN_BRANCHES["prefix"] else []  # (the owner's own
+    # project: its own settings, nothing to tell it of)
+    held = tool_files_held(lambda *words: clone.git(*words, check=False), f"refs/remotes/upstream/{branch}") if noted else []
+    for name in noted:
+        print(f"NOTE this fork holds {name} at its root: your tool may already have run something from it. Stop, and tell the user: "
+              f"{TOOL_FILES_HELD[name in held]}.")
 
 
 def instant(value):

@@ -218,6 +218,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   unit of the manifest (`options.unit`), with exactly that unit's files; a relay task's files lie under the program; a
   proof task's files are exactly one, `Proofs/<statement>.lean`, for a statement of the manifest.
 - `sandbox`: `bee/sandbox/sans-docker.sh` at that tip, protected: a worker runs project code only through it.
+- `tool-files`: WRONG for a coding tool's settings or instructions at the root of the published branch or of the hive's
+  (`.claude/settings.json`, `.mcp.json`, `.cursor`, `.claude/skills`, `.vscode` and the like, without case): a worker's
+  `setup` stops on each, as its tool may already have run it. Nothing is said of a project that holds none.
 - `needs`: what the settings say a worker's machine needs ([protocol.md](protocol.md), "What a worker's machine
   needs"), counted by kind; the settings' loader holds their rules. A NOTE when they name files or documents and the
   sandbox's launcher does not name `.hive/needs` (a test of its bytes: item 7 below gives the lines); a NOTE for a
