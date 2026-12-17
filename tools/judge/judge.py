@@ -1131,6 +1131,7 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, out_of_time)  # its caller's word to stop: its containers removed on the way out (OutOfTime)
     try:
         status = exit_status()
+        stopping()  # (its outcome known: no signal turns it into another between here and the exit)
     except BaseException:  # noqa: BLE001 — (a signal inside exit_status's last ways out: still never a refusal's 1)
         status = 2
     sys.exit(status)

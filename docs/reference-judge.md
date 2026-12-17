@@ -168,16 +168,13 @@ a step near its bound on a busy machine is not stopped for the time Docker took 
 also carries a time of its own, a little after the judge's (`GRACE`, 30 seconds past its bound, counted inside):
 it ends even if the judge is no longer there to stop it.
 These bounds are time elapsed on the judging machine's clock, not the processor time of the step: a unit whose build or
-run is stopped at its bound is refused, even where a busy machine slowed it: this kind runs no step once more (below,
+run is stopped at its bound is refused, even where a busy machine slowed it: this kind runs no step once more (above,
 "On the tip's side"). A project gives its unit's bounds room for the machine that judges it.
 
 **A unit's driver runs in the judge's whole image.** Its build and its runs are containers of the image the manifest
-names (`common`, `rust` or `wasm`), which holds a compiler, `python3`, the system's libraries and tools: the driver is
-given room for no other process, but nothing in the kind keeps it from loading a library of the image, or from replacing
-itself by a program of the image (exec). There is no gate on what it calls, as the relay kind has (a phase's container
-built on an image that holds nothing, and `gate.c`). The kind checks the answers alone: every file of answers must be exactly the reference's, whatever the unit
-used to write it. A project that wants a port to stand on its own code alone cannot have the judge tell it today; its
-maintainers read the candidate's files.
+names (`common`, `rust` or `wasm`), which holds a compiler, `python3` and the system's libraries and tools: a candidate's
+unit could call tools present in the image. The kind does not bound what the unit uses; it checks the answers, which must
+be exactly the reference's whatever the unit used to write them.
 
 **`/tmp` is small and not executable.** In every container, `/tmp` is a memory file system of 64 MB, mounted
 `noexec`, and `HOME` points there. A build that runs a program it wrote in `/tmp`, or keeps a large cache there (a

@@ -102,7 +102,7 @@ compute: the clock (`clock_gettime`, `time`, `clock`, `timespec_get`, `ftime`…
 `exec*`, `posix_spawn*`, `system`, `popen`, `fork`, `clone`…), the environment, signals, system calls, descriptors and
 limits (`dup`, `dup2`, `close`, `fcntl`, `freopen`, `pipe`, `ioctl`, `setrlimit`, `chmod`…), and waiting without working
 (`nanosleep`, `sleep`, `poll`, `select`, `pause`, `sigsuspend`, `pthread_create`, `sched_yield`…). One
-that B calls or defines (a function of its own of that name, local to its file or not) and the base does not is B's
+that B calls or defines (any symbol of its objects by that name, local to its file or not, a variable's too) and the base does not is B's
 refusal, before anything of B's runs (`judge.refuse_never_allowed`;
 until 2 December 2026 it was a suspicious construct that only withdrew the trust in the measurements). A project whose base
 already calls one keeps it; a plugin that lists one in `ALLOWED`, or a prefix that covers one, is invalid. A direct system
@@ -110,7 +110,7 @@ call (the instruction itself) stays a suspicious construct of the kind `instruct
 
 **What the list and the suspects do not bound.** The list is read by name, in the objects' symbols; the suspicious
 constructs, in their symbols, sections, instructions and bytes. Neither bounds what B's code can call when it runs: a
-function reached through an address computed at run time (found in memory, not named in the objects) leaves no name and,
+function reached through an address computed at run time leaves no name and,
 when no instruction or byte of the kinds above shows, no suspect. A count of suspects of 0 (`suspects == 0` in a project's
 `judge.require`) says that the analysis saw none of these constructs, not that the code calls none of these functions.
 What bounds the code at run time is the container (no network, read-only, no privilege, user 65534, two processes, the
