@@ -5706,7 +5706,7 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
     refused = {}
     for e in ledger.events:
         if e.get("type") == "verdict" and e.get("result") == "refused" and e.get("ruling") is None and isinstance(e.get("changes"), str) \
-                and e.get("reason") != "copied":
+                and e.get("reason") != "copied" and isinstance(e.get("task"), str):
             refused.setdefault((e.get("task"), e["changes"]), set()).add(e.get("member_id"))
     for entry in queue:
         member_id, admit = entry["member_id"], entry.get("admit")
@@ -20722,8 +20722,9 @@ def cmd_release(args):
     at an older commit of the hive reads none, and the deal runs out as it always did); the feed shows this member
     holding the deal of this task at this instant, and its time is not up (a deal is given back early, or runs out);
     the fork holds no candidate for it (a candidate is answered, and a release would change nothing); and the task is
-    no probe given back as out of reach (a correct try of what it names is its answer). The state is believed for that
-    and nothing else: the codes, and this member's deal."""
+    no probe given back as out of reach where the run does not take one back so (its feed says « probe_releases »: a
+    correct try of what it names is its answer, and only a probe its member cannot try at all is given back so). The
+    state is believed for that and nothing else: the codes, this member's deal, and that word."""
     if not LOGIN.match(args.login):
         raise HiveError("--login: your GitHub login")
     clone = plain_clone()
