@@ -3634,7 +3634,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     if cut_short:  # (... but a list cut short says nothing of the forks it left out: what is known of them is kept)
         ignored = {**{fork: list(tips) for fork, tips in known.items()}, **ignored}
     # FORKS_PER_ACCOUNT forks of one account are read in a run, the others wait (what is said of the account, in
-    # `reads` and `duty_reads`, is said of the one read): first the fork a live deal or duty of the account was dealt
+    # `reads` and `duty_reads`, is said of those read: read only when each of them was): first the fork a live deal or duty of the account was dealt
     # in, then the one under the project's own name (where its members' commands push by default), then the newest (its
     # number: a fork made under another name, for a worker's --fork, is made after the one it stands in for).
     name, owners = config["repo"].split("/")[1].casefold(), {}
@@ -3673,15 +3673,21 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], *behind(fork), hashlib.sha256(order + str(fork["repo_id"]).encode()).hexdigest()))
     # An account that is not here has no fork the hive reads for a member (a fork the project bars is one of them,
     # even when it is read for its owner's rulings or duties).
+    # An account is read when EACH of its forks this run reads (FORKS_PER_ACCOUNT) was: a candidate may sit in any of
+    # them, so one fork read whole says nothing of the other (`member_forks`, `duty_forks`: each fork's own word, put
+    # together below, once every fork was read).
+    member_forks = {fork["repo_id"]: False for fork in forks if not barred(fork, config)}
+    duty_forks = {fork["repo_id"]: False for fork in forks if fork["id"] in roles and not fork.get("own")}  # (a trusted account's fork: read, or not, as below)
+    owner_of = {fork["repo_id"]: fork["id"] for fork in forks}
     reads = {fork["id"]: False for fork in forks if not barred(fork, config)}
-    duty_reads.update({fork["id"]: False for fork in forks if fork["id"] in roles and not fork.get("own")})  # (a trusted account's fork: read, or not, as below)
+    duty_reads.update({fork["id"]: False for fork in forks if fork["id"] in roles and not fork.get("own")})
 
     def read_as(fork, member, holds, whole):
         # What `reads` says of a fork read for a member, and `duty_reads` of one read for its owner's duties.
-        if member:
-            reads[fork["id"]] = whole
-        if holds:
-            duty_reads[fork["id"]] = whole
+        if member and fork["repo_id"] in member_forks:
+            member_forks[fork["repo_id"]] = whole
+        if holds and fork["repo_id"] in duty_forks:
+            duty_forks[fork["repo_id"]] = whole
     most, held = max(FETCH_WEIGHTS * limits["history_bytes"], FETCH_FLOOR), packs_weight(repo)
     stood, fetched = [], 0  # the forks whose fetch failed on branches that stood still; how many fetches ended well
     pending = []  # (fork, account, why): what is struck only in a run that tells it from GitHub's doing (healthy, below)
@@ -3736,8 +3742,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         entry, owner, walked, troubled, first_troubled, first_kept = costly.get(key), owned.get(account), 0.0, False, False, False
         if level == 3 and unchanged(fork):
             # Pushed to last when the hive last read it whole: it holds nothing new, and is read so, unlisted.
-            if fork["id"] in reads:
-                reads[fork["id"]] = True
+            if fork["repo_id"] in member_forks:
+                member_forks[fork["repo_id"]] = True
             continue
         # Tiers 0 to 2: each takes at most its share of the time (TIER_SHARES), as its forks really took it, and the
         # three end by TIERS_ABOVE_MOST of it: the forks of the other accounts always have the rest. A fork of theirs
@@ -3789,8 +3795,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                     lookups["said"] = True
                 if not guardian and not holds:
                     continue
-            if member is False and fork["id"] in reads:
-                reads[fork["id"]] = True  # an account whose forks the hive does not read: it holds nothing for the hive
+            if member is False and fork["repo_id"] in member_forks:
+                member_forks[fork["repo_id"]] = True  # an account whose forks the hive does not read: it holds nothing for the hive
             if not member and not guardian and not holds:
                 continue
             member = bool(member)
@@ -4052,6 +4058,10 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         for fork, member, holds in stood:
             costly[str(fork["repo_id"])]["why"] = "failed"
             read_as(fork, member, holds, True)
+    for account in reads:  # (an account is read when each of its forks this run reads was read)
+        reads[account] = all(whole for number, whole in member_forks.items() if owner_of[number] == account)
+    for account in {owner_of[number] for number in duty_forks}:
+        duty_reads[account] = all(whole for number, whole in duty_forks.items() if owner_of[number] == account)
     # What may be GitHub's doing (a fetch that failed, on branches that stood still or moved, one that ran out of the
     # whole of FETCH_SECONDS) waits in the state (« pending », a day at most) for a run that tells it from GitHub's
     # doing (healthy) and finds the fork failing: this one, or a later one. Then it counts toward being read last, one

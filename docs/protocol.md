@@ -206,7 +206,9 @@ the hive's machine; and its new tips are read within 60 seconds once fetched, ea
 or the fork is not read at that run, at no cost (and not again on the same branches before its time to be tried
 again comes, below). Two forks of an
 account are read in a run: first the one a live deal of the account was dealt in, then the one under the project's
-own name (where the worker's commands push unless told `--fork`), then the newest; the others wait.
+own name (where the worker's commands push unless told `--fork`), then the newest; the others wait. The account's
+forks count as read (for a deal whose time is up, below) only when each of those two was: a candidate may sit in
+either.
 
 **What a fork's owner can bring about is never « could not be read »**. A fork counts as read once the hive has
 listed its branches and its fetch ended well (a branch that moved since the listing is read at the next run), or was

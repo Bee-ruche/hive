@@ -4390,6 +4390,27 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             self.assertEqual(sorted(name for name in names if name.startswith("alice/")), ["alice/toy", "alice/toy-third"])
         self.assertEqual(hive.FORKS_PER_ACCOUNT, 2)
 
+    def test_an_account_is_read_only_when_each_of_its_forks_the_run_reads_was(self):
+        """Two forks of an account are read in a run, and a candidate may sit in either: one read whole says nothing of
+        the other. The account counts as read, and its deal whose time is up expires, only when both were."""
+        self.w.deal(self.alice, "toy-0001", at="2026-11-12T06:00:00Z")  # (its time and its grace are up at NOW)
+        listed, real_url, real_heads = self.w.api.forks, hive.fork_url, hive.listed_heads
+        other = {"full_name": "alice/toy-again", "repo_id": 999, "login": "alice", "id": 101, "type": "User"}
+
+        def heads(repo, url, *args, **options):
+            if url == "nowhere":
+                raise hive.HiveError("git ls-remote failed (128)")
+            return real_heads(repo, url, *args, **options)
+
+        for second, read in (("nowhere", False), (str(self.alice.bare), True)):
+            with mock.patch.object(self.w.api, "forks", side_effect=lambda repo: [other, *listed(repo)]), \
+                    mock.patch.object(hive, "fork_url", side_effect=lambda api, name, local: second if name == "alice/toy-again" else real_url(api, name, local)), \
+                    mock.patch.object(hive, "listed_heads", side_effect=heads):
+                self.assertEqual(self.discovered(hive.empty_forks())[1], {101: read}, second)
+                expiries = self.w.plan()["expiries"]
+            self.assertEqual([(e["task"], e["fault"]) for e in expiries], [("toy-0001", False)] if read else [],
+                             "both forks read: it expires; one not read: nothing is decided")
+
     def test_the_active_accounts_are_read_early_and_an_old_acceptance_is_no_longer_enough(self):
         bob = self.w.fork("bob", 102)
         bob.ready()
