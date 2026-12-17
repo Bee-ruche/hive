@@ -113,9 +113,10 @@ case "$command" in
         [ "${lines:-0}" -le 400 ] || echo "(and $((lines - 400)) more lines of it, not shown here: read them in $value before your yes)"
       else
         echo "the whole of $value, which runs on this machine:"
-        head -n 400 "$shown" | tr -c '\n\t -~' '?'
+        # (800 lines: the hive's skeleton itself is above 400, and a change of it is what the person must see whole)
+        head -n 800 "$shown" | tr -c '\n\t -~' '?'
         lines="$(wc -l < "$shown" | tr -d ' ')"
-        [ "${lines:-0}" -le 400 ] || echo "(and $((lines - 400)) more lines, not shown here: read them in $value before your yes)"
+        [ "${lines:-0}" -le 800 ] || echo "(and $((lines - 800)) more lines, not shown here: read them in $value before your yes)"
       fi
     fi
     confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
