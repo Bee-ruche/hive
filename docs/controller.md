@@ -563,9 +563,12 @@ GitHub itself holds; it is an advanced option of the settings guide (`docs/setti
 the controller"), never a default, and the bootstrap does not ask for it.
 
 **The publication gate.** Where the controller runs the project on this machine (its config there), `publish.sh` opens
-or merges a publication only while the orders the last tick read (`.seen/orders`) say `publish` yes (`no`: `REFUSED
-state=orders-no`, whatever passes are kept, so that the person's change back to `no` stops publications at once; orders
-not there or not read: `REFUSED state=orders-unread`, until a tick reads them), and only for a commit whose private check the tick passed against the published tip (`.checked/`)
+or merges a publication only while the orders say `publish` yes and `paused` no, read live on the published branch
+(`hive/controller.json`) at each call, before opening and before each merge, never from a copy on the machine (`publish`
+no: `REFUSED state=orders-no`, whatever passes are kept, so that the person's merge of `no` stops publications at once;
+`paused` yes: `REFUSED state=paused`; a file the controller does not take: `REFUSED state=orders-invalid`; GitHub not
+answering: `WAIT state=orders-unread`, exit 11, call again later; no `hive/controller.json` there yet, so no tick acts and
+no session runs: the call is the architect's own, as with no config here), and only for a commit whose private check the tick passed against the published tip (`.checked/`)
 and that the reviewer passed (`.reviewed/<commit>`, written by `role.sh`), and none whose range holds a commit a check
 failed or the reviewer held (`PERSON state=fail|held held=<commit>`): a held commit stays held until the person reads it
 and releases it, at their terminal: `bash ~/.hive/controller/hive/tools/hive/controller.sh release <owner/name> <commit>`

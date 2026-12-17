@@ -31951,7 +31951,8 @@ sys.exit(done.returncode)
         S, PT, other = self.S, self.PT, "4" * 40
         world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 2,
                                                                         "commits": [{"sha": other}, {"sha": S}]}})
-        conf = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n", "bee-ruche__toy.seen/orders": "publish=yes\nrevert=yes\n"}
+        conf = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n"}
+        ordered_yes = {**world, **self.live({"publish": "yes", "revert": "yes", "paused": "no"})}  # (the live orders: test_the_orders_are_read_live)
         checked = {f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n"}
         reviewed = {f"bee-ruche__toy.reviewed/{S}": "pass ok\n"}
         for files, expected in (({}, f"OPENED publish pr=40 commit={S}"),
@@ -31967,11 +31968,11 @@ sys.exit(done.returncode)
                                 ({**conf, **checked, **reviewed, f"bee-ruche__toy.reviewed/{other}": "fail sources-doubt\n",
                                   f"bee-ruche__toy.released/{other}": ""}, f"OPENED publish pr=40 commit={S}")):
             with self.subTest(files=sorted(files), expected=expected):
-                code, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller=files)
+                code, said, asked = self.publish(ordered_yes if files else world, "--project", self.P, "--sha", S, controller=files)
                 self.assertEqual(said.split(":")[0], expected, said)
                 if not expected.startswith("OPENED"):
                     self.assertEqual(self.writes(asked), [], "nothing opened")
-        many = {**world, f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 300,
+        many = {**ordered_yes, f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 300,
                                                                    "commits": [{"sha": other}, {"sha": S}]}}
         self.assertEqual(self.publish(many, "--project", self.P, "--sha", S, controller={**conf, **checked, **reviewed})[1].split(":")[0],
                          f"PERSON publish commit={S} state=too-many total=300", "a range not read whole: never published")
@@ -31982,40 +31983,63 @@ sys.exit(done.returncode)
         self.assertEqual(self.publish(unanswered, "--project", self.P, "--sha", S)[1].split(":")[0],
                          f"CANNOT publish commit={S} state=controller-unread", "GitHub not saying whether there is a controller: no publication")
 
-    def test_under_publish_no_nothing_is_published_whatever_passed_and_the_refusal_names_the_pull_request(self):
-        """Trial 1: under the orders' publish no the tick runs no private check, and the architect's AI proposed controller.sh
-        release. And (the #181 read, HIGH) a commit checked and reviewed while publish was yes stayed publishable once the
-        person set publish back to no: a woken session could publish it. Under publish no, as the last tick read the orders,
-        publish.sh refuses first, whatever passes and releases are kept, and its words name the pull request that sets
-        publish yes; orders not there, a link or not read: refused too (fail closed)."""
+    def live(self, orders=None, raw=None):
+        """GitHub's answer for hive/controller.json on the published branch, as gh gives it (base64): `orders` as JSON, or
+        `raw` bytes as they are."""
+        text = raw if raw is not None else json.dumps(orders).encode()
+        return {f"GET repos/{self.P}/contents/hive/controller.json?ref=stable": {"type": "file", "content": base64.b64encode(text).decode()}}
+
+    def test_the_orders_are_read_live_and_nothing_is_published_under_publish_no_or_paused_whatever_passed(self):
+        """Trial 1: under the orders' publish no the architect's AI proposed controller.sh release. The #181 reads: a commit
+        checked and reviewed while publish was yes stayed publishable once the person set publish back to no; and the gate
+        trusted the last tick's copy of the orders (.seen/orders), late by a tick, which anything on the machine could
+        write. The gate reads hive/controller.json live on the published branch at each call, before opening and before
+        each merge: publish no, or paused yes, refuses whatever passes and releases are kept, and whatever a copy says; a
+        file the controller does not take refuses too; GitHub not answering is a wait (11), never a refusal, with nothing
+        written; no file at all (a 404) is the architect's own use."""
         S, PT = self.S, self.PT
         world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 1,
                                                                              "commits": [{"sha": S}]}})
         passed = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n", f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n",
-                  f"bee-ruche__toy.reviewed/{S}": "pass ok\n"}
-        for orders, state in (("publish=no\nrevert=yes\n", "orders-no"), (None, "orders-unread"), ("revert=yes\n", "orders-unread"),
-                              ("publish=yes\npublish=no\n", "orders-unread"), ("publish=maybe\n", "orders-unread")):
+                  f"bee-ruche__toy.reviewed/{S}": "pass ok\n", "bee-ruche__toy.seen/orders": "publish=yes\npaused=no\n"}
+        for live, code, state in (({"publish": "no", "paused": "no"}, 2, "REFUSED publish commit={S} state=orders-no"),
+                                  ({"publish": "no"}, 2, "REFUSED publish commit={S} state=orders-no"),
+                                  ({"publish": "yes", "paused": "yes"}, 2, "REFUSED publish commit={S} state=paused"),
+                                  ({"publish": True}, 2, "REFUSED publish commit={S} state=orders-invalid"),
+                                  (["publish"], 2, "REFUSED publish commit={S} state=orders-invalid"),
+                                  (b"{", 2, "REFUSED publish commit={S} state=orders-invalid"),
+                                  ({"__error__": "gh: Server Error (HTTP 502)"}, 11, "WAIT publish commit={S} state=orders-unread")):
             for released in (False, True):
-                with self.subTest(orders=orders, released=released):
-                    files = {**passed, **({"bee-ruche__toy.seen/orders": orders} if orders is not None else {}),
-                             **({f"bee-ruche__toy.released/{S}": ""} if released else {})}
+                with self.subTest(live=live, released=released):
+                    answer = ({f"GET repos/{self.P}/contents/hive/controller.json?ref=stable": live} if isinstance(live, dict) and "__error__" in live
+                              else self.live(raw=live) if isinstance(live, bytes) else self.live(live))
+                    files = {**passed, **({f"bee-ruche__toy.released/{S}": ""} if released else {})}
                     for merge in ((), ("--merge",)):
-                        code, said, asked = self.publish(world, "--project", self.P, "--sha", S, *merge, controller=files)
-                        self.assertEqual((code, said.split(":")[0]), (2, f"REFUSED publish commit={S} state={state}"), said)
+                        got, said, asked = self.publish({**world, **answer}, "--project", self.P, "--sha", S, *merge, controller=files)
+                        self.assertEqual((got, said.split(":")[0]), (code, state.format(S=S)), said)
                         self.assertEqual(self.writes(asked), [], "nothing opened, nothing merged")
-                    if state == "orders-no":
+                    if "orders-no" in state:
                         self.assertTrue(said.split(": ", 1)[1].startswith("Not controller.sh release"), "its first words, whatever cuts the line")
                         self.assertIn("a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges", said)
                         self.assertNotIn("the next tick checks it", said, "never a promise no tick keeps")
-        code, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller={**passed, "bee-ruche__toy.seen/orders": "publish=yes\n"})
-        self.assertEqual(said.split(":")[0], f"OPENED publish pr=40 commit={S}", "the same passes, under publish yes: published")
-        # (a link planted at the orders' name is no orders)
+                    if code == 11:
+                        self.assertIn("call again later", said)
+        for live in ({"publish": "yes", "paused": "no"}, {}):
+            with self.subTest(live=live):
+                got, said, asked = self.publish({**world, **self.live(live)}, "--project", self.P, "--sha", S,
+                                                controller={**passed, "bee-ruche__toy.seen/orders": "publish=no\n"})
+                self.assertEqual(said.split(":")[0], f"OPENED publish pr=40 commit={S}", "the live orders say yes: a stale copy says nothing")
+        # (a copy planted to say yes, the live orders no: refused; and the copy alone, or none, decides nothing)
         planted = Path(tempfile.mkdtemp(prefix="planted-")) / "orders"
         self.addCleanup(shutil.rmtree, planted.parent, True)
         planted.write_text("publish=yes\n")
-        code, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller={**passed, "bee-ruche__toy.seen/link": ""},
-                                         link=("bee-ruche__toy.seen/orders", planted))
-        self.assertEqual(said.split(":")[0], f"REFUSED publish commit={S} state=orders-unread", said)
+        got, said, asked = self.publish({**world, **self.live({"publish": "no"})}, "--project", self.P, "--sha", S,
+                                        controller={k: v for k, v in passed.items() if k != "bee-ruche__toy.seen/orders"} | {"bee-ruche__toy.seen/x": ""},
+                                        link=("bee-ruche__toy.seen/orders", planted))
+        self.assertEqual(said.split(":")[0], f"REFUSED publish commit={S} state=orders-no", said)
+        # (no hive/controller.json on the published branch yet: no tick acts, no session runs: the architect's own call)
+        got, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller={"bee-ruche__toy.conf": "project=Bee-ruche/toy\n"})
+        self.assertEqual(said.split(":")[0], f"OPENED publish pr=40 commit={S}", said)
 
     def test_it_opens_the_branch_and_the_pull_request_at_the_commit_given(self):
         code, said, asked = self.publish(self.world(), "--project", self.P, "--sha", self.S)
@@ -33434,6 +33458,8 @@ print("{}")
                 if fails:
                     self.assertEqual(ran.stdout, f"--since 7 --told {accept} --told pin:x\n", "nothing taken out")
                     self.assertRegex(journal, r"tick orders changed \(publish\) but \S+orders-last could not be written: nothing taken out")
+                    again = subprocess.run([shutil.which("bash"), "-c", body, "-", str(notes)], capture_output=True, text=True, timeout=30)
+                    self.assertEqual((again.returncode, (self.file("journal") or "").count("could not be written")), (0, 1), "said once while it lasts")
                     self.assertIsNone(self.file("args"))
                 else:
                     self.assertEqual(ran.stdout, "--since 7 --told pin:x\n")

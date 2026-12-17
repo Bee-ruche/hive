@@ -46,6 +46,10 @@ line() {  # line WORD ITEM "name=value…" "hint" CODE: the one line, then the e
   exit "$5"
 }
 refused() { line REFUSED publish "" "$1" 2; }
+# The two orders the gate reads, from hive/controller.json as GitHub gives it (base64): « <publish> <paused> », each its
+# default where the file does not name it (yes, no, as hive.py orders reads them); « invalid » for anything that is not an
+# object of JSON whose values are words.
+ORDERS_JQ='try ((.content | gsub("\n"; "") | @base64d | fromjson) as $o | if ($o | type) == "object" then [(if ($o | has("publish")) then $o.publish else "yes" end), (if ($o | has("paused")) then $o.paused else "no" end)] | map(if type == "string" then . else "invalid" end) | join(" ") else "invalid" end) catch "invalid"'
 
 project="" sha="" merge=0 own=0 workflow="hive.yml"
 while [ $# -gt 0 ]; do
@@ -239,24 +243,27 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
       *) line CANNOT publish "commit=$1 state=controller-unread" "GitHub did not say whether the project has a controller (hive/controller.json): try again" 2 ;;
     esac
   fi
-  # The orders first, as the last tick read them (.seen/orders, the tick's copy of hive/controller.json on the published
-  # branch): under publish no nothing is published here, whatever passes or releases are kept from before (the person's
-  # change back to no stops publications at once); orders not there, a link, or not read: nothing either, until a tick
-  # reads them (fail closed).
-  said=""
-  if [ -f "$base.seen/orders" ] && [ ! -L "$base.seen/orders" ]; then
-    local order_ seen_=0
-    while IFS= read -r order_ || [ -n "$order_" ]; do  # (bash's own reading: 64 lines at most, each publish line kept)
-      seen_=$((seen_ + 1)); [ "$seen_" -le 64 ] || break
-      case "${order_%$'\r'}" in publish=yes|publish=no) said="$said${said:+ }${order_%$'\r'}" ;; esac
-    done < "$base.seen/orders"
+  # The orders first, read live on the published branch (hive/controller.json as the person's merges left it), at each
+  # call, before opening and before each merge: never the last tick's copy (.seen/orders), which a tick writes late and
+  # which anything on this machine could write. Under publish no, or paused yes, nothing is published here, whatever
+  # passes or releases are kept from before: the person's merge stops publications at once. A file the controller does
+  # not take: nothing either. No such file (GitHub's 404): no orders yet, so no tick acts and no session runs, and the
+  # call is the architect's own. GitHub not answering: a wait, never a refusal; the next call reads them again.
+  if ! said="$("$gh" api --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq "$ORDERS_JQ" 2>&1)"; then
+    case "$said" in
+      *"HTTP 404"*) return 0 ;;
+      *) line WAIT publish "commit=$1 state=orders-unread" "GitHub did not give the orders (hive/controller.json on $published) now: nothing published; call again later" 11 ;;
+    esac
   fi
+  said="${said%%$'\n'*}"  # (its one line)
   case "$said" in
-    publish=yes) ;;
-    publish=no)
+    "yes no") ;;
+    "no "*)
       line REFUSED publish "commit=$1 state=orders-no" "Not controller.sh release, which is for a commit a check failed or the reviewer held, which the person read: the orders say publish no, so the controller checks and publishes nothing alone, whatever passed before. The way to publish: once the check's self-test held, a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges (the architect's guide, section 11, step 4)" 2 ;;
+    "yes yes")
+      line REFUSED publish "commit=$1 state=paused" "the orders say paused yes: nothing is published until a merged change of hive/controller.json says no" 2 ;;
     *)
-      line REFUSED publish "commit=$1 state=orders-unread" "the orders the controller's last tick read ($base.seen/orders) are not there or do not read: nothing is published until a tick has read them (the next tick)" 2 ;;
+      line REFUSED publish "commit=$1 state=orders-invalid" "hive/controller.json on $published does not read as the controller's orders (its tick says CANNOT orders; hive.py doctor's line controller says why): nothing is published" 2 ;;
   esac
   said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
   [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)

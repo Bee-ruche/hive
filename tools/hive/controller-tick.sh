@@ -315,11 +315,16 @@ orders_untell() {  # the orders read now (.seen/orders) against those the last t
   fi
   items=" ${items//,/ } "
   if ! put "$notes.orders-last" < "$base.seen/orders"; then
-    [ -z "$changed" ] || [ -L "$notes.journal" ] \
-      || printf '%s tick orders changed (%s) but %s could not be written: nothing taken out (controller.sh retry wakes an item)\n' \
+    # (said once while it lasts, for the same change: .orders-unwritten keeps which change was said)
+    [ ! -L "$notes.orders-unwritten" ] || rm -f "$notes.orders-unwritten"
+    if [ -n "$changed" ] && [ "$(head -n 1 "$notes.orders-unwritten" 2>/dev/null)" != "$changed" ]; then
+      [ -L "$notes.journal" ] || printf '%s tick orders changed (%s) but %s could not be written: nothing taken out (controller.sh retry wakes an item)\n' \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$changed" "$notes.orders-last" >> "$notes.journal"
+      printf '%s\n' "$changed" | put "$notes.orders-unwritten"
+    fi
     return 0
   fi
+  rm -f "$notes.orders-unwritten"
   if [ "$items" != "  " ]; then
     for word in $args; do  # (words of the shape .args was held to: no character a shell would expand)
       if [ "$word" = --told ]; then pending=1; continue; fi
@@ -332,8 +337,11 @@ orders_untell() {  # the orders read now (.seen/orders) against those the last t
     done
     if [ -n "$untold" ]; then
       args="$kept" TOLD_LINE="$kept"
-      printf '%s\n' "$args" | put "$notes.args"  # (due's NEXT writes them again after it, from these very arguments)
-      [ -L "$notes.journal" ] || printf '%s tick orders changed (%s): told again to the session: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$changed" "$untold" >> "$notes.journal"
+      line="orders changed ($changed): told again to the session: $untold"
+      # (due's NEXT writes them again after it, from these very arguments; a write that failed is said, and the keys still
+      # go out of this very due's arguments)
+      printf '%s\n' "$args" | put "$notes.args" || line="$line ($notes.args could not be written: due's NEXT writes it)"
+      [ -L "$notes.journal" ] || printf '%s tick %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$line" >> "$notes.journal"
     fi
   fi
 }
