@@ -14,17 +14,19 @@ One project never stops the page: whatever goes wrong while a project is checked
 the build goes on, within BUILD_SECONDS in all (a project not reached by then is « not checked in time »). When
 GitHub's API does not answer some questions (an outage, its limit), the page is made from the projects that were
 answered, and says how many could not be checked this time (a project whose checks stopped on an error counts among
-them); only when GitHub's API answered nothing at all (or every project stopped before its first question) does it
-write nothing and exit 1, and the site stays as it was. The token in GITHUB_TOKEN, when there is one (the workflow's
+them, and so does one whose page or branches did not answer: no answer, or GitHub's failure); only when GitHub's
+API answered nothing at all (or every project stopped before its first question) does it write nothing and exit 1,
+and the site stays as it was. The token in GITHUB_TOKEN, when there is one (the workflow's
 own, which reads), goes with the questions to GitHub's API alone (listing.fetch): never to a project's page, nor to git.
 
 Trust: projects are strangers. Of a project, the page shows the figures its own public state says (its architect
 writes that state; the hive does not count them again from anything else), its
 kind of judge (a word of the hive's own, hive.JUDGES), its name as hive/projects.json writes it (which the hive's
-own pattern holds) and the one-line description GitHub's API gives, bounded and stripped of control characters;
-nothing else of its files. Every text goes through html.escape, links are made from the listed name alone, and the
-page loads nothing: its one script (the copy buttons) is inline and allowed by its hash in the page's
-Content-Security-Policy, with no external script, font, image or tracker.
+own pattern holds) and the one-line description GitHub's API gives, bounded and stripped of control characters, after
+« The project says: » (SAYS: its words, not the hive's); nothing else of its files. Every text goes through
+html.escape, links are made from the listed name alone, and the page loads nothing: its one script (the copy
+buttons) is inline and allowed by its hash in the page's Content-Security-Policy, with no external script, font,
+image or tracker.
 
 Standard library only.
 """
@@ -54,6 +56,7 @@ LINKS = (("How to take part", "docs/join.md"),
          ("Contributing", "CONTRIBUTING.md"),
          ("Security", "SECURITY.md"))
 DESCRIPTION_CHARS = 200
+SAYS = "The project says:"  # before its repository's description: the project's own words, not the hive's
 WHAT = ("La Ruche, the hive, is a set of public rules, and the code that applies them, for working on an open-source "
         "project with people and AI agents you do not know.",
         "Each project has its own architect, who sets its tasks and an automated judge; volunteers, the bees, point their "
@@ -71,8 +74,9 @@ JOINING = ("Being listed does not mean anyone may join a project: each project's
            "takes, and a project may take only the accounts it invites.")
 FIGURES = ("The figures on a card are what the project's own public state says (its feed and its ledger): its architect "
            "writes that state, and the hive shows it as it is, without counting it again from anything else.")
-UNCHECKED = ("{count} of the projects could not be checked this time (GitHub's API did not answer, the build ran out of "
-             "time, or their checks stopped on an error): they are left out until a build checks them.")
+UNCHECKED = ("{count} of the projects could not be checked this time (GitHub's API, their page or their branches did not "
+             "answer, the build ran out of time, or their checks stopped on an error): they are left out until a build "
+             "checks them.")
 BUILD_SECONDS = 12 * 60  # the whole build's deadline, under the workflow job's 20 minutes
 # The entry lines of docs/join.md ("One task now", and "On a machine of yours, through Docker"), and the warning of
 # docs/architect.md ("A warning beside the line"), with the project's name: test_home.py holds them to those texts.
@@ -183,7 +187,7 @@ def e(value):
 def card_html(card, index):
     repository = card["repository"]
     kind = card["kind"] if card.get("kind") in hive.JUDGES else None
-    description = page.plain(card.get("description"), DESCRIPTION_CHARS) or "No description."
+    description = page.plain(card.get("description"), DESCRIPTION_CHARS)
     last = card["last"][:10] if isinstance(card.get("last"), str) and hive.stamp(card["last"]) else "none yet"
     numbers = {name: card[name] if type(card.get(name)) is int and card[name] >= 0 else 0 for name in ("open", "done", "members")}
     entries = []
@@ -193,7 +197,7 @@ def card_html(card, index):
                        f'<button type="button" data-copy="{mark}" hidden>Copy</button></div>')
     judge = (f'<a href="{e(DOCS)}docs/{e(kind)}-judge.md">{e(kind)}</a>' if kind else "unknown")
     return (f'<article class="card">\n<h3><a href="https://github.com/{e(repository)}">{e(repository)}</a></h3>\n'
-            f'<p>{e(description)}</p>\n'
+            + (f'<p><span class="soft">{e(SAYS)}</span> {e(description)}</p>\n' if description else "<p>No description.</p>\n") +
             f'<dl><dt>Judge</dt><dd>{judge}</dd>'
             f'<dt>Tasks, as its state says</dt><dd>{numbers["open"]} open, {numbers["done"]} done</dd>'
             f'<dt>Members, as its ledger says</dt><dd>{numbers["members"]} (accounts with accepted work)</dd>'
@@ -261,7 +265,7 @@ def build(registry, out, instant=None, fetcher=None, reader=None, not_open=NOT_O
             say(line)
         if result["listed"]:
             cards.append(result["card"])
-        elif result["unanswered"] or result["late"] or result["crashed"]:
+        elif result["unanswered"] or result["unreached"] or result["late"] or result["crashed"]:
             unchecked += 1
     if projects and not checker.answered:  # (every question unanswered, or every project stopped before its first)
         say(f"home: GitHub's API answered none of {checker.unanswered} question(s): no page is written")

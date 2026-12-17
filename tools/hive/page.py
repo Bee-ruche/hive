@@ -112,7 +112,7 @@ FIXED_NAMES = ("index.html", "badge.svg", "summary.json")
 NAMES = (CARD_NAME, BADGE_NAME, WIN_NAME, WIN_PAGE_NAME)  # with FIXED_NAMES, every name this tool writes a file under
 DEFAULT_JOIN_URL = "https://github.com/Bee-ruche/registre/blob/main/docs/join.md"
 ID_MAX = 2 ** 63 - 1  # an account's numeric id: a whole number in this range, never a string
-TASK_ID_MAX, PROJECT_MAX, LINE_MAX = 64, 40, 1_000_000
+TASK_ID_MAX, PROJECT_MAX, LINE_MAX = 64, hive.ID_CHARS, 1_000_000  # (a project's id: as long as the hive's health prints one)
 STATUSES = ("done", "dealt", "open", "closed")  # the bar's order
 STATUS_WORDS = {"done": "done", "dealt": "being worked on", "open": "open", "closed": "closed"}
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -589,6 +589,18 @@ def read_proofs(path):
     return {name for name in names if name is not None}
 
 
+def read_project_id(path):
+    """The project's id its file of settings names (« project »), read as read_proofs reads that file, when it is an
+    identifier (PROJECT, PROJECT_MAX); else None, whatever went wrong: the page is then named otherwise (collect)."""
+    try:
+        with plain_file(path) as f:
+            raw = f.read(PROJECT_BYTES + 1)
+        data = json.loads(raw) if len(raw) <= PROJECT_BYTES else None
+    except (OSError, ValueError, RecursionError):
+        return None
+    return matching(data.get("project"), PROJECT, PROJECT_MAX) if isinstance(data, dict) else None
+
+
 def read_goals(path):
     """{task id: metric}: the first half of read_tasks()."""
     return read_tasks(path)[0]
@@ -994,8 +1006,10 @@ def collect(state, now, tasks=None, project=None, repository=None, backlog=None,
         if count:
             print(hive.safe_text(f"page: {count} ledger line(s) {what}: left out"), file=sys.stderr)
     verdicts = [event for event in events if event["type"] == "verdict"]
+    # The project's id: the feed's; else its file of settings' (--project), when given; else the state folder's name.
+    named = read_project_id(project) if project is not None else None
     project, tasks, titles = read_feed(state)
-    project = project or matching(Path(state).resolve().name, PROJECT, PROJECT_MAX)
+    project = project or named or matching(Path(state).resolve().name, PROJECT, PROJECT_MAX)
 
     # Who is who: the login of an account's latest event; a login that a later event gives to another account is no
     # longer this one's (GitHub lets a freed login be taken), so it is not shown for it.
@@ -1012,12 +1026,13 @@ def collect(state, now, tasks=None, project=None, repository=None, backlog=None,
     since = now - WEEK
     members, models, refusals, ended, recent, firsts, short, answers = {}, {}, {}, {}, [], {}, [], []
     totals = dict.fromkeys(("verdicts", "judged", "accepted", "integrations", "refused", "answered", "ended_by_hive", "judge_failures",
-                            "judge_runs"), 0)
+                            "judge_runs", "judge_answers"), 0)
     week = {"integrations": 0, "judged": 0, "accepted": 0, "ids": set()}
     for position, event in enumerate(verdicts):
         accepted, judged, member_id = event["accepted"], event["judged"], event["member_id"]
         in_week = since < event["at"]  # and no line is dated after `now`: see above
         totals["verdicts"] += 1
+        totals["judge_answers"] += judged  # (a run of the judge that ended in its answer, a probe's answer among them: judge_runs())
         # A probe's answer is judged and counted apart (« answered »): « judged » counts what was judged to be
         # accepted, so that an acceptance rate is the share it says. stats.json counts the same (hive.build_stats).
         judged = judged and not event.get("answer")
@@ -1760,8 +1775,8 @@ def render_html(data, title, repo_url, join):
         tile("Time to an answer", "n/a", "the ledger records when a candidate was answered, not when it was pushed"
              + (f"; {waiting['count']} waiting now, the oldest for {duration(waiting['oldest_seconds'])}" if waiting else "")),
         tile("Judge runs per integration", "n/a" if runs is None else f"{runs:.1f}",
-             f"runs of the judge: {totals['judge_runs']}; {totals['judged']} ended in a candidate's answer, "
-             f"{totals['judge_runs'] - totals['judged']} did not; integrations: {integrations}"),
+             f"runs of the judge: {totals['judge_runs']}; {totals['judge_answers']} ended in a candidate's answer, "
+             f"{totals['judge_runs'] - totals['judge_answers']} did not; integrations: {integrations}"),
     ], class_="tiles")))
 
     sections.append(join_block(join))

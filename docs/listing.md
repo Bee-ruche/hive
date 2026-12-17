@@ -19,7 +19,8 @@ project keeps the rules below. The project is shown on the home page while it pa
 - its owner's account is at least 90 days old;
 - its settings load, and its judge is of a kind the hive knows;
 - its runs are alive, as its feed says: the feed says a run wrote it within the last day, and no line of its ledger
-  is dated after it;
+  is dated more than seven hours after it (a run's longest span: within a run, the ledger's lines are saved before the
+  feed is written again);
 - its README holds the entry line, as a whole line of its own, and beside it the warning of
   [architect.md](architect.md) ("A warning beside the line"), with what no reader is shown (HTML comments, CDATA,
   processing instructions, declarations) left out;
@@ -30,9 +31,10 @@ project keeps the rules below. The project is shown on the home page while it pa
 - it was not removed under this page (`hive/delisted.json`).
 
 A project that stops passing a check leaves the page at its next build, and comes back once it passes again. A
-project that cannot be checked at a build (GitHub does not answer, the build runs out of time, its checks stop on an
-error) is left out of that build's page, which says so. A removal, like a check a project stops passing, takes effect
-at the next build that GitHub answers: a build GitHub answers nothing writes no page, and the page stays as it was.
+project that cannot be checked at a build (GitHub, its page or its branches do not answer, the build runs out of
+time, its checks stop on an error) is left out of that build's page, which says so. A removal, like a check a project
+stops passing, takes effect at the next build that GitHub answers: a build GitHub answers nothing writes no page, and
+the page stays as it was.
 
 ## What the checks do not do
 

@@ -172,7 +172,6 @@ class TestTheChecks(Case):
             ("no feed", {}, lambda p: setattr(p, "feed", None), ["alive"]),
             ("a feed without its instant", {}, lambda p: setattr(p, "feed", {"generated_at": 12}), ["alive"]),
             ("a feed dated ahead", {}, lambda p: setattr(p, "feed", {"generated_at": "2026-12-02T13:00:00Z"}), ["alive"]),
-            ("a feed older than the ledger's newest line", {}, lambda p: setattr(p, "feed", {"generated_at": "2026-12-01T03:30:00Z"}), ["alive"]),
             ("a need of the kind file", {}, lambda p: p.raw.update(needs=[file_need]), ["needs"]),
             ("a need of the kind document", {}, lambda p: p.raw.update(needs=[document_need]), ["needs"]),
             ("a judge of no kind the hive holds", {}, lambda p: setattr(p, "kind", "astrology"), ["settings", "needs"]),
@@ -193,6 +192,28 @@ class TestTheChecks(Case):
                 self.assertFalse(result["listed"])
                 self.assertIsNone(result["card"])
                 self.assertEqual(listing.lines_of(result)[-1], f"NOT-LISTED Bee-ruche/toy ({len(failing)} of {len(listing.CHECKS)} checks failed)")
+
+    def test_a_ledger_line_after_the_feed_within_a_runs_span_passes(self):
+        """Within a run, the apply job saves its ledger lines, dated when it starts, before it writes the feed again: until
+        then the feed is the record job's, older than those lines by at most a run's span (FEED_BEHIND). Beyond it, the
+        feed lags its ledger."""
+        instant = hive.parse_iso("2026-12-01T05:00:00Z")  # (the ledger's newest line: 2026-12-01T04:00:00Z)
+        for written, passed in (("2026-12-01T03:30:00Z", True), ("2026-11-30T21:00:00Z", True), ("2026-11-30T20:59:59Z", False)):
+            with self.subTest(feed=written):
+                project = Project(Path(self.tmp.name) / "states")
+                project.feed = {"generated_at": written}
+                result = listing.Listing(self.registry, instant, project.fetch, project.read).check(REPO)
+                alive = {name: (ok, found) for name, ok, found in result["checks"]}["alive"]
+                self.assertEqual(self.failed(result), [] if passed else ["alive"], alive)
+                if not passed:
+                    self.assertEqual(alive[1], "its feed (2026-11-30T20:59:59Z) is older than the newest line of its ledger "
+                                               "(2026-12-01T04:00:00Z) by more than a run's span (7 hours)")
+
+    def test_a_runs_span_covers_every_job_of_the_run(self):
+        run = (ROOT / ".github/workflows/run.yml").read_text(encoding="utf-8")
+        minutes = [int(m) for m in re.findall(r"(?m)^    timeout-minutes: ([0-9]+)$", run)]
+        self.assertEqual(len(minutes), 4, "plan, record, judge, apply")
+        self.assertLessEqual(sum(minutes) * 60, listing.FEED_BEHIND.total_seconds(), "every job at its timeout, one after the other")
 
     def test_programs_and_resources_a_sandbox_provides_pass(self):
         self.p.raw["needs"] = [{"kind": "program", "name": "gcc", "package": "gcc"},
@@ -326,8 +347,33 @@ class TestTheChecks(Case):
                 self.assertEqual(checker.unanswered, 1)
         checker = listing.Listing(self.registry, NOW, self.p.fetch, self.p.read)
         self.p.answers[listing.pages_address(REPO)] = (None, b"")
-        checker.check(REPO)
+        result = checker.check(REPO)
         self.assertEqual(checker.unanswered, 0, "the project's page is the project's: not GitHub's API")
+        # (Changed on purpose: a page that does not answer was a project that broke a rule. It still fails the check « page »,
+        # and the project is said not reached, which home.py counts as not checked this time.)
+        self.assertEqual((self.failed(result), result["unreached"], checker.unreached), (["page"], 1, 1))
+
+    def test_a_page_or_branches_that_do_not_answer_are_not_reached_and_a_broken_rule_is(self):
+        """GitHub's pages or git out (no answer, a status of 500 or more, the branches unreachable or not fetched): the
+        project is not reached. A page that answers 404, or branches whose settings do not load, broke a rule."""
+        page = listing.pages_address(REPO)
+        for why, change, failing, unreached in (
+                ("a page that does not answer", lambda p: p.answers.update({page: (None, b"")}), ["page"], 1),
+                ("a page that fails on GitHub's side", lambda p: p.answers.update({page: (503, b"")}), ["page"], 1),
+                ("branches unreachable", lambda p: setattr(p, "unread", "unreachable"), ["settings", "alive", "needs"], 1),
+                ("branches not fetched", lambda p: setattr(p, "unread", "unfetched"), ["settings", "alive", "needs"], 1),
+                ("both", lambda p: (p.answers.update({page: (502, b"")}), setattr(p, "unread", "unreachable")),
+                 ["settings", "alive", "page", "needs"], 2),
+                ("no page", lambda p: p.answers.update({page: (404, b"")}), ["page"], 0),
+                ("settings that do not load", lambda p: setattr(p, "unread", "settings"), ["settings", "alive", "needs"], 0),
+                ("no branch hive-state", lambda p: setattr(p, "unread", "no_state"), ["settings", "alive", "needs"], 0),
+                ("branches too heavy", lambda p: setattr(p, "unread", "heavy"), ["settings", "alive", "needs"], 0)):
+            with self.subTest(why):
+                project = Project(Path(self.tmp.name) / "states")
+                change(project)
+                result = self.check(project)
+                self.assertEqual((self.failed(result), result["unreached"], result["unanswered"]), (failing, unreached, 0))
+                self.assertFalse(result["listed"])
 
     def test_the_pages_address(self):
         self.assertEqual(listing.pages_address("Bee-ruche/minizBee"), "https://bee-ruche.github.io/minizBee/")
@@ -416,7 +462,7 @@ class TestThePage(Case):
         self.assertIn("LISTED Bee-ruche/toy", said)
         self.assertEqual(said[-1], "home: 1 of 1 project(s) listed")
         self.assertIn('<a href="https://github.com/Bee-ruche/toy">Bee-ruche/toy</a>', text)
-        self.assertIn("<p>A toy project</p>", text)
+        self.assertIn('<p><span class="soft">The project says:</span> A toy project</p>', text, "its own words, said to be the project's")
         self.assertIn('<dt>Tasks, as its state says</dt><dd>2 open, 2 done</dd>', text)
         self.assertIn('<dt>Members, as its ledger says</dt><dd>2 (accounts with accepted work)</dd>', text)
         self.assertIn('<dt>Last acceptance, as its ledger says</dt><dd>2026-12-01</dd>', text)
@@ -505,7 +551,7 @@ class TestThePage(Case):
         self.assertIn("&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;a href=&quot;javascript:x&quot; onclick=&quot;y&quot;&gt;gnp.exe next line "
                       "&amp; &quot;quotes&quot; &#x27;too&#x27;</p>", text)
         self.p.answers[f"{API}/repos/{REPO}"][1]["description"] = "x" * 5000
-        self.assertIn("<p>" + "x" * (home.DESCRIPTION_CHARS - 1) + "…</p>", self.build()[1])
+        self.assertIn('<p><span class="soft">The project says:</span> ' + "x" * (home.DESCRIPTION_CHARS - 1) + "…</p>", self.build()[1])
         self.p.answers[f"{API}/repos/{REPO}"][1]["description"] = None
         self.assertIn("<p>No description.</p>", self.build()[1])
         # A name the hive's own pattern would never let through, given to the page itself: escaped all the same.
@@ -569,6 +615,25 @@ class TestThePage(Case):
         self.assertNotIn("Bee-ruche/port", text)
         self.assertIn(f"<p>{html.escape(home.UNCHECKED.format(count=1))}</p>", text)
         self.assertEqual(said[-1], "home: 1 of 2 project(s) listed, 1 not checked this time")
+
+    def test_a_page_or_branches_that_do_not_answer_count_as_not_checked_and_a_broken_rule_does_not(self):
+        for why, change, unchecked in (
+                ("its page does not answer", lambda port: port.answers.update({listing.pages_address("Bee-ruche/port"): (None, b"")}), 1),
+                ("its page fails on GitHub's side", lambda port: port.answers.update({listing.pages_address("Bee-ruche/port"): (503, b"")}), 1),
+                ("its branches are unreachable", lambda port: setattr(port, "unread", "unreachable"), 1),
+                ("its branches are not fetched", lambda port: setattr(port, "unread", "unfetched"), 1),
+                ("its page is absent", lambda port: port.answers.update({listing.pages_address("Bee-ruche/port"): (404, b"")}), 0),
+                ("its settings do not load", lambda port: setattr(port, "unread", "settings"), 0)):
+            with self.subTest(why):
+                fetch, read, port = self.two()
+                change(port)
+                out, said = Path(self.tmp.name) / "site", []
+                self.assertEqual(home.build(self.registry, out, NOW, fetch, read, True, said.append), 0)
+                text = (out / "index.html").read_text(encoding="utf-8")
+                self.assertIn("Bee-ruche/toy</a>", text)
+                self.assertNotIn("Bee-ruche/port", text)
+                self.assertEqual(f"<p>{html.escape(home.UNCHECKED.format(count=1))}</p>" in text, bool(unchecked))
+                self.assertEqual(said[-1], "home: 1 of 2 project(s) listed" + (", 1 not checked this time" if unchecked else ""))
 
     def test_a_project_whose_checks_stop_on_an_error_counts_as_not_checked(self):
         fetch, read, port = self.two()

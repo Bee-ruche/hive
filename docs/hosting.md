@@ -1410,8 +1410,9 @@ What it must pass, each read from public data at every build of the page:
   kind the hive holds, and its state can be read as `hive.py health` reads it. The state is read only once the three
   checks above passed.
 - **Its runs**: its feed (`feed.json` on `hive-state`, which the record job writes at every run) says a run wrote it
-  less than 24 hours ago, and no line of its ledger is dated after it. The feed and the ledger are the project's own:
-  the listing believes what they say.
+  less than 24 hours ago, and no line of its ledger is dated more than seven hours after it (a run's longest span:
+  within a run, the apply job saves the ledger's lines before it writes the feed again). The feed and the ledger are
+  the project's own: the listing believes what they say.
 - **Its README**: once its HTML comments are taken out, the entry line of [join.md](join.md) ("One task now"), with the
   project's name, as a whole line of its own (in a code block, as join.md shows it), and the sentence "Before you paste
   this line" of the warning of [architect.md](architect.md) ("A warning beside the line") within 4000 characters of it.

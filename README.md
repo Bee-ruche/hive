@@ -111,7 +111,7 @@ own. The checks:
 - the account or organisation that owns it is 90 days old at least (a speed bump, not a proof of identity);
 - its settings load with the hive's own loader, and its judge is of a kind the hive holds;
 - its feed (`feed.json` on its branch `hive-state`) says a run wrote it less than 24 hours ago, and no line of its
-  ledger is dated after it;
+  ledger is dated more than seven hours after it (a run's longest span);
 - its README, what no reader is shown (HTML comments and the like) left out, holds its entry line as a whole line
   and the hive's warning beside it ([docs/architect.md](docs/architect.md), "A warning beside the line"); how it
   renders is not checked;
@@ -121,10 +121,11 @@ own. The checks:
 
 `python3 tools/hive/listing.py check <owner/name>` (or `check --all`) prints the same checks, one line each, with no
 account. The workflow gives `home.py` its own reading token for GitHub's API alone (a project's page and branches are
-read with none). A project that cannot be checked at a build (GitHub's API does not answer, the build's twelve minutes
-run out) is left out of that build's page, which says so. The page is built once a day and when a maintainer starts it
-by hand; the daily build deploys only while the repository's variable `HOME_PAGES` is `true`. A person (the founder by
-default) may only remove a listed project afterwards, on a report that it breaks the published rules
+read with none). A project that cannot be checked at a build (GitHub's API, its page or its branches do not
+answer, the build's twelve minutes run out) is left out of that build's page, which says so. The page is built once a
+day and when a maintainer starts it by hand; the daily build deploys only while the repository's variable
+`HOME_PAGES` is `true`. A person (the founder by default) may only remove a listed project afterwards, on a report
+that it breaks the published rules
 ([docs/listing.md](docs/listing.md)), by naming it in `hive/delisted.json` with the date and the rule. Being listed
 does not open a project to everyone: its own settings decide which accounts it takes. The page holds nothing of a
 project's files but what its state says, its name and GitHub's description, escaped, and loads nothing.

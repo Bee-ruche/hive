@@ -25,8 +25,11 @@ say: the project's architect writes that state, and the checks believe it as far
               settings load with the hive's own loader on its published branch, its judge is of a kind the hive holds
               (hive.JUDGES), and its ledger and tasks can be read.
   alive       its feed says a run wrote it less than ALIVE_HOURS hours ago (feed.json's « generated_at », on its
-              branch hive-state), and no line of its ledger is dated after it. The record job of every run writes the
-              feed, whether anything was dealt or not; the ledger gains a line only when something happens.
+              branch hive-state), and no line of its ledger is dated more than FEED_BEHIND after it. The record job of
+              every run writes the feed, whether anything was dealt or not; the ledger gains a line only when something
+              happens. Within a run, the apply job saves the ledger's lines, dated when it starts, before it writes the
+              feed again (and a run that stops on a moved tip saves them and leaves the record job's feed to the next
+              run): until then the feed is the record job's, older than those lines by at most the run's span.
   warning     its README (GitHub's API), once what no reader is shown is taken out (HTML comments, CDATA sections,
               processing instructions, declarations: HIDDEN, each to the end of the file when left open), holds the
               entry line (ENTRY_LINE, with the project's name) as a whole line of its own (between line ends LF, CR LF
@@ -43,7 +46,10 @@ say: the project's architect writes that state, and the checks believe it as far
 The state is read only when the repository, its license and its owner passed: it is the costly read. One project
 never stops the others: whatever goes wrong while it is checked fails its checks, with a short reason, and the next is
 checked. With a deadline (home.py gives one), a project not reached in time fails every check, « not checked in
-time ».
+time ». A project whose page or branches did not answer (no answer, or GitHub's failure: a status of 500 or more;
+its branches unreachable or not fetched, hive.Unread) fails that check, and check() says it was not reached
+(« unreached »): an outage of GitHub's, which home.py counts as a project not checked this time, not as one that
+broke a rule.
 
 What crosses the network goes through two functions, each replaced in the tests: fetch() for GitHub's API, a README
 and a page (https alone, a total deadline per request, a bounded read, no redirection followed, and a token, when the
@@ -75,6 +81,11 @@ LICENSES = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0
 OWNER_DAYS_LEAST = 90
 ALIVE_HOURS = 24
 AHEAD = dt.timedelta(minutes=10)  # a feed dated further ahead than this is not believed
+# How far a ledger line may be dated after the feed: a run's longest span, every job of .github/workflows/run.yml at
+# its timeout one after the other (test_home.py holds it to that file). Within a run, the record job writes the feed,
+# and the apply job, after the judging, saves lines dated when it starts before it writes the feed again.
+FEED_BEHIND = dt.timedelta(hours=7)
+UNREACHED = ("unreachable", "unfetched")  # the codes of hive.Unread that say its branches did not answer: no rule broken
 WARNING_SENTENCE = "Before you paste this line"
 # The entry line of docs/join.md ("One task now"), with the project's name: test_home.py holds it to that text.
 ENTRY_LINE = ("Work for the hive on {repository} with me, one task now: take https://github.com/Bee-ruche/hive afresh into "
@@ -217,14 +228,15 @@ class Listing:
     to the network (fetch, public_state). `token`, when given, goes with the questions to GitHub's API alone.
     `deadline`, in seconds from now by `clock`, after which a project not yet begun is not checked. `answered` and
     `unanswered` count the questions GitHub's API answered and did not (no answer, its limit, its failure), for
-    home.py."""
+    home.py; `unreached`, the project's page and branches that did not answer (no answer, or GitHub's failure), apart
+    from them: they are no question to GitHub's API."""
 
     def __init__(self, registry, instant=None, fetcher=None, reader=None, token=None, deadline=None, clock=time.monotonic):
         self.registry, self.instant = Path(registry), instant or hive.now()
         self.fetch, self.read_state, self.token, self.clock = fetcher or fetch, reader or public_state, token, clock
         self.deadline = None if deadline is None else clock() + deadline
         self.delisted = read_delisted(registry)
-        self.answered = self.unanswered = 0
+        self.answered = self.unanswered = self.unreached = 0
 
     def api(self, path, accept="application/vnd.github+json"):
         url = f"{API}/{path}"
@@ -237,19 +249,19 @@ class Listing:
 
     def check(self, repository):
         """{"repository", "checks": [(name, passed, what was found)] in the order of CHECKS, "listed", "card",
-        "unanswered" (the questions of this project GitHub's API did not answer), "late", "crashed" (its checks stopped
-        on an error)}: the card holds what home.py
+        "unanswered" (the questions of this project GitHub's API did not answer), "unreached" (its page and branches
+        that did not answer), "late", "crashed" (its checks stopped on an error)}: the card holds what home.py
         shows of a listed project (what its state says, its kind of judge, the API's description, its addresses),
         None for a project not listed. Nothing that goes wrong while a project is checked goes further than its own
         checks."""
         if self.deadline is not None and self.clock() > self.deadline:
-            return {**failed_all(repository, LATE), "unanswered": 0, "late": True, "crashed": False}
-        before = self.unanswered
+            return {**failed_all(repository, LATE), "unanswered": 0, "unreached": 0, "late": True, "crashed": False}
+        before, unreached = self.unanswered, self.unreached
         try:
             result, crashed = self.checked(repository), False
         except Exception as error:  # noqa: BLE001 (one project never stops the others)
             result, crashed = failed_all(repository, f"the checks stopped on an error ({type(error).__name__})"), True
-        return {**result, "unanswered": self.unanswered - before, "late": False, "crashed": crashed}
+        return {**result, "unanswered": self.unanswered - before, "unreached": self.unreached - unreached, "late": False, "crashed": crashed}
 
     def checked(self, repository):
         results, card = {}, {"repository": repository, "page": pages_address(repository), "url": f"https://github.com/{repository}"}
@@ -304,6 +316,8 @@ class Listing:
 
         status, _ = self.fetch(card["page"], "text/html")
         results["page"] = (status == 200, f"{card['page']} answered {status or 'nothing'}")
+        if status is None or status >= 500:  # (GitHub's pages did not answer: no rule of the project's is broken)
+            self.unreached += 1
 
         if state is not None:
             kinds = [need["kind"] for need in state["config"].get("needs", ())]
@@ -328,6 +342,8 @@ class Listing:
         try:
             read, feed = self.read_state(repository)
         except hive.Unread as error:
+            if error.because in UNREACHED:  # (its branches did not answer: git's or GitHub's outage, no rule broken)
+                self.unreached += 1
             results["settings"] = (False, f"its public state could not be read ({error.because})")
             results["alive"] = (False, "its public state could not be read")
             return None
@@ -366,8 +382,9 @@ class Listing:
             results["alive"] = (False, "no feed with the instant of a run on its branch hive-state")
         elif written > self.instant + AHEAD:
             results["alive"] = (False, f"its feed is dated {hive.iso(written)}, ahead of now")
-        elif newest is not None and newest > written:
-            results["alive"] = (False, f"its feed ({hive.iso(written)}) is older than the newest line of its ledger ({hive.iso(newest)})")
+        elif newest is not None and newest > written + FEED_BEHIND:
+            results["alive"] = (False, f"its feed ({hive.iso(written)}) is older than the newest line of its ledger ({hive.iso(newest)}) "
+                                       f"by more than a run's span ({FEED_BEHIND.total_seconds() / 3600:g} hours)")
         else:
             hours = (self.instant - written).total_seconds() / 3600
             results["alive"] = (hours <= ALIVE_HOURS, f"its feed says a run wrote it at {hive.iso(written)}, {max(hours, 0):.1f} hours ago "
