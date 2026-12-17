@@ -4421,8 +4421,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         with mock.patch.object(self.w.api, "user", side_effect=user):
             entries, _, reads = hive.discover(self.w.harvest, config, self.w.api, hive.upstream_tips(self.w.harvest), hive.now(), allow_local=True,
                                               accounts=accounts, forks_state=state)
-            self.assertEqual((sorted(asked), entries, reads, state["unread"]), (["alice", "bob"], [], {101: True, 102: True}, {"101": "2026-11-12"}),
-                             "bob asked about once, and remembered; alice's answer could not be read: her fork holds nothing for the hive today")
+            self.assertEqual((sorted(asked), entries, reads, state["unread"]), (["alice", "bob"], [], {101: False, 102: True}, {"101": "2026-11-12"}),
+                             "bob asked about once, and remembered; alice's answer could not be read: her fork is not read today, at no cost to her")
             asked.clear()
             hive.discover(self.w.harvest, config, self.w.api, hive.upstream_tips(self.w.harvest), hive.now(), allow_local=True, accounts=accounts,
                           forks_state=state)
@@ -4492,6 +4492,19 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                       {**empty, "asking": {"1101": "now"}}, {**empty, "unread": {"1": "yesterday"}}, {**empty, "owners": {"1": {"why": "slow", "strikes": []}}},
                       {**empty, "owners": {"1": {"why": "tired", "strikes": [NOW]}}}, {**empty, "asked": {"x": {"since": NOW, "seen": NOW}}}, {**empty, "asked": {"1": NOW}}, {**empty, "more": {}}, []):
             self.assertFalse(hive.forks_ok(wrong), wrong)
+        # An instant with a stamp's shape that is no instant of the calendar: the file is nothing, and the plan reads on.
+        for wrong in ({**empty, "asking": {"1101": "2026-02-30T00:00:00Z"}}, {**empty, "tried": {"1101": "2026-11-12T25:00:00Z"}},
+                      {**empty, "asked": {"101": {"since": NOW, "seen": "2026-13-01T00:00:00Z"}}}):
+            self.assertFalse(hive.forks_ok(wrong), wrong)
+            (self.w.state / hive.FORKS_FILE).write_text(json.dumps(wrong))
+            self.assertEqual(hive.read_forks(self.w.state), hive.empty_forks())
+        self.assertTrue(hive.forks_ok({**empty, "asking": {"1101": "2026-02-28T00:00:00Z"}}))
+        self.assertEqual((hive.accounts_ok({"101": "2026-02-30T00:00:00Z"}), hive.accounts_ok({"101": "2026-02-28T00:00:00Z", "102": ""})), (False, True))
+        (self.w.state / "accounts.json").write_text(json.dumps({"101": "2026-02-30T00:00:00Z"}))
+        self.assertEqual(hive.read_accounts(self.w.state), {}, "an account's date that is no instant: the file is nothing, and each account is asked again")
+        self.w.plan()
+        (self.w.state / hive.FORKS_FILE).unlink()
+        (self.w.state / "accounts.json").unlink()
         with mock.patch.object(hive, "ASKING_KEPT_MOST", 0):
             self.assertFalse(hive.forks_ok({**empty, "asking": {"1": NOW}}), "beyond its bound")
         with self.assertRaisesRegex(hive.HiveError, "unreadable"):
@@ -5385,6 +5398,21 @@ class TestDealing(Base):
                 self.w.run()
                 self.assertEqual([(e["task"], e["fault"]) for e in self.lines("expired")], [(task, True)], "a day later the task is freed")
                 self.assertEqual((self.standing(self.alice)[:2], self.w.feed_file()["wait"]), ((1, None), {}), "at no cost")
+
+    def test_an_answer_about_its_account_the_hive_cannot_read_decides_nothing_for_a_deal(self):
+        """GitHub's answer about an account that the hive cannot read (none, or another account's) is no « read,
+        holding nothing »: the account's fork is not read that day, and its deal neither expires nor costs anything."""
+        self.hold(self.alice, "toy-0001")  # (its time and its grace are up at 15:00:01)
+        real, other = self.w.api.user, {"id": 999, "created_at": "2020-01-01T00:00:00Z", "type": "User"}
+        with mock.patch.object(self.w.api, "user", side_effect=lambda login: other if login == "alice" else real(login)), self.at("15:00:10"):
+            self.w.run()
+        self.assertEqual((self.lines("expired"), self.w.deals()["toy-0001"]), ([], ("alice", "live")), "another account's answer: nothing is decided")
+        with self.at("15:00:20"):
+            self.w.run()
+        self.assertEqual(self.lines("expired"), [], "not asked again that day, and not read")
+        with self.at("14:00:00", "13"):
+            self.w.run()
+        self.assertEqual([(e["task"], e["fault"]) for e in self.lines("expired")], [("toy-0001", False)], "asked again the next day, and read")
 
     def test_a_fork_that_is_gone_or_barred_holds_nothing(self):
         carol = self.w.fork("carol", 103)

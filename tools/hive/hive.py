@@ -2035,7 +2035,7 @@ def write_ignored(folder, mapping):
 
 def accounts_ok(data):
     return (isinstance(data, dict) and len(data) <= ACCOUNTS_KEPT_MOST
-            and all(isinstance(k, str) and FORK_ID.match(k) and (v == "" or stamp(v)) for k, v in data.items()))
+            and all(isinstance(k, str) and FORK_ID.match(k) and (v == "" or dated(v)) for k, v in data.items()))
 
 
 def read_accounts(folder):
@@ -2047,6 +2047,18 @@ def read_accounts(folder):
 
 def stamp(value):
     return isinstance(value, str) and bool(ISO.match(value))
+
+
+def dated(value):
+    """A stamp that is also an instant of the calendar (« 2026-02-30T00:00:00Z » has a stamp's shape and is none): what
+    the instants of a state file, and GitHub's date of an account, must be, since the plan reads them (parse_iso)."""
+    if not stamp(value):
+        return False
+    try:
+        parse_iso(value)
+    except ValueError:
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -2812,7 +2824,7 @@ def eligible(fork, api, config, instant, accounts, lookups=None, ask=True):
     key = str(fork["id"])
     if key not in accounts:
         if lookups is not None and lookups.get("unread", {}).get(key) == lookups.get("day"):
-            return False  # (GitHub's answer about it today could not be read: not asked again before tomorrow)
+            return None  # (GitHub's answer about it today could not be read: not asked again before tomorrow, and not read)
         if not ask:
             return None
         if lookups is not None:
@@ -2823,9 +2835,12 @@ def eligible(fork, api, config, instant, accounts, lookups=None, ask=True):
         if not isinstance(user, dict) or user.get("id") != fork["id"]:
             if lookups is not None and "unread" in lookups:
                 lookups["unread"][key] = lookups["day"]
-            return False  # an answer the hive cannot read is not kept: GitHub is asked again the next day
+            # An answer the hive cannot read is not kept: GitHub is asked again the next day. Until then the fork is not
+            # read, at no cost to its member: it is not known whether the hive reads it (never « read, holding nothing »,
+            # which would let a deal of the account expire at its cost).
+            return None
         created = user.get("created_at")
-        accounts[key] = created if user.get("type") == "User" and stamp(created) else ""
+        accounts[key] = created if user.get("type") == "User" and dated(created) else ""
     if not accounts[key]:
         return False
     # The age floor keeps out accounts made for the occasion, which nobody knows: never the project's owner, read in its
@@ -3318,8 +3333,8 @@ def empty_forks():
 def costly_ok(entry):
     return (isinstance(entry, dict) and set(entry) == {"heads", "why", "times", "next", "strikes"} and isinstance(entry["heads"], str)
             and bool(DIGEST.match(entry["heads"])) and entry["why"] in COSTLY and type(entry["times"]) is int
-            and 1 <= entry["times"] <= COSTLY_TIMES_MOST and stamp(entry["next"]) and isinstance(entry["strikes"], list)
-            and len(entry["strikes"]) <= STRIKES_KEPT and all(stamp(at) for at in entry["strikes"]))
+            and 1 <= entry["times"] <= COSTLY_TIMES_MOST and dated(entry["next"]) and isinstance(entry["strikes"], list)
+            and len(entry["strikes"]) <= STRIKES_KEPT and all(dated(at) for at in entry["strikes"]))
 
 
 def forks_ok(data):
@@ -3336,16 +3351,16 @@ def forks_ok(data):
                                                                              for k, v in data[part].items())
     return (isinstance(data, dict) and set(data) == set(empty_forks())
             and numbered("costly", COSTLY_KEPT_MOST, costly_ok)
-            and numbered("asking", ASKING_KEPT_MOST, stamp)
+            and numbered("asking", ASKING_KEPT_MOST, dated)
             and numbered("unread", UNREAD_KEPT_MOST, lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v)))
             and numbered("owners", OWNERS_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"why", "strikes"} and v["why"] in COSTLY
-                         and isinstance(v["strikes"], list) and 1 <= len(v["strikes"]) <= STRIKES_KEPT and all(stamp(at) for at in v["strikes"]))
-            and numbered("asked", ASKING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"since", "seen"} and stamp(v["since"]) and stamp(v["seen"]))
+                         and isinstance(v["strikes"], list) and 1 <= len(v["strikes"]) <= STRIKES_KEPT and all(dated(at) for at in v["strikes"]))
+            and numbered("asked", ASKING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"since", "seen"} and dated(v["since"]) and dated(v["seen"]))
             and numbered("pending", PENDING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"id", "why", "at"} and type(v["id"]) is int
-                         and v["why"] in STRUGGLED and isinstance(v["at"], list) and 1 <= len(v["at"]) <= STRIKES_KEPT and all(stamp(at) for at in v["at"]))
+                         and v["why"] in STRUGGLED and isinstance(v["at"], list) and 1 <= len(v["at"]) <= STRIKES_KEPT and all(dated(at) for at in v["at"]))
             and numbered("read", READ_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"id", "pushed", "at", "quiet"} and type(v["id"]) is int
-                         and stamp(v["pushed"]) and stamp(v["at"]) and type(v["quiet"]) is bool)
-            and numbered("tried", TRIED_KEPT_MOST, stamp))
+                         and dated(v["pushed"]) and dated(v["at"]) and type(v["quiet"]) is bool)
+            and numbered("tried", TRIED_KEPT_MOST, dated))
 
 
 def forks_pruned(state, instant):
