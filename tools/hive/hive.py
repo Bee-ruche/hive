@@ -11690,6 +11690,11 @@ PROGRESS_CSS = SOBER_CSS
 PROGRESS_MARKS = {"done": "✓", "todo": "▢", "blocked": "·", "check": "?", "yours": "▢"}
 PROGRESS_WORDS = {"done": "done", "todo": "to do", "blocked": "waits", "check": "not read", "yours": "waiting for your merge"}
 PROGRESS_PREREQUISITES = "Prerequisites: tools/hive/preflight.sh reads them, in your own terminal (the doctor does not)"
+# The controller publishing alone: the orders' publish yes, set by a second pull request once the private check is proven
+# (the architect's guide, section 11, step 4). Shown in step 4, never counted (a project may keep publish no, and nothing
+# waits on it), never ready from the clone's branches (the person's own merge), and never what is done now.
+PROGRESS_PUBLISH_ALONE = "The controller may publish alone (publish yes, once the private check is proven)"
+PROGRESS_UNCOUNTED = (PROGRESS_PREREQUISITES, PROGRESS_PUBLISH_ALONE)  # (shown, never counted, never what a step waits on)
 PROGRESS_LINES_MOST = 200  # (the doctor's MISSING and WRONG lines the page shows; the rest counted)
 PROGRESS_LANGUAGES = ("en", "fr")
 # What the page says, in each language. The sub-steps and the steps are named by progress_steps' own labels (English,
@@ -11720,6 +11725,10 @@ PROGRESS_LABELS = {
                                                     "Vos consignes : ce que le contrôleur peut faire seul"),
     "The watchdog": ("The watchdog: it tells you, even with your machine off, when something has waited too long",
                      "Le chien de garde : il vous prévient, même machine éteinte, quand quelque chose attend depuis trop longtemps"),
+    PROGRESS_PUBLISH_ALONE: ("The controller may publish alone: publish yes in your orders, by a pull request you merge once your "
+                             "private check is proven (not counted)",
+                             "Le contrôleur peut publier seul : publish yes dans vos consignes, par une pull request que vous fusionnez une fois "
+                             "votre vérification privée prouvée (non comptée)"),
     "Open to others: people named in members.only, or any account": ("Open to others: the people you invite, or anyone",
                                                                       "Ouvert aux autres : les personnes que vous invitez, ou tout le monde"),
 }
@@ -11953,6 +11962,8 @@ def progress_steps(out, seen):
                                             for word, text in checked)
     # GitHub's settings: read with --network alone; not said, or not read, is to check, never an offer to apply them.
     settings_unread = not all(words.get(check) for check in ("default-branch", "rulesets")) or unread("default-branch", "rulesets")
+    # The orders let the controller publish alone: the doctor's own OK line on them says it (doctor_controller).
+    publish_alone = any(word == "OK" and check == "controller" and re.search(r"alone it may [^;]*\bpublish\b", text) for word, check, text in out.lines)
     ask = "Ask your AI to go on with this step"
     steps = [
         ("Does it fit?", [
@@ -11982,7 +11993,10 @@ def progress_steps(out, seen):
              if own_accepted == "check" else ("In a new session of your AI, opened in an empty folder such as ~/hive-desk, paste the trusted line of docs/join.md yourself", None))]),
         ("The controller", [
             ("Your standing orders (hive/controller.json)", "done" if said_ok("controller") else "todo", ("Ask your AI for step 4, the controller", None)),
-            ("The watchdog", "done" if said_ok("watchdog") else "todo", ("Ask your AI for step 4, the controller", None))]),
+            ("The watchdog", "done" if said_ok("watchdog") else "todo", ("Ask your AI for step 4, the controller", None)),
+            (PROGRESS_PUBLISH_ALONE, "done" if said_ok("controller") and publish_alone else "todo",
+             ("Once your private check is proven (controller.sh show says it), merge the pull request your AI prepares that sets "
+              "publish yes in hive/controller.json", None))]),
         ("Opening", [
             # (the architect's own decision: people named in members.only beside the owner, or any account, members.only null)
             # (open to every account counts once the doctor reads its guards as the open preset's: an OK of its own on
@@ -11999,7 +12013,7 @@ def progress_steps(out, seen):
     for index, (title, subs) in enumerate(steps):
         marked, waiting = [], False
         for label, state, action in subs:
-            if label == PROGRESS_PREREQUISITES:
+            if label in PROGRESS_UNCOUNTED:
                 marked.append((label, state, action))
                 continue
             if state in ("todo", "check", "yours") and (current is not None and current < index or waiting):
@@ -12014,7 +12028,7 @@ def progress_steps(out, seen):
 
 def progress_counts(subs):
     """(done, all) of a step's sub-steps, the prerequisites (which the doctor does not read) left out."""
-    counted = [state for label, state, _ in subs if label != PROGRESS_PREREQUISITES]
+    counted = [state for label, state, _ in subs if label not in PROGRESS_UNCOUNTED]
     return sum(state == "done" for state in counted), len(counted)
 
 
@@ -12024,10 +12038,13 @@ def progress_percent(done, total):
 
 
 # What the clone's own branches can never make « ready »: the person's own hands (their typed yes, their own work, their
-# merge of the opening), and what GitHub alone does or says (a run, a verdict). The pin and the pause lifted are the
+# merge of the opening), and what GitHub alone does or says (a run, a verdict). The controller's orders and its watchdog are the
+# person's own decisions too (what the controller may do alone; a workflow of .github/): a branch planted in the clone,
+# its orders letting the controller publish alone, never shows as prepared (the lot L read). The pin and the pause lifted are the
 # launch's while the project is not launched (its one yes publishes them); after it, the person merges each.
 PROGRESS_NEVER_READY = ("GitHub's settings (one typed yes)", "A first run", "Your own work accepted by the judge",
-                        "Open to others: people named in members.only, or any account")
+                        "Open to others: people named in members.only, or any account",
+                        "Your standing orders (hive/controller.json)", "The watchdog", PROGRESS_PUBLISH_ALONE)
 PROGRESS_READY_UNLAUNCHED = ("The pin", "The pause lifted")
 
 
@@ -12049,7 +12066,7 @@ def progress_ready(steps, local, unlaunched=False):
         return {}
     here = {label: state for _, subs in local[0] for label, state, _ in subs}
     return {label: True for _, subs in steps for label, state, _ in subs
-            if label != PROGRESS_PREREQUISITES and state not in ("done", "check", "yours") and here.get(label) == "done"
+            if label not in PROGRESS_UNCOUNTED and state not in ("done", "check", "yours") and here.get(label) == "done"
             and label not in PROGRESS_NEVER_READY and (unlaunched or label not in PROGRESS_READY_UNLAUNCHED)}
 
 
@@ -12203,9 +12220,9 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
     # What the person does now: the first sub-step not done, passing over what is ready on the machine (the launch
     # publishes it); waiting ones (blocked) count where all before them are ready.
     nxt = next(((number, title, label, state, action) for number, (title, subs) in enumerate(steps, 1) for label, state, action in subs
-                if label != PROGRESS_PREREQUISITES and label not in ready
+                if label not in PROGRESS_UNCOUNTED and label not in ready
                 and (state in ("todo", "check", "yours") or state == "blocked" and ready)), None)
-    shared = all(state == "done" for _, subs in steps[:3] for label, state, _ in subs if label != PROGRESS_PREREQUISITES)
+    shared = all(state == "done" for _, subs in steps[:3] for label, state, _ in subs if label not in PROGRESS_UNCOUNTED)
     step, done, total = progress_where(steps, current)
     percent = progress_percent(done, total)
     heading = say["title"].format(repository=repository) if isinstance(repository, str) and repository else say["title_none"]
@@ -12258,8 +12275,8 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
         unchecked = sum(label == PROGRESS_PREREQUISITES for label, _, _ in subs)
         here = sum(label in ready for label, _, _ in subs)
         step_name, time_taken, about = PROGRESS_STEP_SAID[title][lang]
-        left = next((label for label, state, _ in subs if state != "done" and label != PROGRESS_PREREQUISITES and label not in ready), None)
-        status = (say["step_done"] if not any(state != "done" for label, state, _ in subs if label != PROGRESS_PREREQUISITES) else
+        left = next((label for label, state, _ in subs if state != "done" and label not in PROGRESS_UNCOUNTED and label not in ready), None)
+        status = (say["step_done"] if not any(state != "done" for label, state, _ in subs if label not in PROGRESS_UNCOUNTED) else
                   say["step_ready"] if left is None else say["step_now"].format(label=label_of(left)) if index == current
                   else say["step_later"].format(before=index))
         parts += [f'<section class="step{" current" if index == current else ""}">',
@@ -15281,6 +15298,15 @@ DUE_FOREIGN_MOST = 8
 DUE_MEASURE_EVERY = 10  # --daily: the acceptances between two new measures due proposes
 DUE_ASK_MOST = 40  # the most questions one call of due with --answers names as ASK lines (the tick asks them, then calls again)
 DUE_HOWS = ("ok", "bound", "absent", "error")  # how an answer of --answers says GitHub answered (due_github's own words)
+# The hint of the items a publication is under the orders' publish no (docs/controller.md): the way to publish is the person's
+# pull request that sets publish yes, once the private check is proven; never controller.sh release, which is for a commit a
+# check failed or the reviewer held (trial 1: an AI proposed the release, which skips both the check and the reviewer).
+DUE_PUBLISH_NO = ("the orders say publish no: the controller publishes nothing alone, and its tick runs no private check. The way to publish: "
+                  "once the check is proven (its self-test, PASS then FAIL: controller.sh show says it), a pull request that sets publish yes in "
+                  "hive/controller.json, which the person merges (the architect's guide, section 11, step 4). Not controller.sh release: it is "
+                  "for a commit a check failed or the reviewer held, which the person read")
+DUE_SYNC_NO = (" (the orders say publish no: the controller brings nothing in alone, and the person merges it; or the person sets publish yes, "
+               "the architect's guide, section 11, step 4)")
 
 
 def due_since(value):
@@ -15997,6 +16023,14 @@ def due(out, args, project, repo):
     if not is_sha(hive_tip):
         out.say("CANNOT", "branch", hint="the clone holds no branch of the hive's own (the settings' branch): take a fresh clone")
         return since
+    # The orders, where the published branch holds them and they read (a project with no controller, or orders the
+    # controller does not take, keep the hints as they were): under publish no, the items of a publication say the way.
+    try:
+        raw = blob_at(repo, seen.commit, CONTROLLER_FILE, most=CONTROLLER_BYTES + 1)
+    except HiveError:
+        raw = None
+    orders = controller_orders(raw)[0] if raw is not None else None
+    held_back = isinstance(orders, dict) and orders.get("publish") == "no"
 
     # The acceptances the published branch does not hold yet, by git alone: the ledger's verdicts, the hive's branch and
     # the published one, and the publish/<sha> branches already opened for them.
@@ -16095,8 +16129,8 @@ def due(out, args, project, repo):
     for sha in sorted(opened, key=lambda s: -max((line for line, _, commit in waiting if commit in opened[s]), default=0))[:DUE_SAME_MOST]:
         shown |= opened[sha]
         if not online:  # (offline: the publication stays due until it is published, as nothing here reads its pull request)
-            out.say("DUE", "publish", [("commit", sha), ("state", "open")], "a publication is open, its pull request not read here: the routine "
-                    "follows it (publish.sh --sha <commit>), or the person merges it", key=f"publish:{sha[:12]}:open")
+            out.say("DUE", "publish", [("commit", sha), ("state", "open")], DUE_PUBLISH_NO if held_back else "a publication is open, its pull "
+                    "request not read here: the routine follows it (publish.sh --sha <commit>), or the person merges it", key=f"publish:{sha[:12]}:open")
             continue
         pulls = pulls_of(f"publish/{sha}", seen.published)
         if pulls is None:
@@ -16104,8 +16138,8 @@ def due(out, args, project, repo):
         pull = next((pull for pull in pulls if (own(pull, seen.published) or {}).get("ref") == f"publish/{sha}"
                      and own(pull, seen.published)["sha"] == sha), None)
         if pull is None:
-            out.say("DUE", "publish", [("commit", sha), ("state", "no-pr")], "its branch has no open pull request: publish.sh --sha opens it",
-                    key=f"publish:{sha[:12]}")
+            out.say("DUE", "publish", [("commit", sha), ("state", "no-pr")],
+                    DUE_PUBLISH_NO if held_back else "its branch has no open pull request: publish.sh --sha opens it", key=f"publish:{sha[:12]}")
             continue
         protected = due_touches(repo, seen.commit, sha)
         state = due_pull_state(out, project, pull["number"], sha, protected is not False, window, asked, args.gh, at, ref=f"publish/{sha}")
@@ -16115,13 +16149,15 @@ def due(out, args, project, repo):
         hint = {"ready": "green and mergeable, the window open: publish.sh --sha <commit> --merge merges it",
                 "person": "it changes .github/, hive/project.json or hive/controller.json: the person merges it"}.get(what, "the person looks: publish.sh says the same"
                                                                                                  if level == "DUE" else "come back at the next tick")
+        if held_back and level == "DUE" and what != "person":
+            hint = DUE_PUBLISH_NO
         out.say(level, "publish", [("pr", pull["number"]), ("commit", sha), ("state", what)], hint,
                 key=f"publish:{pull['number']}:{what}" if level == "DUE" else None)
     pending = [(line, task, commit) for line, task, commit in waiting if commit not in shown]
     if pending:  # (the newest alone: its commit holds the older ones, and the private check is of that commit)
         line, task, commit = pending[-1]
-        out.say("DUE", "accept", [("task", task), ("commit", commit), ("line", line), ("pending", len(pending))], "the private check of the "
-                "hive's branch at this commit (it holds the pending acceptances before it), then publish.sh --sha <this commit>",
+        out.say("DUE", "accept", [("task", task), ("commit", commit), ("line", line), ("pending", len(pending))], DUE_PUBLISH_NO if held_back else
+                "the private check of the hive's branch at this commit (it holds the pending acceptances before it), then publish.sh --sha <this commit>",
                 key=f"accept:{commit[:12]}")
 
     # The published branch brought into the hive's branch (a publication's merge, a cut, a change of the settings).
@@ -16134,15 +16170,16 @@ def due(out, args, project, repo):
                 break
         if pull is None and pulls is not None:
             out.say("DUE", "sync", [("commit", seen.commit)], "the published branch holds commits the hive's branch lacks: publish.sh brings "
-                    "them by a pull request", key=f"sync:{seen.commit[:12]}")
+                    "them by a pull request" + (DUE_SYNC_NO if held_back else ""), key=f"sync:{seen.commit[:12]}")
         elif pull is not None and online:
             protected = due_touches(repo, hive_tip, pull[1])
             state = due_pull_state(out, project, pull[0], pull[1], protected is not False, window, asked, args.gh, at, checked=False, ref=seen.published)
             if state is not None:
                 level, what = state
                 out.say(level, "sync", [("pr", pull[0]), ("commit", pull[1]), ("state", what)],
-                        "publish.sh --merge merges it" if what == "ready" else "the person merges it" if what == "person" else
-                        "the person looks" if level == "DUE" else "come back at the next tick",
+                        ("publish.sh --merge merges it" if what == "ready" else "the person merges it" if what == "person" else
+                         "the person looks" if level == "DUE" else "come back at the next tick")
+                        + (DUE_SYNC_NO if held_back and level == "DUE" and what != "person" else ""),
                         key=f"sync:{pull[0]}:{what}" if level == "DUE" else None)
 
     # cutter.plan_complete on a pin that does not know it: the project's run refuses the whole file (the doctor's plan-complete).

@@ -513,8 +513,8 @@ the controller does not take stops it (`CANNOT orders`), and the doctor says so 
 - **What it does:** lets the controller publish an accepted commit whose private check passed, and merge its pull request between runs.
 - **Default:** `yes`.
 - **How the bootstrap chooses it:** `no` when it first writes the orders (section 11, step 3: no private check exists yet); once the private check gives `PASS` and `FAIL` where it should (step 4), it proposes `yes` by a second pull request, which the person merges or not. The default, `yes`, is what the controller takes when the file does not name the key: the bootstrap always names it.
-- **When to change it:** `no` when you want to read every publication yourself.
-- **What changing it risks:** with `no`, accepted work waits for you, and the backlog may run dry while it waits.
+- **When to change it:** `yes` by that second pull request, once the private check's self-test held (`controller.sh show` says « PROVEN »): it is the way to publish under a controller. Back to `no` to stop publications while you look at something.
+- **What changing it risks:** with `no`, the tick runs no private check and nothing is published: accepted work waits (due's `accept` item and `publish.sh` say so, naming the pull request that sets `yes`), and the backlog may run dry while it waits. `controller.sh release` is no way round it: it is for a commit a check failed or the reviewer held, which you read. With `yes`, work its check and its reviewer passed reaches the published branch with no person reading it first. Once a change of this key is merged, the next tick wakes the acceptances it held by itself.
 - **Where it is explained:** [controller.md](controller.md), "What the session does for each item" (`accept`, `publish`, `sync`).
 
 ### `revert`

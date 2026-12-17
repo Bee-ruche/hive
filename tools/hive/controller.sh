@@ -113,9 +113,10 @@ case "$command" in
         [ "${lines:-0}" -le 400 ] || echo "(and $((lines - 400)) more lines of it, not shown here: read them in $value before your yes)"
       else
         echo "the whole of $value, which runs on this machine:"
-        head -n 400 "$shown" | tr -c '\n\t -~' '?'
+        # (800 lines: the hive's skeleton itself is above 400, and a change of it is what the person must see whole)
+        head -n 800 "$shown" | tr -c '\n\t -~' '?'
         lines="$(wc -l < "$shown" | tr -d ' ')"
-        [ "${lines:-0}" -le 400 ] || echo "(and $((lines - 400)) more lines, not shown here: read them in $value before your yes)"
+        [ "${lines:-0}" -le 800 ] || echo "(and $((lines - 800)) more lines, not shown here: read them in $value before your yes)"
       fi
     fi
     confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
@@ -200,6 +201,25 @@ case "$command" in
       echo "Alone, it may: ${alone:-nothing }(the project's hive/controller.json, changed by a pull request you merge)."
       ! grep -q -x 'paused=yes' "$base.seen/orders" || echo "It is PAUSED by your orders."
     fi
+    # The private check's self-test (private-check.sh --self-test, which the person runs once): its record, read against the
+    # bytes of the check the config names now. A guard against redoing the proof, never a yes of the person's.
+    check="$(grep -a -m 1 '^private_check=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
+    proven=""
+    if [ -f "$base.check-proven" ] && [ ! -L "$base.check-proven" ]; then proven="$(head -c 400 "$base.check-proven" | head -n 1)"; fi
+    if [ -z "$check" ]; then
+      echo "No private check is named in the config: nothing is published alone."
+    elif [[ "$proven" =~ ^proven\ at=([0-9TZ:-]{20})\ check=([0-9a-f]{64})\ commit=([0-9a-f]{40})\ published=[0-9a-f]{40}\ wrong=[0-9a-f]{40}$ ]]; then
+      if [ -f "$check" ] && [ "$(file_sha256 "$check" 2>/dev/null)" = "${BASH_REMATCH[2]}" ]; then
+        echo "Your private check is PROVEN: its self-test gave PASS on ${BASH_REMATCH[3]:0:12} and FAIL on a copy one digit wrong, at ${BASH_REMATCH[1]}, for the check as it is now (no need to run it again)."
+      else
+        echo "Your private check's self-test record (${BASH_REMATCH[1]}) is of other bytes than the check the config names now: run its self-test again (bash $check --self-test <an accepted commit> <the published tip>)."
+      fi
+    else
+      echo "Your private check is NOT PROVEN on this machine yet: run its self-test once, in your own terminal (bash $check --self-test <an accepted commit> <the published tip>)."
+    fi
+    if [ -f "$base.seen/orders" ] && grep -q -x 'publish=no' "$base.seen/orders"; then
+      echo "It publishes nothing alone (publish no), and its tick runs no private check. Once the check is proven, the way to publish is a pull request that sets \"publish\": \"yes\" in hive/controller.json, which you merge (the architect's guide, section 11, step 4); controller.sh release is only for a commit a check failed or the reviewer held, which you read."
+    fi
     if [ -f "$base.out" ]; then
       echo "Waiting for you: $(grep -a -c '^HELD ' "$base.out") item(s) already told to you; $(grep -a -c '^DUE ' "$base.out") item(s) for the session at its next wake."
     fi
@@ -207,7 +227,10 @@ case "$command" in
     echo "== the config ($conf)"
     if [ -f "$conf" ]; then tr -d '\r' < "$conf" | grep -a -v '^#'; else echo "none: the bootstrap writes it"; fi
     echo "== its digest now"
-    found="$(digest 2>&1)" && echo "$found" || { echo "$found"; echo "(the tick refuses this config)"; }
+    # (no terminal here, an AI's shell: the tick prints a digest at the person's terminal alone, which says nothing of the config)
+    if found="$(digest 2>&1)"; then echo "$found"
+    elif [[ "$found" == "CANNOT tty"* ]]; then echo "shown at your own terminal alone (controller.sh show there, or controller.sh digest)"
+    else echo "$found"; echo "(the tick refuses this config)"; fi
     echo "== the orders, as the last tick read them on the published branch"
     if [ -f "$base.seen/orders" ]; then head -c 4096 "$base.seen/orders" | tr -c '\n\40-\176' '?'; else echo "none read yet"; fi
     echo "== the last tick (time, exit code, digest, machine, the hive's commit)"

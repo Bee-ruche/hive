@@ -241,8 +241,14 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
   fi
   said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
   [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)
-  [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \
-    || line REFUSED publish "commit=$1 state=unchecked" "the controller's tick holds no pass of the private check for this commit against the published tip: the next tick checks it" 2
+  if ! [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]]; then
+    # (under publish no, as the last tick read the orders, no tick runs the check: « the next tick checks it » would be
+    # false, and the way to publish is the person's pull request on the orders, never a release of what nothing held)
+    if [ -f "$base.seen/orders" ] && [ ! -L "$base.seen/orders" ] && grep -q -x 'publish=no' "$base.seen/orders"; then
+      line REFUSED publish "commit=$1 state=unchecked" "the orders say publish no, so the controller's tick runs no private check and publishes nothing alone. The way to publish: once the check is proven (its self-test, PASS then FAIL: controller.sh show says it), a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges (the architect's guide, section 11, step 4). Not controller.sh release: it is for a commit a check failed or the reviewer held, which the person read" 2
+    fi
+    line REFUSED publish "commit=$1 state=unchecked" "the controller's tick holds no pass of the private check for this commit against the published tip: the next tick checks it" 2
+  fi
   said=""; [ ! -f "$base.reviewed/$1" ] || IFS= read -r said < "$base.reviewed/$1"
   [ ! -e "$base.released/$1" ] || said="pass ok"
   [ "$said" = "pass ok" ] || line REFUSED publish "commit=$1 state=unreviewed" "the reviewer has not passed this commit (role.sh reviewer)" 2

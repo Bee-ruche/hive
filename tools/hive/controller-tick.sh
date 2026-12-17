@@ -226,6 +226,7 @@ mkdir /tmp/answers'
   [ "$code" = 0 ] || { tidy; grep -a -q -E '^CANNOT orders: ' "$TICK_WORK/orders.said" \
     && ORDERS_REFUSED="CANNOT orders: hive/controller.json on the published branch does not read as the controller's orders (the doctor's line controller says why)"; code=2; return; }
   orders_read || { tidy; code=2; return; }
+  orders_untell
   if [ "$PAUSED" = yes ]; then tidy; code=0; return; fi
   asked=0 round=0 code_due=2
   while [ "$code" = 0 ]; do
@@ -287,6 +288,48 @@ LINES
   [ "$keys" = " publish revert cut recut_released records_cross regressions pin measure report paused alarm_hours " ] \
     || { ORDERS_REFUSED="CANNOT orders: the orders could not be read (not every order, in hive.py's order)"; return 1; }
   tail -n +2 "$said" | sed 's/^ORDER //' | put "$base.seen/orders"
+}
+
+# The items each order governs, as docs/controller.md's table reads them (TestTheControllerTick holds the two to each
+# other): a key told under one value of the order is the person's to hear again under another.
+ORDER_ITEMS="publish:accept,publish,sync revert:accept cut:cut,backlog,stuck recut_released:released records_cross:backlog,stuck,released regressions:backlog,stuck,released pin:pin measure:measure report:report"
+
+orders_untell() {  # the orders read now (.seen/orders) against those the last tick read (.orders-last, the tick's own record):
+  # for each order that changed, the told keys of the items it governs (ORDER_ITEMS) are taken out of due's arguments,
+  # written at once to .args, so that this very due names them DUE again (an acceptance told under publish no wakes the
+  # session, and the tick checks it, once publish is yes: no controller.sh retry needed). The record is written last: a
+  # tick that dies before keeps the old one, and the next tick sees the change again. No record yet: nothing taken out.
+  local line key value pair items="" changed="" word pending=0 kept="" untold=""
+  [ ! -L "$notes.orders-last" ] || rm -f "$notes.orders-last"
+  if [ -f "$notes.orders-last" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      [[ "$line" =~ ^([a-z_]{1,32})=([a-z0-9]{1,8})$ ]] || continue
+      key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+      ! grep -q -x -F "$key=$value" "$base.seen/orders" || continue
+      changed="$changed${changed:+,}$key"
+      for pair in $ORDER_ITEMS; do
+        [ "${pair%%:*}" != "$key" ] || items="$items ${pair#*:}"
+      done
+    done < <(head -n 32 "$notes.orders-last")
+  fi
+  items=" ${items//,/ } "
+  if [ "$items" != "  " ]; then
+    for word in $args; do  # (words of the shape .args was held to: no character a shell would expand)
+      if [ "$word" = --told ]; then pending=1; continue; fi
+      if [ "$pending" = 1 ]; then
+        pending=0
+        case "$items" in *" ${word%%:*} "*) untold="$untold${untold:+ }$word"; continue ;; esac
+        kept="$kept${kept:+ }--told $word"; continue
+      fi
+      kept="$kept${kept:+ }$word"
+    done
+    if [ -n "$untold" ]; then
+      args="$kept" TOLD_LINE="$kept"
+      printf '%s\n' "$args" | put "$notes.args" || return 0
+      [ -L "$notes.journal" ] || printf '%s tick orders changed (%s): told again to the session: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$changed" "$untold" >> "$notes.journal"
+    fi
+  fi
+  put "$notes.orders-last" < "$base.seen/orders"
 }
 
 private_check() {  # private_check COMMIT PUBLISHED: the private check (the very bytes the digest holds, $TICK_WORK/check) run on
@@ -899,7 +942,7 @@ pins_advised() {  # pins_advised: the value of the key « advised » of the JSON
 }
 
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read private_check kill_group upto hgit clone_config_holds pins_advised " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read orders_untell private_check kill_group upto hgit clone_config_holds pins_advised " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac
