@@ -1769,6 +1769,22 @@ class Ledger:
         return {e.get("task") for e in self.events if e.get("member_id") == member_id and e.get("type") == "expired"
                 and e.get("released") == "out_of_reach" and not e.get("fault")}
 
+    def kept_from(self, member_id, tasks):
+        """The tasks never dealt to a member again, however few are left (plan, apply): the probes it answered
+        (answered); the tasks it gave back as out of its reach (released_out_of_reach), or because its assistant would
+        not do them (« assistant_refused »: the same assistant would decline them again, and a member alone on a
+        project, with no wait, would be dealt the same task at every run); and the probes it let run out at its cost
+        (a probe it could not try: dealt again, it would run out again). A release « cannot_run » says nothing of the
+        task, and keeps the rule for what a member held in vain (held_in_vain). `tasks`: the project's, which say
+        which task is a probe."""
+        kept = self.answered(member_id) | self.released_out_of_reach(member_id)
+        for e in self.events:
+            if e.get("member_id") != member_id or e.get("type") != "expired" or e.get("fault") or not isinstance(e.get("task"), str):
+                continue
+            if e.get("released") == "assistant_refused" or (e.get("released") not in RELEASES and tasks.get(e["task"], {}).get("kind") == "probe"):
+                kept.add(e["task"])
+        return kept
+
     def used_asks(self):
         """The asks the deals used, as their lines name them (« asks »: deal_lines): an ask is used once, and the ledger
         remembers it whatever the state's list of what is not read again (ignored.json) holds. Lines written before
@@ -4361,7 +4377,8 @@ def check_releases(plan_, tasks):
     """Holds each deal the plan says its member gave back (« released ») against what the plan itself shows, as the
     plan step makes it: no candidate of the plan's is for that member, task and deal (a candidate wins over a
     release); the release's commit is among the tips the plan says are not to be read again (it puts every release
-    it read there); it does not give a probe back as out of reach; and no two deals were given back by one release.
+    it read there); and no two deals were given back by one release. (A probe its member could not try is given back
+    as out of reach as any task is: tasks is kept for the callers.)
     That the member's fork held the release stays the plan's word. A plan that says otherwise is not the hive's:
     HiveError, and nothing of it is written."""
     answered = {(c["member_id"], c["task"], c["deal"]) for c in plan_["queue"]}
@@ -4372,8 +4389,6 @@ def check_releases(plan_, tasks):
             raise HiveError("the plan says a deal was given back whose candidate it also judges: nothing is written")
         if expiry["release"] not in spent:
             raise HiveError("the plan says a deal was given back by a release it does not set aside: nothing is written")
-        if expiry["released"] == "out_of_reach" and tasks.get(expiry["task"], {}).get("kind") == "probe":
-            raise HiveError("the plan says a probe was given back as out of reach: nothing is written")
     if len({expiry["release"] for expiry in given}) != len(given):
         raise HiveError("the plan says one release gave back two deals: nothing is written")
 
@@ -4515,8 +4530,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
        release's code (RELEASES), and « release »: its commit id. A release read while the deal is live counts, as a
        candidate does (its grace included, and whenever the run comes: the worker's tool gives nothing back once
        the deal's time is up, and a release pushed otherwise costs no less than a candidate the judge refused). A
-       release of another deal, of a deal that is over or of someone else's, and one that gives a probe back as out
-       of reach, is nothing, and is not read again; so is every release once read.
+       release of another deal, of a deal that is over or of someone else's is nothing, and is not read again; so is
+       every release once read. A probe its member could not try is given back as out of reach as any task is.
     2. Candidates. A submit for task T in member M's fork is a candidate if M holds T's live deal, the submit names
        that deal, and T is open. Of several, one stands (a draw). Every other submit is ignored for good: it costs
        the hive nothing. They are judged oldest deal first; after them those a run already failed on, and last
@@ -4637,10 +4652,6 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             ignored[str(entry["repo_id"])].append(entry["sha"])
         elif entry["action"] == "submit":
             submits.setdefault((entry["member_id"], entry["task"]), []).append(entry)
-        elif entry["action"] == "release" and entry["because"] == "out_of_reach" and tasks.get(entry["task"], {}).get("kind") == "probe":
-            # A probe is not given back as out of its member's reach: a correct try of the thing it names is its
-            # answer. No release, and never read again: the deal goes on as it would without it.
-            ignored[str(entry["repo_id"])].append(entry["sha"])
         elif entry["action"] == "release":
             releases.setdefault((entry["member_id"], entry["task"]), []).append(entry)
         else:
@@ -4855,8 +4866,9 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
         # completes the probe (Ledger.done), and a member who answered is never dealt it again, whatever else is left
         # (its answer would be the same evidence twice). Nor is a task the member gave back as out of its reach
         # (Ledger.released_out_of_reach): dealt again to it, alone on a project, it came straight back (23 November
-        # 2026). In the ordinary and the conditional deal alike.
-        answered = ledger.answered(member_id) | ledger.released_out_of_reach(member_id)
+        # 2026); nor one it gave back because its assistant would not do it, nor a probe it let run out (Ledger.kept_from).
+        # In the ordinary and the conditional deal alike.
+        answered = ledger.kept_from(member_id, tasks)
         mine = [t for t in dealable if int(tasks[t].get("tier", 1)) <= tier and t not in answered
                 and (tasks[t].get("kind") != "probe" or member_id in established)]
         if not mine:
@@ -6743,7 +6755,7 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
         free = unguarded(config, deal["member_id"], owner)
         new = cover is not None and not free and deal["member_id"] not in active
         if (all(sha in accepted or sha in probe_answers for sha in deal["after"]) and (free or (not wait and today < config["members"]["deals_per_day"]))
-                and deal["task"] not in ledger.answered(deal["member_id"]) | ledger.released_out_of_reach(deal["member_id"])
+                and deal["task"] not in ledger.kept_from(deal["member_id"], tasks)
                 and not (new and len(active) + len(admitted) >= cover)):
             kept_deals.append(deal)
             if new:
@@ -6868,7 +6880,7 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None):
             "generated_at": iso(instant), "tip": tip, "check": config.get("check", ""),
             "min_account_age_days": config["members"]["min_account_age_days"],
             "deals_per_day": config["members"]["deals_per_day"], "deals": held, "wait": waits, "tasks": listed,
-            "members": base, "releases": list(RELEASES), "signals": sorted(SIGNALS), "duties": duties, "duty_wait": duty_waits,
+            "members": base, "releases": list(RELEASES), "probe_releases": True, "signals": sorted(SIGNALS), "duties": duties, "duty_wait": duty_waits,
             "models": list(config["models"]), **judges_in_feed(config, ledger, plan_), **({"settings": settings} if settings else {})}
 
 
@@ -20721,9 +20733,10 @@ def cmd_release(args):
         # A deal is given back while it is the member's: given back early, the task is free for others hours sooner. Once
         # its time is up there is nothing left to give, and the deal runs out by itself, at what that costs.
         raise HiveError(f"your deal ended at {deal['until']}: there is nothing left to give back, and it runs out by itself. Nothing was pushed")
-    if args.because == "out_of_reach" and task.get("kind") == "probe":
-        raise HiveError(f"task {task['id']} is a probe: a correct try of what it names is its answer, short of its goal or not, and it is "
-                        "submitted. A probe is not given back as out of reach: nothing was pushed")
+    if args.because == "out_of_reach" and task.get("kind") == "probe" and feed.get("probe_releases") is not True:
+        raise HiveError(f"task {task['id']} is a probe, and the project's hive does not take a probe back as out of reach yet (its run is at "
+                        "an older commit of the hive): nothing was pushed. A correct try of what it names is its answer, short of its "
+                        "goal or not: submit it; if you cannot try it at all, stop without submitting, and the deal runs out by itself")
     if deal.get("candidate") is True or pushed_candidate(clone, fork, task["id"], args.deal):
         raise HiveError("your candidate for this deal is pushed: the hive answers it, and giving the deal back would change nothing. "
                         "Nothing was pushed")

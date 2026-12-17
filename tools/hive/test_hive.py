@@ -20674,7 +20674,7 @@ class TestReleases(Base):
     """A member gives back the deal it holds (a release, hive.RELEASES): the plan ends the deal at once, with the line
     of a deal whose time ran out plus « released », the release's code, and the task is free in the same run. A
     release counts only for the deal its member holds, in that member's fork, and is read once; a candidate for the
-    same deal wins; a probe is not given back as out of reach."""
+    same deal wins; a probe its member cannot try is given back as out of reach as any task is."""
 
     def with_tasks(self, *tasks):
         self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in tasks))
@@ -20714,8 +20714,8 @@ class TestReleases(Base):
         """Seen on 23 November 2026: alone on a project with no wait, a member gave a task back as out of its reach and
         was dealt it again at the next run, since what a member held in vain is left out of its draw only while two
         other tasks are left. A release out_of_reach leaves the task out of its member's draw for good, however few
-        are left: the member is passed over at no cost and its ask stands. A release cannot_run (or
-        assistant_refused) keeps the rule for what a member held in vain."""
+        are left: the member is passed over at no cost and its ask stands. A release cannot_run keeps the rule for
+        what a member held in vain."""
         self.w.set_config({"backoff_hours": 0, "members": {"only": [101], "deals_per_day": 9}})
         self.with_tasks(TASKS[0])
         dealt = self.w.deal(self.alice, "toy-0001")
@@ -20737,18 +20737,44 @@ class TestReleases(Base):
                          "given back for want of a machine, it is held in vain, and dealt again when no other is left for it")
         self.assertEqual(self.w.load()[2].released_out_of_reach(101), {"toy-0001"})
 
-    def test_a_machine_that_cannot_run_the_sandbox_gives_back_a_probe_too_and_out_of_reach_never(self):
+    def test_a_probe_its_member_cannot_try_is_given_back_as_out_of_reach_and_a_machine_that_cannot_run_gives_one_back_too(self):
+        """A probe its member cannot try at all (the thing it names cannot be done within its files, or the project asks
+        for something other than it) is given back as out of reach, at a release's cost, as any task is, and is never
+        dealt to that member again. A release for want of a machine that runs the sandbox gives a probe back too."""
         self.with_tasks(*TASKS, PROBE)
         dealt = self.w.deal(self.alice, "toy-0006")  # (written by hand: the run deals a probe to an established member alone)
         reach = release(self.alice, "toy-0006", dealt, "out_of_reach")
         self.assertEqual(self.w.run(), [])
-        self.assertEqual((self.expiries(), self.w.deals()["toy-0006"]), ([], ("alice", "live")),
-                         "a probe's answer is a correct try, submitted: it is not given back as out of reach")
+        self.assertEqual(([(e["task"], e["released"]) for e in self.expiries()], self.w.deals()["toy-0006"]),
+                         ([("toy-0006", "out_of_reach")], ("alice", "closed")))
         self.assertIn(reach, self.ignored(self.alice), "and that release is never read again")
-        release(self.alice, "toy-0006", dealt, "cannot_run")
+        config, tasks, ledger = self.w.load()
+        self.assertEqual((ledger.kept_from(101, tasks), ledger.standing(101, hive.now(), config)[1]), ({"toy-0006"}, "2026-11-12T14:00:00Z"))
+        self.assertTrue(self.w.feed_file()["probe_releases"], "the feed says the run takes a probe back")
+        again = self.w.deal(self.alice, "toy-0006", fresh=True)
+        release(self.alice, "toy-0006", again, "cannot_run")
         self.w.run()
-        self.assertEqual([(e["task"], e["released"]) for e in self.expiries()], [("toy-0006", "cannot_run")])
+        self.assertEqual([(e["task"], e["released"]) for e in self.expiries()], [("toy-0006", "out_of_reach"), ("toy-0006", "cannot_run")])
         self.assertEqual(self.w.deals()["toy-0006"], ("alice", "closed"))
+
+    def test_a_task_given_back_because_the_assistant_would_not_do_it_is_never_dealt_to_its_member_again(self):
+        """Alone on a project with no wait (an owner, a trusted account), a member whose assistant would not do the one task
+        left was dealt it again at every run. Given back so, the task is out of that member's draw for good: the member
+        is passed over at no cost, and its ask stands; the task is named to nobody, and goes to the others."""
+        self.w.set_config({"backoff_hours": 0, "members": {"only": [101], "deals_per_day": 9}})
+        self.with_tasks(TASKS[0])
+        dealt = self.w.deal(self.alice, "toy-0001")
+        release(self.alice, "toy-0001", dealt, "assistant_refused")
+        self.alice.ready()
+        for _ in range(2):
+            self.assertEqual(self.w.run(), [])
+            self.assertEqual(self.w.dealt_by_runs(), [], "never dealt to its member again")
+        config, tasks, ledger = self.w.load()
+        self.assertEqual((ledger.kept_from(101, tasks), ledger.released_out_of_reach(101)), ({"toy-0001"}, set()), "and it says nothing of the task")
+        self.w.set_config({"members": {"only": [101, 102], "deals_per_day": 9}})  # (a second member: the project's first wait again)
+        self.w.fork("bob", 102).ready()
+        self.w.run()
+        self.assertEqual(self.w.dealt_by_runs(), [("toy-0001", "bob")], "another member is dealt it")
 
     def test_a_release_counts_only_for_the_deal_its_member_holds_in_its_own_fork(self):
         bob = self.w.fork("bob", 102)
@@ -20886,7 +20912,7 @@ class TestReleases(Base):
     def test_the_steps_that_write_hold_a_release_against_what_the_plan_itself_shows(self):
         """That the member's fork held the release is the plan's word; what the plan itself shows of it is held by the
         steps that write, in every project (check_releases): no candidate of the plan's for the same deal, the release
-        set aside among the tips not to be read again, no probe given back as out of reach, one release for one deal."""
+        set aside among the tips not to be read again, one release for one deal."""
         self.with_tasks(*TASKS, PROBE)
         dealt = self.w.deal(self.alice, "toy-0001")
         held = self.w.deal(self.alice, "toy-0006")  # (written by hand: the run deals a probe to an established member alone)
@@ -20901,7 +20927,6 @@ class TestReleases(Base):
         spent = {fork: [sha for sha in shas if sha != one] for fork, shas in made["ignored"].items()}
         wrong = {"a candidate of the same deal": {"queue": [candidate]},
                  "a release the plan does not set aside": {"ignored": spent},
-                 "a probe given back as out of reach": {"expiries": [first, {**probe, "released": "out_of_reach"}]},
                  "one release for two deals": {"expiries": [first, {**probe, "release": one}]}}
         for name, changes in wrong.items():
             with self.subTest(name):
@@ -21081,6 +21106,21 @@ class TestWhatAReleaseCosts(unittest.TestCase):
         ran_out = [*three, self.deal(1, "toy-0004", "04:00:00"), self.expired(1, "toy-0004", "04:00:00", "08:00:01"), *ended(9)]
         self.assertEqual(self.standing(self.ledger(*ran_out), "09:30:01")[1], self.at("13:30:00"),
                          "a deal left to run out clears nothing: the release after it is the fourth")
+
+    def test_what_is_never_dealt_to_a_member_again(self):
+        """A task given back as out of reach or because the assistant would not do it, a probe answered, and a probe let
+        run out at the member's cost: never dealt to that member again (Ledger.kept_from). A release for want of a
+        machine, a task let run out that is no probe, and an ending at no cost keep the rule for what is held in vain."""
+        tasks = {"toy-0001": {"id": "toy-0001"}, "toy-0002": {"id": "toy-0002"}, "toy-0005": {"id": "toy-0005"},
+                 "toy-0006": {"id": "toy-0006", "kind": "probe"}, "toy-0007": {"id": "toy-0007", "kind": "probe"}}
+        ledger = self.ledger(self.deal(1, "toy-0001", "01:00:00"), self.released(1, "toy-0001", "01:00:00", "01:30:00", "assistant_refused"),
+                             self.deal(1, "toy-0006", "02:00:00"), self.expired(1, "toy-0006", "02:00:00", "06:00:01"),
+                             self.deal(1, "toy-0007", "07:00:00"), self.expired(1, "toy-0007", "07:00:00", "11:00:01", fault=True),
+                             self.deal(1, "toy-0002", "12:00:00"), self.released(1, "toy-0002", "12:00:00", "12:30:00", "cannot_run"),
+                             self.deal(1, "toy-0005", "13:00:00"), self.expired(1, "toy-0005", "13:00:00", "17:00:01"),
+                             self.deal(1, "toy-0004", "18:00:00"), self.released(1, "toy-0004", "18:00:00", "18:30:00"))
+        self.assertEqual(ledger.kept_from(1, tasks), {"toy-0001", "toy-0006", "toy-0004"})
+        self.assertEqual((ledger.kept_from(2, tasks), ledger.released_out_of_reach(1)), (set(), {"toy-0004"}))
 
     def test_a_line_that_is_no_release_is_read_as_what_it_is(self):
         t = "toy-0001"
@@ -21342,13 +21382,17 @@ class TestGivingADealBack(Volunteer):
             with self.subTest(said=said[:60], task=task, because=because):
                 self.one_line(self.release(task, deal, because), said, begins=True)
                 self.assertIsNone(self.fork_branch(f"hive/release/{task}"), "nothing was pushed")
-        # a probe is not given back as out of reach (and may be for want of a machine that runs the sandbox)
+        # a probe is given back as out of reach only where the run takes one back so (its feed says probe_releases); for want
+        # of a machine that runs the sandbox, always
         mark = hive.member_mark("alice")
         probe = {**feed, "deals": {mark: {**feed["deals"][mark], "task": "toy-0006"}}}
-        (self.w.state / "feed.json").write_text(json.dumps(probe))
-        self.one_line(self.release("toy-0006", dealt), "task toy-0006 is a probe: a correct try of what it names is its answer, short of its goal or "
-                                                       "not, and it is submitted. A probe is not given back as out of reach: nothing was pushed")
+        (self.w.state / "feed.json").write_text(json.dumps({key: value for key, value in probe.items() if key != "probe_releases"}))
+        self.one_line(self.release("toy-0006", dealt), "task toy-0006 is a probe, and the project's hive does not take a probe back as out of "
+                                                       "reach yet", begins=True)
+        self.assertIsNone(self.fork_branch("hive/release/toy-0006"), "nothing was pushed")
         self.assertEqual(self.release("toy-0006", dealt, "cannot_run", "--no-push")[0], 0, self.err)
+        (self.w.state / "feed.json").write_text(json.dumps(probe))
+        self.assertEqual(self.release("toy-0006", dealt, "out_of_reach", "--no-push")[0], 0, self.err)
         # a deal whose time is up is not given back: it runs out by itself (the hive would still read a release in its grace)
         (self.w.state / "feed.json").write_text(json.dumps({**feed, "deals": {mark: {**feed["deals"][mark], "until": NOW}}}))
         self.one_line(self.release("toy-0001", dealt), f"your deal ended at {NOW}: there is nothing left to give back, and it runs out by "

@@ -95,8 +95,10 @@ Hive-Because: out_of_reach
   The member never words around those rules nor looks for another way, and a project never words a task to get round
   them either. Like `cannot_run`, it says nothing of the task: neither counts toward « stuck ». `hive.py release` writes nothing else
   in it, and the hive takes nothing else from it. `Hive-Task` and `Hive-Deal` name the deal it gives back, as on a
-  candidate: a release of another deal than the one its member holds, of a deal that is over, or of a probe given
-  back as out of reach (a probe's answer is a correct try, submitted), is nothing, and is not read again. A hive at an
+  candidate: a release of another deal than the one its member holds, or of a deal that is over, is nothing, and is
+  not read again. A probe is given back as out of reach only when its member cannot try it at all (a correct try short
+  of its goal is its answer, and is submitted); a hive whose feed does not say `probe_releases` reads such a release
+  as nothing. A hive at an
   older commit knows no such action: for it the commit holds no marker, and the deal runs out as it always did.
 
 - `Hive-Signal` (optional, on a candidate or a release, up to four lines, each code once): what the member says of
@@ -371,8 +373,10 @@ Each run, after the forks were read, in this order:
    decides. A member with nothing left to draw from is passed over, at no cost, and its ask stays. So a member can
    take a task out of its own draw by giving it back, at the cost of a release (its wait, and a deal of its day), and
    out of no one else's:
-   the rule still never names a task to a member, it only lets a member refuse one. A release because the machine
-   cannot run the sandbox, or because the assistant would not do the task, keeps the rule above. The draws use a key
+   the rule still never names a task to a member, it only lets a member refuse one. A task the member gave back because
+   its assistant would not do it is never dealt to it again either (the same assistant would decline it again; it
+   says nothing of the task, and names it to nobody), nor a probe it let run out at its cost (it could not try it). A
+   release because the machine cannot run the sandbox keeps the rule above. The draws use a key
    drawn *after* the forks were read: nobody can push something that steers them. An ask is used once: the deal's line
    names it, and no later run serves it again.
 
@@ -443,7 +447,8 @@ against the rules it was dealt by: the member waits for nothing; the day's limit
 member's deals of the day, so a member it brings to the limit is kept no task); the trusted base's cover (above: an
 acceptance keeps its member active, an answer does not, so a member whose last acceptance has left the project's
 window, and who held its place by its probe alone, is a new member then, dealt only if the base covers one more);
-and never a probe the member answered, nor a task it gave back as out of its reach.
+and never a probe the member answered, nor a task it gave back as out of its reach or because its assistant would not
+do it, nor a probe it let run out.
 If the candidate is refused otherwise, whatever the reason and even at no cost to its member, the ask stays, and is
 served at a later run, once any wait is over.
 
@@ -456,7 +461,7 @@ What ends a deal, and what it costs its member:
 | its task is a probe, and the judge found its candidate correct, within every figure the project requires, and short of the probe's goal (`goal_not_met`): the probe's answer ("How a candidate is judged and integrated") | **no wait**, and no credit either: the class is left as it was, and the deal counts in the day's limit |
 | the judge examined its candidate, found it correct, nothing degraded and the figure the task asks for reached, and only the proof of it is missing or did not come out beyond the measure's noise (`not_proven`) | **no wait**: the hive does not charge a member for what its own stopwatch could not tell. It cost the hive a judgement all the same, and it is a deal that did not end in an acceptance: it counts in the day's limit and in the member's class |
 | its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | a wait that doubles |
-| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | the same wait as when the judge refused a candidate (two hours for the first three such endings since the last acceptance, then doubling): the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach, it is never dealt to that member again |
+| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | the same wait as when the judge refused a candidate (two hours for the first three such endings since the last acceptance, then doubling): the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach (a probe too, when its member cannot try it at all) or because the assistant would not do it, it is never dealt to that member again |
 | its time is up and the fork holds no candidate | the same wait that doubles |
 | the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task, or the judge the deal was dealt under could not be rebuilt for it (`judge_retired`), or the project retired that judge and the current one refused the candidate (`judge_changed`) | none: not the member's doing (nor is a deal whose time ran out while the project was paused) |
 
@@ -1246,7 +1251,8 @@ The hive's files there:
   hashes. A member is found there, as in `deals` and `wait`, under the login of the line of its latest deal: one
   that changed its login since is found there again once it is dealt a task under the new one. `releases` lists the
   codes of a release the run reads (a run at an older commit lists none, and a worker's tool then gives nothing
-  back). How often a task was given back is not in the feed: a worker reads the judge's word on a task, never
+  back). `probe_releases`, true, says the run takes a probe back as out of reach (a run at an older commit
+  writes no such key, and the tool then gives no probe back so). How often a task was given back is not in the feed: a worker reads the judge's word on a task, never
   another member's that it could not do it. `signals` lists, in the same way, the codes of a signal the run reads (a
   run at an older commit lists none, and a worker's tool then refuses `--signal`): never a count of them, for the same
   reason. `duties` holds, under the same hash, the live duty of each account that
