@@ -191,8 +191,10 @@ case "$command" in
       esac
       # (controller-run.sh's own line, last in the journal, when the session's AI was not signed in where the scheduler runs
       # it; or its count of such sessions, .signedout, which holds the next back until its wait is past)
-      signedout_=""
-      if [ -f "$base.signedout" ] && [ ! -L "$base.signedout" ] && read -r signedout_ _ < "$base.signedout" && [[ "$signedout_" =~ ^[0-9]{1,4}$ ]] && [ "$signedout_" -ge 1 ]; then
+      # (its count holds only at the digest it names, as controller-run.sh reads it: the last tick's, the heartbeat's)
+      signedout_="" outdigest_=""
+      if [ -f "$base.signedout" ] && [ ! -L "$base.signedout" ] && read -r signedout_ _ outdigest_ _ < "$base.signedout" && [[ "$signedout_" =~ ^[0-9]{1,4}$ ]] && [ "$signedout_" -ge 1 ] \
+        && [[ "$outdigest_" =~ ^[0-9a-f]{64}$ ]] && grep -a -q -E " digest=$outdigest_ " "$base.heartbeat" 2> /dev/null; then
         echo "But the session's AI was NOT SIGNED IN where the scheduler runs it at the last $((10#$signedout_)) sessions, which did nothing: sign it in once, in a bash terminal of yours (Git Bash or WSL on Windows, never PowerShell), as the account the scheduler runs as (for Claude: claude auth login), so that its sign-in is kept on disk; never a token in an environment variable, the entry or a file (docs/controller.md, \"The schedule\"). Until a session finds it signed in, the next is woken half an hour later at the earliest, then an hour, two, four at most; once it is signed in, rm $base.signedout wakes it at the next tick."
       elif [ "$code" = 10 ] && [ ! -L "$base.journal" ] && tail -n 1 "$base.journal" 2> /dev/null | grep -a -q 'session (its AI is not signed in where the scheduler runs it'; then
         echo "But the session's AI is NOT SIGNED IN where the scheduler runs it, and did nothing: sign it in once, in a bash terminal of yours (Git Bash or WSL on Windows, never PowerShell), as the account the scheduler runs as (for Claude: claude auth login), so that its sign-in is kept on disk; never a token in an environment variable, the entry or a file (docs/controller.md, \"The schedule\")."

@@ -28,8 +28,8 @@
 # One line on its standard output, « <WORD> <publish|sync> name=value…: what next », and its exit code:
 #   0  OPENED, MERGED (a step done), DONE (nothing left);
 #   10 READY (green, mergeable, the window open: call again with --merge), PERSON (a person decides: why in state=);
-#   11 WAIT (checks running, mergeability not computed, the window closed: call again at the next tick);
-#   2  REFUSED (a --sha the hive's branch does not hold, a command line it does not read) or CANNOT (a question failed).
+#   11 WAIT (checks running, mergeability not computed, the window closed, GitHub not answering: call again at the next tick);
+#   2  REFUSED (a --sha the hive's branch does not hold, a command line it does not read) or CANNOT (GitHub refused a question).
 # tools/hive/test_hive.py (TestThePublishStep) runs it with a stand-in for gh.
 # Nothing of the caller's shell traces, exports or stands in for a program here (as tools/hive/local.sh): no xtrace or
 # verbose, no allexport, no function brought in from the environment under a program's name.
@@ -76,6 +76,18 @@ done
 [[ "$workflow" =~ ^[A-Za-z0-9._-]{1,100}\.ya?ml$ ]] || refused "--workflow: the caller's file name, as hive.yml"
 owner="${project%%/*}"
 lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
+# Run by the controller's session (controller-run.sh exports HIVE_CONTROLLER_PROJECT, which the session's rules let it
+# neither set nor change): its project alone, whatever the session was told, and neither --own nor another workflow.
+if [ -n "${HIVE_CONTROLLER_PROJECT:-}" ]; then
+  [ "$lower" = "$(printf '%s' "$HIVE_CONTROLLER_PROJECT" | tr '[:upper:]' '[:lower:]')" ] \
+    || refused "run by the controller's session, publish.sh takes the session's own project alone"
+  [ "$own" = 0 ] && [ "$workflow" = hive.yml ] || refused "run by the controller's session, publish.sh takes no --own and no --workflow"
+fi
+# The bound on each question to GitHub: tools/hive/bounded.sh, beside this script (gh, and what it started, killed past
+# GH_SECONDS: a question that hangs blocks no tick)
+case "${BASH_SOURCE[0]}" in */*) here="${BASH_SOURCE[0]%/*}" ;; *) here=. ;; esac
+. "$here/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null || line CANNOT publish "" "the hive's clone holds no tools/hive/bounded.sh beside publish.sh" 2
+GH_SECONDS=120
 gh="$(command -v gh)" || line CANNOT publish "" "gh is not on this PATH: install GitHub's gh and sign it in as the architect's account" 2
 case "$gh" in /*|[A-Za-z]:*) ;; *) line CANNOT publish "" "gh is not found at a whole path on this PATH" 2 ;; esac
 now="$(date -u +%s)"
@@ -83,14 +95,33 @@ now="$(date -u +%s)"
 
 # Each helper below sets a variable (printf -v) rather than printing: a helper's line and exit then end the script itself,
 # never a $(…) of it alone.
-ask() {  # ask VAR WHAT PATH [JQ]: one question to GitHub's API by gh (GET); its answer in VAR, or the line CANNOT
-  local got_
-  if [ $# -ge 4 ]; then
-    got_="$("$gh" api --method GET "$3" --jq "$4" 2>/dev/null)" || line CANNOT github "asked=$2" "GitHub's API did not answer (is gh signed in? gh auth status): call again at the next tick" 2
-  else
-    got_="$("$gh" api --method GET "$3" 2>/dev/null)" || line CANNOT github "asked=$2" "GitHub's API did not answer (is gh signed in? gh auth status): call again at the next tick" 2
-  fi
-  printf -v "$1" '%s' "$got_"
+github() {  # github VAR ARG…: gh api ARG…, bounded (GH_SECONDS); its answer in VAR, what gh said on its error stream apart in
+  # GITHUB_SAID (each line marked, then gh's own exit code: a notice of gh's never reads as the answer), and gh's exit code
+  # (124 past its time)
+  local both_ one_ out_="" err_="" code_=""
+  both_="$( { bounded_group "$GH_SECONDS" "$gh" api "${@:2}" < /dev/null 2>&3 3>&- | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } \
+             3> >(awk '{ print "E" $0 }') )"
+  while IFS= read -r one_; do
+    case "$one_" in O*) out_="$out_${out_:+$'\n'}${one_#O}" ;; E*) err_="$err_ ${one_#E}" ;; S*) code_="${one_#S}" ;; esac
+  done <<< "$both_"
+  while [[ "$out_" == *$'\n' ]]; do out_="${out_%$'\n'}"; done  # (as $(…) gives an answer: no newline at its end)
+  printf -v "$1" '%s' "$out_"
+  GITHUB_SAID="$err_"
+  return "${code_:-1}"
+}
+unanswered() {  # unanswered ITEM FIELDS HINT: a question GitHub did not answer (github's last): CANNOT (2) when GitHub refused it
+  # plainly (HTTP 4xx, but a rate limit, 408 or 429), else WAIT (11), nothing done: its time ran out, GitHub or the network
+  # failed, and the next call asks again (never a failure told for good)
+  case "$GITHUB_SAID" in
+    *[Rr]"ate limit"*|*"HTTP 408"*|*"HTTP 429"*) ;;
+    *"HTTP 4"[0-9][0-9]*) line CANNOT "$1" "$2" "$3" 2 ;;
+  esac
+  case " $2" in *" state="*) ;; *) set -- "$1" "$2${2:+ }state=unanswered" ;; esac
+  line WAIT "$1" "$2" "GitHub did not answer now: nothing done; call again at the next tick" 11
+}
+ask() {  # ask VAR WHAT PATH [JQ]: one question to GitHub's API by gh (GET); its answer in VAR, or the line CANNOT or WAIT
+  if [ $# -ge 4 ]; then github "$1" --method GET "$3" --jq "$4"; else github "$1" --method GET "$3"; fi \
+    || unanswered github "asked=$2" "GitHub's API refused the question (is gh signed in? gh auth status)"
 }
 branch_name() {  # a branch's name of the shape the hive reads (no two dots, no space, no leading dash or slash)
   [[ "$1" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && "$1" != *..* && "$1" != */ && "$1" != *//* ]]
@@ -105,13 +136,13 @@ ask published repository "repos/$project" '"\(.default_branch) \(.permissions.pu
 # passed on, wrote nothing as the architect; GitHub says so of the account asking, in the same answer)
 can_push="${published#* }" published="${published%% *}"
 if [ "$can_push" != true ]; then
-  login="$("$gh" api --method GET user --jq .login 2>/dev/null)"
+  github login --method GET user --jq .login || login=""
   [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || login="an account GitHub did not name"
   line CANNOT account "" "gh answers as $login, which cannot push to $project: every write here would be refused, or made as the wrong account (the config's gh_config_dir; gh auth status)" 2
 fi
 branch_name "$published" || line CANNOT github "asked=repository" "the published branch's name is not of a shape this script reads" 2
-hive="$("$gh" api --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq .branch 2>/dev/null)" \
-  || line CANNOT github "asked=settings" "hive/project.json on the published branch could not be read" 2
+github hive --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq .branch \
+  || unanswered github "asked=settings" "hive/project.json on the published branch could not be read"
 branch_name "$hive" || line CANNOT github "asked=settings" "the settings' branch is not of a shape this script reads" 2
 [ "$hive" != "$published" ] || line DONE sync "" "the project publishes the hive's own branch: there is nothing to publish" 0
 ask published_tip branch "repos/$project/branches/$published" .commit.sha
@@ -208,9 +239,12 @@ step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine'
       window || line WAIT "$item" "pr=$pr commit=$head state=window" "a run began: call again at the next tick" 11  # (read again right before the merge)
       # (the orders too, read live once more right before the merge: a merge of publish no a moment ago stops it)
       [ "$item" != publish ] || [ -z "$ORDERS_READ" ] || orders_live "$head"
-      merged="$("$gh" api --method PUT "repos/$project/pulls/$pr/merge" -f merge_method=merge -f "sha=$head" --jq .merged 2>/dev/null)" || merged=""
+      # (GitHub's plain refusal (it moved, a rule refused) is CANNOT; no answer is a WAIT: the next call reads the pull request
+      # and the branches again, and finds it merged if it was)
+      github merged --method PUT "repos/$project/pulls/$pr/merge" -f merge_method=merge -f "sha=$head" --jq .merged \
+        || unanswered "$item" "pr=$pr commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick"
       [ "$merged" = true ] || line CANNOT "$item" "pr=$pr commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick" 2
-      if [ -n "$gone" ]; then "$gh" api --method DELETE "repos/$project/git/refs/heads/$gone" > /dev/null 2>&1 || true; fi
+      if [ -n "$gone" ]; then github said --method DELETE "repos/$project/git/refs/heads/$gone" || true; fi
       line MERGED "$item" "pr=$pr commit=$head" "$after" 0 ;;
     checks|mergeable|window|moved)
       line WAIT "$item" "pr=$pr commit=$head state=$state" "call again at the next tick" 11 ;;
@@ -223,8 +257,9 @@ step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine'
 
 open_pull() {  # open_pull VAR ITEM HEAD_BRANCH BASE HEAD_SHA TITLE BODY: a pull request opened, its number in VAR
   local opened_
-  opened_="$("$gh" api --method POST "repos/$project/pulls" -f "title=$6" -f "head=$3" -f "base=$4" -f "body=$7" --jq .number 2>/dev/null)" \
-    || line CANNOT "$2" "commit=$5" "GitHub did not open the pull request: call again at the next tick" 2
+  # (no answer is a WAIT: the next call finds the pull request by its branch if GitHub opened it)
+  github opened_ --method POST "repos/$project/pulls" -f "title=$6" -f "head=$3" -f "base=$4" -f "body=$7" --jq .number \
+    || unanswered "$2" "commit=$5" "GitHub did not open the pull request: call again at the next tick"
   [[ "$opened_" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT "$2" "commit=$5" "GitHub's answer named no pull request" 2
   printf -v "$1" '%s' "$opened_"
 }
@@ -244,16 +279,11 @@ own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <mer
 # then the orders went missing, and nothing is published. As good as the gh this script finds on its PATH.
 ORDERS_READ="" ORDERS_NONE=""
 orders_live() {  # orders_live COMMIT: returns when the orders let a publication go on (or there are none, as above); else ends
-  local both_ out_="" err_="" code_="" one_ base_="${HOME:-}/.hive/controller/${lower/\//__}"
-  # (its output and its error stream apart, each line marked, then gh's own exit code: a notice gh writes on its error
-  # stream never reads as the orders, and a 404 is read on the error stream alone)
-  both_="$( { "$gh" api --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq "$ORDERS_JQ" 2>&3 3>&- \
-               | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } 3> >(awk '{ print "E" $0 }') )"
-  while IFS= read -r one_; do
-    case "$one_" in O*) out_="$out_${out_:+$'\n'}${one_#O}" ;; E*) err_="$err_ ${one_#E}" ;; S*) code_="${one_#S}" ;; esac
-  done <<< "$both_"
-  if [ "$code_" != 0 ]; then
-    case "$err_" in
+  local said_ base_="${HOME:-}/.hive/controller/${lower/\//__}"
+  # (its output and its error stream apart (github): a notice gh writes on its error stream never reads as the orders, and
+  # a 404 is read on the error stream alone)
+  if ! github said_ --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq "$ORDERS_JQ"; then
+    case "$GITHUB_SAID" in
       *"HTTP 404"*)
         if [ -e "$base_.orders-last" ] || [ -L "$base_.orders-last" ] || [ -e "$base_.seen/orders" ] || [ -L "$base_.seen/orders" ]; then
           line REFUSED publish "commit=$1 state=orders-missing" "hive/controller.json is not on $published, though this machine's controller read orders before: nothing is published until the person's orders are back" 2
@@ -262,7 +292,7 @@ orders_live() {  # orders_live COMMIT: returns when the orders let a publication
       *) line WAIT publish "commit=$1 state=orders-unread" "GitHub did not give the orders (hive/controller.json on $published) now: nothing published; call again later" 11 ;;
     esac
   fi
-  case "$out_" in  # (the whole output, exactly: one line of two words, or no orders)
+  case "$said_" in  # (the whole output, exactly: one line of two words, or no orders)
     "yes no") ORDERS_READ=1 ;;
     "no no"|"no yes")
       line REFUSED publish "commit=$1 state=orders-no" "Not controller.sh release, which is for a commit a check failed or the reviewer held, which the person read: the orders say publish no, so the controller checks and publishes nothing alone, whatever passed before. The way to publish: once the check's self-test held, a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges (the architect's guide, section 11, step 4)" 2 ;;
@@ -283,14 +313,12 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
   if [ -z "${HOME:-}" ] || [ ! -f "$base.conf" ]; then
     # (no controller here: the architect's own publication, unless the project has a controller, whose orders are on its
     # published branch: then a publication is that controller's, made on its machine. Only GitHub's 404 says there is
-    # none: any other failure to ask is no answer)
-    if said="$("$gh" api --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq .type 2>&1)"; then
+    # none: any other failure to ask is no answer, a WAIT, but GitHub's plain refusal)
+    if github said --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq .type; then
       line CANNOT publish "commit=$1 state=no-controller-here" "the project has a controller (hive/controller.json): its publications are made where its config is, by its tick and its session" 2
     fi
-    case "$said" in
-      *"HTTP 404"*) return 0 ;;
-      *) line CANNOT publish "commit=$1 state=controller-unread" "GitHub did not say whether the project has a controller (hive/controller.json): try again" 2 ;;
-    esac
+    case "$GITHUB_SAID" in *"HTTP 404"*) return 0 ;; esac
+    unanswered publish "commit=$1 state=controller-unread" "GitHub did not say whether the project has a controller (hive/controller.json): try again"
   fi
   orders_live "$1"  # (the orders first: read live, at this call)
   [ -z "$ORDERS_NONE" ] || return 0  # (no orders on the published branch, and none read here before: the architect's own call)
@@ -339,12 +367,16 @@ if [ -n "$sha" ]; then
       done <<EOF
 $listed
 EOF
-      made="$("$gh" api --method GET "repos/$project/git/ref/heads/publish/$sha" --jq .object.sha 2>/dev/null)" || made=""
+      # (no branch is GitHub's 404 alone; no answer is a WAIT)
+      if ! github made --method GET "repos/$project/git/ref/heads/publish/$sha" --jq .object.sha; then
+        case "$GITHUB_SAID" in *"HTTP 404"*) made="" ;; *) unanswered github "asked=branch" "GitHub's API refused the question (is gh signed in? gh auth status)" ;; esac
+      fi
       if [ -z "$made" ]; then
-        # (GitHub's own words kept, made plain and bounded: a ruleset's refusal says so, "Repository rule violations found")
-        if ! said="$("$gh" api --method POST "repos/$project/git/refs" -f "ref=refs/heads/publish/$sha" -f "sha=$sha" 2>&1 > /dev/null)"; then
-          said="$(printf '%s' "$said" | tr -c '[:print:]' ' ' | tr -s ' ')"; said="${said:0:300}"
-          line CANNOT publish "commit=$sha" "GitHub did not make the branch publish/$sha (it said: ${said:-nothing}): a ruleset may restrict the creation of publish/*; leave refs/heads/publish/* out of it, or put this account in its bypass list (docs/architect.md, \"Who pushes and merges\"; hive.py doctor --network says which ruleset: rulesets-branches)" 2
+        # (GitHub's own words kept, made plain and bounded: a ruleset's refusal says so, "Repository rule violations found";
+        # no answer is a WAIT: the next call finds the branch if GitHub made it)
+        if ! github said --method POST "repos/$project/git/refs" -f "ref=refs/heads/publish/$sha" -f "sha=$sha"; then
+          said="$(printf '%s' "$GITHUB_SAID" | tr -c '[:print:]' ' ' | tr -s ' ')"; said="${said# }"; said="${said:0:300}"
+          unanswered publish "commit=$sha" "GitHub did not make the branch publish/$sha (it said: ${said:-nothing}): a ruleset may restrict the creation of publish/*; leave refs/heads/publish/* out of it, or put this account in its bypass list (docs/architect.md, \"Who pushes and merges\"; hive.py doctor --network says which ruleset: rulesets-branches)"
         fi
       elif [ "$made" != "$sha" ]; then
         line PERSON publish "commit=$sha state=branch" "a branch publish/$sha is at another commit: a person looks" 10

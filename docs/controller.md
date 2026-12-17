@@ -130,7 +130,8 @@ tick ran for that long: `rm -r ~/.hive/controller/<owner>__<name>.busy`. Each ti
    time, the code, how many DUE and CANNOT lines, whether the day's items were read), kept under a megabyte, the one
    before as `.journal.1`.
 
-Its files, in `~/.hive/controller/`, each written by a rename (a link planted at its name is replaced, never followed):
+Its files, in `~/.hive/controller/`, each written by a rename (a link planted at its name is replaced, never followed) and
+made the person's alone (the tick and `controller-run.sh` run under a umask of 077):
 `<owner>__<name>.out` (due's lines, or the tick's own `CANNOT` or `WAIT` line: a tick that failed says so on its first
 line, `CANNOT due code=<n>`, and never reads as nothing due; the session reads it once, at its start),
 `.err` (what else the container said, which the session does not read), `.args` (due's `NEXT`: `--since` and the
@@ -236,7 +237,14 @@ document in the hive's clone at the commit the tick took, the project and the di
 prompt is never written into the entry nor into a file of the person's: the entry carries only the project, the digest,
 and, where the scheduler's PATH lacks them, the folders of `docker` and of the AI (`--path <folder>`, given once for
 each, put first on PATH: a folder as the shell writes it, `/c/...` in Git Bash, with no colon). Nothing on it is a quote
-or a `$` that a shell would read twice. One session at a time: while one is at work, a run ticks but wakes no other.
+or a `$` that a shell would read twice. One session at a time: while one is at work, a run ticks but wakes no other. Its lock
+(`<owner>__<name>.session`) holds the run's process id, this machine's name and the bash that ran it, as the tick's busy mark
+does: a run waits while that run may live (this machine says so, or cannot tell: another machine, another bash), and never
+longer than a run lasts (`SESSION_SECONDS`, a quarter of an hour more), so that a process id taken again after a reboot
+holds nothing for good. The session runs in a process group of its own, bounded as the tick's commands are
+([`tools/hive/bounded.sh`](../tools/hive/bounded.sh)): past its time, and once it has ended, what is left of that group is
+killed; what outlives that keeps the lock (its group written in it) until it ends or the lock's age passes. A role's own
+AI is in a group of `role.sh`'s, which `role.sh` bounds itself.
 What the session tells the person is kept in `<owner>__<name>.replies` (the last 400 lines, the newest first), which
 `controller.sh show` prints; an item due longer than `alarm_hours` also reaches them by the watchdog's issue, which
 GitHub notifies.
@@ -314,6 +322,13 @@ A rule matches a command as typed, from its first word: `bash ~/.hive/controller
 written so (the rules are written so: a command spelled another way is no command they name), and nothing added (`…; echo $?` matches
 no rule and is refused). The prompt says so; the first real runs showed both the refusal and that the prompt's line
 mends it, with Sonnet and Haiku alike.
+
+The scripts take the session's project alone: `controller-run.sh` exports `HIVE_CONTROLLER_PROJECT` for the session, which
+its rules let it neither set nor change (a `VAR=` before a command is no command they name), and `publish.sh`,
+`cutter.sh`, `revert.sh` and `role.sh` then refuse any other project, and the words that would change what they ask or
+bound (`publish.sh`'s `--own` and `--workflow`, `cutter.sh`'s `--workflow`, `--cpus`, `--memory` and `--timeout`), whatever
+the session was told. The roles it runs inherit it. (In the `ai-scheduler` mode no script of the hive starts the session:
+nothing binds it so.)
 
 The roles run with narrower rights still, each a settings file `role.sh` writes for it: the reviewer and the pin reader
 read the files `role.sh` made for them and nothing else; the cutter runs `cutter.sh` and writes in its own folder.
@@ -459,7 +474,8 @@ machine that writes both the check and its record.
 **Its self-test, and its record.** The person proves the check once, in their own terminal, before `publish` is yes:
 `bash ~/.hive/controller/<owner>__<name>.check --self-test <an accepted commit> <the published tip>` runs it on that
 commit (`PASS ok`), then on a copy one digit wrong of a unit's file the commit changes, a local commit of the check's own
-clone, pushed nowhere (`FAIL unit-differs`). When both held it writes one line, by a rename, to
+clone, pushed nowhere (`FAIL unit-differs`). It holds the tick's busy mark while it runs, as a tick does (a tick that begins
+meanwhile waits, `WAIT busy`), and refuses to start while a tick holds it. When both held it writes one line, by a rename, to
 `<owner>__<name>.check-proven` (`proven at=<time> check=<the SHA-256 of the check's bytes> commit=… published=… wrong=…`),
 and a self-test that fails takes it out. `controller.sh show` reads it against the check the config names now: « PROVEN »
 while the bytes are those it recorded; « NOT PROVEN » otherwise. Any program of the machine could write that file: it is
@@ -561,6 +577,12 @@ roles' models: the config's `model_reviewer` and `model_cutter`, the session's o
 again, at a later tick. A line `HELD` is an item already told, waiting on the person: nothing to do. `WAIT` and `NOTE`
 lines of `due` are nothing to do, but `NOTE check` (the private check's word) and `NOTE asked`; a `NOTE doctor` or
 `NOTE measure` that says "not read all day" is told to the person as checks not seen that day, never as fine.
+A question GitHub does not answer now (no answer within two minutes, `gh` then killed with what it started; a server's
+error; no network; a rate limit) is a `WAIT` of `publish.sh` and `cutter.sh` (`state=unanswered`, or the state it was
+asking), never a `CANNOT`, which the session tells as `failed` until the hive's commit changes: their `CANNOT` is GitHub's
+plain refusal (HTTP 4xx) or a fault of this machine. A write GitHub may have made unseen is read again by the next call
+(a merge that landed unseen: `publish.sh` goes on to its next step and leaves the branch `publish/<sha>`; `cutter.sh
+merge` says `DONE`, without reading back what GitHub made or deleting its branch).
 
 ## What the session does for each item
 

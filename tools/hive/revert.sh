@@ -34,6 +34,10 @@ while [ $# -gt 0 ]; do
 done
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ ]] || line REFUSED "" "--project: owner/name" 2
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || line REFUSED "" "--sha: forty hexadecimal digits" 2
+# (run by the controller's session: controller-run.sh exports HIVE_CONTROLLER_PROJECT, which the session's rules let it neither
+# set nor change: its project alone, whatever the session was told)
+[ -z "${HIVE_CONTROLLER_PROJECT:-}" ] || [ "$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$HIVE_CONTROLLER_PROJECT" | tr '[:upper:]' '[:lower:]')" ] \
+  || line REFUSED "" "run by the controller's session, revert.sh takes the session's own project alone" 2
 gh="$(command -v gh)" || line CANNOT "commit=$sha" "gh is not on this PATH" 2
 case "$gh" in *[\"\\\$\`]*) line CANNOT "commit=$sha" "gh's path holds a quote, a backslash, a dollar or a backquote" 2 ;; esac
 [ -n "${HOME:-}" ] && [ -d "$HOME/.hive/controller" ] || line CANNOT "commit=$sha" "no ~/.hive/controller" 2

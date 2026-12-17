@@ -34,6 +34,10 @@ while [ $# -gt 0 ]; do
   shift 2
 done
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] || cannot "--project: owner/name"
+# (run by the controller's session: controller-run.sh exports HIVE_CONTROLLER_PROJECT, which the session's rules let it neither
+# set nor change: its project alone, whatever the session was told)
+[ -z "${HIVE_CONTROLLER_PROJECT:-}" ] || [ "$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$HIVE_CONTROLLER_PROJECT" | tr '[:upper:]' '[:lower:]')" ] \
+  || cannot "run by the controller's session, role.sh takes the session's own project alone"
 hive_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd -P)" || cannot "the hive's clone cannot be found"
 lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 base="$HOME/.hive/controller/${lower/\//__}"

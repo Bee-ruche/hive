@@ -337,15 +337,21 @@ self_test() {  # --self-test <accepted commit> <published>: the check on the acc
   [ $# -eq 2 ] && [[ "$commit" =~ ^[0-9a-f]{40}$ && "$published" =~ ^[0-9a-f]{40}$ ]] \
     || { echo "self-test: --self-test <accepted commit> <published commit>, each forty hexadecimal digits"; return 2; }
   lower="$(printf '%s' "$PROJECT" | tr '[:upper:]' '[:lower:]')"
-  # (The tick's own folder, clone and containers are the check's: never run beside a tick of this project.)
-  [ ! -e "$HOME/.hive/controller/${lower/\//__}.busy" ] \
+  # (The tick's own folder, clone and containers are the check's: never run beside a tick of this project. The self-test
+  # holds the tick's busy mark while it runs, as a tick does (its process id, this machine's name and the bash that runs
+  # it), so that a tick that begins meanwhile waits (WAIT busy); let go as it ends.)
+  SELF_TEST_MARK="$HOME/.hive/controller/${lower/\//__}.busy"  # (global: the trap runs once self_test has returned)
+  [ ! -L "$SELF_TEST_MARK" ] && mkdir "$SELF_TEST_MARK" 2>/dev/null \
     || { echo "self-test: a tick of this project runs now (its busy mark): run the self-test again once it has ended, or with the schedule off"; return 2; }
+  printf '%s\nwhere=%s %s\n' "$$" "$(uname -n 2>/dev/null)" "$BASH" > "$SELF_TEST_MARK/owner"
+  trap let_go_mark EXIT
+  trap 'exit 2' INT TERM
   # (its record, beside the config: the check proven, for these very bytes: read once, now, before anything runs)
   record="$HOME/.hive/controller/${lower/\//__}.check-proven"
   bytes="$(sha256_of < "${BASH_SOURCE[0]}")"
   [[ "$bytes" =~ ^[0-9a-f]{64}$ ]] || { echo "self-test: this check's own bytes could not be read"; return 2; }
   scratch="$(mktemp -d)" || { echo "self-test: no scratch folder"; return 2; }
-  trap 'rm -rf "$scratch"' EXIT INT TERM
+  trap 'rm -rf "$scratch"; let_go_mark' EXIT
   words="$scratch/word"
   rm -f "$words"
   ( main "$commit" "$published" "$words" ) < /dev/null; code=$?
@@ -403,6 +409,11 @@ proven() {  # proven RECORD CHECK COMMIT PUBLISHED WRONG
     && mv -f "$1.new.$$" "$1" && echo "self-test: recorded in $1 (controller.sh show reads it)" \
     || { rm -f "$1.new.$$"; echo "self-test: its record could not be written ($1)"; }
 }
+
+let_go_mark() {  # the busy mark the self-test holds, let go as it ends (only while it is still its own)
+  [ -z "$SELF_TEST_MARK" ] || [ "$(head -n 1 "$SELF_TEST_MARK/owner" 2>/dev/null)" != "$$" ] || rm -rf "$SELF_TEST_MARK"
+}
+SELF_TEST_MARK=""
 
 unproven() {  # unproven RECORD: a self-test that failed leaves no record of an earlier one standing
   [ ! -e "$1" ] && [ ! -L "$1" ] || { rm -f "$1" && echo "self-test: the record of an earlier self-test taken out ($1)"; }

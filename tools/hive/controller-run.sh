@@ -10,7 +10,7 @@
 # person's: the entry carries the project, the digest and, where the scheduler's PATH lacks them, the folders of docker
 # and of the AI (--path, put first on PATH), and nothing that a shell would read twice.
 #
-# One session at a time: while one is at work (its process alive), a run ticks but wakes no other. The session's reply
+# One session at a time: while one is at work (its run alive, or what its session started), a run ticks but wakes no other. The session's reply
 # (what it tells the person) is kept at ~/.hive/controller/<owner>__<name>.replies, the last 400 lines, which
 # controller.sh show prints. It ends with the tick's code, or with the AI's when it woke one, or with 2 when the session
 # said it had no shell (its reply's last line CANNOT shell) or that its AI was not signed in, or with 11 when it woke none:
@@ -24,14 +24,51 @@
 builtin unset BASH_ENV ENV CDPATH
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 
-SESSION_SECONDS=2700  # the most one session may take (it frees the lock past it)
+SESSION_SECONDS=2700  # the most one session may take (stopped past it, with what it started in its process group)
 SIGNEDOUT_FIRST=1800  # after a session whose AI was not signed in, the wait before the next (doubled at each, up to:)
 SIGNEDOUT_MOST=14400
+
+# The session's lock (main, "One session at a time"): its file pid holds the process id of the run that holds it, then
+# this machine's name and the bash that ran it (as the tick's busy mark: an id of another machine's or another bash's
+# processes says nothing here), and, once the session has ended with something of its process group still alive, that
+# group. lock_held LOCK: status 0 while the lock may be held: its run lives (this machine says so, or cannot tell), or the
+# group it kept does; a lock with no owner written yet, a minute; none longer than a run lasts (SESSION_SECONDS, a
+# quarter of an hour more), whatever it holds, so that a process id taken again after a reboot holds nothing for good.
+lock_held() {
+  local owner where group most=$(( SESSION_SECONDS / 60 + 15 ))
+  if [ ! -f "$1/pid" ] || [ -L "$1/pid" ]; then [ -z "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; return; fi
+  [ -z "$(find "$1/pid" -maxdepth 0 -mmin +"$most" 2>/dev/null)" ] || return 1
+  owner="$(head -n 1 "$1/pid" 2>/dev/null | head -c 20 | tr -cd '0-9')"
+  where="$(sed -n 2p "$1/pid" 2>/dev/null)" group="$(sed -n 3p "$1/pid" 2>/dev/null | tr -cd '0-9' | head -c 20)"
+  [ -n "$owner" ] && [ "$where" = "where=$(uname -n 2>/dev/null) $BASH" ] || return 0
+  [[ "$(LC_ALL=C kill -0 "$owner" 2>&1)" == *"No such process"* ]] || return 0
+  [ -z "$group" ] || group_gone "$group" || return 0
+  return 1
+}
+group_gone() {  # group_gone PGID: no process of that group lives (where /proc says each one's state and group, as on Linux, a
+  # zombie, ended and not reaped yet by a parent that never waits, lives no more)
+  local stat_ line_ state_
+  [[ "$(LC_ALL=C kill -0 -- "-$1" 2>&1)" != *"No such process"* ]] || return 0
+  [ -r /proc/self/stat ] || return 1
+  for stat_ in /proc/[0-9]*/stat; do
+    IFS= read -r line_ < "$stat_" 2> /dev/null || continue
+    line_="${line_##*) }"  # (« <state> <parent> <group> … » after the program's name, which may hold anything)
+    state_="${line_%% *}" line_="${line_#* }"
+    line_="${line_#* }"
+    [ "${line_%% *}" != "$1" ] || [ "$state_" = Z ] || return 1
+  done
+  return 0
+}
+let_go() {  # (the trap's) the lock let go, unless something its session started still lives (RUN_KEEP): the next run waits for it
+  [ "$RUN_KEEP" = 1 ] || [ -z "$RUN_LOCK" ] || [ "$(head -n 1 "$RUN_LOCK/pid" 2>/dev/null)" != "$$" ] || rm -rf "$RUN_LOCK"
+}
+RUN_LOCK="" RUN_KEEP=0
 
 main() {
   set -u
   export LC_ALL=C
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model waited gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok timed_out signedout out_count out_at out_digest out_wait now_
+  umask 077  # (the session's reply, its errors and what the tick writes are the person's alone)
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok timed_out signedout out_count out_at out_digest out_wait now_
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -68,6 +105,10 @@ main() {
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || stop "the folder of this script cannot be found"
   tick="$here/controller-tick.sh" guide="$here/../../docs/controller.md"
   [ -f "$tick" ] || stop "no controller-tick.sh beside this script"
+  # The bound on the session: tools/hive/bounded.sh, beside this script, read before the tick checks out another commit (its
+  # process group, and on Windows the tree Windows knows, killed past the bound)
+  . "$here/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null && declare -F kill_group > /dev/null \
+    || stop "no tools/hive/bounded.sh beside this script"
   [ -n "${HOME:-}" ] && [ -d "$HOME/.hive/controller" ] || stop "no ~/.hive/controller: the bootstrap makes it"
   lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
   dir="$HOME/.hive/controller" base="$HOME/.hive/controller/${lower/\//__}"
@@ -133,18 +174,32 @@ main() {
     fi
   fi
 
-  # One session at a time: a folder made by one mkdir, holding the process id of the run that woke it.
-  RUN_LOCK="$base.session" lock="$base.session"   # (global: the trap runs after main has returned)
+  # One session at a time: a folder made by one mkdir, holding the process id of the run that woke it (lock_held, above).
+  # A lock no longer held is taken over under a lock of its own (.session.taking, a mkdir), so that of two runs that saw it
+  # free one alone takes it; one left by a run killed half-way (a take-over takes milliseconds), two minutes old, is moved aside.
+  lock="$base.session"
   if ! mkdir "$lock" 2> /dev/null; then
-    pid="$(head -c 20 "$lock/pid" 2> /dev/null | tr -cd '0-9')"
-    if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then
-      echo "controller-run.sh: a session is still at work (process $pid): this run woke no other" >&2
+    [ -d "$lock" ] && [ ! -L "$lock" ] && [ ! -L "$lock.taking" ] || stop "$lock is not a folder of the controller's"
+    pid="$(head -n 1 "$lock/pid" 2> /dev/null | head -c 20 | tr -cd '0-9')"
+    if lock_held "$lock"; then
+      echo "controller-run.sh: a session is still at work (process ${pid:-not written yet}, or what it started): this run woke no other" >&2
       return 11
     fi
-    [ -d "$lock" ] && [ ! -L "$lock" ] || stop "$lock is not a folder of the controller's"
+    if ! mkdir "$lock.taking" 2> /dev/null; then
+      [ -n "$(find "$lock.taking" -maxdepth 0 -mmin +2 2> /dev/null)" ] && mv "$lock.taking" "$lock.taking.gone.$$" 2> /dev/null \
+        && rm -rf "$lock.taking.gone.$$" && mkdir "$lock.taking" 2> /dev/null \
+        || { echo "controller-run.sh: a session is still at work (another run takes its lock over now): this run woke no other" >&2; return 11; }
+    fi
+    if lock_held "$lock" || ! { rm -rf "$lock" && mkdir "$lock"; }; then
+      rmdir "$lock.taking" 2> /dev/null
+      echo "controller-run.sh: a session is still at work: this run woke no other" >&2
+      return 11
+    fi
+    rmdir "$lock.taking" 2> /dev/null
   fi
-  printf '%s\n' "$$" > "$lock/pid" || stop "the session's lock cannot be written"
-  trap 'rm -f "$RUN_LOCK/pid"; rmdir "$RUN_LOCK" 2> /dev/null' EXIT
+  RUN_LOCK="$lock"   # (global: the trap runs after main has returned)
+  trap let_go EXIT
+  printf '%s\nwhere=%s %s\n' "$$" "$(uname -n 2> /dev/null)" "$BASH" > "$lock/pid" || stop "the session's lock cannot be written"
 
   # The prompt: the one text block of the guide's section "The session", as the tick's checkout left it, its step 0 (the
   # ai-scheduler mode's: run the tick) put as one line: here the tick has run, and a session told to run it again would.
@@ -159,8 +214,12 @@ main() {
   prompt="${prompt//<digest>/$digest}"
   [[ "$prompt" != *"<owner"* && "$prompt" != *"<digest>"* ]] || stop "the session prompt holds a place-holder this script does not fill"
 
+  # (the config as this very tick read it and held it to the digest, its copy .seen/conf: never the file itself, which a
+  # set may have changed since)
+  conf="$base.seen/conf"
+  [ -f "$conf" ] && [ ! -L "$conf" ] && [ ! -L "$base.seen" ] || stop "no copy of the config the tick read ($conf)"
   # (the config's ai, which the digest covers, when it names one: an entry's --ai may only repeat it)
-  said_ai="$(grep -a -m 1 '^ai=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
+  said_ai="$(grep -a -m 1 '^ai=' "$conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
   if [ -n "$said_ai" ]; then
     [ "$ai_given" = 0 ] || [ "$ai" = "$said_ai" ] || stop "--ai $ai: the config names another AI ($said_ai): the config's alone runs"
     ai="$said_ai"
@@ -170,8 +229,8 @@ main() {
   # config names, its folder first on PATH, and gh's config folder, gh_config_dir, both of which the tick held to the
   # config's account this very hour, the digest the person's entry's; none of the caller's tokens or hosts. (Real run 4: the
   # session's gh answered as the machine's other account, which could not push, and the publication was refused.)
-  conf_gh="$(grep -a -m 1 '^gh=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
-  conf_dir="$(grep -a -m 1 '^gh_config_dir=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
+  conf_gh="$(grep -a -m 1 '^gh=' "$conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
+  conf_dir="$(grep -a -m 1 '^gh_config_dir=' "$conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
   # (the very list the tick unsets, controller-tick.sh's, the tests holding the two to each other: no variable of the caller's
   # that would send gh, git or Docker elsewhere, trace them, or keep their traffic's keys; a proxy the machine names is kept)
   for rule in $(builtin compgen -e); do case "$rule" in GIT_*) builtin unset "$rule" ;; esac; done
@@ -207,7 +266,7 @@ main() {
   # are this session's; and none of these rules is the person's user-level settings'. Its model: the config's model_routine.
   settings="$here/controller-settings.json"
   [ -f "$settings" ] || stop "no tools/hive/controller-settings.json in the hive's clone"
-  model="$(grep -a -m 1 '^model_routine=' "$base.conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
+  model="$(grep -a -m 1 '^model_routine=' "$conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)"
   [ -z "$model" ] || [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || stop "the config's model_routine is not a model's name"
   mkdir -p "$base.session-work" && [ ! -L "$base.session-work" ] || stop "$base.session-work is not a folder of the controller's"
   # (its settings alone: --setting-sources local in a folder that holds none, so neither the person's user-level settings nor
@@ -218,16 +277,30 @@ main() {
   while IFS= read -r rule; do [ -z "$rule" ] || rules+=("$rule"); done <<< "$(awk '/"allow": *\[/ { on = 1; next } on && /^[[:space:]]*\],?[[:space:]]*$/ { exit } on' "$settings" \
     | grep -o '"[A-Z][A-Za-z]*([^"]*)"' | tr -d '"')"
   [ "${#rules[@]}" -gt 0 ] || stop "tools/hive/controller-settings.json allows nothing this script reads"
-  ( cd "$base.session-work" && exec "$ai" -p "$prompt" --settings "$settings" --setting-sources local --permission-mode dontAsk \
-      --strict-mcp-config --tools "Read,Bash" --allowedTools "${rules[@]}" ${model:+--model "$model"} ) < /dev/null > "$base.reply" 2> "$base.reply-err" &
-  SESSION_PID=$!
-  waited=0 timed_out=0
-  while kill -0 "$SESSION_PID" 2> /dev/null && [ "$waited" -lt "$SESSION_SECONDS" ]; do sleep 1; waited=$((waited + 1)); done
-  if kill -0 "$SESSION_PID" 2> /dev/null; then  # (a session past its time: stopped, and the lock it held let go by the trap)
-    kill -TERM "$SESSION_PID" 2> /dev/null; sleep 5; kill -KILL "$SESSION_PID" 2> /dev/null; timed_out=1
+  # (the project, for every script the session runs: publish.sh, cutter.sh, revert.sh and role.sh take this project alone,
+  # and none of the words that would change what they ask or bound (docs/controller.md, "The session's rights"). Its
+  # rules let the session neither set nor change it: a « VAR= » before a command, or any command but those scripts, is refused)
+  export HIVE_CONTROLLER_PROJECT="$project"
+  rm -f "$base.reply" "$base.reply-err"  # (made anew under this run's umask: a link planted there replaced, never followed)
+  run_session() { cd "$base.session-work" && exec "$ai" -p "$prompt" --settings "$settings" --setting-sources local --permission-mode dontAsk \
+      --strict-mcp-config --tools "Read,Bash" --allowedTools "${rules[@]}" ${model:+--model "$model"}; }
+  # (bounded as what it runs: its process group, and on Windows the tree of Windows processes it started, killed past
+  # SESSION_SECONDS; then what its group still holds, a session that ended leaving a child of its own, is killed too, and
+  # if something of it outlives that, the lock is kept for it (lock_held), its age bound the last word)
+  timed_out=0 started="$(date +%s)"
+  bounded_group "$SESSION_SECONDS" run_session < /dev/null > "$base.reply" 2> "$base.reply-err"; code=$?
+  group=$!
+  if [ "$code" = 124 ] && [ $(( $(date +%s) - started )) -ge "$SESSION_SECONDS" ]; then
+    timed_out=1
     echo "(the session ran out of its $SESSION_SECONDS seconds and was stopped)" >> "$base.reply-err"
   fi
-  wait "$SESSION_PID"; code=$?
+  if [[ "$group" =~ ^[1-9][0-9]{0,19}$ ]] && ! group_gone "$group"; then
+    kill_group "$group" > /dev/null 2>&1
+    if ! group_gone "$group"; then
+      printf '%s\n' "$group" >> "$lock/pid" && RUN_KEEP=1
+      echo "(something the session started outlived it, in its process group $group: the session's lock is kept until it ends)" >> "$base.reply-err"
+    fi
+  fi
   # (a session with no tool to run a command says so by the prompt's one line, CANNOT shell, its reply's last: a failed
   # run, never a quiet one, whatever its exit code; its reply kept all the same. The last line alone, so that a line of
   # someone else's text the session tells the person of cannot fail a run that did its work)

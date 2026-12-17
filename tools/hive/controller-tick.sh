@@ -463,8 +463,9 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code every word was failed_list kept_failed
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed
+  local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed tests_hive
   TICK_START="$(date +%s)"
+  umask 077  # (what the tick writes, the copies of the config and the check among them, is the person's alone)
   while [ $# -gt 0 ]; do
     case "$1" in
       --digest) [ $# -ge 2 ] || { echo "--digest needs the digest the schedule entry carries: stop" >&2; return 2; }; given="$2"; shift 2 ;;
@@ -485,6 +486,13 @@ main() {
   [ -d "$dir" ] || { echo "no $dir: the bootstrap writes the controller's files there (docs/controller.md): stop" >&2; return 2; }
   base="$dir/${lower/\//__}" notes="$dir/${lower/\//__}"
   conf_file="$base.conf"
+  # (the hive's tests' alone, never a schedule entry's: HIVE_CONTROLLER_ORIGIN, the hive fetched from a repository that is a
+  # folder of this machine, by its whole path, and with it HIVE_TICK_TOUCH_SECONDS. An address, or anything else, is never
+  # taken: the hive is fetched from GitHub)
+  tests_hive=""
+  if [[ "${HIVE_CONTROLLER_ORIGIN:-}" == /* ]] && [ -d "$HIVE_CONTROLLER_ORIGIN" ] && [ ! -L "$HIVE_CONTROLLER_ORIGIN" ]; then
+    tests_hive="$HIVE_CONTROLLER_ORIGIN"
+  fi
   trap cleanup EXIT
   trap 'cleanup; exit 4' TERM INT
   # The names the tick reads are its own: a link planted at one is removed, and read as nothing (never followed).
@@ -495,9 +503,9 @@ main() {
   # is taken over: take_busy. Any other waits: a tick touches its mark each minute and lasts two hours at most, and a mark
   # older than BUSY_MINUTES is a tick that died holding it, not taken, which the person removes once they see no tick runs)
   if [ "$print" = 0 ]; then
-    # (the toucher's round: a minute; HIVE_TICK_TOUCH_SECONDS is the hive's tests' alone, never a schedule entry's)
+    # (the toucher's round: a minute; HIVE_TICK_TOUCH_SECONDS is the hive's tests' alone, taken only with their hive: origin)
     every=60
-    [[ "${HIVE_TICK_TOUCH_SECONDS:-}" =~ ^[1-9][0-9]?$ ]] && [ "$HIVE_TICK_TOUCH_SECONDS" -le 60 ] && every="$HIVE_TICK_TOUCH_SECONDS"
+    [ -z "$tests_hive" ] || ! [[ "${HIVE_TICK_TOUCH_SECONDS:-}" =~ ^[1-9][0-9]?$ ]] || [ "$HIVE_TICK_TOUCH_SECONDS" -gt 60 ] || every="$HIVE_TICK_TOUCH_SECONDS"
     for variable in "$base.busy-taking" "$base".busy-taking-[0-9]*; do  # (take-overs stopped by a kill, a day old)
       [ -d "$variable" ] && [ ! -L "$variable" ] && [ -n "$(find "$variable" -maxdepth 0 -mmin +1440 2>/dev/null)" ] && rm -rf "$variable"
     done
@@ -605,9 +613,12 @@ main() {
   [ -z "${DOCKER_CONTEXT:-}" ] || { refuse "docker" "DOCKER_CONTEXT is set: the controller talks to this machine's own Docker"; return 2; }
   case "${DOCKER_HOST:-}" in ""|unix://*|npipe://*) ;; *) refuse "docker" "DOCKER_HOST names a daemon that is not this machine's own"; return 2 ;; esac
   hive="$dir/hive"  # (the one the session's rules, its prompt, role.sh and controller.sh name: no other)
-  # What the controller's session reads: the copies the digest holds, never the files themselves.
-  rm -rf "$base.seen" && mkdir "$base.seen" && cp "$TICK_WORK/conf" "$base.seen/conf" \
-    && { [ ! -f "$TICK_WORK/check" ] || cp "$TICK_WORK/check" "$base.seen/check"; } \
+  # What the controller's session reads: the copies the digest holds, never the files themselves, each put by a rename. The
+  # orders the last tick read stay there until this one reads them (orders_read): a tick that fails before leaves
+  # controller.sh show their lines.
+  { { [ -d "$base.seen" ] && [ ! -L "$base.seen" ]; } || { rm -rf "$base.seen" && mkdir "$base.seen"; }; } \
+    && put "$base.seen/conf" < "$TICK_WORK/conf" \
+    && if [ -f "$TICK_WORK/check" ]; then put "$base.seen/check" < "$TICK_WORK/check"; else rm -f "$base.seen/check"; fi \
     || { refuse "conf" "$base.seen could not be written"; return 2; }
 
   # 2. This machine: gh answers as the account, Docker answers and has room.
@@ -630,8 +641,8 @@ main() {
   [ ! -L "$hive" ] || { refuse "hive" "the hive's clone is a link"; return 2; }
   TICK_LOCK="$dir/hive.lock" TICK_TOKEN="$$-$RANDOM$RANDOM-$(date +%s)"
   take_lock "$TICK_LOCK" "$TICK_TOKEN" "$(upto $(( (STALE_MINUTES + 1) * 60 )))" || { TICK_TOKEN=""; refuse "lock" "another tick held $TICK_LOCK too long"; return 2; }
-  # (the hive's own address; HIVE_CONTROLLER_ORIGIN is the hive's tests' alone, never a schedule entry's)
-  origin="${HIVE_CONTROLLER_ORIGIN:-https://github.com/Bee-ruche/hive}"
+  # (the hive's own address; the hive's tests' own repository alone stands for it: tests_hive, above)
+  origin="${tests_hive:-https://github.com/Bee-ruche/hive}"
   if [ ! -d "$hive/.git" ]; then
     [ ! -e "$hive" ] || { refuse "hive" "$hive is there and is no clone of the controller's: move it aside"; return 2; }
     bounded_run "$seconds" env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git -c core.hooksPath="$TICK_WORK/no-hooks" \
@@ -685,14 +696,19 @@ main() {
   while IFS= read -r line || [ -n "$line" ]; do
     [[ "$line" =~ ^[0-9a-f]{40}\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}$ ]] && failed_list="$failed_list$line"$'\n'
   done < <([ -f "$notes.failed" ] && [ ! -L "$notes.failed" ] && head -n 200 "$notes.failed")
-  # (a .told-new.reading a killed tick left is read first, never overwritten: what it held is added to)
+  # (a .told-new.reading a killed tick left is read first, never overwritten: what it held is added to, from .told-new moved
+  # aside first by a rename (.told-new.more), so that a line added to .told-new meanwhile goes to a new one, never lost)
   [ ! -L "$notes.told-new.reading" ] || rm -f "$notes.told-new.reading"
+  [ ! -L "$notes.told-new.more" ] || rm -f "$notes.told-new.more"
   if [ -f "$notes.told-new" ] && [ ! -L "$notes.told-new" ]; then
-    if [ -f "$notes.told-new.reading" ]; then
-      cat "$notes.told-new" >> "$notes.told-new.reading" && rm -f "$notes.told-new"
+    if [ -f "$notes.told-new.reading" ] || [ -f "$notes.told-new.more" ]; then
+      [ -f "$notes.told-new.more" ] || mv -f "$notes.told-new" "$notes.told-new.more" 2>/dev/null
     else
       mv -f "$notes.told-new" "$notes.told-new.reading" 2>/dev/null
     fi
+  fi
+  if [ -f "$notes.told-new.more" ]; then
+    cat "$notes.told-new.more" >> "$notes.told-new.reading" && rm -f "$notes.told-new.more"
   fi
   if [ -f "$notes.told-new.reading" ]; then
     while IFS= read -r line || [ -n "$line" ]; do

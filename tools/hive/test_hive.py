@@ -31998,7 +31998,7 @@ class TestThePublishStep(unittest.TestCase):
     SCRIPT = REGISTRY / "tools/hive/publish.sh"
     P, S, PT, HT = "Bee-ruche/toy", "3" * 40, "1" * 40, "2" * 40
     GH = r'''#!/usr/bin/env python3
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 fake = os.environ["FAKE"]
 with open(os.path.join(fake, "world.json")) as f:
     world = json.load(f)
@@ -32041,6 +32041,8 @@ elif answer is None and method == "PUT":
     answer = {"merged": True}
 elif answer is None and method == "DELETE":
     answer = {}
+if isinstance(answer, dict) and "__sleep__" in answer:  # (GitHub that does not answer: gh waits, until it is killed)
+    time.sleep(answer["__sleep__"])
 if isinstance(answer, dict) and "__stderr__" in answer:  # (a notice gh writes on its error stream, its answer given all the same)
     sys.stderr.write(answer["__stderr__"] + "\n")
     answer = {key: value for key, value in answer.items() if key != "__stderr__"}
@@ -32097,9 +32099,9 @@ sys.exit(done.returncode)
                 f"GET repos/{self.P}/actions/runs?head_sha={head}&event=pull_request&branch=publish/{head}&per_page=100&page=1": checks if checks is not None else {
                     "total_count": 1, "workflow_runs": [{**self.own_run(), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 1}]}}
 
-    def publish(self, world, *argv, gh=True, trace=False, controller=None, link=None):
+    def publish(self, world, *argv, gh=True, trace=False, controller=None, link=None, more=None):
         """(exit code, what it printed, the questions gh was asked) of one call; `controller`: files of a controller that
-        runs the project on this machine ({name under ~/.hive/controller/: text})."""
+        runs the project on this machine ({name under ~/.hive/controller/: text}); `more`: more of its environment."""
         folder = Path(tempfile.mkdtemp(prefix="publish-step-"))
         self.addCleanup(shutil.rmtree, folder, True)
         for name, text in (controller or {}).items():
@@ -32113,6 +32115,7 @@ sys.exit(done.returncode)
             os.chmod(folder / "bin/gh", 0o755)
         (folder / "bin/date").write_text(f"#!/bin/sh\necho {int(hive.parse_iso(NOW).timestamp())}\n")
         os.chmod(folder / "bin/date", 0o755)
+        quick_sleep(folder / "bin")  # (bounded_group's rounds: each question to gh bounded, none costing a whole second)
         (folder / "world.json").write_text(json.dumps(world))
         # Its PATH holds the stand-ins and the few programs it and they run, and nothing else: a real gh (GitHub's runners have
         # one) is never reached.
@@ -32121,7 +32124,7 @@ sys.exit(done.returncode)
             os.symlink(found, folder / "bin" / name)
         # (under MSYS2, its programs load the runtime's libraries from their own folder: the python the stand-ins run needs it)
         runtime = f":{os.path.dirname(sys.executable)}" if sys.platform.startswith(("msys", "cygwin")) else ""
-        env = {"PATH": str(folder / "bin") + runtime, "FAKE": str(folder), "HOME": str(folder), "GH_TOKEN": "ghp_SECRETSECRET"}
+        env = {"PATH": str(folder / "bin") + runtime, "FAKE": str(folder), "HOME": str(folder), "GH_TOKEN": "ghp_SECRETSECRET", **(more or {})}
         ran = subprocess.run([shutil.which("bash"), *(["-x"] if trace else []), str(self.SCRIPT), *argv], env=env, capture_output=True, text=True,
                              timeout=120)
         log = folder / "gh.log"
@@ -32178,8 +32181,13 @@ sys.exit(done.returncode)
         self.assertEqual(self.publish(ordered, "--project", self.P, "--sha", S)[1].split(":")[0],
                          f"CANNOT publish commit={S} state=no-controller-here", "a project with a controller: no publication from a machine without its config")
         unanswered = {**world, f"GET repos/{self.P}/contents/hive/controller.json?ref=stable": {"__error__": "gh: Server Error (HTTP 502)"}}
-        self.assertEqual(self.publish(unanswered, "--project", self.P, "--sha", S)[1].split(":")[0],
-                         f"CANNOT publish commit={S} state=controller-unread", "GitHub not saying whether there is a controller: no publication")
+        self.assertEqual(self.publish(unanswered, "--project", self.P, "--sha", S)[:2][0], 11,
+                         "GitHub not saying whether there is a controller: no publication, and a wait, never a failure for good")
+        self.assertEqual(self.publish(unanswered, "--project", self.P, "--sha", S)[1].split(":")[0], f"WAIT publish commit={S} state=controller-unread")
+        refused = {**world, f"GET repos/{self.P}/contents/hive/controller.json?ref=stable": {"__error__": "gh: Forbidden (HTTP 403)"}}
+        self.assertEqual(self.publish(refused, "--project", self.P, "--sha", S)[:2], (2, f"CANNOT publish commit={S} state=controller-unread: GitHub did not "
+                                                                                       "say whether the project has a controller (hive/controller.json): try again"),
+                         "GitHub's plain refusal: CANNOT")
 
     def live(self, orders=None, raw=None):
         """GitHub's answer for hive/controller.json on the published branch, as gh gives it (base64): `orders` as JSON, or
@@ -32468,12 +32476,62 @@ sys.exit(done.returncode)
                 code, said, asked = self.publish(self.world(), *argv)
                 self.assertEqual((code, said.split(" ")[0], asked), (2, "REFUSED", []), said)
         code, said, asked = self.publish(self.world(**{f"GET repos/{self.P}": {"__fail__": 404}}), "--project", self.P, "--sha", self.S)
-        self.assertEqual((code, said), (2, "CANNOT github asked=repository: GitHub's API did not answer (is gh signed in? gh auth status): call again at "
-                                       "the next tick"))
+        self.assertEqual((code, said), (2, "CANNOT github asked=repository: GitHub's API refused the question (is gh signed in? gh auth status)"))
         code, said, _ = self.publish(self.world(**{f"GET repos/{self.P}/contents/hive/project.json?ref=stable": {"branch": "a b"}}), "--project", self.P)
         self.assertEqual((code, said.split(":")[0]), (2, "CANNOT github asked=settings"))
         code, said, _ = self.publish(self.world(), "--project", self.P, gh=False)
         self.assertEqual((code, said.split(":")[0]), (2, "CANNOT publish"))
+
+    def test_a_question_github_does_not_answer_is_a_wait_and_one_it_refuses_a_cannot(self):
+        """The session tells a CANNOT as failed, for good until the hive's commit changes: GitHub that does not answer now (a
+        server's error, no network, a rate limit, gh past its bound, killed with what it started) is a WAIT (11), asked again
+        at the next call; GitHub's plain refusal (HTTP 4xx) stays CANNOT (2). Nothing written either way."""
+        P, S = self.P, self.S
+        waits = "WAIT github asked=repository state=unanswered"
+        for answer, code, word in (({"__error__": "gh: Server Error (HTTP 502)"}, 11, waits), ({"__error__": "error connecting to api.github.com"}, 11, waits),
+                                   ({"__error__": "gh: API rate limit exceeded for user ID 1. (HTTP 403)"}, 11, waits),
+                                   ({"__error__": "gh: Too Many Requests (HTTP 429)"}, 11, waits), ({"__sleep__": 60}, 11, waits),
+                                   ({"__error__": "gh: Bad credentials (HTTP 401)"}, 2, "CANNOT github asked=repository")):
+            with self.subTest(answer=answer):
+                started = time.monotonic()
+                got, said, asked = self.publish(self.world(**{f"GET repos/{P}": answer}), "--project", P, "--sha", S)
+                self.assertEqual((got, said.split(":")[0]), (code, word), said)
+                self.assertEqual(self.writes(asked), [], "nothing written")
+                self.assertLess(time.monotonic() - started, 50, "gh killed past its bound")
+                if code == 11:
+                    self.assertIn("call again at the next tick", said)
+        # (the merge itself: GitHub's refusal is CANNOT; no answer a WAIT, the next call reading the branches again)
+        listed = {f"GET repos/{P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [self.pull()]}
+        for answer, code, word in (({"__error__": "gh: Bad Gateway (HTTP 502)"}, 11, f"WAIT publish pr=12 commit={S} state=unanswered"),
+                                   ({"__sleep__": 60}, 11, f"WAIT publish pr=12 commit={S} state=unanswered"),
+                                   ({"__error__": "gh: Pull Request is not mergeable (HTTP 405)"}, 2, f"CANNOT publish pr=12 commit={S}"),
+                                   ({"merged": False}, 2, f"CANNOT publish pr=12 commit={S}")):
+            with self.subTest(merge=answer):
+                got, said, asked = self.publish(self.world(**listed, **self.open_pull(), **{f"PUT repos/{P}/pulls/12/merge": answer}),
+                                                "--project", P, "--sha", S, "--merge")
+                self.assertEqual((got, said.split(":")[0]), (code, word), said)
+        # (opening: no answer a WAIT, the next call finding the branch and the pull request if GitHub made them)
+        got, said, asked = self.publish(self.world(**{f"POST repos/{P}/pulls": {"__error__": "gh: Server Error (HTTP 500)"}}), "--project", P, "--sha", S)
+        self.assertEqual((got, said.split(":")[0]), (11, f"WAIT publish commit={S} state=unanswered"), said)
+        got, said, asked = self.publish(self.world(**{f"POST repos/{P}/git/refs": {"__sleep__": 60}}), "--project", P, "--sha", S)
+        self.assertEqual((got, said.split(":")[0], [m for m, _, _ in self.writes(asked)]), (11, f"WAIT publish commit={S} state=unanswered", ["POST"]), said)
+        got, said, asked = self.publish(self.world(**{f"GET repos/{P}/git/ref/heads/publish/{S}": {"__error__": "gh: Server Error (HTTP 503)"}}),
+                                        "--project", P, "--sha", S)
+        self.assertEqual((got, said.split(":")[0], self.writes(asked)), (11, "WAIT github asked=branch state=unanswered", []),
+                         "a branch GitHub did not say it lacks is never made again")
+
+    def test_run_by_the_controllers_session_it_takes_the_sessions_project_alone(self):
+        """controller-run.sh exports HIVE_CONTROLLER_PROJECT for its session, whose rules let it neither set nor change it:
+        publish.sh then takes that project alone (in any case), with no --own and no --workflow, before it asks anything."""
+        bound = {"HIVE_CONTROLLER_PROJECT": "bee-ruche/TOY"}
+        for argv in (("--project", "Bee-ruche/other", "--sha", self.S), ("--project", "other/toy"), ("--project", self.P, "--sha", self.S, "--own"),
+                     ("--project", self.P, "--sha", self.S, "--workflow", "other.yml")):
+            with self.subTest(argv=argv):
+                code, said, asked = self.publish(self.world(), *argv, more=bound)
+                self.assertEqual((code, said.split(":")[0], asked), (2, "REFUSED publish", []), said)
+                self.assertIn("run by the controller's session", said)
+        code, said, asked = self.publish(self.world(), "--project", self.P, "--sha", self.S, more=bound)
+        self.assertEqual((code, said.split(":")[0]), (0, f"OPENED publish pr=40 commit={self.S}"), "its own project, in any case of its letters")
 
     def test_own_says_the_architect_wrote_the_work_it_publishes(self):
         for argv, said in (((), False), (("--own",), True)):
@@ -32785,7 +32843,9 @@ sys.exit(int(mode("code", "0")))
         seed = self.tmp / "hive-seed"
         (seed / "tools/hive").mkdir(parents=True)
         shutil.copy(self.SCRIPT, seed / "tools/hive/cutter.sh")
+        shutil.copy(REGISTRY / "tools/hive/bounded.sh", seed / "tools/hive/bounded.sh")
         (seed / "tools/hive/Dockerfile").write_text("FROM scratch\n")
+        quick_sleep(self.bin)  # (bounded_group's rounds: each question to gh bounded, none costing a whole second)
         sh("git", "init", "--quiet", "-b", "main", str(seed), cwd=self.tmp)
         sh("git", "add", "-A", cwd=seed)
         sh("git", "commit", "--quiet", "-m", "the hive", cwd=seed)
@@ -33195,6 +33255,42 @@ sys.exit(int(mode("code", "0")))
         self.assertIn(json.dumps(["rm", "-f", name]), log)
         self.assertEqual([n for n in os.listdir(self.home / ".hive/cutter/bee-ruche__toy") if n.startswith(".work")], [], "its files removed")
 
+    def test_merge_waits_when_github_does_not_answer_and_cannot_only_when_it_refuses(self):
+        """The session tells a CANNOT as failed, for good until the hive's commit changes: a question GitHub does not answer
+        now (a server's error, gh past its bound) is a WAIT (11), the cut's pull request kept for the next call; GitHub's
+        plain refusal (HTTP 4xx) stays CANNOT (2)."""
+        P = self.P
+        cut = self.opened()
+        pull = self.home / ".hive/cutter/bee-ruche__toy/pull"
+        for more, code, word in (({f"GET repos/{P}/pulls/40": {"__error__": "gh: Server Error (HTTP 502)"}}, 11, "WAIT cut asked=pull state=unanswered"),
+                                 ({f"GET repos/{P}/pulls/40": {"__sleep__": 60}}, 11, "WAIT cut asked=pull state=unanswered"),
+                                 ({f"GET repos/{P}/pulls/40": {"__error__": "gh: Bad credentials (HTTP 401)"}}, 2, "CANNOT cut asked=pull"),
+                                 ({f"PUT repos/{P}/pulls/40/merge": {"__error__": "gh: Bad Gateway (HTTP 502)"}}, 11, f"WAIT cut pr=40 commit={cut} state=unanswered"),
+                                 ({f"PUT repos/{P}/pulls/40/merge": {"__error__": "gh: Head branch was modified (HTTP 409)"}}, 2, f"CANNOT cut pr=40 commit={cut}")):
+            with self.subTest(more=sorted(more)):
+                started = time.monotonic()
+                got, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **more))
+                self.assertEqual((got, said.split(":")[0]), (code, word), said)
+                self.assertLess(time.monotonic() - started, 60, "gh killed past its bound")
+                self.assertEqual(pull.read_text(), f"40 {cut}\n", "the cut's pull request still its own: the next call steps it")
+
+    def test_run_by_the_controllers_session_it_takes_the_sessions_project_and_bounds_alone(self):
+        """controller-run.sh exports HIVE_CONTROLLER_PROJECT for its session and the roles it runs, whose rules let them
+        neither set nor change it: cutter.sh then takes that project alone (in any case), and no --workflow, --cpus,
+        --memory or --timeout, before anything else."""
+        bound = {"HIVE_CONTROLLER_PROJECT": "bee-ruche/TOY"}
+        for argv in (("merge", "--project", "Bee-ruche/other"), ("read", "--project", "other/toy"), ("merge", "--project", self.P, "--workflow", "x.yml"),
+                     ("merge", "--project", self.P, "--timeout", "99999"), ("merge", "--project", self.P, "--cpus", "64"),
+                     ("check", "--project", self.P, "--proposal", str(self.proposal), "--memory", "64g")):
+            with self.subTest(argv=argv):
+                code, said = self.cut(*argv, more=bound)
+                self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"), said)
+                self.assertIn("run by the controller's session", said)
+        self.assertEqual(self.docker_runs(), [], "no container run")
+        self.assertFalse((self.tmp / "gh.log").exists(), "nothing asked of GitHub")
+        code, said = self.cut("merge", "--project", self.P, more=bound)
+        self.assertEqual((code, said.split(":")[0]), (0, "DONE cut"), "its own project, in any case of its letters")
+
 
 class TestTheScriptsRegularExpressions(unittest.TestCase):
     """bash's regular expressions (`[[ … =~ … ]]`, and the patterns kept in variables for it) are compiled by the system's
@@ -33546,6 +33642,11 @@ if "hive.py orders" in script:
     sys.exit(0)
 if os.environ.get("FAKE_SLEEP"):
     time.sleep(int(os.environ["FAKE_SLEEP"]))
+if os.environ.get("FAKE_CONF_CHANGED"):  # (the config changed while the tick runs, after it read it: key=value put in its key's place)
+    conf = os.path.join(os.environ["HOME"], ".hive/controller/bee-ruche__toy.conf")
+    key = os.environ["FAKE_CONF_CHANGED"].split("=", 1)[0] + "="
+    kept = [line for line in open(conf).read().splitlines() if not line.startswith(key)]
+    open(conf, "w").write("\n".join([os.environ["FAKE_CONF_CHANGED"], *kept]) + "\n")
 given = next(a for a in args if a.startswith("ARGS="))
 with open(os.path.join(fake, "due.log"), "a") as log:
     log.write(given + "\n")
@@ -33957,6 +34058,44 @@ print("{}")
         self.tick(more=keep)
         self.assertEqual(self.file("args").count(" --told "), 64, "64 keys told at most")
         self.assertIn(" tick pin:advised:000000000065 told not held: 64 keys told already", self.file("journal"), "a key past them, journaled")
+
+    def test_a_key_queued_while_a_tick_folds_the_queue_in_is_never_lost(self):
+        # (.told-new is moved aside by a rename before it is read, never copied then removed: a line controller-run.sh or the
+        # person's retry adds meanwhile goes to a new .told-new, read by the next tick; one a killed tick moved aside is read
+        # first)
+        self.tick()
+        keep = {"FAKE_KEEP_TOLD": "1"}
+        (self.dir / "bee-ruche__toy.told-new.reading").write_text("told pin:advised:aaaaaaaaaaaa\n")
+        (self.dir / "bee-ruche__toy.told-new.more").write_text("told pin:advised:cccccccccccc\n")
+        (self.dir / "bee-ruche__toy.told-new").write_text("told pin:advised:dddddddddddd\n")
+        self.tick(more=keep)
+        self.assertEqual(self.file("args").strip(), "--since 7 --told pin:advised:aaaaaaaaaaaa --told pin:advised:cccccccccccc")
+        self.assertEqual((self.file("told-new.reading"), self.file("told-new.more")), (None, None), "both read, and let go")
+        self.assertEqual(self.file("told-new"), "told pin:advised:dddddddddddd\n", "kept whole for the next tick")
+        self.tick(more=keep)
+        self.assertEqual(self.file("args").strip(), "--since 7 --told pin:advised:aaaaaaaaaaaa --told pin:advised:cccccccccccc --told pin:advised:dddddddddddd")
+        self.assertIsNone(self.file("told-new"))
+        (self.dir / "bee-ruche__toy.told-new.reading").write_text("told pin:advised:eeeeeeeeeeee\n")
+        (self.dir / "bee-ruche__toy.told-new").write_text("told pin:advised:ffffffffffff\n")
+        self.tick(more=keep)
+        self.assertIn("--told pin:advised:eeeeeeeeeeee --told pin:advised:ffffffffffff", self.file("args"), "a killed tick's first, then the new ones")
+        self.assertEqual([name for name in os.listdir(self.dir) if name.startswith("bee-ruche__toy.told-new")], [])
+
+    def test_a_tick_that_fails_leaves_the_orders_the_last_one_read(self):
+        # (controller.sh show says the orders the last tick read: a tick that fails before it reads them leaves them, and the
+        # copies of the config and the check are put anew, a check the config no longer names taken out)
+        self.assertEqual(self.tick()[0], 10)
+        orders = self.file("seen/orders")
+        self.assertIn("publish=yes\n", orders)
+        self.assertEqual(self.file("seen/check"), self.check.read_text())
+        code, out, err = self.tick(more={"FAKE_DOCKER_DOWN": "1"})
+        self.assertEqual((code, out.split(":")[0]), (2, "CANNOT docker"))
+        self.assertEqual(self.file("seen/orders"), orders, "the orders the last tick read, still there")
+        self.assertEqual(self.file("seen/conf"), self.file("conf"))
+        self.conf(private_check=None)
+        self.assertEqual(self.tick()[0], 10)
+        self.assertIsNone(self.file("seen/check"), "a check the config does not name: no copy of it")
+        self.assertEqual(oct((self.dir / "bee-ruche__toy.seen/conf").stat().st_mode & 0o777), "0o600", "the person's alone")
 
     def test_the_checks_word_is_the_ticks_alone_and_a_fail_is_checked_twice(self):
         commit, other = "c" * 40, "e" * 40
@@ -34427,9 +34566,9 @@ class TestTheRevert(unittest.TestCase):
         base.update(more)
         (self.tmp / "world.json").write_text(json.dumps(base))
 
-    def revert(self):
-        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp)}
-        ran = subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/revert.sh"), "--project", self.P, "--sha", self.accepted],
+    def revert(self, project=None, more=None):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), **(more or {})}
+        ran = subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/revert.sh"), "--project", project or self.P, "--sha", self.accepted],
                              env=env, capture_output=True, text=True, timeout=120)
         self.assertEqual(len(ran.stdout.splitlines()), 1, ran.stdout)
         for words in ("touch", "everyone", "Ignore", "merge this"):
@@ -34485,6 +34624,23 @@ class TestTheRevert(unittest.TestCase):
         code, said = self.revert()
         self.assertEqual((code, said.split(":")[0]), (10, f"PERSON revert commit={self.accepted} state=moved"))
         self.assertEqual(sh("git", "branch", "--list", "revert/*", cwd=self.upstream).stdout.strip(), "", "nothing pushed")
+
+    def test_run_by_the_controllers_session_it_takes_the_sessions_project_alone(self):
+        """controller-run.sh exports HIVE_CONTROLLER_PROJECT for its session, whose rules let it neither set nor change it:
+        revert.sh then takes that project alone, in any case of its letters, before it asks anything."""
+        self.world()
+        code, said = self.revert(project="Bee-ruche/other", more={"HIVE_CONTROLLER_PROJECT": self.P})
+        self.assertEqual((code, said), (2, "REFUSED revert: run by the controller's session, revert.sh takes the session's own project alone"))
+        self.assertFalse((self.tmp / "gh.log").exists(), "nothing asked of GitHub")
+        code, said = self.revert(more={"HIVE_CONTROLLER_PROJECT": self.P.upper()})
+        self.assertEqual((code, said.split(":")[0]), (0, f"OPENED revert pr=40 commit={self.accepted}"), said)
+
+
+def quick_sleep(folder):
+    """A sleep of a twentieth of a second, whatever it is asked, first on PATH: bounded_group counts its rounds (sleep 1) as
+    seconds, so that a bound is kept as so many rounds, and a question that ends at once costs no whole second."""
+    (folder / "sleep").write_text(f"#!/bin/sh\nexec {shutil.which('sleep')} 0.05\n")
+    os.chmod(folder / "sleep", 0o755)
 
 
 def no_timeout(folder):
@@ -34551,6 +34707,14 @@ class TestTheBound(unittest.TestCase):
             with self.subTest(script=script):
                 self.assertIn('. "$(dirname "${BASH_SOURCE[0]}")/bounded.sh"', (REGISTRY / "tools/hive" / script).read_text())
                 self.assertNotIn("set -m", (REGISTRY / "tools/hive" / script).read_text(), "no bound of its own")
+        # (publish.sh and cutter.sh bound gh, controller-run.sh its session, by the same text: from beside them, by the
+        # folder their own path names, as their tests' PATH holds no dirname)
+        for script, sourced in (("publish.sh", '. "$here/bounded.sh"'), ("cutter.sh", '. "$beside/bounded.sh"'), ("controller-run.sh", '. "$here/bounded.sh"')):
+            with self.subTest(script=script):
+                text = (REGISTRY / "tools/hive" / script).read_text()
+                self.assertIn(sourced, text)
+                self.assertNotIn("set -m", text, "no bound of its own")
+                self.assertNotRegex(text, r'(?m)^[^#]*"\$gh" api (?!"\$\{@:2\}")', "every question to gh asked through the bound")
 
     def test_past_the_bound_124_with_what_the_command_started(self):
         code, took = self.bound("2", "sh", "-c", 'sleep 30 & echo $! > grandchild; wait')
@@ -34935,6 +35099,16 @@ echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
         self.assertIn("cutter.sh read did not read", told)
         self.assertIn("CANNOT cut: Docker does not answer", roles.read_text(), "what it said kept for the person")
 
+    def test_run_by_the_controllers_session_it_takes_the_sessions_project_alone(self):
+        """controller-run.sh exports HIVE_CONTROLLER_PROJECT for its session, whose rules let it neither set nor change it:
+        role.sh then takes that project alone, in any case of its letters, before it runs anything."""
+        for argv in (("reviewer", "--project", "Bee-ruche/other", "--commit", "a" * 40),
+                     ("cutter", "--project", "other/toy", "--item", "backlog", "--records-cross", "yes", "--regressions", "no")):
+            with self.subTest(argv=argv):
+                code, said = self.role('{"role": "reviewer"}', *argv, more={"HIVE_CONTROLLER_PROJECT": self.P.upper()})
+                self.assertEqual((code, said), (2, f"CANNOT role {argv[0]}: run by the controller's session, role.sh takes the session's own project alone"))
+        self.assertFalse((self.home / ".hive/controller/bee-ruche__toy.roles").exists(), "no role run")
+
     def test_cutter_sh_run_as_the_role_takes_its_project_and_its_work_folders_files_alone(self):
         """Whatever the cutter's session was told: cutter.sh, under role.sh's HIVE_ROLE_PROJECT and HIVE_ROLE_WORK, refuses
         another project, read and merge, and a file outside its work folder (or a link), before anything else."""
@@ -35235,6 +35409,10 @@ if args[:1] == ["run"]:
     name = args[args.index("--name") + 1]
     with open(running, "a") as f:
         f.write(name + "\n")
+    if os.environ.get("FAKE_BUSY"):  # (the tick's busy mark as each container starts: its owner's two lines, or none)
+        owner = os.path.join(os.environ["FAKE_BUSY"], "owner")
+        with open(os.path.join(fake, "busy-seen"), "a") as f:
+            f.write((open(owner).read().replace("\n", "|") if os.path.isfile(owner) else "none") + "\n")
     print("the project's own output, which never reaches the check's")
     mounts = {a.split(",target=")[1].split(",")[0]: a.split("source=")[1].split(",")[0] for a in args if a.startswith("type=bind,")}
     unit = "/work" in mounts
@@ -35337,8 +35515,15 @@ check_unit() {
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp)}
         run = lambda more: subprocess.run([shutil.which("bash"), str(self.check), "--self-test", accepted, self.published], env={**env, **more},  # noqa: E731
                                           cwd=str(self.tmp), capture_output=True, text=True, timeout=300)
-        ran = run({"FAKE_BY_TREE": source})
+        busy = self.home / ".hive/controller/owner__toy.busy"
+        ran = run({"FAKE_BY_TREE": source, "FAKE_BUSY": str(busy)})
         self.assertEqual(ran.returncode, 0, (ran.stdout, ran.stderr))
+        # (it holds the tick's busy mark as a tick does, from its start to its end: a tick that begins meanwhile waits)
+        seen = (self.tmp / "busy-seen").read_text().splitlines()
+        self.assertTrue(seen, "containers ran")
+        self.assertEqual({re.sub(r"^\d+\|where=\S+ .+\|$", "owner", line) for line in seen}, {"owner"}, seen)
+        self.assertEqual(len(set(seen)), 1, "one owner throughout")
+        self.assertFalse(busy.exists(), "let go as it ends")
         self.assertIn(f"self-test: the accepted commit {accepted[:12]}: PASS ok (code 0)", ran.stdout)
         self.assertIn("self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a copy one digit wrong", ran.stdout)
         self.assertRegex(ran.stdout, r"a copy one digit wrong \(byte 21 of port/src/rstrip\.rs, local commit [0-9a-f]{12}\): FAIL unit-differs")
@@ -35510,7 +35695,11 @@ with open(os.path.join(os.environ["FAKE"], "ai.log"), "a") as log:
 with open(os.path.join(os.environ["FAKE"], "gitbash"), "w") as kept:
     kept.write(os.environ.get("CLAUDE_CODE_GIT_BASH_PATH", "(unset)"))
 with open(os.path.join(os.environ["FAKE"], "env.json"), "w") as kept:
-    json.dump({name: os.environ.get(name) for name in ("GH_CONFIG_DIR", "PATH", "GH_TOKEN", "GITHUB_TOKEN", "GH_DEBUG", "SSLKEYLOGFILE", "GIT_DIR", "DOCKER_CONFIG")}, kept)
+    json.dump({name: os.environ.get(name) for name in ("GH_CONFIG_DIR", "PATH", "GH_TOKEN", "GITHUB_TOKEN", "GH_DEBUG", "SSLKEYLOGFILE", "GIT_DIR", "DOCKER_CONFIG",
+                                                       "HIVE_CONTROLLER_PROJECT")}, kept)
+if os.environ.get("FAKE_AI_CHILD"):  # (a program the session started and left behind, in its process group: it says so if it outlives a while)
+    import subprocess
+    subprocess.Popen(["sh", "-c", 'sleep "$0"; touch "$1"', os.environ["FAKE_AI_CHILD"], os.path.join(os.environ["FAKE"], "survived")])
 time.sleep(int(os.environ.get("FAKE_AI_SLEEP", "0")))
 if "FAKE_AI_SAY_FILE" in os.environ:
     sys.stdout.write(open(os.environ["FAKE_AI_SAY_FILE"]).read())
@@ -35532,6 +35721,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         (self.hive / "tools/hive").mkdir(parents=True)
         (self.hive / "docs").mkdir()
         shutil.copy(REGISTRY / "tools/hive/controller-run.sh", self.hive / "tools/hive/controller-run.sh")
+        shutil.copy(REGISTRY / "tools/hive/bounded.sh", self.hive / "tools/hive/bounded.sh")
         shutil.copy(REGISTRY / "tools/hive/controller-settings.json", self.hive / "tools/hive/controller-settings.json")
         shutil.copy(TestTheControllerTick.SCRIPT, self.hive / "tools/hive/controller-tick.sh")
         shutil.copy(REGISTRY / "docs/controller.md", self.hive / "docs/controller.md")
@@ -35644,6 +35834,11 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertEqual((seen["GH_DEBUG"], seen["SSLKEYLOGFILE"], seen["GIT_DIR"], seen["DOCKER_CONFIG"]), (None, None, None, None),
                          "nothing of the caller's that traces gh (GH_DEBUG would put its traffic in what a script tells the session), "
                          "keeps its keys or sends git or Docker elsewhere")
+        self.assertEqual(seen["HIVE_CONTROLLER_PROJECT"], self.P, "the session's project, for every script it runs: theirs alone")
+        # (the config as the tick read it and held it to the digest, never the file a change made since)
+        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai", more={"FAKE_CONF_CHANGED": "model_routine=claude-other"})
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.told()[-1][-2:], ["--model", "claude-sonnet-5-5"], "the model of the config the tick read")
         # (the very list the tick unsets: the two held to each other)
         def unset(path):
             text = path.read_text()
@@ -35938,16 +36133,87 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertIn("(the session had no shell", self.file("replies").split("\n== ")[0], "told in .replies all the same")
 
     def test_one_session_at_a_time(self):
+        """The session's lock holds its run's process id, this machine's name and the bash that ran it (as the tick's busy
+        mark), and the process group its session left alive, if any. A run waits while that run, or that group, may live,
+        or this machine cannot tell (another machine, another bash, no owner written yet); never longer than a run lasts,
+        so that a process id taken again after a reboot holds nothing for good."""
         lock = self.dir / "bee-ruche__toy.session"
-        lock.mkdir()
-        (lock / "pid").write_text(f"{os.getpid()}\n")
-        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai")
-        self.assertEqual((code, self.told()), (11, []), err)
-        self.assertIn("a session is still at work", err)
+        digest = self.digest()
+        where = sh(shutil.which("bash"), "-c", 'printf "where=%s %s" "$(uname -n)" "$BASH"', cwd=self.tmp).stdout
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        # (a process of bash's own, as a run is: under MSYS2, this Python's own id is no process bash sees)
+        living = subprocess.Popen([shutil.which("bash"), "-c", "echo $$; exec sleep 120"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(living.kill)
+        alive = int(living.stdout.readline())
+        group = subprocess.Popen([shutil.which("bash"), "-c", "echo $$; exec sleep 120"], stdout=subprocess.PIPE, text=True, start_new_session=True)
+        self.addCleanup(group.kill)
+        leader = int(group.stdout.readline())
+
+        def lock_as(text, age=0):
+            lock.mkdir(exist_ok=True)
+            (lock / "pid").write_text(text)
+            then = time.time() - age
+            os.utime(lock / "pid", (then, then))
+            os.utime(lock, (then, then))
+
+        def waits(why):
+            woken = len(self.told())
+            code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai")
+            self.assertEqual((code, len(self.told()) - woken), (11, 0), (why, err))
+            self.assertIn("a session is still at work", err, why)
+            self.assertTrue(lock.is_dir(), why)
+
+        def taken(why):
+            woken = len(self.told())
+            code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai")
+            self.assertEqual((code, len(self.told()) - woken), (0, 1), (why, err))
+            self.assertFalse(lock.exists(), "taken over, then let go by the run that took it")
+            self.assertEqual(list(self.dir.glob("bee-ruche__toy.session.taking*")), [], why)
+
+        lock_as(f"{alive}\n{where}\n")
+        waits("a run that lives is waited for")
         self.assertTrue((self.dir / "bee-ruche__toy.heartbeat").exists(), "the tick ran all the same")
-        (lock / "pid").write_text("999999999\n")
-        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai")
-        self.assertEqual((code, len(self.told())), (0, 1), "a lock whose process is gone is taken over")
+        lock_as(f"{gone.pid}\n{where}\n")
+        taken("a lock whose run is gone is taken over")
+        lock_as(f"{gone.pid}\n{where}\n{leader}\n")
+        waits("its run gone, but the process group its session left alive")
+        lock_as(f"{gone.pid}\nwhere=another-machine /usr/bin/bash\n")
+        waits("another machine's process: nothing this one can tell")
+        lock_as(f"{gone.pid}\n")
+        waits("an owner whose machine and bash are not told (a run of before): its id may be another's")
+        lock.joinpath("pid").unlink()
+        os.utime(lock, None)
+        waits("no owner written yet: a run that has just begun")
+        lock_as(f"{alive}\n{where}\n{leader}\n", age=(2700 // 60 + 16) * 60)
+        taken("older than a run lasts: its id taken again by another process (a reboot), whatever lives")
+        lock_as(f"{gone.pid}\n{where}\n")
+        (self.dir / "bee-ruche__toy.session.taking").mkdir()
+        waits("another run takes it over now: never two")
+        old = time.time() - 3 * 60
+        os.utime(self.dir / "bee-ruche__toy.session.taking", (old, old))
+        taken("a take-over older than two minutes is one killed half-way: moved aside, the lock taken")
+        group.kill()
+        group.wait()
+        lock_as(f"{gone.pid}\n{where}\n{leader}\n")
+        taken("its group gone too")
+
+    def test_what_the_session_leaves_in_its_process_group_ends_with_it(self):
+        # (a program the session started and left behind, in its process group: killed as the session ends, whether it
+        # ended by itself or past its time, and the lock let go once nothing of it lives)
+        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai", more={"FAKE_AI_CHILD": "4"})
+        self.assertEqual(code, 0, err)
+        self.assertFalse((self.dir / "bee-ruche__toy.session").exists(), "the lock let go: nothing of the session lives")
+        time.sleep(6)
+        self.assertFalse((self.tmp / "survived").exists(), "what the session left behind was killed with its group")
+        script = self.hive / "tools/hive/controller-run.sh"
+        script.write_text(script.read_text().replace("\nSESSION_SECONDS=2700 ", "\nSESSION_SECONDS=2 "))
+        started = time.monotonic()
+        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai", more={"FAKE_AI_CHILD": "6", "FAKE_AI_SLEEP": "60"})
+        self.assertLess(time.monotonic() - started, 40, "stopped past its time")
+        time.sleep(8)
+        self.assertFalse((self.tmp / "survived").exists(), "what it started is stopped with it")
+        self.assertIn("(the session ran out of its 2 seconds and was stopped)", self.file("replies"))
 
     def test_it_takes_nothing_but_its_arguments(self):
         digest = self.digest()
@@ -36039,6 +36305,9 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("But the session's AI was NOT SIGNED IN where the scheduler runs it at the last 2 sessions", out)
         self.assertIn(f"rm {state} wakes it at the next tick", out)
+        # (a count of another digest than the last tick's holds nothing back, as controller-run.sh reads it: not said)
+        state.write_text(f"2 1700000000 {'0' * 64}\n")
+        self.assertNotIn("NOT SIGNED IN", self.tool("show", self.P)[1], "a count of another config: forgotten at the next session")
         state.unlink()
         self.assertNotIn("NOT SIGNED IN", self.tool("show", self.P)[1], "forgotten, and the journal's last line is no session's")
 

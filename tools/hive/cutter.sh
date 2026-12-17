@@ -28,8 +28,8 @@
 #   0  READ, PASSED, OPENED, MERGED, DONE;
 #   1  REFUSED by the gate (mend the lines it names, at most twice, as the cutter's guide says);
 #   10 READY (call again with --merge), CLOSED (the cut is to be made again), PERSON (a person decides: why in state=);
-#   11 WAIT (checks running, the window closed, the published branch moved: the next call goes on);
-#   2  REFUSED (a command line it does not read, a file it does not take) or CANNOT (Docker, gh, git, GitHub);
+#   11 WAIT (checks running, the window closed, the published branch moved, GitHub not answering: the next call goes on);
+#   2  REFUSED (a command line it does not read, a file it does not take) or CANNOT (Docker, gh, git, GitHub's refusal);
 #   3  a clone in the container failed; 4 the container ran out of its time and was killed.
 #
 # Needs bash (3.2 or later: Git Bash on Windows, not WSL's unless HIVE_IN_WSL=yes, never Cygwin's; Terminal on macOS; Linux),
@@ -103,6 +103,15 @@ case "$COMMAND" in
   publish) [ -n "$proposal" ] && [ -n "$message" ] || refused "cutter.sh publish takes --proposal and --message (and --backlog)" ;;
 esac
 [ "$merge" = 0 ] || [ "$COMMAND" = merge ] || refused "--merge is merge's alone"
+# Run by the controller's session, or a role it runs (controller-run.sh exports HIVE_CONTROLLER_PROJECT, which their rules
+# let them neither set nor change): its project alone, whatever it was told, and the container's bounds and the caller's
+# workflow their defaults.
+if [ -n "${HIVE_CONTROLLER_PROJECT:-}" ]; then
+  [ "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$HIVE_CONTROLLER_PROJECT" | tr 'A-Z' 'a-z')" ] \
+    || refused "run by the controller's session, cutter.sh takes the session's own project alone"
+  [ "$cpus$memory$seconds" = "22g900" ] && [ "$workflow" = hive.yml ] \
+    || refused "run by the controller's session, cutter.sh takes no --workflow, --cpus, --memory or --timeout: its defaults bound it"
+fi
 # Run as the controller's role (role.sh sets these for its session, whose rules let it call this script alone): its
 # project alone, and its files in its work folder alone, whatever the session was told; the container's bounds its
 # defaults. While a role's session runs (its mark, role.sh's process alive), a call that carries no role's words is
@@ -323,14 +332,38 @@ case "$gh" in /*|[A-Za-z]:*) ;; *) line CANNOT "" "gh is not found at a whole pa
 case "$gh" in *[\"\\\$\`]*) line CANNOT "" "gh's path holds a quote, a backslash, a dollar or a backquote: git could not call it as its credential helper" 2 ;; esac
 now="$(date -u +%s)"
 [[ "$now" =~ ^[0-9]{9,11}$ ]] || line CANNOT "" "this machine's date does not give the time" 2
-ask() {  # ask VAR WHAT PATH [JQ]: one question to GitHub's API by gh (GET); its answer in VAR, or the line CANNOT
-  local got_
-  if [ $# -ge 4 ]; then
-    got_="$("$gh" api --method GET "$3" --jq "$4" 2>/dev/null)" || line CANNOT "asked=$2" "GitHub's API did not answer (is gh signed in? gh auth status)" 2
-  else
-    got_="$("$gh" api --method GET "$3" 2>/dev/null)" || line CANNOT "asked=$2" "GitHub's API did not answer (is gh signed in? gh auth status)" 2
-  fi
-  printf -v "$1" '%s' "$got_"
+# The bound on each question to GitHub: tools/hive/bounded.sh, beside this script (gh, and what it started, killed past
+# GH_SECONDS: a question that hangs blocks no tick)
+case "${BASH_SOURCE[0]}" in */*) beside="${BASH_SOURCE[0]%/*}" ;; *) beside=. ;; esac
+. "$beside/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null || line CANNOT "" "the hive's clone holds no tools/hive/bounded.sh beside cutter.sh" 2
+GH_SECONDS=120
+github() {  # github VAR ARG…: gh api ARG…, bounded (GH_SECONDS); its answer in VAR, what gh said on its error stream apart in
+  # GITHUB_SAID (each line marked, then gh's own exit code: a notice of gh's never reads as the answer), and gh's exit code
+  # (124 past its time). As tools/hive/publish.sh's.
+  local both_ one_ out_="" err_="" code_=""
+  both_="$( { bounded_group "$GH_SECONDS" "$gh" api "${@:2}" < /dev/null 2>&3 3>&- | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } \
+             3> >(awk '{ print "E" $0 }') )"
+  while IFS= read -r one_; do
+    case "$one_" in O*) out_="$out_${out_:+$'\n'}${one_#O}" ;; E*) err_="$err_ ${one_#E}" ;; S*) code_="${one_#S}" ;; esac
+  done <<< "$both_"
+  while [[ "$out_" == *$'\n' ]]; do out_="${out_%$'\n'}"; done  # (as $(…) gives an answer: no newline at its end)
+  printf -v "$1" '%s' "$out_"
+  GITHUB_SAID="$err_"
+  return "${code_:-1}"
+}
+unanswered() {  # unanswered FIELDS HINT: a question GitHub did not answer (github's last): CANNOT (2) when GitHub refused it
+  # plainly (HTTP 4xx, but a rate limit, 408 or 429), else WAIT (11), nothing done: its time ran out, GitHub or the network
+  # failed, and the next call asks again (never a failure told for good)
+  case "$GITHUB_SAID" in
+    *[Rr]"ate limit"*|*"HTTP 408"*|*"HTTP 429"*) ;;
+    *"HTTP 4"[0-9][0-9]*) line CANNOT "$1" "$2" 2 ;;
+  esac
+  case " $1" in *" state="*) ;; *) set -- "$1${1:+ }state=unanswered" "$2" ;; esac
+  line WAIT "$1" "GitHub did not answer now: nothing done; call again at the next tick" 11
+}
+ask() {  # ask VAR WHAT PATH [JQ]: one question to GitHub's API by gh (GET); its answer in VAR, or the line CANNOT or WAIT
+  if [ $# -ge 4 ]; then github "$1" --method GET "$3" --jq "$4"; else github "$1" --method GET "$3"; fi \
+    || unanswered "asked=$2" "GitHub's API refused the question (is gh signed in? gh auth status)"
 }
 branch_name() {
   [[ "$1" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && "$1" != *..* && "$1" != */ && "$1" != *//* ]]
@@ -340,7 +373,7 @@ ask published repository "repos/$project" '"\(.default_branch) \(.permissions.pu
 # passed on, wrote nothing as the architect; GitHub says so of the account asking, in the same answer)
 can_push="${published#* }" published="${published%% *}"
 if [ "$can_push" != true ]; then
-  login="$("$gh" api --method GET user --jq .login 2>/dev/null)"
+  github login --method GET user --jq .login || login=""
   [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || login="an account GitHub did not name"
   line CANNOT "account=$login" "gh answers as $login, which cannot push to $project: every write here would be refused, or made as the wrong account (the config's gh_config_dir; gh auth status)" 2
 fi
@@ -394,7 +427,7 @@ if [ "$COMMAND" = publish ]; then
     || refused "--message: its title says other counts than the gate's (PASSED $passed_new new, $passed_closed closed)"
   commit="${checked#* against }"; commit="${commit:0:40}"
   [ "$commit" = "$published_tip" ] || line WAIT "commit=$commit published=$published_tip state=moved" "the published branch moved since the gate read it: run the cutter again" 11
-  login="$("$gh" api --method GET user --jq .login 2>/dev/null)" || line CANNOT "asked=user" "gh does not say which account it is signed in as" 2
+  github login --method GET user --jq .login || unanswered "asked=user" "gh does not say which account it is signed in as"
   [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || line CANNOT "asked=user" "gh's login is not of GitHub's shape" 2
   # The commit, made here with git's plumbing in a bare clone of this script's own: the published commit alone fetched (its
   # tree), the two files' copies written as blobs (no filter: their very bytes), one commit whose one parent is that commit.
@@ -437,7 +470,7 @@ if [ "$COMMAND" = publish ]; then
   if ! bounded 600 git --git-dir="$bare" -c credential.helper= -c "credential.helper=!\"$gh\" auth git-credential" \
       push --quiet "https://github.com/$project" "$cut:refs/heads/cutter/$cut"; then
     # Did it land? Only GitHub knows (a push past its time may have): pending is kept unless GitHub says there is no branch.
-    landed="$("$gh" api --method GET "repos/$project/branches/cutter/$cut" --jq .commit.sha 2>&1)"
+    github landed --method GET "repos/$project/branches/cutter/$cut" --jq .commit.sha || landed="$GITHUB_SAID"
     case "$landed" in
       "$cut") line CANNOT "commit=$cut state=pending" "git's push ended in error but the branch cutter/$cut is on GitHub: cutter.sh merge finds its pull request, or says what to do" 2 ;;
       *"Branch not found"*|*"HTTP 404"*) rm -f "$pull_file"
@@ -448,7 +481,7 @@ if [ "$COMMAND" = publish ]; then
   body="$(tail -n +2 "$work/message.txt")
 
 Opened by tools/hive/cutter.sh: the cutter's gate (hive.py cut-check) passed these two files twice, the second time on the state taken again, against $commit ($passed). cutter.sh merge holds them to the gate once more and merges this pull request plainly at its commit, once its checks are green and no run of the hive goes."
-  number="$("$gh" api --method POST "repos/$project/pulls" -f "title=$title" -f "head=cutter/$cut" -f "base=$published" -f "body=$body" --jq .number 2>/dev/null)" \
+  github number --method POST "repos/$project/pulls" -f "title=$title" -f "head=cutter/$cut" -f "base=$published" -f "body=$body" --jq .number \
     || line CANNOT "commit=$cut" "GitHub did not open the pull request: cutter.sh merge looks for it, or says what to do" 2
   [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT "commit=$cut" "GitHub's answer named no pull request" 2
   printf '%s %s\n' "$number" "$cut" > "$pull_file" || line CANNOT "pr=$number commit=$cut" "$pull_file could not be written" 2
@@ -459,7 +492,7 @@ fi
 [ -n "$pull" ] || line DONE "" "no cut's pull request open (cutter.sh publish opens one)" 0
 forget() { rm -f "$pull_file"; }
 gone() {  # gone: the cut's branch deleted, or a word that it could not be (a person deletes it)
-  "$gh" api --method DELETE "repos/$project/git/refs/heads/cutter/$head" > /dev/null 2>&1 \
+  github deleted --method DELETE "repos/$project/git/refs/heads/cutter/$head" \
     || printf -v kept ' (its branch cutter/%s could not be deleted: a person deletes it)' "$head"
 }
 kept=""
@@ -515,8 +548,8 @@ count="$(printf '%s\n' "$files" | grep -c . || true)"
   || line PERSON "pr=$pull commit=$head state=person" "it changes a file beyond the tasks and the backlog: a person looks" 10
 
 close_it() {  # close_it STATE HINT: the cut's own pull request closed and its branch deleted (it is made again afresh)
-  "$gh" api --method PATCH "repos/$project/pulls/$pull" -f state=closed > /dev/null 2>&1 \
-    || line CANNOT "pr=$pull commit=$head" "GitHub did not close the pull request" 2
+  github closed --method PATCH "repos/$project/pulls/$pull" -f state=closed \
+    || unanswered "pr=$pull commit=$head" "GitHub did not close the pull request"
   gone
   forget
   line CLOSED "pr=$pull commit=$head state=$1" "$2$kept" 10
@@ -605,14 +638,17 @@ window || line WAIT "pr=$pull commit=$head state=window" "a run of the hive bega
 # the commit the cut rests on, or the cut is made again.
 ask still branch "repos/$project/branches/$published" .commit.sha
 [ "$still" = "$published_tip" ] || close_it stale "the published branch moved since the cut was checked: closed; cut again"
-merged="$("$gh" api --method PUT "repos/$project/pulls/$pull/merge" -f merge_method=merge -f "sha=$head" --jq '"\(.merged) \(.sha)"' 2>/dev/null)" || merged=""
+# (GitHub's plain refusal (it moved, a rule refused) is CANNOT; no answer is a WAIT: the next call reads the pull request again
+# and finds it merged if it was, then DONE without reading back what GitHub made)
+github merged --method PUT "repos/$project/pulls/$pull/merge" -f merge_method=merge -f "sha=$head" --jq '"\(.merged) \(.sha)"' \
+  || unanswered "pr=$pull commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick"
 [[ "$merged" =~ ^true\ ([0-9a-f]{40})$ ]] || line CANNOT "pr=$pull commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick" 2
 made="${BASH_REMATCH[1]}"
 forget
 # What GitHub made: a merge commit whose first parent is the tip the gate held it to and whose files are the cut's own. A
 # commit that landed in between, merged in with it, is told to the person at once.
-shape="$("$gh" api --method GET "repos/$project/git/commits/$made" --jq '"\(.tree.sha) \([.parents[].sha] | join(","))"' 2>/dev/null)" || shape=""
-cut_tree="$("$gh" api --method GET "repos/$project/git/commits/$head" --jq .tree.sha 2>/dev/null)" || cut_tree=""
+github shape --method GET "repos/$project/git/commits/$made" --jq '"\(.tree.sha) \([.parents[].sha] | join(","))"' || shape=""
+github cut_tree --method GET "repos/$project/git/commits/$head" --jq .tree.sha || cut_tree=""
 if ! [[ "$shape" =~ ^[0-9a-f]{40}\ [0-9a-f,]+$ && "$cut_tree" =~ ^[0-9a-f]{40}$ ]]; then
   gone
   line PERSON "pr=$pull commit=$head state=shape-unread" "merged as $made, but what GitHub made could not be read back: a person reads the published tasks there$kept" 10
