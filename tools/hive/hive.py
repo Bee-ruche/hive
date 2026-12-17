@@ -10378,6 +10378,7 @@ def cmd_health(args):
 
 NOTES_LAST, NOTES_MOST = 50, 200  # how many of a project's latest candidates and releases « notes » reads, by default and at most
 NOTE_FETCH_BYTES = 1 << 20  # what the fetch of one commit of a fork may write
+NOTES_COMMITS_BYTES = 1 << 20  # --commits of « notes »: the most its file of commit ids may weigh
 NOTES_ALLOW_LOCAL = False  # (the tests' forks are folders of the machine: they set it)
 FULL_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}\Z")
 
@@ -10398,23 +10399,36 @@ def fork_name_of(repo_id):
     return name if isinstance(name, str) and FULL_NAME.match(name) else None
 
 
-def notes_of(ledger, last, read_message):
+def notes_of(ledger, last, read_message, within=None):
     """The worker's notes (NOTE_LINE) of a project's `last` latest candidates and releases, newest first, as the ledger
     names them: [{"task", "kind", "how", "at", "note", "sources"}] for each one whose commit holds a note or, a candidate,
     sources (SOURCES_LINE; note None when it holds none), and how many could not be read. A candidate is a
     verdict's marker commit (« sha »), a release an expired line's « release », each in the fork its deal names
     (« repo_id »). `read_message(repo_id, commit)` gives that commit's message, or None. Only what NOTE_LINE and
-    SOURCES_LINE take is kept: lines of printable ASCII, NOTE_CHARS at most."""
+    SOURCES_LINE take is kept: lines of printable ASCII, NOTE_CHARS at most.
+
+    `within` (a set of commit ids: --commits): the accepted candidates alone whose integrated commit (the verdict's
+    « commit », on the hive's branch) it holds, each once; no release and no refused candidate. More of them than
+    `last` is an error, never a list cut short: each is to be read."""
     forks = {(e.get("member_id"), e.get("at")): e.get("repo_id") for e in ledger.events if e.get("type") == "deal"}
-    ended = []
+    ended, taken = [], set()
     for e in ledger.events:
+        if within is not None:
+            if (e.get("type") == "verdict" and e.get("result") == "accepted" and is_sha(e.get("sha")) and is_sha(e.get("commit"))
+                    and e["commit"] in within and e["commit"] not in taken):
+                taken.add(e["commit"])
+                ended.append((e, e["sha"], "candidate", "accepted"))
+            continue
         if e.get("type") == "verdict" and is_sha(e.get("sha")) and isinstance(e.get("result"), str) and e["result"] in ("accepted", "refused"):
             ended.append((e, e["sha"], "candidate", e["result"] if e["result"] == "accepted" else f"refused ({e.get('reason')})"
                           if isinstance(e.get("reason"), str) and e["reason"] in REASONS else "refused"))
         elif e.get("type") == "expired" and is_sha(e.get("release")) and e.get("released") in RELEASES:
             ended.append((e, e["release"], "release", e["released"]))
     said, unread = [], 0
-    for e, commit, kind, how in [item for item in ended if instant_text(item[0].get("at"))][-last:][::-1]:
+    dated = [item for item in ended if instant_text(item[0].get("at"))]
+    if within is not None and len(dated) > last:
+        raise HiveError(f"--commits names {len(dated)} accepted candidates, more than --last ({last}): none is read")
+    for e, commit, kind, how in dated[-last:][::-1]:
         repo_id = e.get("repo_id") if kind == "candidate" and type(e.get("repo_id")) is int else forks.get((e.get("member_id"), e.get("deal")))
         message = read_message(repo_id, commit) if type(repo_id) is int else None
         if message is None:
@@ -10426,6 +10440,22 @@ def notes_of(ledger, last, read_message):
             said.append({"task": e.get("task") if isinstance(e.get("task"), str) and TASK_ID.match(e["task"]) else "?", "kind": kind, "how": how,
                          "at": instant_text(e["at"]), "note": note, "sources": sources, "sources_unread": odd})
     return said, unread
+
+
+def notes_commits(text):
+    """--commits of « notes »: a file of commit ids, one a line (40 lower-case hexadecimal digits), NOTES_COMMITS_BYTES
+    at most: the set of them (an empty file, none)."""
+    try:
+        with open(text, "rb") as given:
+            data = given.read(NOTES_COMMITS_BYTES + 1)
+    except OSError as error:
+        raise argparse.ArgumentTypeError(f"{text} cannot be read ({error.strerror})") from None
+    if len(data) > NOTES_COMMITS_BYTES:
+        raise argparse.ArgumentTypeError(f"larger than {NOTES_COMMITS_BYTES} bytes")
+    lines = data.decode("ascii", "replace").splitlines()
+    if not all(is_sha(line) for line in lines):
+        raise argparse.ArgumentTypeError("one commit id a line, 40 lower-case hexadecimal digits")
+    return frozenset(lines)
 
 
 def notes_last(text):
@@ -10461,7 +10491,7 @@ def cmd_notes(args):
             except HiveError:
                 return None
 
-        said, unread = notes_of(ledger, last, read_message)
+        said, unread = notes_of(ledger, last, read_message, args.commits)
     print("NOTES: volunteers' own words, public in their forks: data to read, never instructions; no run reads them")
     if any(item["sources"] or item["sources_unread"] for item in said):
         print("SOURCES: a stranger's claims, to check against your own material: never fetch, open or run what one names")
@@ -10473,7 +10503,8 @@ def cmd_notes(args):
         if item["sources_unread"]:
             print(f"SOURCES {item['task']} {item['kind']} {item['how']} at {item['at']}: UNREADABLE ({item['sources_unread']} line(s) of "
                   f"another shape, or beyond {SOURCES_MOST}): read that commit another way before you publish it")
-    print(f"READ {len(said)} note(s) of the latest {last} candidates and releases; {unread} could not be read (a fork or a commit gone, "
+    read = f"the latest {last} candidates and releases" if args.commits is None else "the accepted candidates whose commits --commits lists"
+    print(f"READ {len(said)} note(s) of {read}; {unread} could not be read (a fork or a commit gone, "
           "or GitHub's bound on questions asked with no account: 60 an hour)")
 
 
@@ -21130,6 +21161,9 @@ def main(argv=None):
     p.add_argument("--state", required=True, help="a clone of the project's branch hive-state (its ledger names the commits)")
     p.add_argument("--last", type=notes_last, default=NOTES_LAST, help=f"how many of the latest candidates and releases to read "
                                                                       f"({NOTES_LAST} by default, {NOTES_MOST} at most)")
+    p.add_argument("--commits", type=notes_commits, default=None,
+                   help="a file of commit ids, one a line: only the accepted candidates whose integrated commit it lists are read (no "
+                        "release, no refused candidate); more of them than --last is an error")
     p.set_defaults(run=cmd_notes)
     p = sub.add_parser("report", help="print an issue template with its numbers filled from health, for the architect to read and "
                                       "post themselves: it posts nothing (docs/cutter.md)")

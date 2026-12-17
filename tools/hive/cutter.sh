@@ -11,7 +11,10 @@
 #
 # read:    the tally, the outline, the deterministic cut (its proposal and its report) and the doctor, written to
 #          ~/.hive/cutter/<owner>__<name>/read/ (tally.json, outline.jsonl, proposal.jsonl, cut.json, doctor.txt, and
-#          codes.txt: each command's exit code). What the guide's run gives on Linux, the same commands.
+#          codes.txt: each command's exit code). What the guide's run gives on Linux, the same commands. With them, the
+#          published branch's hive/charter.md, hive/backlog.jsonl and hive/project.json, each where it holds one (absent
+#          there, absent here), and probes.txt: yes when the one commit of the hive its workflows' « uses: » lines name
+#          holds probes (descends from 776c20b8e1fb5f3765cfea74a0350d93680d299b), no otherwise (none, several, or not known).
 # check:   the cutter's gate (hive.py cut-check) on the proposed tasks file (and backlog), its lines printed as it prints them.
 # publish: the gate, then one commit on the published commit the gate checked, of the two files' very bytes and nothing
 #          else, made here with git's plumbing in a bare clone of this tool's own (~/.hive/cutter/<owner>__<name>/project.git:
@@ -142,14 +145,30 @@ for folder in "$HOME/.hive" "$HOME/.hive/cutter" "$notes"; do
   [ ! -L "$folder" ] || refused "a folder of ~/.hive/cutter is a link: the cutter's files go in folders of this machine's own"
   [ -d "$folder" ] || mkdir "$folder" 2>/dev/null || line CANNOT "" "$folder could not be made" 2
 done
-# One call at a time for a project (two publications at once would open two cuts): a folder made at once, or a wait.
-lock="$notes/lock"
+# One call at a time for a project (two publications at once would open two cuts): a folder made at once, its owner file
+# naming this call, or a wait. A call makes the folder's time now while it waits on a container or a fetch (every ten
+# seconds), so a folder untouched for LOCK_MINUTES is a call that died, whatever its --timeout. Taken over by one rename,
+# then what was moved checked: still the owner seen, still untouched, it is removed; otherwise put back (another waiter
+# took it over first, and a fresh lock stood there by the time of the rename), unless a lock stands there again.
+LOCK_MINUTES=120
+lock="$notes/lock" token="$$.$RANDOM$RANDOM"
 if ! mkdir "$lock" 2>/dev/null; then
-  [ -n "$(find "$lock" -maxdepth 0 -mmin +120 2>/dev/null)" ] && rm -rf "$lock" && mkdir "$lock" 2>/dev/null \
-    || line WAIT "state=busy" "another call of cutter.sh for this project goes ($lock): call again later" 11
+  if [ -n "$(find "$lock" -maxdepth 0 -mmin +"$LOCK_MINUTES" 2>/dev/null)" ]; then
+    seen="$(head -n 1 "$lock/owner" 2>/dev/null)" aside="$lock.stale.$token"
+    if mv "$lock" "$aside" 2>/dev/null; then
+      if [ "$(head -n 1 "$aside/owner" 2>/dev/null)" = "$seen" ] && [ -n "$(find "$aside" -maxdepth 0 -mmin +"$LOCK_MINUTES" 2>/dev/null)" ]; then
+        rm -rf "$aside"
+      elif [ ! -e "$lock" ] && mv "$aside" "$lock" 2>/dev/null && [ -e "$lock/${aside##*/}" ]; then
+        mv "$lock/${aside##*/}" "$aside" 2>/dev/null  # (a rename onto a folder moves into it: what landed inside, moved back out)
+      fi
+    fi
+  fi
+  mkdir "$lock" 2>/dev/null || line WAIT "state=busy" "another call of cutter.sh for this project goes ($lock): call again later" 11
 fi
-work="$(mktemp -d "$notes/.work.XXXXXX")" || { rmdir "$lock"; line CANNOT "" "no room for this call's files in $notes" 2; }
-trap 'rm -rf "$work"; rmdir "$lock" 2>/dev/null' EXIT
+give_back() { [ "$(head -n 1 "$lock/owner" 2>/dev/null)" = "$token" ] && rm -rf "$lock"; }  # (this call's lock alone)
+printf '%s\n' "$token" > "$lock/owner" || { rm -rf "$lock"; line CANNOT "" "$lock could not be written" 2; }
+work="$(mktemp -d "$notes/.work.XXXXXX")" || { give_back; line CANNOT "" "no room for this call's files in $notes" 2; }
+trap 'rm -rf "$work"; give_back 2>/dev/null' EXIT
 
 digest() {  # digest FILE: its SHA-256, 64 lower-case hexadecimal digits (sha256sum, or shasum on macOS)
   local said
@@ -198,7 +217,10 @@ tool() {  # tool SCRIPT OUT ERR [NAME=VALUE…]: the script and $work/in's files
     sh -c 'mkdir /tmp/in && head -c 50331648 | tar -x -f - -C /tmp/in && exec sh /tmp/in/run.sh' \
     < "$work/in.tar" > "$out" 2> "$err" &
   pid=$! elapsed=0
-  while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$seconds" ]; do sleep 1; elapsed=$((elapsed + 1)); done
+  while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$seconds" ]; do
+    [ $((elapsed % 10)) != 0 ] || touch -c "$lock" 2>/dev/null  # (this call lives: its lock's time made now)
+    sleep 1; elapsed=$((elapsed + 1))
+  done
   if kill -0 "$pid" 2>/dev/null; then
     "$docker" kill "$name" > /dev/null 2>&1
     "$docker" rm -f "$name" > /dev/null 2>&1
@@ -289,16 +311,31 @@ hive outline --project "$PROJECT" --repo . > /tmp/out/outline.jsonl 2> /dev/null
 hive cut --project "$PROJECT" --repo . --state /tmp/state --out /tmp/out/proposal.jsonl > /tmp/out/cut.json 2> /dev/null; echo "cut $?" >> /tmp/out/codes.txt
 [ -f /tmp/out/proposal.jsonl ] || : > /tmp/out/proposal.jsonl
 hive doctor --project "$PROJECT" --repo . > /tmp/out/doctor.txt 2> /dev/null; echo "doctor $?" >> /tmp/out/codes.txt
-tar -c -f - -C /tmp/out tally.json outline.jsonl cut.json proposal.jsonl doctor.txt codes.txt | head -c '"$STREAM_BYTES"
+for file in charter.md backlog.jsonl project.json; do
+  git cat-file -e "HEAD:hive/$file" 2> /dev/null || continue
+  git cat-file blob "HEAD:hive/$file" > "/tmp/out/$file" 2> /dev/null || rm -f "/tmp/out/$file"
+done
+pins="$(git grep -h -o -i -E "bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}" HEAD -- .github/workflows 2> /dev/null | sed "s/.*@//" | sort -u)"
+probes=no
+case "$pins" in ""|*[!0-9a-f]*) ;; *) git -C /tmp/hive merge-base --is-ancestor 776c20b8e1fb5f3765cfea74a0350d93680d299b "$pins" 2> /dev/null && probes=yes ;; esac
+echo "$probes" > /tmp/out/probes.txt
+set --
+for file in charter.md backlog.jsonl project.json; do [ ! -f "/tmp/out/$file" ] || set -- "$@" "$file"; done
+tar -c -f - -C /tmp/out "$@" tally.json outline.jsonl cut.json proposal.jsonl doctor.txt codes.txt probes.txt | head -c '"$STREAM_BYTES"
   tool "$READ" "$work/read.tar" "$notes/read.err"
   [ "$code" = 0 ] || line CANNOT "" "the container ended with $code" 2
   [ "$(wc -c < "$work/read.tar" | tr -d ' ')" -lt "$STREAM_BYTES" ] || line CANNOT "" "the container's answer is larger than the cutter reads" 2
   rm -rf "$notes/read" && mkdir "$work/read" || line CANNOT "" "$notes/read could not be made again" 2
-  for file in tally.json outline.jsonl cut.json proposal.jsonl doctor.txt codes.txt; do
+  listed="$(tar -t -f "$work/read.tar" 2>/dev/null)" || line CANNOT "" "the container's answer does not read as a tar" 2
+  for file in charter.md backlog.jsonl project.json tally.json outline.jsonl cut.json proposal.jsonl doctor.txt codes.txt probes.txt; do
+    # (the published branch's charter, backlog and project file, each where it holds one: absent here, absent there)
+    case "$file" in charter.md|backlog.jsonl|project.json) printf '%s\n' "$listed" | grep -q -x -F "$file" || continue ;; esac
     # Each file by its name alone, its bytes to a file this script names (tar -O): nothing the answer holds makes a link,
     # a folder or a name on this machine.
     tar -x -O -f "$work/read.tar" "$file" > "$work/read/$file" 2>/dev/null || line CANNOT "" "the container's answer lacks $file" 2
   done
+  grep -q -x -E 'yes|no' "$work/read/probes.txt" && [ "$(wc -l < "$work/read/probes.txt" | tr -d ' ')" = 1 ] \
+    || line CANNOT "" "the container's answer is not of the shape it writes" 2
   grep -q -x -E '(tally|outline|cut|doctor) [0-9]{1,3}' "$work/read/codes.txt" && [ "$(grep -c . "$work/read/codes.txt")" = 4 ] \
     && ! grep -q -v -x -E '(tally|outline|cut|doctor) [0-9]{1,3}' "$work/read/codes.txt" \
     || line CANNOT "" "the container's answer is not of the shape it writes" 2
@@ -365,7 +402,10 @@ bounded() {  # bounded SECONDS COMMAND…: the command, killed past SECONDS (a f
   shift
   "$@" < /dev/null &
   pid_=$!
-  while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do sleep 1; waited_=$((waited_ + 1)); done
+  while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do
+    [ $((waited_ % 10)) != 0 ] || touch -c "$lock" 2>/dev/null  # (this call lives: its lock's time made now)
+    sleep 1; waited_=$((waited_ + 1))
+  done
   if kill -0 "$pid_" 2>/dev/null; then kill "$pid_" 2>/dev/null; wait "$pid_" 2>/dev/null; return 124; fi
   wait "$pid_"
 }

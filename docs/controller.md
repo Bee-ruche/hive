@@ -625,7 +625,11 @@ strangers' work, to anything that briefs the cutter.
 Whether the reviewer's notes were read is `role.sh`'s to say, never the AI's: read when the container ended well and
 what it printed is the notes' own (a `NOTES` line first, a `READ` line; `READ 0 note(s)`, 0 that could not be read, is
 read with nothing to check); otherwise `role.sh` answers `cannot`, `sources-unread`, itself, without the AI, and tells
-the person why. A role's AI that ends in error, and the reviewer's notes not read, are told to the person in
+the person why. The notes read are those of the accepted candidates whose commits the reviewed diff holds (`git rev-list
+<published>..<commit>`, given to `hive.py notes --commits` on the container's input): a note of any other candidate or
+release is not read, and counts for nothing. A diff is read whole or not at all: one larger than 4 MiB, or one git could
+not make, is never given cut, and `role.sh` answers `cannot`, `cannot-read`, itself, without the AI (the pin reader's: a
+`CANNOT role`). A container of the notes past its time (600 seconds) is killed by its name. A role's AI that ends in error, and the reviewer's notes not read, are told to the person in
 `.replies` (by way of `.role-errors`), never to the session; and on any `cannot`, what the role was given is kept in
 `<owner>__<name>.roles/last-<role>/` (each file 256 KiB at most, overwritten the next time). (Real run 6: a reviewer
 that answered `sources-unread` left no trace of what it read.)
@@ -633,8 +637,8 @@ that answered `sources-unread` left no trace of what it read.)
 **The reviewer** (`accept`, once the tick's check passed). Its guide: [`docs/roles/reviewer.md`](roles/reviewer.md).
 It reads two files `role.sh` makes for it and nothing else: the diff of the hive's branch at that commit against the
 published branch (`git diff <published>...<commit>` in a bare clone of `role.sh`'s own, no external diff or textconv),
-and the volunteers' notes and the sources they name (`hive.py notes`, run in the hive's tool image with no account), as
-a stranger's work: never fetching, opening or running what a source names. Its session may read those files alone: no
+and the volunteers' notes and the sources they name, of the accepted candidates whose commits that diff holds
+(`hive.py notes --commits`, run in the hive's tool image with no account), as a stranger's work: never fetching, opening or running what a source names. Its session may read those files alone: no
 command, no network, no account; it writes nothing, and may only hold a publication back: the publication goes ahead
 when the tick's check passed and the reviewer says `pass`, and a commit it held stays held until the person releases it.
 
@@ -645,13 +649,17 @@ when the tick's check passed and the reviewer says `pass`, and a commit it held 
 **The cutter** (`backlog`, `stuck`, `released`). The cutter's guide (`.claude/skills/bee-cutter/`, "On any machine with
 Docker"), with the project, the item (`backlog`, or the task's id), and two words of the orders: `records_cross` (the
 charter's cross-case tasks for acceptances since its last cut) and `regressions` (a task for each regression the
-tally's `judges` names). Its brief also says what the cutter's guide takes from the architect's prompt: that it runs
-with the architect's own account (the config's `account`); that it does not merge its own cuts (the session merges
-them, by the first row, at later ticks); whether the commit at which the project's caller runs the hive holds probes
-(the `uses: Bee-ruche/hive/.github/workflows/run.yml@<commit>` line of the published branch's workflows, in the
-project's clone: yes when `git -C ~/.hive/controller/hive merge-base --is-ancestor
-776c20b8e1fb5f3765cfea74a0350d93680d299b <commit>` holds, the hive's commit that brought probes); and the values of
-`unit` the charter gives, word for word. Where its guide names `~/.hive/protocol`, the controller's hive is
+tally's `judges` names). Its input also says, as facts, what the cutter's guide takes from the architect's prompt:
+the architect's own account (the config's `account`, held to a login's shape, or `CANNOT role`), as which `cutter.sh
+publish` pushes and opens its pull request; that it does not merge its own cuts (the session merges them, by the first
+row, at later ticks); and `probes=yes` or `probes=no`, whether the commit at which the project's caller runs the hive
+holds probes, as `cutter.sh read` found it in its container (`probes.txt`: yes when the one commit the
+`uses: Bee-ruche/hive/.github/workflows/…@<commit>` lines of the published branch's workflows name descends from
+776c20b8e1fb5f3765cfea74a0350d93680d299b, the hive's commit that brought probes; no when they name none, several, or one
+it cannot place). The values of `unit` are the charter's own, word for word: the cutter reads the charter itself, and
+takes no value from its input. Its session runs no git: `cutter.sh read` writes, among its files, the published
+branch's `hive/charter.md`, `hive/backlog.jsonl` and `hive/project.json`, each where the branch holds one (absent there,
+absent among them). Where its guide names `~/.hive/protocol`, the controller's hive is
 `~/.hive/controller/hive`, at the commit the tick took. It reads no candidate, no note, no pull request. It publishes
 by `cutter.sh publish`. `role.sh` runs `cutter.sh read` itself before the session starts (in WSL, with `HIVE_IN_WSL=yes`
 where the person's scheduler entry begins with it: their word that the controller works there on purpose), and gives it this page among its files: the session runs `cutter.sh check`
@@ -676,7 +684,7 @@ branch name; the pin reader reads public projects alone: its fetch carries no cr
 is a CANNOT). For `hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. Its guide:
 [`docs/roles/pin-reader.md`](roles/pin-reader.md). It reads the one file `role.sh` makes for it, the hive's
 `git diff <pin> <that commit>` of what the project calls (`tools/judge/`, `.github/workflows/`, `tools/hive/watchdog.sh`,
-`examples/project/`), adversarially, as a change of the judge; no command, no network, no account. It opens nothing: the
+`examples/project/`; whole, or a `CANNOT role` when it is larger than 4 MiB or git could not make it), adversarially, as a change of the judge; no command, no network, no account. It opens nothing: the
 pin's pull request (the caller's `uses:` lines, the judge check's `ref:` and, with the watchdog, its `COMMIT:` line, moved
 together to a commit that holds `tools/hive/watchdog.sh`) is the person's to open and merge, a change of `.github/`.
 

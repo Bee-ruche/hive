@@ -826,7 +826,9 @@ hive reads; it is sent nothing, and it posts nothing for anyone.
   pushes"). No run reads it; this command reads back the notes of a project's latest candidates and releases (50 by
   default, 200 at most) from the one commit of each in its member's public fork, fetched alone with no account, and
   prints them under a line that says they are strangers' words: for a person improving the process to read, never for
-  a program to act on, the AI cutter's included.
+  a program to act on, the AI cutter's included. With `--commits <file>` (commit ids, one a line), it reads instead the
+  accepted candidates alone whose integrated commits the file lists, and fails rather than read fewer than they are
+  (more than `--last`): the controller's reviewer reads so the notes of the candidates its diff holds.
 - **Numbers it reads itself: `hive.py health`.** It reads the projects listed in this repository
   (`hive/projects.json`), each from `https://github.com/<owner>/<name>` with no account, and of each two public
   branches: the default one, for the project's settings and tasks, read as a run reads them, and `hive-state`, for
