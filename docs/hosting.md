@@ -46,7 +46,9 @@ or member's number (the repository's owner/name alone). The file is written whol
 It reads the clone's own branches (those under `refs/remotes/origin`), and, in the hive's tree it runs from
 (`--registry`), the list of settings (`hive/settings.json`), the judges' own checks of a manifest and the hive's
 history. It asks no address (but, only with `--network`, for the files of the project's needs and for GitHub's public answers
-about the accounts `members.only` lists and the repository's owner) and runs no file
+about the accounts `members.only` lists and about the repository's owner, which it reads whether or not the project lists its
+members: on a project open to any account, `members.only` null, it is how the progress page tells the owner's own work
+accepted, by the owner's number) and runs no file
 of the project. A clone whose git would fetch what it reads (a partial
 clone, or one with a promisor remote) is refused. It writes nothing to the clone and pushes nothing: the ledger is
 written to a folder of its own in the system's temporary folder, read there, and removed. It prints one line per

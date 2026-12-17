@@ -140,7 +140,7 @@ and open it for the architect. On Linux:
 `hive doctor --project <PROJECT> --repo <CLONE> --network --gh --page ~/.hive/progress/<owner>__<name> --lang <en|fr>`,
 whose line `doctor: Step …` (or `doctor: Étape …`) gives the step and the percentage you repeat; then open it
 with the line the doctor prints after « to open it: » (`xdg-open …`; in WSL, `explorer.exe …` where WSL may start
-Windows' programs, or else an address, `file://wsl.localhost/<distribution>/…`, which the architect pastes in their
+Windows' programs, whose exit code says nothing: it ends with 1 even when the page opened, so read no failure in it; or else an address, `file://wsl.localhost/<distribution>/…`, which the architect pastes in their
 Windows browser's address bar: give it to them as it is). On Windows or macOS the doctor runs in a container
 (`docs/architect.md`, "On Windows or macOS"), whose block writes the page to `~/.hive/progress/index.html` (its
 `PAGE_LANG` line sets the language): open it with `open` on macOS, or `cmd //c start "" "$HOME/.hive/progress/index.html"`

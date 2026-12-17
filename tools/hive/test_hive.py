@@ -38,6 +38,37 @@ import agreement  # noqa: E402
 
 REAL_GIT = hive.git  # (git as the tool runs it, for a test that replaces it for one repository alone)
 
+
+# The Windows job (.github/workflows/tests.yml, "The person's machine", MSYS2's own Python): MSYS2's fork fails at times
+# with EAGAIN, « died waiting for dll loading, errno 11 », in a different test each run (seen six times in lots K and L,
+# each a test's subprocess.Popen raising BlockingIOError from Python's _fork_exec), and a rerun passes. The job runs its
+# tests one at a time, so no parallelism of its own is there to lower; the fork itself is tried again. There, and there
+# alone: a fork that failed so started no child, so nothing is done twice. A fork that fails inside a script the test
+# runs (bash's own) is not covered here: bash tries its forks again by itself.
+FORK_TRIES = 5
+
+
+def fork_retried(fork_exec, tries=FORK_TRIES, pause=0.5, sleep=time.sleep):
+    """fork_exec, tried again up to `tries` times in all, a growing pause between, when the fork fails with EAGAIN alone
+    (BlockingIOError); any other error, or the last try's, as it came."""
+    def retried(*args, **kwargs):
+        for attempt in range(1, tries + 1):
+            try:
+                return fork_exec(*args, **kwargs)
+            except BlockingIOError:
+                if attempt == tries:
+                    raise
+                sleep(pause * attempt)
+    retried.fork_retried = True
+    return retried
+
+
+if sys.platform.startswith(("msys", "cygwin")):
+    if hasattr(subprocess, "_fork_exec"):  # (Python 3.12 and later: subprocess's own name for _posixsubprocess.fork_exec)
+        subprocess._fork_exec = fork_retried(subprocess._fork_exec)
+    elif hasattr(getattr(subprocess, "_posixsubprocess", None), "fork_exec"):
+        subprocess._posixsubprocess.fork_exec = fork_retried(subprocess._posixsubprocess.fork_exec)
+
 NOW = "2026-11-12T12:00:00Z"
 LATER = "2026-11-12T13:00:00Z"  # an hour on: a deal recorded at NOW is still live
 DEALT = "2026-11-12T11:00:"  # the minute the tests' own deals are written at: an hour before NOW, each a second apart
@@ -28094,6 +28125,25 @@ class TestTheDoctorAndTheMembers(Base):
         said = run(clone)
         self.assertRegex(said, r"; [0-9]+ more ready on your machine, not yet published", "the clone was read")
         self.assertFalse(marker.exists(), "neither the clone's fsmonitor nor any hook of its ran")
+        # (The reading above runs rev-parse, for-each-ref and symbolic-ref, which fire neither: alone, it proves nothing (the
+        # lot L read). So: in a copy of that clone, a command that does fire them, git status (the fsmonitor) and update-ref
+        # (the reference-transaction hook), run plainly fires the plant; run through the helper progress_local reads the
+        # clone with (hive.git_raw, GIT_BASE) it fires nothing; and with either guard taken out of GIT_BASE, it fires.)
+        copy = Path(self.tmp.name) / "steered-copy"
+        shutil.copytree(clone, copy, symlinks=True)
+        fired = lambda: marker.exists() and (marker.unlink() or True)  # noqa: E731
+        for command in (("status", "--porcelain"), ("update-ref", "refs/heads/probe", "HEAD")):
+            with self.subTest(command=command[0]):
+                subprocess.run(["git", "-C", str(copy), *command], capture_output=True, timeout=60, env={**os.environ, "GIT_OPTIONAL_LOCKS": "1"})
+                self.assertTrue(fired(), "the plant fires for a plain git: the control")
+                hive.git_raw(copy, *command)
+                self.assertFalse(fired(), "the helper's git fires nothing")
+        for guard, command in (("core.fsmonitor=false", ("status", "--porcelain")), ("core.hooksPath=/dev/null", ("update-ref", "refs/heads/probe2", "HEAD"))):
+            with self.subTest(guard=guard):
+                at = hive.GIT_BASE.index(guard)
+                with mock.patch.object(hive, "GIT_BASE", hive.GIT_BASE[:at - 1] + hive.GIT_BASE[at + 1:]):
+                    hive.git_raw(copy, *command)
+                self.assertTrue(fired(), f"without {guard}, the helper's git fires the plant: that guard is what holds")
         # No published branch named (refs/remotes/origin/HEAD): unknown, never the clone's own HEAD taken for it.
         other = self.clone()
         behind(other)
@@ -33026,6 +33076,49 @@ print(json.dumps({"asked": path}))
         self.assertEqual(seen, [{}, {}], "no host, trace or certificate of the caller's reaches gh")
         self.assertEqual(len(self.asked()), 2, "an ASK line ended by a CR is the same question")
 
+    def test_what_the_two_ticks_and_hive_py_each_hold_is_held_equal(self):
+        """PR #175 fixed a copy that had drifted (the controller's askable). Every number, word, pattern and helper the two
+        ticks (due-tick.sh, controller-tick.sh) copy from each other or from hive.py, and the private check's words the
+        controller's tick takes, are held equal here: one changed alone fails this test."""
+        due_tick, controller = ((REGISTRY / "tools/hive" / name).read_text() for name in ("due-tick.sh", "controller-tick.sh"))
+        number = lambda name, text: int(re.search(rf"^{name}=([0-9]+)\b", text, re.M).group(1))  # noqa: E731
+        for name in ("ASK_ROUNDS", "ASK_MOST", "ANSWER_BYTES", "STALE_MINUTES"):
+            with self.subTest(name=name):
+                self.assertEqual(number(name, due_tick), number(name, controller))
+        self.assertEqual(number("ANSWER_BYTES", controller), hive.DUE_ANSWER_BYTES, "due's own bound on one answer")
+        for text in (due_tick, controller):
+            # (the ASK lines one call of due names, read by the tick: due names DUE_ASK_MOST at most)
+            self.assertEqual(re.findall(r"grep -a '\^ASK ' \"\$[a-z.]+\" \| head -n ([0-9]+)\)", text), [str(hive.DUE_ASK_MOST)])
+            # (the words of an answer's first line, as DueAnswers reads them)
+            self.assertEqual(set(re.findall(r"\bhow=([a-z]+)\b", text)), set(hive.DUE_HOWS))
+        self.assertEqual(int(re.search(r"grep -o ' --told ' \| wc -l \| tr -d ' '\)\" -lt ([0-9]+) \]", controller).group(1)), hive.DUE_TOLD_MOST,
+                         "the tick keeps no more told keys than due takes")
+        # (the key of a DUE line, in every script that reads one: due's own DUE_KEY)
+        key = hive.DUE_KEY.pattern.removesuffix(r"\Z")
+        for name in ("due-tick.sh", "controller-tick.sh", "controller-run.sh", "controller.sh", "signal.sh", "watchdog.sh"):
+            found = re.findall(r"\[a-z\]\[a-z-\]\{[0-9]+,[0-9]+\}:\[[^\]]*\]\{[0-9]+,[0-9]+\}", (REGISTRY / "tools/hive" / name).read_text())
+            with self.subTest(script=name):
+                self.assertTrue(found)
+                self.assertEqual(set(found), {key})
+        # (the helpers the two ticks share, byte for byte; take_lock and ask_github differ on purpose: the controller's
+        # waits a bound it is given, and kills gh's process group)
+        function = lambda name, text: re.search(rf"^{name}\(\) \{{.*?^\}}\n", text, re.M | re.S).group(0)  # noqa: E731
+        for name in ("move", "put_back", "remove", "refresh_lock", "give_lock", "askable", "sha256_of", "exec_bounded"):
+            with self.subTest(helper=name):
+                self.assertEqual(function(name, due_tick), function(name, controller))
+        # (the orders' values the tick takes again, after hive.py orders: the same, and alarm_hours within the same bounds)
+        taken = set(re.findall(r"\b([a-z_]+:[a-z]+)(?=[|)])", re.search(r'case "\$key:\$value" in.*?esac', controller, re.S).group(0)))
+        self.assertEqual(taken, {f"{key}:{value}" for key, values in hive.CONTROLLER_ORDERS.items() for value in values})
+        self.assertIn(f'[ "$value" -le {hive.CONTROLLER_ALARM[2]} ]', controller)
+        # (every word the private check's skeleton may say is one the tick takes: CHECK_PASSES, CHECK_FAILS, CHECK_CANNOTS)
+        skeleton = (REGISTRY / "tools/hive/private-check.sh").read_text()
+        lists = {kind: set(re.search(rf'^CHECK_{kind}="([a-z|-]+)"', controller, re.M).group(1).split("|")) for kind in ("PASSES", "FAILS", "CANNOTS")}
+        said = {kind: set(re.findall(rf"\bword {word} ([a-z-]+)", skeleton)) for kind, word in (("PASSES", "PASS"), ("FAILS", "FAIL"), ("CANNOTS", "CANNOT"))}
+        for kind in lists:
+            with self.subTest(words=kind):
+                self.assertTrue(said[kind])
+                self.assertLessEqual(said[kind], lists[kind], "a word the skeleton says that the tick would read as unreadable")
+
     def test_the_ticks_pattern_is_dues_own(self):
         """askable (the bash of both ticks, due-tick.sh and the controller's controller-tick.sh) and due_askable (hive.py) agree
         on the questions due asks and on others."""
@@ -37301,6 +37394,23 @@ if bare == repo and method == "GET":''')
         git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "a workflow")
         git("checkout", "--quiet", "main")
         self.assertIn("hive changes .github/ from main", self.launch()[2])
+        # (lot K's carried LOW: a change of .github/ no file's text shows, a mode alone, a gitlink, a link, is one all the same)
+        commit = lambda message: git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", message)  # noqa: E731
+        for how in ("mode", "gitlink", "link"):
+            with self.subTest(how=how):
+                self.make_clone(self.FILE)
+                git("checkout", "--quiet", "hive")
+                if how == "mode":
+                    git("update-index", "--chmod=+x", ".github/workflows/hive.yml")
+                elif how == "gitlink":
+                    git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},.github/module")
+                else:
+                    shutil.rmtree(self.clone / ".github")
+                    (self.clone / ".github").symlink_to("hive")  # (a target that is there: MSYS2's nativestrict links refuse any other)
+                    git("add", "-A")
+                commit(how)
+                git("checkout", "--quiet", "-f", "main")
+                self.assertIn("hive changes .github/ from main", self.launch()[2])
         self.make_clone(self.FILE)
         git("checkout", "--quiet", "hive-state")
         (self.clone / ".github/workflows").mkdir(parents=True, exist_ok=True)
@@ -37620,6 +37730,33 @@ class TestTheShards(unittest.TestCase):
         workflow = (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         count = int(re.search(r"^ +shard: \[([0-9, ]+)\]$", workflow, re.M).group(1).split(",")[-1])
         self.assertIn(f"HIVE_TEST_SHARD: ${{{{ matrix.shard }}}}/{count}", workflow)
+
+    def test_on_windows_a_fork_msys2_could_not_make_is_tried_again_and_nowhere_else(self):
+        """The Windows job's flake (lots K and L, six times): MSYS2's fork failing with EAGAIN in Python's _fork_exec. There a
+        fork that fails so is tried again, a growing pause between, five times in all; any other error at once."""
+        calls, pauses = [], []
+
+        def flaky(failures, error=BlockingIOError):
+            def fork_exec(*args, **kwargs):
+                calls.append((args, kwargs))
+                if len(calls) <= failures:
+                    raise error(11, "Resource temporarily unavailable")
+                return 4242
+            return fork_exec
+        self.assertEqual(fork_retried(flaky(2), sleep=pauses.append)("argv", close_fds=True), 4242)
+        self.assertEqual((len(calls), pauses, calls[-1]), (3, [0.5, 1.0], (("argv",), {"close_fds": True})), "the same arguments each time")
+        calls.clear()
+        with self.assertRaises(BlockingIOError):
+            fork_retried(flaky(9), sleep=pauses.append)()
+        self.assertEqual(len(calls), FORK_TRIES, "five tries, then the error as it came")
+        calls.clear()
+        with self.assertRaises(PermissionError):
+            fork_retried(flaky(1, PermissionError), sleep=pauses.append)()
+        self.assertEqual(len(calls), 1, "another error: no second try")
+        installed = getattr(getattr(subprocess, "_fork_exec", None), "fork_retried", False) \
+            or getattr(getattr(getattr(subprocess, "_posixsubprocess", None), "fork_exec", None), "fork_retried", False)
+        self.assertEqual(installed, sys.platform.startswith(("msys", "cygwin")), "on MSYS2 and Cygwin alone")
+        self.assertEqual(subprocess.run([sys.executable, "-c", "print(6 * 7)"], capture_output=True, text=True).stdout, "42\n")
 
 
 if __name__ == "__main__":
