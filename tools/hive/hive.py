@@ -582,6 +582,7 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "mode_change": "a file's mode changed",
     "protected_path": "a changed path is protected (CI, judge, agent instructions)",
     "path_outside_task": "a changed path is outside the task's files",
+    "copied": "the candidate makes the task's files exactly what another member's candidate the hive refused on this task made them",
     "binary": "a binary file changed",
     "too_many_files": "too many files changed",
     "too_large": "too many changed lines",
@@ -1947,14 +1948,17 @@ class Ledger:
         """The tasks a member was dealt and did not complete, by an ending that was its own: a candidate refused, or
         a deal left without one (its time ran out, or the member gave it back). What the hive's or the project's side
         caused (HIVE_SIDE_REASONS, an expiry at no fault of the member's) is not held against the task: the member's
-        work on it was not what failed. A task it completed is done and is dealt to nobody."""
+        work on it was not what failed. A task it completed is done and is dealt to nobody. Nor is a candidate short of its proof
+        alone (NEAR_REASONS): correct, and reaching the task's own figure, it is the member's working idea, which the
+        task may go back to it for; and no other member gains anything by copying it (process refuses « copied »)."""
         vain = set()
         for e in self.events:
             if e.get("member_id") != member_id:
                 continue
             if e.get("type") == "expired" and not e.get("fault"):
                 vain.add(e.get("task"))
-            elif e.get("type") == "verdict" and e.get("deal") and e.get("result") != "accepted" and e.get("reason") not in HIVE_SIDE_REASONS:
+            elif e.get("type") == "verdict" and e.get("deal") and e.get("result") != "accepted" and e.get("reason") not in HIVE_SIDE_REASONS \
+                    and e.get("reason") not in NEAR_REASONS:
                 vain.add(e.get("task"))
         return vain
 
@@ -5514,6 +5518,28 @@ def same_ledger(ledger, plan_):
 # Process: each candidate merged on a tip that moves, the same way in the judging step and in the writing step
 
 
+def changes_of(repo, tip, sha, task, limits):
+    """What a candidate itself makes of the task's files: the SHA-256 of the pairs (path, the object it leaves there;
+    nothing for a path it deletes), sorted, of the files it changed since it left the project's history (its merge base
+    with the tip), the task's files alone. The same work pushed by someone else, in a commit of their own, on the same
+    tip or on a later one, has the same; any other change has another. None when it changes none of the task's files,
+    or when its changes cannot be listed here (no history shared with the project, too many entries: derive says the
+    refusal)."""
+    base = git(repo, "merge-base", need_sha(tip), need_sha(sha), check=False)
+    if base.returncode != 0 or not is_sha(base.stdout.strip()):
+        return None
+    try:
+        changed = changed_entries(repo, tree_of(repo, base.stdout.strip()), tree_of(repo, sha), 4 * limits["files"] + 100)
+    except Refusal:
+        return None
+    pairs = sorted((path.encode("utf-8", "surrogateescape"), b"" if new_mode == "000000" else new_sha.encode("ascii"))
+                   for old_mode, new_mode, _, new_sha, path in changed
+                   if TREE_MODE not in (old_mode, new_mode) and in_task_files(path, task["files"]))
+    if not pairs:
+        return None
+    return hashlib.sha256(b"".join(path + b"\0" + blob + b"\n" for path, blob in pairs)).hexdigest()
+
+
 def derive(repo, tip, entry, task, config, instant):
     """Everything the hive derives from git about one candidate on one tip: the merged tree, the structure's
     figures and the commit that would be integrated. Raises Refusal."""
@@ -5662,6 +5688,14 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
     budget = config["limits"]["judgements_per_sweep"]
     outcomes, done, judged, halt, broken = [], set(ledger.done()), 0, False, False
     answered = ledger.ruled()
+    # What the refused candidates made of their task's files, as their lines keep it (changes_of): {(task, changes): the
+    # members whose candidate it was}: a copy refused as such is none of them (its author's work stays its author's). A line
+    # written before this rule keeps none, and matches nothing.
+    refused = {}
+    for e in ledger.events:
+        if e.get("type") == "verdict" and e.get("result") == "refused" and e.get("ruling") is None and isinstance(e.get("changes"), str) \
+                and e.get("reason") != "copied":
+            refused.setdefault((e.get("task"), e["changes"]), set()).add(e.get("member_id"))
     for entry in queue:
         member_id, admit = entry["member_id"], entry.get("admit")
         outcome = {"sha": entry["sha"], "login": entry["login"], "member_id": member_id, "repo_id": entry["repo_id"],
@@ -5701,6 +5735,12 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
                 raise Refusal("judge_retired")  # (before any judgement: the version's settings are not to be had)
             if halt or broken or judged >= budget:
                 continue  # not tried in this run; oldest deal first: it is first at the next
+            if not admit:
+                # What it makes of the task's files (changes_of), kept on its line; and refused when it is what another
+                # member's refused candidate on the same task made of them: that work is public, and its author's.
+                outcome["changes"] = changes_of(repo, tip, entry["sha"], task, config["limits"])
+                if outcome["changes"] is not None and any(other != member_id for other in refused.get((entry["task"], outcome["changes"]), ())):
+                    raise Refusal("copied")
             tree, figures, commit = derive(repo, tip, entry, task, config, instant)
             outcome.update(merged_tree=tree, commit=commit, figures=figures)
             verdict = verdict_of(entry, task, tip, tree, commit)
@@ -6355,7 +6395,8 @@ def verdict_event(outcome, instant, kind="verdict", hive=None):
              "member_id": outcome["member_id"], "repo_id": outcome["repo_id"], "sha": outcome["sha"],
              "result": outcome["result"], "judged": outcome["judged"], "model": outcome["model"], **({"hive": hive} if hive else {}),
              **({"judged_by": outcome["judged_by"]} if outcome.get("judged_by") else {}),
-             **({"signals": outcome["signals"]} if outcome.get("signals") and not outcome.get("admit") else {})}
+             **({"signals": outcome["signals"]} if outcome.get("signals") and not outcome.get("admit") else {}),
+             **({"changes": outcome["changes"]} if outcome.get("changes") and not outcome.get("admit") else {})}
     if outcome["result"] == "refused":
         event.update(reason=outcome["reason"], detail=outcome["detail"])
         if outcome["reason"] in MEASURED_REASONS or (outcome["reason"] == "judge_changed" and outcome.get("report")):

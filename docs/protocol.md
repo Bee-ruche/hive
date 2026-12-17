@@ -359,7 +359,7 @@ Each run, after the forks were read, in this order:
    accepted, then those who never had one, then the others; within each group, a draw.
 4. **The deal.** Each asker gets one task, drawn among the open tasks that nobody holds and that it takes by its
    tier. While two at least of those tasks are ones the member never held in vain (a candidate of its own
-   refused, a deal it left without one), the draw is among these alone: a task that failed in a member's hands
+   refused, a candidate short of its proof alone excepted, or a deal it left without one), the draw is among these alone: a task that failed in a member's hands
    goes first to another member, or waits. With fewer than two, the draw is among all of them: the rule narrows
    a draw, it never names a task. An ending that was the hive's or the project's doing is not held against the
    task, and what a member held in vain stays so. A probe is among them only for a member with an acceptance of its
@@ -494,6 +494,7 @@ it**: exactly what would land.
 | --- | --- |
 | `unrelated`, `too_many_commits`, `history_too_big`, `conflict`, `empty` | the branch does not come from the project, is too long, holds commits that together weigh more than the project allows (32 MiB, unless the project says otherwise, as git packs them on the project's tip, which is how the hive carries them: whatever a commit added on the way counts, even removed since), does not merge on the tip, or changes nothing |
 | `path_outside_task` | a changed path is not one of the task's files (a hard rule, not a warning) |
+| `copied` | the candidate makes the task's files exactly what a candidate of another member's, refused on the same task, made them (the files it changed since it left the project's history, and what it left in each: a commit of its own changes nothing of it). The refused work is public in its author's fork; it is not another member's to send. Refused before the judge, at its cost |
 | `protected_path` | a changed path is protected, **at any depth of the tree**: CI and editor automation (`.github/`, `.vscode/`, `.devcontainer/`…), what steers git (`.gitattributes`, `.gitmodules`), **agent instruction files and folders** (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/`, `.cursor/`…), the hive's files (`hive/` at the root), and what the project adds (its tests, its judge) |
 | `special_file`, `mode_change` | a symbolic link or submodule, an empty folder or a folder that is not, byte for byte, the one git writes for its entries (written by hand: an entry twice, entries out of order), a changed file mode |
 | `bad_path` | a path that is not plain printable ASCII, or a **new** name that is not an identifier: letters, digits, `. _ + -`, 64 characters at most per part, not starting with a dot or a dash, not ending with a dot |
@@ -1167,7 +1168,10 @@ The hive's files there:
   line written before this rule has no `report`; it stays valid, and whatever reads the ledger takes both. **A
   probe's answer** ("How a candidate is judged and integrated") is such a line, refused for `goal_not_met`, with one
   number more: `probe`, how many answers the probe asks, from 1 to 5. A hive at an older commit reads it as the
-  refusal it also is.
+  refusal it also is. A member's candidate the hive could list the changes of adds `changes`: the SHA-256 of
+  what it made of the task's files (each file it changed since it left the project's history, with the object it left
+  there), by which a later candidate of another member's that is the same work is refused (`copied`). A line without
+  it (written before this rule) stays valid, and matches nothing.
 
   **A verdict names the commit of the hive that judged it**, `hive`: the commit of `Bee-ruche/hive` the project's
   caller pins, which every job of the run checks is on the hive's main and runs ([hosting.md](hosting.md), "What

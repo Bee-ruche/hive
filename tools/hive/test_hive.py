@@ -1041,7 +1041,7 @@ class TestIntegration(Base):
                              {"type": "verdict", "result": "refused", "reason": reason, "judged": True, "detail": {},
                               "report": {"gain": 0.012, "outputs_compared": 12}, "member_id": member_id})
             self.assertEqual(sorted(line), sorted(["type", "at", "run", "task", "deal", "member_id", "repo_id", "sha", "result", "judged",
-                                                   "model", "reason", "detail", "report"]), "no login, no commit: nothing of a credit")
+                                                   "model", "reason", "detail", "report", "changes"]), "no login, no commit: nothing of a credit")
         self.assertNotRegex((self.w.state / "ledger.jsonl").read_text(), "ignore|Gain", "what the judge's answer held beside its listed figures")
         config, _, ledger = self.w.load()
         self.assertEqual([ledger.standing(member, hive.now(), config)[:2] for member in (101, 102)], [(2, "2026-11-12T14:00:00Z")] * 2,
@@ -1068,11 +1068,41 @@ class TestIntegration(Base):
         self.assertEqual(self.w.feed_file()["wait"], {}, "the feed tells the worker of no wait")
         self.assertEqual((self.w.feed()["toy-0004"]["status"], self.w.feed()["toy-0004"]["refused_for"]), ("open", {"not_proven": 1}))
         self.assertIn("is missing or did not come out beyond the measure's noise", hive.REASONS["not_proven"])
-        self.w.fork("bob", 102).submit("toy-0004")
+        self.w.fork("bob", 102).submit("toy-0004", content=LIB.replace("return 0;", "return 0; /* bob */"))  # (his own work: the same would be a copy)
         for gain, sure in ((0.012, 1), ):
             self.assertEqual(self.one(self.w.run(judge(gain, sure)))["reason"], "goal_not_met", "the task's own figure is short")
         config, _, ledger = self.w.load()
         self.assertEqual(ledger.standing(102, hive.now(), config)[:2], (2, "2026-11-12T14:00:00Z"))
+
+    def test_another_members_copy_of_a_refused_candidate_is_refused_and_its_author_may_send_it_again(self):
+        """A refused candidate stays public in its author's fork. Another member dealt the task later who sends the same
+        work (what it makes of the task's files), in a commit of its own on the project's tip as it is then, is refused
+        (« copied »), before the judge and at its cost. A candidate short of its proof alone is not held against its
+        author's draw, and the author may send its own work again."""
+        def judge(*a):
+            return {**judge_by_content(*a), "report": {"gain": 0.05, "sure_gain": 0, "outputs_compared": 12}}  # (short of its proof)
+
+        work = LIB + "/* FAST alice's idea */\n"
+        self.alice.submit("toy-0004", content=work)
+        self.assertEqual(self.one(self.w.run(judge))["reason"], "not_proven")
+        line, = self.w.events()
+        self.assertRegex(line["changes"], r"\A[0-9a-f]{64}\Z")
+        self.w.upstream_commit("src/moved.c", "int moved;\n")  # the project moves on meanwhile
+        bob = self.w.fork("bob", 102)
+        copy = bob.fresh("hive/submit/toy-0004").submit("toy-0004", content=work)
+        seen = self.one(self.w.run(judge))
+        self.assertEqual((seen["sha"], seen["result"], seen["reason"], seen["judged"]), (copy, "refused", "copied", False))
+        self.assertEqual(len(judge_by_content.seen), 1, "no judgement spent on the copy")
+        self.assertEqual(self.w.events()[-1]["changes"], line["changes"], "the same work")
+        config, _, ledger = self.w.load()
+        self.assertEqual((ledger.standing(102, hive.now(), config)[1], ledger.held_in_vain(102), ledger.held_in_vain(101)),
+                         ("2026-11-12T14:00:00Z", {"toy-0004"}, set()), "the copy costs its sender; the author's work is not held in vain")
+        mine = self.alice.fresh("again").submit("toy-0004", content=work)  # its author, dealt the task again
+        seen = self.one(self.w.run(judge))
+        self.assertEqual((seen["sha"], seen["reason"], seen["judged"]), (mine, "not_proven", True), "its own work: judged again")
+        other = bob.fresh("hive/submit/toy-0004-2").submit("toy-0004", content=work + "/* bob's own */\n")
+        self.assertEqual(self.one(self.w.run(judge))["sha"], other)
+        self.assertNotEqual(self.w.events()[-1].get("reason"), "copied", "other work is judged as any")
 
     def test_what_is_short_of_a_proof_alone(self):
         """The goal's own figure within its bounds, every further condition that is not a proof met, and a proof the
@@ -19402,7 +19432,7 @@ class TestProbes(Base):
                          {"result": "refused", "reason": "goal_not_met", "probe": 1, "judged": True,
                           "report": {"gain": 0.0, "sure_gain": 0, "outputs_compared": 12}, "member_id": 101})
         self.assertEqual(sorted(line), sorted(["type", "at", "run", "task", "deal", "member_id", "repo_id", "sha", "result", "judged",
-                                               "model", "reason", "detail", "report", "probe"]), "no login, no commit, no text of the member's")
+                                               "model", "reason", "detail", "report", "probe", "changes"]), "no login, no commit, no text of the member's")
         self.assertEqual(self.w.tip(), start, "nothing is integrated")
         config, tasks, ledger = self.w.load()
         self.assertNotIn("toy-0006", ledger.done(), "an answer from a member with no acceptance of its own completes nothing")
