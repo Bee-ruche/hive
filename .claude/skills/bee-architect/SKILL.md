@@ -269,7 +269,10 @@ watchdog, the pin, the pause, the opening, `<published>` brought into `<branch>`
 a fork's branch `hive` forbids). `settings.sh` leaves `hive-pr/**` out of its ruleset « hive: other branches », as it
 leaves out `publish/*` and `cutter/*`, so that such a push needs no bypass; `launch.sh` lifts the pause from
 `hive-pr/unpause`. A project whose rulesets were set before that exclusion (the doctor's line `rulesets-branches` names
-`hive-pr/**`) gets the person's `settings.sh` again (section 6) before your first such push.
+`hive-pr/**`) gets the person's `settings.sh` again (section 6) before your first such push. Any account that may write
+to the repository may also push to `hive-pr/**`, so every merge command you give the person for such a pull request
+names the head you showed them: `! gh pr merge <n> --repo <PROJECT> --merge --delete-branch --match-head-commit <that head>`.
+A head that moved since you showed its diff is shown again before any merge.
 
 If you hold tools that reach the architect's personal data or other projects (mail, calendar, documents, other
 repositories), use none of them.

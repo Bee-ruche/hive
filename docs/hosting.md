@@ -770,7 +770,8 @@ the default one is another, as after a first push GitHub refused but for `hive-s
 to the published one; a ruleset « hive: other branches » (every branch but the published one, the hive's branch,
 `hive-state`, `publish/*`, `cutter/*`, `revert/*` (the controller's revert), the owner's own `hive-own/**` and
 `hive-pr/**` (the branches the architect's guide and `launch.sh` push for their own pull requests, so that none goes
-through the admin's bypass): their
+through the admin's bypass; any account with the write role may push there too, so the guide merges such a pull request
+only at the head it showed, `--match-head-commit`): their
 creation, update and deletion
 restricted, the Repository admin role in its bypass list; on a personal repository the bypass list takes roles alone,
 so it is that role, not an account); « hive: the hive's branches » (the hive's branch and `hive-state`: no force-push,

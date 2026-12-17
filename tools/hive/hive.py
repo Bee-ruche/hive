@@ -13557,18 +13557,23 @@ def doctor_rulesets(out, seen):
             unread.append(f"the ruleset {entry['id']} names branches by a class ([...]), which the doctor does not read")
             continue
         name = safe_text(str(ruleset.get("name", entry["id"])))[:80]
-        # (the branches one ruleset covers, said once for it: a line of LINE_MOST holds three kinds and their remedy)
+        # (the branches one ruleset covers, said once for it, whatever it holds; the remedy leads the line, so that a line cut
+        # at LINE_MOST, with long names or several rulesets, still says what to do)
         covered = [f"{branches} ({maker}'s)" for branches, ref, maker in HIVE_MADE_BRANCHES
                    if any(ruleset_names(p, ref) for p in include) and not any(ruleset_names(p, ref) for p in exclude)]
         if covered:
-            said = [f"restricts the {' and '.join(blocks)} of {', '.join(covered)}"] if blocks else []
-            said += [f"holds rules the doctor does not read on {', '.join(covered)}: {', '.join(safe_text(kind) for kind in others)}"] if others else []
-            found.append(f"\"{name}\" " + " and ".join(said))
+            kinds = ", ".join(safe_text(kind) for kind in others)
+            if blocks:
+                said = f"restricts the {' and '.join(blocks)} of {', '.join(covered)}" + (f", and holds rules the doctor does not read there: {kinds}"
+                                                                                         if others else "")
+            else:
+                said = f"holds rules the doctor does not read on {', '.join(covered)}: {kinds}"
+            found.append(f"\"{name}\" {said}")
     if found:
-        out.say("NOTE", "rulesets-branches", "; ".join(found) + ": GitHub refuses the branch the hive's tool makes, unless the account that "
-                "makes it is in that ruleset's bypass list, which GitHub shows its admins alone (the doctor cannot see it, and says this "
-                "line while the rule covers them). Leave " + ", ".join(f"refs/heads/{branches}" for branches, _, _ in HIVE_MADE_BRANCHES)
-                + f" out of that ruleset ({WHO_PUSHES})")
+        out.say("NOTE", "rulesets-branches", "Leave " + ", ".join(f"refs/heads/{branches}" for branches, _, _ in HIVE_MADE_BRANCHES)
+                + f" out of these rulesets ({WHO_PUSHES}): " + "; ".join(found) + ". GitHub refuses those branches unless the account that "
+                "makes them is in the ruleset's bypass list, which only its admins see (the doctor cannot, and says this line while the rule "
+                "covers them)")
     for said in unread:
         out.say("CANNOT", "rulesets-branches", said)
     if not found and not unread:
