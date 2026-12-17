@@ -31341,6 +31341,26 @@ class TestWhatIsDue(Base):
             code, lines = self.due("--daily")
         self.assertNotIn(("CANNOT", "doctor"), [(word, item) for word, item, _ in self.items(lines)], "a repository's setting needs an account")
 
+    def test_the_daily_doctor_asks_no_address_offline_and_its_checks_keep_the_lines_shape(self):
+        """due --offline --daily: the doctor asks no address either. A check whose name holds a space (« needs-fetch
+        <name> ») is said in the shape of a field's value, and the names of several checks not seen are joined by « + »:
+        every line keeps the shape the signal and the tick read (the due helper holds each to it)."""
+        self.quiet_project()
+        given = []
+
+        def reading(args, project, repo, listed, out=None):
+            given.append(args.network)
+            out.say("WRONG", "needs-fetch data.bin", "another SHA-256")
+            out.say("CANNOT", "needs-fetch other.txt", "not reached")
+            out.say("CANNOT", "caller", "not read today")
+            return False
+        with mock.patch.object(hive, "doctor", reading):
+            lines = self.due("--daily")[1]
+            self.due("--daily", offline=True)
+        self.assertEqual(given, [True, False], "with --network, but offline")
+        self.assertIn(("DUE", "doctor", {"key": "doctor:needs-fetch:data.bin:wrong", "check": "needs-fetch:data.bin", "word": "WRONG"}), self.items(lines))
+        self.assertIn(("CANNOT", "doctor", {"cannot": "2", "checks": "caller+needs-fetch:other.txt"}), self.items(lines))
+
     def test_a_quiet_project_ends_with_zero_and_asks_github_two_questions(self):
         self.quiet_project()
         code, lines = self.due()

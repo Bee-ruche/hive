@@ -16000,12 +16000,17 @@ def due_daily(out, args, project, repo):
     """--daily, the items the controller's tick adds once a day (docs/controller.md): each MISSING or WRONG of the
     doctor's own whole reading, with --network (DUE doctor, one line a check: the doctor says what to mend), the day's
     report (DUE report), and a new measure once DUE_MEASURE_EVERY more acceptances were made (DUE measure, its key the
-    count of acceptances rounded down to that step: told once, it waits for the next step)."""
+    count of acceptances rounded down to that step: told once, it waits for the next step). With --offline, the doctor reads no
+    address either: the checks that need one are said as not seen. A check's name is said in the shape of a field's value
+    (« needs-fetch <name> » as needs-fetch:<name>), the names of several joined by « + »."""
+
+    def named(check):
+        return re.sub(r"[^A-Za-z0-9._-]+", ":", check)
     at, quiet, seen = now(), DueQuiet(), Seen(repo, project, args.registry)
     found, printed, stopped = DueQuiet(), sys.stdout, None
     try:
         with open(os.devnull, "w", encoding="utf-8") as sys.stdout:  # (a check that prints of its own: never one of due's lines)
-            doctor(argparse.Namespace(network=True, planned=None, registry=args.registry), project, repo, settings_list(args.registry), out=found)
+            doctor(argparse.Namespace(network=not args.offline, planned=None, registry=args.registry), project, repo, settings_list(args.registry), out=found)
     except Exception as error:  # (a reading: whatever stops it is said, never taken for nothing to mend)
         stopped = type(error).__name__
     finally:
@@ -16017,12 +16022,12 @@ def due_daily(out, args, project, repo):
         # retried by the hour, which would spend GitHub's sixty questions an hour again)
         unseen = sorted({check for word, check in found.said if word == "CANNOT"} - {check for check, _ in REPOSITORY_SETTINGS} - {"rulesets-branches"})
         if unseen:
-            out.say("CANNOT", "doctor", [("cannot", len(unseen)), ("checks", ",".join(unseen))], "checks the doctor could not see today (GitHub's answers with no "
+            out.say("CANNOT", "doctor", [("cannot", len(unseen)), ("checks", "+".join(named(check) for check in unseen))], "checks the doctor could not see today (GitHub's answers with no "
                     "account, a file it could not read): the day is not read; the tick reads it again an hour later")
         failing = sorted({(check, word) for word, check in found.said if word in ("MISSING", "WRONG")})
         for check, word in failing[:DUE_SAME_MOST]:
-            out.say("DUE", "doctor", [("check", check), ("word", word)], "the doctor finds the project lacks or holds wrongly what this check "
-                    "reads: run the doctor, mend what is the project's own, tell the person what is theirs", key=f"doctor:{check}:{word.lower()}")
+            out.say("DUE", "doctor", [("check", named(check)), ("word", word)], "the doctor finds the project lacks or holds wrongly what this check "
+                    "reads: run the doctor, mend what is the project's own, tell the person what is theirs", key=f"doctor:{named(check)}:{word.lower()}")
         if len(failing) > DUE_SAME_MOST:
             out.say("NOTE", "doctor", [("more", len(failing) - DUE_SAME_MOST)], "more checks MISSING or WRONG: the doctor lists them all")
     day = at.date().isoformat()
@@ -21082,7 +21087,7 @@ def main(argv=None):
     p.add_argument("--offline", action="store_true", help="ask GitHub's API nothing: no window, no pull request, no run read (what the "
                                                           "clone alone says)")
     p.add_argument("--daily", action="store_true", help="the controller's daily items too: the doctor's MISSING and WRONG (it asks with "
-                                                        "no account), the day's report, a new measure every 10 acceptances")
+                                                        "no account, and nothing with --offline), the day's report, a new measure every 10 acceptances")
     p.add_argument("--answers", help="a folder of GitHub's answers the tick's host asked with its own gh (tools/hive/due-tick.sh --gh): "
                                      "due reads them and asks GitHub nothing; a question not answered yet is a CANNOT and an ASK line")
     p.set_defaults(run=cmd_due)
