@@ -39,6 +39,10 @@ NEVER_ALLOWED = frozenset({
     # Every way to run another program in the measured one's place, and to change a file's permissions (a descriptor's,
     # through /proc/self/fd).
     "execle", "execvpe", "execveat", "fexecve", "posix_spawnp", "clone3", "chmod", "fchmod", "fchmodat", "lchmod",
+    # The clock's other readings (the processor time, C11's, the old one), and what waits on descriptors or for a signal
+    # (their fortified spellings, _FORTIFY_SOURCE's, too).
+    "clock", "timespec_get", "timespec_getres", "ftime", "poll", "ppoll", "__poll_chk", "__ppoll_chk", "select", "pselect",
+    "pause", "sigsuspend",
 })
 
 # Functions of the libc a computing library may call without changing anything in the measurement: memory and strings.

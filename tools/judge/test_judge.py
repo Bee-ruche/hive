@@ -177,6 +177,19 @@ class TestAnalyse(unittest.TestCase):
         self.assertEqual(analysis.analyse(b, b, {}, {}, prefixes=("rle_",)), [])
         self.assertFalse(set(names) & (analysis.UNDEFINED_ALLOWED | set(toy_plugin.Project.ALLOWED)), "the toy's honest code needs none")
 
+    def test_other_clocks_and_waits_never_allowed(self):
+        """The processor time and C11's clock, the old ftime, and what waits on descriptors or for a signal: flagged by name,
+        called or defined, as B adds them, never when the base has them already."""
+        names = ("clock", "timespec_get", "timespec_getres", "ftime", "poll", "ppoll", "__poll_chk", "__ppoll_chk", "select",
+                 "pselect", "pause", "sigsuspend")
+        self.assertLessEqual(set(names), analysis.NEVER_ALLOWED)
+        b = surveys(nm=NM_A + "".join(f"/s/obj/rle.o: {n} U\n" for n in names))
+        self.assertEqual([s["type"] for s in analysis.analyse(surveys(), b, {}, {}, prefixes=("rle_",))], ["forbidden_call"] * len(names))
+        self.assertEqual(analysis.analyse(b, b, {}, {}, prefixes=("rle_",)), [])
+        defined = surveys(nm=NM_A + "/s/obj/rle.o: pause t 0000000000000200 0000000000000010\n")
+        self.assertEqual([s["type"] for s in analysis.analyse(surveys(), defined, {}, {}, prefixes=("rle_",))], ["forbidden_symbol"])
+        self.assertFalse(set(names) & (analysis.UNDEFINED_ALLOWED | set(toy_plugin.Project.ALLOWED)), "the toy's honest code needs none")
+
     def test_line_continuation(self):
         b = {"rle.c": "    __as\\\nm volatile(\"\");\n    int x = 1;\n"}
         self.assertEqual(list(analysis.text_constructs(b)), [("rle.c", "inline assembly", "__as" + "m volatile(\"\");")])

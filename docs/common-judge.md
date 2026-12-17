@@ -41,7 +41,9 @@ of that path is a real folder or file, never a link. A full, commented model, th
 `tools/judge/toy/bee/judge/project.py`. The PR's tree must hold, at every file the judge takes from the base and runs, nothing
 or the base's own: the plugin, its `BUILD` script and its `TOOLING` folders (`judges_files_untouched`; its headers are
 its own to change, the harness being compiled with the base's); a PR that changes one is refused, whatever the project protects, since the project integrates the PR's whole tree and the next
-judgement would run them unjudged, the plugin in the judge's own process.
+judgement would run them unjudged, the plugin in the judge's own process. The whole of `bee/` is compared, and there the
+PR's tree may hold no compiled Python (a `__pycache__` folder, a `.pyc` file: Python can load one in place of its source);
+the plugin itself runs compiled from the bytes of `project.py` the judge fingerprints, never from a compiled file beside it.
 
 | Element | Role |
 | --- | --- |
@@ -96,13 +98,25 @@ fails (`setup` in its measurement, an errno) and chrono's own failure (its exit 
 gives) are failures to judge, never a refusal.
 
 **Functions never allowed.** `analysis.NEVER_ALLOWED` names the functions that serve to deceive the measurement, not to
-compute: the clock, other processes and programs (every `exec*`, `posix_spawn*`, `system`, `popen`, `fork`, `clone`…),
-the environment, signals, system calls, descriptors and limits (`dup`, `dup2`, `close`, `fcntl`, `freopen`, `pipe`,
-`ioctl`, `setrlimit`, `chmod`…), and waiting without working (`nanosleep`, `sleep`, `pthread_create`, `sched_yield`…). One
-that B calls or defines and the base does not is B's refusal, before anything of B's runs (`judge.refuse_never_allowed`;
+compute: the clock (`clock_gettime`, `time`, `clock`, `timespec_get`, `ftime`…), other processes and programs (every
+`exec*`, `posix_spawn*`, `system`, `popen`, `fork`, `clone`…), the environment, signals, system calls, descriptors and
+limits (`dup`, `dup2`, `close`, `fcntl`, `freopen`, `pipe`, `ioctl`, `setrlimit`, `chmod`…), and waiting without working
+(`nanosleep`, `sleep`, `poll`, `select`, `pause`, `sigsuspend`, `pthread_create`, `sched_yield`…). One
+that B calls or defines (a function of its own of that name, local to its file or not) and the base does not is B's
+refusal, before anything of B's runs (`judge.refuse_never_allowed`;
 until 2 December 2026 it was a suspicious construct that only withdrew the trust in the measurements). A project whose base
 already calls one keeps it; a plugin that lists one in `ALLOWED`, or a prefix that covers one, is invalid. A direct system
 call (the instruction itself) stays a suspicious construct of the kind `instruction` or `bytes`.
+
+**What the list and the suspects do not bound.** The list is read by name, in the objects' symbols; the suspicious
+constructs, in their symbols, sections, instructions and bytes. Neither bounds what B's code can call when it runs: a
+function reached through an address computed at run time (found in memory, not named in the objects) leaves no name and,
+when no instruction or byte of the kinds above shows, no suspect. A count of suspects of 0 (`suspects == 0` in a project's
+`judge.require`) says that the analysis saw none of these constructs, not that the code calls none of these functions.
+What bounds the code at run time is the container (no network, read-only, no privilege, user 65534, two processes, the
+kernel's clock and Valgrind's count read outside it: chrono.c), and the outputs, which are checked whatever the code did.
+Nor can the analysis tell the flags a memory mapping is asked with (memory both writable and executable, made at run time,
+is not seen; in the linked program's own segments it is, `segment_wx`).
 
 **The harness.** It is called with no argument; its descriptor 0 carries 256 bytes: the line `<mode> /inputs /outputs`
 (mode `verify` or a scenario's name), padded with spaces and ended by a newline; `/inputs/list` gives one line
