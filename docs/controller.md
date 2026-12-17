@@ -215,9 +215,10 @@ Register-ScheduledTask -TaskName "hive <owner>__<name>" -Action $action -Trigger
 
 The trigger names no `-RepetitionDuration`, on purpose: left out, the repetition has no duration, which the Task
 Scheduler reads as « indefinitely » (Windows PowerShell 5.1 on Windows 11 builds it with an empty `Duration`; a task whose
-time trigger repeats with no duration was seen ticking for weeks on Windows 11). Never `-RepetitionDuration
-([TimeSpan]::MaxValue)`: it writes `P99999999DT23H59M59S`, which Windows 10 and 11 are reported to refuse when the task
-is registered (not tried here: no task was registered to check it). It runs while the person
+time trigger, started once, repeats every 20 minutes with no duration was seen still ticking 17 days later on Windows
+11). Never `-RepetitionDuration ([TimeSpan]::MaxValue)`: it writes `P99999999DT23H59M59S`, which `Register-ScheduledTask`
+is reported to refuse on Windows Server 2016 and later (« The task XML contains a value which is incorrectly formatted
+or out of range »; forum reports, not tried here). It runs while the person
 is signed in to Windows, in a console with no window (below, "The Task Scheduler"). What
 stops it: Windows asleep or off, the person signed out, and WSL shut down while a tick runs (`wsl --shutdown`, an
 update of WSL or of Windows), whose next tick starts it again; under cron, also WSL stopped when idle. The watchdog's
@@ -279,7 +280,8 @@ the last ticks and says first, and once in `.replies`. (A simulated trial's firs
 logged in »: the sign-in lived only in the shell's variable.) Until the person signs it in, every session would fail so:
 after one, the tick still runs at the pace, but the next session is woken half an hour later at the earliest, then an
 hour after the second, two after the third, and four after each one after that (`SIGNEDOUT_FIRST` and
-`SIGNEDOUT_MOST` in `controller-run.sh`; each wait from the last one's end). A run held back wakes no session, ends with
+`SIGNEDOUT_MOST` in `controller-run.sh`; each wait from the last one's end, the session then woken at the first tick
+past it, up to one pace later). A run held back wakes no session, ends with
 11 and writes one line in the journal (« run (not woken: its AI was not signed in … ») and nothing in `.replies`; a
 session refused again after its wait writes its journal's line, and `.replies` is not told again. The count is kept in
 `<owner>__<name>.signedout` (the sessions in a row, the last one's time, the digest): the first session that is not
