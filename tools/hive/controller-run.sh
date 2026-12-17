@@ -208,10 +208,11 @@ main() {
   fi
   # (a headless AI not signed in where the scheduler runs it, its sign-in only a variable of the person's terminal, which a
   # scheduler does not give, ends in error at once and says so: a failed run, said in fixed words, never a quiet one. A
-  # simulated trial of 17 December 2026: the first cron tick's session said « Not logged in »)
+  # simulated trial of 17 December 2026: the first cron tick's session said « Not logged in ». Its last line or its errors
+  # alone: a told line of a session that did its work names no sign-in of its own)
   signedout=0
   if [ "$code" != 0 ] && [ "$timed_out" = 0 ] && [ "$noshell" = 0 ] \
-    && { head -c 4096 "$base.reply"; head -c 4096 "$base.reply-err"; } 2> /dev/null | grep -a -q -i -E 'not logged in|please run /login|invalid api key|not signed in'; then
+    && { printf '%s\n' "$last"; head -c 4096 "$base.reply-err"; } 2> /dev/null | grep -a -q -i -E 'not logged in|please run /login|invalid api key|not signed in'; then
     signedout=1
   fi
   # The session's journal and the keys it told, from its last line (JOURNAL <key> <word>; ..., or JOURNAL none), held to its
@@ -289,11 +290,12 @@ main() {
       head -n 60 "$base.role-errors.told"
       rm -f "$base.role-errors.told"
     fi
-    printf '%s\n' "$reply" | head -n 200 | cut -c1-500
+    # (a session not signed in did nothing: none of its words kept, an error that may print a key left out)
+    [ "$signedout" = 1 ] || printf '%s\n' "$reply" | head -n 200 | cut -c1-500
     # (what the session wrote on its errors, apart: never its reply's last line)
-    [ ! -s "$base.reply-err" ] || { echo "(on its errors:)"; head -c 20000 "$base.reply-err" | head -n 20 | cut -c1-500; }
+    [ "$signedout" = 1 ] || [ ! -s "$base.reply-err" ] || { echo "(on its errors:)"; head -c 20000 "$base.reply-err" | head -n 20 | cut -c1-500; }
     [ "$noshell" = 0 ] || echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")"
-    [ "$signedout" = 0 ] || echo "(its AI is NOT SIGNED IN where the scheduler runs it, and did nothing: sign it in once, in a terminal of yours, as the account the scheduler runs as (for Claude: claude auth login), so that its sign-in is kept on disk; never a token in an environment variable, the entry or a file: docs/controller.md, \"The schedule\")"
+    [ "$signedout" = 0 ] || echo "(its AI is NOT SIGNED IN where the scheduler runs it, and did nothing: sign it in once, in a terminal of yours, as the account the scheduler runs as (for Claude: claude auth login), so that the AI keeps its sign-in itself; never a token in an environment variable, the entry or a file: docs/controller.md, \"The schedule\")"
     [ "$noshell" = 1 ] || [ "$signedout" = 1 ] || [ "$journal_ok" = 1 ] || echo "(its last line was no JOURNAL line of its shape: no item was told, and each wakes the session again; after two sessions in a row that queued no key, the next waits an hour, then longer)"
     [ -z "$dropped" ] || echo "(not held: $dropped)"
     [ ! -f "$base.replies" ] || [ -L "$base.replies" ] || cat "$base.replies"

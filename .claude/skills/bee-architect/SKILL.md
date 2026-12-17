@@ -1396,10 +1396,10 @@ install it.
      (the hive's settings file's, and the tick's own, which that file leaves out), no other.
 
    **Before the entry is installed, the AI's own sign-in.** A headless AI under a scheduler sees none of the terminal's
-   environment: it needs a sign-in stored on disk, made once by the person in a terminal of theirs, as the account the
+   environment: it needs a sign-in the AI keeps itself (a file of the account; on macOS, its Keychain), made once by the person in a terminal of theirs, as the account the
    scheduler runs as (for Claude, `claude auth login`; in WSL, inside the distribution), never a token in an environment
    variable (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`: a scheduler does not give it), and never a token written into
-   the entry, a file of the project, the config or a log. Give them, for that same terminal, `env -u
+   the entry, a file of the project, the config or a log. Give them, for that same terminal (a bash one: Git Bash or WSL on Windows), `env -u
    CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY claude auth status --text`, which says whether the sign-in holds without
    those variables (`docs/controller.md`, "The AI signed in, for the scheduler").
 

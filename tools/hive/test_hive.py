@@ -19714,7 +19714,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
         the published branch or the hive's, chains two merges in their order, and reads the rulesets with --network."""
         for name in (".claude/skills/bee-architect/SKILL.md", ".claude/skills/bee-cutter/SKILL.md", "docs/architect.md", "docs/controller.md",
                      "docs/hosting.md", "docs/settings-guide.md"):
-            for command in re.findall(r"gh pr merge[^`]*", self.flat(name)):
+            for command in (part for found in re.findall(r"gh pr merge[^`]*", self.flat(name)) for part in found.split("&&") if "gh pr merge" in part):
                 self.assertIn("--match-head-commit", command, (name, command))
         guide = self.flat(".claude/skills/bee-architect/SKILL.md")
         for said in ("Every pull request you open, whatever it changes", "the tasks or the backlog, a revert",
@@ -35696,7 +35696,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         digest = self.digest()
         misses = self.dir / "bee-ruche__toy.unjournaled"
         for more in ({"FAKE_AI_SAY": "Not logged in - Please run /login", "FAKE_AI_CODE": "1"},
-                     {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "Invalid API key - Please run /login\n", "FAKE_AI_CODE": "1"},
+                     {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "Invalid API key sk-ant-api03-SECRETSECRET - Please run /login\n", "FAKE_AI_CODE": "1"},
                      {"FAKE_AI_SAY": "JOURNAL backlog:4:1 told\nError: not signed in", "FAKE_AI_CODE": "1"}):
             with self.subTest(more=more):
                 code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more=more)
@@ -35708,10 +35708,12 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                 replies = self.file("replies").split("\n== ")[0]
                 self.assertIn("(its AI is NOT SIGNED IN where the scheduler runs it, and did nothing: sign it in once", replies)
                 self.assertNotIn("(its last line was no JOURNAL line", replies)
+                self.assertNotIn("SECRETSECRET", replies, "none of the words of a session that did nothing")
                 self.assertFalse((self.dir / "bee-ruche__toy.told-new").exists(), "nothing told by a session that did nothing")
                 self.assertFalse(misses.exists(), "not counted among the sessions that queued no key")
         for more, want in (({"FAKE_AI_SAY": "Told: the backlog runs low.", "FAKE_AI_CODE": "1"}, 1),
-                           ({"FAKE_AI_SAY": "Told: someone must run /login on their own machine.\nJOURNAL none"}, 0)):
+                           ({"FAKE_AI_SAY": "Told: someone must run /login on their own machine.\nJOURNAL none"}, 0),
+                           ({"FAKE_AI_SAY": "Told: someone is not signed in on their own machine.\nJOURNAL none", "FAKE_AI_CODE": "1"}, 1)):
             with self.subTest(more=more):
                 code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more=more)
                 self.assertEqual(code, want, "an AI's other error keeps its code; a session that ended well is never read as signed out")

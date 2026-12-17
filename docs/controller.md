@@ -263,8 +263,9 @@ GitHub notifies.
 terminal: a headless AI signed in there only by a variable (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`) is not
 signed in under the scheduler. Before the entry is installed, the person signs the AI in once, in a terminal of theirs,
 as the account the scheduler runs as (for Claude, `claude auth login`; in WSL, inside the distribution), which keeps the
-sign-in on disk; `env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY claude auth status --text`, in that terminal, says
-whether it holds without the variables. Never a token in an environment variable of the entry, nor in the entry, the
+sign-in where the AI keeps it (a file of the account; on macOS, its Keychain); `env -u CLAUDE_CODE_OAUTH_TOKEN -u
+ANTHROPIC_API_KEY claude auth status --text`, in that terminal (a bash one: Git Bash or WSL on Windows, never PowerShell),
+says whether it holds without the variables. Never a token in an environment variable of the entry, nor in the entry, the
 config, a file of the project, or a log. When the session's AI ends in error and says it is not signed in,
 `controller-run.sh` ends with 2 and says so in fixed words: on the journal's line, which `controller.sh show` prints with
 the last ticks and says first, and in `.replies`. (A simulated trial's first cron tick, 17 December 2026, found « Not
