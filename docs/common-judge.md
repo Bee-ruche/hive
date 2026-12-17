@@ -326,7 +326,10 @@ its builds. The containers of the judge's own commands (builds, surveys, chrono'
 compilation) run under `timeout -s KILL`, inside, 30 seconds after their bound (`container.GRACE`), and each execution
 under chrono's own clock: none outlives its bound if the judge is killed. The hive runs the judge in a session of its own,
 its containers under a label of its own (`BEE_JUDGE_LABEL`); past its time it sends SIGTERM, kills the session a minute
-later, and removes any container under that label.
+later, and removes any container under that label. Whatever stops the judge outside its own ways out (a signal that comes
+while it is already stopping on a refusal or an error, an interruption, an exit of another code) ends with code 2 and a
+report that says 2 (`judge.exit_status`): never the 1 of an exception left uncaught, which report.py would publish as a
+refusal.
 
 **Declared history.** A plugin may read files of the project frozen at an old commit by their git id (a corpus of the
 project as it was): judging refuses any git transport (`GIT_ALLOW_PROTOCOL`), so those commits are in the base's repository

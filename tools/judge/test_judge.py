@@ -2772,6 +2772,41 @@ class TestBounds(unittest.TestCase):
             self.assertEqual(json.load(f)["judge"], {"code": 1, "outcome": "refusal", "machine_failure": False, "reason": "judge: REFUSAL: B"})
         self.assertEqual([report.publish(path, c)["code"] for c in "012"], ["2", "1", "2"])
 
+    def test_whatever_escapes_the_judges_ways_out_is_a_failure_to_judge_with_its_report(self):
+        """judge.exit_status: a refusal is 1 with its report; a signal's OutOfTime raised as the refusal's way out begins
+        (before its stopping()), an interruption, an exit of another code: 2, and a report that says 2, so that report.py
+        publishes 2 and never the refusal; argparse's own exits (0, 2) stay what they are, with no report."""
+        path = os.path.join(self.dir, "results", "judge.json")
+
+        def ended(raised, stopped=None):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(path)
+            with mock.patch.object(judge, "main", side_effect=raised), mock.patch.object(judge, "stopping", side_effect=stopped), \
+                    mock.patch.dict(judge.FAILURE, json=path, judge={}), contextlib.redirect_stderr(io.StringIO()):
+                code = judge.exit_status([])
+            if not os.path.exists(path):
+                return code, None
+            with open(path, encoding="utf-8") as f:
+                return code, json.load(f)["judge"]
+
+        with mock.patch.object(judge, "main", return_value=0):
+            self.assertEqual(judge.exit_status([]), 0)
+        code, said = ended(reading.Refusal("B"))
+        self.assertEqual((code, said["code"], said["outcome"]), (1, 1, "refusal"))
+        self.assertEqual(report.publish(path, "1")["code"], "1")
+        code, said = ended(reading.Refusal("B"), [judge.OutOfTime("stopped by its caller (SIGTERM)"), None, None])
+        self.assertEqual((code, said["code"], said["outcome"]), (2, 2, "environment_error"))
+        self.assertIn("stopped by its caller (SIGTERM)", said["reason"])
+        self.assertEqual([report.publish(path, c)["code"] for c in "12"], ["2", "2"])
+        for raised in (KeyboardInterrupt(), SystemExit(1), SystemExit(None), SystemExit("stopped"), judge.OutOfTime("x")):
+            with self.subTest(raised=repr(raised)):
+                code, said = ended(raised)
+                self.assertEqual((code, said["code"], said["outcome"]), (2, 2, "environment_error"))
+                self.assertEqual(report.publish(path, "2")["code"], "2")
+        for given in (0, 2):
+            with self.subTest(argparse=given):
+                self.assertEqual(ended(SystemExit(given)), (given, None))
+
     def test_a_refusal_stays_a_refusal_whatever_its_message_holds(self):
         """ruche-0136: a refusal quoting a name that is not UTF-8 exits with 1, its judge.json whole and saying refusal, and
         report.py publishes 1; a report that cannot be written leaves none, neither partial nor stale."""

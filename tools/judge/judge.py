@@ -1095,21 +1095,42 @@ def stop_it(code, message, fault=False, tip=False):
     return code
 
 
+def exit_status(argv=None):
+    """The judge's exit code, main's or that of the way it stopped (stop_it), its report written. What escapes the ways
+    below, a signal's OutOfTime raised while one of them begins (before its stopping()), an interruption or an exit of
+    another code, is a failure to judge (2, with its report), never the 1 of an exception left uncaught, which reads as a
+    refusal; argparse's own exits (0 for its help, 2 for a wrong command line) stay what they are."""
+    try:
+        try:
+            return main(argv)
+        except Refusal as e:
+            stopping()
+            return stop_it(1, f"judge: REFUSAL: {clean(str(e), 3000)}")
+        except OutOfTime as e:
+            return stop_it(2, f"judge: error: {clean(str(e), 3000)}")
+        except TipFault as e:
+            stopping()
+            return stop_it(2, f"judge: error, on the tip's side: {clean(str(e), 3000)}", tip=True)
+        except JudgeError as e:
+            stopping()
+            return stop_it(2, f"judge: error: {clean(str(e), 3000)}", isinstance(e, MachineFailure))
+        except Exception:  # noqa: BLE001 — a defect of the judge or of the plugin: never a success, never a raw traceback
+            stopping()
+            return stop_it(2, "judge: internal error (judge or plugin): " + clean(traceback.format_exc(), 3000))
+    except SystemExit as e:
+        if type(e.code) is int and e.code in (0, 2):
+            return e.code
+        stopping()
+        return stop_it(2, f"judge: error: an exit with the code {clean(repr(e.code), 100)}, taken for a failure to judge")
+    except BaseException as e:  # noqa: BLE001
+        stopping()
+        return stop_it(2, f"judge: error: stopped on its way out ({type(e).__name__}: {clean(str(e), 3000)})")
+
+
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, out_of_time)  # its caller's word to stop: its containers removed on the way out (OutOfTime)
     try:
-        sys.exit(main())
-    except Refusal as e:
-        stopping()
-        sys.exit(stop_it(1, f"judge: REFUSAL: {clean(str(e), 3000)}"))
-    except OutOfTime as e:
-        sys.exit(stop_it(2, f"judge: error: {clean(str(e), 3000)}"))
-    except TipFault as e:
-        stopping()
-        sys.exit(stop_it(2, f"judge: error, on the tip's side: {clean(str(e), 3000)}", tip=True))
-    except JudgeError as e:
-        stopping()
-        sys.exit(stop_it(2, f"judge: error: {clean(str(e), 3000)}", isinstance(e, MachineFailure)))
-    except Exception:  # noqa: BLE001 — a defect of the judge or of the plugin: never a success, never a raw traceback
-        stopping()
-        sys.exit(stop_it(2, "judge: internal error (judge or plugin): " + clean(traceback.format_exc(), 3000)))
+        status = exit_status()
+    except BaseException:  # noqa: BLE001 — (a signal inside exit_status's last ways out: still never a refusal's 1)
+        status = 2
+    sys.exit(status)
