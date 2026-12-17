@@ -695,7 +695,8 @@ the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the n
   privileged container, no `docker run` as the machine's root, no other way to a root the account was not given, as a
   proposal of yours or a command you run. The way is the machine's owner's, in their own terminal: on a WSL
   distribution, the Windows account that holds it opens a root shell there itself (`wsl -d <distribution> -u root`, in
-  their PowerShell) and writes the same rule with `visudo -f /etc/sudoers.d/hive-mount`; on a machine someone else
+  their PowerShell) and writes the same rule with `visudo -f /etc/sudoers.d/hive-mount` (installing `sudo` first, where the
+  system has none); on a machine someone else
   administers, that person writes it, or not. Without it, what is lost is what `measure` gives: the step and the bounds
   proposed from judgements on this machine. A `reference` project may still open on the architect's word (below); any
   kind may be measured on another Linux machine where they are root or have that `sudo`.
@@ -904,11 +905,12 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    the project is paused: each such run is short and changes nothing. Fetch and run the doctor again:
    only now does it check the caller's guard and the commit (`hive-commit`), the job that asks for the next run
    (`next-run`), and the judge check's commit (`judge-check`). Those lines must read OK, `judge-check` but for its
-   NOTE. CANNOT on `hive-commit` (the commit is not on the hive's main as your
+   NOTE, and `hive-commit` and `pin` but for a NOTE on what the hive's main holds past the advised commit (expected:
+   main moves ahead of `advised`; tell the architect what it names, no stop). CANNOT on `hive-commit` (the commit is not on the hive's main as your
    clone knows it, or your clone lacks it) still ends with 0, and is a stop: take the hive afresh, run the doctor
    again, and if it still is not OK, tell the architect, and the project stays paused.
 3. **The pause lifted**: `"paused": true` taken out of `hive/project.json`, on `<published>`, with the architect's
-   yes, once the doctor ends with 0 and `hive-commit` reads OK. Then **bring `<published>` into `<branch>`**: the pin
+   yes, once the doctor ends with 0 and `hive-commit` reads OK (or that NOTE). Then **bring `<published>` into `<branch>`**: the pin
    and the settings landed on `<published>` alone, and `<branch>`, made from it before, lacks them (section 9, "What
    the maintainers commit on `<published>` they bring to `<branch>`"). A merge of `<published>` into `<branch>`, never a
    rewrite, with the architect's yes; by a pull request from a branch made for it (`hive-pr/sync`), for an agent session. Every later
