@@ -310,10 +310,11 @@ never_coming() {
   [ -n "$runs" ] || return 0
   while read -r id status conclusion path; do
     [[ "$id" =~ ^[0-9]{1,20}$ ]] && [ "$status" = completed ] || return 0
-    jobs="$(api --method GET "repos/$project/actions/runs/$id/jobs?per_page=100" --jq '.jobs[].name')" || return 0
+    jobs="$(api --method GET "repos/$project/actions/runs/$id/jobs?per_page=100" --jq '.jobs[].name' < /dev/null)" || return 0
     if [ -z "$jobs" ]; then
       case "$conclusion" in
         failure|startup_failure) bad="${bad:+$bad, }$(shown "$path") (https://github.com/$project/actions/runs/$id)" ;;
+        action_required) return 0 ;;   # (a run waiting for someone's approval may still run the check: the wait goes on)
         success) ;;
         *) ended="${ended:+$ended, }$(shown "$path") ended $(shown "$conclusion") with no job (https://github.com/$project/actions/runs/$id)" ;;
       esac
