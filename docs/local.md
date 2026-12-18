@@ -283,7 +283,7 @@ and the candidate's commit. Its line in `~/.hive/state/<PROJECT>/ledger.jsonl` i
 commit (`"sha":"<COMMIT>"`): find it with your search tool, or in bash
 `grep -n -F '"sha":"<COMMIT>"' ~/.hive/state/<PROJECT>/ledger.jsonl | grep -F '"type":"verdict"'`; its address is
 `https://github.com/<PROJECT>/blob/hive-state/ledger.jsonl#L<n>`, `<n>` its line's number; else give
-the ledger's address and the commit. Accepted: that line's `commit`, `<WIN>`, names the contribution's page,
+the ledger's address and the commit. Accepted: that line's `commit`, if 40 hex `<WIN>`, names the contribution's page,
 `<SITE>/wins/<WIN>.html`, `<SITE>`: `https://<owner in lower case>.github.io/<name>` (if the project
 publishes its page, made after the run: say so; do not open it). Give it first, then their profile's
 Markdown: `[![La Ruche](<SITE>/wins/<WIN>.svg)](<SITE>/wins/<WIN>.html)`.

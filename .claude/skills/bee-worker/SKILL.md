@@ -1085,7 +1085,8 @@ Look: <where to look>
 For `Look`, give the project's page if `docs/join.md` in `~/.hive/protocol` says where it is published; as long as it
 does not, write "the page is not published yet" and name the public ledger. **After an accepted verdict**, and if the
 project publishes its page, give first the contribution's own page, `<SITE>/wins/<WIN>.html`: `<WIN>` is the
-`commit` field of the verdict's line in the ledger (the commit the hive integrated, not the candidate), and `<SITE>`
+`commit` field of the verdict's line in the ledger (the commit the hive integrated, not the candidate), only if it is
+40 lower-case hexadecimal digits (else give the ledger's line alone), and `<SITE>`
 is `https://<owner in lower case>.github.io/<name>`, built from the project's `owner/name` alone. The page is made
 again after each run, so it may come some minutes after the verdict: say so, and do not open it. Then give the
 verdict's line in the ledger, and, after the three lines, the card's Markdown for the user's profile:

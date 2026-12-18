@@ -47,7 +47,8 @@ reader: [README.md](README.md).
 - **Sandbox**: where the project's code runs: a container with no network, holding only your fork's clone (and,
   read-only, the project's needs).
 - **Launcher**: the script that drives the steps on your machine (`tools/hive/local.sh` for the Docker way). A
-  project's own **sandbox launcher** (`bee/sandbox/sans-docker.sh`) runs only in the ways without Docker.
+  project's own **sandbox launcher** (`bee/sandbox/sans-docker.sh`) begins each command for the sandbox: through
+  Docker it runs inside the sandbox's container; only in the ways without Docker does it run on your machine itself.
 - **Needs**: what a project asks of a worker's machine: programs, processors, memory, disk, and files fetched only
   after you accept them.
 - **Set-aside**: files the tool moves out of your clone unread (`CLAUDE.md`, `AGENTS.md`, `.claude/`), so that they
