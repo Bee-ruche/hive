@@ -6087,6 +6087,17 @@ class TestDealing(Base):
         self.assertIn(long_one, made["ignored"][str(self.bob.id + 1000)], "and it is not read again")
         self.assertEqual(hive.read_marker(hive.commit_message(self.bob.work, long_one))["member"], "bob", "at the ordinary bound it is read")
 
+    def test_a_commit_message_ends_its_lines_at_lf_alone(self):
+        """A commit's message is read as git has its bytes (commit_message): a CR alone ends no line, so that no marker's
+        line is made of what reads as one line to git and to a person; a CR LF ends one, as before."""
+        tree = sh("git", "rev-parse", "HEAD^{tree}", cwd=self.bob.work).stdout.strip()
+        made = lambda text: sh("git", "commit-tree", tree, cwd=self.bob.work, stdin=text).stdout.strip()  # noqa: E731
+        lone = made("Hive ready\n\nHive-Action: ready\rHive-Member: bob\n")
+        both = made("Hive ready\r\n\r\nHive-Action: ready\r\nHive-Member: bob\r\n")
+        self.assertEqual(hive.commit_message(self.bob.work, lone), "Hive ready\n\nHive-Action: ready\rHive-Member: bob\n", "the CR kept, inside one line")
+        self.assertIsNone(hive.read_marker(hive.commit_message(self.bob.work, lone)), "one line, which is no marker's")
+        self.assertEqual(hive.read_marker(hive.commit_message(self.bob.work, both))["member"], "bob", "CR LF ends a line")
+
     def test_what_a_fork_writes_as_its_preference_is_compared_with_the_registry_and_goes_no_further(self):
         """The registry's strings travel, never the fork's. A value that is not, exactly, a file the project's tasks
         name is no preference: the ask is served by the plain draw, and nothing of the value is in the plan, the
@@ -18101,6 +18112,107 @@ class TestTheCutGate(unittest.TestCase):
             with self.subTest(words):
                 self.assertTrue(any(words in refusal for refusal in refusals), refusals)
 
+    def test_a_line_says_each_key_once(self):
+        """A key said twice is read by JSON's readers as its last value, and by a person or a model reading the line as
+        either: such a line is no task's (tasks_of), at any depth, wherever the hive reads a task file."""
+        for line in ('{"id": "toy-0006", "title": "A", "title": "B", "files": ["lib.c"]}',
+                     '{"id": "toy-0006", "title": "A", "files": ["lib.c"], "goal": {"kind": "correct", "kind": "metric"}}'):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                hive.tasks_of([line], "the proposal")
+        self.assertEqual(list(hive.tasks_of(['{"id": "toy-0006", "title": "A", "files": ["lib.c"]}'], "the proposal")), ["toy-0006"])
+
+    def test_the_gate_holds_the_files_bytes(self):
+        """What is published is the file's bytes (lines_refusals): a published line is kept byte for byte, or closed as
+        hive cut writes it (its JSON with « closed »: true, or its own bytes with « , "closed": true » before its last
+        brace); a new line is written as hive cut writes it (json.dumps, a character beyond ASCII as itself or escaped);
+        an empty line stands only where the published file holds one. The backlog's published lines are never closed."""
+        published = "".join(json.dumps(task) + "\n" for task in TASKS).encode()
+        lines = [json.dumps(task) for task in TASKS]
+        new = {**self.NEW, "title": "f0: half as many branches, café"}
+        closed = json.dumps({**TASKS[0], "closed": True})
+        for name, proposed in (("as it is", lines), ("closed as hive cut writes it", [closed, *lines[1:]]),
+                               ("closed by its own bytes", [lines[0][:-1] + ', "closed": true}', *lines[1:]]),
+                               ("a new line", [*lines, json.dumps(new, ensure_ascii=False)]), ("a new line in ASCII", [*lines, json.dumps(new)]),
+                               ("no newline at its end", None)):
+            with self.subTest(name):
+                data = ("\n".join(proposed) + "\n").encode() if proposed is not None else "\n".join(lines).encode()
+                self.assertEqual(hive.lines_refusals(published, data), [])
+        for name, proposed, said in (
+                ("another spacing of a published line", [json.dumps(TASKS[0], separators=(",", ":")), *lines[1:]], "kept byte for byte"),
+                ("a published line padded", [lines[0] + " " * 50, *lines[1:]], "kept byte for byte"),
+                ("a new line padded", [*lines, json.dumps(new) + "   "], "written as hive cut writes it"),
+                ("a new line spaced otherwise", [*lines, json.dumps(new, indent=None, separators=(", ", ":"))], "written as hive cut writes it"),
+                ("a new line with its keys sorted otherwise than it reads", [*lines, json.dumps(new).replace('"id": "toy-0006", ', "", 1)[:-1]
+                                                                            + ', "id": "toy-0006"}'], None),
+                ("empty lines", [*lines, "", "", ""], "an empty line"),
+                ("a line of spaces", [*lines[:2], "    ", *lines[2:]], "an empty line")):
+            with self.subTest(name):
+                refusals = hive.lines_refusals(published, ("\n".join(proposed) + "\n").encode())
+                self.assertTrue(said is None and refusals == [] or said is not None and any(said in r for r in refusals), refusals)
+        self.assertEqual(hive.lines_refusals(published + b"\n", ("\n".join(lines) + "\n\n").encode()), [], "an empty line the published file holds")
+        self.assertTrue(hive.lines_refusals(published, ("\n".join([closed, *lines[1:]]) + "\n").encode(), closing=False),
+                        "a published backlog's line is never closed")
+        # How the cut writes a line: a character beyond ASCII as itself; a lone surrogate an older gate let into a published
+        # line, escaped, so that closing that line never stops the cut (UTF-8 writes no surrogate).
+        self.assertEqual(hive.task_line(new), json.dumps(new, ensure_ascii=False))
+        odd = {**TASKS[0], "context": "a" + chr(0xD800) + "b"}
+        self.assertEqual(hive.task_line(odd), json.dumps(odd))
+        self.assertIn(hive.task_line({**odd, "closed": True}), hive.line_forms({**odd, "closed": True}))
+        hive.task_line(odd).encode("utf-8")
+
+    def test_no_word_of_a_new_task_holds_a_control_a_hidden_mark_or_a_link(self):
+        """Every string of a new line, its keys included (new_task_refusals): no control (a line's end among them), no mark
+        that hides text or turns its order, no lone surrogate (which no UTF-8 writes: the cut that writes the line would
+        stop); and no link in its title or its context. A plain character beyond ASCII, a no-break space, stands."""
+        said = "no plain text's"
+        for name, change in (("a line's end in the context", {"context": "one\ntwo"}), ("a tab", {"context": "a\tb"}),
+                             ("a bidi override", {"context": "abc" + chr(0x202E) + "def"}), ("a zero-width space", {"context": "a" + chr(0x200B) + "b"}),
+                             ("a tag", {"context": "a" + chr(0xE0041) + "b"}), ("a lone surrogate", {"context": "a" + chr(0xD800) + "b"}),
+                             ("a C1 control", {"context": "a" + chr(0x85) + "b"}), ("in a file's name", {"files": ["lib" + chr(0x7F) + ".c"]}),
+                             ("in an option's value", {"options": {"unit": "a" + chr(0x2066)}}),
+                             ("in a goal's key", {"goal": {**PROVED_GAIN, "x" + chr(0x0): 1}})):
+            with self.subTest(name):
+                refusals = hive.new_task_refusals(self.config, "toy-0006", {**self.NEW, **change}, {"unit"})
+                self.assertTrue(any(said in r for r in refusals), refusals)
+        for text in ("see https://example.org/x", "FTP://host"):
+            with self.subTest(link=text):
+                self.assertTrue(any("a link" in r for r in hive.new_task_refusals(self.config, "toy-0006", {**self.NEW, "context": text}, set())))
+        self.assertTrue(any("a link" in r for r in hive.new_task_refusals(self.config, "toy-0006", {**self.NEW, "title": "x://y"}, set())))
+        plain = {**self.NEW, "title": "f0 : moitié moins de branches", "context": "Écrire « f0 »" + chr(0xA0) + "; voir reference/cJSON.c, section 2."}
+        self.assertEqual(hive.new_task_refusals(self.config, "toy-0006", plain, set()), [])
+
+    def test_a_new_tasks_id_is_short_and_grows_within_a_bound(self):
+        """A new id is at most ID_CHARS long, so that a marker and a signal can name it; it is at most twice cutter.changes
+        above the highest id the tasks file and the published backlog hold (ids only grow: a line under <project>-9999
+        would leave none for good); and a new task under an id the published backlog plans is that line as it reads. A
+        published backlog that cannot be read lets no task be added."""
+        closed = {**self.published["toy-0001"], "closed": True}
+        most = 5 + 2 * self.config["cutter"]["changes"]
+        self.assertEqual(self.gate(closed, {**self.NEW, "id": f"toy-{most:04d}"}), [])
+        self.assertTrue(any("a new id is at most" in r for r in self.gate(closed, {**self.NEW, "id": f"toy-{most + 1:04d}"})))
+        self.assertTrue(any("a new id is at most" in r for r in self.gate(closed, {**self.NEW, "id": "toy-9999"})))
+        planned = {**self.NEW, "id": "toy-0090", "parent": "toy-0001"}
+        proposal = {**self.published, "toy-0001": closed, "toy-0090": planned}
+        gate = lambda task, **more: hive.cut_check(self.config, self.published, {**proposal, task["id"]: task}, set(), set(), self.PATHS,  # noqa: E731
+                                                   **more)
+        self.assertEqual(gate(planned, planned={"toy-0090": planned}), [], "a planned line, published as it reads, far as its id is")
+        self.assertEqual(gate({**self.NEW, "id": "toy-0091"}, planned={"toy-0090": planned}), [], "the bound counts from the backlog's ids too")
+        self.assertTrue(any("an id the published backlog plans" in r for r in gate({**planned, "title": "Another"}, planned={"toy-0090": planned})))
+        self.assertTrue(any("cannot be read" in r for r in gate({**self.NEW, "id": "toy-0006"}, unread=True)))
+        self.assertEqual(hive.cut_check(self.config, self.published, {**self.published, "toy-0001": closed}, set(), set(), self.PATHS, unread=True), [],
+                         "a closing alone needs no backlog")
+        config = {**self.config, "project": "t" * 60}
+        self.assertTrue(any(f"{hive.ID_CHARS} characters at most" in r
+                            for r in hive.new_task_refusals(config, "t" * 60 + "-0006", {**self.NEW, "id": "t" * 60 + "-0006"}, set())))
+        # The backlog: as many lines added as cutter.changes at most, each under an id within the same bound.
+        line = lambda number: {**self.NEW, "id": f"toy-{number:04d}", "parent": None}  # noqa: E731
+        backlog = lambda *numbers: {f"toy-{n:04d}": {key: value for key, value in line(n).items() if value is not None} for n in numbers}  # noqa: E731
+        changes = self.config["cutter"]["changes"]
+        self.assertEqual(hive.backlog_check(self.config, {}, backlog(*range(6, 6 + changes)), self.published), [])
+        self.assertTrue(any("added to the backlog" in r for r in hive.backlog_check(self.config, {}, backlog(*range(6, 7 + changes)), self.published)))
+        self.assertTrue(any("a new id is at most" in r for r in hive.backlog_check(self.config, {}, backlog(most + 1), self.published)))
+        self.assertEqual(hive.planned_count({"toy-0006": line(6)}, backlog(6, 7, 8)), 2)
+
 
 class TestTheCutCheckCommand(Base):
     def test_the_gate_reads_the_published_tasks_and_the_deals(self):
@@ -18203,6 +18315,22 @@ class TestTheCut(unittest.TestCase):
         proposal, said = self.cut(stuck=["toy-0004", "toy-0001"])
         self.assertEqual((said["changes"], said["waiting"], said["for_the_cutter"]),
                          (1, [{"id": "toy-0001", "because": "changes"}], [{"id": "toy-0004", "because": "changes"}]), "cutter.changes at most")
+
+    def test_a_stuck_task_with_no_id_left_or_words_the_gate_refuses_is_left_to_the_ai_cutter(self):
+        """The rules cut a stuck task again only into a line the gate takes: with <project>-9999 taken no id is left
+        (« ids_exhausted », said apart from « changes »), and a copy that keeps words of its context the gate refuses in a
+        new line (a link, a line's end) is not made (« gate »). The task is closed all the same; the cut passes the gate."""
+        self.published["toy-9999"] = {"id": "toy-9999", "title": "The last id", "files": ["other.c"]}
+        proposal, said = self.cut(stuck=["toy-0004"])
+        self.assertEqual((proposal["toy-0004"]["closed"], said["added"], said["for_the_cutter"]),
+                         (True, [], [{"id": "toy-0004", "because": "ids_exhausted"}]))
+        del self.published["toy-9999"]
+        for context in ("See https://example.org for the measure.", "Two lines:\nthe second."):
+            with self.subTest(context=context):
+                self.published["toy-0004"] = {**TASKS[3], "context": context}
+                proposal, said = self.cut(stuck=["toy-0004"])
+                self.assertEqual((proposal["toy-0004"]["closed"], said["added"], said["for_the_cutter"]),
+                                 (True, [], [{"id": "toy-0004", "because": "gate"}]))
 
     def test_a_line_says_what_holds_it_back_even_with_enough_open(self):
         """With as many tasks open as the aim (left at cutter.open or above), a line of the backlog that waits on a task
@@ -18518,7 +18646,7 @@ class TestTheForecast(unittest.TestCase):
         rows = {f"toy-{n:04d}": {"status": "done" if f"toy-{n:04d}" in done else "open", "errors": dict(errors or {}) if n == 1 else {}}
                 for n in range(1, 8)}
         return {"tasks": rows, "left": left, "dealable": dealable, "areas": areas, "active_members": active, "stuck": list(stuck),
-                "signalled": list(signalled), "disagreements": dict(disagreements or {})}
+                "signalled": list(signalled), "disagreements": dict(disagreements or {}), "disagreed_by": sum((disagreements or {}).values())}
 
     def accepted(self, count):
         return [{"type": "verdict", "task": "toy-0001", "member_id": 7, "at": self.at(1 + n), "result": "accepted"} for n in range(count)]
@@ -25960,6 +26088,19 @@ class TestCuts(Base):
                          {"outcome": "refused", "fault": True, "reason": "stale", "proposal": proposal, "published": before})
         self.assertIsNone(self.wait_of(self.carol))
 
+    def test_a_proposal_counts_only_from_the_fork_the_duty_was_dealt_in(self):
+        """The publisher holds a cut to the fork its duty was dealt in (publish_cut): the plan takes a proposal from that
+        fork alone. One read in the account's other fork is set aside, read once, and ends nothing: the duty stands."""
+        duty = self.dealt()
+        ledger = Path(self.w.state) / "ledger.jsonl"
+        lines = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+        ledger.write_text("".join(json.dumps({**line, "repo_id": 9301} if line.get("type") == "duty" and line.get("at") == duty else line,
+                                             separators=(",", ":")) + "\n" for line in lines))  # (the duty dealt in another fork of carol's)
+        proposal = cut_proposal(self.carol, duty, tasks=task_lines([*CLOSED_FOUR, NEW_SEVEN]))
+        self.w.run()
+        self.assertEqual([end for end in self.lines("duty-end") if end["duty"] == duty], [], "no end: the duty stands")
+        self.assertIn(proposal, self.ignored(self.carol), "and the proposal is read once")
+
     def test_a_proposal_is_stale_at_no_cost_only_against_a_commit_the_branch_was_at_during_the_duty(self):
         ancient = self.w.publish()  # the branch's commit before the duty was dealt
         self.w.set_config({"trusted": TRUSTED, "deal_hours": 4})
@@ -26058,6 +26199,19 @@ class TestCuts(Base):
         self.assertEqual({key: self.end_of()[key] for key in ("outcome", "proposal", "digests")},
                          {"outcome": "nothing", "proposal": proposal, "digests": {"tasks": hashlib.sha256(text.encode()).hexdigest()}})
 
+    def test_a_cut_is_held_to_its_files_bytes(self):
+        """What is published is the files' bytes (lines_refusals): a cut whose lines are not written as the hive writes
+        them is refused by the gate, though the tasks they read as would pass; and a line that says a key twice does not read."""
+        for clock, text in (("12:00:00", "".join(json.dumps(task, separators=(",", ":")) + "\n" for task in [*CLOSED_FOUR, NEW_SEVEN])),
+                            ("12:10:00", task_lines(CLOSED_FOUR) + json.dumps(NEW_SEVEN)[:-1] + ', "title": "Another"}\n')):
+            with self.subTest(clock=clock), mock.patch.dict(os.environ, {"HIVE_NOW": f"2026-11-12T{clock}Z"}):
+                self.clear(clock)
+                duty = self.dealt()
+                cut_proposal(self.carol, duty, tasks=text)
+                self.w.run()
+                self.assertEqual({key: self.end_of()[key] for key in ("duty", "outcome", "reason", "fault")},
+                                 {"duty": duty, "outcome": "refused", "reason": "gate", "fault": False})
+
     def test_the_gate_takes_the_judges_answers_about_the_tip_for_the_new_tasks(self):
         fixes = {"id": "toy-0007", "title": "Fix f1", "files": ["lib.c"]}  # a goal « correct »
         seen = []
@@ -26084,8 +26238,9 @@ class TestCuts(Base):
         self.alice.ready(tier=1)  # and she asks: toy-0001 is kept for her, should her candidate be accepted
         cut_proposal(self.carol, duty, tasks=task_lines([dict(TASKS[0], closed=True), TASKS[1], TASKS[3]]))
         made = self.w.plan()
-        self.assertEqual(([d["task"] for d in made["conditional"]], made["duty_ends"][0]["outcome"], made["duty_ends"][0]["reason"]),
-                         (["toy-0001"], "refused", "gate"))
+        self.assertEqual(([d["task"] for d in made["conditional"]], made["duty_ends"][0]["outcome"], made["duty_ends"][0]["reason"],
+                          made["duty_ends"][0]["fault"]), (["toy-0001"], "refused", "dealt", True),
+                         "refused only because the task it closes is dealt now: a race with a deal, at no cost to its account")
 
     def test_a_proposal_of_another_form_is_refused_as_malformed_and_costs_the_first_wait(self):
         text = task_lines([*CLOSED_FOUR, NEW_SEVEN])
@@ -31490,11 +31645,33 @@ class TestTheTallyReadsSignals(unittest.TestCase):
                                                "the task)"](summary)), "1")
         labels = [label for template in ("error", "cutter", "optimisation") for label, _ in hive.report_rows(template, [summary])]
         for label in ("signal machine_failed, by accounts (any)", "tasks with an alarm (an established member saw the project ask for something "
-                      "other than the task)", "signal too_large, by established accounts", "effort lt1h, candidates and releases of established members",
-                      "confidence high: accepted, refused", "candidates the judge refused that their established member's own check passed"):
+                      "other than the task)", "signal too_large, by established accounts", "effort lt1h, established members who said it, each once per size of task",
+                      "confidence high: accepted, refused", "established members whose own check passed where the judge refused, each once per task"):
             self.assertIn(label, labels)
         self.assertNotIn("toy-0004", self.tally(*lines, self.deal(1, "toy-0004", "14:00:00"), self.judged(1, "toy-0004", "14:00:00", "14:30:00"))["alarms"],
                          "a task done raises no alarm any more")
+
+    def test_one_member_that_says_the_same_again_counts_once(self):
+        """disagreements, calibration and the forecast's judge_doubt count distinct established members: one account that
+        says the same again and again, on one task or on several, counts once, and alone never raises the judge's doubt."""
+        lines = [*self.proven(1, 2)]
+        for task, hour in (("toy-0004", "10"), ("toy-0004", "11"), ("toy-0001", "12")):
+            lines += [self.deal(1, task, f"{hour}:00:00"),
+                      self.signalled(self.judged(1, task, f"{hour}:00:00", f"{hour}:30:00", "judge_refused"), ("local_check", "passed"),
+                                     ("confidence", "high"), ("felt", "harder"))]
+        counted = self.tally(*lines)
+        self.assertEqual((counted["disagreements"], counted["disagreed_by"]), ({"toy-0001": 1, "toy-0004": 1}, 1))
+        self.assertEqual(counted["calibration"]["confidence"], {"high": {"accepted": 0, "refused": 1}})
+        self.assertEqual({value for counts in counted["calibration"]["felt"].values() for value in counts.values()}, {1})
+        config = hive.config_of({**CONFIG, "cutter": {"open": 4}}, "hive/project.json")
+        foresee = lambda counted: hive.forecast(config, {**counted, "active_members": 2}, [line for line in map(hive.tally_line, lines) if line],  # noqa: E731
+                                                {}, hive.parse_iso(self.at("23:00:00")))["suggestions"]
+        self.assertNotIn("judge_doubt", [s["code"] for s in foresee(counted)], "one account alone")
+        lines += [self.deal(2, "toy-0004", "13:00:00"),
+                  self.signalled(self.judged(2, "toy-0004", "13:00:00", "13:30:00", "judge_refused"), ("local_check", "passed"))]
+        counted = self.tally(*lines)
+        self.assertEqual((counted["disagreements"]["toy-0004"], counted["disagreed_by"]), (2, 2))
+        self.assertIn({"code": "judge_doubt", "count": 2}, foresee(counted), "two members")
 
     def test_a_probe_answer_says_its_outlook_and_effort(self):
         t, proven = "toy-0006", self.proven(1)
@@ -33599,7 +33776,9 @@ if said in ("unreadable", "lines", "broken"):
 tasks = digest("proposal.jsonl") if said != "lie" else "b" * 64
 against = published if said != "moved" else "9" * 40
 backlog = digest("backlog.jsonl")
-print("PASSED 1 new, 0 closed; 3 left to do, the project aims at 4 open (cutter.open)")
+planned = len([line for line in open(os.path.join(place, "backlog.jsonl"), "rb").read().split(b"\n") if line.strip()]) if backlog else 0
+print("PASSED 1 new, 0 closed; 3 left to do, the project aims at 4 open (cutter.open)"
+      + (f"; backlog: {planned} planned, 10 at most (cutter.changes)" if backlog else ""))
 print(f"CHECKED {tasks} against {against}" + (f"; backlog {backlog}" if backlog else ""))
 print("== 0")
 sys.exit(int(mode("code", "0")))
@@ -33870,6 +34049,40 @@ sys.exit(int(mode("code", "0")))
         self.assertEqual(self.gh_writes()[1:], [("PUT", f"repos/{self.P}/pulls/40/merge", ["merge_method=merge", f"sha={cut}"]),
                                                 ("DELETE", f"repos/{self.P}/git/refs/heads/cutter/{cut}", [])])
         self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/pull").exists())
+
+    def test_the_architects_word_goes_to_the_gate_the_pull_request_and_the_merge(self):
+        """--failing <id>, once for each: the architect's own word that a new task « correct » fails at the tip (cut-check's
+        --failing) goes to the gate check and publish run, into the pull request's body, and to the gate merge runs once
+        more, for that cut alone. An id not of the hive's shape is refused, and so is any word where the controller's
+        session or its role runs cutter.sh, or with read and merge."""
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), "--failing", "toy-0002", "--failing", "toy-0002",
+                              lines=None)
+        self.assertEqual(code, 0, said)
+        self.assertIn("FAILING=toy-0002", self.docker_runs()[-1], "each id once")
+        self.assertIn('for id in ${FAILING:-}; do set -- "$@" --failing "$id"; done', self.sent(len(self.docker_runs()) - 1)["run.sh"].decode())
+        for wrong in (("check", "--failing", "Toy-0002"), ("check", "--failing", "toy-0002 x"), ("check", "--failing", "toy-02"),
+                      ("check", "--failing", "t" * 60 + "-0002"), ("merge", "--failing", "toy-0002")):
+            with self.subTest(wrong=wrong):
+                code, said = self.cut(wrong[0], "--project", self.P, *(["--proposal", str(self.proposal)] if wrong[0] == "check" else []), *wrong[1:])
+                self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"), said)
+        for run_as in ({"HIVE_CONTROLLER_PROJECT": self.P}, {"HIVE_ROLE_PROJECT": self.P, "HIVE_ROLE_WORK": str(self.tmp)}):
+            with self.subTest(run_as=run_as):
+                code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), "--failing", "toy-0002", more=run_as)
+                self.assertEqual((code, said), (2, "REFUSED cut: --failing is the architect's own word: run by the controller's session or its role, "
+                                                   "cutter.sh takes none"))
+        self.world()
+        runs = len(self.docker_runs())
+        code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message), "--failing", "toy-0002")
+        self.assertEqual(code, 0, said)
+        cut = said.split("commit=")[1][:40]
+        self.assertEqual([("FAILING=toy-0002" in run) for run in self.docker_runs()[runs:]], [True, True], "both readings of the gate")
+        body = [field for field in self.gh_writes()[0][2] if field.startswith("body=")][0]
+        self.assertIn("The architect's own word (--failing)", body)
+        self.assertTrue(body.endswith("fail at the project's tip: toy-0002."), body)
+        code, said = self.cut("merge", "--project", self.P, "--merge", world=self.merged_world(cut))
+        self.assertEqual((code, said.split(":")[0]), (0, f"MERGED cut pr=40 commit={cut}"))
+        self.assertIn("FAILING=toy-0002", self.docker_runs()[-1], "the gate once more, with the same word")
+        self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/failing").exists(), "forgotten with the cut")
 
     def test_merge_waits_hands_over_or_closes_a_cut_it_cannot_merge(self):
         cut = self.opened()

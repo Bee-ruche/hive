@@ -4,8 +4,8 @@
 # account (a commit, a push, a pull request), never in a container and never with a token shown to one.
 #
 #   cutter.sh read    --project <owner/name>
-#   cutter.sh check   --project <owner/name> --proposal <file> [--backlog <file>]
-#   cutter.sh publish --project <owner/name> --proposal <file> [--backlog <file>] --message <file>
+#   cutter.sh check   --project <owner/name> --proposal <file> [--backlog <file>] [--failing <id>]…
+#   cutter.sh publish --project <owner/name> --proposal <file> [--backlog <file>] [--failing <id>]… --message <file>
 #   cutter.sh merge   --project <owner/name> [--merge] [--workflow <file>]
 #   (each also takes --cpus <n> --memory <size> --timeout <seconds>, the container's bounds: 2, 2g and 900 unless given)
 #
@@ -16,6 +16,11 @@
 #          there, absent here), and probes.txt: yes when the one commit of the hive its workflows' « uses: » lines name
 #          holds probes (descends from 776c20b8e1fb5f3765cfea74a0350d93680d299b), no otherwise (none, several, or not known).
 # check:   the cutter's gate (hive.py cut-check) on the proposed tasks file (and backlog), its lines printed as it prints them.
+#          --failing <id>, once for each: the architect's own word that a new task « correct » fails at the project's tip
+#          (cut-check's --failing: a run of the judge the architect made by hand), the one way to publish such a task on a
+#          project whose judge cannot answer (the common kind). Never run as the controller's session or its role: the
+#          word is the architect's alone. publish carries it into the pull request's body, and merge holds the cut to the
+#          gate with the same word (~/.hive/cutter/<owner>__<name>/failing, beside the pull request's file).
 # publish: the gate, then one commit on the published commit the gate checked, of the two files' very bytes and nothing
 #          else, made here with git's plumbing in a bare clone of this tool's own (~/.hive/cutter/<owner>__<name>/project.git:
 #          nothing of the project is checked out on this machine); the gate again, on the state taken again, which must
@@ -77,15 +82,18 @@ refused() { line REFUSED "" "$1" 2; }
 [ $# -ge 1 ] || refused "say what to do: cutter.sh read|check|publish|merge --project <owner/name> …"
 COMMAND="$1"; shift
 case "$COMMAND" in read|check|publish|merge) ;; *) refused "not a command of cutter.sh (read, check, publish, merge)" ;; esac
-project="" proposal="" backlog="" message="" merge=0 workflow="hive.yml"
+project="" proposal="" backlog="" message="" merge=0 workflow="hive.yml" failing=""
 cpus="2" memory="2g" seconds="900"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --project|--proposal|--backlog|--message|--workflow|--cpus|--memory|--timeout)
+    --project|--proposal|--backlog|--message|--workflow|--cpus|--memory|--timeout|--failing)
       [ $# -ge 2 ] || refused "an option given no value"
       case "$1" in
         --project) project="$2" ;; --proposal) proposal="$2" ;; --backlog) backlog="$2" ;; --message) message="$2" ;;
         --workflow) workflow="$2" ;; --cpus) cpus="$2" ;; --memory) memory="$2" ;; --timeout) seconds="$2" ;;
+        --failing)  # (a task's id, of the hive's shape, 64 characters at most: it reaches a question and a pull request's body)
+          [[ "$2" =~ ^[a-z0-9]+(-[a-z0-9]+)*-[0-9]{4}$ && ${#2} -le 64 ]] || refused "--failing: a task's id, such as toy-0012"
+          case " $failing " in *" $2 "*) ;; *) failing="$failing${failing:+ }$2" ;; esac ;;
       esac
       shift 2 ;;
     --merge) merge=1; shift ;;
@@ -106,6 +114,10 @@ case "$COMMAND" in
   publish) [ -n "$proposal" ] && [ -n "$message" ] || refused "cutter.sh publish takes --proposal and --message (and --backlog)" ;;
 esac
 [ "$merge" = 0 ] || [ "$COMMAND" = merge ] || refused "--merge is merge's alone"
+case "$COMMAND" in check|publish) ;; *) [ -z "$failing" ] || refused "--failing is check's and publish's alone" ;; esac
+# The architect's word is the architect's: never the controller's session's, nor its role's, whatever they were told.
+[ -z "$failing" ] || [ -z "${HIVE_CONTROLLER_PROJECT:-}${HIVE_ROLE_PROJECT:-}" ] \
+  || refused "--failing is the architect's own word: run by the controller's session or its role, cutter.sh takes none"
 # Run by the controller's session, or a role it runs (controller-run.sh exports HIVE_CONTROLLER_PROJECT, which their rules
 # let them neither set nor change): its project alone, whatever it was told, and the container's bounds and the caller's
 # workflow their defaults.
@@ -265,12 +277,14 @@ cd /tmp/repo'
 CHECK="$START"'
 set -- --project "$PROJECT" --repo . --state /tmp/state --proposal /tmp/in/proposal.jsonl
 [ ! -f /tmp/in/backlog.jsonl ] || set -- "$@" --backlog /tmp/in/backlog.jsonl
+for id in ${FAILING:-}; do set -- "$@" --failing "$id"; done
 hive cut-check "$@" > /tmp/gate.txt 2>&1; ended=$?
 head -c 4194304 /tmp/gate.txt; echo; echo "== $ended"'
 
-gate() {  # gate OUT: cut-check run on $work/in; sets checked (its CHECKED line) or ends: REFUSED lines printed, exit 1
+gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing); sets checked (its CHECKED line), passed_new,
+  # passed_closed and passed_planned (its PASSED line's counts), or ends: REFUSED lines printed, exit 1
   local out="$1" said ending got told
-  tool "$CHECK" "$out" "$notes/gate.err"
+  tool "$CHECK" "$out" "$notes/gate.err" "FAILING=$failing"
   [ "$code" = 0 ] || line CANNOT "" "the container ended with $code (what it said: $notes/gate.err)" 2
   said="$(grep -a -E '^(PASSED|CHECKED|REFUSED) ' "$out" | head -n 200)"
   ending="$(grep -a -E '^== [0-9]{1,3}$' "$out" | tail -n 1)"
@@ -300,7 +314,9 @@ gate() {  # gate OUT: cut-check run on $work/in; sets checked (its CHECKED line)
   shape='^PASSED ([0-9]{1,6}) new, ([0-9]{1,6}) closed; [ -~]+$'
   [ "${#passed}" -le 400 ] && [[ "$passed" =~ $shape ]] \
     || line CANNOT "" "the gate's PASSED line is not of the shape cut-check prints" 2
-  passed_new="${BASH_REMATCH[1]}" passed_closed="${BASH_REMATCH[2]}"
+  passed_new="${BASH_REMATCH[1]}" passed_closed="${BASH_REMATCH[2]}" passed_planned=0
+  # (the lines the backlog adds, which the gate counts and bounds, said when a backlog was given)
+  if [[ "$passed" =~ \;\ backlog:\ ([0-9]{1,6})\ planned, ]]; then passed_planned="${BASH_REMATCH[1]}"; fi
 }
 
 held_to() {  # held_to CHECKED: the line names the very bytes of $work/in (the proposal's SHA-256, and the backlog's, or none)
@@ -428,6 +444,7 @@ ask published_tip branch "repos/$project/branches/$published" .commit.sha
 # « <number> <commit> »: the cut's pull request this script opened, while it is open; « pending <commit> » from the push of
 # its branch until GitHub names its pull request (a call stopped between the two: merge finds it by its branch).
 pull_file="$notes/pull"
+failing_file="$notes/failing"  # « <commit> <id> <id>… »: the architect's --failing given to publish for that cut's commit
 read_pull() {  # sets pull and head from the file, or leaves them empty
   pull="" head=""
   [ -e "$pull_file" ] || return 0
@@ -470,8 +487,10 @@ if [ "$COMMAND" = publish ]; then
   ! grep -q -E '@|#[0-9]' "$work/message.txt" || refused "--message: no « @ » and no « #<number> » (GitHub would notify an account or link an issue)"
   gate "$work/check.out"
   held_to "$checked"
-  [[ "$title" == "Tasks: $passed_new new, $passed_closed closed"* ]] \
-    || refused "--message: its title says other counts than the gate's (PASSED $passed_new new, $passed_closed closed)"
+  expected="Tasks: $passed_new new, $passed_closed closed"
+  [ "$passed_planned" = 0 ] || expected="$expected; backlog: $passed_planned planned"
+  [ "$title" = "$expected" ] \
+    || refused "--message: its title says other counts than the gate's (« $expected »: PASSED $passed_new new, $passed_closed closed, $passed_planned planned in the backlog)"
   commit="${checked#* against }"; commit="${commit:0:40}"
   [ "$commit" = "$published_tip" ] || line WAIT "commit=$commit published=$published_tip state=moved" "the published branch moved since the gate read it: run the cutter again" 11
   github login --method GET user --jq .login || unanswered "asked=user" "gh does not say which account it is signed in as"
@@ -513,6 +532,9 @@ if [ "$COMMAND" = publish ]; then
   gate "$work/again.out"
   [ "$checked" = "$first" ] || line WAIT "commit=$commit state=again" "the gate's second reading differs from the first (the published branch or the state moved): run the cutter again" 11
   still_ours
+  # The architect's word, for merge to hold the cut to the gate with it once more: « <the cut's commit> <ids> », or none.
+  rm -f "$failing_file"
+  [ -z "$failing" ] || printf '%s %s\n' "$cut" "$failing" > "$failing_file" || line CANNOT "commit=$cut" "$failing_file could not be written" 2
   printf 'pending %s\n' "$cut" > "$pull_file" || line CANNOT "commit=$cut" "$pull_file could not be written" 2
   # (git pushes with gh's own account, the one that opens and merges the pull request: never another credential of the machine)
   if ! bounded 600 git --git-dir="$bare" -c credential.helper= -c "credential.helper=!\"$gh\" auth git-credential" \
@@ -526,9 +548,13 @@ if [ "$COMMAND" = publish ]; then
       *) line CANNOT "commit=$cut state=pending" "git's push ended in error and GitHub could not say whether the branch landed: cutter.sh merge asks again" 2 ;;
     esac
   fi
+  word=""
+  [ -z "$failing" ] || word="
+
+The architect's own word (--failing), which the gate prints and cannot check, that these new tasks « correct » fail at the project's tip: $failing."
   body="$(tail -n +2 "$work/message.txt")
 
-Opened by tools/hive/cutter.sh: the cutter's gate (hive.py cut-check) passed these two files twice, the second time on the state taken again, against $commit ($passed). cutter.sh merge holds them to the gate once more and merges this pull request plainly at its commit, once its checks are green and no run of the hive goes."
+Opened by tools/hive/cutter.sh: the cutter's gate (hive.py cut-check) passed these two files twice, the second time on the state taken again, against $commit ($passed). cutter.sh merge holds them to the gate once more and merges this pull request plainly at its commit, once its checks are green and no run of the hive goes.$word"
   still_ours
   github number --method POST "repos/$project/pulls" -f "title=$title" -f "head=cutter/$cut" -f "base=$published" -f "body=$body" --jq .number \
     || line CANNOT "commit=$cut" "GitHub did not open the pull request: cutter.sh merge looks for it, or says what to do" 2
@@ -539,7 +565,15 @@ fi
 
 # merge: one step of the cut's own pull request.
 [ -n "$pull" ] || line DONE "" "no cut's pull request open (cutter.sh publish opens one)" 0
-forget() { rm -f "$pull_file"; }
+forget() { rm -f "$pull_file" "$failing_file"; }
+# The architect's word publish was given for this very cut (its commit first on the line), the ids of the hive's shape:
+# the gate holds the cut with it once more, as it did twice before the push. Any other line is no word.
+if [ -e "$failing_file" ] || [ -L "$failing_file" ]; then
+  [ -f "$failing_file" ] && [ ! -L "$failing_file" ] || line CANNOT "" "$failing_file is not a plain file" 2
+  said_failing="$(head -c 4096 "$failing_file")"
+  [[ "$said_failing" =~ ^([0-9a-f]{40})((\ [a-z0-9]+(-[a-z0-9]+)*-[0-9]{4})+)$ ]] || line CANNOT "" "$failing_file is not of the shape this script writes" 2
+  [ "${BASH_REMATCH[1]}" != "$head" ] || failing="${BASH_REMATCH[2]# }"
+fi
 gone() {  # gone: the cut's branch deleted, or a word that it could not be (a person deletes it)
   github deleted --method DELETE "repos/$project/git/refs/heads/cutter/$head" \
     || printf -v kept ' (its branch cutter/%s could not be deleted: a person deletes it)' "$head"
@@ -664,9 +698,10 @@ if ! git diff --quiet "$parent" "$HEAD_SHA" -- hive/backlog.jsonl; then
 fi
 set -- --project "$PROJECT" --repo . --state /tmp/state --proposal /tmp/in/proposal.jsonl
 [ ! -f /tmp/in/backlog.jsonl ] || set -- "$@" --backlog /tmp/in/backlog.jsonl
+for id in ${FAILING:-}; do set -- "$@" --failing "$id"; done
 hive cut-check "$@" > /tmp/gate.txt 2>&1; ended=$?
 head -c 4194304 /tmp/gate.txt; echo; echo "== $ended"'
-tool "$AGAIN" "$work/again.out" "$notes/merge.err" "HEAD_SHA=$head"
+tool "$AGAIN" "$work/again.out" "$notes/merge.err" "HEAD_SHA=$head" "FAILING=$failing"
 [ "$code" = 0 ] || line CANNOT "pr=$pull commit=$head" "the container ended with $code" 2
 # (its first line is the script's own word, before any line of the gate's)
 first="$(head -n 1 "$work/again.out")"

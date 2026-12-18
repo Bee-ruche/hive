@@ -377,10 +377,12 @@ DUTY_OUTCOMES = ("expired", "released", "cut", "nothing", "refused")
 # Why a proposal is refused: cut against an earlier commit the branch was at during the duty (« stale »: at no cost to
 # its account, the branch moved under it); not held to the gate because the hive could not read what it reads of its
 # own, the project's published backlog, its tip, the state (« unchecked »: at no cost either); not one commit on the
-# plan's commit that changes the tasks file and the backlog alone, with the digests its marker says (« malformed »); or
-# refused by the cutter's gate (« gate »). The first two cost nothing (CUT_FREE), the others the first wait.
-CUT_REFUSALS = ("stale", "unchecked", "malformed", "gate")
-CUT_FREE = ("stale", "unchecked")
+# plan's commit that changes the tasks file and the backlog alone, with the digests its marker says (« malformed »);
+# refused by the cutter's gate only because a task it closes was dealt since it was cut (« dealt »: at no cost, a race
+# with a deal is no doing of its account's); or refused by the cutter's gate (« gate »). The first three cost nothing
+# (CUT_FREE), the others the first wait.
+CUT_REFUSALS = ("stale", "unchecked", "dealt", "malformed", "gate")
+CUT_FREE = ("stale", "unchecked", "dealt")
 DUTY_HOURS_MOST = 24  # the longest a duty may last (duty_hours)
 CUT_HOURS_MOST = 7 * 24  # the longest a project may ask between two cut duties (trusted.cut_hours)
 WINDOW_DAYS_MOST = 365  # the longest a project may count the duties an account was dealt (trusted.window_days)
@@ -1492,14 +1494,25 @@ def load_tasks(path):
         return tasks_of(f.read().split("\n"), str(path))
 
 
+def one_key_once(pairs):
+    """An object of a task's line (tasks_of's object_pairs_hook): each key once. A key said twice is read by JSON's
+    readers as its last value, and by a person, or a model reading the line as text, as either: a line that says two
+    things is no task's (ValueError, as any line that does not read)."""
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError("a key said twice in one object")
+    return dict(pairs)
+
+
 def tasks_of(lines, path):
     """The project's tasks (JSON lines, trusted, read beside its settings: hive/tasks.jsonl): id, title, files, and
     optionally size, tier, goal, options, closed, and « creates »: those of its files the task is to create, which the
-    project's tip need not hold yet (created_files), each one of its own « files », a file and not a folder, once."""
+    project's tip need not hold yet (created_files), each one of its own « files », a file and not a folder, once. An
+    object that says a key twice does not read (one_key_once)."""
     tasks = {}
     for number, line in enumerate(lines, 1):
         if line.strip():
-            task = json.loads(line)
+            task = json.loads(line, object_pairs_hook=one_key_once)
             if not (isinstance(task, dict) and isinstance(task.get("id"), str) and TASK_ID.match(task["id"])):
                 raise HiveError(f"{path}:{number}: a task needs an id like project-0001")
             files = task.get("files")
@@ -2504,12 +2517,17 @@ def commit_message(repo, sha, timeout=300):
     """A commit's message, or None if the commit is longer than MESSAGE_BYTES. A fork's commit is whatever its owner
     pushed, and a message of any length packs to almost nothing: what the hive reads of it, and holds in memory, does
     not grow with what the fork sends. The commit's size is asked first (git answers from the object's first bytes,
-    without unpacking it); only one that fits is read. Each question to git within `timeout`."""
+    without unpacking it); only one that fits is read. Each question to git within `timeout`. Its bytes are read as git
+    has them, and a line ends at LF alone (CR LF as LF): a CR by itself ends no line, so that no marker's line is made of
+    what reads as one line to git and to a person."""
     commit = f"{need_sha(sha)}^{{commit}}"  # (the commit itself: its size is the one asked, whatever the id names)
     size = git(repo, "cat-file", "-s", commit, timeout=timeout).stdout.strip()
     if not size.isdigit() or int(size) > MESSAGE_BYTES:
         return None
-    raw = git(repo, "cat-file", "commit", commit, timeout=timeout).stdout
+    read = git_raw(repo, "cat-file", "commit", commit, timeout=timeout)
+    if read.returncode != 0:
+        raise HiveError(f"git cat-file failed ({read.returncode})")
+    raw = read.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
     return raw.split("\n\n", 1)[1] if "\n\n" in raw else ""
 
 
@@ -4955,12 +4973,14 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             continue
         end = {"role": role, "member_id": duty["member_id"], "duty": duty["at"]}
         given = duty_releases.get((duty["member_id"], role, duty["at"]))
-        offered = offers.get((duty["member_id"], duty["at"])) if role == "cut" else None
+        # A proposal counts only from the fork the duty was dealt in (its line's « repo_id »), the one the publisher holds
+        # it to (publish_cut): one from the account's other fork is set aside, read, and ends nothing.
+        offered = [e for e in offers.get((duty["member_id"], duty["at"]), ()) if e["repo_id"] == duty["repo_id"]] if role == "cut" else None
         if duty["member_id"] not in trusted_accounts(config, role):
             duty_ends.append({**end, "outcome": "expired", "fault": True})  # the project took the role from its account: no cost to it
         elif offered:
             # The duty's proposal, read while the duty is live, whatever its time (as a candidate is): it ends the duty,
-            # and a release of the same duty is spent. Of two (two forks of one account), the draw takes one.
+            # and a release of the same duty is spent. Of two in that fork (a list GitHub gave twice), the draw takes one.
             offered.sort(key=lambda e: draw(key, e["sha"]))
             duty_ends.append({**end, **proposal_end(repo, offered[0], config, tasks, settings, tip, state_folder, dealt_now, done,
                                                     since=duty.get("settings"))})
@@ -5056,9 +5076,13 @@ def proposal_end(repo, entry, config, tasks, settings, tip, state_folder, dealt,
         (`tip`), and, as « failing » and « passing », the judge's answers about that tip in the state (shown_at_the_tip)
         and nothing else: no account's word is taken for a task that fails at the tip; the backlog is held by
         backlog_check. What the hive reads there of its own (the published backlog, the tip's files, the state) and
-        cannot read ends the duty « refused », « unchecked », at no cost; a refusal of the gate: « refused », « gate »;
+        cannot read ends the duty « refused », « unchecked », at no cost; a refusal of the gate that a gate with no
+        task dealt would not give (a task it closes was dealt since it was cut): « refused », « dealt », at no cost; any
+        other refusal of the gate: « refused », « gate »;
       - a change of tasks: a task added or closed, or a task planned. Files whose bytes changed and whose tasks did
-        not (another order, other spaces) are « nothing »; else « cut ».
+        not (another order, other spaces) are « nothing »;
+      - the files' bytes (lines_refusals): a published line kept as it is or closed as the hive writes it, each new
+        line as the hive writes it: otherwise « refused », « gate »; else « cut ».
     Every end names the proposal's commit, the published commit its marker names and the number of the fork it was read
     in (« repo_id »); « cut » and « nothing » add the digests, which whoever publishes holds the files to. The
     proposal's commit is a fork's object: it is read with git's plumbing alone, within the bounds blob_at sets, and none
@@ -5148,13 +5172,15 @@ def proposal_held(repo, entry, config, tasks, settings, tip, state_folder, dealt
         # (the published backlog, whether the proposal changes it or not: the other tasks' files a proof is carried across
         # are the published tasks' and the published backlog's, as cut, cut-check and the judging job read them, never a
         # proposal's: owned_files)
+        unread = False
         try:
             published_raw = blob_at(repo, settings, BACKLOG_FILE)
             published_backlog = tasks_of(published_raw.decode("utf-8").split("\n"), BACKLOG_FILE) if published_raw is not None else {}
         except (HiveError, ValueError, TypeError, RecursionError):
             if backlog is not None:
                 raise  # (a proposal that changes the backlog is held to the published one: unread, it is not held)
-            published_backlog = {}  # (else fewer files carry a proof: none is carried that should not be)
+            published_backlog, unread = {}, True  # (else fewer files carry a proof: none is carried that should not be; and no task is added)
+        published_tasks = blob_at(repo, settings, TASKS_FILE)
         shown = shown_at_the_tip(repo, state_folder, config, new, tip, owned_files(tasks, published_backlog))
         paths_at_tip = tip_paths(repo, tip)
     except (HiveError, ValueError, TypeError, RecursionError, OSError):
@@ -5162,15 +5188,26 @@ def proposal_held(repo, entry, config, tasks, settings, tip, state_folder, dealt
             "the duty ends at no cost")
         return end(unchecked, "gate inputs")
     failing, passing = ({task_id for task_id, answer in shown.items() if answer == word} for word in ("failing", "passing"))
-    refusals = cut_check(config, tasks, proposal, dealt, done, paths_at_tip, failing, passing) \
-        + (backlog_check(config, published_backlog, backlog, proposal) if backlog is not None else [])
-    if refusals:
-        log(f"a proposal is refused by the cutter's gate ({len(refusals)} reason(s)): its account's own cut-check says which")
+
+    def gate(live):
+        return cut_check(config, tasks, proposal, live, done, paths_at_tip, failing, passing, published_backlog, unread) \
+            + (backlog_check(config, published_backlog, backlog, proposal, tasks) if backlog is not None else [])
+    if gate(dealt):
+        if not gate(set()):
+            # Refused only because a task it closes is dealt now (a deal made after it was cut, this plan's own among them):
+            # the race is no doing of its account's, as a branch that moved is not. The duty ends at no cost.
+            log("a proposal closes a task dealt since it was cut: the duty ends at no cost")
+            return end({**base, "outcome": "refused", "fault": True, "reason": "dealt"}, "gate")
+        log("a proposal is refused by the cutter's gate: its account's own cut-check says which")
         return end(refused, "gate")
     # A cut adds a task, closes one or plans one; files whose bytes changed and whose tasks did not cut nothing.
     if not (new or any(task_json(proposal[task_id]) != task_json(task) for task_id, task in tasks.items())
             or (backlog is not None and set(backlog) - set(published_backlog))):
         return end(nothing, "nothing")
+    # What is published is the files' bytes: held to them too (lines_refusals), once they cut something.
+    if lines_refusals(published_tasks, proposed) or (backlog is not None and lines_refusals(published_raw, planned, closing=False)):
+        log("a proposal is refused by the cutter's gate: its lines are not written as the hive writes them (its account's own cut-check says which)")
+        return end(refused, "gate")
     return {**base, "outcome": "cut", "fault": False, "digests": digests}
 
 
@@ -7188,18 +7225,19 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
         signals = line.get("signals", {})
         if "off_task_request" in signals:
             gathered["alarms"].add(line["task"])
+        # (each a set of members, counted at the end: one account that says a code again and again counts once)
         for code in ("felt", "effort"):
             if code in signals:
                 counts = gathered[code].setdefault(row["size"] or NO_WORD, {})
-                counts[signals[code]] = counts.get(signals[code], 0) + 1
+                counts.setdefault(signals[code], set()).add(line["member_id"])
         if line["type"] == "verdict" and not line.get("answer"):
             if "more_gain" in signals and line["result"] == "accepted":
                 gathered["headroom"].add(line["task"])
             if signals.get("local_check") == "passed" and line["result"] == "refused" and line["reason"] == "judge_refused" and line["judged"]:
-                gathered["disagreements"][line["task"]] = gathered["disagreements"].get(line["task"], 0) + 1
+                gathered["disagreements"].setdefault(line["task"], set()).add(line["member_id"])
             if "confidence" in signals:
-                counts = gathered["confidence"].setdefault(signals["confidence"], {"accepted": 0, "refused": 0})
-                counts["accepted" if line["result"] == "accepted" else "refused"] += 1
+                counts = gathered["confidence"].setdefault(signals["confidence"], {"accepted": set(), "refused": set()})
+                counts["accepted" if line["result"] == "accepted" else "refused"].add(line["member_id"])
 
     for task_id, task in tasks.items():
         goal = task.get("goal") if isinstance(task.get("goal"), dict) else {}
@@ -7332,9 +7370,12 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
             "tier_doubt": tier_doubt, "short_of_members": short, "left": len(left),
             "open": sum(rows[task_id]["status"] == "open" for task_id in left), "dealable": len(dealable), "areas": areas,
             "starving": not left, "active_members": active, "tip": tip,
-            "headroom": sorted(gathered["headroom"]), "disagreements": dict(sorted(gathered["disagreements"].items())),
+            "headroom": sorted(gathered["headroom"]),
+            "disagreements": {task_id: len(members) for task_id, members in sorted(gathered["disagreements"].items())},
+            "disagreed_by": len(set().union(*gathered["disagreements"].values())),  # (distinct members, on every task)
             "alarms": sorted(task_id for task_id in gathered["alarms"] if task_id in left),
-            "calibration": {"felt": gathered["felt"], "effort": gathered["effort"], "confidence": gathered["confidence"]},
+            "calibration": {code: {key: {value: len(members) for value, members in counts.items()} for key, counts in gathered[code].items()}
+                            for code in ("felt", "effort", "confidence")},
             # The tasks C1 left to the AI cutter and that wait for it: closed, stuck by the counts, most of their failures
             # signalled, and no task of the file cut from them yet (none names them as its parent).
             "signalled": sorted(task_id for task_id, row in rows.items() if row["status"] == "closed"
@@ -8298,6 +8339,87 @@ TITLE_CHARS = 200  # the longest title a new task may carry
 NEW_TASK_KEYS = ("id", "title", "files", "size", "tier", "goal", "options", "context", "parent", "needs", "kind", "answers", "creates")
 OPTION_CHARS = 200  # the longest value an option of a new task may give
 LINE_SLACK = 8192  # what a new task's line may weigh beyond its context
+# What no word of a new task holds (new_task_refusals), by code point: the controls (C0, DEL, C1: a line's end among
+# them), the marks that hide text or turn its order (zero-width ones, the line and paragraph separators, the bidi
+# embeddings, overrides and isolates, the invisible operators, the byte-order mark, the interlinear annotations, the
+# tags), and the lone surrogates, which no UTF-8 encodes. Code points, not Unicode's categories: the gate says the same
+# whichever Python reads the line.
+HIDDEN_RANGES = ((0x0000, 0x001F), (0x007F, 0x009F), (0x200B, 0x200F), (0x2028, 0x202E), (0x2060, 0x2064), (0x2066, 0x2069),
+                 (0xD800, 0xDFFF), (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0xE0000, 0xE007F))
+HIDDEN = re.compile("[" + "".join(f"{chr(low)}-{chr(high)}" for low, high in HIDDEN_RANGES) + "]")
+LINK = "://"  # a link's mark: a context or a title holds none (a volunteer's agent follows no address a task gives)
+
+
+def strings_in(value):
+    """Every string a task's line holds, its keys included, at any depth."""
+    todo, found = [value], []
+    while todo:
+        current = todo.pop()
+        if isinstance(current, str):
+            found.append(current)
+        elif isinstance(current, dict):
+            found.extend(key for key in current if isinstance(key, str))
+            todo.extend(current.values())
+        elif isinstance(current, list):
+            todo.extend(current)
+    return found
+
+
+def task_line(task):
+    """A task's line as the hive writes one (cmd_cut): its JSON, its keys in their order, with JSON's own spaces, and
+    a character beyond ASCII as itself; one that UTF-8 cannot write (a lone surrogate that an older gate let into a
+    published line) escaped, as JSON writes it. The gate takes this line, and the same written in ASCII alone (line_forms)."""
+    text = json.dumps(task, ensure_ascii=False)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(task)
+    return text
+
+
+def line_forms(task):
+    """The lines a new task, or a published one closed, may be written as (lines_refusals): its JSON as json.dumps
+    writes it, a character beyond ASCII as itself or escaped. Nothing else: what the line says, its bytes say once."""
+    return {json.dumps(task, ensure_ascii=False), json.dumps(task)}
+
+
+def lines_refusals(published, proposed, closing=True):
+    """What the gate holds a proposed file's bytes to (`proposed`; cut_check and backlog_check hold the tasks it reads
+    as), against the published file's (`published`, None for none), each refusal a sentence: what is published is those
+    bytes, which a reader that reads the line as text (a person, a model) reads too. A published line is kept as it is,
+    byte for byte, or, where it is closed (`closing`: the tasks file), written again as the hive writes it with
+    « closed »: true (line_forms, the published line's own bytes with « , "closed": true » before its last brace
+    included); a new line is written as the hive writes it (line_forms); an empty line, or one of spaces alone, stands
+    only where the published file holds it, and no more often. So a file grows by its new lines, each bounded
+    (new_task_refusals), and by its closings, never by spaces or by a key said again."""
+    def lines_of(data):  # (a file's lines: the newline at its end ends its last line, and opens none)
+        lines = data.decode("utf-8").split("\n")
+        return lines[:-1] if lines[-1] == "" else lines
+    kept, spare, refusals = {}, {}, []
+    for line in lines_of(published or b""):
+        if line.strip():
+            kept[json.loads(line)["id"]] = line
+        else:
+            spare[line] = spare.get(line, 0) + 1
+    for number, line in enumerate(lines_of(proposed), 1):
+        if not line.strip():
+            if spare.get(line, 0) <= 0:
+                refusals.append(f"line {number}: an empty line, or one of spaces alone, that the published file does not hold: each line is a task's")
+            spare[line] = spare.get(line, 0) - 1
+            continue
+        task = json.loads(line)
+        old = kept.get(task["id"])
+        if old is not None:
+            closed, brace = json.loads(old), old.rfind("}")  # (the published line's own bytes, closed: its end kept, or its spaces dropped)
+            forms = line_forms({**closed, "closed": True}) | {old[:brace] + ', "closed": true' + old[brace:], old[:brace] + ', "closed": true}'}
+            if line != old and not (closing and closed.get("closed") is not True and line in forms):
+                refusals.append(f"{task['id']}: a published line is kept byte for byte" + (", or closed as hive cut writes it (its JSON with « closed »: "
+                                                                                          "true, or its own bytes with « , \"closed\": true » before its last brace)"
+                                                                                          if closing else ""))
+        elif line not in line_forms(task):
+            refusals.append(f"{task['id']}: a new line is written as hive cut writes it: its JSON, one space after each comma and colon, no space "
+                            "elsewhere, each key once")
+    return refusals
 
 
 def task_json(task):
@@ -8399,15 +8521,21 @@ def new_task_refusals(config, task_id, task, known_options):
         return refusals + [f"{task_id}: a number that is no number (NaN, an infinity)"]
     if len(task_json(task)) > cutter["context_chars"] + LINE_SLACK:
         refusals.append(f"{task_id}: its line is longer than its context and {LINE_SLACK} characters")
-    if not (isinstance(task_id, str) and re.fullmatch(re.escape(config["project"]) + r"-[0-9]{4}", task_id)):  # (whole: the name, then four digits)
-        refusals.append(f"{task_id}: a new task's id is the project's own: {config['project']}-<four digits>")
+    if not (isinstance(task_id, str) and re.fullmatch(re.escape(config["project"]) + r"-[0-9]{4}", task_id) and len(task_id) <= ID_CHARS):
+        # (whole: the name, then four digits; and short enough that a marker, a signal and the health's reading name it)
+        refusals.append(f"{task_id}: a new task's id is the project's own: {config['project']}-<four digits>, {ID_CHARS} characters at most")
     if "closed" in task:
         refusals.append(f"{task_id}: a new task is open")
+    if any(HIDDEN.search(text) for text in strings_in(task)):
+        refusals.append(f"{task_id}: a character that is no plain text's (a control, a line's end, a mark that hides text or turns its "
+                        "order, a lone surrogate), in a key or a value: every word of a task is plain text, on its one line")
     title = task.get("title")
     if not (isinstance(title, str) and title.strip() and len(title) <= TITLE_CHARS and title.isprintable()):
         refusals.append(f"{task_id}: title: a sentence of printable characters, {TITLE_CHARS} at most")
     if not (isinstance(task.get("context", ""), str) and len(task.get("context", "")) <= cutter["context_chars"]):
         refusals.append(f"{task_id}: context: {cutter['context_chars']} characters at most (cutter.context_chars)")
+    if any(isinstance(task.get(key), str) and LINK in task[key] for key in ("title", "context")):
+        refusals.append(f"{task_id}: a link (« {LINK} ») in its title or its context: a task names documents and their sections, never an address")
     options = task.get("options", {})
     if not (isinstance(options, dict) and all(name in known_options for name in options)
             and all(isinstance(value, (bool, int, float)) or (isinstance(value, str) and len(value) <= OPTION_CHARS and value.isprintable())
@@ -8427,7 +8555,21 @@ def new_task_refusals(config, task_id, task, known_options):
     return refusals
 
 
-def cut_check(config, published, proposal, live, done, paths, failing=(), passing=()):
+def id_number(config, task_id):
+    """The number of a task id of the project's own (<project>-<four digits>), or None for any other id."""
+    found = re.fullmatch(re.escape(config["project"]) + r"-([0-9]{4})", task_id) if isinstance(task_id, str) else None
+    return int(found.group(1)) if found else None
+
+
+def ids_most(config, *files):
+    """The highest number a new id may take (cut_check, backlog_check): the highest of the project's own ids that the
+    published files (`files`: the tasks, the backlog) hold, and twice cutter.changes, what one cut may add to the tasks
+    and to the backlog together. Ids only grow, and slowly: one line under <project>-9999 would leave no id for good."""
+    numbers = [id_number(config, task_id) for listed in files for task_id in listed]
+    return max([number for number in numbers if number is not None], default=0) + 2 * config["cutter"]["changes"]
+
+
+def cut_check(config, published, proposal, live, done, paths, failing=(), passing=(), planned=None, unread=False):
     """The gate of the project's cutter (docs/cutter.md, "The gate"): every reason to refuse a proposed task file
     against the one the project publishes, each as a sentence. None: the proposal may be published. Nothing
     overrides it, whoever proposed it, an AI or a person. It is there for the cutter's errors, and for what a cutter
@@ -8450,8 +8592,12 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
     context within cutter.context_chars, options only under names the project's judge or its published tasks already
     use, each a short plain value; every condition of its goal on a figure the project floors asks at least that floor
     with a « min » (cutter.floors: figures where more is better); what it needs is done; and, when it names a parent,
-    that parent is closed in the same cut or done: a task cut again leaves no copy of itself open beside its parts."""
+    that parent is closed in the same cut or done: a task cut again leaves no copy of itself open beside its parts.
+    `planned`: the published backlog ({id: task}, none by default): a new task under an id it plans is that line, as
+    it reads; any other new id is at most ids_most above the highest the two files hold. `unread`: the published
+    backlog could not be read, so that neither holds: a cut adds no task until the architect mends it."""
     cutter, refusals, added, closed = config["cutter"], [], [], []
+    planned = planned or {}
     known_options = options_known(config, published)
     for task_id in sorted(set(published) - set(proposal)):
         refusals.append(f"{task_id}: a published task is never removed: close it (« closed »: true)")
@@ -8470,9 +8616,19 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
                 refusals.append(f"{task_id}: a published task changes in one way only, by gaining « closed »: true")
     if len(added) + len(closed) > cutter["changes"]:
         refusals.append(f"{len(added) + len(closed)} lines are added or closed: {cutter['changes']} at most in one cut (cutter.changes)")
+    if added and unread:
+        refusals.append(f"{BACKLOG_FILE}: the published backlog cannot be read, and a new task's id is held to it: the architect mends it "
+                        "before a cut adds a task")
+    most = ids_most(config, published, planned)
     for task_id in added:
         task, goal = proposal[task_id], proposal[task_id].get("goal") or {"kind": "correct"}
         refusals += new_task_refusals(config, task_id, task, known_options)
+        if task_id in planned and task_json(task) != task_json(planned[task_id]):
+            refusals.append(f"{task_id}: an id the published backlog plans: a new task under it is that line as it reads, and any other "
+                            "takes an id of its own")
+        elif task_id not in planned and (id_number(config, task_id) or 0) > most:
+            refusals.append(f"{task_id}: a new id is at most {2 * cutter['changes']} above the highest the tasks file and the backlog publish "
+                            f"(twice cutter.changes; {config['project']}-{min(most, 9999):04d} now): ids only grow, one cut at a time")
         for path in task["files"]:
             if protected(path.rstrip("/"), config["protected"]):
                 refusals.append(f"{task_id}: {path}: a protected path, which no contribution may change")
@@ -8495,16 +8651,25 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
     return refusals
 
 
-def backlog_check(config, published_backlog, backlog, proposal):
+def backlog_check(config, published_backlog, backlog, proposal, published=None):
     """The gate's rules for the backlog a cut proposes (BACKLOG_FILE) beside its task file: every reason to refuse it,
-    as sentences. The backlog is the architect's plan: a line of the published one is never removed or changed. A line
-    the cut adds is held to what the gate holds a new task's line to (new_task_refusals), under an id the tasks file
-    does not use. (The caller has read it as a task file is read, its goals checked, and its links checked with the tasks.)
-    When it is published, a planned task is held to the gate's rules for a new task, as any other is (cut)."""
+    as sentences. The backlog is the architect's plan: a line of the published one is never removed or changed. A cut
+    adds at most cutter.changes lines to it (planned_count), each held to what the gate holds a new task's line to
+    (new_task_refusals), under an id the tasks file does not use and at most ids_most above the highest the published
+    tasks (`published`, the proposal's by default) and backlog hold. (The caller has read it as a task file is read, its
+    goals checked, and its links checked with the tasks.) When it is published, a planned task is held to the gate's
+    rules for a new task, as any other is (cut)."""
     refusals, known_options = [], options_known(config, proposal)  # (once: what the proposal's tasks name, for every line)
     for task_id in sorted(set(published_backlog) - set(backlog)):
         refusals.append(f"{task_id}: a line of the backlog is never removed")
+    if planned_count(published_backlog, backlog) > config["cutter"]["changes"]:
+        refusals.append(f"{planned_count(published_backlog, backlog)} lines are added to the backlog: {config['cutter']['changes']} at most in one "
+                        "cut (cutter.changes)")
+    most = ids_most(config, proposal if published is None else published, published_backlog)
     for task_id, task in backlog.items():
+        if task_id not in published_backlog and task_id not in proposal and (id_number(config, task_id) or 0) > most:
+            refusals.append(f"{task_id}: a new id is at most {2 * config['cutter']['changes']} above the highest the tasks file and the backlog "
+                            f"publish (twice cutter.changes; {config['project']}-{min(most, 9999):04d} now): ids only grow, one cut at a time")
         if task_json(task) is None:
             refusals.append(f"{task_id}: a number that is no number (NaN, an infinity)")
         elif task_id in published_backlog:
@@ -8517,15 +8682,20 @@ def backlog_check(config, published_backlog, backlog, proposal):
     return refusals
 
 
-def backlog_held(args, config, commit, proposal):
-    """(bytes, refusals): the backlog a cut proposes (--backlog), read as a task file is read, against the one the
-    project publishes at `commit`. A published backlog that cannot be read is the architect's to mend: the cut proposes
-    none until then."""
+def planned_count(published_backlog, backlog):
+    """How many lines a proposed backlog adds to the published one: what PASSED says, and the bound backlog_check holds it to."""
+    return len(set(backlog) - set(published_backlog))
+
+
+def backlog_held(args, config, commit, proposal, published=None):
+    """(bytes, refusals, lines added): the backlog a cut proposes (--backlog), read as a task file is read, against the
+    one the project publishes at `commit` (backlog_check, and its bytes: lines_refusals; `published`: the published
+    tasks). A published backlog that cannot be read is the architect's to mend: the cut proposes none until then."""
     raw = blob_at(args.repo, commit, BACKLOG_FILE)
     try:
         published_backlog = tasks_of(raw.decode("utf-8").split("\n"), BACKLOG_FILE) if raw is not None else {}
     except (HiveError, ValueError, TypeError, RecursionError):
-        return b"", [f"{BACKLOG_FILE}: the published backlog cannot be read: the architect mends it before a cut proposes another"]
+        return b"", [f"{BACKLOG_FILE}: the published backlog cannot be read: the architect mends it before a cut proposes another"], 0
     try:
         with open(args.backlog, "rb") as f:
             data = f.read(SETTINGS_BYTES + 1)
@@ -8536,7 +8706,8 @@ def backlog_held(args, config, commit, proposal):
         check_links({**backlog, **proposal})
     except (OSError, ValueError, TypeError, RecursionError) as error:
         raise HiveError(f"the backlog cannot be read ({type(error).__name__}): publish nothing of it") from None
-    return data, backlog_check(config, published_backlog, backlog, proposal)
+    return (data, backlog_check(config, published_backlog, backlog, proposal, published) + lines_refusals(raw, data, closing=False),
+            planned_count(published_backlog, backlog))
 
 
 def cmd_cut_check(args):
@@ -8559,16 +8730,18 @@ def cmd_cut_check(args):
         check_links(proposal)
     except (OSError, ValueError, TypeError, RecursionError) as error:
         raise HiveError(f"the proposal cannot be read ({type(error).__name__}): publish nothing of it") from None
-    held = backlog_held(args, config, commit, proposal) if args.backlog else None
+    held = backlog_held(args, config, commit, proposal, published) if args.backlog else None
     ledger = Ledger(cutters_state(args.state, config))
     live = {task_id for task_id, deal in ledger.deals().items() if deal["state"] == "live"}
     tip = work_tip(args.repo, config)
     paths = tip_paths(args.repo, tip)
+    planned, unread = backlog_at(args.repo, commit, config, published)
     shown = shown_at_the_tip(args.repo, args.state, config, {t: task for t, task in proposal.items() if t not in published}, tip,
-                             owned_files(published, backlog_at(args.repo, commit, config, published)[0]))
+                             owned_files(published, planned))
     judged, passing = ({t for t, answer in shown.items() if answer == word} for word in ("failing", "passing"))
     failing = set(args.failing or ())
-    refusals = cut_check(config, published, proposal, live, ledger.done(), paths, judged | failing, passing)
+    refusals = cut_check(config, published, proposal, live, ledger.done(), paths, judged | failing, passing, planned, unread is not None)
+    refusals += lines_refusals(blob_at(args.repo, commit, TASKS_FILE), data)  # (the bytes: what is published is them)
     refusals += held[1] if held else []
     for refusal in refusals:
         print(f"REFUSED {safe_text(refusal, 300)}")
@@ -8579,7 +8752,8 @@ def cmd_cut_check(args):
     still, aim = sum(1 for task_id, task in proposal.items() if not task.get("closed") and task_id not in done), paced["aim"]
     print(f"PASSED {added} new, {sum(1 for t in published if task_json(proposal[t]) != task_json(published[t]))} closed; {still} left to do, the project aims at "
           f"{aim} open (cutter.open" + (f", and its pace: {paced['held']} held, {paced['accepted']} accepted in {PACE_HOURS} hours, cutter.open_more"
-                                        if config["cutter"]["open_more"] else "") + ")")
+                                        if config["cutter"]["open_more"] else "") + ")"
+          + (f"; backlog: {held[2]} planned, {config['cutter']['changes']} at most (cutter.changes)" if held else ""))
     # What was checked, so that what is published can be held to it: the file's own SHA-256, the published commit it was
     # held against, the new tasks whose goal is « correct » that a run of the judge showed to fail at the tip (an answer
     # the project's run wrote to its state), and the cutter's word on them (a claim, which the gate cannot check).
@@ -9090,7 +9264,9 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
     stuck = len(set(tallied["stuck"]) | set(tallied.get("signalled", ())))
     if stuck:
         suggest("stuck_tasks", stuck)
-    doubt = sum(tallied.get("disagreements", {}).values()) + sum(row["errors"].get("judge", 0) for row in rows.values())
+    # (the established members whose own check passed where the judge refused, each counted once, whatever it said on how
+    # many tasks: one account alone never raises the doubt; and the judge's own failures)
+    doubt = tallied.get("disagreed_by", 0) + sum(row["errors"].get("judge", 0) for row in rows.values())
     if doubt >= JUDGE_DOUBT:
         suggest("judge_doubt", doubt)
     # Releases assistant_refused by members with an acceptance before them, as « stuck » and the aim count: accounts made
@@ -9267,8 +9443,13 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
             said["for_the_cutter"].append({"id": task_id, "because": "needs"})
         elif files_wait(child, config, paths):
             said["for_the_cutter"].append({"id": task_id, "because": "files"})
-        elif used >= cutter["changes"] or following > 9999:
+        elif used >= cutter["changes"]:
             said["for_the_cutter"].append({"id": task_id, "because": "changes"})
+        elif following > 9999:
+            said["for_the_cutter"].append({"id": task_id, "because": "ids_exhausted"})  # (<project>-9999 is taken: no id is left)
+        elif new_task_refusals(config, f"{config['project']}-{following:04d}", {**child, "parent": task_id}, known_options):
+            # (the architect's own words, carried into its context, that the gate refuses in a new line: a link, a line's end)
+            said["for_the_cutter"].append({"id": task_id, "because": "gate"})
         else:
             new_id = f"{config['project']}-{following:04d}"
             proposal[new_id] = {"id": new_id, **child, "parent": task_id}
@@ -9355,18 +9536,18 @@ def cmd_cut(args):
             entry["shown"] = "judge" if entry["id"] in judged else "word"
     check_goals(config, proposal)
     check_links(proposal)
-    refusals = cut_check(config, published, proposal, live, done, paths, failing, passing)
+    refusals = cut_check(config, published, proposal, live, done, paths, failing, passing, backlog)
     for refusal in refusals:
         print(f"REFUSED {safe_text(refusal, 300)}")
     if refusals:
         raise HiveError(f"the gate refuses what the cutter proposes ({len(refusals)}): nothing is written. Each refusal names its line; "
                         f"a line of {BACKLOG_FILE} is the architect's to mend")
-    out = []
+    out = []  # (each line as the gate takes it: lines_refusals)
     for line in listed.decode("utf-8").split("\n"):
         if line.strip():
             task_id = json.loads(line)["id"]
-            out.append(line if proposal[task_id] is published[task_id] else json.dumps(proposal[task_id], ensure_ascii=False))
-    out += [json.dumps(task, ensure_ascii=False) for task_id, task in proposal.items() if task_id not in published]
+            out.append(line if proposal[task_id] is published[task_id] else task_line(proposal[task_id]))
+    out += [task_line(task) for task_id, task in proposal.items() if task_id not in published]
     data = ("\n".join(out) + "\n").encode("utf-8")
     if args.out is not None:
         with open(args.out, "wb") as f:
@@ -10404,7 +10585,7 @@ def tally_sums(tallied):
                "by_kind": {}, "by_size": {}, "hours_to_accept": [],
                # The members' signals (tally): the codes, summed over the tasks; the tasks that raise an alarm (an
                # established member saw the project ask for something other than the task), those accepted with more gain
-               # in sight, and the candidates the judge refused that their established member's own check passed.
+               # in sight, and the established members whose own check passed where the judge refused (each once per task).
                "signals_by": {}, "signals_established": {}, "alarms": list(tallied.get("alarms", ())),
                "signalled": list(tallied.get("signalled", ())),
                "headroom": list(tallied.get("headroom", ())), "disagreements": sum(tallied.get("disagreements", {}).values()),
@@ -10754,7 +10935,7 @@ def report_rows(template, summaries):
                 ("deals given back: the member's assistant would not do the task", count("released_for", "assistant_refused")),
                 *[(f"signal {code}, by accounts (any)", count("signals_by", code))
                   for code in ("machine_failed", "sandbox_blocked", "need_unmet", "need_unlisted", "flaky")],
-                ("candidates the judge refused that their established member's own check passed", plain("disagreements")),
+                ("established members whose own check passed where the judge refused, each once per task", plain("disagreements")),
                 ("deals", plain("deals")),
                 ("published commit read", plain("published")),
                 ("hive-state commit read", plain("state"))]
@@ -10767,7 +10948,7 @@ def report_rows(template, summaries):
                 ("median hours to accept", plain("median_hours_to_accept")),
                 ("longest hours to accept", lambda s: s["hours_to_accept"][-1] if s["hours_to_accept"] else None),
                 *[(f"refused, {reason}", count("refused", reason)) for reason in reasons],
-                *[(f"effort {bucket}, candidates and releases of established members", count("effort", bucket)) for bucket in SIGNALS["effort"][2]],
+                *[(f"effort {bucket}, established members who said it, each once per size of task", count("effort", bucket)) for bucket in SIGNALS["effort"][2]],
                 *[(f"confidence {word}: accepted, refused", lambda s, word=word: [s["confidence_accepted"].get(word, 0), s["confidence_refused"].get(word, 0)])
                   for word in SIGNALS["confidence"][2]]]
     return [("tasks open", lambda s: s["tasks"]["open"]), ("tasks dealt", lambda s: s["tasks"]["dealt"]),
@@ -10779,7 +10960,7 @@ def report_rows(template, summaries):
             ("tasks closed for the AI cutter by C1, not cut again yet", counted("signalled")),
             *[(f"signal {code}, by established accounts", count("signals_established", code))
               for code in ("cannot_hold", "goal_beyond", "outside_files", "unclear", "needs_first", "too_large", "duplicate", "off_task_request", "splits")],
-            *[(f"felt {word}, candidates and releases of established members", count("felt", word)) for word in SIGNALS["felt"][2]]]
+            *[(f"felt {word}, established members who said it, each once per size of task", count("felt", word)) for word in SIGNALS["felt"][2]]]
 
 
 def report_numbers(template, result):
