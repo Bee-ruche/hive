@@ -18,7 +18,7 @@ on the line you paste, and then follows `enter.md` or `local.md`, as that line n
 
 ### Your AI provider's terms: six rules
 
-No provider has said that it allows this. These rules keep you on the safer side of what their terms say:
+No provider has said that it allows this. These rules should lower the risk; they cannot remove it:
 
 1. **Use the official assistant, unmodified, with your own subscription.** Never give a credential to the hive or to
    a project.

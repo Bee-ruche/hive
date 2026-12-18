@@ -174,7 +174,7 @@ The full path is in [docs/architect.md](docs/architect.md).
 - **One task at a time through Docker.** The unattended scheduled worker is for cloud sessions and for Linux without
   Docker only.
 - **Waits after a task that ends without an acceptance.**
-  - A commit the judge examined and refused costs your account a two-hour wait, each time.
+  - A commit the judge examined and refused costs your account the project's wait (two hours on blackbox), each time.
   - A task dealt and left, or a commit refused before the judge, costs a wait that doubles each time: 2 h, 4 h, 8 h,
     up to 7 days. An accepted task clears it.
   - By default an account is dealt at most five tasks a day, those accepted left out.

@@ -278,10 +278,10 @@ them choose; after `PUSHED`, there is nothing to do. For every other case: the g
 ## 8. The verdict, and your last message
 
 `local.sh status --project <PROJECT> --login <LOGIN>` prints the account's verdicts, newest first: `VERDICT <id>
-accepted` or `refused`, with the reason's code (its sentence: `REASONS`, `~/.hive/protocol/tools/hive/hive.py`)
-and the candidate's commit. Its line in `~/.hive/state/<PROJECT>/ledger.jsonl` is the `verdict` naming that
-commit (`"sha":"<COMMIT>"`): find it with your search tool, or in bash
-`grep -n -F '"sha":"<COMMIT>"' ~/.hive/state/<PROJECT>/ledger.jsonl | grep -F '"type":"verdict"'`; its address is
+accepted` or `refused`, with the reason's code (its sentence: `REASONS`, the protocol's hive.py)
+and the candidate's commit. Its line in `~/.hive/state/<PROJECT>/ledger.jsonl` is the `verdict` (if two, the accepted) naming that
+commit (`"sha":"<COMMIT>"`): your search tool finds it, or in bash
+`grep -n -F '"sha":"<COMMIT>"' ~/.hive/state/<PROJECT>/ledger.jsonl | grep -F '"type":"verdict"'`: its address is
 `https://github.com/<PROJECT>/blob/hive-state/ledger.jsonl#L<n>`, `<n>` its line's number; else give
 the ledger's address and the commit. Accepted: that line's `commit`, if 40 hex `<WIN>`, names the contribution's page,
 `<SITE>/wins/<WIN>.html`, `<SITE>`: `https://<owner in lower case>.github.io/<name>` (if the project
