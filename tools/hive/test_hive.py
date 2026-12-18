@@ -1105,6 +1105,57 @@ class TestIntegration(Base):
         self.assertEqual(self.one(self.w.run(judge))["sha"], other)
         self.assertNotEqual(self.w.events()[-1].get("reason"), "copied", "other work is judged as any")
 
+    def test_the_same_work_as_a_candidate_refused_before_the_judge_is_no_copy(self):
+        """A candidate refused before the judge examined it (here a stray path beside the task's file) was never judged:
+        another member's candidate that makes the task's files the same is judged as any, never « copied »."""
+        def judge(*a):
+            return {**judge_by_content(*a), "report": {"gain": 0.05, "sure_gain": 0, "outputs_compared": 12}}  # (short of its proof)
+
+        work = LIB + "/* FAST alice's idea */\n"
+        self.alice.write("src/a.c", "int a2;\n").submit("toy-0004", content=work)
+        self.assertEqual(self.one(self.w.run(judge))["reason"], "path_outside_task")
+        line, = self.w.events()
+        self.assertEqual((line["judged"], bool(line.get("changes"))), (False, True), "what it made of the task's files is kept all the same")
+        copy = self.w.fork("bob", 102).submit("toy-0004", content=work)
+        seen = self.one(self.w.run(judge))
+        self.assertEqual((seen["sha"], seen["reason"], seen["judged"]), (copy, "not_proven", True), "judged as any")
+        self.assertEqual(self.w.events()[-1]["changes"], line["changes"], "the same work")
+
+    def test_the_same_work_as_a_candidate_refused_on_the_hives_side_is_no_copy(self):
+        """A refusal on the hive's side (the deal's judge retired, or changed) was never the judge's word on the work:
+        another member's identical candidate is judged as any. A line of a judged refusal with the same changes would make
+        it a copy: the test's line differs from such a one by its reason alone."""
+        def judge(*a):
+            return {**judge_by_content(*a), "report": {"gain": 0.05, "sure_gain": 0, "outputs_compared": 12}}  # (short of its proof)
+
+        work, bob = LIB + "/* FAST alice's idea */\n", self.w.fork("bob", 102)
+        copy = bob.submit("toy-0004", content=work)
+        config, tasks, _ = self.w.load()
+        tip = sh("git", "rev-parse", "origin/main", cwd=bob.work).stdout.strip()
+        changes = hive.changes_of(bob.work, tip, copy, tasks["toy-0004"], config["limits"])
+        self.assertRegex(changes, r"\A[0-9a-f]{64}\Z")
+        refused = {"type": "verdict", "at": "2026-11-12T11:00:00Z", "run": "a" * 32, "task": "toy-0004", "deal": "2026-11-12T10:00:00Z",
+                   "member_id": 101, "repo_id": self.alice.id + 1000, "sha": "1" * 40, "result": "refused", "judged": False,
+                   "model": None, "changes": changes, "detail": {}}
+        hive.Ledger(self.w.state).append([{**refused, "reason": "judge_retired"}, {**refused, "reason": "judge_changed", "sha": "2" * 40}])
+        seen = self.one(self.w.run(judge))
+        self.assertEqual((seen["sha"], seen["reason"], seen["judged"]), (copy, "not_proven", True), "judged as any")
+        self.assertEqual(self.w.events()[-1]["changes"], changes)
+
+    def test_the_same_content_under_another_mode_is_other_work(self):
+        """What a candidate makes of the task's files is each file's mode as well as its content: the same bytes under
+        another mode are no copy (here refused for the mode itself, as any change of mode is)."""
+        def judge(*a):
+            return {**judge_by_content(*a), "report": {"gain": 0.05, "sure_gain": 0, "outputs_compared": 12}}  # (short of its proof)
+
+        work = LIB + "/* FAST alice's idea */\n"
+        self.alice.submit("toy-0004", content=work)
+        self.assertEqual(self.one(self.w.run(judge))["reason"], "not_proven")
+        self.w.fork("bob", 102).write("lib.c", work, mode=0o755).commit().marker("toy-0004").push()
+        seen = self.one(self.w.run(judge))
+        self.assertEqual(seen["reason"], "mode_change", "another mode: other work, refused for its mode, never « copied »")
+        self.assertNotEqual(self.w.events()[-1]["changes"], self.w.events()[0]["changes"])
+
     def test_what_is_short_of_a_proof_alone(self):
         """The goal's own figure within its bounds, every further condition that is not a proof met, and a proof the
         project takes missing or short: that, and nothing else."""
@@ -7109,7 +7160,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"UPSTREAM upstream/[A-Za-z0-9._/-]+",
     r"NOTE this fork holds (\.claude/settings\.json|\.claude/settings\.local\.json|\.mcp\.json|\.cursor|\.claude/skills|\.claude/agents|\.claude/commands|GEMINI\.md|\.gemini|\.vscode) at its root: your tool may "
     r"already have run something from it\. Stop, and tell the user: (the project itself holds it \(its architect takes it out: the doctor's tool-files\)"
-    r"|the project does not hold it \(the fork's own: the user may take it out of the fork\))\.",
+    r"|the project does not hold it \(the fork's own: the user may take it out of the fork\)|this tool could not read whether the project holds it \(its tree could not be listed here\))\.",
     rf"ASK: you hold no task\. If this worker runs at least every [0-9]+ hours, ask for one: hive\.py ready --project Bee-ruche/toy {WHOSE}{AGAIN}",
     rf"ASK-UNANSWERED since {INSTANT}: the hive has not dealt you a task for 6 hours: stop, do not ask again in this run, tell the user",
     r"WAIT: the project is paused: the hive deals nothing and judges nothing for now",
@@ -7761,6 +7812,23 @@ class TestVolunteerSide(Volunteer):
                       "the project itself holds it (its architect takes it out: the doctor's tool-files).", notes)
         self.assertIn("NOTE this fork holds .vscode at its root: your tool may already have run something from it. Stop, and tell the user: "
                       "the project does not hold it (the fork's own: the user may take it out of the fork).", notes)
+        # The project's tree could not be listed: the line says so, never that the project does not hold it.
+        with mock.patch.object(hive, "tool_files_held", return_value=None):
+            notes = [line for line in self.spoken(self.setup()[1]) if line.startswith("NOTE ")]
+        self.assertIn("NOTE this fork holds .vscode at its root: your tool may already have run something from it. Stop, and tell the user: "
+                      "this tool could not read whether the project holds it (its tree could not be listed here).", notes)
+        self.assertFalse([line for line in notes if "does not hold it" in line], notes)
+
+    def test_what_the_project_holds_of_a_coding_tools_settings_is_unknown_when_its_tree_cannot_be_listed(self):
+        """tool_files_held: None when git cannot list a tree it needs (nothing then said absent); a file where a folder of
+        TOOL_FILES would be is no folder, and nothing under it is held."""
+        self.alice.write(".claude", "a file, not a folder\n").write(".mcp.json", "{}").commit()
+        head = sh("git", "rev-parse", "HEAD", cwd=self.alice.work).stdout.strip()
+        here = lambda *words: subprocess.run(["git", *words], cwd=self.alice.work, capture_output=True, text=True)  # noqa: E731
+        self.assertEqual(hive.tool_files_held(here, head), [".mcp.json"], "a file named .claude holds no settings, and is no failure")
+        self.assertIsNone(hive.tool_files_held(here, "0" * 40), "a commit this clone does not hold")
+        failing = lambda *words: subprocess.CompletedProcess(words, 128, "", "fatal: not a tree object")  # noqa: E731
+        self.assertIsNone(hive.tool_files_held(failing, head))
 
     def test_setup_notes_nothing_to_the_owner_of_its_own_projects_settings(self):
         """The project's owner, in a clone of its own project (OWN_BRANCHES): the settings at its root are its own, and
@@ -21114,30 +21182,55 @@ class TestWhatAReleaseCosts(unittest.TestCase):
                               self.deal(1, u, "10:30:00"), self.end(1, u, "10:30:00", "11:00:00"))
         self.assertEqual(self.standing(cleared, "11:00:01"), (0, None, 1), "an acceptance clears it")
 
-    def test_past_three_judged_refusals_and_releases_in_a_row_the_first_wait_doubles(self):
-        """FLAT_ENDINGS judged refusals and releases since the last acceptance cost the first wait each; each one after
-        doubles it, seven days at most. An acceptance starts the count again; an ending at no cost, a candidate short of
-        its proof alone, and a deal left to run out neither add to it nor clear it."""
-        self.assertEqual(hive.FLAT_ENDINGS, 3)
-        ended = lambda hour, kind="released": [self.deal(1, f"toy-{hour:04d}", f"{hour:02d}:00:00"),  # noqa: E731
-                                               self.released(1, f"toy-{hour:04d}", f"{hour:02d}:00:00", f"{hour:02d}:30:00") if kind == "released"
-                                               else self.end(1, f"toy-{hour:04d}", f"{hour:02d}:00:00", f"{hour:02d}:30:00", kind)]
-        three = [*ended(1), *ended(2, "judge_refused"), *ended(3)]
-        self.assertEqual(self.standing(self.ledger(*three), "03:30:01")[1], self.at("05:30:00"), "three in a row: the first wait still")
-        four = [*three, *ended(4, "goal_not_met")]
+    def test_past_three_releases_and_deals_run_out_within_seven_days_a_releases_wait_doubles(self):
+        """The releases (cannot_run left out) and the deals left to run out, since the last acceptance and within the
+        ESCALATION_DAYS up to a release, are counted together at that release: past FLAT_ENDINGS of them the wait after
+        it doubles, seven days at most. A judged refusal is ordinary iteration: the first wait alone, never counted, never
+        doubled. An acceptance starts the count again; an ending at no cost and a candidate short of its proof alone
+        neither add to it nor clear it; endings more than seven days before the release are not counted, and the wait a
+        release earned never changes afterwards."""
+        self.assertEqual((hive.FLAT_ENDINGS, hive.ESCALATION_DAYS), (3, 7))
+
+        def ended(hour, kind="out_of_reach"):
+            """A deal at the hour, ended half an hour later: given back for `kind` (a release's code), or its candidate
+            accepted (None) or refused for `kind`."""
+            task, dealt, clock = f"toy-{hour:04d}", f"{hour:02d}:00:00", f"{hour:02d}:30:00"
+            return [self.deal(1, task, dealt), self.released(1, task, dealt, clock, kind) if kind in hive.RELEASES else self.end(1, task, dealt, clock, kind)]
+        three = [*ended(1), *ended(2, "assistant_refused"), *ended(3)]
+        self.assertEqual(self.standing(self.ledger(*three), "03:30:01")[1], self.at("05:30:00"), "three: the first wait still")
+        four = [*three, *ended(4)]
         self.assertEqual(self.standing(self.ledger(*four), "04:30:01")[1], self.at("08:30:00"), "the fourth: four hours")
         five = [*four, *ended(5)]
         self.assertEqual(self.standing(self.ledger(*five), "05:30:01")[1], self.at("13:30:00"), "the fifth: eight")
         many = [line for hour in range(1, 15) for line in ended(hour)]
         self.assertEqual(self.standing(self.ledger(*many), "14:30:01")[1], self.at("14:30:00", "19"), "seven days at most")
+        self.assertEqual(self.standing(self.ledger(*many), "14:00:00", day="19")[1], self.at("14:30:00", "19"),
+                         "counted at the release: the wait stays when the first of them is more than seven days old")
+        refused = [line for hour in range(1, 11) for line in ended(hour, ("judge_refused", "goal_not_met", "requirement_not_met")[hour % 3])]
+        self.assertEqual(self.standing(self.ledger(*refused), "10:30:01")[1], self.at("12:30:00"),
+                         "ten judged refusals in a row: the first wait, never doubled")
+        judged = [*three, *ended(4, "judge_refused"), *ended(5, "goal_not_met")]
+        self.assertEqual(self.standing(self.ledger(*judged), "05:30:01")[1], self.at("07:30:00"), "a judged refusal after three releases: two hours")
+        self.assertEqual(self.standing(self.ledger(*judged, *ended(6)), "06:30:01")[1], self.at("10:30:00"),
+                         "judged refusals add nothing to the count: the release after them is the fourth")
+        machine = [*three, *ended(4, "cannot_run"), *ended(5)]
+        self.assertEqual(self.standing(self.ledger(*machine), "05:30:01")[1], self.at("09:30:00"),
+                         "a release for want of a machine is not counted: the release after it is the fourth")
         cleared = [*four, *ended(5, None), *ended(6)]
         self.assertEqual(self.standing(self.ledger(*cleared), "06:30:01")[1], self.at("08:30:00"), "an acceptance starts the count again")
         between = [*three, *ended(4, "not_proven"), *ended(5, "not_answered"), *ended(6)]
         self.assertEqual(self.standing(self.ledger(*between), "06:30:01")[1], self.at("10:30:00"),
                          "a candidate short of its proof and an ending at no cost add nothing and clear nothing: the fourth")
         ran_out = [*three, self.deal(1, "toy-0004", "04:00:00"), self.expired(1, "toy-0004", "04:00:00", "08:00:01"), *ended(9)]
-        self.assertEqual(self.standing(self.ledger(*ran_out), "09:30:01")[1], self.at("13:30:00"),
-                         "a deal left to run out clears nothing: the release after it is the fourth")
+        self.assertEqual(self.standing(self.ledger(*ran_out), "09:30:01")[1], self.at("17:30:00"),
+                         "a deal left to run out is counted: the release after it is the fifth")
+        old = [{**line, "at": line["at"].replace("-12T", "-04T")} for line in three]  # (more than seven days before the release)
+        recent = [*old, *ended(4), *ended(5), *ended(6)]
+        self.assertEqual(self.standing(self.ledger(*recent), "06:30:01")[1], self.at("08:30:00"),
+                         "endings more than seven days before the release are not counted: three recent ones, the first wait")
+        week = [{**line, "at": line["at"].replace("-12T", "-06T")} for line in three]  # (within seven days)
+        self.assertEqual(self.standing(self.ledger(*week, *ended(4), *ended(5), *ended(6)), "06:30:01")[1], self.at("22:30:00"),
+                         "within seven days they are: the sixth, sixteen hours")
 
     def test_what_is_never_dealt_to_a_member_again(self):
         """A task given back as out of reach or because the assistant would not do it, a probe answered, and a probe let
@@ -21321,6 +21414,14 @@ class TestGivingADealBack(Volunteer):
         # next asks for no task by itself, whatever its wait, until the user asks again.
         self.w.run()
         self.assertEqual(self.w.feed_file()["cannot_run"], [hive.member_mark("alice")])
+        # A later line about an OLDER deal (the acceptance of a candidate a guardian admitted, written after the release)
+        # is no ending of a later deal: the release still stands.
+        config, tasks, ledger = self.w.load()
+        ledger.events.append({"type": "verdict", "at": NOW, "task": "toy-0005", "deal": "2026-11-12T08:00:00Z", "member_id": 101, "repo_id": 1101,
+                              "sha": "a" * 40, "result": "accepted", "judged": True, "model": "claude-fable-5-2", "member": "alice",
+                              "commit": "c" * 40, "figures": {"files": 1, "lines": 1}, "report": {}, "ruling": "b" * 40, "guardian_id": 201,
+                              "guardian": "gina", "waived": {}})
+        self.assertEqual(hive.build_feed(config, tasks, ledger, self.w.tip())["cannot_run"], [hive.member_mark("alice")])
         with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T14:00:01Z"}):  # (the release's wait is over)
             self.assertEqual(self.next(), (0, "CANNOT-ASK: your last deal was given back because this machine cannot run the project's sandbox: "
                                               "ask for no task; tell the user, who asks again (hive.py ready) once a machine runs it\n"))
@@ -23300,6 +23401,11 @@ class TestTheDoctor(Base):
         self.assertEqual(self.said(self.doctor()[1], "tool-files"), [("WRONG", ".claude/skills, .mcp.json at the root of the project: a worker's "
                                                                               "setup stops on it, as a coding tool may already have run it on the "
                                                                               "worker's machine; take it out of the project")])
+        with mock.patch.object(hive, "tool_files_held", return_value=None):
+            said = self.said(self.doctor()[1], "tool-files")
+        self.assertEqual([word for word, _ in said], ["CANNOT"] * len(said), said)
+        self.assertTrue(said and all("could not be listed here: whether the project holds a coding tool's settings at its root is not known" in text
+                                     for _, text in said), said)
 
     def test_a_cutter_with_gain_figures_and_no_floor_at_all_is_wrong(self):
         """cutter.floors is none by default, and then the floor rule holds nothing, without a word: a project that keeps
@@ -31972,6 +32078,13 @@ class TestWhatIsDue(Base):
         self.answers[self.PULLS] = ("ok", [{**guided, "head": {**guided["head"], "repo": {"full_name": "mallory/toy"}}}])
         self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})],
                          "a fork's branch of that name is not the project's")
+        # The guide's lookup unanswered: said as such, and the sync is still due (publish.sh's own lookup did answer: none open).
+        guide_pulls = f"repos/{self.PROJECT}/pulls?state=open&base=main&head=Bee-ruche:hive-pr/sync&per_page=100"
+        self.answers[guide_pulls] = ("bound", None)
+        lines = self.due()[1]
+        self.assertEqual(self.items(lines, "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})], lines)
+        self.assertIn(("CANNOT", "github", {"asked": "pulls", "answer": "bound"}), self.items(lines, "CANNOT"))
+        del self.answers[guide_pulls]
         pull = {"number": 5, "head": {"ref": "stable", "sha": published, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "main"}}
         self.answers[self.PULLS] = ("ok", [{**pull, "head": {**pull["head"], "ref": "other"}}])
         self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})],

@@ -457,11 +457,11 @@ What ends a deal, and what it costs its member:
 | The deal ends when | Cost to the member |
 | --- | --- |
 | its candidate is accepted | none; it clears any wait |
-| the judge examined its candidate and refused it (`judge_refused`, `goal_not_met`, `requirement_not_met`) | a wait of two hours, each time, for the first three such endings (judged refusals and releases together) since the member's last accepted candidate: a refusal there is ordinary, on tasks that ask for a measured gain. From the fourth on, the wait doubles at each (four hours, then eight...), seven days at most |
+| the judge examined its candidate and refused it (`judge_refused`, `goal_not_met`, `requirement_not_met`) | a wait of two hours, each time, never doubled: a refusal there is ordinary iteration, on tasks that ask for a measured gain, and it adds nothing to the count that makes a release's wait double (below) |
 | its task is a probe, and the judge found its candidate correct, within every figure the project requires, and short of the probe's goal (`goal_not_met`): the probe's answer ("How a candidate is judged and integrated") | **no wait**, and no credit either: the class is left as it was, and the deal counts in the day's limit |
 | the judge examined its candidate, found it correct, nothing degraded and the figure the task asks for reached, and only the proof of it is missing or did not come out beyond the measure's noise (`not_proven`) | **no wait**: the hive does not charge a member for what its own stopwatch could not tell. It cost the hive a judgement all the same, and it is a deal that did not end in an acceptance: it counts in the day's limit and in the member's class |
 | its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | a wait that doubles |
-| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | the same wait as when the judge refused a candidate (two hours for the first three such endings since the last acceptance, then doubling): the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach (a probe too, when its member cannot try it at all) or because the assistant would not do it, it is never dealt to that member again |
+| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | two hours, as when the judge refused a candidate, while the account's releases (`cannot_run` left out) and deals left to run out, counted together since its last accepted candidate and over the seven days up to the release, are three at most; from the fourth such ending on, the wait after a release doubles (four hours, then eight...), seven days at most. A release `cannot_run` costs the two hours alone and is not counted: the worker then asks for no task by itself (`CANNOT-ASK`). The deal ends hours before one left to run out, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach (a probe too, when its member cannot try it at all) or because the assistant would not do it, it is never dealt to that member again |
 | its time is up and the fork holds no candidate | the same wait that doubles |
 | the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task, or the judge the deal was dealt under could not be rebuilt for it (`judge_retired`), or the project retired that judge and the current one refused the candidate (`judge_changed`) | none: not the member's doing (nor is a deal whose time ran out while the project was paused) |
 
@@ -477,10 +477,13 @@ release carries. A worker that finds its task out of reach (or too large for one
 something in the project asked it for anything other than the task: the signals `too_large`, `duplicate` and
 `off_task_request`, whose releases count toward « stuck » as any `out_of_reach` from an established member does) and
 says so at once frees it for others hours earlier, spends no judgement, and is free itself
-as much sooner than after a deal it lets run out. Those two hours hold for the first three judged refusals and
-releases (counted together) since the member's last accepted candidate; from the fourth on, the wait after each
-doubles (four hours, then eight, ...), seven days at most: an account that takes tasks and gives them back, or keeps
-sending what the judge refuses, waits longer and longer, as one that lets them run out does. When the task was held for nothing (no candidate, or one
+as much sooner than after a deal it lets run out. Those two hours hold while the member's releases (but `cannot_run`)
+and deals left to run out, counted together, those since its last accepted candidate that ended within the seven days up to the
+release, are three at most; from the fourth such ending on, the wait after a release doubles (four hours, then eight,
+...), seven days at most: an account that takes tasks and gives them back waits longer and longer, as one that lets
+them run out does. A judged refusal is ordinary iteration on a task that asks for a measured gain: it costs the two
+hours alone, each time, and is never counted. Endings more than seven days before the release are not counted either, nor anything
+before the member's last accepted candidate; and a release's wait, once counted, never changes. When the task was held for nothing (no candidate, or one
 refused before the judge), it is two hours doubled at each such deal since the member's last accepted candidate,
 seven days at most; an acceptance clears both, and nothing else does. A project also limits the deals an account
 is given in a day (5 by default), **not counting those whose candidate was accepted**: the limit bounds what an
@@ -499,7 +502,7 @@ it**: exactly what would land.
 | --- | --- |
 | `unrelated`, `too_many_commits`, `history_too_big`, `conflict`, `empty` | the branch does not come from the project, is too long, holds commits that together weigh more than the project allows (32 MiB, unless the project says otherwise, as git packs them on the project's tip, which is how the hive carries them: whatever a commit added on the way counts, even removed since), does not merge on the tip, or changes nothing |
 | `path_outside_task` | a changed path is not one of the task's files (a hard rule, not a warning) |
-| `copied` | the candidate makes the task's files exactly what a candidate of another member's, refused on the same task, made them (the files it changed since it left the project's history, and what it left in each: a commit of its own changes nothing of it). The refused work is public in its author's fork; it is not another member's to send. Refused before the judge, at its cost |
+| `copied` | the candidate makes the task's files exactly what a candidate of another member's, which the judge examined and refused on the same task (`judge_refused`, `goal_not_met`, `requirement_not_met`, `not_proven`), made them (the files it changed since it left the project's history, and the mode and content it left in each: a commit of its own changes nothing of it). The refused work is public in its author's fork; it is not another member's to send. A candidate refused before the judge (a path outside the task, a tip that moved...) or on the hive's side (`judge_retired`, `judge_changed`) was never examined: the same work from another member is judged as any. Refused before the judge, at its cost |
 | `protected_path` | a changed path is protected, **at any depth of the tree**: CI and editor automation (`.github/`, `.vscode/`, `.devcontainer/`…), what steers git (`.gitattributes`, `.gitmodules`), **agent instruction files and folders** (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/`, `.cursor/`…), the hive's files (`hive/` at the root), and what the project adds (its tests, its judge) |
 | `special_file`, `mode_change` | a symbolic link or submodule, an empty folder or a folder that is not, byte for byte, the one git writes for its entries (written by hand: an entry twice, entries out of order), a changed file mode |
 | `bad_path` | a path that is not plain printable ASCII, or a **new** name that is not an identifier: letters, digits, `. _ + -`, 64 characters at most per part, not starting with a dot or a dash, not ending with a dot |
@@ -1174,9 +1177,10 @@ The hive's files there:
   probe's answer** ("How a candidate is judged and integrated") is such a line, refused for `goal_not_met`, with one
   number more: `probe`, how many answers the probe asks, from 1 to 5. A hive at an older commit reads it as the
   refusal it also is. A member's candidate the hive could list the changes of adds `changes`: the SHA-256 of
-  what it made of the task's files (each file it changed since it left the project's history, with the object it left
-  there), by which a later candidate of another member's that is the same work is refused (`copied`). A line without
-  it (written before this rule) stays valid, and matches nothing.
+  what it made of the task's files (each file it changed since it left the project's history, with the mode and the
+  object it left there), by which a later candidate of another member's that is the same work is refused (`copied`)
+  when the judge examined and refused this one. A line without it (written before this rule), or whose SHA-256 left
+  the mode out, stays valid, and matches nothing.
 
   **A verdict names the commit of the hive that judged it**, `hive`: the commit of `Bee-ruche/hive` the project's
   caller pins, which every job of the run checks is on the hive's main and runs ([hosting.md](hosting.md), "What

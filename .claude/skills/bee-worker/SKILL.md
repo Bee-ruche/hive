@@ -507,10 +507,12 @@ changes only the task's files, and runs the hive's structural checks. Then it pu
   file the project holds keeps the mode it has there. Run a new script as `sh <file>`, never as `./<file>`.
 - `REFUSED (<reason>)`: nothing was committed or pushed. Fix exactly that in the files and run `submit` again.
   **At most three `submit` attempts for a task in one run**; then stop without pushing and say why. If
-  `REFUSED (path_outside_task)` names files you did not mean to change (a build of the project's may have rewritten
-  them), you cannot put them back without git: give the deal back as out of reach with `--signal outside_files`
-  ("Giving the deal back"), tell the user which files the line names, and stop (a probe is not given back: stop, and
-  its deal runs out by itself). It names only paths the project itself holds; a name the project does not hold is counted (`new_names`),
+  `REFUSED (path_outside_task)` names files outside the task, first tell apart how they changed. A file your own
+  edits changed (you wrote to it, created it or deleted it) is your own error, not the task's reach: do not give the
+  deal back; stop, and tell the user which files the line names and that you changed them. A file you never edited,
+  which a build or a test command of the project's rewrote, you cannot put back without git: give the deal back as
+  out of reach with `--signal outside_files` ("Giving the deal back"), tell the user which files the line names, and
+  stop (a probe is not given back: stop, and its deal runs out by itself). It names only paths the project itself holds; a name the project does not hold is counted (`new_names`),
   never printed, and a path you did not make is not yours to look for: stop and tell the user.
 - `hive: the work does not start from the project's recent history`: the clone was not on the project's tip when
   the work began. Nothing was pushed. Run `hive setup`, then `hive start` again (it sets your work aside) and do the
@@ -697,12 +699,12 @@ message only (never in a commit's message, the fork, an issue or any other publi
   ordinary « out of reach »).
 
 Stopping honestly is the right thing to do, and it has a price worth knowing. A deal given back costs the account
-the project's first wait (two hours); past three deals given back or candidates the judge refused since your last
-accepted task, each one more doubles it. A deal left to run out by itself (the project's hive
+the project's first wait (two hours); past three deals given back (but for `cannot_run`) or left to run out, counted
+together since your last accepted task and over the seven days up to the release, the wait after each one more you give back doubles. A deal left to run out by itself (the project's hive
 does not read a deal given back yet, or a probe back, a branch of the fork was in the way, or the deal's time was up before you could give it back) holds the account
 until its end and its grace, and then the account waits two hours the first time, then four, then
 eight, doubling at each deal in a row that ends that way, until one accepted task clears it. A candidate the judge
-examines and refuses costs two hours, counted with the deals given back, and costs the hive a judgement: there is never a reason
+examines and refuses costs two hours, each time, never doubled, and costs the hive a judgement: there is never a reason
 to push something you do not believe in (a probe's correct try is the exception that is not one: you believe in it
 as a try, and that is what the probe asks). A candidate you do believe in, and that the judge refuses, is an
 ordinary outcome. One the

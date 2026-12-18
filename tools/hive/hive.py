@@ -258,7 +258,8 @@ UNANSWERED_RUNS = 6  # a deal the hive spent this many runs on without an answer
 VOID_MEMORY_DAYS = 7  # how long a promised push the hive gave up on is still looked for in the project's history
 UNREAD_HOURS = 24  # a deal whose member's fork could not be read for this long after its time is closed, at no cost to the member
 BACKOFF_MAX_HOURS = 7 * 24
-FLAT_ENDINGS = 3  # the judged refusals and releases in a row since a member's last acceptance that cost the first wait alone; each later one doubles it
+FLAT_ENDINGS = 3  # releases (cannot_run left out) and deals run out, since the last acceptance and within ESCALATION_DAYS, that leave a release's wait the first one; each later one doubles it
+ESCALATION_DAYS = 7  # how far back from a release those endings are counted (Ledger.standing)
 ACTIVE_DAYS_MAX = 3650  # the longest a project may count a member active after a deal (members.active_days)
 CUTTER_BOUNDS = {"changes": (1, 500), "open": (1, 1000), "open_more": (0, 1000), "context_chars": (100, 20000)}  # the cutter's settings (cutter.*)
 PACE_HOURS = 72  # the hours of acceptances the cutter reads its pace from, with cutter.open_more (open_aim)
@@ -281,9 +282,9 @@ PROBE_ANSWERS_MOST = 5  # the most answers a probe may ask (its « answers », 1
 # file's own and nothing the member wrote: the task is out of its reach (an honest try, checked as the task's check
 # allows, showed that it cannot do it: the goal, the tests, the task's files), or this machine cannot run the project's
 # sandbox. The plan ends such a deal at once (plan, step 1), with the line of a deal whose time ran out, plus
-# « released »: the code, and « release »: the release's commit id. It costs its member the first wait, each time, as a
-# candidate the judge refused does (Ledger.standing), never the wait that doubles. Given back early, the deal ends hours
-# before one left to run out would, and its wait is never longer than that one's (the same first wait, never doubled).
+# « released »: the code, and « release »: the release's commit id. It costs its member the first wait, as a
+# candidate the judge refused does (Ledger.standing), until releases and deals run out pile up (FLAT_ENDINGS). Given back
+# early, the deal ends hours before one left to run out would.
 # The worker's tool gives nothing back once the deal's time is up (cmd_release). Its member held the task in vain,
 # and the deal counts in the day's limit and in the class, as every deal that did not end in an acceptance. A probe is
 # no task one gives back as out of reach: a correct try of the thing it names is its answer. A hive at an older commit
@@ -582,7 +583,7 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "mode_change": "a file's mode changed",
     "protected_path": "a changed path is protected (CI, judge, agent instructions)",
     "path_outside_task": "a changed path is outside the task's files",
-    "copied": "the candidate makes the task's files exactly what another member's candidate the hive refused on this task made them",
+    "copied": "the candidate makes the task's files exactly what another member's candidate the judge examined and refused on this task made them",
     "binary": "a binary file changed",
     "too_many_files": "too many files changed",
     "too_large": "too many changed lines",
@@ -1829,21 +1830,26 @@ class Ledger:
         class: 0 if its last deal that came to an end was accepted, 1 if none did yet, 2 otherwise.
         wait: the instant until which it is dealt nothing, or None. Every deal that did not end in an accepted
           candidate costs a wait, so that no way of ending a deal is free:
-          - a candidate the judge examined and refused (JUDGED_REASONS): the first wait (two hours), each time. The
-            judge's time went to real work, and a refusal there is ordinary, on tasks that ask for a measured gain;
+          - a candidate the judge examined and refused (JUDGED_REASONS): the first wait (two hours), each time, never
+            doubled. The judge's time went to real work, and a refusal there is ordinary iteration, on tasks that ask
+            for a measured gain;
           - but a candidate that is correct, degrades nothing and reaches the task's own figure, and lacks only a
             proof (missing, or not beyond the measure's noise: NEAR_REASONS), costs NO wait: the hive does not charge a
             member for what its own stopwatch could not tell. The hive cannot tell a real gain the noise hid from no
             gain at all, and the figure reached may be one a candidate can flatter: so it is still a deal that did not
             end in an acceptance, it cost a judgement, and it counts in the day's limit, which is the bound on the
             judge's time an account can take, and in the member's class;
-          - a deal its member gave back (a release, RELEASES): the first wait, each time, as a judged refusal. A member
-            that finds a task out of its reach and says so at once costs the hive no judgement, and frees the task for
-            others, and itself, hours earlier than a deal left to run out would;
-          - but past FLAT_ENDINGS judged refusals and releases since the member's last acceptance (counted together, in
-            the ledger's order), the wait after each further one doubles (4 hours, then 8, ...), BACKOFF_MAX_HOURS at
-            most: an account that takes tasks and gives them back, or keeps sending what the judge refuses, is dealt
-            fewer and fewer, as one that lets them run out is;
+          - a deal its member gave back (a release, RELEASES): the first wait, as a judged refusal. A member that finds
+            a task out of its reach and says so at once costs the hive no judgement, and frees the task for others, and
+            itself, hours earlier than a deal left to run out would;
+          - but the releases (cannot_run left out: it leads to CANNOT-ASK, and the member asks no more by itself) and
+            the deals that ran out with no candidate are counted together, those since the member's last acceptance
+            that ended within the ESCALATION_DAYS up to a release (counted at the release, so that its wait never
+            changes afterwards): past FLAT_ENDINGS of them, the wait after that release doubles (4 hours from the
+            fourth, then 8, ...), BACKOFF_MAX_HOURS at most: an account that takes tasks and gives them back is dealt
+            fewer and fewer, as one that lets them run out is. A judged refusal adds nothing to that count: it is
+            ordinary iteration, and costs the first wait alone. Endings older than ESCALATION_DAYS before the release
+            are not counted, so that the rule never weighs an old ledger's history;
           - a deal held for nothing (no candidate in time, or a candidate refused before the judge could examine
             it): the same wait, doubled at each such deal in a row, until an acceptance.
           What the hive's own side caused (a task closed meanwhile, a candidate it could not answer, a fork it could
@@ -1868,28 +1874,38 @@ class Ledger:
             elif e.get("type") == "verdict" and e.get("result") == "accepted":
                 accepted.add((e.get("task"), e.get("deal")))
             if e.get("type") == "expired":
-                ends.append((e["at"], "fault" if e.get("fault") else "released" if e.get("released") in RELEASES else "penalty"))
+                ends.append((e["at"], "fault" if e.get("fault") else "flat" if e.get("released") == "cannot_run"
+                             else "released" if e.get("released") in RELEASES else "ran_out"))
             elif e.get("type") == "verdict" and e.get("deal"):
                 ends.append((e["at"], "answer" if probe_answer(e) is not None
                              else "accepted" if e.get("result") == "accepted" else "judged" if e.get("reason") in JUDGED_REASONS
                              else "near" if e.get("reason") in NEAR_REASONS
                              else "fault" if e.get("reason") in HIVE_SIDE_REASONS else "penalty"))
-        streak, last, judged, flat = 0, None, None, 0
+        streak, last, judged, released, piled, escalating = 0, None, None, None, [], 0
         for at, kind in ends:
             if kind == "accepted":
-                streak, judged, flat = 0, None, 0
-            elif kind == "penalty":
+                streak, judged, released, piled, escalating = 0, None, None, [], 0
+            elif kind in ("penalty", "ran_out"):
                 streak, last = streak + 1, at
-            elif kind in ("judged", "released"):  # (a release costs what a judged refusal costs: RELEASES)
-                judged, flat = at, flat + 1
+            elif kind in ("judged", "flat"):  # (a judged refusal, and a release for want of a machine: the first wait, never doubled)
+                judged = at
+            if kind in ("released", "ran_out"):
+                piled.append(at)
+            if kind == "released":
+                # Counted once, at the release itself: the releases and deals run out of the ESCALATION_DAYS up to it (the
+                # ledger's instants, compared as it writes them), so that the wait it earned never changes afterwards.
+                since = iso(parse_iso(at) - dt.timedelta(days=ESCALATION_DAYS))
+                released, escalating = at, sum(1 for other in piled if isinstance(other, str) and other >= since)
         waits = []
         if streak:
             waits.append(parse_iso(last) + dt.timedelta(hours=min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(streak - 1, 20))))
         if judged:
-            # The first wait for the first FLAT_ENDINGS of them since the last acceptance; doubled at each one after.
-            hours = config["backoff_hours"] if flat <= FLAT_ENDINGS else \
-                min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(flat - FLAT_ENDINGS, 20))
-            waits.append(parse_iso(judged) + dt.timedelta(hours=hours))
+            waits.append(parse_iso(judged) + dt.timedelta(hours=config["backoff_hours"]))
+        if released:
+            # The first wait while FLAT_ENDINGS releases and deals run out at most were counted; doubled at each one after.
+            hours = config["backoff_hours"] if escalating <= FLAT_ENDINGS else \
+                min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(escalating - FLAT_ENDINGS, 20))
+            waits.append(parse_iso(released) + dt.timedelta(hours=hours))
         wait = iso(max(waits)) if waits and instant < max(waits) else None
         counted = [kind for _, kind in ends if kind not in ("fault", "answer")]
         return (1 if not counted else 0 if counted[-1] == "accepted" else 2), wait, sum(1 for deal in today if deal not in accepted)
@@ -5531,12 +5547,12 @@ def same_ledger(ledger, plan_):
 
 
 def changes_of(repo, tip, sha, task, limits):
-    """What a candidate itself makes of the task's files: the SHA-256 of the pairs (path, the object it leaves there;
-    nothing for a path it deletes), sorted, of the files it changed since it left the project's history (its merge base
-    with the tip), the task's files alone. The same work pushed by someone else, in a commit of their own, on the same
-    tip or on a later one, has the same; any other change has another. None when it changes none of the task's files,
-    or when its changes cannot be listed here (no history shared with the project, too many entries: derive says the
-    refusal)."""
+    """What a candidate itself makes of the task's files: the SHA-256 of the entries (path, the mode and the object it
+    leaves there; nothing for a path it deletes), sorted, of the files it changed since it left the project's history
+    (its merge base with the tip), the task's files alone. The same work pushed by someone else, in a commit of their
+    own, on the same tip or on a later one, has the same; any other change (another mode too) has another. None when
+    it changes none of the task's files, or when its changes cannot be listed here (no history shared with the project,
+    too many entries: derive says the refusal). A line written before the mode was part of it matches nothing now."""
     base = git(repo, "merge-base", need_sha(tip), need_sha(sha), check=False)
     if base.returncode != 0 or not is_sha(base.stdout.strip()):
         return None
@@ -5544,12 +5560,12 @@ def changes_of(repo, tip, sha, task, limits):
         changed = changed_entries(repo, tree_of(repo, base.stdout.strip()), tree_of(repo, sha), 4 * limits["files"] + 100)
     except Refusal:
         return None
-    pairs = sorted((path.encode("utf-8", "surrogateescape"), b"" if new_mode == "000000" else new_sha.encode("ascii"))
-                   for old_mode, new_mode, _, new_sha, path in changed
-                   if TREE_MODE not in (old_mode, new_mode) and in_task_files(path, task["files"]))
-    if not pairs:
+    entries = sorted((path.encode("utf-8", "surrogateescape"), b"" if new_mode == "000000" else new_mode.encode("ascii") + b" " + new_sha.encode("ascii"))
+                     for old_mode, new_mode, _, new_sha, path in changed
+                     if TREE_MODE not in (old_mode, new_mode) and in_task_files(path, task["files"]))
+    if not entries:
         return None
-    return hashlib.sha256(b"".join(path + b"\0" + blob + b"\n" for path, blob in pairs)).hexdigest()
+    return hashlib.sha256(b"".join(path + b"\0" + left + b"\n" for path, left in entries)).hexdigest()
 
 
 def derive(repo, tip, entry, task, config, instant):
@@ -5700,13 +5716,16 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
     budget = config["limits"]["judgements_per_sweep"]
     outcomes, done, judged, halt, broken = [], set(ledger.done()), 0, False, False
     answered = ledger.ruled()
-    # What the refused candidates made of their task's files, as their lines keep it (changes_of): {(task, changes): the
-    # members whose candidate it was}: a copy refused as such is none of them (its author's work stays its author's). A line
-    # written before this rule keeps none, and matches nothing.
+    # What the candidates the judge examined and refused made of their task's files, as their lines keep it (changes_of):
+    # {(task, changes): the members whose candidate it was}: a copy refused as such is none of them (its author's work stays
+    # its author's). Only a refusal the judge itself gave (judged, for a reason of JUDGED_REASONS or NEAR_REASONS) counts:
+    # a candidate refused before the judge (a stray path, a tip that moved) or on the hive's side (judge_retired,
+    # judge_changed) was never examined, and nobody's identical candidate is a copy of it. A line written before this
+    # rule keeps none, and matches nothing.
     refused = {}
     for e in ledger.events:
         if e.get("type") == "verdict" and e.get("result") == "refused" and e.get("ruling") is None and isinstance(e.get("changes"), str) \
-                and e.get("reason") != "copied" and isinstance(e.get("task"), str):
+                and e.get("judged") is True and e.get("reason") in JUDGED_REASONS + NEAR_REASONS and isinstance(e.get("task"), str):
             refused.setdefault((e.get("task"), e["changes"]), set()).add(e.get("member_id"))
     for entry in queue:
         member_id, admit = entry["member_id"], entry.get("admit")
@@ -5749,7 +5768,8 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
                 continue  # not tried in this run; oldest deal first: it is first at the next
             if not admit:
                 # What it makes of the task's files (changes_of), kept on its line; and refused when it is what another
-                # member's refused candidate on the same task made of them: that work is public, and its author's.
+                # member's candidate the judge examined and refused on the same task made of them: that work is public,
+                # and its author's.
                 outcome["changes"] = changes_of(repo, tip, entry["sha"], task, config["limits"])
                 if outcome["changes"] is not None and any(other != member_id for other in refused.get((entry["task"], outcome["changes"]), ())):
                     raise Refusal("copied")
@@ -6857,12 +6877,18 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None):
             waits[member_mark(login)] = wait
     # The members whose latest deal that came to an end was given back for want of a machine that runs the project's
     # sandbox (« cannot_run »), under the same hash: their tool asks for no task by itself (cmd_next: CANNOT-ASK) until
-    # their user asks again. Any later ending says nothing more of it.
+    # their user asks again. The ending of a later deal says nothing more of it; a later line about an older deal (the
+    # acceptance of a candidate a guardian admitted, written after the release) leaves it as it is.
     ended = {}
     for event in ledger.events:
         if type(event.get("member_id")) is int and (event.get("type") == "expired" or (event.get("type") == "verdict" and event.get("deal"))):
-            ended[event["member_id"]] = event.get("released") if event.get("type") == "expired" and not event.get("fault") else None
-    machines = sorted(member_mark(members[member_id]) for member_id, why in ended.items() if why == "cannot_run" and member_id in members)
+            why = event.get("released") if event.get("type") == "expired" and not event.get("fault") else None
+            before = ended.get(event["member_id"])
+            if before is not None and before[0] == "cannot_run" and isinstance(before[1], str) \
+                    and not (isinstance(event.get("deal"), str) and event["deal"] > before[1]):
+                continue
+            ended[event["member_id"]] = (why, event.get("deal"))
+    machines = sorted(member_mark(members[member_id]) for member_id, (why, _) in ended.items() if why == "cannot_run" and member_id in members)
     # Duties, under the same hash of the account's login: the live one of each role, and the wait of each account that
     # was dealt one. Apart from the deals and the waits above, which read none of it.
     duties, duty_waits, holders = {}, {}, {}
@@ -10556,10 +10582,10 @@ def notes_of(ledger, last, read_message, within=None):
         elif e.get("type") == "expired" and is_sha(e.get("release")) and e.get("released") in RELEASES:
             ended.append((e, e["release"], "release", e["released"]))
     said, unread = [], 0
-    dated = [item for item in ended if instant_text(item[0].get("at"))]
-    if within is not None and len(dated) > last:
-        raise HiveError(f"--commits names {len(dated)} accepted candidates, more than --last ({last}): none is read")
-    for e, commit, kind, how in dated[-last:][::-1]:
+    stamped = [item for item in ended if instant_text(item[0].get("at"))]
+    if within is not None and len(stamped) > last:
+        raise HiveError(f"--commits names {len(stamped)} accepted candidates, more than --last ({last}): none is read")
+    for e, commit, kind, how in stamped[-last:][::-1]:
         repo_id = e.get("repo_id") if kind == "candidate" and type(e.get("repo_id")) is int else forks.get((e.get("member_id"), e.get("deal")))
         message = read_message(repo_id, commit) if type(repo_id) is int else None
         if message is None:
@@ -13431,9 +13457,19 @@ def doctor_sandbox(out, seen):
 def doctor_tool_files(out, seen):
     """The settings and instructions of coding tools (TOOL_FILES) at the root of the published branch or of the hive's:
     a worker's setup stops on each (its tool may already have run it on the worker's machine), so a project holds none.
-    WRONG when it does; nothing said otherwise."""
-    held = sorted({name for commit in dict.fromkeys((seen.commit, seen.tip)) if commit
-                   for name in tool_files_held(lambda *words: git(seen.repo, *words, check=False), commit)})
+    WRONG when it does; CANNOT for a commit whose tree could not be listed; nothing said otherwise."""
+    held, unread = set(), []
+    for commit in dict.fromkeys((seen.commit, seen.tip)):
+        if commit:
+            found = tool_files_held(lambda *words: git(seen.repo, *words, check=False), commit)
+            if found is None:
+                unread.append(commit)
+            else:
+                held.update(found)
+    held = sorted(held)
+    for commit in unread:
+        out.say("CANNOT", "tool-files", f"the tree of {commit} could not be listed here: whether the project holds a coding tool's settings "
+                                        "at its root is not known")
     if held:
         out.say("WRONG", "tool-files", f"{', '.join(held)} at the root of the project: a worker's setup stops on it, as a coding tool may "
                                        "already have run it on the worker's machine; take it out of the project")
@@ -16406,8 +16442,8 @@ def due(out, args, project, repo):
         # guide's way, which publish.sh does not follow; the person merges it)
         guided = None
         if pull is None and pulls is not None and online:
-            pulls = pulls_of(GUIDE_PREFIX + "sync", branch)
-            for candidate in pulls or []:
+            # (a lookup of its own: when it fails, the published branch's own lookup above still says DUE sync)
+            for candidate in pulls_of(GUIDE_PREFIX + "sync", branch) or []:
                 head = own(candidate, branch)
                 if head and head.get("ref") == GUIDE_PREFIX + "sync" and head["sha"] in published and head["sha"] not in in_hive:
                     guided = (candidate["number"], head["sha"])
@@ -19577,28 +19613,43 @@ def cmd_status(args):
 
 
 TOOL_FILES_HELD = {True: "the project itself holds it (its architect takes it out: the doctor's tool-files)",
-                   False: "the project does not hold it (the fork's own: the user may take it out of the fork)"}
+                   False: "the project does not hold it (the fork's own: the user may take it out of the fork)",
+                   None: "this tool could not read whether the project holds it (its tree could not be listed here)"}
 
 
 def tool_files_held(run, commit):
     """The paths of TOOL_FILES that the tree of `commit` holds, each compared without case (as a work tree of macOS or
-    Windows holds it). run(*arguments): git, run on the clone that holds the commit, its output text."""
+    Windows holds it), or None when a tree could not be listed (the commit not here, git failing): nothing is then
+    known, and nothing is said to be absent. run(*arguments): git, run on the clone that holds the commit, its output
+    text. A folder of a path that is a file there is no folder: the path is not held."""
     listed = {}
 
     def entries(tree):
         if tree not in listed:
             shown = run("ls-tree", "-z", tree)
-            records = [record.partition("\t") for record in shown.stdout.split("\0")] if shown.returncode == 0 else []
-            listed[tree] = {name.lower(): meta.split()[2] for meta, _, name in records if len(meta.split()) == 3}
+            if shown.returncode != 0:
+                listed[tree] = None
+            else:
+                records = [record.partition("\t") for record in shown.stdout.split("\0")]
+                listed[tree] = {name.lower(): (meta.split()[1], meta.split()[2]) for meta, _, name in records if len(meta.split()) == 3}
         return listed[tree]
     held = []
     for name in TOOL_FILES:
         tree, parts = f"{commit}^{{tree}}", name.lower().split("/")
         for part in parts[:-1]:
-            tree = entries(tree).get(part)
-            if tree is None:
+            found = entries(tree)
+            if found is None:
+                return None
+            kind, tree = found.get(part, (None, None))
+            if kind != "tree":
+                tree = None
                 break
-        if tree is not None and parts[-1] in entries(tree):
+        if tree is None:
+            continue
+        found = entries(tree)
+        if found is None:
+            return None
+        if parts[-1] in found:
             held.append(name)
     return held
 
@@ -19678,7 +19729,7 @@ def cmd_setup(args):
     held = tool_files_held(lambda *words: clone.git(*words, check=False), f"refs/remotes/upstream/{branch}") if noted else []
     for name in noted:
         print(f"NOTE this fork holds {name} at its root: your tool may already have run something from it. Stop, and tell the user: "
-              f"{TOOL_FILES_HELD[name in held]}.")
+              f"{TOOL_FILES_HELD[None if held is None else name in held]}.")
 
 
 def instant(value):

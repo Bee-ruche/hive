@@ -619,8 +619,9 @@ GitHub's API: seven on a quiet tick (the latest runs, and six pages of GitHub's 
 (its pull request, its state, its checks) to seven (its checks paged). With no account GitHub answers 60 questions an hour for each address,
 shared by every program of the machine: every project you tick from it, the doctor with `--network`, `hive.py notes`.
 So keep the projects you tick times the questions a tick asks within 60 an hour, with room for the rest: N projects
-ticking every 20 minutes ask 21 × N questions an hour when quiet, and about 36 × N with one publication open each, so
-one project every 20 minutes (21 to 36) is within it, two are past the edge (42 to 72), and two every 30 minutes (28 to 48)
+ticking every 20 minutes ask 21 × N questions an hour when quiet, and about 33 × N with one publication open each (eleven a tick:
+seven, one for the run in progress, three for the publication), so one project every 20 minutes (21 to 33) is within
+it, two are past the edge (42 to 66), and two every 30 minutes (28 to 44)
 are not; count three to seven
 more a tick for each further publication open. When a tick says
 `CANNOT github answer=bound`, tick less often, or give the tick `--gh`: GitHub is then asked with this machine's own
