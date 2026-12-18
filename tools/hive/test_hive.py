@@ -35641,34 +35641,6 @@ print("{}")
         self.assertIn(f"NOTE check commit={commit} result=pass reason=ok: ", self.file("out"))
         self.assertNotIn(key, self.file("args"))
 
-    def test_a_told_check_waits_while_due_says_only_to_wait(self):
-        """due's exit 11 (only WAIT lines beside what is told): a told item whose cannot is an hour old is not run again in
-        that tick (no container started while due waits, and the 11 not made a 10); the next tick that is not a wait runs it."""
-        commit = "c" * 40
-        key = f"accept:{commit[:12]}"
-        accept = ["DUE", "accept", [["task", "toy-0007"], ["commit", commit], ["line", 11], ["pending", 1]], "the private check", key]
-        wait = ["WAIT", "window", [["run", 8], ["job", "apply"]], "a run plans, records, judges or writes", None]
-        kept, says, runs = self.dir / f"bee-ruche__toy.checked/{commit}-{'1' * 12}", self.tmp / "check-says", self.tmp / "check-runs"
-        self.check.write_text(f"#!/bin/sh\necho run >> {runs}\nword=\"$(cat {says})\"\necho \"$word\" > \"$3\"\n"
-                              "case \"$word\" in PASS*) exit 0 ;; FAIL*) exit 1 ;; *) exit 2 ;; esac\n")
-        says.write_text("CANNOT docker-unsteady\n")
-        code, out, err = self.tick(more=self.real_due(accept))
-        self.assertEqual(code, 10, (out, err))
-        (self.dir / "bee-ruche__toy.told-new").write_text(f"told {key}\n")
-        says.write_text("PASS ok\n")
-        os.utime(kept, (time.time() - 3700, time.time() - 3700))
-        code, out, err = self.tick(more=self.real_due(accept, wait))
-        self.assertEqual(code, 11, (out, err))
-        self.assertEqual(len(runs.read_text().splitlines()), 1, "due waits: the told item is not run again")
-        self.assertIn(f"HELD accept key={key} ", self.file("out"))
-        self.assertNotIn("NOTE check", self.file("out"))
-        self.assertIn(f"--told {key}", self.file("args"))
-        code, out, err = self.tick(more=self.real_due(accept))
-        self.assertEqual(code, 10, (out, err))
-        self.assertEqual(len(runs.read_text().splitlines()), 2)
-        self.assertIn(f"DUE accept key={key} ", self.file("out"))
-        self.assertNotIn(key, self.file("args"))
-
     def test_an_acceptance_and_a_publication_of_one_commit_both_wake_when_their_word_is_no_longer_cannot(self):
         """An acceptance due and a publication of the same commit told (HELD, state=no-pr) share one word kept: once the
         acceptance's check turns the cannot into a pass, the publication's key is no longer told either, and the next tick

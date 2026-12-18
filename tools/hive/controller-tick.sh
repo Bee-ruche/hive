@@ -509,7 +509,7 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code every word was failed_list kept_failed
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed published held cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed tests_hive due_code
+  local next megabytes count listed published held cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed tests_hive
   TICK_START="$(date +%s)"
   umask 077  # (what the tick writes, the copies of the config and the check among them, is the person's alone)
   while [ $# -gt 0 ]; do
@@ -797,7 +797,6 @@ main() {
   code=0
   PAUSED=no PUBLISH=yes ORDERS_REFUSED=""
   run_due "$daily"
-  due_code="$code"  # (due's own, before a cut's item may make it 10)
   put "$notes.err" < "$TICK_WORK/err"
   if [ -n "$ORDERS_REFUSED" ]; then
     printf '%s\n' "$ORDERS_REFUSED" | put "$notes.out"; beat 2; echo "$ORDERS_REFUSED"; return 2
@@ -841,9 +840,7 @@ main() {
     published="$(head -n 1 "$TICK_WORK/orders.said" | grep -o -E 'published=[0-9a-f]{40}' | cut -d= -f2)"
     check_item "$(grep -a -m 1 -E '^DUE accept key=' "$TICK_WORK/out")" "$published"
     check_item "$(grep -a -m 1 -E '^DUE publish key=publish:[0-9a-f]{12} commit=[0-9a-f]{40} state=no-pr(:|$)' "$TICK_WORK/out")" "$published"
-    # (not when due said only to wait (11): a told item run again would start a container then, and wake the session)
-    held=""
-    [ "$due_code" = 11 ] || held="$(grep -a -E '^HELD (accept key=accept:|publish key=publish:[0-9a-f]{12} commit=[0-9a-f]{40} state=no-pr(:|$))' "$TICK_WORK/out" | head -n 8)"
+    held="$(grep -a -E '^HELD (accept key=accept:|publish key=publish:[0-9a-f]{12} commit=[0-9a-f]{40} state=no-pr(:|$))' "$TICK_WORK/out" | head -n 8)"
     while IFS= read -r line; do
       CHECKED=""
       check_item "$line" "$published"
