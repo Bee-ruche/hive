@@ -153,7 +153,7 @@ timed outputs (the toy's ratio); it replaces the value `fixed()` reads on verifi
 `judge.verification.inputs_apart` (the inputs run again apart, in all), `instructions_without_apart` (instruction-count
 scenarios that got none); `judge.scenarios.steps` records them as the steps `apart` and `instructions_apart`. Since ruche-0117, the byte-for-byte check wants a comparable output in each scenario of the side, and
 a fixed metric that no scenario returns, read on verification alone, is named in `fixed_without_measurement`, marked
-`verification_only` in `metrics` and never `beyond_noise`: its value is the same at every repetition (unless the plugin
+`verification_only` in `metrics` and never `beyond_noise` nor `degradation_beyond_noise`: its value is the same at every repetition (unless the plugin
 declares it exact: "Exact figures", below).
 
 **State kept from one case to the next.** When the harness plays a scripted sequence of cases in one process (games,
