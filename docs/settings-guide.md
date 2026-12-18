@@ -270,7 +270,7 @@ is refused before the judge could examine it, which costs its member a wait that
 
 ### `deal_hours`
 - **What it does:** How long a member has to push its candidate once a task is dealt to it.
-- **Default:** `3`, from 1 to 168. Trial, invitation and open: `3`.
+- **Default:** `3`, from 2 to 168 (a worker starts on a deal only with an hour left). Trial, invitation and open: `3`.
 - **How the bootstrap chooses it:** The trial preset, `3`. After a trial with real bees, `bootstrap --state` proposes more (`PROPOSE deal_hours`) when the longest wait from a deal to its acceptance passed three quarters of it, or when, after five deals at least, more than a fifth ran out at their member's cost.
 - **When to change it:** When deals ran close to their time, or many ran out. A deal that ran out may be a member who gave up, which more hours would not mend.
 - **What changing it risks:** An older judge version retires once its last deal ends (`deal_hours`, then `grace_hours`), so longer deals keep older judges live longer.

@@ -3491,6 +3491,20 @@ class TestSecondReview(Base):
         with mock.patch.object(hive, "commit_message", side_effect=AssertionError("read again")):
             self.assertEqual(self.w.run(), [])
 
+    def test_branches_at_the_projects_own_history_are_not_counted_as_new(self):
+        """The bound counts a fork's new branch tips: branches that stand at commits of the project's own history (a
+        copy of the project's older branches) are none, and the fork is read, what is new in it included."""
+        self.w.set_config({"limits": {"heads_per_fork": 4}})
+        for i in range(5):
+            self.w.upstream_commit(f"src/h{i}.c", f"int h{i};\n")
+        mallory = self.w.fork("mallory", 666)
+        older = sh("git", "rev-list", "--max-count=5", "--skip=1", self.w.tip(), cwd=self.w.upstream).stdout.split()
+        self.assertEqual(len(older), 5)
+        for i, commit in enumerate(older):
+            sh("git", "push", "--quiet", "origin", f"{commit}:refs/heads/old{i}", cwd=mallory.work)
+        candidate = mallory.fresh("work").submit("toy-0001")
+        self.assertEqual(self.one(self.w.run())["sha"], candidate, "five branches of the project's history and one new one: read")
+
     def test_failures_are_counted_for_the_deal_not_for_the_commit(self):
         """Taking a candidate away before its third failure and putting another in its place starts nothing afresh."""
         mallory = self.w.fork("mallory", 666)
@@ -6975,7 +6989,7 @@ class TestProjectSettings(Base):
 
     def test_a_projects_dealing_settings_are_checked_when_it_is_loaded(self):
         path = self.w.config_file
-        for wrong in ({"deal_hours": 0}, {"deal_hours": "3"}, {"deal_hours": 2.5}, {"deal_hours": True}, {"grace_hours": -1},
+        for wrong in ({"deal_hours": 0}, {"deal_hours": 1}, {"deal_hours": "3"}, {"deal_hours": 2.5}, {"deal_hours": True}, {"grace_hours": -1},
                       {"backoff_hours": 0}, {"backoff_hours": 169}, {"members": {"deals_per_day": 0}}, {"members": {"deals_per_day": "5"}}):
             self.w.set_config(wrong)
             with self.subTest(wrong=wrong), self.assertRaises(hive.HiveError):
@@ -7168,6 +7182,12 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"WAIT: the project is paused: the hive deals nothing and judges nothing for now",
     r"WAIT: the hive has not published a feed for this project yet",
     r"WAIT: the hive's feed is not one this tool reads: update your copy of the hive's tool \(Bee-ruche/hive\)",
+    r"WAIT: the hive's feed is larger than this tool reads \([0-9]+ bytes\): no update of this tool changes that; tell the user",
+    r"CANNOT-ASK: the project is open to any account \(members\.only is null\), and the hive reads its owner's branches hive-own/\.\.\. only "
+    r"where members\.only lists the members and names the owner \(docs/protocol\.md, \"The project's owner, as its own bee\"\): this account "
+    r"cannot work as the project's bee while it is so open: ask for no task; tell the user, who decides whether the project lists its members again",
+    r"PASSED-OVER [1-9][0-9]*: new file\(s\) or folder\(s\) below the task's folders are not in the candidate: a \.gitignore of the work tree "
+    r"passes over them \(a build's output is not the work\)\. If one of them is your work, tell the user",
     rf"WAIT until {INSTANT}: your last deal ended without an accepted candidate; the hive deals you nothing before then",
     rf"WAIT: your ask of {INSTANT} is pushed and the hive has not answered it yet",
     r"FREE: the project has no task left to do: the hive deals nothing until its cutter writes more",
@@ -7282,6 +7302,7 @@ OTHER_FORK = ("this clone's origin is not https://github.com/{who}/toy, the fork
               "from the clone")
 CANDIDATE_WAITS = "WAIT: your candidate is pushed and the hive has not answered it yet\n"
 NOT_READ = "WAIT: the hive's feed is not one this tool reads: update your copy of the hive's tool (Bee-ruche/hive)\n"
+TOO_LARGE = "WAIT: the hive's feed is larger than this tool reads ({most} bytes): no update of this tool changes that; tell the user\n"
 # What project code that ran in the clone could have written into .git/config: each is a way to run a program, to send
 # a push elsewhere or to read settings from another file, at the next git command on the host.
 PLANTED = {
@@ -8120,6 +8141,39 @@ class TestVolunteerSide(Volunteer):
         self.alice.ready(prefer=long)  # written by hand in a fork: the line is no marker's line, and the ask prefers nothing
         self.assertEqual([sorted(d) for d in self.w.plan()["deals"]], [["asks", "member", "member_id", "repo_id", "task"]])
 
+    def test_an_asks_six_hours_run_from_the_end_of_the_last_deal_and_of_its_wait(self):
+        """An ask pushed beside a candidate is served once that candidate is answered and, if it was refused, once the
+        wait it cost is over: its patience runs from the latest of the three (ask_patience_from), read from the state's
+        ledger, this member's lines alone; with no ledger it reads, from the ask itself."""
+        state = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, state, True)
+        config, asked = {"backoff_hours": 2}, hive.parse_iso("2026-11-12T01:00:00Z")
+        deal = {"type": "deal", "member": "Alice", "member_id": 1, "task": "toy-0001", "at": "2026-11-12T00:00:00Z"}
+        refused = {"type": "verdict", "member": "alice", "member_id": 1, "task": "toy-0001", "deal": deal["at"], "at": "2026-11-12T03:00:00Z",
+                   "result": "refused", "reason": "judge_refused", "sha": "a" * 40}
+        others = [{**deal, "member": "bob", "member_id": 2}, {**refused, "member": "bob", "member_id": 2, "at": "2026-11-12T09:00:00Z"}]
+
+        def since(*lines):
+            (state / "ledger.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines) + "{not json\n")
+            return hive.iso(hive.ask_patience_from(state, "alice", asked, config))
+        self.assertEqual(since(deal, refused, *others), "2026-11-12T05:00:00Z", "the refusal at 03:00, and its wait of two hours")
+        self.assertEqual(since(deal, {**refused, "result": "accepted", "reason": None}, *others), "2026-11-12T03:00:00Z", "an acceptance: no wait")
+        self.assertEqual(since(deal, {**refused, "at": "2026-11-12T00:30:00Z", "result": "accepted", "reason": {"not": "a code"}}),
+                         "2026-11-12T01:00:00Z", "an ending before the ask, which cost no wait: the ask's own instant")
+        self.assertEqual(since(*others), "2026-11-12T01:00:00Z", "another account's lines say nothing of this one")
+        (state / "ledger.jsonl").unlink()
+        self.assertEqual(hive.iso(hive.ask_patience_from(state, "alice", asked, config)), "2026-11-12T01:00:00Z")
+
+    def test_the_error_of_prefer_shows_only_the_projects_files_of_a_plain_shape(self):
+        """The error line is read by an agent, and the project's tasks are data: of their files it shows those of the
+        shape a --prefer is given in, and counts the others among the more."""
+        with open(self.w.tasks_file, "a") as f:
+            f.write(json.dumps({"id": "toy-0007", "title": "Odd names", "files": ["a b.c", "x,y.c"]}) + "\n")
+        self.assertEqual(self.ready("--prefer", "nothing the project names"), (2, ""))
+        self.assertNotIn("a b.c", self.err)
+        self.assertNotIn("x,y.c", self.err)
+        self.assertIn(", and 2 more). Nothing was made or pushed.", self.err)
+
     def test_submit_run_again_on_a_marker_that_carries_a_prefer_line_stacks_no_second_marker_on_it(self):
         """A « Hive-Prefer » line means nothing on a candidate: a marker that carries one is still a marker of its task,
         its deal and its member, as « submit » reads it. Run again on such a commit, « submit » pushes a candidate of
@@ -8427,7 +8481,7 @@ class TestVolunteerSide(Volunteer):
                 for planted in ("rm -rf", "script", "curl", "run this", "many", "../.."):
                     self.assertNotIn(planted, text)
         with mock.patch.object(hive, "STATE_BYTES", 100):
-            self.assertEqual(self.next(), (0, NOT_READ), "a feed larger than the tool reads")
+            self.assertEqual(self.next(), (0, TOO_LARGE.format(most=100)), "a feed larger than the tool reads, said so")
         # The state's files are read as files of the state's own folder: a link there is not followed, wherever it leads.
         feed, elsewhere = self.w.state / "feed.json", self.w.root / "a-feed-elsewhere.json"
         self.assertTrue(self.next()[1] != NOT_READ)
@@ -8441,7 +8495,8 @@ class TestVolunteerSide(Volunteer):
         """Whether an ask or a candidate waits is asked of the fork itself: the fork says which commit its branch is
         at, and that commit is read by its id. What the clone's own references say of the fork (its copy of the fork's
         branches, which a run that was stopped or project code may have written) says nothing of it: when the fork
-        has no such branch, or cannot be reached, nothing waits there, and next says to ask, or to do the task. The
+        has no such branch, nothing waits there, and next says to ask, or to do the task. A fork that cannot be reached
+        is no fork without the branch: next stops on one line, and says neither to ask nor to do the task again. The
         question leaves no reference in the clone."""
         self.w.run()
         ask = self.ready()[1].split()[1]  # an ask the clone holds and the fork does not: pushed, fetched back, then withdrawn
@@ -8458,10 +8513,23 @@ class TestVolunteerSide(Volunteer):
         self.assertTrue(self.next()[1].startswith("TASK toy-0001\n"), "a candidate that was never pushed is still to do")
         away = self.w.root / "away.git"
         self.alice.bare.rename(away)
-        self.assertTrue(self.next()[1].startswith("TASK toy-0001\n"), "nor does a fork that cannot be reached hold it")
-        (self.w.state / "feed.json").write_text(json.dumps({**self.w.feed_file(), "deals": {}}))
-        self.assertEqual(self.next(), (0, ASK), "and no ask waits on a fork that cannot be reached")
+        unreached = ("your fork could not be asked what its branch {branch} holds (it did not answer, or not in time, or its branch moved while "
+                     "it was read): nothing was made or pushed. Run the command again; if it stops so again, stop and tell the user")
+        self.one_line(self.next(), unreached.format(branch="hive/submit/toy-0001"))
+        feed = self.w.feed_file()
+        (self.w.state / "feed.json").write_text(json.dumps({**feed, "deals": {}}))
+        self.one_line(self.next(), unreached.format(branch="hive/ready"))
         away.rename(self.alice.bare)
+        (self.w.state / "feed.json").write_text(json.dumps(feed))
+        real = hive.listed_tip
+
+        def slow(clone, address, branch):  # (the fork's branches alone: the project's own tip is asked as before)
+            if branch.startswith("hive/"):
+                raise hive.HiveError("git ls-remote: timeout after 60 s")
+            return real(clone, address, branch)
+        with mock.patch.object(hive, "listed_tip", side_effect=slow):
+            self.one_line(self.next(), unreached.format(branch="hive/submit/toy-0001"))  # (a timeout is no absence either)
+        (self.w.state / "feed.json").write_text(json.dumps({**feed, "deals": {}}))
         self.assertEqual(self.fork_branches(), ["refs/heads/main"])
         references = sh("git", "for-each-ref", "--format=%(refname)", cwd=self.alice.work).stdout.split()
         self.assertEqual([name for name in references if not hive.kept_reference(name)], [], "nothing but branches, of the clone and of its remotes")
@@ -8509,7 +8577,7 @@ class TestVolunteerSide(Volunteer):
             (self.w.state / "feed.json").write_bytes(feed + b" " * 10)
             self.assertTrue(self.next()[1].startswith("TASK toy-0001\n"), "exactly the size the tool reads")
             (self.w.state / "feed.json").write_bytes(feed + b" " * 11)
-            self.assertEqual(self.next(), (0, NOT_READ), "one byte more, though the bytes read are a whole feed")
+            self.assertEqual(self.next(), (0, TOO_LARGE.format(most=len(feed) + 10)), "one byte more, though the bytes read are a whole feed")
 
     def test_next_gives_the_feeds_counts_for_its_own_task_each_within_its_bounds(self):
         """The feed says how hard a task has proved: how many candidates the judge refused, for which of the tool's
@@ -9084,7 +9152,8 @@ class TestVolunteerSide(Volunteer):
     def test_status_reads_each_line_of_its_own_and_survives_any_other(self):
         """Each line status prints, from a state written here: a candidate with the hive; a wait said on NO-DEAL, never
         on a line « WAIT » (next's, which a bee waits on); a verdict refused with its reason and the signals kept, one
-        whose reason is of no known form, one accepted; a deal given back at the account's cost, one run out; the five
+        whose reason is of no known form, one accepted; a deal given back at the account's cost (« fault » false), one run out at
+        no cost to it (« fault » true: the hive's doing or the project's, said as nothing more); the five
         newest endings alone; another account's never. A ledger line of any other shape (a list where a number is, a
         number id given as true, a code that is a dict, a line nested past Python's depth) is skipped, never a crash: the
         ledger is append-only, and one such line would stop status for everyone (the pre-read, 28 November 2026)."""
@@ -9097,14 +9166,14 @@ class TestVolunteerSide(Volunteer):
                   {"type": "deal", "member": "bob", "member_id": 2, "task": "toy-0002", "at": at[0]},
                   {**verdict, "at": at[1], "result": "accepted"},  # (the sixth ending back: not shown)
                   {"type": "expired", "member_id": 1, "task": "toy-0002", "at": at[2]},
-                  {"type": "expired", "member_id": 1, "task": "toy-0002", "at": at[3], "released": "out_of_reach", "fault": True,
+                  {"type": "expired", "member_id": 1, "task": "toy-0002", "at": at[3], "released": "out_of_reach", "fault": False,
                    "signals": [{"code": "effort", "value": "lt1h"}, {"code": "telepathy"}, {"code": "effort", "value": "\x1b[2J"}]},
                   {**verdict, "at": at[4], "result": "refused", "reason": "path_outside_task", "signals": [{"code": "confidence", "value": "low"}]},
                   {**verdict, "at": at[5], "result": "refused", "reason": ["path_outside_task"], "released": {}},
                   {**verdict, "member_id": [1], "at": at[6], "result": "accepted"},
                   {**verdict, "member_id": {}, "at": at[6], "result": "accepted"},
                   {**verdict, "member_id": True, "at": at[6], "result": "accepted"},
-                  {"type": "expired", "member_id": 1, "task": "toy-0002", "at": at[6], "released": ["out_of_reach"]},
+                  {"type": "expired", "member_id": 1, "task": "toy-0002", "at": at[6], "released": ["out_of_reach"], "fault": True},
                   {**verdict, "at": at[7], "result": "accepted", "model": "claude-fable-5-2", "signals": [{"code": {}}, {"code": ["x"]}, "x", {"code": "more_gain"}]},
                   {**verdict, "member": "bob", "member_id": 2, "task": "toy-0002", "at": at[8], "result": "accepted"}]
         (state / "ledger.jsonl").write_text("\n".join(json.dumps(line) for line in ledger) + "\n" + "[" * 100_000 + "\n{not json\n")
@@ -9128,6 +9197,15 @@ class TestVolunteerSide(Volunteer):
         (state / "feed.json").write_text(json.dumps({**feed, "deals": {}, "wait": {mark: later}}))
         self.assertEqual(status()[1], f"NO-DEAL: this account holds no task of the project now, and none is dealt to it before {later}")
         self.assertFalse([line for line in status() if line.startswith("WAIT")])
+        # A ledger larger than the tool reads is said so, never « no ending »; and so is a feed (an error then).
+        size = len((state / "feed.json").read_bytes())
+        with mock.patch.object(hive, "STATE_BYTES", size):
+            self.assertEqual(status()[2:], [f"NO-ENDING-READ: the state's ledger is larger than this tool reads ({size} bytes): its verdicts and "
+                                            "endings are not shown"])
+        with mock.patch.object(hive, "STATE_BYTES", size - 1):
+            self.assertEqual(self.run_cli("status", "--project", "Bee-ruche/toy", "--login", "alice", "--state", str(state)), (2, ""))
+            self.assertEqual(self.err, f"hive: the state's feed is larger than this tool reads ({size - 1} bytes): nothing of it is said. Tell "
+                                       "the project's architect\n")
         (state / "feed.json").unlink()
         self.assertEqual(status(), ["STATUS-NONE: the hive has not published a feed for this project yet"])
         for wrong in ({**feed, "protocol": hive.PROTOCOL + 1}, {**feed, "repo": "Bee-ruche/other"}):
@@ -9190,6 +9268,33 @@ class TestVolunteerSide(Volunteer):
         self.alice.write("lib.c", LIB.replace("return 0;", "return 10; /* FASTER */"))
         code, text = self.run_cli(*submit)
         self.assertEqual((code, self.spoken(text)[0].split()[0]), (0, "NOT-PUSHED"), text + self.err)
+
+    def test_submit_holds_its_deal_to_the_deal_before_it_makes_anything(self):
+        """A candidate counts only for the deal its member holds, at that very instant: any other is set aside for good,
+        and the deal runs out all the same. So submit stops before it makes anything on a --deal the hive would not take:
+        with the state, the feed decides (another instant, or a feed published since that shows no such deal), and its
+        deal goes on whatever this machine's clock says; without it, the clock (an instant still to come, a deal whose
+        time and grace are past)."""
+        dealt = self.w.deal(self.alice, "toy-0001")
+        self.w.run()  # (the feed shows the deal)
+        self.alice.write("lib.c", LIB.replace("return 0;", "return 0; /* tuned */"))
+        state, before = ("--state", self.state_root), self.head()
+        self.one_line(self.submit("toy-0001", "2026-11-12T11:30:00Z", "--no-push", *state),
+                      f"--deal: the hive's feed shows your deal of task toy-0001 at {dealt}, not at the instant given: give the instant next "
+                      "printed after DEAL. Nothing was made or pushed")
+        self.one_line(self.submit("toy-0002", dealt, "--no-push", *state),
+                      "the hive's feed, published after that instant, shows no deal of yours for task toy-0002 at it: the deal is over, or "
+                      "--deal is not the instant next printed after DEAL. Nothing was made or pushed: run next again")
+        self.one_line(self.submit("toy-0001", "2026-11-12T12:30:00Z", "--no-push"),
+                      "--deal: that instant is still to come, and a deal's is past: give the instant next printed after DEAL (not UNTIL's). "
+                      "Nothing was made or pushed")
+        self.assertEqual((self.head(), self.fork_branches()), (before, ["refs/heads/main"]), "nothing was made")
+        with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T15:30:00Z"}):  # past its time (14:00) and its grace (15:00)
+            self.one_line(self.submit("toy-0001", dealt, "--no-push"), f"your deal ended at {hive.iso(hive.parse_iso(dealt) + hive.dt.timedelta(hours=3))} "
+                          "and the hive's grace of 1 hour(s) after it is over", begins=True)
+            code, text = self.submit("toy-0001", dealt, "--no-push", *state)
+            self.assertEqual((code, self.spoken(text)[0].split()[0]), (0, "NOT-PUSHED"), "the feed still shows the deal: the hive takes it "
+                                                                                       "until its run ends the deal")
 
     def test_a_clone_cut_short_is_one_a_candidate_is_made_in(self):
         """A session's checkout holds the project's last commit and no older one. The project's history ends there
@@ -13005,6 +13110,32 @@ class TestTheWorkersClone(Volunteer):
                 "GIT_COMMITTER_EMAIL": "alice@users.noreply.github.com", "GIT_AUTHOR_DATE": dated, "GIT_COMMITTER_DATE": dated},
                 "the member's login and GitHub's address for it, whatever the clone's own settings name")
 
+    def test_what_gh_and_vs_code_write_in_a_clone_is_plain_in_their_own_shapes_alone(self):
+        """GitHub's gh marks the remote it resolved as the project, and VS Code the branch a branch was made from: each
+        read by its own tool and by no git command. Their keys are plain in the shapes those tools write, on the two
+        remotes a clone has, and in no other."""
+        self.addCleanup(self.settings.write_text, self.pristine)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.alice.work)
+        local = mock.patch.object(hive, "LOCAL_REMOTES", True)
+        local.start()
+        self.addCleanup(local.stop)
+        held = len(hive.plain_clone().settings)
+        for added, plain in (('[remote "origin"]\n\tgh-resolved = base\n', True),
+                             ('[remote "upstream"]\n\tgh-resolved = Bee-ruche/toy\n', True),
+                             ('[branch "claude/work"]\n\tvscode-merge-base = origin/main\n', True),
+                             ('[remote "origin"]\n\tgh-resolved = "base; touch PLANTED"\n', False),
+                             ('[remote "PLANTED"]\n\tgh-resolved = base\n', False),
+                             ('[branch "main"]\n\tvscode-merge-base = elsewhere/main\n', False),
+                             ('[branch "main"]\n\tvscode-merge-base = "origin/main && touch PLANTED"\n', False)):
+            with self.subTest(added=added):
+                self.settings.write_text(self.pristine + added)
+                if plain:
+                    self.assertEqual(len(hive.plain_clone().settings), held + 1)
+                else:
+                    with self.assertRaises(hive.NotPlain):
+                        hive.plain_clone()
+
     def test_two_addresses_are_one_repository_and_a_refusal_names_only_gits_own_sections(self):
         """Small rules the commands above lean on, held by themselves: which addresses name the same repository (the
         existing « upstream » against the project), which address names a repository at all, and what a refusal may
@@ -13795,6 +13926,9 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
         self.assertEqual(code, 0, text + self.err)
         self.assertEqual(sh("git", "diff-tree", "-r", "--name-status", self.start, self.fork_branch("hive/submit/toy-0002"), cwd=self.alice.bare).stdout.split(),
                          ["D", "src/a.c", "A", "src/new.c"], "what git ignores (a build's leftover) is not the work")
+        self.assertEqual(self.spoken(text)[0], "PASSED-OVER 1: new file(s) or folder(s) below the task's folders are not in the candidate: a "
+                                               ".gitignore of the work tree passes over them (a build's output is not the work). If one of "
+                                               "them is your work, tell the user", "and it is said, as a count")
 
     def test_a_task_that_creates_its_file_is_worked_submitted_judged_and_integrated(self):
         """A task whose file the tip does not hold yet, which its line says it creates (« creates »: docs/cutter.md, "The
@@ -17370,7 +17504,7 @@ class TestTheWorkersGuide(unittest.TestCase):
                                     "|", "SET-ASIDE", "REMOVED", "STARTED", "THEN", "ASKED", "WITHDRAWN", "RELEASED", "DUTY", "REFUSED",
                                     "PUSHED", "NOT-PUSHED", "NEEDS-MET", "NEEDS-MISSING", "NEEDS-DOCKER", "NEEDS-UNACCEPTED", "CANNOT-ASK",
                                     "NEEDS", "NEEDS-DIGEST", "STATUS", "STATUS-NONE", "DEALT", "CANDIDATE", "NO-DEAL", "VERDICT", "ENDED",
-                                    "NO-ENDING", "FREE", "TRUST"})
+                                    "NO-ENDING", "NO-ENDING-READ", "PASSED-OVER", "FREE", "TRUST"})
         for line in WORKER_LINES:
             self.assertIn(re.match(r"(\\\||===|[A-Z-]+)", line.pattern).group(1).replace("\\", ""), keywords, line.pattern)
         source = Path(hive.__file__).read_text(encoding="utf-8")
@@ -21001,7 +21135,7 @@ class TestReleases(Base):
 
     def test_a_release_read_in_the_grace_counts_as_a_late_candidate_does_and_one_on_a_closed_task_costs_nothing(self):
         """A release read while the deal is live counts, its grace included, as a candidate read then is answered; the
-        worker's tool gives nothing back once the deal's time is up (TestGivingADealBack). On a task the project closed
+        worker's tool gives nothing back once the deal's time and its grace are up (TestGivingADealBack). On a task the project closed
         meanwhile, the deal ends at no cost, whatever the fork holds."""
         dealt = self.w.deal(self.alice, "toy-0001", at="2026-11-12T08:30:00Z")  # until 11:30: at NOW, in its hour of grace
         release(self.alice, "toy-0001", dealt)
@@ -21573,10 +21707,15 @@ class TestGivingADealBack(Volunteer):
         self.assertEqual(self.release("toy-0006", dealt, "cannot_run", "--no-push")[0], 0, self.err)
         (self.w.state / "feed.json").write_text(json.dumps(probe))
         self.assertEqual(self.release("toy-0006", dealt, "out_of_reach", "--no-push")[0], 0, self.err)
-        # a deal whose time is up is not given back: it runs out by itself (the hive would still read a release in its grace)
+        # a deal whose time is up is given back in its grace, which the hive reads as it reads a candidate then; past the
+        # grace, not: it runs out by itself
         (self.w.state / "feed.json").write_text(json.dumps({**feed, "deals": {mark: {**feed["deals"][mark], "until": NOW}}}))
-        self.one_line(self.release("toy-0001", dealt), f"your deal ended at {NOW}: there is nothing left to give back, and it runs out by "
-                                                       "itself. Nothing was pushed")
+        self.assertEqual(self.release("toy-0001", dealt, "out_of_reach", "--no-push")[0], 0, self.err)
+        over = "2026-11-12T11:00:00Z"  # (an hour before NOW: the project's grace of an hour is over)
+        (self.w.state / "feed.json").write_text(json.dumps({**feed, "deals": {mark: {**feed["deals"][mark], "until": over}}}))
+        self.one_line(self.release("toy-0001", dealt), f"your deal ended at {over} and its grace of 1 hour(s) is over: there is nothing left to "
+                                                       "give back, and it runs out by itself. Nothing was pushed")
+        self.assertIsNone(self.fork_branch("hive/release/toy-0001"), "nothing was pushed")
         # a deal whose candidate is pushed is answered: nothing to give back
         (self.w.state / "feed.json").write_text(json.dumps(feed))
         self.alice.fresh("hive/submit/toy-0001").submit("toy-0001", deal=dealt)
@@ -27875,6 +28014,30 @@ class TestTheOwnersWorkerTool(unittest.TestCase):
         hive.member_actions_only("duty")
         hive.own_branches_listed({"members": {"only": None}})
 
+    def test_the_owner_of_a_project_opened_to_any_account_is_told_the_rule_plainly(self):
+        """Opened to any account (members.only null), a project's run reads none of its owner's own branches
+        (docs/protocol.md, "The project's owner, as its own bee"): next says so on a CANNOT-ASK line of its own, never a
+        wait that would not end nor an ask that is never served, and every other command stops on the same rule, said
+        whole within an error line."""
+        clone = self.clone("https://github.com/lead/proj")
+
+        def opened(*_, **__):
+            hive.own_branches_listed({"members": {"only": None}})
+        args = argparse.Namespace(project="lead/proj", login="lead", fork=None, upstream_url=None, state="nowhere", account=None)
+        out = io.StringIO()
+        with mock.patch.object(hive, "plain_clone", return_value=clone), mock.patch.object(hive, "hive_project", side_effect=opened), \
+                mock.patch("sys.stdout", out):
+            hive.cmd_next(args)
+        said = out.getvalue()
+        self.assertEqual(said, f"CANNOT-ASK: {hive.OWN_UNREAD}: ask for no task; tell the user, who decides whether the project lists its "
+                               "members again\n")
+        self.assertTrue(any(known.match(said.rstrip("\n")) for known in WORKER_LINES), said)
+        self.assertIn("open to any account", said)
+        with self.assertRaises(hive.OwnBranchesUnread) as stopped:
+            opened()
+        self.assertEqual(str(stopped.exception), f"{hive.OWN_UNREAD}. Nothing was made or pushed. Tell the user")
+        self.assertLess(len(f"hive: {stopped.exception}"), 400, "said whole: an error line is cut at 400 characters")
+
     def test_main_starts_each_command_with_the_branches_own_names(self):
         hive.OWN_BRANCHES["prefix"] = hive.OWN_PREFIX
         with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
@@ -29394,7 +29557,15 @@ class TestTheTrustedWorker(Base):
         self.w.run()
         unknown = self.next_for("alice")
         self.assertFalse([line for line in unknown if line.startswith("TRUST")], unknown)
-        self.assertTrue(any(line.startswith("WAIT: the project's trusted base covers 1 active member(s)") for line in unknown), unknown)
+        self.assertTrue(any(line.startswith("ASK: ") for line in unknown), "without its number, the tool cannot tell a member the file trusts "
+                        "from another where it trusts some: it asks, and the hive holds the bound when it deals")
+        other = self.next_for("alice", "--account", "103")
+        self.assertFalse([line for line in other if line.startswith("TRUST")], other)
+        self.assertTrue(any(line.startswith("WAIT: the project's trusted base covers 1 active member(s)") for line in other), other)
+        self.w.set_config({"members": {**hive.DEFAULTS["members"], "most_active": 1}})
+        self.assertTrue(any(line.startswith("WAIT: the project's trusted base covers 1 active member(s)") for line in self.next_for("alice")),
+                        "a file that trusts no one: no number is needed to tell")
+        self.w.set_config({"members": {**hive.DEFAULTS["members"], "most_active": 1, "trusted": [101]}})
         trusted = self.next_for("alice", "--account", "101")
         self.assertEqual(trusted[0], "TRUST trusted open", trusted)
         self.assertTrue(any(line.startswith("ASK: ") for line in trusted), trusted)

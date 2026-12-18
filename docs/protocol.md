@@ -352,7 +352,7 @@ Each run, after the forks were read, in this order:
    back** (a release of that deal in the member's fork) ends at once too, whatever time it has left, and its task
    is free for others in the same run. A candidate for the same deal wins: it is judged, and the release is spent.
    A release counts as long as the ledger holds the deal as live, whenever the run that reads it comes (its time
-   and its grace may be past), as a candidate does; `hive.py release` gives nothing back once the deal's time is up.
+   and its grace may be past), as a candidate does; `hive.py release` gives nothing back once the deal's time and its grace are up.
 2. **Candidates.** A submit is a candidate if its member holds the task's live deal and it names that deal. An
    expired deal is over: what its member pushes for it afterwards is not a candidate.
 3. **Askers.** Members with an ask at a branch tip, except those who hold a deal without a candidate, are waiting
