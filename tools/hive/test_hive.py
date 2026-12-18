@@ -40724,7 +40724,7 @@ sys.exit(0)
         create = next(entry["args"] for entry in docker if entry["args"][:2] == ["buildx", "create"])
         builder = create[create.index("--name") + 1]
         self.assertRegex(builder, r"^hive-rehearse-\d+-\d+-\d+$", "a builder of this run's own")
-        self.assertEqual(create[3:], ["--driver", "docker-container", "--driver-opt", "memory=4g", "--driver-opt", "memory-swap=4g", "--driver-opt",
+        self.assertEqual(create[4:], ["--driver", "docker-container", "--driver-opt", "memory=4g", "--driver-opt", "memory-swap=4g", "--driver-opt",
                                       "cpu-period=100000", "--driver-opt", "cpu-quota=200000"], "bounded, as local.sh's")
         self.assertEqual(build["args"][2:4], ["--builder", builder], "never the user's default builder")
         self.assertIn(["buildx", "rm", builder], [entry["args"] for entry in docker], "the builder removed after")
@@ -40940,6 +40940,7 @@ sys.exit(0)
                 self.assertEqual(ran, 1, (out, err))
                 self.assertIn(f"WRONG files: rehearse.py ended with {code} (", out)
                 self.assertEqual(out.splitlines()[-1], "REHEARSAL not green: 1 to mend", out)
+        shutil.copy(REGISTRY / "tools/hive/rehearse.py", self.tools / "rehearse.py")
         rehearse = self.reader()
         for error, said in ((ValueError("a value it did not foresee"), "WRONG sandbox: this reading stopped on it (ValueError: a value it did not foresee)"),
                             (RecursionError(), "WRONG sandbox: a file of this part is nested too deep: GitHub refuses it"),
