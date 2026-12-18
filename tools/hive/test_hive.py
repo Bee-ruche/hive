@@ -274,7 +274,7 @@ class Fork:
         self.bare, self.work = world.root / "forks" / f"{login}.git", world.root / "forks" / login
         sh("git", "clone", "--quiet", "--bare", "--single-branch", "--branch", "main", str(world.upstream), str(self.bare), cwd=world.root)
         sh("git", "clone", "--quiet", str(self.bare), str(self.work), cwd=world.root)
-        self.branch, self.asked = "claude/work", 0
+        self.branch, self.asked, self.ruled = "claude/work", 0, 0  # (asks and rulings counted apart: a ruling changes no ask's commit)
         sh("git", "checkout", "--quiet", "-b", self.branch, cwd=self.work)
 
     def write(self, path, content, mode=None):
@@ -318,10 +318,10 @@ class Fork:
         the fork's branch for that task's rulings. Returns the ruling's commit id. member: the fork the commit is
         fetched from (None: this fork's clone holds what the ruling needs). name, parent, files, branch, title, more:
         what a ruling made otherwise is by, rests on, holds, sits on or says (`more`: further lines of its message)."""
-        self.asked += 1
+        self.ruled += 1
         if member is not None:
             sh("git", "fetch", "--quiet", str(member.bare), sha, cwd=self.work)
-        lines = [f"{title} {self.asked}", "", "Hive-Action: admit", f"Hive-Member: {name or self.login}", f"Hive-Task: {task}",
+        lines = [f"{title} {self.ruled}", "", "Hive-Action: admit", f"Hive-Member: {name or self.login}", f"Hive-Task: {task}",
                  f"Hive-Commit: {sha}", *(f"Hive-Waive: {figure} {bound}" for figure, bound in waive.items()), *more]
         tree = sh("git", "rev-parse", f"{files or sha}^{{tree}}", cwd=self.work).stdout.strip()
         commit = sh("git", "commit-tree", tree, "-p", parent or sha, "-m", "\n".join(lines), cwd=self.work).stdout.strip()
@@ -492,9 +492,10 @@ class World:
     def plan(self):
         """Step 1: reads the forks. What it hands over is kept in self.made (the plan) and self.bundle. The plan names
         the commit of the published branch the settings were read at."""
+        settings = self.publish()  # (first: the clone fetches the commit its plan names, as a run's clone holds the one it read)
         sh("git", "fetch", "--quiet", "origin", cwd=self.harvest)
         config, tasks, ledger = self.load()
-        tip, settings = hive.tip_of(self.harvest, config), self.publish()
+        tip = hive.tip_of(self.harvest, config)
         judge = hive.judge_version(self.registry, config, self.harvest, tip, settings, self.hive_commit) if self.versions else None
         made = hive.plan(self.harvest, tip, config, tasks, ledger, self.api, self.state, allow_local=True, settings=settings, judge=judge)
         self.bundle.unlink(missing_ok=True)
@@ -5954,7 +5955,8 @@ class TestDealing(Base):
         dealt = self.one(self.lines("deal"))
         self.assertIn(dealt["task"], {"toy-0001", "toy-0004", "toy-0005"})
         self.assertEqual(dealt, {"type": "deal", "at": NOW, "until": "2026-11-12T15:00:00Z", "run": mock.ANY, "task": dealt["task"],
-                                 "member": "alice", "member_id": 101, "repo_id": 1101, "prefer": {"file": "lib.c", "kept": True}})
+                                 "member": "alice", "member_id": 101, "repo_id": 1101, "prefer": {"file": "lib.c", "kept": True}, "asks": [ask],
+                                 "settings": self.w.publish()})
         self.assertEqual(hive.read_ignored(self.w.state), {"1101": [ask]}, "the ask is used once, as any ask")
         feed = self.w.feed_file()
         self.assertEqual(feed["deals"], {hive.member_mark("alice"): {"task": dealt["task"], "at": NOW, "until": mock.ANY, "candidate": False}})
@@ -16090,7 +16092,10 @@ class TestTheBaseCoversItsMembers(Base):
                     for fork in forks:
                         self.work(fork, world)
                         fork.ready()
-                return [json.loads(line) for line in (world.state / "ledger.jsonl").read_text().splitlines()], plans, world.feed_file()["members"]
+                lines = [json.loads(line) for line in (world.state / "ledger.jsonl").read_text().splitlines()]
+                # (each deal names the commit its plan read the settings at: another file, another commit; the rest is compared)
+                self.assertTrue(all(hive.is_sha(line.pop("settings")) for line in lines if line["type"] == "deal"), lines)
+                return lines, plans, world.feed_file()["members"]
 
         keys = ["accounts", "at", "bundle_sha256", "conditional", "deals", "expiries", "ignored", "key", "landed", "ledger", "project", "protocol",
                 "queue", "settings", "tip"]
