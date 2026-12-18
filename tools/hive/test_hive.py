@@ -8086,8 +8086,8 @@ class TestVolunteerSide(Volunteer):
         def no_fetch(clone, *args, **options):  # (from the fork: the project's settings, read from its own address, are fetched as ever)
             blocked = args[0] == "fetch" and str(self.alice.bare) in args
             return subprocess.CompletedProcess(args, 128, "" if options.get("raw") is not True else b"", "") if blocked else real(clone, *args, **options)
-        with mock.patch.object(hive.Clone, "git", no_fetch):
-            self.assertTrue(self.next(cwd=fresh)[1].startswith("TASK "), "a commit the fork names and the clone cannot get is no candidate it knows of")
+        with mock.patch.object(hive.Clone, "git", no_fetch):  # (a commit the fork names and the clone cannot get: never taken for none)
+            self.one_line(self.next(cwd=fresh), f"your fork could not be asked what its branch hive/submit/{task} holds", begins=True)
         self.assertEqual(self.next(cwd=fresh), (0, CANDIDATE_WAITS), self.err)
         self.assertEqual(sh("git", "for-each-ref", "refs/hive", "refs/remotes/origin/hive", cwd=fresh).stdout, "", "and reading it wrote no reference")
         self.w.plan()
@@ -8532,9 +8532,8 @@ class TestVolunteerSide(Volunteer):
                      "it was read): nothing was made or pushed. Check that your fork still exists on GitHub and that this machine reaches GitHub, "
                      "then run the command again; if it stops so again, stop and tell the user")
         missing = ("there is no repository at your fork's address, or none you may read, so its branch {branch} could not be asked: nothing "
-                   "was made or pushed. Your fork may not exist yet, or was renamed or deleted: stop and tell the user, who makes it "
-                   "(docs/join.md, « Set it up once », step 1: gh repo fork <the project's repository> --default-branch-only); then run the "
-                   "command again")
+                   "was made or pushed. Your fork may not exist yet, or was renamed or deleted: stop and tell the user, who makes it as "
+                   "docs/join.md says (\"Set it up once\", step 1); then run the command again")
         self.one_line(self.next(), missing.format(branch="hive/submit/toy-0001"))  # (git is told there is no repository there)
         feed = self.w.feed_file()
         (self.w.state / "feed.json").write_text(json.dumps({**feed, "deals": {}}))
