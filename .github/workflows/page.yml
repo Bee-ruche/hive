@@ -39,7 +39,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "${REPOSITORY,,}" == bee-ruche/hive && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow is not Bee-ruche/hive's at a full commit: nothing runs" >&2; exit 1; }
-          state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" || state="API error or timeout"
+          for attempt in 1 2 3; do  # GitHub's compare, asked three times at most, 10 then 20 seconds apart
+            if state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi
+            state="API error or timeout"
+            if (( attempt < 3 )); then sleep $(( attempt * 10 )); fi
+          done
           [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on Bee-ruche/hive's main ($state): nothing runs" >&2; exit 1; }
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -64,7 +68,12 @@ jobs:
         env:
           REPOSITORY: ${{ github.repository }}
         run: |
-          git clone --quiet --depth 1 --no-checkout "https://github.com/$REPOSITORY" project
+          for attempt in 1 2 3; do  # the clone, tried three times at most, 10 then 20 seconds apart
+            rm -rf project
+            if git clone --quiet --depth 1 --no-checkout "https://github.com/$REPOSITORY" project; then break; fi
+            if (( attempt == 3 )); then echo "the project could not be cloned, three times" >&2; exit 1; fi
+            sleep $(( attempt * 10 ))
+          done
           mkdir published
           for file in tasks.jsonl:16777216 project.json:1048576; do
             name="${file%%:*}" most="${file##*:}"

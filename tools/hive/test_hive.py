@@ -10621,7 +10621,11 @@ class TestTheRunWorkflow(unittest.TestCase):
                 "env": {"REPOSITORY": "${{ job.workflow_repository }}", "COMMIT": "${{ job.workflow_sha }}", "GH_TOKEN": "${{ github.token }}"},
                 "run": '[[ "${REPOSITORY,,}" == bee-ruche/hive && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow is not Bee-ruche/hive\'s at '
                        'a full commit: nothing runs" >&2; exit 1; }\n'
-                       'state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" || state="API error or timeout"\n'
+                       "for attempt in 1 2 3; do  # GitHub's compare, asked three times at most, 10 then 20 seconds apart\n"
+                       '  if state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi\n'
+                       '  state="API error or timeout"\n'
+                       "  if (( attempt < 3 )); then sleep $(( attempt * 10 )); fi\n"
+                       "done\n"
                        '[[ "$state" == identical || "$state" == behind ]] || { echo "this workflow\'s commit $COMMIT is not on Bee-ruche/hive\'s main '
                        '($state): nothing runs" >&2; exit 1; }\n'
                        'echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"\n'}
@@ -10630,7 +10634,12 @@ class TestTheRunWorkflow(unittest.TestCase):
     STATE_READ = {"uses": CHECKOUT, "with": {"ref": "hive-state", "path": "state", "persist-credentials": False}}
     STATE_WRITE = {"uses": CHECKOUT, "with": {"ref": "hive-state", "path": "state"}}  # the job's token is kept: save_state pushes with it
     REPOSITORY = {"REPOSITORY": "${{ github.repository }}"}
-    CLONE = 'git clone --quiet "https://github.com/$REPOSITORY" project\n'
+    CLONE = ("for attempt in 1 2 3; do  # the clone, tried three times at most, 10 then 20 seconds apart\n"
+             "  rm -rf project\n"
+             '  if git clone --quiet "https://github.com/$REPOSITORY" project; then break; fi\n'
+             '  if (( attempt == 3 )); then echo "the project could not be cloned, three times" >&2; exit 1; fi\n'
+             "  sleep $(( attempt * 10 ))\n"
+             "done\n")
     HIVE = 'python3 protocol/tools/hive/hive.py {step} --registry protocol --project "$REPOSITORY" --repo project'
 
     @classmethod
@@ -10788,20 +10797,28 @@ class TestTheRunWorkflow(unittest.TestCase):
         self.assertEqual(self.text.count("${{ job.workflow_repository }}"), 4)
         self.assertEqual(len(re.findall(r"\bref\b\s*:", self.text)), 8, "the protocol's commit and the state's branch, in each job: no other ref")
 
-    def protocol_step(self, repository, commit, answer="behind", code=0):
-        """The protocol's step of a job, run here with bash as the runner runs it, gh replaced by a stand-in that
-        answers `answer` (the compare API's status) or fails with `code`: (exit code, what it wrote to GITHUB_OUTPUT,
-        the stand-in's calls)."""
+    def protocol_step(self, repository, commit, answer="behind", code=0, fails=0, slept=None):
+        """The protocol's step of a job, run here with bash as the runner runs it, gh replaced by a stand-in that fails
+        the first `fails` times it is asked, then answers `answer` (the compare API's status) or fails with `code`, and
+        sleep by one that says how long it was asked (into `slept`, a list, when given): (exit code, what it wrote to
+        GITHUB_OUTPUT, the stand-in's calls)."""
         folder = Path(tempfile.mkdtemp(prefix="protocol-step-"))
         self.addCleanup(shutil.rmtree, folder, True)
         (folder / "bin").mkdir()
         (folder / "bin/gh").write_text("#!/bin/sh\necho \"$@\" >> \"$FAKE_GH_LOG\"\n"
+                                       "n=$(cat \"$FAKE_GH_LOG.n\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$FAKE_GH_LOG.n\"\n"
+                                       "[ \"$n\" -gt \"$FAKE_GH_FAILS\" ] || exit 1\n"
                                        "[ \"$FAKE_GH_CODE\" = 0 ] || exit \"$FAKE_GH_CODE\"\necho \"$FAKE_GH_STATE\"\n")
-        os.chmod(folder / "bin/gh", 0o755)
+        (folder / "bin/sleep").write_text("#!/bin/sh\necho \"$1\" >> \"$FAKE_GH_LOG.slept\"\n")
+        for name in ("gh", "sleep"):
+            os.chmod(folder / "bin" / name, 0o755)
         (folder / "out").write_text("")
         environment = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "REPOSITORY": repository, "COMMIT": commit, "GH_TOKEN": "t",
-                       "GITHUB_OUTPUT": str(folder / "out"), "FAKE_GH_LOG": str(folder / "log"), "FAKE_GH_STATE": answer, "FAKE_GH_CODE": str(code)}
-        ran = subprocess.run(["bash", "-e", "-c", self.PROTOCOL["run"]], env=environment, capture_output=True, text=True)
+                       "GITHUB_OUTPUT": str(folder / "out"), "FAKE_GH_LOG": str(folder / "log"), "FAKE_GH_STATE": answer, "FAKE_GH_CODE": str(code),
+                       "FAKE_GH_FAILS": str(fails)}
+        ran = subprocess.run(["bash", "-e", "-c", self.PROTOCOL["run"]], env=environment, capture_output=True, text=True, timeout=60)
+        if slept is not None:
+            slept += (folder / "log.slept").read_text().split() if (folder / "log.slept").exists() else []
         return ran.returncode, (folder / "out").read_text(), (folder / "log").read_text() if (folder / "log").exists() else ""
 
     def test_a_job_refuses_to_run_for_another_repository_or_a_commit_that_is_not_on_its_main(self):
@@ -10824,6 +10841,18 @@ class TestTheRunWorkflow(unittest.TestCase):
             with self.subTest(repository=repository, commit=given, answer=answer, code=code):
                 stopped, output, _ = self.protocol_step(repository, given, answer, code)
                 self.assertEqual((stopped, output), (1, ""))
+        # GitHub's compare that fails, or answers nothing, is asked again 10 then 20 seconds later, three times at most; an
+        # answer at the second or third try goes on; a definite answer is never asked again; three failures stop the job.
+        asked = f"api repos/Bee-ruche/hive/compare/main...{commit} --jq .status\n"
+        for fails, answer, code, expected, pauses in ((1, "behind", 0, (0, f"commit={commit}\n", asked * 2), ["10"]),
+                                                      (2, "identical", 0, (0, f"commit={commit}\n", asked * 3), ["10", "20"]),
+                                                      (1, "ahead", 0, (1, "", asked * 2), ["10"]), (0, "diverged", 0, (1, "", asked), []),
+                                                      (3, "behind", 0, (1, "", asked * 3), ["10", "20"]), (0, "", 0, (1, "", asked * 3), ["10", "20"]),
+                                                      (0, "behind", 1, (1, "", asked * 3), ["10", "20"])):
+            with self.subTest(fails=fails, answer=answer, code=code):
+                slept = []
+                self.assertEqual(self.protocol_step("Bee-ruche/hive", commit, answer, code, fails=fails, slept=slept), expected)
+                self.assertEqual(slept, pauses)
 
     def test_no_text_becomes_code_and_every_action_is_pinned(self):
         """No expression in a run line (a value reaches a step through its env); each step runs a command or uses an
@@ -11058,7 +11087,7 @@ if [[ -z "$state" ]]; then
   [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || echo "$said" >> "$GITHUB_STEP_SUMMARY"
   exit 1
 fi
-""" + TestTheRunWorkflow.PROTOCOL["run"].splitlines(keepends=True)[2]}
+""" + [line for line in TestTheRunWorkflow.PROTOCOL["run"].splitlines(keepends=True) if line.startswith('[[ "$state" == identical')][0]}
     REPOSITORY, RUN_ID, REF = "Bee-ruche/toyBee", "123", "Bee-ruche/toyBee/.github/workflows/hive.yml@refs/heads/master"
     CALLER_JOB = {"needs": "hive", "if": "${{ !cancelled() && github.ref == 'refs/heads/main' }}", "permissions": {"actions": "write"},
                   "uses": "Bee-ruche/hive/.github/workflows/next.yml@" + "0" * 40, "with": {"next_minutes": 20}}
@@ -34232,7 +34261,7 @@ class TestTheSignalWorkflow(unittest.TestCase):
     The file is held by its SHA-256: whoever changes a line changes this test in the same commit."""
 
     PATH = REGISTRY / ".github/workflows/signal.yml"
-    SHA256 = "033c59239b84f6359ed541e4d675942648b8daee606695f6fdaa69f1b7bd015d"
+    SHA256 = "f5deb2a6e4d9c7298c13ec8088480d4a220d89291e321c38399a8f8bced273ac"
 
     def test_the_file_is_this_one(self):
         self.assertEqual(hashlib.sha256(self.PATH.read_bytes()).hexdigest(), self.SHA256)
@@ -36517,6 +36546,59 @@ class TestTheBound(unittest.TestCase):
         code, took = self.bound("30", "sh", "-c", "sleep 1")
         self.assertEqual(code, 0)
         self.assertLess(took, 10, "the bound waits for the command, not for its seconds")
+
+    def test_the_first_second_in_tenths_and_the_bound_as_many_rounds(self):
+        """Each round of the wait a second, the first in tenths (a command that ends at once costs no whole second): a
+        stand-in sleep, first on PATH, says each pause it was asked; the command itself sleeps by its whole path."""
+        (self.tmp / "bin").mkdir()
+        (self.tmp / "bin/sleep").write_text(f'#!/bin/sh\necho "$1" >> "{self.tmp}/slept"\nexec {shutil.which("sleep")} "$1"\n')
+        os.chmod(self.tmp / "bin/sleep", 0o755)
+        real = shutil.which("sleep")
+
+        def bound(*argv):
+            (self.tmp / "slept").unlink(missing_ok=True)
+            ran = subprocess.run([shutil.which("bash"), "-c", '. "$0" && bounded_group "$@"', str(self.SHARED), *argv], cwd=self.tmp,
+                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60,
+                                 env={**os.environ, "PATH": f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"})
+            return ran.returncode, (self.tmp / "slept").read_text().split() if (self.tmp / "slept").exists() else []
+
+        code, slept = bound("30", "sh", "-c", "exit 3")
+        self.assertEqual(code, 3)
+        self.assertTrue(len(slept) <= 10 and set(slept) <= {"0.1"}, slept)
+        code, slept = bound("30", real, "0.3")
+        self.assertEqual(code, 0)
+        self.assertTrue(1 <= len(slept) <= 10 and set(slept) == {"0.1"}, "within the first second: tenths alone")
+        code, slept = bound("3", real, "30")
+        self.assertEqual((code, slept), (124, ["0.1"] * 10 + ["1", "1"] + ["1"]), "three rounds, then TERM, a second, KILL")
+        code, slept = bound("0", real, "30")
+        self.assertEqual((code, slept), (124, ["1"]), "a bound of none: killed at once, as before")
+
+    def test_every_wait_on_a_process_polls_its_first_second_in_tenths(self):
+        """Every other wait of the scripts on a process they started, round by round, a second each (bounded_group's
+        copies, and the bounds of their own: ask_github, exec_bounded, the containers' bounds, run_minutes, the private
+        check's aside and bounded): the first round in tenths, ended as soon as the process has, on the process the loop
+        waits for; the rounds' count (or the deadline) as before. A loop that only beats (kill -0 $$) is none of these."""
+        loops = {}
+        for path in sorted((REGISTRY / "tools/hive").glob("*.sh")):
+            if path.name.startswith("test_"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            for found in re.finditer(r'(?m)^ *while kill -0 "\$(\w+)" 2> ?/dev/null(?: && \[ [^\]]+ \])?; do(?P<body>.*?)\n *done\b', text, re.S):
+                if not re.search(r"\bsleep 1\b", found["body"]):
+                    continue  # (local.sh's waits poll in tenths throughout)
+                pid = found[1]
+                loops[path.name] = loops.get(path.name, 0) + 1
+                with self.subTest(script=path.name, pid=pid):
+                    tenths = re.search(rf'if \[ "\$(\w+)" = 0 \]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "\${pid}" 2>/dev/null \|\| break; '
+                                       rf'sleep 0\.1(?: & wait \$!)?; done; else sleep 1(?: & wait \$!)?; fi', found["body"])
+                    self.assertTrue(tenths, found.group(0))
+                    self.assertIn(f"{tenths[1]}=$(({tenths[1]} + 1))", found["body"], "a round counted at each pass")
+                    self.assertEqual(len(re.findall(r"\bsleep 1\b", found["body"])), 1, "no other pause in the loop")
+                    function = text[:found.start()].rsplit("\n}", 1)[-1]
+                    self.assertRegex(function, r"(?m)^ *local [^\n]*\bq_\b", "q_ is the function's own")
+            self.assertNotRegex(text, r"(?m)^[^#\n]*while kill -0 [^\n]*; do sleep 1;", f"{path.name}: a wait of whole seconds from its first")
+        self.assertEqual(loops, {"bounded.sh": 1, "controller-tick.sh": 3, "controller.sh": 1, "cutter.sh": 2, "due-tick.sh": 3, "private-check.sh": 2},
+                         "every such wait, counted")
 
     def test_no_git_asks_anyone_for_anything(self):
         # (under job control, a prompt on the terminal would stop the group until the bound: git and Git Credential Manager
@@ -41439,29 +41521,27 @@ STATUS_FAILED = "github.com\n  X Failed to log in to github.com account octo-cat
 
 # The suite split for CI (.github/workflows/tests.yml runs HIVE_TEST_SHARD=i/n, one job each, side by side): every class
 # of this file in exactly one shard, the heaviest first into the lightest shard (each class's seconds measured in a test
-# container at 9c289b2; a class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole.
+# container at bdc526c, the whole file in one process on 4 CPUs, as its own runner prints them at the end of a run; a
+# class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole.
 SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_UNKNOWN)
-    "TestAForkThatCopiedTheProjectsBranches": 1, "TestAProbesAnswerIsNoRuling": 2,
-    "TestAWorkerReadsTheProjectWhereTheHiveDoes": 2, "TestApply": 22, "TestCuts": 19, "TestDealing": 100,
-    "TestDuties": 9, "TestFirstReview": 13, "TestGivingADealBack": 3, "TestGuardians": 66, "TestHostileData": 2,
-    "TestIgnoreList": 3, "TestIntegration": 34, "TestJudgeVersions": 12, "TestMarkers": 1, "TestMembers": 4,
-    "TestProbes": 13, "TestProjectSettings": 4, "TestPromise": 10, "TestPublishCut": 20, "TestReleases": 7,
-    "TestSecondReview": 55, "TestSignallingCommands": 2, "TestSignalsHeldByTheSteps": 2, "TestSignalsInTheRun": 4,
-    "TestStructure": 46, "TestTheAgreementCore": 2, "TestTheBaseCoversItsMembers": 27, "TestTheBound": 12,
-    "TestTheCommonJudgesProcess": 6, "TestTheControllerRun": 730, "TestTheControllerTick": 1458,
-    "TestTheControllerTool": 109, "TestTheCutCommand": 1, "TestTheCutterSteps": 96, "TestTheCuttersGuideProposal":
-    1, "TestTheCuttersState": 1, "TestTheDoctor": 116, "TestTheDoctorAndTheMembers": 24, "TestTheDoctorAndTheNeeds":
-    2, "TestTheDutyCommand": 2, "TestTheHandOver": 4, "TestTheHandOverCheck": 6, "TestTheHealthCommand": 5,
-    "TestTheHiveThatJudged": 2, "TestTheHivesBranchIsNotTheDefaultOne": 1, "TestTheMachineCheck": 1,
-    "TestTheMeasure": 25, "TestTheNamesADiskHolds": 3, "TestTheNeedsInTheLocalBee": 2,
-    "TestTheNeedsInTheWorkerCommands": 2, "TestTheNextDealAfterAProbesAnswer": 11, "TestTheNextRunWorkflow": 3,
-    "TestTheNextRunWorkflowWithJq": 3, "TestTheOwnerAsItsOwnBee": 3, "TestThePrivateCheck": 218,
-    "TestTheProjectHoldsItsSettingsAndItsState": 5, "TestThePublishStep": 11, "TestTheRehearsal": 25, "TestTheRevert": 4, "TestTheRoles":
-    146, "TestTheSettings": 9, "TestTheSignal": 64, "TestTheStepsAsTheWorkflowRunsThem": 1,
-    "TestTheTallyGivesTheTipsFigures": 1, "TestTheTick": 20, "TestTheTickAsksWithGh": 214, "TestTheTipAsACandidate":
-    16, "TestTheWatchdog": 12, "TestTheWatchdogOnDuesOwnLines": 1, "TestTheWorkersClone": 9,
-    "TestThreeLevelsOfTrust": 15, "TestTwoProjectsInOneHive": 11, "TestVolunteerSide": 66, "TestWhatIsDue": 40,
-    "TestWhatTheCloneCannotMakeTheToolSayOrMove": 48, "TestWhatTheRunsRememberOfTheForks": 17,
+    "TestAForkThatCopiedTheProjectsBranches": 2, "TestAProbesAnswerIsNoRuling": 3, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 2, "TestApply": 33,
+    "TestByInvitation": 1, "TestCuts": 28, "TestDealing": 155, "TestDuties": 11, "TestFirstReview": 20, "TestGivingADealBack": 4,
+    "TestGuardians": 105, "TestHostileData": 3, "TestIgnoreList": 5, "TestIntegration": 68, "TestJudgeVersions": 21, "TestMarkers": 2,
+    "TestMembers": 6, "TestProbes": 24, "TestProjectSettings": 6, "TestPromise": 16, "TestPublishCut": 29, "TestReleases": 10, "TestSecondReview": 88,
+    "TestSignallingCommands": 2, "TestSignalsHeldByTheSteps": 4, "TestSignalsInTheRun": 5, "TestStructure": 64, "TestTheAgreementCore": 2,
+    "TestTheBaseCoversAMemberThatGaveItsDealBack": 1, "TestTheBaseCoversItsMembers": 35, "TestTheBootstrap": 1, "TestTheBound": 13,
+    "TestTheCommonJudgesProcess": 6, "TestTheControllerRun": 167, "TestTheControllerTick": 236, "TestTheControllerTool": 25, "TestTheCutCommand": 2,
+    "TestTheCutterSteps": 48, "TestTheCuttersGuideProposal": 2, "TestTheCuttersState": 2, "TestTheDiskThatKeepsNamesTogether": 1,
+    "TestTheDoctor": 228, "TestTheDoctorAndTheMembers": 73, "TestTheDoctorAndTheNeeds": 3, "TestTheDutyCommand": 2, "TestTheDutyHandOver": 1,
+    "TestTheHandOver": 6, "TestTheHandOverCheck": 9, "TestTheHealthCommand": 9, "TestTheHiveThatJudged": 4, "TestTheHivesBranchIsNotTheDefaultOne": 3,
+    "TestTheLaunch": 70, "TestTheMachineCheck": 1, "TestTheMeasure": 32, "TestTheNamesADiskHolds": 4, "TestTheNeedsCommand": 1,
+    "TestTheNeedsFetch": 1, "TestTheNeedsInTheLocalBee": 3, "TestTheNeedsInTheWorkerCommands": 4, "TestTheNextDealAfterAProbesAnswer": 22,
+    "TestTheNextRunWorkflow": 3, "TestTheNextRunWorkflowWithJq": 4, "TestTheOutline": 1, "TestTheOwnerAsItsOwnBee": 5, "TestThePrivateCheck": 58,
+    "TestTheProjectHoldsItsSettingsAndItsState": 7, "TestThePublishStep": 88, "TestTheRehearsal": 25, "TestTheRevert": 10, "TestTheRoles": 35, "TestTheSettings": 14,
+    "TestTheSignal": 65, "TestTheStepsAsTheWorkflowRunsThem": 2, "TestTheTallyCommand": 1, "TestTheTallyGivesTheTipsFigures": 3, "TestTheTick": 6,
+    "TestTheTickAsksWithGh": 80, "TestTheTipAsACandidate": 21, "TestTheTrustedWorker": 1, "TestTheWatchdog": 11, "TestTheWatchdogOnDuesOwnLines": 1,
+    "TestTheWorkersClone": 11, "TestThreeLevelsOfTrust": 21, "TestTwoProjectsInOneHive": 17, "TestVolunteerSide": 87, "TestWhatIsDue": 59,
+    "TestWhatTheCloneCannotMakeTheToolSayOrMove": 63, "TestWhatTheRunsRememberOfTheForks": 21,
 }
 SHARD_UNKNOWN = 5.0
 
@@ -41528,6 +41608,39 @@ class TestTheShards(unittest.TestCase):
         self.assertEqual(subprocess.run([sys.executable, "-c", "print(6 * 7)"], capture_output=True, text=True).stdout, "42\n")
 
 
+class TimedResult(unittest.TextTestResult):
+    """A run's result that keeps each class's seconds: from the end of the test before (so the class's setUpClass counts as
+    its own) to the end of its last test, on a clock of its own (tests patch time.monotonic)."""
+
+    clock = staticmethod(time.perf_counter)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.class_seconds, self.mark = {}, self.clock()
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        now = self.clock()
+        name = type(test).__name__
+        self.class_seconds[name] = self.class_seconds.get(name, 0.0) + now - self.mark
+        self.mark = now
+
+
+class TimedRunner(unittest.TextTestRunner):
+    """The run's own runner: at its end, each class's seconds, the slowest first, in the shape SHARD_SECONDS takes."""
+
+    resultclass = TimedResult
+
+    def run(self, test):
+        result = super().run(test)
+        seconds = sorted(result.class_seconds.items(), key=lambda item: (-item[1], item[0]))
+        self.stream.writeln("seconds per class, the slowest first (SHARD_SECONDS):")
+        for name, spent in seconds:
+            self.stream.writeln(f'    "{name}": {round(spent)},  # {spent:.1f}')
+        self.stream.flush()
+        return result
+
+
 if __name__ == "__main__":
     shard = os.environ.get("HIVE_TEST_SHARD")
     if shard:
@@ -41538,6 +41651,6 @@ if __name__ == "__main__":
         if not names:  # (unittest.main given no name would run every class)
             sys.exit(f"shard {shard}: no class")
         print(f"shard {shard}: {len(names)} class(es): {' '.join(names)}", flush=True)
-        unittest.main(argv=[sys.argv[0], *names])
+        unittest.main(argv=[sys.argv[0], *names], testRunner=TimedRunner)
     else:
-        unittest.main()
+        unittest.main(testRunner=TimedRunner)

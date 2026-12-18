@@ -919,7 +919,8 @@ What carries it:
 4. **The hive's code runs at the run's own commit, of `Bee-ruche/hive` and of no other repository.** The first step
    of every job reads which repository and commit the workflow is (`job.workflow_repository`, `job.workflow_sha`: the
    called workflow's own, where the `github` context is the caller's), stops unless they are `Bee-ruche/hive` at a full
-   commit that its main holds (GitHub's compare API: « identical » or « behind »), and checks the code out there.
+   commit that its main holds (GitHub's compare API: « identical » or « behind »; asked three times at most, 10 then
+   20 seconds apart, as a clone of the project is tried), and checks the code out there.
    `apply` is given that commit too (`--hive-commit`, through its step's environment, as every value reaches a step),
    and each verdict it writes names it ([protocol.md](protocol.md), "The ledger and the feed").
 5. **The proof at the tip rides on what is there** ([cutter.md](cutter.md), "The proof at the tip"). In a project

@@ -2,7 +2,8 @@
 # run containers, and need a machine's disk of their own. The hive protocol's (docs/protocol.md): tools/hive/test_hive.py,
 # test_schedule.py, test_page.py, test_home.py (the listing and the hive's home page, GitHub's answers stood in for) and
 # test_artifact.py, on local git repositories and archives the tests make, without
-# network; and the local bee's network gate (test_egress.py), on the loopback, the network beyond stood in for. The judges' (tools/judge/): the common judge's unit tests and meta-tests against the honest toy project and
+# network; the local bee's network gate (test_egress.py), on the loopback, the network beyond stood in for; and the local
+# bee's launcher (test_local.sh), in the hive's tool image, without network. The judges' (tools/judge/): the common judge's unit tests and meta-tests against the honest toy project and
 # its malicious variants (test_judge.py), and the judge's second kind on its own toy project, alone and through the
 # hive's own judging (test_reference.py). The third kind's, on its own toy project (test_relay.py). The proof judge's checker and its suite, its runner
 # (proof/test_run.py) and its judge kind on its own toy project, through the hive's judging (test_proof.py). The variants' code
@@ -27,13 +28,15 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run; on main every run goes to its end (the images' cache is saved there).
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The hive protocol's suite, split in four jobs side by side (it took 97 minutes in one at 9c289b2): each class of
-  # tools/hive/test_hive.py in exactly one shard, by its measured time (test_hive.py, TestTheShards, checks it).
+  # The hive protocol's suite, split in four jobs side by side (97 minutes in one at 9c289b2; 41 in a test container at
+  # bdc526c, once each bounded wait polled its first second in tenths): each class of tools/hive/test_hive.py in exactly
+  # one shard, by its measured time (test_hive.py, TestTheShards, checks it; each run prints its classes' seconds).
   hive-shards:
     name: The hive's tool, part ${{ matrix.shard }}
     runs-on: ubuntu-24.04
@@ -69,6 +72,25 @@ jobs:
         run: python3 tools/hive/test_artifact.py
       - name: The local bee's network gate (on the loopback only)
         run: python3 tools/hive/test_egress.py
+
+  # The local bee's launcher (tools/hive/local.sh), by its own tests (tools/hive/test_local.sh: git, and a stand-in docker
+  # of their own), run as the builder's proofs run them: in the hive's tool image (tools/hive/Dockerfile: Ubuntu's git and
+  # python3), as 65534, on a copy of the tree the container reads only, without network. Building the image is the one
+  # step with network.
+  launcher:
+    name: The local bee's launcher (test_local.sh)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: The hive's tool image, from tools/hive/Dockerfile
+        run: docker build --tag hive-tool:ci - < tools/hive/Dockerfile
+      - name: The launcher's tests, as 65534, on a read-only copy of the tree, without network
+        run: >-
+          docker run --rm --network none --init --pids-limit 4096 --user 65534:65534 -v "$PWD:/src:ro" -w /tmp hive-tool:ci
+          sh -ec 'cp -r /src /tmp/w && cd /tmp/w && bash tools/hive/test_local.sh'
 
   # The local bee's launcher binds folders of the owner's into containers that run as another uid (hand-over-check, as
   # 65534). Docker on Linux reads such a folder through its modes, as Docker Desktop does not, and test_local.sh's
@@ -362,7 +384,7 @@ jobs:
   # BSD's tools, no GNU timeout) and Windows. Every docker and gh there is the tests' stand-in: no Docker, no sudo, no
   # network. What is left out, and why: the judges (Docker); TestWhatIsDue and test_hive.py's other classes (hive.py itself
   # runs in the Linux tool image alone: its bounded git takes what other systems do not offer); test_local.sh (the local
-  # bee's launcher, Linux's alone: its harness runs GNU timeout and diff on a PATH of its own); test_schedule.py,
+  # bee's launcher, Linux's alone, in its own job: its harness runs GNU timeout and diff on a PATH of its own); test_schedule.py,
   # test_page.py, test_home.py, test_artifact.py and test_egress.py (Python alone, the same on every system). On Windows the
   # scripts run under MSYS2's bash, the runtime Git Bash is made of, with MSYS2's own Python to drive them (a Windows
   # Python cannot: no terminal of its own, Windows paths on PATH, CR LF in what its stand-ins write).

@@ -227,7 +227,7 @@ image="hive-tool:$(git -C "$here" rev-parse HEAD:tools/hive/Dockerfile 2>/dev/nu
 
 tool() {  # tool SCRIPT OUT ERR [NAME=VALUE…]: the script and $work/in's files, as one tar on the container's standard input,
   # run in the tool image; its standard output to OUT, the rest to ERR; sets code (13 → 3, 14 → 4, out of its time → 4)
-  local script="$1" out="$2" err="$3" name pid elapsed
+  local script="$1" out="$2" err="$3" name pid elapsed q_
   shift 3
   printf '%s\n' "$script" > "$work/in/run.sh"
   tar -c -f "$work/in.tar" -C "$work/in" . 2>/dev/null || line CANNOT "" "the container's input could not be put together" 2
@@ -247,7 +247,8 @@ tool() {  # tool SCRIPT OUT ERR [NAME=VALUE…]: the script and $work/in's files
   pid=$! elapsed=0
   while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$seconds" ]; do
     [ $((elapsed % 10)) != 0 ] || touch -c "$lock" 2>/dev/null  # (this call lives: its lock's time made now)
-    sleep 1; elapsed=$((elapsed + 1))
+    if [ "$elapsed" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi  # (the first second in tenths)
+    elapsed=$((elapsed + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
     "$docker" kill "$name" > /dev/null 2>&1
@@ -455,13 +456,14 @@ read_pull() {  # sets pull and head from the file, or leaves them empty
   pull="${BASH_REMATCH[1]}" head="${BASH_REMATCH[2]}"
 }
 bounded() {  # bounded SECONDS COMMAND…: the command, killed past SECONDS (a fetch or a push that hangs blocks no later call)
-  local seconds_="$1" pid_ waited_=0
+  local seconds_="$1" pid_ waited_=0 q_
   shift
   "$@" < /dev/null &
   pid_=$!
   while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do
     [ $((waited_ % 10)) != 0 ] || touch -c "$lock" 2>/dev/null  # (this call lives: its lock's time made now)
-    sleep 1; waited_=$((waited_ + 1))
+    if [ "$waited_" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid_" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi  # (the first second in tenths)
+    waited_=$((waited_ + 1))
   done
   if kill -0 "$pid_" 2>/dev/null; then kill "$pid_" 2>/dev/null; wait "$pid_" 2>/dev/null; return 124; fi
   wait "$pid_"
