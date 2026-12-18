@@ -459,10 +459,10 @@ architect decides each one, and the first commit stays a paused trial whatever t
 chosen, and write it so in the charter and the tasks. A bee runs every command of the project's, and every program of
 its own (a search, a solver, a sweep), inside the project's sandbox alone (`docs/local.md`, rule 5): a container of the
 image `bee/sandbox/Dockerfile` makes, with no network, 2 processors and 2 GB, the clone at `/work`, a writable `/tmp`
-where a program built there runs, and the task's time. There is no « outside the sandbox » for a bee: never write that
+where a program built there runs, and three hours a command at most. There is no « outside the sandbox » for a bee: never write that
 the search runs elsewhere. The image holds what its recipe installs and nothing more (the hive's own tool image is
-another one, which no project's code sees): a pilot's recipe copied as it is may hold Python alone, with no compiler.
-So the recipe carries what a bee needs to do the task, not only what the check needs: a compiler (`gcc` and `libc6-dev`
+another one, which no project's code sees): a recipe copied from another project holds that project's tools, not
+yours. So the recipe carries what a bee needs to do the task, not only what the check needs: a compiler (`gcc` and `libc6-dev`
 by `apt-get` on an Ubuntu base), a language's toolchain, a library, each named in the charter (section 4, item 6, says
 how the recipe is written).
 
@@ -669,8 +669,9 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
    (`name@sha256:<64 hex>`). Only the images are pinned: an `ADD` of an address or a git repository, and what a `RUN`
    step fetches, still come from the network, unpinned (the launcher does not refuse them). The image holds what the
    bees need for the task as well as what the check needs ("Where the bees' work runs", section 1): a compiler or a
-   library is a `RUN apt-get install -y --no-install-recommends gcc libc6-dev` (or the package's name) of that recipe,
-   whatever is not installed there a bee cannot use, and no `needs` entry installs a program in it (`needs` says what a
+   library is a package added to the recipe's own `apt-get update && apt-get install -y --no-install-recommends …` step
+   (`gcc libc6-dev` for C; a `RUN apt-get install` of its own fails where the lists were removed); whatever is not
+   installed there a bee cannot use, and no `needs` entry installs a program in it (`needs` says what a
    volunteer's machine must hold). Test the image, the compiler included, in a container before the
    launch; a later change of the recipe goes into both branches as any change of the judge's files, and each bee's
    launcher builds the new image itself.
@@ -974,8 +975,9 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    the fewer deals, a bound on active members rather than none; where the two cannot be ordered, trial's), with
    `members.only` the architect's account alone whatever is asked. "More restrictive" binds the wait, the deals and
    the bound on active members; **the age floor is the one exception**: with the architect's account alone listed,
-   it guards nothing and shuts that account out while it is younger, so trial's 0 is kept even where a brief asks
-   more. A floor at or below that account's age is the architect's call, never a floor above it. Write the values
+   it guards nothing and, where that account works from a fork (an organization's project), shuts it out while it is
+   younger (the repository's owner, working from its own branches, is held by no floor: section 8), so trial's 0 is
+   kept even where a brief asks more. A floor at or below that account's age is the architect's call, never a floor above it. Write the values
    asked in the charter as the next step, and say so in your report.
 
    **A new project goes with one typed yes** (`docs/architect.md`, "7. The first run", "With one typed yes"): steps 2,
@@ -1064,7 +1066,7 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    person need not pull `<CLONE>` either; where they pulled `<published>` alone, the launch goes on all the same (a
    `<branch>` behind it there is pushed nowhere). Where it says the two diverged, the mend is one pull request from
    `hive-pr/sync` into `<branch>`; once it is merged, `<branch>` holds `<published>`, and the same line leaves it as it
-   is and goes on. Never a pull request that brings `<branch>` into `<published>`, from any branch.
+   is and goes on. Never, to mend a launch, a pull request that brings `<branch>` into `<published>`.
    A project whose repository already holds its files goes the way below.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in its two `uses`
    lines (a third with the page's job), and those of `.github/workflows/judge-check.yml`'s checkout of the hive,
