@@ -269,8 +269,8 @@ case "$feed" in
 esac
 # GitHub's activity of the repository, the last seven days: what the account the hive's run pushes as
 # (github-actions[bot]) does that the run never does (by the branch's role: on another branch or the published one, a
-# push, a force-push, a branch made or a merge; a deletion of the published branch, the hive's or hive-state; a merge
-# into the hive's or hive-state), and a force-push to the published branch, the hive's or hive-state (hive.py
+# push, a force-push, a branch made, a merge or a deletion; a deletion of the hive's branch or hive-state; a merge into
+# the hive's or hive-state), and a force-push to the published branch, the hive's or hive-state (hive.py
 # due_pushes asks the same, but the force-pushes one guarded branch at a time, ACTIVITY_BOT). Each is said at once, its key the activity's id; a branch is
 # said by its role alone, never by the name GitHub gives; the force-pushes first, then the newest, PUSHES_MOST keys,
 # then one for the rest, their count in its key. Every page of each question is read (gh --paginate: the whole week,
@@ -303,7 +303,7 @@ else
         case "$item" in
           bot-push) [ "$actor" = "github-actions[bot]" ] || continue
                     case "$role:$type" in
-                      other:push|other:force_push|other:branch_creation|other:pr_merge|other:merge_queue_merge) ;;
+                      other:push|other:force_push|other:branch_creation|other:pr_merge|other:merge_queue_merge|other:branch_deletion) ;;
                       published:push|published:force_push|published:branch_creation|published:pr_merge|published:merge_queue_merge|published:branch_deletion) ;;
                       hive-branch:pr_merge|hive-branch:merge_queue_merge|hive-branch:branch_deletion) ;;
                       hive-state:pr_merge|hive-state:merge_queue_merge|hive-state:branch_deletion) ;;

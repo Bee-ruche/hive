@@ -867,10 +867,11 @@ person's questions:
   (the cutter's branches, which `cutter.sh` creates and deletes), `refs/heads/revert/*` (the controller's revert),
   `refs/heads/hive-pr/**` (the branches of your own pull requests, and the launch's), and, for a project whose owner works
   as its own bee, `refs/heads/hive-own/**` (the owner pushes, updates and deletes them; or its account in the bypass list, as the
-  maintainers are). Its rules "Restrict creations", "Restrict updates" and "Restrict deletions", the maintainers in
-  the bypass list and GitHub Actions never. On `<branch>` and `hive-state`, another ruleset: "Block force pushes" and
+  maintainers are). Its rules "Restrict creations", "Restrict updates" and "Restrict deletions", the role Repository
+  admin alone in the bypass list (no Write role, team, app or deploy key: `hive.py doctor --network --gh` says WRONG of
+  them) and GitHub Actions never. On `<branch>` and `hive-state`, another ruleset: "Block force pushes" and
   "Restrict deletions", and nothing that restricts their updates or asks for a pull request: the run writes them; on
-  tags, "Restrict creations". A ruleset on all branches that leaves out only `<published>`, `<branch>` and
+  every tag, "Restrict creations", "Restrict updates", "Restrict deletions" and "Block force pushes". A ruleset on all branches that leaves out only `<published>`, `<branch>` and
   `hive-state` refuses `publish.sh` its first branch (the first real publication met it), unless the architect's
   account is in its bypass list: `hive.py doctor --network` notes it on its line `rulesets-branches`, before any
   publication, and cannot see a bypass list; the exclusions above are the way it can read.

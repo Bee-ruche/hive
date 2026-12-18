@@ -13817,6 +13817,10 @@ SETTINGS_DOC = "docs/hosting.md, \"The repository's settings\""
 OTHER_BRANCH_PROBE = "hive-doctor-other-branch"  # a branch no rule of the hive names: what GitHub applies to it, it applies to any other
 OWN_BRANCH_PROBE = OWN_PREFIX + "hive/doctor-probe"  # a branch the owner's own bee pushes (OWN_PREFIX)
 OTHER_BRANCH_RULES = ("creation", "update", "deletion")  # what the ruleset on every other branch restricts
+# What that ruleset leaves out, besides the published branch, the hive's and hive-state (settings.sh's « hive: other branches »):
+# a ruleset that leaves out any other branch is not the one on every other branch.
+OTHER_BRANCH_LEFT_OUT = ("publish/*", "cutter/*", "revert/*", OWN_PREFIX + "**", GUIDE_PREFIX + "**")
+TAG_RULES = ("creation", "update", "deletion", "non_fast_forward")  # what the ruleset on every tag restricts (settings.sh's « hive: tags »)
 WRITTEN_BRANCH_RULES = ("non_fast_forward", "deletion")  # what the rulesets on the hive's branch and hive-state hold
 # The rules the hive's branch and hive-state may hold: any other may refuse the run's own pushes (an update restricted, a
 # merge of the published branch, a commit the run does not sign, a pull request or a check asked for, a file's path or size).
@@ -13887,11 +13891,15 @@ def doctor_repository(out, seen):
       watchdog and every reading of the default branch go there; a first push that GitHub refused but for hive-state left
       it there once);
     - rulesets: the rules GitHub applies, read from its rules for a branch (no account needed): on any other branch,
-      creation, update and deletion restricted; on the hive's branch and hive-state, no force-push and no deletion, and
-      nothing that refuses the run's pushes; on the published branch, a NOTE where a rule asks a bypass of every merge
-      or a pull request is not asked; on the owner's own branches (hive-own/...), a NOTE where they are restricted; on
-      tags, their creation restricted (its rulesets on tags). With --gh, each ruleset's bypass list, a NOTE (GitHub shows
-      it an admin alone);
+      creation, update and deletion restricted, by a ruleset that takes every branch and leaves out the hive's own alone;
+      on the hive's branch and hive-state, no force-push and no deletion, and nothing that refuses the run's pushes; on
+      the published branch, WRONG where neither a pull request is asked nor updates restricted, a NOTE where a rule asks
+      a bypass of every merge; on the owner's own branches (hive-own/...), a NOTE where they are restricted; on every
+      tag, their creation, update, deletion and force-push restricted (its rulesets on tags). With --gh, the bypass lists
+      (WRONG where a guard is held only by rulesets that someone else than the repository's admins may bypass, or anyone
+      on the hive's branch and hive-state; each list a NOTE, as GitHub shows it an admin alone) and the accounts that may
+      push, a NOTE;
+    - watchdog, with the project's watchdog: WRONG where GitHub's issues are off or its workflow is not active;
     - actions-permissions, workflow-permissions, pull-requests: with --gh, as GitHub shows them an admin; CANNOT otherwise
       (GitHub answers them no other account).
     Each WRONG names the person's fix: tools/hive/settings.sh, or the one command that mends that setting."""
@@ -13921,6 +13929,13 @@ def doctor_repository(out, seen):
                                            f"repos/{repository} -f default_branch={published} (or {fix}); push {published} first on a new repository")
     else:
         out.say("OK", "default-branch", f"GitHub's default branch is {published}, the branch the project publishes")
+    try:  # (a watchdog file that does not read is the watchdog check's own WRONG)
+        watched = isinstance(default, str) and seen.repo is not None and is_sha(seen.commit) and \
+            blob_at(seen.repo, seen.commit, WATCHDOG_FILE, most=SETTINGS_BYTES) is not None
+    except HiveError:
+        watched = False
+    if watched:
+        doctor_watchdog_run(out, seen, repository, data)
     if seen.config is None:
         out.say("CANNOT", "rulesets", "the settings do not load: the branches the rules must name are not known")
         for check in actions:
@@ -13930,10 +13945,66 @@ def doctor_repository(out, seen):
     doctor_actions(out, seen, repository, fix)
 
 
+def doctor_watchdog_run(out, seen, repository, about):
+    """With --network, where the published branch holds a watchdog (WATCHDOG_FILE): whether GitHub lets it run and keep
+    its issue. WRONG when the repository's issues are off (has_issues, in GitHub's answer about the repository, `about`)
+    or when its workflow is not active (turned off by hand, or by GitHub after a long time with no activity), each with
+    the command that mends it; a NOTE when GitHub's answer about the workflow cannot be read (never a CANNOT: the
+    controller's daily reading would take it for a day not read)."""
+    if isinstance(about, dict) and about.get("has_issues") is False:
+        out.say("WRONG", "watchdog", "the repository's issues are off: the watchdog can neither open nor keep its issue, and its job fails each hour. "
+                                     f"Turn them on: gh api -X PATCH repos/{repository} -F has_issues=true ({WATCHDOG})")
+    how, flow = doctor_ask(seen, f"repos/{repository}/actions/workflows/watchdog.yml")
+    state = flow.get("state") if how == "ok" and isinstance(flow, dict) else None
+    if state == "active":
+        return
+    if isinstance(state, str):
+        out.say("WRONG", "watchdog", f"the watchdog's workflow is {safe_text(state, 40)} on GitHub: it runs no more. Turn it on: gh workflow enable "
+                                     f"watchdog.yml --repo {repository} ({WATCHDOG})")
+    else:
+        out.say("NOTE", "watchdog", "GitHub's answer about the watchdog's workflow could not be read: whether it runs is not known")
+
+
+def rule_word(rule):
+    """A ruleset's rule as GitHub's page names it, in a word: non_fast_forward is « force-push »."""
+    return "force-push" if rule == "non_fast_forward" else rule
+
+
+def ruleset_whole(ruleset, known):
+    """Whether a ruleset (GitHub's answer about it) covers every branch but some of `known` (full names and patterns,
+    compared as written), as settings.sh's « hive: other branches » does: (True, ""); (False, why) when it names some
+    branches only (no ~ALL, nor refs/heads/**) or leaves out another one too; (None, why) when its branches do not read."""
+    conditions = ruleset.get("conditions") if isinstance(ruleset, dict) else None
+    names = conditions.get("ref_name") if isinstance(conditions, dict) else None
+    include = (names.get("include") or []) if isinstance(names, dict) else None
+    exclude = (names.get("exclude") or []) if isinstance(names, dict) else None
+    if not isinstance(include, list) or not isinstance(exclude, list) or not all(isinstance(p, str) for p in include + exclude):
+        return None, "its branches could not be read"
+    if "~ALL" not in include and "refs/heads/**" not in include:
+        return False, "names some branches only (" + ", ".join(safe_text(p, 60) for p in include[:5]) + ")"
+    extra = sorted({p for p in exclude if p not in known})
+    if extra:
+        return False, "leaves out " + ", ".join(safe_text(p, 60) for p in extra[:5]) + (" and more" if len(extra) > 5 else "") + " too"
+    return True, ""
+
+
+def bypass_beyond(actors, admins):
+    """The actors of a ruleset's bypass list (GitHub's bypass_actors) beyond the repository's admins (the role Repository
+    admin, or an organization's admins) where `admins`, beyond none otherwise, in a few words each (bypass_words); None
+    when the list does not read (GitHub shows it an admin of the repository alone)."""
+    if not isinstance(actors, list) or not all(isinstance(actor, dict) for actor in actors):
+        return None
+    return bypass_words([actor for actor in actors if not (admins and (actor.get("actor_type") == "OrganizationAdmin" or (
+        actor.get("actor_type") == "RepositoryRole" and actor.get("actor_id") == 5)))])
+
+
 def doctor_branch_rules(out, seen, repository, published, fix):
-    """The rulesets line of doctor_repository: what GitHub applies to each branch the hive names, to any other branch and
-    to tags, and, with --gh, the bypass lists."""
-    branch, said, wrong, notes, ids = seen.config["branch"], [], [], [], set()
+    """The rulesets line of doctor_repository: what GitHub applies to each branch the hive names, to any other branch
+    (each ruleset that restricts it read: it must take every branch, and leave out none but the hive's own) and to tags
+    (their creation, update, deletion and force-push, on every tag); with --gh, the bypass lists (a guard held only by
+    rulesets that someone else than the repository's admins may bypass, or anyone on the hive's branch and hive-state, is
+    WRONG) and the accounts that may push."""
+    branch, said, wrong, cannot, notes, ids = seen.config["branch"], [], [], [], [], set()
     asked = {"other": OTHER_BRANCH_PROBE, "branch": branch, "state": STATE_BRANCH, "published": published, "own": OWN_BRANCH_PROBE,
              "revert": REVERT_BRANCH_PROBE}
     applied = {}
@@ -13943,67 +14014,139 @@ def doctor_branch_rules(out, seen, repository, published, fix):
             out.say("CANNOT", "rulesets", f"GitHub's rules for the branch {ref} could not be read (with no account, GitHub answers 60 questions an hour)")
             return
         ids.update(number for numbers in applied[name].values() for number in numbers if number is not None)
-    lacking = [rule for rule in OTHER_BRANCH_RULES if rule not in applied["other"]]
+    read = {}
+
+    def ruleset(number):  # (one reading of each ruleset, for its branches and its bypass list)
+        if number not in read:
+            how, data = doctor_ask(seen, f"repos/{repository}/rulesets/{number}") if type(number) is int else ("error", None)
+            read[number] = data if how == "ok" and isinstance(data, dict) and data.get("id") == number else None
+        return read[number]
+
+    def named(number):
+        data = ruleset(number)
+        return f"\"{safe_text(str(data.get('name', number)), 80)}\" ({number})" if isinstance(data, dict) else f"the ruleset {number}"
+
+    def holders(name, *rules):
+        return sorted({number for rule in rules for number in applied[name].get(rule, [])}, key=str)
+
+    guards = []  # (what is guarded, the rulesets that hold it, whether the repository's admins may bypass them)
+    known = {f"refs/heads/{name}" for name in (published, branch, STATE_BRANCH)} | {f"refs/heads/{pattern}" for pattern in OTHER_BRANCH_LEFT_OUT}
+    lacking, partial, unread = [], {}, []
+    for rule in OTHER_BRANCH_RULES:
+        verdicts = {number: ruleset_whole(ruleset(number), known) for number in holders("other", rule)}
+        whole = [number for number, (fine, _) in verdicts.items() if fine]
+        if not verdicts:
+            lacking.append(rule)
+        elif whole:
+            guards.append((f"the {rule} of other branches", whole, True))
+        elif any(fine is None for fine, _ in verdicts.values()):
+            unread.append(rule)
+        else:
+            partial.update((number, why) for number, (_, why) in verdicts.items())
     if lacking:
         wrong.append(f"no active ruleset restricts the {', '.join(lacking)} of a branch the hive does not name (any branch but {published}, "
                      f"{branch}, {STATE_BRANCH}, publish/*, cutter/*, revert/*, {OWN_PREFIX}** and {GUIDE_PREFIX}**)")
-    else:
+    if partial:
+        wrong.append("the rulesets that restrict other branches do not take every branch the hive does not name: "
+                     + "; ".join(f"{named(number)} {why}" for number, why in sorted(partial.items(), key=lambda item: str(item[0])))
+                     + f" (« hive: other branches » takes ~ALL, and leaves out {published}, {branch}, {STATE_BRANCH}, "
+                     + ", ".join(OTHER_BRANCH_LEFT_OUT) + " alone)")
+    if unread:
+        cannot.append(f"the rulesets that restrict the {', '.join(unread)} of other branches could not be read: whether they take every branch "
+                      "the hive does not name is not known")
+    if not lacking and not partial and not unread:
         said.append("other branches: creation, update and deletion restricted")
     for name in ("branch", "state"):
         ref = asked[name]
         missing = [rule for rule in WRITTEN_BRANCH_RULES if rule not in applied[name]]
         refuses = sorted(set(applied[name]) - set(WRITTEN_BRANCH_TAKES))
         if missing:
-            wrong.append(f"{ref}: no active ruleset blocks its " + " and ".join("force-push" if rule == "non_fast_forward" else rule for rule in missing))
+            wrong.append(f"{ref}: no active ruleset blocks its " + " and ".join(rule_word(rule) for rule in missing))
         if refuses:
             wrong.append(f"{ref}: rules that refuse the run's own pushes apply to it ({', '.join(refuses)}): the run writes this branch")
         if not missing and not refuses:
             said.append(f"{ref}: no force-push, no deletion")
+        guards += [(f"the {rule_word(rule)} of {ref}", holders(name, rule), False) for rule in WRITTEN_BRANCH_RULES if rule not in missing]
     on_published = applied["published"]
     if "update" in on_published:
         notes.append(f"{published}: updates are restricted, so every merge, a publication included, needs a bypass (--admin), which skips its "
                      f"checks too; the rule the hive recommends asks a pull request and the judge check instead ({fix})")
     elif "pull_request" not in on_published:
-        notes.append(f"{published}: no rule asks a pull request (the hive recommends a pull request and the judge check, no deletion, no "
-                     f"force-push: docs/architect.md, section 6; {fix})")
+        wrong.append(f"{published}: no active ruleset asks a pull request to change it or restricts its updates: any account or token that may write "
+                     "the repository, a run's own included, pushes it directly (docs/architect.md, section 6)")
     else:
         said.append(f"{published}: changed by pull request" + (", its checks required" if "required_status_checks" in on_published else
                                                                " (no check required yet: settings.sh adds the judge check once it has run)"))
+    if "update" in on_published or "pull_request" in on_published:
+        guards.append((f"the pull request or the restricted updates of {published}", holders("published", "pull_request", "update"), True))
     if set(applied["own"]) & set(OTHER_BRANCH_RULES):
-        notes.append(f"the owner's own branches ({OWN_PREFIX}...) are restricted: the owner's own bee pushes there, so its account must be in that "
-                     f"ruleset's bypass list, or refs/heads/{OWN_PREFIX}** left out of it, as settings.sh does")
+        notes.append(f"the owner's own branches ({OWN_PREFIX}...) are restricted: the owner's own bee pushes there; leave refs/heads/{OWN_PREFIX}** out "
+                     "of that ruleset, as settings.sh does (a push that passes only by a bypass list is one the architect's guide stops at)")
     if set(applied["revert"]) & {"creation", "deletion"}:
-        notes.append("the branches revert/<commit>, which the controller's revert.sh makes and deletes once merged, are restricted: its account must "
-                     "be in that ruleset's bypass list, or refs/heads/revert/* left out of it, as settings.sh does")
+        notes.append("the branches revert/<commit>, which the controller's revert.sh makes and deletes once merged, are restricted: leave "
+                     "refs/heads/revert/* out of that ruleset, as settings.sh does")
     how, listed = doctor_ask(seen, f"repos/{repository}/rulesets?targets=tag&per_page=100")
     if how != "ok" or not isinstance(listed, list) or len(listed) >= RULESETS_PAGE:
         listed = None  # (what the branches showed is said all the same, then CANNOT for the tags)
-    tags, partial = False, False
-    for entry in (listed or [])[:RULESETS_READ_MOST]:
-        if not (isinstance(entry, dict) and type(entry.get("id")) is int and entry.get("target") == "tag" and entry.get("enforcement") == "active"):
-            continue
-        how, ruleset = doctor_ask(seen, f"repos/{repository}/rulesets/{entry['id']}")
-        conditions = ruleset.get("conditions") if how == "ok" and isinstance(ruleset, dict) else None
+    on_tags, partial_tags, unread_tags = {}, False, False
+    active = [entry for entry in listed or [] if isinstance(entry, dict) and type(entry.get("id")) is int and entry.get("target") == "tag"
+              and entry.get("enforcement") == "active"]
+    for entry in active[:RULESETS_READ_MOST]:
+        data = ruleset(entry["id"])
+        conditions = data.get("conditions") if isinstance(data, dict) else None
         names = conditions.get("ref_name") if isinstance(conditions, dict) else None
-        kinds = {rule.get("type") for rule in ruleset.get("rules") or [] if isinstance(rule, dict)} if isinstance(ruleset, dict) else set()
-        if not isinstance(names, dict) or "creation" not in kinds:
+        if not isinstance(names, dict) or not isinstance(data.get("rules"), list):
+            unread_tags = True
+            continue
+        kinds = {rule.get("type") for rule in data["rules"] if isinstance(rule, dict)} & set(TAG_RULES)
+        if not kinds:
             continue
         ids.add(entry["id"])
         include, exclude = names.get("include") or [], names.get("exclude") or []
-        if any(pattern in ("~ALL", "refs/tags/*", "refs/tags/**") for pattern in include) and not exclude:
-            tags = True
+        if isinstance(include, list) and any(pattern in ("~ALL", "refs/tags/**") for pattern in include) and not exclude:
+            for kind in kinds:
+                on_tags.setdefault(kind, []).append(entry["id"])
         else:
-            partial = True
-    if tags:
-        said.append("tags: creation restricted")
-    elif listed is not None:
-        wrong.append("no active ruleset restricts the creation of every tag" + (" (one restricts some of them only)" if partial else ""))
+            partial_tags = True
+    missing_tags = [rule for rule in TAG_RULES if rule not in on_tags]
+    if listed is None:
+        pass
+    elif not missing_tags:
+        said.append("tags: creation, update, deletion and force-push restricted")
+        guards += [(f"the {rule_word(rule)} of tags", on_tags[rule], True) for rule in TAG_RULES]
+    elif unread_tags or len(active) > RULESETS_READ_MOST:
+        cannot.append(f"the rulesets on tags could not all be read ({len(active)} active, {RULESETS_READ_MOST} read at most): whether one restricts "
+                      "the creation, update, deletion and force-push of every tag is not known")
+    else:
+        wrong.append(f"no active ruleset restricts the {', '.join(rule_word(rule) for rule in missing_tags)} of every tag"
+                     + (" (one restricts some of them only)" if partial_tags else "")
+                     + " (settings.sh's « hive: tags » restricts all four: a project it set before, with the creation alone, runs it again)")
+    beyond = {}
+    if seen.gh:
+        # (a guard holds where one ruleset that holds it may be bypassed by none but whom it allows: GitHub applies them all)
+        for what, numbers, admins in guards:
+            verdicts = {number: bypass_beyond(ruleset(number).get("bypass_actors") if isinstance(ruleset(number), dict) else None, admins)
+                        for number in numbers}
+            if any(words == [] for words in verdicts.values()):
+                continue
+            if not verdicts or any(words is None for words in verdicts.values()):
+                cannot.append(f"{what}: the bypass list of the ruleset(s) that hold it could not be read (GitHub shows it an admin of the repository alone)")
+                continue
+            for number, words in verdicts.items():
+                held = beyond.setdefault(number, (set(), [], admins))
+                held[0].update(words)
+                held[1].append(what)
+    for number, (words, whats, admins) in sorted(beyond.items(), key=lambda item: str(item[0])):
+        wrong.append(f"{named(number)} may be bypassed by {', '.join(sorted(words))}, and no ruleset without such a bypass holds {'; '.join(whats)}: "
+                     + ("leave the role Repository admin alone in its bypass list" if admins else "empty its bypass list"))
     if wrong:
         out.say("WRONG", "rulesets", "; ".join(wrong) + f": {fix}")
-    elif listed is not None:
+    elif listed is not None and not cannot:
         out.say("OK", "rulesets", "; ".join(said))
     if listed is None:
         out.say("CANNOT", "rulesets", "GitHub's list of the repository's rulesets on tags could not be read" + (f" (the branches: {'; '.join(said)})" if not wrong else ""))
+    for said_not in cannot:
+        out.say("CANNOT", "rulesets", said_not)
     for note in notes:
         out.say("NOTE", "rulesets", note)
     if not seen.gh:
@@ -14011,14 +14154,42 @@ def doctor_branch_rules(out, seen, repository, published, fix):
                                     "caller's gh signed in as one)")
         return
     for number in sorted(ids)[:RULESETS_READ_MOST]:
-        how, ruleset = doctor_ask(seen, f"repos/{repository}/rulesets/{number}")
-        words = bypass_words(ruleset.get("bypass_actors")) if how == "ok" and isinstance(ruleset, dict) else None
-        name = safe_text(str(ruleset.get("name", number)), 80) if isinstance(ruleset, dict) else str(number)
+        data = ruleset(number)
+        words = bypass_words(data.get("bypass_actors")) if isinstance(data, dict) else None
         if words is None:
             out.say("CANNOT", "rulesets", f"the bypass list of the ruleset {number} could not be read (GitHub shows it an admin alone)")
         else:
-            out.say("NOTE", "rulesets", f"\"{name}\" ({number}) may be bypassed by " + (", ".join(words) + ": an account that holds such a role "
+            out.say("NOTE", "rulesets", f"{named(number)} may be bypassed by " + (", ".join(words) + ": an account that holds such a role "
                     "pushes past it" if words else "nobody"))
+    if len(ids) > RULESETS_READ_MOST:
+        out.say("CANNOT", "rulesets", f"{len(ids)} rulesets apply to the branches and tags read: the bypass lists of the first {RULESETS_READ_MOST} "
+                                      "alone are said above (the guards were read in all of them)")
+    doctor_pushers(out, seen, repository, published, branch)
+
+
+COLLABORATORS_PAGE = 100  # one page of GitHub's list of a repository's collaborators
+
+
+def doctor_pushers(out, seen, repository, published, branch):
+    """With --gh, a NOTE naming the accounts besides the repository's owner that may push to it (GitHub's collaborators,
+    each with its permissions, shown to an account that may push alone): the write role passes none of the rulesets, but
+    pushes the branches they leave out, the hive's branch and hive-state, and merges its own pull requests into the
+    published branch, its workflows included, once their check is green. A NOTE too when the list cannot be read (never a
+    CANNOT: the repository's settings would read as not done)."""
+    how, people = doctor_ask(seen, f"repos/{repository}/collaborators?affiliation=all&per_page={COLLABORATORS_PAGE}")
+    owner = repository.partition("/")[0].casefold()
+    if how != "ok" or not isinstance(people, list):
+        out.say("NOTE", "rulesets", "the accounts that may push to the repository could not be read (GitHub shows them an account that may push)")
+        return
+    pushers = sorted({safe_text(person["login"], 39) for person in people if isinstance(person, dict) and isinstance(person.get("login"), str)
+                      and isinstance(person.get("permissions"), dict) and person["permissions"].get("push") is True
+                      and person["login"].casefold() != owner})
+    if pushers or len(people) >= COLLABORATORS_PAGE:
+        out.say("NOTE", "rulesets", f"{len(pushers)} account(s) besides {safe_text(repository.partition('/')[0], 39)} may push"
+                + (" (a full page of GitHub's list read: maybe more)" if len(people) >= COLLABORATORS_PAGE else "")
+                + f": {', '.join(pushers[:8])}{' and more' if len(pushers) > 8 else ''}. The write role passes no ruleset here, but pushes {branch}, "
+                f"{STATE_BRANCH} and the branches left out, and merges its own pull requests into {published}, workflows included, once their "
+                "check is green: give it only to whom you trust as yourself")
 
 
 def doctor_actions(out, seen, repository, fix):
@@ -15996,10 +16167,10 @@ RUN_ACCOUNT = "github-actions[bot]"
 ACTIVITY_PAGE = 100
 ACTIVITY_WINDOW = f"time_period=week&per_page={ACTIVITY_PAGE}"
 # What the run's account does that the hive's run never does, by the branch's role: on another branch or the published
-# one, a push, a force-push, a branch made or a merge; a deletion of the published branch, the hive's or hive-state; a
-# merge into the hive's or hive-state. (The run pushes the hive's branch and hive-state; a deletion of another branch is
-# none of these.)
-ACTIVITY_BOT = {"other": ("push", "force_push", "branch_creation", "pr_merge", "merge_queue_merge"),
+# one, a push, a force-push, a branch made, a merge or a deletion (a branch the rulesets leave out, an open pull request's
+# own among them); a deletion of the hive's branch or hive-state; a merge into the hive's or hive-state. (The run pushes
+# the hive's branch and hive-state alone, and deletes no branch.) The watchdog says the same (tools/hive/watchdog.sh).
+ACTIVITY_BOT = {"other": ("push", "force_push", "branch_creation", "pr_merge", "merge_queue_merge", "branch_deletion"),
                 "published": ("push", "force_push", "branch_creation", "pr_merge", "merge_queue_merge", "branch_deletion"),
                 "hive-branch": ("pr_merge", "merge_queue_merge", "branch_deletion"),
                 "hive-state": ("pr_merge", "merge_queue_merge", "branch_deletion")}

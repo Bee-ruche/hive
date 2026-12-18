@@ -27,7 +27,9 @@
 #      "paused": true of hive/project.json to false and nothing else, read back before it is merged; merged plainly, at
 #      its head, once its check is green; its branch deleted. A branch or a pull request it left on a stop is taken up
 #      again where it reads as that change, and refused otherwise;
-#   6. brings the hive's branch to the published branch (moved forward, never forced);
+#   6. brings the hive's branch to the published branch: moved forward where it is behind it, never forced; left as it is
+#      where it holds the published branch already (ahead of it once the hive has accepted work); a stop where the two
+#      have diverged, with the mend (a pull request of the AI's from hive-pr/sync);
 #   7. sets the settings again: the published branch's rule now requires the judge check, which has run;
 #   8. starts the first run (hive.yml, on the published branch) unless a run has written hive-state since it was
 #      pushed, and waits for it (30 minutes at most);
@@ -242,13 +244,14 @@ else
   echo "       settings.sh alone to see what it would replace):"
   echo "       « hive: other branches » (every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/*,"
   echo "       hive-own/** and hive-pr/**: creation, update and deletion restricted; bypass: Repository admin), « hive: the hive's branches »"
-  echo "       ($branch and hive-state: no force-push, no deletion), « hive: tags » (creation restricted; bypass: Repository"
-  echo "       admin), « hive: the published branch » ($published: by pull request, no deletion, no force-push, no bypass)"
+  echo "       ($branch and hive-state: no force-push, no deletion), « hive: tags » (creation, update, deletion and force-push"
+  echo "       restricted; bypass: Repository admin), « hive: the published branch » ($published: by pull request, no deletion,"
+  echo "       no force-push, no bypass)"
   echo "     - the Actions settings read, not changed"
 fi
 item "wait for the judge check \"$check\" on $published's newest commit ($((WAIT / 60)) minutes at most): on a failure, stop here"
 item "lift the pause, if hive/project.json on $published says \"paused\": true: a pull request from a branch $UNPAUSE that changes that one line to false, read back, merged plainly once its check is green, its branch deleted"
-item "bring $branch to $published (moved forward, never forced)"
+item "bring $branch to $published (moved forward where it is behind it, never forced; left as it is where it holds $published already)"
 item "set the settings again: $published's rule then requires the check \"$check\""
 item "start the first run (hive.yml on $published), unless a run has written hive-state since this push, and wait for it ($((WAIT / 60)) minutes at most)"
 echo "Then everything is read back. Nothing is ever forced or deleted but the branch $UNPAUSE it makes."
@@ -305,6 +308,15 @@ settings() (
   launch_yes=given
   . "$settings_sh"
 )
+# settings_mend CODE: the halt's words after settings.sh ended otherwise than with 0, with the mend for that code
+settings_mend() {
+  local alone="bash \"$settings_sh\" $project --published $published${check_given:+ --check \"$check\"}"
+  case "$1" in
+    1) printf '%s' "settings.sh ended with 1, a WRONG after its setting: each WRONG line of its above names its mend (a command of gh's, typed by you, or a ruleset to leave a branch out of); once mended, run this again, or settings.sh alone to read it back: $alone" ;;
+    2) printf '%s' "settings.sh stopped before setting anything (its line above says why): where a ruleset holds what this list did not show, run settings.sh alone in your own terminal, read what it would replace and answer it: $alone" ;;
+    *) printf '%s' "settings.sh ended with $1 (its lines above say what): run it alone in your own terminal to read it: $alone" ;;
+  esac
+}
 # unpause_reads SHA: whether the commit SHA is the published branch's $head and one commit more, which changes
 # hive/project.json alone, and in it "paused" alone, to false (read on GitHub)
 unpause_reads() {
@@ -371,7 +383,7 @@ state_pushed="$(api --method GET "repos/$project/branches/hive-state" --jq .comm
 
 # ---- 3. the settings ------------------------------------------------------------------------------------------------------
 settings; code=$?
-[ "$code" -eq 0 ] || halt "settings.sh ended with $code (its lines above say what)"
+[ "$code" -eq 0 ] || halt "$(settings_mend "$code")"
 did "the settings set"
 
 # ---- 4. the judge check on the published branch -----------------------------------------------------------------------
@@ -419,17 +431,28 @@ if [ "$paused" = true ]; then
   wait_check "$head" "$published, the pause lifted" || halt "the judge check is not green on $published with the pause lifted"
 fi
 
-# ---- 6. the hive's branch brought to the published branch ----------------------------------------------------------------
+# ---- 6. the hive's branch brought to the published branch: moved forward where it is behind it (GitHub's comparison, the
+# hive's branch as its base: the published branch « ahead »), left as it is where it holds the published branch already
+# (« identical », or « behind »: the hive's accepted work on it, as once a run has accepted any), a stop where the two
+# have diverged --------------------------------------------------------------------------------------------------------------
 at="$(api --method GET "repos/$project/branches/$branch" --jq .commit.sha)" || halt "$branch could not be read: $(said_gh)"
+[[ "$at" =~ ^[0-9a-f]{40}$ ]] || halt "GitHub's answer about $branch does not read"
 if [ "$at" != "$head" ]; then
-  api --method PATCH "repos/$project/git/refs/heads/$branch" -f "sha=$head" -F force=false --jq .object.sha > /dev/null \
-    || halt "$branch could not be moved forward to $published (it holds commits $published lacks): your AI merges $published into it by a pull request from a branch hive-pr/sync made at $published's tip, never from $published itself"
-  did "$branch brought to $published"
+  where="$(api --method GET "repos/$project/compare/$at...$head" --jq .status)" || where=""
+  case "$where" in
+    ahead)
+      api --method PATCH "repos/$project/git/refs/heads/$branch" -f "sha=$head" -F force=false --jq .object.sha > /dev/null \
+        || halt "$branch could not be moved forward to $published (GitHub's words: $(said_gh)): run this again"
+      did "$branch brought to $published" ;;
+    identical|behind) say OK "$branch (${at:0:12}) holds $published's commit ${head:0:12} already: left as it is" ;;
+    diverged) halt "$branch and $published have diverged ($branch holds commits $published lacks, and $published commits $branch lacks): your AI merges $published into it by a pull request from a branch hive-pr/sync made at $published's tip, never from $published itself" ;;
+    *) halt "$branch and $published could not be compared on GitHub (${where:+its answer: $(shown "$where"); }$(said_gh))" ;;
+  esac
 fi
 
 # ---- 7. the settings again, now that the check has run ------------------------------------------------------------------
 settings; code=$?
-[ "$code" -eq 0 ] || halt "settings.sh ended with $code (its lines above say what)"
+[ "$code" -eq 0 ] || halt "$(settings_mend "$code")"
 did "the check required on $published"
 
 # ---- 8. the first run: none when a run at this very commit ended well and has written hive-state since its push (its feed
