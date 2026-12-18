@@ -458,8 +458,11 @@ What they cost:
 **Each deal is judged by the judge it was dealt under.** What judges a candidate is a *judge version*, named by twelve
 hexadecimal digits (`judge_version` in `tools/hive/hive.py`): a SHA-256 over three things, as a run reads them when it
 plans:
-- the hive's judge code at the run's pin: its judge programs (`tools/judge/`) and the hive's own call of the project's
-  kind (`judge_identity`, the digest an answer about the tip already records);
+- the hive's judge code at the run's pin: its judge programs (`tools/judge/`), the hive's own call of the project's
+  kind, `judge_process`, and what turns the kind's answer into the hive's codes and figures (`JUDGE_READERS` and the
+  kind's `KIND_READERS` in `tools/hive/hive.py`: for the common kind `judge_figures`, `exact_values`, `figure_key`, the
+  constants they read; `number`, `TIP_FAULT` and `REFERENCE_MARGIN` for every kind) (`judge_identity`, the digest an
+  answer about the tip already records);
 - the project's judge settings: the `judge` block of `hive/project.json` on the published branch, `judge.retire`
   aside (below);
 - the judge's files at the tip of the branch the hive writes: every path the project protects (`protected`), the

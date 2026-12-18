@@ -19112,6 +19112,21 @@ class TestTheTipAsACandidate(Base):
             with mock.patch.object(hive, "judge_process", hive.remove_judge_containers):
                 self.assertNotEqual(hive.judge_identity(self.v.registry, other)[0], digests[kind], "judge_process changed")
         self.assertEqual(len(set(digests.values())), 4, "each kind's call its own")
+        # what reads a kind's answer into codes and figures: in its digest, and in no other kind's where it is that kind's alone
+        for name, stand_in, moved in (("judge_figures", hive.exact_values, {"common"}), ("exact_values", hive.figure_key, {"common"}),
+                                      ("figure_key", hive.exact_values, {"common"}), ("EXACT_PREFIXES", ("value_",), {"common"}),
+                                      ("SUSPECT_KINDS", ("source",), {"common"}), ("PROOF", "proven_", {"common"}),
+                                      ("the_common_judge", hive.the_relay_judge, {"common"}), ("RELAY_FIGURES", ("total_bytes",), {"relay"}),
+                                      ("TIP_RETRIED_MOST", 9, {"relay"}), ("the_relay_judge", hive.the_proof_judge, {"relay"}),
+                                      ("the_reference_judge", hive.the_proof_judge, {"reference"}),
+                                      ("the_proof_judge", hive.the_reference_judge, {"proof"}),
+                                      ("number", hive.exact_values, set(digests)), ("TIP_FAULT", "base", set(digests)),
+                                      ("REFERENCE_MARGIN", 60, set(digests))):
+            with self.subTest(reader=name), mock.patch.object(hive, name, stand_in):
+                now = {kind: hive.judge_identity(self.v.registry, {**config, "judge": {**config["judge"], "kind": kind}})[0] for kind in digests}
+                self.assertEqual({kind for kind in digests if now[kind] != digests[kind]}, moved)
+        self.assertEqual({kind: hive.judge_identity(self.v.registry, {**config, "judge": {**config["judge"], "kind": kind}})[0]
+                          for kind in digests}, digests, "the same readers, the same digests")
         line = planned_leaf(2, ["src/a.c"])
         self.plan_backlog(line)
         self.run_leaves(), self.run_leaves(at=SIX_HOURS_ON)
