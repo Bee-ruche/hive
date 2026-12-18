@@ -13904,6 +13904,13 @@ def doctor_members(out, seen):
             out.say("NOTE", "members-open", "the project is open to every account with values laxer than the open preset's: " + ", ".join(laxer)
                     + ". The bootstrap's LATER lines for --opening open give every value an opening writes (docs/architect.md, \"8. Inviting\")")
     reach = members_reach(seen)
+    if only is None and reach["repo_owner"] is not None and reach["repo_owner"] not in banned \
+            and own_path_pinned(seen) == "pinned" and trust_pinned(seen) == "pinned":
+        # (Open to every account, the repository's owner, a person's account, is a member too: the age floor never holds it,
+        # whatever its age, so that no one names it in members.trusted for fear it would.)
+        out.say("OK", "members-owner", f"the repository's owner (account {reach['repo_owner']}) works from the project's own branches "
+                                       f"({OWN_PREFIX}hive/...) with none of the guards meant for unknown accounts (no age floor, wait, day's "
+                                       "count or place in the bound on active members), whatever its age: members.trusted need not name it")
     if reach["unasked"]:
         out.say("CANNOT", "members-age", reach["unasked"])
         return

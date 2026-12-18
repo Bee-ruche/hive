@@ -20371,6 +20371,31 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertNotIn("$", quoted, "nothing PowerShell would read inside its double quotes")
         self.assertIn("-MultipleInstances IgnoreNew", block)
 
+    def test_what_a_simulated_amateurs_journey_met_is_said_before_it_is_met(self):
+        """A simulated architect's journey of 17 December 2026: the command that makes a repository public, one that every
+        gh takes (gh 2.45 knows no --accept-visibility-change-consequences); no pull request into the hive's branch while
+        the launch is unfinished; where a bee's work runs and what the sandbox holds, as local.sh runs it; the paths the
+        private check holds; whom the age floor holds."""
+        guide, launch = self.flat(".claude/skills/bee-architect/SKILL.md"), (REGISTRY / "tools/hive/launch.sh").read_text(encoding="utf-8")
+        local = (REGISTRY / "tools/hive/local.sh").read_text(encoding="utf-8")
+        command = "gh api --method PATCH repos/<PROJECT> -f visibility=public --jq .visibility"
+        self.assertIn(f"`{command}`", guide)
+        self.assertIn(command.replace("<PROJECT>", "$project"), launch)
+        self.assertNotIn("accept-visibility-change-consequences", launch)
+        self.assertEqual(guide.count("accept-visibility-change-consequences"), 1, "named once: the flag older versions of gh refuse")
+        self.assertIn("**Until the launch ends with « Done », open no pull request into `<branch>` but the one its stop names**", guide)
+        self.assertIn("Never a pull request that brings `<branch>` into `<published>`, from any branch.", guide)
+        self.assertIn("**Where the bees' work runs: the project's sandbox, and nothing else.**", guide)
+        self.assertIn("with no network, 2 processors and 2 GB, the clone at `/work`, a writable `/tmp` where a program built there runs", guide)
+        self.assertRegex(local, r"(?m)^CPUS=2$")
+        self.assertRegex(local, r"(?m)^MEMORY=2g$")
+        self.assertIn('--network none --label hive.role=sandbox', local)
+        self.assertIn("--tmpfs /tmp:rw,exec,mode=1777 -w /work", local)
+        self.assertIn("`RUN apt-get install -y --no-install-recommends gcc libc6-dev`", guide)
+        self.assertIn("never `hive/…` or `.github`, which the check refuses, `CANNOT same-paths`", guide)
+        self.assertIn("**Whom the age floor holds, said before the opening's « oui ».**", guide)
+        self.assertIn("`members.trusted` need not name it", guide)
+
 
 class TestTheCuttersGuide(unittest.TestCase):
     def test_the_guide_names_every_reason_the_cut_gives_for_a_task_it_leaves(self):
@@ -29739,6 +29764,25 @@ class TestTheDoctorAndTheMembers(Base):
         code, lines = self.run_doctor("--network")
         self.assertIn("202 (38 day(s) old)", self.text(lines, "members-age"))
 
+    def test_open_to_every_account_the_owner_is_said_free_of_the_floor(self):
+        """Open to every account (members.only null), the repository's owner, a person's account, is a member too, held by no
+        age floor whatever its age: the doctor says so with --network, so that nobody names it in members.trusted for fear
+        it would be refused. An organization's repository, or a pin of an older hive: nothing said."""
+        self.healthy()
+        self.members(None)
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.said(lines, "members-owner"), [], "the repository is an organization's")
+        self.repository = {"full_name": "Bee-ruche/toy", "owner": {"id": 101, "login": "lead", "type": "User"}}
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.word(lines, "members-owner"), "OK", lines)
+        self.assertIn("the repository's owner (account 101) works from the project's own branches (hive-own/hive/...) with none of the guards "
+                      "meant for unknown accounts (no age floor,", self.text(lines, "members-owner"))
+        self.assertIn("whatever its age: members.trusted need not name it", self.text(lines, "members-owner"))
+        self.assertNotIn("user/101", self.asked, "its age is not asked: it does not matter")
+        self.published_file(self.CALLER, self.caller(ref=self.old_pin))
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.said(lines, "members-owner"), [], "pinned to an older hive: nothing promised")
+
     def test_the_trust_presets_map_the_invitation_onto_the_trusted_level(self):
         entry = next(e for e in json.loads((REGISTRY / "hive/settings.json").read_text())["settings"] if e.get("key") == "members.all_trusted")
         self.assertEqual((entry["presets"], entry["default"]), ({"trial": True, "invitation": True, "open": False}, False))
@@ -37098,6 +37142,12 @@ check_unit() {
         self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT same-path-absent\n"), "a path to hold that names nothing")
         self.fill(same="bee bee/sandbox\tx")
         self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT same-paths\n"))
+        # Never the settings, the orders or the workflows, which the person's own pull requests change on the published
+        # branch: every commit accepted before such a merge would differ there for good.
+        for same in ("bee hive/controller.json", "bee hive/project.json", "bee hive", "bee .github", "bee .github/workflows"):
+            with self.subTest(same=same):
+                self.fill(same=same)
+                self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT same-paths\n"))
         self.fill(filled=self.FILLED.replace("  sandbox_trusted sh -c 'echo cases", "  return 0\n  sandbox_trusted sh -c 'echo cases"))
         self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT nothing-run\n"), "a unit no container ran: never a pass")
         self.fill(filled=self.FILLED.replace("  sandbox_trusted sh -c 'echo cases", "  sandbox sh -c true only \"$1\"; return 0\n  sandbox_trusted sh -c 'echo cases"))
@@ -39704,8 +39754,9 @@ if bare == repo and method == "GET":''')
         self.github(state)
         said = self.launch()[2]
         self.assertIn("is private: the hive's run reads it with no account", said)
-        self.assertIn("This command never changes a repository's visibility: make it public yourself, in your own terminal (gh repo edit "
-                      f"{self.P} --visibility public --accept-visibility-change-consequences), then run this again", said)
+        self.assertIn("This command never changes a repository's visibility: make it public yourself, in your own terminal (gh api --method PATCH "
+                      f"repos/{self.P} -f visibility=public --jq .visibility, which prints public; it works with every version of gh, where gh repo edit "
+                      "--visibility asks a flag that older versions lack), then run this again", said)
         for argv, said in ((("--branch", "main"), "three branches"), (("--published", "a b"), "a branch's name"), (("--check", "a\\b"), "a check's name"),
                            (("--branch", "hive-pr/unpause"), "none under hive-pr/"), (("--published", "hive-pr/x"), "none under hive-pr/")):
             self.assertIn(said, self.launch(*argv)[2])
@@ -39994,6 +40045,48 @@ if bare == repo and method == "GET":''')
         self.assertIn("hive and main have diverged (hive holds commits main lacks, and main commits hive lacks): your AI merges main into it by a "
                       "pull request from a branch hive-pr/sync made at main's tip, never from main itself", out)
         self.assertEqual(self.github()["heads"]["hive"], aside)
+
+    def test_a_launch_run_again_after_a_mend_merged_on_github_goes_on(self):
+        """A launch stopped on the judge check, its mend merged on GitHub's published branch by a pull request, the clone's
+        published branch alone pulled (its hive's branch left behind it): the same line goes on, pushes nothing, and brings
+        the hive's branch forward on GitHub (step 6), with no pull request into it. A hive's branch behind the published one
+        that would be pushed so is refused before the yes."""
+        state = self.github()
+        state["push_check"] = "failure"
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("the judge check is not green on main (its mend goes into main alone: no pull request into hive, which this command "
+                      "brings forward itself)", out)
+        git = lambda *a: sh(self.real_git, *a, cwd=self.clone).stdout.strip()  # noqa: E731
+        old = git("rev-parse", "main")
+        (self.clone / ".github/workflows/judge-check.yml").write_text("on: pull_request\njobs: {}\n")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "The judge check mended")
+        mended = git("rev-parse", "main")
+        state = self.github()
+        state["commits"][mended] = {"parent": old, "files": [".github/workflows/judge-check.yml"]}
+        state["heads"]["main"] = mended
+        state["files"][mended] = state["files"]["main"]
+        state["checks_on"][mended] = ["success"]
+        self.github(state)
+        pushed = self.pushes()
+        code, out, err = self.launch()
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("(hive is on GitHub already)", out)
+        self.assertEqual(self.pushes(), pushed, "nothing pushed")
+        state = self.github()
+        self.assertEqual(state["heads"]["hive"], state["heads"]["main"], "the hive's branch brought forward on GitHub")
+        self.assertEqual([pull["base"] for pull in state["pulls"].values()], ["main"], "the pause's pull request alone: none into hive")
+        # A first launch whose clone holds the hive's branch behind the published one: it would be pushed so, a stop.
+        self.setUp()
+        (self.clone / "later.txt").write_text("later\n")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "later")
+        code, out, err = self.launch()
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("hive, in the clone, is behind main, and GitHub's hive is not the clone's: it would be pushed so", err)
+        self.assertEqual((self.writes(), self.pushes()), ([], []))
 
     def test_a_push_of_the_published_branch_refused_after_its_ruleset_names_it_and_the_pull_request(self):
         """Once a launch has set the settings, the published branch takes pull requests alone: a mend pushed to it from the

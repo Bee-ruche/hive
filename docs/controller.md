@@ -476,7 +476,11 @@ rules refuse a change); `controller.sh digest` and the tick refuse other bytes (
 the same `set` again, reads the check as it now is, and says yes; a config that names a check with no record kept is
 refused the same way. This guards against error and against a check changed unseen, not against a program on the
 machine that writes both the check and its record.
-- `PROJECT`, `SANDBOX_DIR` and `SAME_PATHS`;
+- `PROJECT` and `SANDBOX_DIR`;
+- `SAME_PATHS`: the files the check's containers run or read (`bee/judge`, `bee/check.sh`), which must be the same at
+  the commit as at the published tip, else `CANNOT sandbox-changed`; never `hive/…` or `.github` (`CANNOT same-paths`):
+  the person's own pull requests change those on the published branch (`publish` yes, the opening), and every commit
+  accepted before such a merge would differ there for good;
 - `IGNORED`: the changed paths no unit owns that the check may leave, named one by one (`hive/tasks.jsonl
   hive/backlog.jsonl`), never a pattern that would hide `hive/project.json` or `hive/controller.json`;
 - the held-out file, if any, and its SHA-256;
@@ -524,7 +528,7 @@ tick runs it, or keep `tick_timeout` above that build.
 | `proof` | The hive's proof checker on the unit's file (`tools/hive/proof_check.sh`), its exit code read as that file says: 0 holds, 1 refused, any other could not check. | not yet: the proof checker's image is the hive's, not the project's sandbox; until the skeleton builds it, the person writes this check by hand to the same contract | no |
 
 For `inihRustBee` (`reference`), the filled part is `PROJECT="laruche-architect/inihRustBee"`,
-`SANDBOX_DIR="bee/sandbox"`, `SAME_PATHS` the paths its `hive/project.json` protects that the check reads,
+`SANDBOX_DIR="bee/sandbox"`, `SAME_PATHS` the files of `bee/` the check reads,
 `IGNORED="hive/tasks.jsonl hive/backlog.jsonl"`, `unit_of` the leaves `port/src/<leaf>.rs` (not `lib.rs`), and
 `check_unit` the loop of its `bee/check.sh`, split as above, with the count and the seeds of the check's own. Run on
 this machine (Windows 11, Git Bash, Docker Desktop) on the acceptance of `inih-0002` (`264ef1e`, against its parent):

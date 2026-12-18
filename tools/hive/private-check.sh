@@ -39,7 +39,8 @@ for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin uns
 PROJECT=""                 # owner/name, as GitHub writes it
 SANDBOX_DIR=""             # the folder of the sandbox's Dockerfile, in the project (bee/sandbox)
 SAME_PATHS=""              # the paths that must be the same at the commit as on the published branch, spaces between
-                           # them (none holds one): the sandbox, the reference, the judge's files, what the check reads
+                           # them (none holds one): the files the check's containers run or read (the reference, the
+                           # judge's files: bee/judge, bee/check.sh), never hive/... or .github (CANNOT same-paths)
 IGNORED=""                 # the changed paths no unit owns that the check may leave, named one by one, spaces between
                            # (hive/tasks.jsonl hive/backlog.jsonl): never a pattern that would hide the person's files
 HELD_OUT=""                # optional: the whole path of the held-out data on this machine (a file), never in the project
@@ -110,6 +111,9 @@ main() {
   [ -s "$WORK/changed" ] || { word CANNOT empty-range; return; }
   read -r -a ignored <<< "$IGNORED"; read -r -a kept <<< "$SANDBOX_DIR $SAME_PATHS"   # (words, never globbed here)
   for same in "${kept[@]}"; do
+    # (never the settings, the orders or the workflows: the person's own pull requests change them on the published branch,
+    # and every commit accepted before such a merge would differ there for good)
+    case "$same" in hive|hive/*|.github|.github/*) word CANNOT same-paths; return ;; esac
     bare cat-file -e "$published:$same" 2>/dev/null || { word CANNOT same-path-absent; return; }
   done
   bare diff --quiet "$published" "$commit" -- "${kept[@]}" 2>/dev/null || { word CANNOT sandbox-changed; return; }
