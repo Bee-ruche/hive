@@ -350,8 +350,8 @@ orders_untell() {  # the orders read now (.seen/orders) against those the last t
 private_check() {  # private_check COMMIT PUBLISHED [KEY]: the private check (the very bytes the digest holds, $TICK_WORK/check) run
   # on COMMIT by this tick, its word read here, never by a session: « pass|fail|cannot <code> », kept in .checked/ by the
   # commit and the published tip it was held against (a cannot an hour alone), all of it forgotten when the digest
-  # changes (another check, another config); sets CHECKED, and adds KEY (an acceptance's by default) to UNTOLD when a
-  # word kept as cannot is no longer one
+  # changes (another check, another config); sets CHECKED, and adds KEY (an acceptance's by default), and the commit's
+  # acceptance and publication keys, which share the word, to UNTOLD when a word kept as cannot is no longer one
   local sha="$1" kept="$base.checked/$1-${2:0:12}" key="${3:-accept:${1:0:12}}" first ended said was="" listed run first_word=""
   CHECKED=""
   [ -d "$base.checked" ] && [ ! -L "$base.checked" ] && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" = "$digest" ] \
@@ -396,9 +396,14 @@ private_check() {  # private_check COMMIT PUBLISHED [KEY]: the private check (th
   done
   [ -z "$first_word" ] || [ "$CHECKED" = "$first_word" ] || CHECKED="cannot docker-unsteady"
   printf '%s\n' "$CHECKED" | put "$kept"
-  # A word that was cannot, and is now pass or fail: the item the session told the person of wakes it again.
-  # (the key is taken out of the arguments the tick writes from due's NEXT line, below)
-  if [[ "$was" =~ ^cannot\  && ! "$CHECKED" =~ ^cannot\  ]]; then UNTOLD="$UNTOLD${UNTOLD:+ }$key"; fi
+  # A word that was cannot, and is now pass or fail: the items the session told the person of wake it again, both the
+  # commit's acceptance and its publication, which share this word: neither stays told on a word no longer cannot.
+  # (the keys are taken out of the arguments the tick writes from due's NEXT line, below)
+  if [[ "$was" =~ ^cannot\  && ! "$CHECKED" =~ ^cannot\  ]]; then
+    for key in "$key" "accept:${sha:0:12}" "publish:${sha:0:12}"; do
+      case " $UNTOLD " in *" $key "*) ;; *) UNTOLD="$UNTOLD${UNTOLD:+ }$key" ;; esac
+    done
+  fi
 }
 
 held_cannot() {  # held_cannot COMMIT PUBLISHED: 0 when the newest word kept for COMMIT (under this digest) is a cannot due for
@@ -504,7 +509,7 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code every word was failed_list kept_failed
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed published held cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed tests_hive
+  local next megabytes count listed published held cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed tests_hive due_code
   TICK_START="$(date +%s)"
   umask 077  # (what the tick writes, the copies of the config and the check among them, is the person's alone)
   while [ $# -gt 0 ]; do
@@ -792,6 +797,7 @@ main() {
   code=0
   PAUSED=no PUBLISH=yes ORDERS_REFUSED=""
   run_due "$daily"
+  due_code="$code"  # (due's own, before a cut's item may make it 10)
   put "$notes.err" < "$TICK_WORK/err"
   if [ -n "$ORDERS_REFUSED" ]; then
     printf '%s\n' "$ORDERS_REFUSED" | put "$notes.out"; beat 2; echo "$ORDERS_REFUSED"; return 2
@@ -835,7 +841,9 @@ main() {
     published="$(head -n 1 "$TICK_WORK/orders.said" | grep -o -E 'published=[0-9a-f]{40}' | cut -d= -f2)"
     check_item "$(grep -a -m 1 -E '^DUE accept key=' "$TICK_WORK/out")" "$published"
     check_item "$(grep -a -m 1 -E '^DUE publish key=publish:[0-9a-f]{12} commit=[0-9a-f]{40} state=no-pr(:|$)' "$TICK_WORK/out")" "$published"
-    held="$(grep -a -E '^HELD (accept key=accept:|publish key=publish:[0-9a-f]{12} commit=[0-9a-f]{40} state=no-pr(:|$))' "$TICK_WORK/out" | head -n 8)"
+    # (not when due said only to wait (11): a told item run again would start a container then, and wake the session)
+    held=""
+    [ "$due_code" = 11 ] || held="$(grep -a -E '^HELD (accept key=accept:|publish key=publish:[0-9a-f]{12} commit=[0-9a-f]{40} state=no-pr(:|$))' "$TICK_WORK/out" | head -n 8)"
     while IFS= read -r line; do
       CHECKED=""
       check_item "$line" "$published"

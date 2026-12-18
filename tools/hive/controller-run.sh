@@ -70,7 +70,7 @@ main() {
   set -u
   export LC_ALL=C
   umask 077  # (the session's reply, its errors and what the tick writes are the person's alone)
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok later taken timed_out signedout out_count out_at out_digest out_wait now_ gone
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait now_ gone
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -346,10 +346,14 @@ main() {
   # it by its edit tool with a time it made up.)
   journal="" queued="" kept="" dropped="" journal_ok=0 later=0
   # (a line past JOURNAL_CHARS is read up to its last ";" within them, and its first JOURNAL_ITEMS items alone: those after
-  # are held by nothing, said in the journal as not held, and wake the next session again; never a reason to void the rest)
+  # are held by nothing, said in the journal as not held, and wake the next session again; never a reason to void the rest;
+  # said so only when what is left out holds more than spaces and « ; »)
   if [[ "$last" =~ ^[[:space:]]*JOURNAL\  ]] && [ "${#last}" -gt "$JOURNAL_CHARS" ]; then
-    last="${last:0:$JOURNAL_CHARS}"
-    case "$last" in *';'*) last="${last%;*}"; later=1 ;; esac
+    whole="$last" last="${last:0:$JOURNAL_CHARS}"
+    case "$last" in *';'*)
+      last="${last%;*}"
+      case "${whole:${#last}}" in *[!\;[:space:]]*) later=1 ;; esac ;;
+    esac
   fi
   # (a session stopped past its time tells nothing: its last line, if a JOURNAL one, may not be its end)
   if [ "$noshell" = 0 ] && [ "$signedout" = 0 ] && [ "$timed_out" = 0 ] && [[ "$last" =~ ^[[:space:]]*JOURNAL\ (.+)$ ]] && [ "${#last}" -le "$JOURNAL_CHARS" ]; then

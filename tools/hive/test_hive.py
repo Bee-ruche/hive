@@ -11626,7 +11626,8 @@ class TestTheJudgeCheckExample(unittest.TestCase):
         and the candidate as plain files; the check gives the same: the project's checkout with its whole history, the
         tip made from it with those commits, a plain copy beside it on the candidate's side. Its step run as it is, on a
         project whose plugin reads a file frozen at an earlier commit: that object is read in the tip, and a commit the
-        checkout lacks fails the step, said."""
+        checkout lacks fails the step, said; so does one that is not of the history of the pull request's base branch
+        (origin/<base>, GITHUB_BASE_REF; on a push, of the tip), as the run holds each to its base's history."""
         project, = [step for step in self.job["steps"] if step.get("with", {}).get("path") == "project"]
         self.assertEqual(project["with"].get("fetch-depth"), 0, "every commit of the project's own history at hand")
         step = next(run for run in self.runs if "with_history" in run)
@@ -11641,8 +11642,19 @@ class TestTheJudgeCheckExample(unittest.TestCase):
             sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "corpus", cwd=work / "project")
             frozen = sh("git", "rev-parse", "HEAD", cwd=work / "project").stdout.strip()
             (work / "project/corpus.txt").write_text("moved on\n")
-            for history, code in (([frozen], 0), (["e" * 40], 1)):
-                with self.subTest(history=history):
+            sh("git", "add", "-A", cwd=work / "project")
+            sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "the pull request's own", cwd=work / "project")
+            own = sh("git", "rev-parse", "HEAD", cwd=work / "project").stdout.strip()
+            side = sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "-m", "off every branch", f"{frozen}^{{tree}}",
+                      cwd=work / "project").stdout.strip()
+            sh("git", "update-ref", "refs/remotes/origin/main", frozen, cwd=work / "project")  # (the base branch, as the checkout fetched it)
+            off = "::error::judge.history: commit {} is not one of the history of {}: the run refuses a commit outside its base's history"
+            for history, base, code, said in (([frozen], None, 0, None), (["e" * 40], None, 1, None),
+                                               ([frozen], "main", 0, None), ([own], None, 0, None),
+                                               ([frozen, own], "main", 1, off.format(own[:12], "the pull request's base branch main")),
+                                               ([side], None, 1, off.format(side[:12], "the tip pushed")),
+                                               ([frozen], "gone", 1, "::error::the pull request's base branch gone is not in the project's checkout")):
+                with self.subTest(history=history, base=base):
                     (work / "project/hive/project.json").write_text(json.dumps({"judge": {"history": history}}))
                     sh("git", "add", "-A", cwd=work / "project")
                     sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "tip", cwd=work / "project")
@@ -11651,12 +11663,16 @@ class TestTheJudgeCheckExample(unittest.TestCase):
                     (work / "tip.tar").unlink(missing_ok=True)
                     if not (work / "protocol").exists():
                         os.symlink(self.ROOT, work / "protocol")
-                    ran = subprocess.run(["bash", "-c", step], cwd=work, env={**os.environ, "GITHUB_WORKSPACE": str(work)},
+                    env = {name: value for name, value in os.environ.items() if name != "GITHUB_BASE_REF"}
+                    ran = subprocess.run(["bash", "-c", step], cwd=work, env={**env, "GITHUB_WORKSPACE": str(work), **({"GITHUB_BASE_REF": base} if base else {})},
                                          capture_output=True, text=True, timeout=120)
                     self.assertEqual(ran.returncode, code, ran.stderr)
-                    if code == 0:
-                        self.assertEqual(sh("git", "cat-file", "-p", f"{frozen}:corpus.txt", cwd=work / "tip").stdout, "frozen\n",
-                                         "the plugin reads the frozen file by its commit, as in the run")
+                    if said:
+                        self.assertIn(said, ran.stderr)
+                    elif code == 0:
+                        if frozen in history:
+                            self.assertEqual(sh("git", "cat-file", "-p", f"{frozen}:corpus.txt", cwd=work / "tip").stdout, "frozen\n",
+                                             "the plugin reads the frozen file by its commit, as in the run")
                         self.assertEqual((work / "tip/corpus.txt").read_text(), "moved on\n")
                         self.assertFalse((work / "plain/.git").exists(), "the candidate's side is plain files")
                     else:
@@ -32095,18 +32111,18 @@ class TestTheJudgingTimeOfEachVersion(unittest.TestCase):
 
     class Versions:
         """Judges as the judging step reads them: the current version « new », and an older one per candidate (its sha's
-        first letter: « o » older with 800 s, « h » older with 2400 s)."""
+        first letter: « o » older with 800 s, « w » older with 960 s, « h » older with 2400 s)."""
         current = {"id": "new"}
 
         def is_current(self, version):
             return version is None or version["id"] == "new"
 
         def versions(self, entry):
-            timeout = {"o": 800, "h": 2400}.get(entry["sha"][0])
+            timeout = {"o": 800, "w": 960, "h": 2400}.get(entry["sha"][0])
             return ({"id": "new"}, False, {"metrics": []}) if timeout is None else ({"id": f"old{timeout}"}, False, {"metrics": [], "timeout_seconds": timeout})
 
         def of(self, version):
-            return (None, self.versions({"sha": {"new": "n", "old800": "o", "old2400": "h"}[version["id"]]})[2], None, {})
+            return (None, self.versions({"sha": {"new": "n", "old800": "o", "old960": "w", "old2400": "h"}[version["id"]]})[2], None, {})
 
     def setUp(self):
         self.work = Path(tempfile.mkdtemp())
@@ -32133,6 +32149,11 @@ class TestTheJudgingTimeOfEachVersion(unittest.TestCase):
 
     def test_a_version_whose_judgement_the_whole_time_cannot_hold_ends_its_deal_at_no_cost(self):
         self.assertEqual(self.judge(["h1", "n1"], [0, 0]), {"h1": {"code": 2, "stale": True}, "n1": {"code": 0, "report": {}}})
+        # (960 s fits the 1000 alone, not with the JUDGING_OVERHEAD the judging takes before any judgement: asked once the
+        # candidates are read, it would stop every run; it ends its deal at no cost, and the candidates after it are judged)
+        self.assertEqual(hive.JUDGING_OVERHEAD, 60)
+        self.assertEqual(self.judge(["w1", "n1"], [55, 55]), {"w1": {"code": 2, "stale": True}, "n1": {"code": 0, "report": {}}})
+        self.assertEqual(self.judge(["o1"], [55]), {"o1": {"code": 0, "report": {}}}, "800 s and the 60 fit: judged")
 
 
 class TestTheCommonJudgesProcess(unittest.TestCase):
@@ -35620,6 +35641,61 @@ print("{}")
         self.assertIn(f"NOTE check commit={commit} result=pass reason=ok: ", self.file("out"))
         self.assertNotIn(key, self.file("args"))
 
+    def test_a_told_check_waits_while_due_says_only_to_wait(self):
+        """due's exit 11 (only WAIT lines beside what is told): a told item whose cannot is an hour old is not run again in
+        that tick (no container started while due waits, and the 11 not made a 10); the next tick that is not a wait runs it."""
+        commit = "c" * 40
+        key = f"accept:{commit[:12]}"
+        accept = ["DUE", "accept", [["task", "toy-0007"], ["commit", commit], ["line", 11], ["pending", 1]], "the private check", key]
+        wait = ["WAIT", "window", [["run", 8], ["job", "apply"]], "a run plans, records, judges or writes", None]
+        kept, says, runs = self.dir / f"bee-ruche__toy.checked/{commit}-{'1' * 12}", self.tmp / "check-says", self.tmp / "check-runs"
+        self.check.write_text(f"#!/bin/sh\necho run >> {runs}\nword=\"$(cat {says})\"\necho \"$word\" > \"$3\"\n"
+                              "case \"$word\" in PASS*) exit 0 ;; FAIL*) exit 1 ;; *) exit 2 ;; esac\n")
+        says.write_text("CANNOT docker-unsteady\n")
+        code, out, err = self.tick(more=self.real_due(accept))
+        self.assertEqual(code, 10, (out, err))
+        (self.dir / "bee-ruche__toy.told-new").write_text(f"told {key}\n")
+        says.write_text("PASS ok\n")
+        os.utime(kept, (time.time() - 3700, time.time() - 3700))
+        code, out, err = self.tick(more=self.real_due(accept, wait))
+        self.assertEqual(code, 11, (out, err))
+        self.assertEqual(len(runs.read_text().splitlines()), 1, "due waits: the told item is not run again")
+        self.assertIn(f"HELD accept key={key} ", self.file("out"))
+        self.assertNotIn("NOTE check", self.file("out"))
+        self.assertIn(f"--told {key}", self.file("args"))
+        code, out, err = self.tick(more=self.real_due(accept))
+        self.assertEqual(code, 10, (out, err))
+        self.assertEqual(len(runs.read_text().splitlines()), 2)
+        self.assertIn(f"DUE accept key={key} ", self.file("out"))
+        self.assertNotIn(key, self.file("args"))
+
+    def test_an_acceptance_and_a_publication_of_one_commit_both_wake_when_their_word_is_no_longer_cannot(self):
+        """An acceptance due and a publication of the same commit told (HELD, state=no-pr) share one word kept: once the
+        acceptance's check turns the cannot into a pass, the publication's key is no longer told either, and the next tick
+        names it DUE with its check line (the pass kept, not run again)."""
+        commit = "d" * 40
+        accept_key, publish_key = f"accept:{commit[:12]}", f"publish:{commit[:12]}"
+        accept = ["DUE", "accept", [["task", "toy-0007"], ["commit", commit], ["line", 11], ["pending", 1]], "the private check", accept_key]
+        publish = ["DUE", "publish", [["commit", commit], ["state", "no-pr"]], "its branch has no open pull request", publish_key]
+        runs = self.tmp / "check-runs"
+        self.check.write_text(f"#!/bin/sh\necho run >> {runs}\necho 'PASS ok' > \"$3\"\nexit 0\n")
+        self.tick(more=self.real_due(publish))
+        kept = self.dir / f"bee-ruche__toy.checked/{commit}-{'1' * 12}"
+        kept.write_text("cannot docker-unsteady\n")
+        os.utime(kept, (time.time() - 3700, time.time() - 3700))
+        (self.dir / "bee-ruche__toy.told-new").write_text(f"told {publish_key}\n")
+        code, out, err = self.tick(more=self.real_due(accept, publish))
+        self.assertEqual(code, 10, (out, err))
+        self.assertIn(f"DUE accept key={accept_key} ", self.file("out"))
+        self.assertIn(f"NOTE check commit={commit} result=pass reason=ok: ", self.file("out"))
+        self.assertEqual(kept.read_text(), "pass ok\n")
+        self.assertNotIn(publish_key, self.file("args"), "the publication's key, told on the same cannot, is no longer told")
+        code, out, err = self.tick(more=self.real_due(accept, publish))
+        self.assertEqual(code, 10, (out, err))
+        self.assertIn(f"DUE publish key={publish_key} commit={commit} state=no-pr", self.file("out"))
+        self.assertNotIn("HELD publish", self.file("out"))
+        self.assertEqual(len(runs.read_text().splitlines()), 2, "the pass kept: not run again")
+
     def test_keys_told_are_folded_in_and_a_failed_one_tried_again_with_each_new_hive(self):
         # (real run 4: a publish.sh that failed for the wrong account was told for good, and nothing woke it once the hive
         # fixed the cause: a failed key is kept with the hive's commit, and taken out once that commit is another)
@@ -37888,6 +37964,22 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertEqual(self.file("told-new").splitlines()[:8], [f"told accept:{n:012d}" for n in range(8)], "read up to its last « ; » in 2400")
         self.assertIn("[not held: the items past the first 20 or past 2400 characters", self.file("journal").splitlines()[-1])
         (self.dir / "bee-ruche__toy.told-new").unlink()
+        # Said not held only when something was left out: a cut that leaves out spaces and « ; » alone (past the 2400, or
+        # exactly after a « ; ») holds every item; one exactly after a « ; » with an item after it says so.
+        head = "JOURNAL accept:000000000000 told; accept:000000000001 told"
+        exact = head + " " * (2399 - len(head)) + ";"
+        self.assertEqual((len(exact), exact[2399]), (2400, ";"))
+        for line, held, note in ((head + ";" + " " * 2500, 2, False), (exact + "  ;; ", 2, False),
+                                 (exact + " accept:000000000002 told", 2, True)):
+            with self.subTest(line=line[-30:], note=note):
+                self.assertGreater(len(line), 2400)
+                code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": line, **many})
+                self.assertEqual(code, 0, err)
+                self.assertEqual(self.file("told-new"), "".join(f"told accept:{n:012d}\n" for n in range(held)))
+                journal = self.file("journal").splitlines()[-1]
+                self.assertRegex(journal, r" session accept:000000000000 told; accept:000000000001 told( \[not held: |$)")
+                self.assertEqual("[not held: the items past the first 20 or past 2400 characters" in journal, note, journal)
+                (self.dir / "bee-ruche__toy.told-new").unlink()
         for bad in ("JOURNAL accept:b5e06b132096 published; pin:advised:x maybe", "Told: done.", "JOURNAL accept:b5e06b132096 told extra"):
             with self.subTest(bad=bad[:60]):
                 code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": bad, **self.DUES})
