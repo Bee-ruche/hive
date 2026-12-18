@@ -11627,7 +11627,7 @@ class TestTheJudgeCheckExample(unittest.TestCase):
         tip made from it with those commits, a plain copy beside it on the candidate's side. Its step run as it is, on a
         project whose plugin reads a file frozen at an earlier commit: that object is read in the tip, and a commit the
         checkout lacks fails the step, said; so does one that is not of the history of the pull request's base branch
-        (origin/<base>, GITHUB_BASE_REF; on a push, of the tip), as the run holds each to its base's history."""
+        (origin/<base>, GITHUB_BASE_REF; on a push, of the tip), as judge.py --history holds each to its base's history."""
         project, = [step for step in self.job["steps"] if step.get("with", {}).get("path") == "project"]
         self.assertEqual(project["with"].get("fetch-depth"), 0, "every commit of the project's own history at hand")
         step = next(run for run in self.runs if "with_history" in run)
@@ -11648,7 +11648,7 @@ class TestTheJudgeCheckExample(unittest.TestCase):
             side = sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "-m", "off every branch", f"{frozen}^{{tree}}",
                       cwd=work / "project").stdout.strip()
             sh("git", "update-ref", "refs/remotes/origin/main", frozen, cwd=work / "project")  # (the base branch, as the checkout fetched it)
-            off = "::error::judge.history: commit {} is not one of the history of {}: the run refuses a commit outside its base's history"
+            off = "::error::judge.history: commit {} is not one of the history of {}: a commit only the pull request holds is left out of the base"
             for history, base, code, said in (([frozen], None, 0, None), (["e" * 40], None, 1, None),
                                                ([frozen], "main", 0, None), ([own], None, 0, None),
                                                ([frozen, own], "main", 1, off.format(own[:12], "the pull request's base branch main")),

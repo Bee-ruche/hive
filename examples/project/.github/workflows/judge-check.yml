@@ -15,8 +15,8 @@
 # The tip is given to the judge as the hive's run gives it: its files, and in its repository the commits judge.history
 # names, read by id (with_history, from the project's checkout, which fetches its whole history for them: a commit it
 # lacks fails the job, said); the candidate's side is plain files. Each of those commits must be one of the history of
-# the pull request's base branch (of the pushed tip, on a push), as the run holds them to its base's: one only the pull
-# request holds fails the job, said.
+# the pull request's base branch (of the pushed tip, on a push), as judge.py --history holds them to its base's: one
+# only the pull request holds, which a squashed or rebased merge leaves out of the base, fails the job, said.
 # It holds no secret, reads only (contents: read, and no checkout keeps a credential), and names each action by a
 # commit. It runs the pull request's own copy of itself: it tells mistakes, it does not guard against a pull request
 # that changes it (who merges reads that). tools/hive/test_hive.py (TestTheJudgeCheckExample) holds this example.
@@ -88,8 +88,8 @@ jobs:
               sys.exit(f"::error::{named} is not in the project's checkout: the commits of judge.history cannot be held to its history")
           for commit in history:
               if subprocess.run(["git", "-C", sys.argv[2], "merge-base", "--is-ancestor", commit, against]).returncode != 0:
-                  sys.exit(f"::error::judge.history: commit {commit[:12]} is not one of the history of {named}: the run refuses a commit "
-                           "outside its base's history; name one the base branch holds")
+                  sys.exit(f"::error::judge.history: commit {commit[:12]} is not one of the history of {named}: a commit only the "
+                           "pull request holds is left out of the base by a squashed or rebased merge; name one the base branch holds")
           print(f"the tip holds the {len(history)} commit(s) of judge.history, each one of the history of {named}, as the hive's run gives them to the judge")
           EOF
       - name: What the hive gives the judge (the time of a judgement, less what the hive keeps; judge.repetitions; judge.options, with the options of the task the hive's image uses)

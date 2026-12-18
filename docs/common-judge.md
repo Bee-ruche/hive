@@ -591,7 +591,8 @@ holds no secret, reads only (`contents: read`), and no checkout keeps a credenti
 tip is given to the judge as the run gives it (above, "Declared history"): the project's files, its repository holding
 the commits of `judge.history` read by id (`with_history`, from the project's checkout, which fetches its whole history
 for them: a commit it lacks fails the check, which says so, and so does one that is not of the history of the pull
-request's base branch, of the tip on a push, as the run holds each to its base's), and the candidate's side plain files. A
+request's base branch, of the tip on a push, as `judge.py --history` holds each to its base's: a squashed or rebased merge
+leaves a commit only the pull request holds out of the base), and the candidate's side plain files. A
 check under `set +e` whose command is not the step's last passes whatever it finds.
 
 **A project that runs without it, or with a copy older than the reference, adopts it.** The doctor's NOTE
