@@ -23062,7 +23062,7 @@ class TestTheDoctor(Base):
         origin's. A project set up as hosting says, paused for its launch, reads there with no WRONG and no MISSING: each
         one would stop every architect's rehearsal."""
         self.healthy()
-        self.w.set_config({"paused": True})
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "paused": True})  # (setUp's settings, the project paused)
         published = self.w.publish()
         made = self.clone()
         current = sh("git", "branch", "--show-current", cwd=made).stdout.strip()
