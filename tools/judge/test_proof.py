@@ -331,6 +331,7 @@ class TestTheOutcomes(unittest.TestCase):
                            ({"verdict": "limit", "step": "verify", "reason": "stopped at its memory bound"}, 1),
                            ({"verdict": "limit", "step": "kernel", "reason": "stopped at its time bound (300 s)"}, 1),
                            ({"verdict": "limit", "step": "compile", "reason": "its compiled module is over 67108864 bytes"}, 1),
+                           ({"verdict": "limit", "step": "kernel", "reason": "its export is over 201326592 bytes"}, 1),
                            ({"verdict": "limit", "step": "compile", "reason": "its stack overflowed (exit 134)"}, 1),
                            ({"verdict": "failed", "step": "machine", "reason": "Docker"}, 2)):
             with self.subTest(said=said):
