@@ -34243,6 +34243,9 @@ if sys.argv[1:4] == ["api", "--method", "GET"] and sys.argv[4] == "user":
 if sys.argv[1:4] == ["api", "--method", "GET"] and "/pulls/" in sys.argv[4]:
     print(os.environ.get("FAKE_PR_STATE", "open"))
     sys.exit(0)
+if sys.argv[1:4] == ["api", "--method", "GET"] and "/actions/workflows/hive.yml/runs" in sys.argv[4] and os.environ.get("FAKE_RUN_STARTS"):
+    print("\n".join(os.environ["FAKE_RUN_STARTS"].split()))  # (as --jq '.workflow_runs[].run_started_at' gives them)
+    sys.exit(0)
 print("{}")
 '''
 
@@ -37163,6 +37166,42 @@ class TestTheControllerTool(unittest.TestCase):
         code, out, err = self.tool("digest", self.P)
         self.assertEqual(code, 0, (out, err))
         self.assertNotIn("the entry for cron", out, "the AI's own scheduler: no cron entry")
+
+    def test_the_cron_entrys_minutes_fall_between_the_projects_runs(self):
+        """Simulated trial of 18 December 2026: a tick every 20 minutes from minute 0 fell each time on a run that began at
+        minute 0 or 20 (a run asks for the next 20 minutes after its start), waited for it, and held a publication back
+        about an hour. Where the project's latest runs of hive.yml can be read with the config's gh, the entry's minutes
+        are half-way between their starts, said in one line; fewer than three starts read, today's minutes."""
+        if subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip() not in ("Linux", "Darwin"):
+            self.skipTest("the cron entry is printed under Linux and macOS")
+        starts = "2026-12-18T02:20:16Z 2026-12-18T02:00:09Z 2026-12-18T01:40:01Z 2026-12-18T01:19:58Z"
+        code, out, err = self.tool("digest", self.P, more={"FAKE_RUN_STARTS": starts, "TZ": "UTC", "GH_TOKEN": "a-token-of-the-shell"})
+        self.assertEqual(code, 0, (out, err))
+        digest = re.search(r"^digest ([0-9a-f]{64})$", out, re.M).group(1)
+        entry = re.search(r"\nthe entry for cron \(os-scheduler\), every 20 minutes:\n  (\S.*)\n", out).group(1)
+        self.assertTrue(entry.startswith("9,29,49 * * * * bash "), "the runs start at minutes 0 and 19 to 20 of every 20: half-way is 9")
+        self.assertIn(f"--digest {digest}", entry)
+        self.assertIn("\n(its minutes, 9,29,49: half-way between the project's runs, whose latest starts on GitHub were at minutes 00,19,20,40 "
+                      "of the hour, as a tick while a run goes only waits for it;", out)
+        self.assertIn(f"echo '{entry}') | crontab -", out, "the line that installs it carries the same minutes")
+        asked = [json.loads(line) for line in (self.tmp / "gh.log").read_text().splitlines()]
+        runs = [said for said in asked if "/actions/workflows/hive.yml/runs" in " ".join(said["args"])]
+        self.assertEqual(len(runs), 1, "asked once")
+        self.assertEqual(runs[0]["args"][:4], ["api", "--method", "GET", f"repos/{self.P}/actions/workflows/hive.yml/runs?per_page=10"])
+        self.assertEqual(runs[0]["tokens"], [], "the config's gh alone, never a token of the shell's")
+        self.conf(pace_minutes="120")
+        code, out, err = self.tool("digest", self.P, more={"FAKE_RUN_STARTS": starts, "TZ": "UTC"})
+        self.assertEqual(code, 0, (out, err))
+        self.assertRegex(out, r"\nthe entry for cron \(os-scheduler\), every 120 minutes:\n  30 \*/2 \* \* \* bash ",
+                         "every two hours: the minute half-way in the widest stretch of the hour")
+        code, out, err = self.tool("digest", self.P, more={"FAKE_RUN_STARTS": " ".join(starts.split()[:2]), "TZ": "UTC"})
+        self.assertEqual(code, 0, (out, err))
+        self.assertRegex(out, r"\nthe entry for cron \(os-scheduler\), every 120 minutes:\n  0 \*/2 \* \* \* bash ", "two starts only: today's minutes")
+        self.assertNotIn("(its minutes", out)
+        self.conf(pace_minutes="20")
+        code, out, err = self.tool("digest", self.P, more={"TZ": "UTC"})
+        self.assertEqual(code, 0, (out, err))
+        self.assertRegex(out, r"\nthe entry for cron \(os-scheduler\), every 20 minutes:\n  \*/20 \* \* \* \* bash ", "GitHub's answer unread: today's minutes")
 
     def test_show_says_first_a_session_whose_ai_was_not_signed_in(self):
         # (controller-run.sh's own line, last in the journal after the tick's: the person reads it at the top, in plain words)

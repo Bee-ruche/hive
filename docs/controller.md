@@ -259,12 +259,22 @@ GitHub notifies.
   pace, list the minutes (`7,52`), or take the nearest that divides 60; above 60, a whole number of hours that divides 24 (`*/5` in the hours' field fires at 20 and again at 0), its
   line `<minute> */<hours> * * *` (`*/<pace>` in the minutes' field never goes past 59). `controller.sh set` (and
   `digest`) prints this entry whole for the machine it runs on, after the person's yes: the time fields from
-  `pace_minutes` where cron keeps it evenly, `--path` for the folders of `docker` and of the AI that `/usr/bin:/bin`
-  lacks, `HIVE_IN_WSL=yes` before `bash` in WSL, and the line that installs it with no editor, in place of the
+  `pace_minutes` where cron keeps it evenly, its minutes half-way between the project's runs (below), `--path` for
+  the folders of `docker` and of the AI that `/usr/bin:/bin` lacks, `HIVE_IN_WSL=yes` before `bash` in WSL, and the line that installs it with no editor, in place of the
   project's earlier entry (each `set` changes the digest): `(crontab -l 2>/dev/null | grep -v -i -F 'controller-run.sh
   <owner/name> '; echo '<the entry>') | crontab -`, which the person runs in their own terminal. cron itself must be
   running there: in WSL it often is not (`sudo service cron start`, or `systemd=true` under `[boot]` in
   `/etc/wsl.conf`), and `controller.sh set` says whether it is, on Linux.
+  **Its minutes, away from the runs.** A run holds the merge window from its start until its writing is over (a few
+  minutes for a run that finds nothing new), and asks for the next run `next_minutes` after its start: with a pace equal
+  to `next_minutes`, a tick that falls in a run falls in the next one too, and only waits (a simulated trial of 18
+  December 2026: minutes 0, 20 and 40 against runs that began at 0 and 20 held a publication back about an hour). So
+  `controller.sh` asks GitHub once, with the config's `gh` (20 seconds at most), when the project's latest ten runs of
+  `hive.yml` began, takes those minutes on this machine's clock, and writes the entry's minutes half-way across the
+  widest stretch between them (6 minutes at least), saying so in one line; fewer than three starts read, or no such
+  stretch, it keeps the minutes from 0. The runs come a little later each day (each asks for the next once its own
+  20 minutes are past, and GitHub starts it some seconds after): when `controller.sh show` often says `WAIT window`,
+  `controller.sh digest` gives new minutes.
 - **launchd** (macOS): a LaunchAgent in `~/Library/LaunchAgents/`, `StartInterval` the pace in seconds, and
   `ProgramArguments` the words of the command one by one, each its own string (`/bin/bash`, the script's whole path,
   the project, `--digest`, the digest, `--path`, a folder…): no quoting at all.

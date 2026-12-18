@@ -57,13 +57,61 @@ digest() {  # the tick's own reading: its digest line, or its CANNOT line and th
   return 2
 }
 
+# run_minutes: the minute of the hour, on this machine's clock (cron's), at which each of the project's latest runs of
+# hive.yml began, one a line, as GitHub tells the config's gh (its gh_config_dir, never a token of this shell's): asked
+# once, given 20 seconds; nothing where it cannot be read. (A run holds the window from its start until its writing is
+# over, and asks for the next one next_minutes after its start: the starts are what is known of the run's schedule.)
+run_minutes() {
+  local gh folder said pid waited=0 at epoch minute
+  gh="$(grep -a -m 1 '^gh=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
+  folder="$(grep -a -m 1 '^gh_config_dir=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
+  [[ "$gh" =~ ^/ ]] && [ -f "$gh" ] && [ -x "$gh" ] || return 0
+  said="$(mktemp "$base.runs.XXXXXX" 2> /dev/null)" || return 0
+  if [ -n "$folder" ]; then set -- GH_CONFIG_DIR="$folder"; else set -- -u GH_CONFIG_DIR; fi
+  env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_HOST -u GH_REPO "$@" GH_PROMPT_DISABLED=1 \
+    "$gh" api --method GET "repos/$project/actions/workflows/hive.yml/runs?per_page=10" --jq '.workflow_runs[].run_started_at' \
+    > "$said" 2> /dev/null < /dev/null &
+  pid=$!
+  while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt 20 ]; do sleep 1; waited=$((waited + 1)); done
+  kill "$pid" 2> /dev/null
+  wait "$pid" 2> /dev/null
+  while IFS= read -r at; do
+    [[ "$at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || continue
+    minute=""
+    if date --version > /dev/null 2>&1; then minute="$(date -d "$at" +%M 2> /dev/null)"   # GNU date (Linux): the local minute
+    else epoch="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2> /dev/null)" && minute="$(date -r "$epoch" +%M 2> /dev/null)"; fi  # BSD (macOS)
+    [[ "$minute" =~ ^[0-5][0-9]$ ]] && echo "$minute"
+  done < "$said"
+  rm -f "$said"
+  return 0
+}
+
+# quiet_minute PERIOD MINUTE…: the minute, 0 to PERIOD-1, half-way across the widest stretch between two of the minutes
+# given (each taken modulo PERIOD), where that stretch is 6 minutes or more; nothing otherwise (runs that start all over)
+quiet_minute() {
+  local period="$1" minute at gap widest=0 best=""
+  local -a taken
+  shift
+  for minute in "$@"; do taken[$((10#$minute % period))]=1; done
+  for ((at = 0; at < period; at++)); do
+    [ -n "${taken[$at]:-}" ] || continue
+    for ((gap = 1; gap < period; gap++)); do [ -z "${taken[$(((at + gap) % period))]:-}" ] || break; done
+    if [ "$gap" -gt "$widest" ]; then widest=$gap; best=$(((at + gap / 2) % period)); fi
+  done
+  [ "$widest" -lt 6 ] || echo "$best"
+  return 0
+}
+
 # entry DIGEST: the schedule's entry for this machine, whole (docs/controller.md, "The schedule"), printed after the person's
 # yes as the digest is. In the os-scheduler mode, under cron (Linux, WSL, macOS): its time fields from the config's pace,
-# --path for the folders of docker and of the AI that cron's short PATH lacks, HIVE_IN_WSL=yes in WSL (the cutter's script
-# refuses WSL's bash otherwise), and the one line that installs it with no editor, in place of this project's earlier
-# entry (each set changes the digest). It installs nothing: the person runs that line. Elsewhere, where the doc gives it.
+# its minutes half-way between the project's runs where their latest starts can be read (run_minutes: a tick while a run
+# goes only waits for it, and a pace equal to next_minutes keeps it there), else from minute 0; --path for the folders of
+# docker and of the AI that cron's short PATH lacks, HIVE_IN_WSL=yes in WSL (the cutter's script refuses WSL's bash
+# otherwise), and the one line that installs it with no editor, in place of this project's earlier entry (each set changes
+# the digest). It installs nothing: the person runs that line. Elsewhere, where the doc gives it.
 entry() {
   local mode pace fields hours run folder found folders="" paths="" odd="" wsl="" line safe='^[A-Za-z0-9/_.+-]+$' plain='^(~/|/)[A-Za-z0-9/_.+-]+$'
+  local period starts chosen="" minutes="" began m
   mode="$(grep -a -m 1 '^mode=' "$conf" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
   [ "$mode" = os-scheduler ] || return 0
   case "$(uname -s 2>/dev/null)" in
@@ -72,13 +120,21 @@ entry() {
   esac
   pace="$(grep -a -m 1 '^pace_minutes=' "$conf" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
   [[ "$pace" =~ ^[0-9]{1,4}$ ]] && pace=$((10#$pace)) || pace=0
-  if [ "$pace" -ge 5 ] && [ "$pace" -lt 60 ] && [ $((60 % pace)) -eq 0 ]; then fields="*/$pace * * * *"
+  if [ "$pace" -ge 5 ] && [ "$pace" -lt 60 ] && [ $((60 % pace)) -eq 0 ]; then fields="*/$pace * * * *" period=$pace
   elif [ "$pace" -ge 60 ] && [ "$pace" -le 1440 ] && [ $((pace % 60)) -eq 0 ] && [ $((24 % (pace / 60))) -eq 0 ]; then  # (hours that divide a day: */5 would fire at 20 then at 0)
-    hours=$((pace / 60))
+    hours=$((pace / 60)) period=60
     if [ "$hours" -eq 1 ]; then fields="0 * * * *"; elif [ "$hours" -eq 24 ]; then fields="0 0 * * *"; else fields="0 */$hours * * *"; fi
   else
     echo "cron: no even entry for a pace of $pace minutes: a pace that divides 60, or a whole number of hours that divides 24 (controller.sh set $project pace_minutes=<it>), or the minutes listed by hand (docs/controller.md, \"The schedule\")"
     return 0
+  fi
+  # (the minutes away from the project's runs: three starts read at least, else the fields above, from minute 0)
+  starts="$(run_minutes)"
+  if [ "$(printf '%s\n' $starts | grep -c .)" -ge 3 ]; then chosen="$(quiet_minute "$period" $starts)"; fi
+  if [ -n "$chosen" ]; then
+    for ((m = chosen; m < 60; m += period)); do minutes="${minutes:+$minutes,}$m"; done
+    case "$fields" in "*/"*) fields="$minutes * * * *" ;; *) fields="$chosen ${fields#0 }" ;; esac
+    began="$(printf '%s\n' $starts | sort -n -u | tr '\n' ',')"
   fi
   # (the script by the controller's clone's own path, ~ as cron's shell reads it, where this is that clone)
   run="$here/controller-run.sh"
@@ -100,6 +156,7 @@ entry() {
   line="$fields ${wsl}bash $run $project --digest $1$paths"
   echo "the entry for cron (os-scheduler), every $pace minutes:"
   echo "  $line"
+  [ -z "$chosen" ] || echo "(its minutes, ${fields%% *}: half-way between the project's runs, whose latest starts on GitHub were at minutes ${began%,} of the hour, as a tick while a run goes only waits for it; runs come a little later each day: when controller.sh show often says WAIT window, controller.sh digest $project gives new minutes)"
   [[ "$run" =~ $plain ]] || odd="$odd $run"
   if [ -n "$odd" ]; then
     echo "(a folder holds a space or a sign a cron line reads otherwise:$odd): write the entry by hand (crontab -e), with that folder"
