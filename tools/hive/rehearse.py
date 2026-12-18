@@ -1022,8 +1022,28 @@ def read_sandbox(args, config):
         print(f"FACT guess {group[1:]}" if group.startswith("+") else f"FACT program {group}")
 
 
+WHOLE_SECONDS = 120  # the longest the whole reading may take (bound): it bounds itself, on every system
+
+
+def bound(seconds):
+    """Ends this process after `seconds`, whatever it is doing (a thread's timer, as Windows has no alarm signal): on
+    stderr the reason, exit code 124, as timeout gives; git's own calls are bounded besides (git, timeout=120)."""
+    import os
+    import threading
+
+    def end():
+        sys.stderr.write(f"rehearse.py: not done within {seconds} seconds (a file it reads without end)\n")
+        sys.stderr.flush()
+        os._exit(124)
+    timer = threading.Timer(seconds, end)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
 def main(argv):
     import argparse
+    bound(WHOLE_SECONDS)
     parser = argparse.ArgumentParser(prog="rehearse.py")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("read")

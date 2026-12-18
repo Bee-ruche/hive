@@ -1038,8 +1038,9 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    yes for the change, and the rehearsal again: nothing is on GitHub yet, so no pull request. Run it again after any
    later change of the branches: the launch pushes them as they are then. **A CANNOT is no fault**: it says what this
    machine cannot read (no Python here, no Docker, no root nor `sudo` that asks no password for the judge's mounts, a
-   `common` plug-in not yet read); say each in one sentence to the architect and go on. Off Linux, or with no Python 3,
-   it reads the branches and GitHub alone: where WSL or a Linux machine holds the clone, rehearse there. For the judge, the sentence
+   `common` plug-in not yet read); say each in one sentence to the architect and go on. **Only a green with the project's files read
+   counts**: with no Python 3 (Windows outside WSL, say), or a part of the files it could not read, it ends not green,
+   saying what it did not read; rehearse where they are read (WSL, or a Linux machine that holds the clone). For the judge, the sentence
    says that the judge is not run before the launch on this machine, that the launch's own wait is then the judge's
    first run, and that a failure there is mended by a pull request and the same launch line again. Never propose
    section 5's `sudo` rule for this check: that rule is for a real measurement (section 5), asked for there. Said plainly:

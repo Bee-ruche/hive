@@ -22,6 +22,8 @@
 # as the local bee's has; the program check has none). tools/hive/test_hive.py (TestTheRehearsal) holds it.
 
 finish() {
+  # (a rehearsal is green only with the project's files read: without them, it said too little to stand for the launch)
+  [ -z "$files_unread" ] || say WRONG "rehearsal: the project's files were not all read ($files_unread): a rehearsal is green only once they are; rehearse where they are (WSL, or a Linux machine with Python 3)"
   [ "$cannots" -eq 0 ] || echo "NOTE rehearsal: $cannots CANNOT above, each what this machine does not read (no fault: the launch reads it in its place)"
   if [ "$wrongs" -eq 0 ]; then echo "REHEARSAL green"; exit 0; fi
   echo "REHEARSAL not green: $wrongs to mend"
@@ -110,14 +112,16 @@ for candidate in python3 python; do
 done
 linux=""
 [ "$(uname -s 2>/dev/null)" = Linux ] && linux=1
-kind="" dockerfile="" programs=""
+kind="" dockerfile="" programs="" files_unread=""
 if [ -z "$python" ]; then
   say CANNOT "files: no Python 3 on this machine: hive/project.json, the workflows, the judge check and the sandbox's recipe are not read here (they are in WSL, or in a Linux container with the clone)"
-elif [ -z "$bound_here" ]; then
-  say CANNOT "files: $unbounded"
+  files_unread="no Python 3 on this machine"
 else
   code=0 said_lines=0
-  bounded_run 120 "$python" -I -B "$here/rehearse.py" read --repo "$clone" --project "$project" --published "$published" --published-commit "$local_P" \
+  # (rehearse.py bounds itself, on every system, to two minutes; timeout bounds it once more where it works)
+  runner=""
+  [ -z "$bound_here" ] || runner="timeout 150"
+  $runner "$python" -I -B "$here/rehearse.py" read --repo "$clone" --project "$project" --published "$published" --published-commit "$local_P" \
     --branch "$branch" --hive-commit "$local_B" --check "$check" --pin "$pin" > "$scratch/read" 2> "$scratch/read.err" < /dev/null || code=$?
   while IFS= read -r line; do
     word="${line%% *}" rest="${line#* }"
@@ -129,7 +133,8 @@ else
           "program "*) programs="$programs ${rest#program }" ;;
           "guess "*) programs="$programs +${rest#guess }" ;;
         esac ;;
-      OK|WRONG|CANNOT|NOTE) said_lines=$((said_lines + 1)); say "$word" "$rest" ;;
+      CANNOT) said_lines=$((said_lines + 1)); say "$word" "$rest"; files_unread="${rest%%:*} not read here" ;;
+      OK|WRONG|NOTE) said_lines=$((said_lines + 1)); say "$word" "$rest" ;;
     esac
   done < "$scratch/read"
   [ "$code" -ne 0 ] || [ "$said_lines" -gt 0 ] || code="0, with nothing said"
@@ -221,7 +226,15 @@ if [ -n "$docker" ]; then
 fi
 dk() { "${dkcmd[@]}" "$@"; }
 docker_up=""
-[ -n "$docker" ] && bounded_run 60 "${dkcmd[@]}" info > /dev/null 2>&1 && docker_up=1
+if [ -n "$docker" ]; then
+  # (Linux containers alone, as local.sh holds them: a Docker of Windows containers runs no image of the hive's)
+  ostype="$(bounded_run 60 "${dkcmd[@]}" info --format '{{.OSType}}' 2> /dev/null)" || ostype=""
+  case "$ostype" in
+    linux) docker_up=1 ;;
+    "") ;;
+    *) docker_why="Docker runs $(shown "$ostype") containers here: switch it to Linux containers, then rehearse again" ;;
+  esac
+fi
 unique="$$-$(date +%s)-$RANDOM"
 built="" builder="" running=""
 leave() {
@@ -272,6 +285,13 @@ if [ "$dockerfile" = ok ]; then
         running=""
         case "$code:$said" in
           124:*) say CANNOT "sandbox: the image did not answer within 2 minutes which programs it holds: they are not asked here" ;;
+          12[67]:*"executable file not found"*|12[67]:*"no such file or directory"*) ;;  # (no sh in the image: the recipe's, below)
+          12[5-9]:*|1[3-9][0-9]:*|2[0-9][0-9]:*)
+            say CANNOT "sandbox: docker could not run the image here (docker run ended with $code: $(shown "$(printf '%s' "$said" | tail -n 2 | tr '\n' ' ')")): docker's own failure, not the recipe's; the programs in it are not asked here"
+            code=handled ;;
+        esac
+        [ "$code" = handled ] || case "$code:$said" in
+          124:*) ;;
           *missing:*)
             missing="$(printf '%s\n' "$said" | sed -n 's/^.*missing: *//p' | tail -n 1)"
             firm="" guessed=""

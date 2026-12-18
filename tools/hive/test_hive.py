@@ -20486,6 +20486,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "GitHub yet, so no pull request",
                      "**A CANNOT is no fault**", "Never propose section 5's `sudo` rule for this check",
                      "**Never give the launch line while the last line reads `REHEARSAL not green`.**",
+                     "**Only a green with the project's files read counts**: with no Python 3 (Windows outside WSL, say), or a part of the files it "
+                     "could not read, it ends not green, saying what it did not read",
                      "the known failure is not laid over the tip", "that the launch's own wait is then the judge's first run",
                      "not `launch.sh --rehearse`, which asks no yes and which you run yourself, section 7, its `--plugin-runs-here` on the person's own yes alone",
                      "**`--plugin-runs-here` only on the person's explicit yes**", "never add it in their place, and without it the judge's line reads CANNOT",
@@ -40598,6 +40600,8 @@ if args[0] == "context":
     print(state.get("endpoint", "unix:///var/run/docker.sock"))
     sys.exit(0)
 if args[0] == "info":
+    if state.get("up", True):
+        print(state.get("ostype", "linux"))
     sys.exit(0 if state.get("up", True) else 1)
 if args[:2] == ["buildx", "create"]:
     if state.get("no_builder"):
@@ -40608,6 +40612,9 @@ if args[:2] == ["buildx", "build"]:
         print(state.get("build_said", "ERROR: failed to solve: process did not complete successfully"))
     sys.exit(state.get("build", 0))
 if args[0] == "run":
+    if state.get("run_code"):
+        print(state.get("run_said", "docker: Error response from daemon: failed to create task"))
+        sys.exit(state["run_code"])
     if state.get("no_sh"):
         print('exec: "sh": executable file not found in $PATH')
         sys.exit(127)
@@ -40771,7 +40778,17 @@ sys.exit(0)
         self.assertIn(f"CANNOT sandbox: {said}", out)
         self.assertIn(f"CANNOT judge: {said}", out)
         self.assertEqual([entry["args"][0] for entry in self.logged("docker")], ["context"], "nothing asked of another machine's daemon")
+        self.state("docker", {"ostype": "windows"})
+        code, out, err = self.rehearse("--plugin-runs-here")
+        self.assertIn("CANNOT sandbox: Docker runs windows containers here: switch it to Linux containers, then rehearse again", out)
+        self.assertIn("CANNOT judge: Docker runs windows containers here", out)
+        self.state("docker", {"run_code": 125, "run_said": "docker: Error response from daemon: OCI runtime create failed"})
+        code, out, err = self.rehearse("--plugin-runs-here")
+        self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), "docker's own failure is no fault of the recipe's")
+        self.assertIn("CANNOT sandbox: docker could not run the image here (docker run ended with 125: docker: Error response from daemon: OCI runtime "
+                      "create failed): docker's own failure, not the recipe's", out)
         self.state("docker", {"no_builder": True})
+        (self.tmp / "docker.log").unlink()
         code, out, err = self.rehearse("--plugin-runs-here")
         self.assertIn("CANNOT sandbox: no builder of the rehearsal's own could be made here (docker buildx create --driver docker-container, bounded: "
                       "ERROR: failed to find driver", out)
@@ -40795,9 +40812,10 @@ sys.exit(0)
             (self.tmp / f"{name}.log").unlink(missing_ok=True)
         code, out, err = self.rehearse("--plugin-runs-here")
         self.assertEqual(code, 0, (out, err))
-        for part in ("files", "doctor", "judge"):
+        for part in ("doctor", "sandbox", "judge"):
             self.assertIn(f"CANNOT {part}: this machine has no timeout command that works (timeout 1 true), and the rehearsal runs nothing "
                           "unbounded", out)
+        self.assertIn("OK project-file: hive/project.json names Owner/toyBee", out, "rehearse.py, which bounds itself, reads the files all the same")
         self.assertEqual((self.logged("docker"), self.logged("hive-py")), ([], []), "nothing run")
 
     def test_each_fault_the_launch_would_meet_after_its_yes_is_a_wrong(self):
@@ -40940,7 +40958,20 @@ sys.exit(0)
                 self.assertEqual(ran, 1, (out, err))
                 self.assertIn(f"WRONG files: rehearse.py ended with {code} (", out)
                 self.assertEqual(out.splitlines()[-1], "REHEARSAL not green: 1 to mend", out)
+        # A part rehearse.py could not read (a CANNOT of its own): the files are not all read, and the rehearsal is not green.
+        (self.tools / "rehearse.py").write_text("print('OK project-file: read')\nprint('CANNOT workflow-yaml: git did not answer in its time on the clone: this part is "
+                                                 "not read here')\n")
+        ran, out, err = self.rehearse("--plugin-runs-here")
+        self.assertEqual(ran, 1, (out, err))
+        self.assertIn("WRONG rehearsal: the project's files were not all read (workflow-yaml not read here): a rehearsal is green only once they are", out)
+        self.assertEqual(out.splitlines()[-1], "REHEARSAL not green: 1 to mend", out)
         shutil.copy(REGISTRY / "tools/hive/rehearse.py", self.tools / "rehearse.py")
+        # rehearse.py bounds itself, on every system (a timer's thread, no alarm signal): past its time, 124 and its reason.
+        started = time.monotonic()
+        ended = subprocess.run([sys.executable, "-I", "-c", "import sys, time; sys.path.insert(0, sys.argv[1]); import rehearse; rehearse.bound(1); "
+                                "time.sleep(30)", str(REGISTRY / "tools/hive")], capture_output=True, text=True, timeout=60)
+        self.assertEqual((ended.returncode, ended.stderr), (124, "rehearse.py: not done within 1 seconds (a file it reads without end)\n"))
+        self.assertLess(time.monotonic() - started, 20)
         rehearse = self.reader()
         for error, said in ((ValueError("a value it did not foresee"), "WRONG sandbox: this reading stopped on it (ValueError: a value it did not foresee)"),
                             (RecursionError(), "WRONG sandbox: a file of this part is nested too deep: GitHub refuses it"),
