@@ -631,6 +631,9 @@ find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.
 find "$HIVE_REAL/push" -mindepth 1 -maxdepth 1 -type d \( -name '.copy.*' -o -name '.context.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 2 -maxdepth 2 -type d -name '.*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/docker-config" ] || find "$HIVE_REAL/docker-config" -maxdepth 1 -type f -name '.config.*' -mtime +0 -exec rm -f {} + 2>/dev/null
+# (And found_login's, in the temporary folder: GitHub's answer about the account, older than a day; another account's
+# there, if any, stays, as rm leaves it.)
+find "${TMPDIR:-/tmp}/" -maxdepth 1 \( \( -type d -name 'hive-ask.*' \) -o \( -type f -name 'hive-user.*' \) \) -mtime +0 -exec rm -rf {} + 2>/dev/null
 true
 
 placed() {  # <place> <the place it must resolve to> <what it is>: prints the place resolved (no link on the way, nor at its end)
