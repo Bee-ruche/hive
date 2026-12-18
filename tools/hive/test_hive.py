@@ -35377,7 +35377,7 @@ class TestTheRoles(unittest.TestCase):
         sh("git", "commit", "--quiet", "-m", "the hive", cwd=self.hive_dir)
         (self.bin / "docker").write_text(
             "#!/usr/bin/env python3\nimport json, os, sys, time\n"
-            "open(os.path.join(os.environ['FAKE'], 'docker.log'), 'a').write(json.dumps(sys.argv[1:]) + '\n')\n"
+            "open(os.path.join(os.environ['FAKE'], 'docker.log'), 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
             "if sys.argv[1:3] == ['image', 'inspect']:\n    sys.exit(1 if os.environ.get('FAKE_NO_IMAGE') else 0)\n"
             "if sys.argv[1:2] == ['run']:\n"
             "    open(os.path.join(os.environ['FAKE'], 'notes-in'), 'w').write(sys.stdin.read())\n"
