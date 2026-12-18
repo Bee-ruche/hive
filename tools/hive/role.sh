@@ -131,7 +131,10 @@ mkdir "$work/read" "$work/session" || cannot "no room for the role's files"
 # killed by its name; that part in a process group of its own too (bounded_group), so that it is done even if this script
 # is killed meanwhile (the session's KILL comes a second after its TERM). Then a CANNOT, its inputs kept for the person.
 # (its CANNOT line on role.sh's own output, fd 5, whatever the command it stopped had for its output; fd 5 closed for every
-# command bounded, so that nothing one leaves behind holds role.sh's output open)
+# command bounded, so that nothing one leaves behind holds role.sh's output open: closed for good in the process bounded_group
+# starts (always a subshell, its « & »), never by a redirection on a call, for which bash keeps a copy of fd 5 on a fd of
+# its own while the call runs, a copy bash 3.2, macOS's, leaves open across exec, so that the AI and what it left behind
+# held role.sh's output, its caller waiting on them)
 exec 5>&1
 running_="" before_="" container_=""
 # ($! names a process from here on: a background « : », its id taken right after its &, and waited for. So $! is read
@@ -139,7 +142,7 @@ running_="" before_="" container_=""
 : &
 first_=$!
 wait "$first_" 2> /dev/null
-without_5() { "$@" 5>&-; }
+without_5() { exec 5>&-; "$@"; }  # (run by bounded_group alone, in its subshell: role.sh's own fd 5 never closed)
 held_group() {  # held_group SECONDS COMMAND…: bounded_group, the process group it starts ($!) known to stopped while it runs
   local code_ seconds_="$1"
   shift
@@ -166,7 +169,7 @@ stopped() {  # (in this order: the session's KILL may end role.sh a second after
   [ -z "${role_mark:-}" ] || rm -f "$role_mark"
   keep_the_inputs
   rm -rf "$work" 2> /dev/null  # (again after stop_them, by the EXIT trap: on Windows a program still running holds it)
-  [ -z "$group_$container_" ] || bounded_group 60 stop_them "$group_" "$container_" < /dev/null > /dev/null 2>&1 5>&-
+  [ -z "$group_$container_" ] || bounded_group 60 without_5 stop_them "$group_" "$container_" < /dev/null > /dev/null 2>&1
   exit 2
 }
 trap stopped TERM INT HUP
