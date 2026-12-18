@@ -684,7 +684,7 @@ rm -rf "$HOME/.hive/.build.fresh" "$HOME/.hive/.other.old" "$HOME/.hive/.build.l
 rm -f "$STUB_DIR/built"
 launch hive next --project Bee-ruche/toy --login alice
 check "the image built from the protocol's commit, tagged by its Dockerfile's blob id, its whole output kept aside" \
-  grep -q "^build --progress=plain -t hive-tool:$(git -C "$PROTOCOL" rev-parse HEAD:tools/hive/Dockerfile) -\$" "$STUB_DIR/calls"
+  grep -q "^build --progress=plain --load -t hive-tool:$(git -C "$PROTOCOL" rev-parse HEAD:tools/hive/Dockerfile) -\$" "$STUB_DIR/calls"
 STUB_SKEW=120 launch hive next --project Bee-ruche/toy --login alice
 check "refused: Docker's clock two minutes away" eval 'refused 2 "Docker'"'"'s clock is 120 seconds away" && ! ran tool'
 mv "$PROTOCOL" "$T/protocol-aside"
@@ -718,17 +718,19 @@ check "next: the clone, the protocol read-only, the state read-only, the needs' 
    && grep -qx "type=bind,source=$HOME/.hive/needs/bee-ruche/toy,target=/hive/home/.hive/needs/bee-ruche/toy" "$STUB_DIR/mounts.tool" \
    && [ "$(wc -l < "$STUB_DIR/mounts.tool")" -eq 4 ]'
 check "next: the tool runs as the clone's owner, on the network with no route out, with no credential" \
-  grep -q "^run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus 2 --memory 2g --network hive-inner --label hive.role=tool --user 1000:1000 .* -e HOME=/tmp/home -e LANG=C.UTF-8 -e TZ=UTC -e https_proxy=http://hive-egress-[0-9]*-[0-9]*:3128 -w /work " "$STUB_DIR/calls"
+  grep -q "^run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus 2 --memory 2g --pull never --network hive-inner --label hive.role=tool --user 1000:1000 .* -e HOME=/tmp/home -e LANG=C.UTF-8 -e TZ=UTC -e https_proxy=http://hive-egress-[0-9]*-[0-9]*:3128 -w /work " "$STUB_DIR/calls"
 check "next: every container the run started runs under an init" eval \
   '[ "$(grep -c "^run " "$STUB_DIR/calls")" -ge 4 ] && ! grep "^run " "$STUB_DIR/calls" | grep -qv "^run \(--rm\|-d\) --init "'
+check "next: every container the run started takes its image from this machine alone (--pull never)" eval \
+  '[ "$(grep -c "^run " "$STUB_DIR/calls")" -ge 4 ] && ! grep "^run " "$STUB_DIR/calls" | grep -qv -- " --pull never "'
 check "next: the gate runs under an init, removed once it ends, read-only, unprivileged, its processes bounded, on the default bridge" \
-  grep -q "^run -d --init --rm --name hive-egress-[0-9]*-[0-9]* --label hive.role=egress --label hive.install=[0-9a-f]\{32\} --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --cpus 1 --memory 256m --user 65534:65534 --network bridge " "$STUB_DIR/calls"
+  grep -q "^run -d --init --rm --name hive-egress-[0-9]*-[0-9]* --label hive.role=egress --label hive.install=[0-9a-f]\{32\} --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --cpus 1 --memory 256m --pull never --user 65534:65534 --network bridge " "$STUB_DIR/calls"
 # The project's needs: fetched by needs-fetch in a container of their own before the tool, when the user accepted them.
 check "next given the digest: needs-fetch first, then the tool" eval \
   'grep -n "^run " "$STUB_DIR/calls" | grep -m1 "hive.role=needs-fetch" | cut -d: -f1 > "$T/fetch-at" && grep -n "^run " "$STUB_DIR/calls" | grep -m1 "hive.role=tool" | cut -d: -f1 > "$T/tool-at" \
    && [ -s "$T/fetch-at" ] && [ "$(cat "$T/fetch-at")" -lt "$(cat "$T/tool-at")" ]'
 check "needs-fetch: on Docker's default network, as the clone's owner, under the container limits, with no proxy and nothing of the user's but the needs" \
-  grep -q "^run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus 2 --memory 2g --name hive-needs-[0-9]*-[0-9]* --network bridge --label hive.role=needs-fetch --user 1000:1000 --tmpfs /tmp:rw,size=1g --tmpfs /hive/home:rw,uid=1000,gid=1000,mode=700 -e HOME=/tmp -e LANG=C.UTF-8 -e TZ=UTC -w /tmp " "$STUB_DIR/calls"
+  grep -q "^run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus 2 --memory 2g --pull never --name hive-needs-[0-9]*-[0-9]* --network bridge --label hive.role=needs-fetch --user 1000:1000 --tmpfs /tmp:rw,size=1g --tmpfs /hive/home:rw,uid=1000,gid=1000,mode=700 -e HOME=/tmp -e LANG=C.UTF-8 -e TZ=UTC -w /tmp " "$STUB_DIR/calls"
 check "needs-fetch: the protocol's tools read-only and the needs' folder, nothing else (no clone, no state, no slot)" eval \
   'grep -qx "type=bind,source=$PROTOCOL/tools/hive,target=/hive/protocol/tools/hive,readonly" "$STUB_DIR/mounts.needs-fetch" \
    && grep -qx "type=bind,source=$HOME/.hive/needs/bee-ruche/toy,target=/hive/home/.hive/needs/bee-ruche/toy" "$STUB_DIR/mounts.needs-fetch" \
@@ -772,7 +774,7 @@ done
 launch needs --project Bee-ruche/toy
 check "needs: the tool's needs, behind the gate, its settings read with git, as nobody, nothing of the user's mounted" eval \
   '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "NEEDS-DIGEST 0" \
-   && grep -q "^run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus 2 --memory 2g --network hive-inner --label hive.role=needs --user 65534:65534 --tmpfs /tmp:rw,size=1g .* -e https_proxy=http://hive-egress-[0-9]*-[0-9]*:3128 -w /tmp " "$STUB_DIR/calls" \
+   && grep -q "^run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus 2 --memory 2g --pull never --network hive-inner --label hive.role=needs --user 65534:65534 --tmpfs /tmp:rw,size=1g .* -e https_proxy=http://hive-egress-[0-9]*-[0-9]*:3128 -w /tmp " "$STUB_DIR/calls" \
    && grep -qx "python3 -I /hive/protocol/tools/hive/hive.py needs --project Bee-ruche/toy --by-fetch" "$STUB_DIR/args.needs" \
    && [ "$(cat "$STUB_DIR/mounts.needs")" = "type=bind,source=$PROTOCOL/tools/hive,target=/hive/protocol/tools/hive,readonly" ]'
 launch needs --project Bee-ruche/toy --login alice
@@ -2042,7 +2044,7 @@ check "sandbox: the command's exit code kept, a guarded name it made moved out o
    && printf "%s\n" "$OUT" | grep -q "^LOCAL moved-out .claude ~/.hive/made-in-sandbox/Bee-ruche/toy/[0-9]*-[0-9]*/.claude$" \
    && [ -d "$(printf "%s\n" "$OUT" | sed -n "s|^LOCAL moved-out .claude ~/|$HOME/|p")" ]'
 check "sandbox: no network, never root, the clone, its guarded names read-only, .git reduced" eval \
-  'grep -q "^create --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus 2 --memory 2g --network none --label hive.role=sandbox --label hive.project=Bee-ruche/toy --label hive.install=[0-9a-f]* --user 65534:65534 " "$STUB_DIR/calls" \
+  'grep -q "^create --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus 2 --memory 2g --pull never --network none --label hive.role=sandbox --label hive.project=Bee-ruche/toy --label hive.install=[0-9a-f]* --user 65534:65534 " "$STUB_DIR/calls" \
    && grep -qx "type=bind,source=$CLONE,target=/work" "$STUB_DIR/mounts.sandbox" && grep -qx "type=bind,source=$CLONE/bee,target=/work/bee,readonly" "$STUB_DIR/mounts.sandbox" \
    && grep -qx "type=bind,source=$CLONE/.github,target=/work/.github,readonly" "$STUB_DIR/mounts.sandbox" && grep -qx "type=bind,source=$CLONE/CLAUDE.md,target=/work/CLAUDE.md,readonly" "$STUB_DIR/mounts.sandbox" \
    && grep -qx "type=tmpfs,target=/work/.git" "$STUB_DIR/mounts.sandbox" && grep -qx "type=bind,source=$CLONE/.git/HEAD,target=/work/.git/HEAD,readonly" "$STUB_DIR/mounts.sandbox" \
@@ -2139,7 +2141,7 @@ rm -f "$STUB_DIR/built.Dockerfile" "$STUB_DIR/proof-check.seen"
 launch sandbox --project Bee-ruche/toy --login alice --check
 check "sandbox, a proof project: the proof judge's image built from the hive at the commit its run uses, its check from that commit, read-only" eval \
   '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/built.Dockerfile")" = "FROM the-proof-judge" ] && printf "%s\n" "$OUT" | grep -qx "LOCAL proof-checker $PIN" \
-   && grep -q "^build --progress=plain --load -t hive-proof-checker:$PIN " "$STUB_DIR/calls" \
+   && grep -q "^build --progress=plain --builder default --load -t hive-proof-checker:$PIN " "$STUB_DIR/calls" \
    && grep -qx "$CHECK_MOUNT" "$STUB_DIR/mounts.sandbox" && [ "$(cat "$STUB_DIR/proof-check.seen")" = "echo the pinned check" ] \
    && grep -q "^create .* --network none --label hive.role=sandbox .* hive-proof-checker:$PIN sh -c .* hive-deadline 3 sh -c sh /hive/proof-check.sh add_comm\$" "$STUB_DIR/calls" \
    && grep -qx "type=bind,source=$CLONE/bee,target=/work/bee,readonly" "$STUB_DIR/mounts.sandbox"'

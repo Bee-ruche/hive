@@ -1094,8 +1094,10 @@ proof_checker() {  # SANDBOX_IMAGE for a project whose judge is of the proof kin
   done
   SANDBOX_IMAGE="hive-proof-checker:$HIVE_PIN"
   build_settings
+  # (--builder default: with the launcher's own settings of Docker, the daemon's own builder on the daemon they name,
+  # whatever builder those settings came to take as their current one.)
   build_or_say "build-proof-checker.log" "the hive's proof checker (tools/judge/proof of the hive at $HIVE_PIN)" /dev/null \
-    --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/tools/judge/proof")"
+    --builder default --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/tools/judge/proof")"
   say "LOCAL proof-checker $HIVE_PIN"
 }
 if ! "$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1; then
@@ -1104,13 +1106,17 @@ if ! "$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1; then
   BUILD_FILE=$(mktemp "$HIVE/.dockerfile.XXXXXX") || die "no room under $HIVE"
   GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(host_path "$PROTOCOL")" -c core.autocrlf=false show "HEAD:tools/hive/Dockerfile" \
     > "$BUILD_FILE" || die "the protocol's commit holds no tools/hive/Dockerfile: take the protocol afresh"
-  build_or_say build-tool.log "the tool's image" "$BUILD_FILE" -t "$IMAGE" -
+  # (--load: into the daemon's images, whichever builder the user's settings of Docker name, one of a container of its
+  # own included, which would otherwise keep it to itself. Not --builder default: with the user's settings, that names
+  # the default context's daemon, which may not be the current context's, Docker Desktop's.)
+  build_or_say build-tool.log "the tool's image" "$BUILD_FILE" --load -t "$IMAGE" -
   rm -f "$BUILD_FILE"; BUILD_FILE=""
 fi
 
 # Every container runs under an init (--init): what a project's command or the tool leaves behind is reaped as it
-# ends, and never fills the processes' bound (--pids-limit) of a long check.
-LIMITS=(--rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus "$CPUS" --memory "$MEMORY")
+# ends, and never fills the processes' bound (--pids-limit) of a long check. Every image a container runs is one of this
+# machine's, built here (--pull never): a name missing from Docker's images is never pulled from a registry in its place.
+LIMITS=(--rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus "$CPUS" --memory "$MEMORY" --pull never)
 # The protocol's tools alone (not its .git, whose settings may hold an address with a token), read-only.
 PROTOCOL_MOUNT=(--mount "type=bind,source=$(host_path "$PROTOCOL_TOOLS"),target=/hive/protocol/tools/hive,readonly")
 
@@ -1162,7 +1168,7 @@ egress_up() {
   sweep_gates
   GATE_UP=1
   "$DOCKER" run -d --init --rm --name "$EGRESS" --label hive.role=egress --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
-    --cpus 1 --memory 256m --user 65534:65534 --network bridge -w /tmp "${PROTOCOL_MOUNT[@]}" \
+    --cpus 1 --memory 256m --pull never --user 65534:65534 --network bridge -w /tmp "${PROTOCOL_MOUNT[@]}" \
     "$IMAGE" python3 -I /hive/protocol/tools/hive/egress.py --listen 0.0.0.0 --port "$EGRESS_PORT" >/dev/null 2>&1 \
     && "$DOCKER" network connect "$INNER" "$EGRESS" >/dev/null 2>&1 || die "Docker could not start the hive's gate ($EGRESS)"
   [ -z "$("$DOCKER" port "$EGRESS" 2>/dev/null)" ] || die "the hive's gate has a port published on this machine: nothing is run through it"
