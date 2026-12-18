@@ -45,7 +45,7 @@ The project's owner, and a member the project trusts whose owner pasted the trus
     project under their name; nothing is written to anyone (no pull request, issue, comment or message);
   - the launcher reads which account their git pushes as (it asks their git for the credential it holds for
     github.com, and api.github.com which account that is, on this machine, never in a container, and shows or writes
-    it nowhere); the first push may open their git's sign-in window, which is theirs to do;
+    it nowhere); the pushes then sign in with that credential, and open no window;
   - Docker runs the hive's tool and the project's sandbox: the project's code runs only there, with no network and
     nothing of this machine but the clone, the needs and a proof project's check (read-only), but first the project's
     own Dockerfile is built on this machine with network access (its images pinned, not what its steps fetch); the

@@ -321,8 +321,9 @@ machine and never in a container. Your assistant tells you which account that is
 the launcher (`local.sh check`) and makes the clone of your fork
 (`local.sh clone`, at `~/.hive/work/<your-login>/<fork>`). From then on, every command of the hive runs through
 the launcher. The first run builds two images (several minutes, about a gigabyte of disk), the project's with
-network access. The first push may open
-your git's sign-in window for GitHub: signing in is yours to do.
+network access. The pushes sign in with
+the credential your git already holds (with none, the launcher stops first, and your assistant helps you connect your
+account): they open no sign-in window.
 
 Never open your assistant in `~/.hive`, run git in `~/.hive/work`, or copy a clone made elsewhere there: the launcher
 owns that folder. On Windows, Docker Desktop reads files from the Windows disk more slowly than Linux does, and an

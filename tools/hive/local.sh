@@ -614,9 +614,20 @@ mkdir -p "$HIVE" || die "no room under $HIVE"
 [ ! -L "$HIVE/push" ] || die "$HIVE/push is a link: the launcher's store is a folder of its own"
 mkdir -p "$HIVE/push" && chmod 700 "$HIVE/push" || die "no room under $HIVE"
 HIVE_REAL=$(cd -P "$HIVE" && pwd -P) || die "$HIVE cannot be read"
-# A launcher killed before it left kept its build's temporaries: those older than a day go (files alone, never a link;
-# a launcher running now has younger ones).
-find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.*' \) -mtime +0 -exec rm -f {} + 2>/dev/null || true
+# Docker reads each mount's words as fields separated by commas: every place this launcher shows a container lies below
+# ~/.hive, whose path must then hold no comma, no double quote and no line's end.
+case "$(host_path "$HIVE_REAL")" in
+  *,*|*'"'*|*$'\n'*|*$'\r'*) die "the path of $HIVE ($(host_path "$HIVE_REAL")) holds a comma, a double quote or a line's end, which Docker does not take in the places this launcher shows its containers: run the launcher from a home folder whose path holds none of them (a home folder of its own, as for a second GitHub login, docs/local.md)" ;;
+esac
+# A launcher killed before it left kept its temporaries: those older than a day go (files of their names, and the
+# folders of a hand-over's copy, of a build's context and of a lock being taken; never a link; a launcher running now
+# has younger ones).
+find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.*' -o -name '.links.*' -o -name '.aside.*' -o -name '.same.*' \
+  -o -name '.out.*' -o -name '.needs.*' -o -name '.kept.*' -o -name '.record.*' -o -name '.token.*' \) -mtime +0 -exec rm -f {} + 2>/dev/null
+find "$HIVE_REAL/push" -mindepth 1 -maxdepth 1 -type d \( -name '.copy.*' -o -name '.context.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
+[ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 2 -maxdepth 2 -type d -name '.*' -mtime +0 -exec rm -rf {} + 2>/dev/null
+[ ! -d "$HIVE_REAL/docker-config" ] || find "$HIVE_REAL/docker-config" -maxdepth 1 -type f -name '.config.*' -mtime +0 -exec rm -f {} + 2>/dev/null
+true
 
 placed() {  # <place> <the place it must resolve to> <what it is>: prints the place resolved (no link on the way, nor at its end)
   local place="$1" real
@@ -677,21 +688,25 @@ command -v "$DOCKER" >/dev/null 2>&1 || die "docker is not on this machine's PAT
 
 # One run at a time for a project: two would share its slot. The lock is a folder that holds its run's process id
 # from the moment it exists: made aside with its pid, then renamed into place (a rename over no folder is one step;
-# over one, the folder moves inside it, which says the lock is taken). A lock whose run has ended is taken over.
+# over one, the folder moves inside it, which says the lock is taken). A lock whose run has ended is taken over, and so
+# is one older than any run lasts (LOCK_SECONDS, from the time written beside the pid): its number may be another
+# program's by then.
+LOCK_SECONDS=$((BUILD_SECONDS + SANDBOX_SECONDS + 3600))
 mkdir -p "$HIVE/locks/$OWNER" || die "no room under $HIVE"
 take_lock() {
   local aside
   aside=$(mktemp -d "$HIVE/locks/$OWNER/.$NAME.XXXXXX") || return 1
-  printf '%s\n' "$$" > "$aside/pid"
+  printf '%s\n' "$$" > "$aside/pid" && date -u +%s > "$aside/since"
   mv "$aside" "$LOCK" 2>/dev/null
   if [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && [ ! -e "$LOCK/$(basename "$aside")" ]; then return 0; fi
   rm -rf "$LOCK/$(basename "$aside")" "$aside"
   return 1
 }
 if ! take_lock; then
-  holder=$(cat "$LOCK/pid" 2>/dev/null)
-  if [[ $holder =~ ^[0-9]+$ ]] && kill -0 "$holder" 2>/dev/null; then
-    die "another run of local.sh is going on this project (process $holder): wait for it to end, then run the command again"
+  holder=$(cat "$LOCK/pid" 2>/dev/null) since=$(cat "$LOCK/since" 2>/dev/null)
+  [[ $since =~ ^[0-9]{1,12}$ ]] || since=""  # (an older launcher's lock holds its pid alone)
+  if [[ $holder =~ ^[0-9]+$ ]] && kill -0 "$holder" 2>/dev/null && { [ -z "$since" ] || [ $(( $(date -u +%s) - since )) -lt "$LOCK_SECONDS" ]; }; then
+    die "another run of local.sh is going on this project (process $holder${since:+, for $(( ($(date -u +%s) - since) / 60 )) minute(s)}; its lock is $LOCK): wait for it to end, then run the command again. If no run of local.sh is going on this machine, remove that folder, then run the command again"
   fi
   rm -rf "$LOCK"
   take_lock || die "the project's lock ($LOCK) cannot be taken: run the command again"
@@ -1074,14 +1089,31 @@ watch_clock_and_owner() {  # $1: the folder the tool works in, resolved
 # The gate: hive-inner has no route out; this run's gate, on it and on the default bridge, tunnels to github.com:443
 # alone (egress.py). Started for each command, waited for, and removed at its end.
 
+sweep_gates() {  # the gates a launcher of this install left running as it was killed with no trap run (its process is
+  # gone), removed: each held to its labels and its name, hive-egress-<pid>-<n>; a gate whose launcher still runs, this
+  # project's or another's, is left; Docker that does not answer here leaves them all to the next run
+  local ids id name pid
+  install_token
+  ids=$(docker_said ps -aq --no-trunc --filter "name=^/hive-egress-[0-9]+-[0-9]+\$" --filter "label=hive.role=egress" \
+    --filter "label=hive.install=$INSTALL_TOKEN") || return 0
+  for id in $ids; do
+    [[ $id =~ ^[0-9a-f]{64}$ ]] || continue
+    name=$(docker_said inspect --type container --format '{{.Name}}' "$id") || continue
+    [[ $name =~ ^/hive-egress-([0-9]+)-[0-9]+$ ]] || continue
+    pid="${BASH_REMATCH[1]}"
+    [ "$pid" != "$$" ] && ! kill -0 "$pid" 2>/dev/null || continue
+    docker_said rm -f "$id" >/dev/null
+  done
+}
 egress_up() {
   if ! "$DOCKER" network inspect "$INNER" >/dev/null 2>&1; then
     "$DOCKER" network create --internal "$INNER" >/dev/null 2>&1 || die "Docker could not make the network $INNER"
   fi
   [ "$("$DOCKER" network inspect -f '{{.Internal}}' "$INNER" 2>/dev/null)" = true ] \
     || die "the network $INNER has a route out: remove it (docker network rm $INNER) and run the command again"
+  sweep_gates
   GATE_UP=1
-  "$DOCKER" run -d --init --name "$EGRESS" --label hive.role=egress --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
+  "$DOCKER" run -d --init --rm --name "$EGRESS" --label hive.role=egress --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
     --cpus 1 --memory 256m --user 65534:65534 --network bridge -w /tmp "${PROTOCOL_MOUNT[@]}" \
     "$IMAGE" python3 -I /hive/protocol/tools/hive/egress.py --listen 0.0.0.0 --port "$EGRESS_PORT" >/dev/null 2>&1 \
     && "$DOCKER" network connect "$INNER" "$EGRESS" >/dev/null 2>&1 || die "Docker could not start the hive's gate ($EGRESS)"
@@ -1103,7 +1135,7 @@ egress_up() {
   done
   # From the network, no name outside the machine resolves: a resolver that forwarded would be a way out.
   if "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=dns -w /tmp "$IMAGE" sh -c 'getent hosts github.com || getent hosts example.com' >/dev/null 2>&1; then
-    die "a name outside this machine resolves from the network $INNER: Docker's resolver forwards there, and the gate would not be the only way out"
+    die "a name outside this machine resolves from the network $INNER: Docker's resolver forwards there, and the gate would not be the only way out. Remove that network (docker network rm $INNER), then run the command again; if this line comes again, stop and tell the user: their Docker forwards names out of a network that has no route out (a newer Docker may not)"
   fi
   # The gate listens before anything is sent through it.
   local tries=0
@@ -1129,7 +1161,7 @@ take_state() {
           && git -C /hive/state clean -ffdx --quiet
       else
         git -c core.symlinks=false clone --quiet --depth 1 --branch hive-state "$1" /hive/state
-      fi' sh "$PROJECT_URL" >/dev/null || die "the project's state could not be taken from $PROJECT_URL: run the command again"
+      fi' sh "$PROJECT_URL" >/dev/null || die "the project's state could not be taken from $PROJECT_URL: run the command again; if it fails again, stop and tell the user (the project's repository may have no branch hive-state yet, or GitHub may not answer)"
 }
 
 TOOL_ENV=(-e HOME=/tmp/home -e LANG=C.UTF-8 -e TZ=UTC -e "https_proxy=http://$EGRESS:$EGRESS_PORT")
@@ -1314,7 +1346,10 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
   case "$said" in
     "REFUSED ("*) printf '%s\n' "$said"; exit 1 ;;
   esac
-  [ "$code" -eq 0 ] || exit "$code"
+  if [ "$code" -ne 0 ]; then
+    printf 'hive: hand-over-check did not end well (exit code %s): nothing was pushed. Run the command again; if it fails again, stop and tell the user, with the lines above\n' "$code" >&2
+    exit "$code"
+  fi
   [ "$said" = "$checked" ] || die "hand-over-check did not say CHECKED for these very files: nothing was pushed. Tell the user"
   [ "$(sha256 "$copy/handover.txt")" = "$txt" ] || refuse_hand_over "the hand-over's file changed while it was checked"
 

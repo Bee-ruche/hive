@@ -871,8 +871,9 @@ Everything in this guide holds, with these changes and no others:
 - **The pushes.** `ready`, `submit` and `release` hand their push over to the launcher. The launcher prints
   `ASKED`, `PUSHED` (with the repository and the branch it pushed to), `RELEASED` or `WITHDRAWN` once the push has
   landed on the fork, in the tool's place. A `hive:`
-  line from the launcher means nothing reached the fork: stop, as on any failed push. The first push may open the
-  user's git sign-in window; signing in is the user's to do.
+  line from the launcher means nothing reached the fork: stop, as on any failed push. The pushes sign in with the
+  credential the launcher found for the login (git's own, or gh's): they open no sign-in window; with none, the
+  launcher stops before anything (« Connecting a GitHub account »).
 - **One task, held by the launcher.** After `PUSHED` or `RELEASED`, the launcher refuses another `ready` (but
   `--withdraw`), a `start` and the sandbox, and after `RELEASED` `next` too (« the task of this session ended … »),
   until a new task line starts the session again: `go` without `--wait`, which you run only for another task the user

@@ -687,8 +687,8 @@ check "next: the tool runs as the clone's owner, on the network with no route ou
   grep -q "^run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus 2 --memory 2g --network hive-inner --label hive.role=tool --user 1000:1000 .* -e HOME=/tmp/home -e LANG=C.UTF-8 -e TZ=UTC -e https_proxy=http://hive-egress-[0-9]*-[0-9]*:3128 -w /work " "$STUB_DIR/calls"
 check "next: every container the run started runs under an init" eval \
   '[ "$(grep -c "^run " "$STUB_DIR/calls")" -ge 4 ] && ! grep "^run " "$STUB_DIR/calls" | grep -qv "^run \(--rm\|-d\) --init "'
-check "next: the gate runs under an init, read-only, unprivileged, its processes bounded, on the default bridge" \
-  grep -q "^run -d --init --name hive-egress-[0-9]*-[0-9]* --label hive.role=egress --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --cpus 1 --memory 256m --user 65534:65534 --network bridge " "$STUB_DIR/calls"
+check "next: the gate runs under an init, removed once it ends, read-only, unprivileged, its processes bounded, on the default bridge" \
+  grep -q "^run -d --init --rm --name hive-egress-[0-9]*-[0-9]* --label hive.role=egress --label hive.install=[0-9a-f]\{32\} --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --cpus 1 --memory 256m --user 65534:65534 --network bridge " "$STUB_DIR/calls"
 # The project's needs: fetched by needs-fetch in a container of their own before the tool, when the user accepted them.
 check "next given the digest: needs-fetch first, then the tool" eval \
   'grep -n "^run " "$STUB_DIR/calls" | grep -m1 "hive.role=needs-fetch" | cut -d: -f1 > "$T/fetch-at" && grep -n "^run " "$STUB_DIR/calls" | grep -m1 "hive.role=tool" | cut -d: -f1 > "$T/tool-at" \
@@ -1794,7 +1794,8 @@ check "refused: hand-over-check's REFUSED passed through, exit 1" eval '[ "$CODE
 STUB_HANDOVER="$GOOD" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/ready")" STUB_CHECK_OUT="$(said "CHECKED $ASK 0 0")" launch "${READY[@]}"
 check "refused: CHECKED for other bytes" eval 'refused 2 "hand-over-check did not say CHECKED for these very files" && untouched'
 STUB_HANDOVER="$GOOD" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/ready")" STUB_CHECK_OUT="$(said)" STUB_CHECK_CODE=3 launch "${READY[@]}"
-check "refused: hand-over-check's own error, its exit code kept" eval '[ "$CODE" -eq 3 ] && untouched'
+check "refused: hand-over-check's own error, its exit code kept, and a line that says what to do" eval \
+  '[ "$CODE" -eq 3 ] && untouched && printf "%s\n" "$ERR" | grep -q "^hive: hand-over-check did not end well (exit code 3): nothing was pushed. Run the command again; if it fails again, stop and tell the user"'
 STUB_HANDOVER="$GOOD" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/ready" "HANDED-OVER y hive/ready")" launch "${READY[@]}"
 check "refused: two HANDED-OVER lines" eval 'refused 2 "the tool'"'"'s lines are not those of one hand-over" && untouched'
 STUB_HANDOVER="$GOOD" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/ready")" STUB_TOOL_CODE=2 launch "${READY[@]}"
@@ -2338,6 +2339,39 @@ check "refused: another run going on the project" eval 'refused 2 "another run o
 echo 999999 > "$HOME/.hive/locks/Bee-ruche/toy/pid"
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "a lock whose run has ended taken over, and given back" eval '[ "$CODE" -eq 0 ] && [ ! -e "$HOME/.hive/locks/Bee-ruche/toy" ]'
+# A lock's time, written beside its pid: one held by a live process for longer than any run lasts (the tests' copy:
+# its bounds summed, 3606 s) is taken over, its number another program's by then; a younger one is refused, its folder
+# named, with what to do.
+mkdir -p "$HOME/.hive/locks/Bee-ruche/toy" && echo $$ > "$HOME/.hive/locks/Bee-ruche/toy/pid" && echo $(( $(date -u +%s) - 4000 )) > "$HOME/.hive/locks/Bee-ruche/toy/since"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a lock older than any run, its process alive (another program's by then), taken over, and given back" eval '[ "$CODE" -eq 0 ] && [ ! -e "$HOME/.hive/locks/Bee-ruche/toy" ]'
+mkdir -p "$HOME/.hive/locks/Bee-ruche/toy" && echo $$ > "$HOME/.hive/locks/Bee-ruche/toy/pid" && echo $(( $(date -u +%s) - 120 )) > "$HOME/.hive/locks/Bee-ruche/toy/since"
+launch hive next --project Bee-ruche/toy --login alice
+check "refused: a young lock held, its folder named and what to do said" eval \
+  'refused 2 "another run of local.sh is going on this project (process $$, for 2 minute(s); its lock is $HOME/.hive/locks/Bee-ruche/toy): wait for it to end, then run the command again. If no run of local.sh is going on this machine, remove that folder" && nothing_ran'
+rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
+# The gates a killed launcher of this install left running: removed by the next run that starts its own, a gate whose
+# launcher still runs left; and the temporaries a killed launcher left, older than a day, removed, a younger one kept.
+TOKEN_NOW=$(cat "$HOME/.hive/install-token")
+for c in "hive-egress-999999-1" "hive-egress-$$-2"; do
+  echo created > "$STUB_DIR/container.$c"; printf '%s' "$c" | sha256sum | cut -c1-64 > "$STUB_DIR/id.$c"
+  printf '%s\n' hive.role=egress "hive.install=$TOKEN_NOW" > "$STUB_DIR/labels.$c"
+done
+mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/.toy.old1"
+touch "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/.out.young1"
+touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/.toy.old1"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+DEAD_GATE=$(printf '%s' hive-egress-999999-1 | sha256sum | cut -c1-64)
+check "a gate a killed launcher left removed, one whose launcher runs left" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "rm -f $DEAD_GATE" "$STUB_DIR/calls" && [ ! -e "$STUB_DIR/container.hive-egress-999999-1" ] && [ -e "$STUB_DIR/container.hive-egress-$$-2" ]'
+check "a killed launcher's temporaries older than a day removed, a younger one kept" eval \
+  '[ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
+   && [ ! -e "$HOME/.hive/locks/Bee-ruche/.toy.old1" ] && [ -e "$HOME/.hive/.out.young1" ]'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$HOME/.hive/.out.young1"
+# Docker reads a mount's words as fields separated by commas: a home whose path holds one is refused, with what to do.
+mkdir -p "$T/com,ma"
+HOME="$T/com,ma" launch refresh --project Bee-ruche/toy
+check "refused: a home whose path holds a comma, before any container" eval 'refused 2 "the path of $T/com,ma/.hive (" && nothing_ran'
 
 STUB_GATE_DOWN=1 launch hive next --project Bee-ruche/toy --login alice
 check "refused: a gate that does not answer" eval 'refused 2 "the hive'"'"'s gate does not answer" && ! ran tool'
