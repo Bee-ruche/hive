@@ -92,15 +92,16 @@ STACK = re.compile(rb"Stack overflow detected|has overflowed its stack")
 # then cost it nothing. So each step's container has the judge's shell as its first process (WATCH), which the step's
 # processes cannot stop (the first process of its own namespace, which the kernel gives no signal it does not catch; those it
 # catches do nothing, and run only once the step has ended) and which starts no other process after the step: once
-# the step has ended, it ends what the step left, then writes as the last line of its error output what its control
-# group's memory.events (cgroup v2) counts: « oom », the times the group reached its own memory bound and the kernel had to
-# end a process of it for that (never a host short of memory as a whole: that is counted in « oom_kill » alone), and
-# « oom_kill ». A step whose group counts an « oom » was stopped at its memory bound, whatever its code (as Docker's
-# record, which still counts too); a line a step writes itself can only come before the judge's, and could only refuse
-# it. Without the file (cgroup v1), « - »: Docker's record alone.
+# the step has ended, it ends what the step left, then writes as the last line of its error output (a line feed first,
+# so that a line the step left open never joins it) what its control group's memory.events (cgroup v2) counts: « oom »,
+# the times the group reached its own memory bound and the kernel had to end a process of it for that (never a host short
+# of memory as a whole: that is counted in « oom_kill » alone), and « oom_kill ». A step whose group counts an « oom »
+# was stopped at its memory bound, whatever its code (as Docker's record, which still counts too); a line a step writes
+# itself can only come before the judge's, and could only refuse it. Without the file (cgroup v1), « - »: Docker's record
+# alone. (Containers have a control group namespace of their own, container.ISOLATION: the file is the step's group's.)
 WATCH = ('trap : HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM; "$@"; c=$?; kill -9 -1 2>/dev/null; o=-; k=-; f=/sys/fs/cgroup/memory.events; '
          'if [ -r $f ]; then while read -r w n; do case $w in oom) o=$n;; oom_kill) k=$n;; esac; done < $f; fi; '
-         'echo "BEE-MEMORY oom $o oom_kill $k" >&2; exit $c')
+         'printf "\\nBEE-MEMORY oom %s oom_kill %s\\n" "$o" "$k" >&2; exit $c')
 COUNTED = re.compile(r"BEE-MEMORY oom ([0-9]+|-) oom_kill ([0-9]+|-)")
 
 

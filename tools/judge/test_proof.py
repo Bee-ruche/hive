@@ -406,7 +406,8 @@ class TestTheOutcomes(unittest.TestCase):
                                                      (ended(137, b"BEE-MEMORY oom 0 oom_kill 1\n"), "failed"),
                                                      (ended(137, b"BEE-MEMORY oom - oom_kill -\n"), "failed"),
                                                      (ended(137, b"BEE-MEMORY oom 1 oom_kill 1\nBEE-MEMORY oom 0 oom_kill 0\n"), "failed"),
-                                                     (ended(137, b"x BEE-MEMORY oom 1 oom_kill 1\n"), "failed"))):
+                                                     (ended(137, b"x\nBEE-MEMORY oom 1 oom_kill 1\n"), "limit"),  # (a line the step left open, then the judge's)
+                                                     (ended(137, b"x BEE-MEMORY oom 1 oom_kill 1\n"), "failed"))):  # (no line of the judge's)
             with self.subTest(case=number):
                 launched = []
 

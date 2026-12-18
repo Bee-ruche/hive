@@ -232,6 +232,9 @@ class TestTheRunner(unittest.TestCase):
         with mock.patch.object(run.Docker, "launch", unrecorded):
             got = self.judge(heavy, memory="128m")
             self.assertEqual((got["verdict"], got["step"], got["reason"]), ("limit", "verify", "stopped at its memory bound"), got)
+            # a last line the step leaves open on its error output never joins the judge's
+            got = self.judge(self.fake(compile_script=': > "$4"', verify_script="printf x >&2; tail /dev/zero"), memory="128m")
+            self.assertEqual((got["verdict"], got["step"], got["reason"]), ("limit", "verify", "stopped at its memory bound"), got)
             got = self.judge(self.fake(compile_script=': > "$4"', verify_script="kill -9 $$"), memory="128m")
             self.assertEqual((got["verdict"], got["step"]), ("failed", "verify"), got)
             self.assertIn("(its memory: oom 0, oom_kill 0)", got["reason"])
