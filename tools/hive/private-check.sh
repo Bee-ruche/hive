@@ -93,11 +93,12 @@ main() {
   clone="$base.check-clone" LOG="$base.check-log" RUN_ID="hive-check-$$-$(date +%s)" LABEL="hive-check-of=${lower/\//__}"
   [ ! -L "$LOG" ] || rm -f "$LOG"
   : > "$LOG" || { word CANNOT no-log; return; }
-  trap 'stop_all; exit 2' TERM INT HUP
+  trap 'stop_all quick; exit 2' TERM INT HUP
   trap 'stop_all' EXIT
   # What an earlier check, killed past the tick's time, may have left (the tick runs one check of a project at a time).
   stop_containers "label=$LABEL"
-  for path in "$base".check-work.*; do [ ! -d "$path" ] || [ -L "$path" ] || { chmod -R u+w "$path" 2>/dev/null; rm -rf "$path"; }; done
+  # (quietly: what its containers' user left there, this account may not remove; the image, once known, removes it below)
+  for path in "$base".check-work.*; do [ ! -d "$path" ] || [ -L "$path" ] || { chmod -R u+w "$path" 2>/dev/null; rm -rf "$path" 2>/dev/null; }; done
   WORK="$(mktemp -d "$base.check-work.XXXXXX")" && chmod 700 "$WORK" || { word CANNOT no-work-folder; return; }
   cd "$WORK" || { word CANNOT no-work-folder; return; }   # (never the tick's folder)
 
@@ -158,6 +159,12 @@ main() {
     aside 0 docker build --quiet --tag "$image" "$(host_path "$PUBLISHED_TREE/$SANDBOX_DIR")" || { word CANNOT sandbox-build; return; }
   fi
   IMAGE="$image"
+  # (an earlier check's work folder the sweep above could not remove: what its containers' user left in its exchange,
+  # removed by that user, by the image now known)
+  for path in "$base".check-work.*; do
+    [ "$path" != "$WORK" ] && [ -d "$path" ] && [ ! -L "$path" ] || continue
+    clear_exchange "$path/x"; chmod -R u+w "$path" 2>/dev/null; rm -rf "$path" 2>/dev/null
+  done
 
   while IFS= read -r unit; do
     [ -n "$unit" ] || continue
@@ -222,20 +229,29 @@ safe_out() {  # safe_out: the unit's /out copied to out.safe: directories and pl
   return 0
 }
 
+clear_exchange() {  # clear_exchange FOLDER: an exchange (in, out, keep, out.safe) emptied out of FOLDER, quietly; status 1
+  # when any of the three is left. On Linux, what the containers' user 65534 made in a folder of its own there is not this
+  # account's to remove: that user removes it, in a container of its own (the sandbox's image, no network, no right),
+  # run only where this account's own removal left something
+  local part mounts=()
+  chmod -R u+w "$1" 2>/dev/null; rm -rf "$1/in" "$1/out" "$1/keep" "$1/out.safe" 2>/dev/null
+  [ -e "$1/in" ] || [ -e "$1/out" ] || [ -e "$1/keep" ] || return 0
+  [ -n "$IMAGE" ] || return 1
+  for part in in out keep; do
+    [ ! -d "$1/$part" ] || [ -L "$1/$part" ] || ! mountable "$1/$part" \
+      || mounts+=(--mount "type=bind,source=$(host_path "$1/$part"),target=/x/$part")
+  done
+  [ "${#mounts[@]}" -gt 0 ] || return 1
+  bounded 120 docker run --rm --name "$RUN_ID-clear-$((SANDBOX_COUNT + 1))" --label "$LABEL" --network none --cap-drop ALL \
+    --security-opt no-new-privileges --user 65534:65534 --read-only "${mounts[@]}" "$IMAGE" \
+    sh -c 'chmod -R u+rwX /x 2>/dev/null; for d in /x/*; do rm -rf "$d"/* "$d"/.[!.]* "$d"/..?*; done' < /dev/null >> "$LOG" 2>&1
+  chmod -R u+w "$1" 2>/dev/null; rm -rf "$1/in" "$1/out" "$1/keep" 2>/dev/null
+  [ ! -e "$1/in" ] && [ ! -e "$1/out" ] && [ ! -e "$1/keep" ]
+}
+
 fresh() {  # fresh: the exchange emptied (/in, /out, /keep), for a unit or a build of its own; status 1 (and no pass for the
   # unit) when it cannot be
-  local part mounts=()
-  chmod -R u+w "$EXCHANGE" 2>/dev/null; rm -rf "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" "$EXCHANGE/out.safe" 2>/dev/null
-  if [ -n "$IMAGE" ] && { [ -e "$EXCHANGE/in" ] || [ -e "$EXCHANGE/out" ] || [ -e "$EXCHANGE/keep" ]; }; then
-    # (on Linux, what the containers' user 65534 made in a folder of its own there is not this account's to remove: that
-    # user removes it, in a container of its own, with no network and no right)
-    for part in in out keep; do
-      [ ! -d "$EXCHANGE/$part" ] || mounts+=(--mount "type=bind,source=$(host_path "$EXCHANGE/$part"),target=/x/$part")
-    done
-    bounded 120 docker run --rm --label "$LABEL" --network none --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
-      --read-only "${mounts[@]}" "$IMAGE" sh -c 'for d in /x/*; do rm -rf "$d"/* "$d"/.[!.]* "$d"/..?*; done' < /dev/null >> "$LOG" 2>&1
-    chmod -R u+w "$EXCHANGE" 2>/dev/null; rm -rf "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" 2>/dev/null
-  fi
+  clear_exchange "$EXCHANGE"
   mkdir "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" && chmod 777 "$EXCHANGE/in" "$EXCHANGE/out" "$EXCHANGE/keep" \
     || { CALL_FAILED=1; return 1; }
   # (777 for the containers' user 65534, inside a work folder of 700: no other account of the machine reaches them)
@@ -454,10 +470,16 @@ unproven() {  # unproven RECORD: a self-test that failed leaves no record of an 
   [ ! -e "$1" ] && [ ! -L "$1" ] || { rm -f "$1" && echo "self-test: the record of an earlier self-test taken out ($1)"; }
 }
 
-stop_all() {  # every container this check started, removed in one call; what it ran aside killed; its work folder removed
+stop_all() {  # stop_all [quick]: every container this check started, removed in one call; what it ran aside killed; its work
+  # folder removed, quietly, what the containers' user left in its exchange removed by that user first (clear_exchange),
+  # but on a TERM (quick: handled at once; what is left there, the next check's sweep removes)
   [ -z "${ASIDE_PID:-}" ] || kill "$ASIDE_PID" 2>/dev/null
   [ -z "${LABEL:-}" ] || stop_containers "label=$LABEL"
-  [ -z "${WORK:-}" ] || { cd / 2>/dev/null; chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"; WORK=""; }
+  [ -z "${WORK:-}" ] || {
+    cd / 2>/dev/null
+    [ "${1:-}" = quick ] || [ -z "${EXCHANGE:-}" ] || clear_exchange "$EXCHANGE"
+    chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK" 2>/dev/null; WORK=""
+  }
 }
 
 SANDBOX_COUNT=0 CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0 ASIDE_PID="" WORK="" TREE="" PUBLISHED_TREE="" EXCHANGE="" IMAGE="" LOG="" RUN_ID="" LABEL="" WORD_FILE=""

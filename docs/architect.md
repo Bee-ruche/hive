@@ -385,7 +385,8 @@ brings the hive's branch forward to it (left as it is where it holds it already,
 a stop, with the mend, where the two have diverged), requires the check, starts the first run, and reads it all back. It prints the
 whole list before it asks; on a failure it stops, says what it did, and a second run does the rest. It takes most often
 under an hour, two at worst: four waits of 30 minutes at most (the check, the pause's pull request, the check once it
-is merged, the first run). Once it has set the settings, your published branch takes pull requests alone: a mend
+is merged, the first run); a check that will not come (every run of the commit ended with no job of its name, or with
+no job at all, as for a workflow GitHub cannot read) stops its wait at once, saying why. Once it has set the settings, your published branch takes pull requests alone: a mend
 your AI makes after a stop there comes as a pull request from a branch `hive-pr/…`, which you merge, and then the same
 line again. It takes as published the branch your `hive/project.json` names (else `main`): `--published <branch>`
 names another, and `--check <name>` the judge check where its job is not called `judge`.
