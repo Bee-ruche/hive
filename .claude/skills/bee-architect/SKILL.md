@@ -1072,16 +1072,17 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    session:
 
    ```bash
-   for f in $(git -C <CLONE> ls-tree --name-only <published> .github/workflows/); do
-     git -C <CLONE> show "<published>:$f" | python3 -c 'import sys, yaml; jobs = (yaml.safe_load(sys.stdin) or {}).get("jobs") or {}; print(sys.argv[1], "reads; its jobs:", *[(v or {}).get("name", k) for k, v in jobs.items()])' "$f" \
-       || echo "$f: DOES NOT READ"
-   done
+   if python3 -c 'import yaml' 2>/dev/null; then
+     for f in $(git -C <CLONE> ls-tree --name-only <published> .github/workflows/); do
+       git -C <CLONE> show "<published>:$f" | python3 -c 'import sys, yaml; jobs = (yaml.safe_load(sys.stdin) or {}).get("jobs") or {}; print(sys.argv[1], "reads; its jobs:", *[(v or {}).get("name", k) for k, v in jobs.items()])' "$f" \
+         || echo "$f: DOES NOT READ"
+     done
+   else echo "no YAML parser here (PyYAML): nothing read"; fi
    ```
 
-   Where `python3 -c 'import yaml'` fails (no PyYAML on this machine), the same loop with, in place of `python3 -c …`,
-   `docker run --rm -i --network none ruby:3.3-alpine ruby -ryaml -e 'd = YAML.safe_load($stdin.read) || {}; puts "#{ARGV[0]} reads; its jobs: #{(d["jobs"] || {}).map { |k, v| (v.is_a?(Hash) && v["name"]) || k }.join(" ")}"' "$f"`
-   (Ruby's own YAML; the image is fetched once). Every file must read; `judge-check.yml`'s job is the one the launch
-   line waits for: `judge` (its key under `jobs:`, or its `name:`), else the line gets `--check <that name>`; and its
+   Where it says « no YAML parser here », say so in one sentence, read the job's name and `on:` of `judge-check.yml`
+   in the file yourself, and go on: install nothing for it. Every file must read; `judge-check.yml`'s job is the one
+   the launch line waits for: `judge` (its key under `jobs:`, or its `name:`), else the line gets `--check <that name>`; and its
    `on:` names `pull_request` and, under `push`, `<published>` (read it in the file). A file that does not read is
    yours to mend in `<CLONE>`, with the architect's yes, before the line: nothing is on GitHub yet. (The launch stops
    its wait at once where every run of the commit ended with no job of the check's name, and says why; but its mend

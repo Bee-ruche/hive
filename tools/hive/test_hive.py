@@ -20577,7 +20577,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
         and « DOES NOT READ » for one the parser refuses. Here the parser is a stand-in that reads JSON (YAML's subset), as
         PyYAML is not on every machine: what is held is the loop's own reading of the clone."""
         text = self.read(".claude/skills/bee-architect/SKILL.md")
-        loop = re.search(r"   ```bash\n   (for f in \$\(git -C <CLONE> ls-tree .*?\n   done)\n   ```", text, re.S).group(1).replace("\n   ", "\n")
+        loop = re.search(r"   ```bash\n   (if python3 -c 'import yaml' 2>/dev/null; then\n.*?\n   else echo [^\n]*; fi)\n   ```", text, re.S).group(1).replace("\n   ", "\n")
+        loop = loop.replace("python3 -c", f'"{sys.executable}" -c')  # (the Python running these tests: no other is sure to be there)
         place = Path(tempfile.mkdtemp(prefix="workflows-read-"))
         self.addCleanup(shutil.rmtree, place, True)
         (place / "stand-in").mkdir()
@@ -20592,7 +20593,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
         sh("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "a", cwd=clone)
         sh("git", "checkout", "--quiet", "-b", "hive", cwd=clone)
         (clone / ".github/workflows/page.yml").unlink()  # (the published branch's files are read, not the work tree's)
-        ran = subprocess.run(["bash", "-c", loop.replace("<CLONE>", str(clone)).replace("<published>", "main")], capture_output=True, text=True,
+        ran = subprocess.run([shutil.which("bash"), "-c", loop.replace("<CLONE>", str(clone)).replace("<published>", "main")], capture_output=True, text=True,
                              timeout=60, env={**os.environ, **QUIET_GIT, "PYTHONPATH": str(place / "stand-in")})
         self.assertEqual(ran.stdout.splitlines(), [".github/workflows/hive.yml reads; its jobs: the run next",
                                                    ".github/workflows/judge-check.yml reads; its jobs: statements",
@@ -20617,9 +20618,9 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertNotEqual(sh("git", "remote", cwd=clone).stdout.strip(), "origin")
         measure = "python3 -I ~/.hive/architect/tools/hive/hive.py measure --project <PROJECT> --repo \"$view/clone\" --times 5"
         self.assertIn(measure, block)
-        script = block.replace(measure, 'python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import hive; print(hive.remote_branches(sys.argv[2]))" '
+        script = block.replace(measure, f'"{sys.executable}" -c "import sys; sys.path.insert(0, sys.argv[1]); import hive; print(hive.remote_branches(sys.argv[2]))" '
                                f'"{Path(hive.__file__).resolve().parent}" "$view/clone"').replace("<CLONE>", str(clone)).replace("<published>", "main")
-        ran = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60, env={**os.environ, **QUIET_GIT})
+        ran = subprocess.run([shutil.which("bash"), "-c", script], capture_output=True, text=True, timeout=60, env={**os.environ, **QUIET_GIT})
         self.assertEqual(ran.returncode, 0, ran.stderr)
         branches, published = ast.literal_eval(ran.stdout.strip())  # (a dict and a name, as remote_branches gives them)
         self.assertEqual((sorted(branches), published), (["hive", "main"], "main"))
@@ -40511,7 +40512,9 @@ if bare == repo and method == "GET":''')
                 ([named, going], {"6": ["statements"]}, "the jobs that ran on it are named \"statements\", none \"judge\": the judge check's job "
                  "is named judge (its key under jobs: in .github/workflows/judge-check.yml), or this command is given --check <its name>"),
                 ([broken, named], {"6": ["statements", "lint"]}, "most often a file it cannot read (its page says « workflow file issue »: YAML that "
-                 "does not parse, or a key it does not know); your AI mends that file; the jobs that ran on it are named \"statements\", \"lint\"")):
+                 "does not parse, or a key it does not know); your AI mends that file; the jobs that ran on it are named \"statements\", \"lint\""),
+                ([dict(broken, id=8, conclusion="cancelled")], {}, ".github/workflows/judge-check.yml ended cancelled with no job "
+                 "(https://github.com/Owner/toyBee/actions/runs/8)")):
             with self.subTest(said=said[:40]):
                 state = self.github()
                 state.update(push_check="none", runs_at={main: runs}, jobs=jobs)

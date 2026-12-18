@@ -303,7 +303,7 @@ check_state() {
 # (a run that ended with no job at all: GitHub could not start its workflow, most often a file it cannot read); nothing
 # while such a run is queued or going, when there is none, or when an answer does not read (the wait goes on, as before)
 never_coming() {
-  local runs id status conclusion path jobs job names="" bad="" words=""
+  local runs id status conclusion path jobs job names="" bad="" ended="" words=""
   runs="$(api --method GET "repos/$project/actions/runs?head_sha=$1&per_page=100" \
     --jq '.workflow_runs[] | select(.event == "push" or .event == "pull_request") | [.id, .status, (.conclusion // "none"), (.path // "?")] | map(tostring) | join(" ")')" \
     || return 0
@@ -312,7 +312,11 @@ never_coming() {
     [[ "$id" =~ ^[0-9]{1,20}$ ]] && [ "$status" = completed ] || return 0
     jobs="$(api --method GET "repos/$project/actions/runs/$id/jobs?per_page=100" --jq '.jobs[].name')" || return 0
     if [ -z "$jobs" ]; then
-      [ "$conclusion" = success ] || bad="${bad:+$bad, }$(shown "$path") (https://github.com/$project/actions/runs/$id)"
+      case "$conclusion" in
+        failure|startup_failure) bad="${bad:+$bad, }$(shown "$path") (https://github.com/$project/actions/runs/$id)" ;;
+        success) ;;
+        *) ended="${ended:+$ended, }$(shown "$path") ended $(shown "$conclusion") with no job (https://github.com/$project/actions/runs/$id)" ;;
+      esac
       continue
     fi
     while IFS= read -r job; do
@@ -321,6 +325,7 @@ never_coming() {
     done <<< "$jobs"
   done <<< "$runs"
   [ -z "$bad" ] || words="GitHub could not start the workflow $bad: no job of it ran, most often a file it cannot read (its page says « workflow file issue »: YAML that does not parse, or a key it does not know); your AI mends that file"
+  [ -z "$ended" ] || words="${words:+$words; }$ended"
   if [ -n "$names" ]; then
     words="${words:+$words; }the jobs that ran on it are named $names, none \"$check\": the judge check's job is named $check (its key under jobs: in .github/workflows/judge-check.yml), or this command is given --check <its name>"
   elif [ -z "$words" ]; then
