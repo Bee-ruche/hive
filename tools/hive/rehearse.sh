@@ -144,9 +144,11 @@ elif ! make_view; then
   say CANNOT "doctor: no throwaway clone of the clone could be made: $(last_lines "$scratch/view.err")"
 else
   code=0
-  "$python" -I -B "$here/hive.py" doctor --project "$project" --repo "$view" > "$scratch/doctor" 2> "$scratch/doctor.err" || code=$?
+  bounded_run 600 "$python" -I -B "$here/hive.py" doctor --project "$project" --repo "$view" > "$scratch/doctor" 2> "$scratch/doctor.err" < /dev/null || code=$?
   if [ "$code" -eq 2 ]; then
     say WRONG "doctor: it could not read the project: $(last_lines "$scratch/doctor.err")"
+  elif [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
+    say WRONG "doctor: it ended with $code$( [ "$code" -ne 124 ] || printf ', not done within 10 minutes') ($(last_lines "$scratch/doctor.err")): what it read is no reading"
   else
     d_oks=0 d_notes=0 d_cannots=0 faults=0
     while IFS= read -r line; do
@@ -162,6 +164,13 @@ else
     done < "$scratch/doctor"
     summary=OK
     [ "$faults" -eq 0 ] || summary=NOTE
+    if [ $((d_oks + d_notes)) -eq 0 ]; then
+      say WRONG "doctor: it said no OK and no NOTE ($(last_lines "$scratch/doctor.err")): what it read is no reading"
+      summary=NOTE
+    elif [ "$code" -eq 1 ] && [ "$faults" -eq 0 ]; then
+      say WRONG "doctor: it ended with 1, a fault, and said no WRONG nor MISSING: run hive.py doctor on a throwaway clone (the guide, section 4) and read it"
+      summary=NOTE
+    fi
     say "$summary" "doctor: $d_oks OK, $d_notes NOTE, $d_cannots CANNOT (the repository's settings are read once it is on GitHub), $faults to mend above; its NOTE and DECIDE lines are read with the architect (hive.py doctor)"
   fi
 fi
@@ -266,19 +275,22 @@ else
   elif [ "$code" -eq 124 ]; then
     say CANNOT "judge: measure did not end within four hours here: the judge is not read here; $not_here"
   else
-    faults=0
+    faults=0 told=0
     while IFS= read -r line; do
       [ "$line" != DECIDE ] || break
       word="${line%% *}" rest="${line#* }"
       case "$word" in
-        OK|NOTE|CANNOT) say "$word" "judge/$rest" ;;
+        OK|NOTE) told=$((told + 1)); say "$word" "judge/$rest" ;;
+        CANNOT) say "$word" "judge/$rest" ;;
         WRONG|MISSING) faults=$((faults + 1)); say WRONG "judge/$rest" ;;
       esac
     done < "$scratch/measure"
     if [ "$code" -eq 2 ]; then
       say WRONG "judge: measure could not judge the tip: $(last_lines "$scratch/measure.err")"
-    elif [ "$code" -ne 0 ] && [ "$faults" -eq 0 ]; then
+    elif [ "$code" -ne 0 ] && { [ "$code" -ne 1 ] || [ "$faults" -eq 0 ]; }; then
       say WRONG "judge: measure ended with $code: $(last_lines "$scratch/measure.err")"
+    elif [ "$told" -eq 0 ]; then
+      say WRONG "judge: measure said no OK and no NOTE ($(last_lines "$scratch/measure.err")): what it judged is no judgement"
     fi
     say NOTE "judge: the known failure is not laid over the tip here (the judge check does it on GitHub), and its DECIDE lines (the bounds) are section 5's"
   fi

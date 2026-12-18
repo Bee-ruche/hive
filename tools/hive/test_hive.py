@@ -40798,6 +40798,12 @@ sys.exit(0)
              "WRONG judge/fake-toy-0001-mutant: it would be accepted"),
             ("no judgement", None, {}, {"measure": {"lines": [], "code": 2, "err": "hive.py: the judge's image could not be made (common)\n"}},
              "WRONG judge: measure could not judge the tip: hive.py: the judge's image could not be made (common)"),
+            ("a doctor that crashed", None, {}, {"doctor": {"lines": [], "code": 3, "err": "Traceback\n"}}, "WRONG doctor: it ended with 3 (Traceback "),
+            ("a doctor that said nothing", None, {}, {"doctor": {"lines": [], "code": 0}}, "WRONG doctor: it said no OK and no NOTE"),
+            ("a doctor that failed silently", None, {}, {"doctor": {"lines": ["OK published: main"], "code": 1}},
+             "WRONG doctor: it ended with 1, a fault, and said no WRONG nor MISSING"),
+            ("a measure that said nothing", None, {}, {"measure": {"lines": [], "code": 0}}, "WRONG judge: measure said no OK and no NOTE"),
+            ("a measure that crashed", None, {}, {"measure": {"lines": ["OK image: made"], "code": 139}}, "WRONG judge: measure ended with 139"),
         )
         for name, mutate, docker, hive_py, said in cases:
             with self.subTest(name):
