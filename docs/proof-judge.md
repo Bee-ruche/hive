@@ -256,7 +256,9 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     ending, and Docker's own failures, are the judge's failure; a step stopped at its time or memory bound (the
     memory: Docker's record of the container, or, since that record was once seen missing, the step's control group's
     own count of it, « oom » in its `memory.events`, which the judge's shell, the container's first process, reads once
-    the step has ended: `run.WATCH`), or whose
+    the step has ended: `run.WATCH`; that count is only as strong as the host's ptrace policy, `kernel.yama.ptrace_scope`
+    1 or more as on Ubuntu's runners, under which a step's process, of the same user, cannot trace that shell, its
+    ancestor; Docker's own record still counts either way), or whose
     stack overflowed (Lean's or Rust's own words for it), or a compiled module over its bound (written whole, or stopped by
     the full tmpfs it is written in), is a « limit », kept apart from both by the runner, which cannot tell a candidate
     from the canary: the kind refuses a candidate for it, and takes the canary's for the machine's (section 4). A step
