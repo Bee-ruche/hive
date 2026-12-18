@@ -40923,6 +40923,14 @@ sys.exit(0)
 
     def test_the_reader_reads_every_workflow_of_the_hive_and_refuses_what_github_refuses(self):
         rehearse = self.reader()
+        for pattern, name, matched in (("main", "main", True), ("feature/*", "feature/x", True), ("feature/*", "feature/x/y", False),
+                                       ("**", "a/b", True), ("release/**/x", "release/a/b/x", True), ("?ain", "main", True), ("a*b*c", "axxbyyc", True),
+                                       ("a*b", "a/b", False), ("***", "a/b", True), ("hive/*.json", "hive/project.json", True)):
+            self.assertEqual(rehearse.glob_match(pattern, name), matched, (pattern, name))
+        started = time.monotonic()
+        self.assertFalse(rehearse.glob_match("*a" * 40 + "*b", "a" * 200))
+        self.assertFalse(rehearse.glob_match("**a" * 40 + "**b", "a" * 200))
+        self.assertLess(time.monotonic() - started, 5, "no backtracking without end")
         paths = sorted(REGISTRY.glob(".github/workflows/*.yml")) + sorted(REGISTRY.glob("examples/*/.github/workflows/*.yml"))
         self.assertGreater(len(paths), 8)
         for path in paths:

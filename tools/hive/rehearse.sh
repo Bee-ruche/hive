@@ -109,7 +109,7 @@ if [ -z "$python" ]; then
   say CANNOT "files: no Python 3 on this machine: hive/project.json, the workflows, the judge check and the sandbox's recipe are not read here (they are in WSL, or in a Linux container with the clone)"
 else
   code=0 said_lines=0
-  "$python" -I -B "$here/rehearse.py" read --repo "$clone" --project "$project" --published "$published" --published-commit "$local_P" \
+  bounded_run 120 "$python" -I -B "$here/rehearse.py" read --repo "$clone" --project "$project" --published "$published" --published-commit "$local_P" \
     --branch "$branch" --hive-commit "$local_B" --check "$check" --pin "$pin" > "$scratch/read" 2> "$scratch/read.err" < /dev/null || code=$?
   while IFS= read -r line; do
     word="${line%% *}" rest="${line#* }"
@@ -125,6 +125,7 @@ else
     esac
   done < "$scratch/read"
   [ "$code" -ne 0 ] || [ "$said_lines" -gt 0 ] || code="0, with nothing said"
+  [ "$code" != 124 ] || code="124, not done within 2 minutes (a file it reads without end)"
   # (what it printed is said; an end of it otherwise than with 0 is a WRONG: what it did not read is no reading, never a green)
   [ "$code" = 0 ] || say WRONG "files: rehearse.py ended with $code ($(last_lines "$scratch/read.err")): what it did not read is not checked; rehearse again once it ends with 0, and tell the hive's founder if the project's files hold nothing wrong"
 fi

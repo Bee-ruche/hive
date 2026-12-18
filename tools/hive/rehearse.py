@@ -505,22 +505,40 @@ def read_yaml(text):
 # ---- what the workflows hold ----------------------------------------------------------------------------------------------
 
 def glob_match(pattern, name):
-    """GitHub's branch and path filters: * any run of characters but /, ** any, ? one character but /."""
-    out, i = [], 0
+    """GitHub's branch and path filters: * any run of characters but /, ** any, ? one character but /. Matched without
+    a regular expression (whose backtracking a pattern of many stars makes endless): the positions of the name each
+    token of the pattern may end at, a set, in time bounded by their two lengths' product. A run of stars is one token
+    (** where it holds two or more)."""
+    tokens, i = [], 0
     while i < len(pattern):
-        if pattern.startswith("**", i):
-            out.append(".*")
-            i += 2
-        elif pattern[i] == "*":
-            out.append("[^/]*")
-            i += 1
-        elif pattern[i] == "?":
-            out.append("[^/]")
-            i += 1
+        if pattern[i] == "*":
+            run = i
+            while i < len(pattern) and pattern[i] == "*":
+                i += 1
+            tokens.append("**" if i - run >= 2 else "*")
         else:
-            out.append(re.escape(pattern[i]))
+            tokens.append(pattern[i])
             i += 1
-    return re.fullmatch("".join(out), name) is not None
+    at = {0}
+    for token in tokens:
+        if token == "**":
+            at = set(range(min(at), len(name) + 1))
+        elif token == "*":
+            reached = set()
+            for start in sorted(at):
+                end = start
+                reached.add(end)
+                while end < len(name) and name[end] != "/" and end + 1 not in reached:
+                    end += 1
+                    reached.add(end)
+            at = reached
+        elif token == "?":
+            at = {position + 1 for position in at if position < len(name) and name[position] != "/"}
+        else:
+            at = {position + 1 for position in at if position < len(name) and name[position] == token}
+        if not at:
+            return False
+    return len(name) in at
 
 
 def filtered(patterns, name):
