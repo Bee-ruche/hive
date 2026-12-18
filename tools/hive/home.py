@@ -200,7 +200,7 @@ def card_html(card, index):
     return (f'<article class="card">\n<h3><a href="https://github.com/{e(repository)}">{e(repository)}</a></h3>\n'
             + (f'<p><span class="soft">{e(SAYS)}</span> {e(description)}</p>\n' if description else "<p>No description.</p>\n") +
             f'<dl><dt>Judge</dt><dd>{judge}</dd>'
-            f'<dt>Tasks, as its state says</dt><dd>{numbers["open"]} open, {numbers["done"]} done</dd>'
+            f'<dt>Tasks, as its state says</dt><dd>{numbers["open"]} left to do (open or dealt), {numbers["done"]} done</dd>'
             f'<dt>Members, as its ledger says</dt><dd>{numbers["members"]} (accounts with accepted work)</dd>'
             f'<dt>Last acceptance, as its ledger says</dt><dd>{e(last)}</dd></dl>\n'
             f'<p><a href="{e(listing.pages_address(repository))}">The project\'s page</a> · '

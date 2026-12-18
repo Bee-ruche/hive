@@ -163,7 +163,9 @@ that woke this session is queued: one the session gives that was in none (an ite
 steer it to hold) is journaled as not held. The last line is read from what the session wrote on its output, never its
 errors, which `.replies` keeps apart; the journal's line is made of the items as read, and a failed key is kept with the
 hive's commit read before the session began. A reply whose last line is no `JOURNAL` line of its shape tells nothing:
-its items wake the session again at the next tick. After two sessions in a row that queued no key (no `JOURNAL` line,
+its items wake the session again at the next tick. A line holds its first 20 items, read up to its last `;` within 2400
+characters: the items after them are journaled as not held and wake the session again at the next tick, and those
+before them are held all the same. After two sessions in a row that queued no key (no `JOURNAL` line,
 `JOURNAL none`, keys of no `DUE` line), woken for the same items, the next waits an hour, then two, four, up to a day
 (`.unjournaled`). Other items, another hive commit or another digest wake it at once; a session that queues a key, and
 `controller.sh retry`, forget them; `controller.sh show` says when it is held back. A session stopped past its time
@@ -421,11 +423,12 @@ the judge, the goals, invitations, and the merge of any change of `.github/`.
 ## The private check, run by the tick
 
 The private check is a command of the person's machine, outside the repository, covered by the digest: the config's
-`private_check`. When the tick ends with 10 on an `accept` item and `publish` is `yes`, the tick itself runs the very
-bytes the digest holds (its copy of that tick) on the newest accepted commit, `<check> <commit> <published> <word file>`,
-with none of the controller's credentials in its environment, killed with its process group past `tick_timeout` (and
-then every container labelled `hive-check-of=<owner>__<name>` removed), and writes its word on a line of the `.out`
-(any other line of that shape is taken out first):
+`private_check`. When `publish` is `yes` and due names an `accept` item, or a `publish` item `state=no-pr` (a branch
+`publish/<sha>` without its pull request: `publish.sh --sha` opens it only on a pass), the tick itself runs the very
+bytes the digest holds (its copy of that tick) on that commit (the newest accepted one, or the publication's),
+`<check> <commit> <published> <word file>`, with none of the controller's credentials in its environment, killed with
+its process group past `tick_timeout` (and then every container labelled `hive-check-of=<owner>__<name>` removed), and
+writes its word on a line of the `.out` (any other line of that shape is taken out first):
 
 ```text
 NOTE check commit=<40 hex> result=pass|fail|cannot reason=<code>: the private check of that commit, run by the tick
@@ -450,9 +453,12 @@ hours. A check that fails a
 good commit every time is the person's to see: they read it, close the revert, and release the commit (`controller.sh
 release`). The word is kept in
 `~/.hive/controller/<owner>__<name>.checked/` by the commit and the published tip it was held against (a `cannot` an
-hour alone, then the check runs again; a `cannot` the session told the person of that then passes or fails wakes it
-again), all of it forgotten when the digest changes. No session runs the check or relays its word: a session reads the
-`NOTE check` line of the `.out`.
+hour alone, then the check runs again; a `cannot` the session told the person of, which due then names `HELD`, is run
+again all the same once its hour is over, or at once against another published tip, and a word that is then a pass
+or a fail names the item `DUE` again in that very tick and wakes the session; one told item so at most in a tick),
+all of it forgotten when the digest changes. (So an item told after a `cannot` and before a change of the config or
+the check stays `HELD`: `controller.sh retry <owner/name> <key>` wakes it.) No session runs the check or relays its
+word: a session reads the `NOTE check` line of the `.out`.
 
 **The skeleton.** [`tools/hive/private-check.sh`](../tools/hive/private-check.sh) keeps that contract. It is one
 self-contained file in two parts.
@@ -476,7 +482,11 @@ rules refuse a change); `controller.sh digest` and the tick refuse other bytes (
 the same `set` again, reads the check as it now is, and says yes; a config that names a check with no record kept is
 refused the same way. This guards against error and against a check changed unseen, not against a program on the
 machine that writes both the check and its record.
-- `PROJECT`, `SANDBOX_DIR` and `SAME_PATHS`;
+- `PROJECT` and `SANDBOX_DIR`;
+- `SAME_PATHS`: the files the check's containers run or read (`bee/judge`, `bee/check.sh`), which must be the same at
+  the commit as at the published tip, else `CANNOT sandbox-changed`; never `hive/…` or `.github` (`CANNOT same-paths`):
+  the person's own pull requests change those on the published branch (`publish` yes, the opening), and every commit
+  accepted before such a merge would differ there for good;
 - `IGNORED`: the changed paths no unit owns that the check may leave, named one by one (`hive/tasks.jsonl
   hive/backlog.jsonl`), never a pattern that would hide `hive/project.json` or `hive/controller.json`;
 - the held-out file, if any, and its SHA-256;
@@ -524,7 +534,7 @@ tick runs it, or keep `tick_timeout` above that build.
 | `proof` | The hive's proof checker on the unit's file (`tools/hive/proof_check.sh`), its exit code read as that file says: 0 holds, 1 refused, any other could not check. | not yet: the proof checker's image is the hive's, not the project's sandbox; until the skeleton builds it, the person writes this check by hand to the same contract | no |
 
 For `inihRustBee` (`reference`), the filled part is `PROJECT="laruche-architect/inihRustBee"`,
-`SANDBOX_DIR="bee/sandbox"`, `SAME_PATHS` the paths its `hive/project.json` protects that the check reads,
+`SANDBOX_DIR="bee/sandbox"`, `SAME_PATHS` the files of `bee/` the check reads,
 `IGNORED="hive/tasks.jsonl hive/backlog.jsonl"`, `unit_of` the leaves `port/src/<leaf>.rs` (not `lib.rs`), and
 `check_unit` the loop of its `bee/check.sh`, split as above, with the count and the seeds of the check's own. Run on
 this machine (Windows 11, Git Bash, Docker Desktop) on the acceptance of `inih-0002` (`264ef1e`, against its parent):

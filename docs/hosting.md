@@ -258,7 +258,11 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   account fork its own repository, and that account works from branches `hive-own/hive/...` of the repository itself
   ([join.md](join.md), "The project's owner, as its own bee"): OK when the hive the project pins reads them; a NOTE
   before the pin, when the doctor's own hive reads them; otherwise that account takes no task: WRONG when it is the
-  one account listed, a NOTE beside others. When no listed account can take a task (each too young, not a person's, or the owner), the `tasks`
+  one account listed, a NOTE beside others. On a project open to every account, an OK when the repository's owner is
+  a person, not banned (by its number or its login, as the run reads `members.banned`), and the pin reads both its
+  branches and the trust levels. Once the doctor says `OK members-owner`, and not before, no age floor holds it,
+  whatever its age, and `members.trusted` need not name it: a hive pinned before that line reads no `hive-own/`
+  branch at all. When no listed account can take a task (each too young, not a person's, or the owner), the `tasks`
   line is WRONG, not « N dealable now ».
 - `members-trusted`, when the file sets `members.trusted` or `members.all_trusted` ([protocol.md](protocol.md), "Three
   levels of trust"): a NOTE that says whom it lifts the guards for, every time, louder for `members.all_trusted` on a
@@ -653,6 +657,9 @@ All of it in the project's own repository. Copies of the first test project's ar
 6. What the project's judge needs: its sandbox and its judge's tooling (`bee/`), named in the settings' `protected`
    list ([common-judge.md](common-judge.md), [reference-judge.md](reference-judge.md), [relay-judge.md](relay-judge.md),
    [proof-judge.md](proof-judge.md)).
+   The sandbox's image (`bee/sandbox/Dockerfile`) is where a bee runs every command of the project's and every program
+   of its own, a search included, with no network ([local.md](local.md), rule 5): it holds what the bees need for the
+   task (a compiler, a toolchain, a library), not only what the judge needs, and nothing it does not install.
    A project of the relay kind may also give its data by an address, which the judging job's image step fetches
    (held to the manifest's SHA-256) at every run on a hosted runner; a project that keeps its data in its own tree
    fetches nothing. Every project protects

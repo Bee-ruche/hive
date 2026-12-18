@@ -109,7 +109,9 @@ an account younger than its age floor (90 days). In substance:
 5. **Opening** (about 15 minutes). Their decision alone: invite people they name, or open to any account. Their
    hands: one « oui », then their own merge of the pull request you prepare (you never merge it; until they do, the
    step waits for their merge). An open project refuses accounts younger than its age floor (90 days): they tell the
-   people they share the line with.
+   people they share the line with. The repository's owner, working from its own repository, is never refused so
+   once the doctor says `OK members-owner` (`hive doctor --network`; a hive pinned before that reads no `hive-own/`
+   branch at all; section 8, "Whom the age floor holds").
 
 A machine with no identity for git (`git config user.name`, `user.email`) makes no commit: the prerequisites' check
 says so, with GitHub's noreply address to give it.
@@ -454,6 +456,17 @@ Once the judge is chosen (section 2), `hive bootstrap --kind <kind> --judge <jud
 with where its value comes from (`docs/architect.md`, "The bootstrap"). Its lines are proposals like yours: the
 architect decides each one, and the first commit stays a paused trial whatever they print.
 
+**Where the bees' work runs: the project's sandbox, and nothing else.** Say it to the architect before the judge is
+chosen, and write it so in the charter and the tasks. A bee runs every command of the project's, and every program of
+its own (a search, a solver, a sweep), inside the project's sandbox alone (`docs/local.md`, rule 5): a container of the
+image `bee/sandbox/Dockerfile` makes, with no network, 2 processors and 2 GB, the clone at `/work`, a writable `/tmp`
+where a program built there runs, and three hours a command at most. There is no « outside the sandbox » for a bee:
+never write that the search runs elsewhere. The image holds what its recipe installs and nothing more (the hive's own
+tool image is another one, which no project's code sees): a recipe copied from another project holds that project's
+tools, not yours. So the recipe carries what a bee needs to do the task, not only what the check needs: a compiler
+(`gcc` and `libc6-dev` by `apt-get` on an Ubuntu base), a language's toolchain, a library, each named in the charter
+(section 4, item 6, says how the recipe is written).
+
 ## 2. Choosing a judge
 
 The hive holds four kinds of judge (`judge.kind` in `hive/project.json`). Choose with the architect, from the
@@ -605,7 +618,9 @@ forks as any member does. Moving a repository later is GitHub's transfer, which 
 is not there (section 7). One the architect made already must be public before the launch: `launch.sh` never changes
 a repository's visibility, and stops on a private one. Never tell them the launch will make it public. If it is
 private, the command is theirs, for their own terminal, once they have said yes to publishing all it holds (section 1,
-question 3): `gh repo edit <PROJECT> --visibility public --accept-visibility-change-consequences`.
+question 3): `gh api --method PATCH repos/<PROJECT> -f visibility=public --jq .visibility`, which prints `public` and works with
+every version of gh; never `gh repo edit --visibility`, whose newer versions require `--accept-visibility-change-consequences`,
+a flag older ones (2.45, Ubuntu 24.04's) refuse as unknown.
 
 On `<published>`:
 
@@ -653,7 +668,14 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
    which refuses one with a `# syntax=` or `# escape=` line, a `RUN --mount=type=cache`, or an image (`FROM`,
    `COPY --from`, a mount's `from=`) that is not `scratch`, an earlier stage, or a registry's pinned by its digest
    (`name@sha256:<64 hex>`). Only the images are pinned: an `ADD` of an address or a git repository, and what a `RUN`
-   step fetches, still come from the network, unpinned (the launcher does not refuse them).
+   step fetches, still come from the network, unpinned (the launcher does not refuse them). The image holds what the
+   bees need for the task as well as what the check needs ("Where the bees' work runs", section 1): a compiler or a
+   library is a package added to the recipe's own `apt-get update && apt-get install -y --no-install-recommends …` step
+   (`gcc libc6-dev` for C; a `RUN apt-get install` of its own fails where the lists were removed); whatever is not
+   installed there a bee cannot use, and no `needs` entry installs a program in it (`needs` says what a
+   volunteer's machine must hold). Test the image, the compiler included, in a container before the
+   launch; a later change of the recipe goes into both branches as any change of the judge's files, and each bee's
+   launcher builds the new image itself.
    A text of the project's for its bees (`bee/README.md`, `AGENTS.md`) that gives the image's commands by hand
    (`docker build -t … bee/sandbox`, `docker run …`) speaks to a worker without the launcher: say beside them that a
    worker through the local launcher runs none of them (`local.sh sandbox` builds the image itself, from the project's
@@ -954,8 +976,9 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    the fewer deals, a bound on active members rather than none; where the two cannot be ordered, trial's), with
    `members.only` the architect's account alone whatever is asked. "More restrictive" binds the wait, the deals and
    the bound on active members; **the age floor is the one exception**: with the architect's account alone listed,
-   it guards nothing and shuts that account out while it is younger, so trial's 0 is kept even where a brief asks
-   more. A floor at or below that account's age is the architect's call, never a floor above it. Write the values
+   it guards nothing and, where that account works from a fork (an organization's project), shuts it out while it is
+   younger (the repository's owner, working from its own branches, is held by no floor: section 8), so trial's 0 is
+   kept even where a brief asks more. A floor at or below that account's age is the architect's call, never a floor above it. Write the values
    asked in the charter as the next step, and say so in your report.
 
    **A new project goes with one typed yes** (`docs/architect.md`, "7. The first run", "With one typed yes"): steps 2,
@@ -1037,6 +1060,14 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    request holds it: both branches brought to GitHub's `<published>` (`git -C <CLONE> fetch --quiet origin`, then, on
    `<published>`, `git -C <CLONE> reset --keep origin/<published>`, and `git -C <CLONE> branch -f <branch>
    origin/<published>`), so that `<branch>` is still made from it.
+   **Until the launch ends with « Done », open no pull request into `<branch>` but the one its stop
+   names**, whatever section 9 says of bringing `<published>` into it: the launch brings `<branch>` forward to
+   `<published>` itself (its step 6). A merge of yours into `<branch>` gives it a commit `<published>` lacks; the
+   pause's pull request then gives `<published>` one `<branch>` lacks, and the launch stops on the two diverged. The
+   person need not pull `<CLONE>` either; where they pulled `<published>` alone, the launch goes on all the same (a
+   `<branch>` behind it there is pushed nowhere). Where it says the two diverged, the mend is one pull request from
+   `hive-pr/sync` into `<branch>`; once it is merged, `<branch>` holds `<published>`, and the same line leaves it as it
+   is and goes on. Never, to mend a launch, a pull request that brings `<branch>` into `<published>`.
    A project whose repository already holds its files goes the way below.
 2. **The pin**, with the project still paused: the forty zeros of `.github/workflows/hive.yml`, in its two `uses`
    lines (a third with the page's job), and those of `.github/workflows/judge-check.yml`'s checkout of the hive,
@@ -1141,6 +1172,16 @@ among friends alone (the doctor then says it at each check). Then run the doctor
 `docs/join.md` to share, with the project's name in it, and tell them who it refuses: an account younger than the
 project's `members.min_account_age_days` (90 with the `open` preset) takes no task, by design; say it to whom they
 share it with.
+**Whom the age floor holds, said before the opening's « oui ».** Every account but two kinds. The repository's
+owner, a person's account working from the project's own branches (`hive-own/hive/...`), is never held by it, nor by
+the wait or the day's count, whatever its age, once the doctor says `OK members-owner` (`hive doctor --network`; a
+hive pinned before that line reads no `hive-own/` branch at all, and a banned owner is no member):
+`members.trusted` need not name it, and never tell such an owner they would be refused. Without that line, promise
+the owner nothing before you have read why. The accounts `members.trusted` names, or every
+member with `members.all_trusted`, are not held either. Anyone else is, the architect included where the project is
+an organization's and their own account works from a fork: read its age before you propose the values
+(`created_at` at `https://api.github.com/users/<login>`), and where it is younger than the floor, say so with the
+date it reaches it, and propose `members.trusted` with that account's number in the opening's same pull request.
 **Listing** the project in the hive's list (`hive/projects.json`) is optional: it serves the hive's health alone
 (`hive health`), and no project needs it to run, to invite or to open.
 
@@ -1257,9 +1298,12 @@ The details of each way:
 - **The step and the bounds again**, with `hive measure`, once the tip has moved far.
 - **A newer hive**: the three lines that name the hive's commit changed together (`hive.yml`'s two `uses:` lines and
   the `ref:` of `judge-check.yml`'s checkout of `Bee-ruche/hive`; a fourth, `page.yml`'s, where the caller has the
-  page's job), and nothing else, reviewed as code is, and merged as
-  a change of the judge (above): deals live go on under the pin they were dealt under. The doctor says WRONG (`next-run`, `judge-check`)
-  while they differ (`docs/hosting.md`, "Which version of the hive a project runs").
+  page's job; in a project with the watchdog, the `COMMIT:` line of `.github/workflows/watchdog.yml` as well,
+  that file first compared with the example at the new pin (`git -C ~/.hive/architect show
+  <pin>:examples/project/.github/workflows/watchdog.yml`): where the example changed beyond its `COMMIT:` line, the file
+  becomes that example with the pin written in, as section 11 step 6 makes it), and nothing else, reviewed as code is,
+  and merged as a change of the judge (above): deals live go on under the pin they were dealt under. The doctor says
+  WRONG (`next-run`, `judge-check`, `watchdog`) while they differ (`docs/hosting.md`, "Which version of the hive a project runs").
 - **The project's judge check, adopted**: where the doctor's NOTE `judge-check` says the project has none, or what
   its own lacks of `examples/project/.github/workflows/judge-check.yml` (`set -euo pipefail` first in a step, a failure
   let pass, the commits compared, a known failure), copy the reference and keep the project's own checks as its steps
@@ -1452,7 +1496,14 @@ install it.
    and say so: the check waits for a hive that holds its skeleton. Otherwise copy it,
    `cp ~/.hive/controller/hive/tools/hive/private-check.sh ~/.hive/controller/<owner>__<name>.check`, and fill its part
    between the two FILLED lines alone, by the recipe of the project's kind (`docs/controller.md`, "The private check,
-   run by the tick"): the project, its sandbox's folder, the paths it protects that the check reads, `IGNORED` (the
+   run by the tick"): the project, its sandbox's folder, `SAME_PATHS` (only the files `check_unit`'s containers run or
+   read, as `bee/judge` or `bee/check.sh`; never `hive/…` or `.github`, which the check refuses, `CANNOT same-paths`:
+   it refuses every commit whose `SAME_PATHS` differ from `<published>`'s tip, and the person's own pull requests
+   change those there, `publish` yes, the opening, a pin, which would leave every commit accepted before that merge
+   `CANNOT sandbox-changed` for good; a changed check costs the person four steps: `controller.sh set` and its
+   yes, the new digest in the scheduler's entry, the self-test again, and `controller.sh retry`; a change on `<published>`
+   of the files it does name, the judge's or the sandbox's, leaves the same way the work accepted before it, until a
+   newer acceptance: make it when no accepted work waits for its publication), `IGNORED` (the
    changed paths no unit owns that the check may leave, named one by one: `hive/tasks.jsonl hive/backlog.jsonl`, never a
    pattern that would hide `hive/project.json` or `hive/controller.json`), `unit_of` from the charter's units,
    `check_unit` around the project's own sandbox and its bee check (the unit's code in `sandbox`, the cases, the

@@ -463,7 +463,7 @@ class TestThePage(Case):
         self.assertEqual(said[-1], "home: 1 of 1 project(s) listed")
         self.assertIn('<a href="https://github.com/Bee-ruche/toy">Bee-ruche/toy</a>', text)
         self.assertIn('<p><span class="soft">The project says:</span> A toy project</p>', text, "its own words, said to be the project's")
-        self.assertIn('<dt>Tasks, as its state says</dt><dd>2 open, 2 done</dd>', text)
+        self.assertIn('<dt>Tasks, as its state says</dt><dd>2 left to do (open or dealt), 2 done</dd>', text)
         self.assertIn('<dt>Members, as its ledger says</dt><dd>2 (accounts with accepted work)</dd>', text)
         self.assertIn('<dt>Last acceptance, as its ledger says</dt><dd>2026-12-01</dd>', text)
         self.assertIn(f"<p>{html.escape(home.JOINING)}</p>", text)
@@ -564,7 +564,7 @@ class TestThePage(Case):
         self.assertNotIn("<b>", text)
         self.assertNotIn("<u>", text)
         self.assertIn("<dd>unknown</dd>", text)
-        self.assertIn("<dd>0 open, 0 done</dd>", text)
+        self.assertIn("<dd>0 left to do (open or dealt), 0 done</dd>", text)
         self.assertIn("<dd>none yet</dd>", text)
 
     def test_the_page_loads_nothing_and_its_one_script_is_allowed_by_its_hash(self):

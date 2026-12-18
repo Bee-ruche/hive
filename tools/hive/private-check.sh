@@ -22,7 +22,8 @@
 # runs the check on that commit (PASS ok expected), then on a copy one digit wrong of a unit's file it changes, made as a
 # local commit of the check's own clone, never pushed and with no address rewritten (FAIL unit-differs expected).
 #
-# What it does, in order: the arguments held to their shapes; its own bare clone of the project
+# What it does, in order: the arguments held to their shapes, the paths to hold never hive/... or .github (./hive
+# too), before any network; its own bare clone of the project
 # (~/.hive/controller/<owner>__<name>.check-clone, fetched from GitHub, git given no settings but its own); the range
 # not empty; the sandbox's files and the other paths the check reads the same at the commit as on the published branch
 # (else CANNOT: a commit that changes them is the person's to read); every path the range changes either a unit's
@@ -39,7 +40,8 @@ for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin uns
 PROJECT=""                 # owner/name, as GitHub writes it
 SANDBOX_DIR=""             # the folder of the sandbox's Dockerfile, in the project (bee/sandbox)
 SAME_PATHS=""              # the paths that must be the same at the commit as on the published branch, spaces between
-                           # them (none holds one): the sandbox, the reference, the judge's files, what the check reads
+                           # them (none holds one): the files the check's containers run or read (the reference, the
+                           # judge's files: bee/judge, bee/check.sh), never hive/... or .github (CANNOT same-paths)
 IGNORED=""                 # the changed paths no unit owns that the check may leave, named one by one, spaces between
                            # (hive/tasks.jsonl hive/backlog.jsonl): never a pattern that would hide the person's files
 HELD_OUT=""                # optional: the whole path of the held-out data on this machine (a file), never in the project
@@ -71,6 +73,14 @@ main() {
   [[ "$PROJECT" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && [ -n "$SANDBOX_DIR" ] \
     || { word CANNOT not-filled; return; }
   [[ "$SANDBOX_DIR $SAME_PATHS" =~ ^[^[:space:]]+(\ [^[:space:]]+)*$ ]] || { word CANNOT same-paths; return; }
+  read -r -a kept <<< "$SANDBOX_DIR $SAME_PATHS"   # (words, never globbed here)
+  for same in "${kept[@]}"; do
+    # (never the settings, the orders or the workflows: the person's own pull requests change them on the published branch,
+    # and every commit accepted before such a merge would differ there for good; refused before any network, a ./ ahead
+    # of the name read as git reads it)
+    while [[ "$same" == ./* ]]; do same="${same#./}"; done
+    case "$same" in hive|hive/*|.github|.github/*) word CANNOT same-paths; return ;; esac
+  done
   [[ "$MEMORY" =~ ^[0-9]{1,6}[kmg]$ && "$CPUS" =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ && "$PIDS" =~ ^[0-9]{1,6}$ && "$UNIT_SECONDS" =~ ^[0-9]{1,5}$ ]] \
     || { word CANNOT bounds; return; }
   command -v docker > /dev/null 2>&1 && command -v git > /dev/null 2>&1 || { word CANNOT no-docker-or-git; return; }
@@ -108,7 +118,7 @@ main() {
   # The changed paths, as git stores their names (no quoting); the paths held first, then each path a unit's or ignored.
   bare -c core.quotePath=false diff --no-renames --name-only -z "$published...$commit" > "$WORK/changed" || { word CANNOT diff; return; }
   [ -s "$WORK/changed" ] || { word CANNOT empty-range; return; }
-  read -r -a ignored <<< "$IGNORED"; read -r -a kept <<< "$SANDBOX_DIR $SAME_PATHS"   # (words, never globbed here)
+  read -r -a ignored <<< "$IGNORED"   # (words, never globbed here; the paths held, read above)
   for same in "${kept[@]}"; do
     bare cat-file -e "$published:$same" 2>/dev/null || { word CANNOT same-path-absent; return; }
   done

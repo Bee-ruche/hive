@@ -156,10 +156,19 @@ case "$caller" in *@0000000000000000000000000000000000000000*) stop "the caller 
 pin="$(printf '%s\n' "$caller" | grep -i -E "^[[:space:]-]*uses:[[:space:]]*['\"]?bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@" \
   | sed -E "s/.*@([^[:space:]'\"]*).*/\1/" | LC_ALL=C sort -u)"
 [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || stop "the caller on $published names the hive by other than one commit of forty hexadecimal digits: $(shown "$(printf '%s' "$pin" | tr '\n' ' ')")"
-gitc merge-base --is-ancestor "$local_P" "$local_B" || stop "$branch, in the clone, is not made from $published: your AI makes it from $published"
-# (GitHub runs a branch's workflows at its push: the hive's branch holds the published branch's alone, shown below, and
-# hive-state none)
-gitc diff --quiet --no-ext-diff --no-textconv "$local_P" "$local_B" -- .github || stop "$branch changes .github/ from $published: the workflows pushed are the published branch's alone"
+# The hive's branch made from the published one; or behind it, as in a clone whose published branch alone was pulled after a
+# mend merged on GitHub (a launch run again): then it is pushed nowhere (read below, once GitHub's is known), and step 6
+# brings GitHub's forward.
+behind_P=""
+if gitc merge-base --is-ancestor "$local_P" "$local_B"; then
+  # (GitHub runs a branch's workflows at its push: the hive's branch holds the published branch's alone, shown below, and
+  # hive-state none)
+  gitc diff --quiet --no-ext-diff --no-textconv "$local_P" "$local_B" -- .github || stop "$branch changes .github/ from $published: the workflows pushed are the published branch's alone"
+elif gitc merge-base --is-ancestor "$local_B" "$local_P"; then
+  behind_P=1
+else
+  stop "$branch, in the clone, is not made from $published: your AI makes it from $published"
+fi
 [ -z "$(gitc ls-tree --name-only "$local_S" .github 2>/dev/null)" ] || stop "hive-state holds .github/: it holds the hive's state alone"
 
 # ---- what GitHub holds ------------------------------------------------------------------------------------------------
@@ -172,7 +181,7 @@ if line="$(api --method GET "repos/$project" --jq '[.full_name, .default_branch,
   read -r full default admin visibility <<<"$line"
   [ "$(printf '%s' "$full" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" ] || stop "GitHub answered about another repository: $(shown "$full")"
   [ "$admin" = true ] || stop "$login is no admin of $project: the repository's admin runs this"
-  [ "$visibility" = public ] || stop "$project is $(shown "$visibility"): the hive's run reads it with no account, so it is public. This command never changes a repository's visibility: make it public yourself, in your own terminal (gh repo edit $project --visibility public --accept-visibility-change-consequences), then run this again"
+  [ "$visibility" = public ] || stop "$project is $(shown "$visibility"): the hive's run reads it with no account, so it is public. This command never changes a repository's visibility: make it public yourself, in your own terminal (gh api --method PATCH repos/$project -f visibility=public --jq .visibility, which prints public; it works with every version of gh, where gh repo edit --visibility asks a flag that older versions lack), then run this again"
   exists=1
 else
   gone || stop "GitHub did not answer about $project: $(said_gh)"
@@ -194,6 +203,7 @@ for role in P B S; do
   fi
   eval "remote_$role=\$there push_$role=\$how"
 done
+[ -z "$behind_P" ] || [ -z "$push_B" ] || stop "$branch, in the clone, is behind $published, and GitHub's $branch is not the clone's: it would be pushed so. Your AI brings it forward to $published in the clone"
 
 # ---- the whole list, and the person's yes ---------------------------------------------------------------------------------
 # What a branch pushed brings, as the list shows it: its commits, its files, and for the published branch its workflows
@@ -388,7 +398,7 @@ did "the settings set"
 
 # ---- 4. the judge check on the published branch -----------------------------------------------------------------------
 head="$(api --method GET "repos/$project/branches/$published" --jq .commit.sha)" || halt "$published could not be read: $(said_gh)"
-wait_check "$head" "$published" || halt "the judge check is not green on $published"
+wait_check "$head" "$published" || halt "the judge check is not green on $published (its mend goes into $published alone: no pull request into $branch, which this command brings forward itself)"
 
 # ---- 5. the pause lifted, by a pull request of this script's own ----------------------------------------------------------
 if [ "$paused" = true ]; then
