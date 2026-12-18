@@ -1149,19 +1149,54 @@ egress_up() {
 # The project's state, taken afresh from its own address, through the gate, into ~/.hive/state/<PROJECT> (refresh, status).
 # The state is data, which the assistant reads by its path on this machine: git writes no link there (core.symlinks
 # false: a link of the branch is a plain file that holds its target), so that no name of it leads elsewhere.
+# What an agent reads as its instructions or settings (hive.py SET_ASIDE_NAMES and SET_ASIDE_DIRS, compared as LINKS_PY
+# compares them), found at any depth of the state's work tree, its .git apart, is removed from it once the state is
+# taken: the assistant reads the state's files by their path, and a coding tool loads such a file from the folder of a
+# file it reads. (Taken afresh each time, the work tree holds them again only until this runs.) Prints how many.
+STATE_ASIDE_PY='import os, shutil, sys
+sys.path.insert(0, "/hive/protocol/tools/hive")
+from hive import SET_ASIDE_NAMES, SET_ASIDE_DIRS
+named = SET_ASIDE_NAMES | SET_ASIDE_DIRS
+def folded(name):
+    try:
+        return name.decode("utf-8").lower().rstrip(". ")
+    except UnicodeDecodeError:
+        return name.lower().rstrip(b". ").decode("latin-1")
+root = b"/hive/state"
+removed, waiting = 0, [root]
+while waiting:
+    folder = waiting.pop()
+    with os.scandir(folder) as listed:
+        for item in listed:
+            if folder == root and item.name == b".git":
+                continue
+            if folded(item.name) in named:
+                if item.is_dir(follow_symlinks=False):
+                    shutil.rmtree(item.path)
+                else:
+                    os.remove(item.path)
+                removed += 1
+            elif item.is_dir(follow_symlinks=False):
+                waiting.append(item.path)
+print(removed)'
 take_state() {
+  local said
   mkdir -p "$STATE" || die "no room under $HIVE"
   egress_up
   watch_clock_and_owner "$STATE"  # (with no network, reading an owner and a clock: the places are checked after it)
   STATE_SOURCE=$(below_hive "$STATE" "the state's folder") || exit 2
-  "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=refresh --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
-    --mount "type=bind,source=$(host_path "$STATE_SOURCE"),target=/hive/state" "$IMAGE" sh -c '
+  said=$("$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=refresh --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
+    --mount "type=bind,source=$(host_path "$STATE_SOURCE"),target=/hive/state" "${PROTOCOL_MOUNT[@]}" "$IMAGE" sh -c '
       if [ -d /hive/state/.git ]; then
         git -C /hive/state fetch --quiet --depth 1 "$1" hive-state && git -C /hive/state -c core.symlinks=false reset --quiet --hard FETCH_HEAD \
           && git -C /hive/state clean -ffdx --quiet
       else
         git -c core.symlinks=false clone --quiet --depth 1 --branch hive-state "$1" /hive/state
-      fi' sh "$PROJECT_URL" >/dev/null || die "the project's state could not be taken from $PROJECT_URL: run the command again; if it fails again, stop and tell the user (the project's repository may have no branch hive-state yet, or GitHub may not answer)"
+      fi && python3 -I -c "$2"' sh "$PROJECT_URL" "$STATE_ASIDE_PY") \
+    || die "the project's state could not be taken from $PROJECT_URL: run the command again; if it fails again, stop and tell the user (the project's repository may have no branch hive-state yet, or GitHub may not answer)"
+  said="${said//$'\r'/}"
+  [[ $said =~ ^[0-9]+$ ]] || die "the project's state was taken, and what of it is named as an agent's instructions could not be counted: read nothing of $STATE, and run the command again"
+  [ "$said" -eq 0 ] || say "LOCAL state-set-aside $said file(s) or folder(s) of the project's state named as an agent's instructions or settings, removed from its copy at ~/.hive/state/$OWNER/$NAME (never read; the next refresh removes them again)"
 }
 
 TOOL_ENV=(-e HOME=/tmp/home -e LANG=C.UTF-8 -e TZ=UTC -e "https_proxy=http://$EGRESS:$EGRESS_PORT")

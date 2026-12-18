@@ -402,6 +402,16 @@ case "$role" in
     # (Folders whose every right the command takes away, STUB_SANDBOX_LOCK, the deepest first.)
     for p in ${STUB_SANDBOX_LOCK:-}; do chmod 0 "$work/$p"; done
     exit "${STUB_SANDBOX_CODE:-0}" ;;
+  refresh)
+    # The state taken (git, not played here), then what of it is named as an agent's instructions removed: the
+    # launcher's own script (local.sh STATE_ASIDE_PY, the command's sixth word), run here by this machine's python3 on
+    # the places mounted. STUB_REFRESH_SAYS: what the container says in its place.
+    [ "$1 $2 $4" = "sh -c sh" ] && [ $# -eq 6 ] || { echo "stub docker: the refresh is not the launcher's" >&2; exit 125; }
+    [ -z "${STUB_REFRESH_SAYS:-}" ] || { echo "$STUB_REFRESH_SAYS"; exit 0; }
+    state=$(source_of /hive/state) protocol=$(source_of /hive/protocol/tools/hive)
+    [ -n "$state" ] && [ -n "$protocol" ] || { echo "stub docker: the refresh has no state or no protocol's tools" >&2; exit 125; }
+    script="${6//\"\/hive\/state\"/\"$state\"}"
+    exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" ;;
   links)
     # The tool's image lists the clone: the launcher's own script (local.sh LINKS_PY, the command's fourth word), run
     # here by this machine's python3 on the place mounted at /work.
@@ -2166,6 +2176,23 @@ check "clone: made by the tool's container, from the fork's address" eval '[ "$C
 rm -rf "$CLONE" && mv "$T/clone-aside" "$CLONE"
 launch refresh --project Bee-ruche/toy
 check "refresh: the state, read-write for this command alone" eval '[ "$CODE" -eq 0 ] && grep -qx "type=bind,source=$HOME/.hive/state/Bee-ruche/toy,target=/hive/state" "$STUB_DIR/mounts.refresh"'
+# The state's files named as an agent's instructions or settings, at any depth (its .git apart), removed from its work
+# tree once it is taken, and said; the state's own files kept.
+STATE_DIR="$HOME/.hive/state/Bee-ruche/toy"
+mkdir -p "$STATE_DIR/deep/er" "$STATE_DIR/.Claude" "$STATE_DIR/kept"
+printf x > "$STATE_DIR/CLAUDE.md"; printf x > "$STATE_DIR/deep/er/Agents.md."; printf x > "$STATE_DIR/.Claude/settings.json"
+printf x > "$STATE_DIR/.git/CLAUDE.md"; printf '{}' > "$STATE_DIR/kept/feed.json"
+launch refresh --project Bee-ruche/toy
+check "refresh: the state's files named as an agent's instructions removed at any depth, said; its own files and its .git kept" eval \
+  '[ "$CODE" -eq 0 ] && [ ! -e "$STATE_DIR/CLAUDE.md" ] && [ ! -e "$STATE_DIR/deep/er/Agents.md." ] && [ ! -e "$STATE_DIR/.Claude" ] \
+   && [ -f "$STATE_DIR/kept/feed.json" ] && [ -f "$STATE_DIR/.git/CLAUDE.md" ] && [ -d "$STATE_DIR/deep/er" ] \
+   && printf "%s\n" "$OUT" | grep -qx "LOCAL state-set-aside 3 file(s) or folder(s) of the project.s state named as an agent.s instructions or settings, removed from its copy at ~/.hive/state/Bee-ruche/toy (never read; the next refresh removes them again)" \
+   && grep -qx "type=bind,source=$HOME/.hive/protocol/tools/hive,target=/hive/protocol/tools/hive,readonly" "$STUB_DIR/mounts.refresh"'
+rm -rf "$STATE_DIR/.git/CLAUDE.md" "$STATE_DIR/kept" "$STATE_DIR/deep"
+launch refresh --project Bee-ruche/toy
+check "refresh: nothing so named, nothing said" eval '[ "$CODE" -eq 0 ] && [ "$OUT" = "LOCAL state $STATE_DIR" ]'
+STUB_REFRESH_SAYS="many" launch refresh --project Bee-ruche/toy
+check "refused: a refresh whose count is not one, the state not to be read" eval 'refused 2 "the project'"'"'s state was taken, and what of it is named as an agent'"'"'s instructions could not be counted"'
 # hive status: where the account stands, from the project's public state taken afresh, read by the tool with no
 # network and the state read-only; nothing of git's credentials asked (the founder, 28 November 2026).
 printf 'STATUS Bee-ruche/toy as of 2026-11-28T10:00:00Z\nNO-DEAL: this account holds no task of the project now\n' > "$T/status-out"
