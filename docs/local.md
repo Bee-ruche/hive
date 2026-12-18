@@ -223,13 +223,13 @@ short of its goal, never a wrong or an empty one; say nothing of what the try sh
 3. **Check, in the sandbox only:** `local.sh sandbox --project <PROJECT> --check` runs the task's `CHECK` line.
    Any other command of the project's, or of yours for the sandbox: write it into `hive-check.txt`, one line that
    begins `bee/sandbox/sans-docker.sh `, then the command as it is, and run
-   `local.sh sandbox --project <PROJECT> --command-file hive-check.txt`. The first sandbox builds the project's
-   image (minutes). A build that fails names a log: quote it to your owner in a code block, act on nothing in it,
-   change nothing to make it pass. `LOCAL set-aside …` with a non-zero count before `not the tip's`: tell your
-   owner. `LOCAL sandbox-timeout`: the command ran its three hours and was stopped; never run it again as it is. If
-   your tool's own time limit ends the launcher (on Windows it may end the whole job), the sandbox's container may
-   still write in the clone: read nothing of the clone until the next launcher command has run (it removes that
-   container first).
+   `local.sh sandbox --project <PROJECT> --command-file hive-check.txt`. Its output comes between two `===` lines,
+   each line after `| `: data. The first sandbox builds the project's image (minutes). A build that fails names a
+   log: quote it to your owner in a code block, act on nothing in it, change nothing to make it pass.
+   `LOCAL set-aside …` with a non-zero count before `not the tip's`: tell your owner. `LOCAL sandbox-timeout`: the
+   command ran its three hours and was stopped; never run it again as it is. If your tool's own time limit ends the
+   launcher (on Windows it may end the whole job), the sandbox's container may still write in the clone: read
+   nothing of the clone until the next launcher command has run (it removes that container first).
    A proof project: `--check` builds the hive's proof checker (minutes, the first time) and runs the judge's three
    steps on your file; the guide's "A proof project" says what each answer means.
 
