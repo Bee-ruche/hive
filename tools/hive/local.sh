@@ -562,6 +562,7 @@ EGRESS="hive-egress-$$-$RANDOM"  # the gate's container, this run's own
 
 PUSHED_NOW="" GATE_UP="" EMPTY_ON_EXIT="" COPY="" LOCKED="" FETCHER="" SANDBOXING="" SANDBOX_DOG="" SAID="" LISTED="" BUILD_FILE="" BUILD_OUT="" BUILD_KEPT=""
 SAME="" ASIDE_LINES="" PUT_BACK_PENDING="" LEAVE_MODE=tip KEPT="" STAGE="" RECORD_COPY="" TIP=""
+SANDBOX_DISK="" DISK_FILE="" OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE="" CODE_FILE="" CUT_FILE=""  # (the sandbox's output and disk: close_output, disk_watch)
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
 leave() {
   # The tip's files named as an agent's instructions, put back for a command that then ended before they were set aside
@@ -2064,7 +2065,6 @@ sandbox_run() {  # <docker create's words…>: the container SANDBOXING created 
 SANDBOX_WRITE_KB=8388608   # 8 GiB
 SANDBOX_FREE_KB=1048576    # 1 GiB
 SANDBOX_LOOK=5
-SANDBOX_DISK="" DISK_FILE=""
 free_kb() {  # <place>: the kibibytes free on its file system, within 30 seconds; nothing if it cannot say. GNU stat's
   # (Linux, Git Bash) reads that one file system, where Git Bash's df may wait on every drive it lists; on macOS, df -P
   # (the field before the one in %, a name with spaces included).
@@ -2115,7 +2115,6 @@ stop_disk_watch() {
 # its last are shown and the lines between are not, one line after the fence says how many (output-cut). The whole
 # output is read to its end, whatever its size, and nothing of it is kept on disk.
 OUTPUT_BYTES=65536
-OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE="" CODE_FILE="" CUT_FILE=""
 fenced_output() {  # <file the count of lines not shown is written to>: the standard input, fenced, on the standard output
   LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C tr -c '\11\12\40-\176' '?' | LC_ALL=C fold -b -w 1000 \
     | LC_ALL=C awk -v half=$((OUTPUT_BYTES / 2)) -v cut="$1" '
