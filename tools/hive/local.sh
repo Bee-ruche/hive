@@ -574,6 +574,7 @@ leave() {
   # (The fence of its output closed then, its client ended if it still waits, before any line of the launcher's.)
   local unremoved=""
   [ -z "$SANDBOX_DOG" ] || stop_sandbox_dog
+  [ -z "$SANDBOX_DISK" ] || stop_disk_watch
   if [ -n "$SANDBOXING" ]; then
     if ! ( remove_sandbox_container "$SANDBOXING" || true ) >/dev/null 2>&1; then PUT_BACK_PENDING="" unremoved=1; fi
   fi
@@ -1979,6 +1980,7 @@ sandbox_run() {  # <docker create's words…>: the container SANDBOXING created 
       [ "$try" -eq 3 ] || { sleep "$CONTAINER_SECONDS" & sleeping=$!; wait "$sleeping"; sleeping=""; }
     done ) < /dev/null > /dev/null 2>&1 &
   SANDBOX_DOG=$!
+  disk_watch "$began"
   # (The fence ends once the client has ended and its code is written: nothing writes to it after.)
   wait "$OUTPUT_FENCE"
   OUTPUT_FENCE="" CLIENT_FILE=""
@@ -1986,11 +1988,70 @@ sandbox_run() {  # <docker create's words…>: the container SANDBOXING created 
   [[ $code =~ ^[0-9]{1,3}$ ]] || code=125
   close_output
   [ -z "$SANDBOX_DOG" ] || stop_sandbox_dog
+  [ -z "$SANDBOX_DISK" ] || stop_disk_watch
   # (Said only for a command stopped there: one that ended by itself at that very second, with no failure, is not.)
   if [ $((SECONDS - began)) -ge "$SANDBOX_SECONDS" ] && [ "$code" -ne 0 ]; then
     say "LOCAL sandbox-timeout $SANDBOX_SECONDS: the command ran for its whole time (seconds) and was stopped, its container removed"
   fi
+  if [ -s "$DISK_FILE" ]; then
+    say "LOCAL sandbox-disk: the command took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds the clone, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped, its container removed. What it wrote stays in the clone: tell your owner, and never run the command again as it is"
+    [ "$code" -ne 0 ] || code=1
+  fi
   return "$code"
+}
+# What a command in the sandbox may write: the clone is shown to it as a folder of this machine's disk, which no bound of
+# Docker's holds. So that 3 hours of the project's code cannot fill that disk, the room free on it is looked at every
+# SANDBOX_LOOK seconds, as its file system says it (free_kb: no file the command hides or makes unreadable escapes
+# it): once the command has taken more than SANDBOX_WRITE_KB of it since it started, or left less than SANDBOX_FREE_KB
+# free, its container is removed by its name, as the watchdog removes it, and one line says so. (A bound between two
+# looks, not a quota: what is written faster than that passes it by as much. Anything else written to that disk
+# meanwhile counts too. A disk whose room cannot be read is not watched.)
+SANDBOX_WRITE_KB=8388608   # 8 GiB
+SANDBOX_FREE_KB=1048576    # 1 GiB
+SANDBOX_LOOK=5
+SANDBOX_DISK="" DISK_FILE=""
+free_kb() {  # <place>: the kibibytes free on its file system, within 30 seconds; nothing if it cannot say. GNU stat's
+  # (Linux, Git Bash) reads that one file system, where Git Bash's df may wait on every drive it lists; on macOS, df -P
+  # (the field before the one in %, a name with spaces included).
+  local said
+  if [ "$SYSTEM" = macos ]; then
+    GIT_MEMORY_KB="" within 30 /dev/null df -Pk "$1" 2>/dev/null \
+      | LC_ALL=C awk 'NR == 2 { for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+%$/) { print $(i - 1); exit } }'
+  else
+    said=$(GIT_MEMORY_KB="" within 30 /dev/null stat -f -c '%a %S' "$1" 2>/dev/null)
+    [[ $said =~ ^([0-9]{1,12})\ ([0-9]{1,6})$ ]] && printf '%s\n' $(( BASH_REMATCH[1] * BASH_REMATCH[2] / 1024 ))
+  fi
+  return 0
+}
+disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watcher of the clone's disk, until the sandbox's bound
+  local first
+  DISK_FILE="$CONTEXT_DIR/disk"
+  rm -f "$DISK_FILE"
+  first=$(free_kb "$CLONE")
+  [[ $first =~ ^[0-9]+$ ]] || return 0
+  # (As the watchdog: it holds none of the client's outputs, takes its sleep away with it when it is stopped, outlives a
+  # launcher killed with no trap run, and ends with the sandbox's bound.)
+  ( sleeping=""; trap '[ -z "$sleeping" ] || kill "$sleeping" 2>/dev/null; exit 0' TERM
+    while [ $((SECONDS - $1)) -lt $((SANDBOX_SECONDS + CONTAINER_SECONDS)) ]; do
+      sleep "$SANDBOX_LOOK" & sleeping=$!; wait "$sleeping"; sleeping=""
+      now=$(free_kb "$CLONE")
+      [[ $now =~ ^[0-9]+$ ]] || continue
+      if [ $((first - now)) -gt "$SANDBOX_WRITE_KB" ] || [ "$now" -lt "$SANDBOX_FREE_KB" ]; then
+        printf '%s %s\n' "$first" "$now" > "$DISK_FILE"
+        for try in 1 2 3; do
+          ( remove_sandbox_container "$SANDBOXING" ); [ $? -le 1 ] && break
+          [ "$try" -eq 3 ] || { sleep "$CONTAINER_SECONDS" & sleeping=$!; wait "$sleeping"; sleeping=""; }
+        done
+        exit 0
+      fi
+    done ) < /dev/null > /dev/null 2>&1 &
+  SANDBOX_DISK=$!
+}
+stop_disk_watch() {
+  [ -n "$SANDBOX_DISK" ] || return 0
+  kill "$SANDBOX_DISK" 2>/dev/null
+  wait "$SANDBOX_DISK" 2>/dev/null
+  SANDBOX_DISK=""
 }
 # What a command in the sandbox prints, on either stream, is the project's text, which the assistant reads: each line is
 # shown after « | », between « === OUTPUT … === » and « === END OF OUTPUT === », with no byte of control (a carriage

@@ -262,8 +262,9 @@ nothing installed on your machine:
     the project's needs name, and those hosts then see your machine's address.
   - **What it holds of yours:** your needs' folder, which it writes into, and nothing else.
   - **The files:** each is held to its size and fingerprint, then shown read-only to the sandbox.
-- **resources:** the project's sandbox gets 2 processors and 2 GiB of memory. A project that needs more cannot be
-  worked this way today.
+- **resources:** the project's sandbox gets 2 processors and 2 GiB of memory. Its command may take up to 8 GiB of
+  the disk that holds the clone, and must leave 1 GiB free there: the launcher looks every 5 seconds, and stops it past
+  either. A project that needs more cannot be worked this way today.
 
 One limit today:
 - **One task now only.** The scheduled worker ("Set it up once") is not written for this way yet. After your first

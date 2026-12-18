@@ -131,7 +131,17 @@ cat > "$T/bin/cygpath" <<'STUBS'
 #!/usr/bin/env bash
 [ "$1" = -m ] && { [ -z "${STUB_CYGPATH_MARK:-}" ] || printf 'W:'; printf '%s' "$2"; }
 STUBS
-chmod +x "$T/bin/uname" "$T/bin/id" "$T/bin/cygpath"
+# The room free on a file system as the case says (STUB_DF_FREE: the kibibytes of the first answer, then of every
+# later one), as GNU stat -f -c '%a %S' says it (blocks free, and their size: 2048 bytes here); else stat itself.
+cat > "$T/bin/stat" <<STUBS
+#!/usr/bin/env bash
+if [ -n "\${STUB_DF_FREE:-}" ] && [ "\$1 \$2 \$3" = "-f -c %a %S" ]; then
+  n=\$(cat "\$STUB_DIR/df-calls" 2>/dev/null || echo 0); echo \$((n + 1)) > "\$STUB_DIR/df-calls"
+  set -- \$STUB_DF_FREE; [ "\$n" -eq 0 ] || shift
+  echo "\$((\$1 / 2)) 2048"
+else exec $(command -v stat) "\$@"; fi
+STUBS
+chmod +x "$T/bin/uname" "$T/bin/id" "$T/bin/cygpath" "$T/bin/stat"
 
 cat > "$T/bin/docker" <<'STUB'
 #!/usr/bin/env bash
@@ -2754,6 +2764,24 @@ check "sandbox: a long output cut in its middle, its first and last lines shown,
   '[ "$CODE" -eq 0 ] && [ -n "$CUT_LINES" ] && [ $((SHOWN_LINES + CUT_LINES)) -eq 20000 ] && [ "$(printf "%s\n" "$OUT" | grep -m1 "^| ")" = "| 1" ] \
    && [ "$(printf "%s\n" "$OUT" | grep -B1 -x "=== END OF OUTPUT ===" | head -n 1)" = "| 20000" ] && [ "$(printf "%s\n" "$OUT" | grep "^| " | wc -c)" -le 65536 ] \
    && [ "$(printf "%s\n" "$OUT" | grep -n "^LOCAL output-cut" | cut -d: -f1)" -gt "$(printf "%s\n" "$OUT" | grep -n -x "=== END OF OUTPUT ===" | cut -d: -f1)" ]'
+# The clone's disk, looked at every 5 seconds while the command runs (the long copy: its bound 60 s): past what the
+# command may take of it (8 GiB) or below what it must leave free (1 GiB), the container is removed by its name, the
+# watcher gone with the run, and one line says so after the fence.
+disk_case() {  # <name> <the first answer's kibibytes free, then the later ones'>
+  local saved="$LAUNCHER" began
+  echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+  rm -f "$STUB_DIR/df-calls"; LAUNCHER="$T/local-long.sh"; began=$(date +%s)
+  STUB_DF_FREE="$2" STUB_SANDBOX_SLEEP=40 launch "${SANDBOX[@]}"
+  LAUNCHER="$saved"
+  check "sandbox: $1: the command stopped, its container removed by its name, said after the fence" eval \
+    '[ "$CODE" -ne 0 ] && [ $(( $(date +%s) - began )) -lt 25 ] && grep -qE "^rm -f [0-9a-f]{64}$" "$STUB_DIR/calls" && ! sleeping_for 5 \
+     && [ "$(printf "%s\n" "$OUT" | grep -n "^LOCAL sandbox-disk: the command took more than 8 GiB of the disk that holds the clone, or left it less than 1 GiB free (looked at every 5 seconds)" | cut -d: -f1)" \
+          -gt "$(printf "%s\n" "$OUT" | grep -n -x "=== END OF OUTPUT ===" | cut -d: -f1)" ] && [ ! -e "$PUT_BACK_MARK" ]'
+  [ ! -s "$STUB_DIR/in-sandbox" ] || kill -9 "$(cat "$STUB_DIR/in-sandbox")" 2>/dev/null
+  rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$STUB_DIR/df-calls"
+}
+disk_case "more than 8 GiB of the clone's disk taken" "100000000 90000000"
+disk_case "less than 1 GiB left free on the clone's disk" "1500000 1000000"
 # The deadline in the container, run for real by this machine's sh (dash where it is /bin/sh), its kill of every
 # process of the user stood in for by a kill of the command alone (here it would end the tests themselves).
 deadline_run() {  # <seconds> <command…>: the launcher's script under sh, kill -9 -1 played; prints the code and the time
