@@ -417,7 +417,8 @@ def refuse_never_allowed(suspects):
     names = sorted({s["detail"].split(" ", 1)[0] for s in suspects if s["type"] in NEVER})
     if names:
         raise Refusal("B calls or defines a function that is never allowed (analysis.NEVER_ALLOWED): "
-                      + ", ".join(clean(n, 64) for n in names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else ""))
+                      + ", ".join(clean(n, 64) for n in names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
+                      + " (a name B defines counts too, even local to its file: rename it)")
 
 
 def texts_of(folder):

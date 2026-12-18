@@ -199,13 +199,13 @@ def read_candidate(candidate):
 
 
 def unmount(folder):
-    """The first step's tmpfs unmounted; where that fails, detached (umount -l) and the failure said: never left behind
-    silently."""
+    """A step's tmpfs (the first step's, or the export's) unmounted; where that fails, detached (umount -l) and the
+    failure said: never left behind silently."""
     try:
         mount_point("umount", folder, timeout=60)
     except (JudgeError, OSError, subprocess.SubprocessError) as e:
         mount_point("umount", "-l", folder, timeout=60)
-        raise MachineFailure(f"the first step's tmpfs could not be unmounted at once (detached): {e}") from None
+        raise MachineFailure(f"the tmpfs {folder} could not be unmounted at once (detached): {e}") from None
 
 
 def check_workspace(workspace):
