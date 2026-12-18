@@ -381,6 +381,46 @@ class TestTheOutcomes(unittest.TestCase):
                 self.assertIn(words, report["reason"])
                 self.assertEqual(len(launched), runs, "a time bound reached is tried once more; a memory bound is not")
 
+    def test_the_kernels_own_count_of_memory_is_a_limit_even_where_docker_s_record_misses_it(self):
+        """Each step runs under the judge's own first process (run.WATCH), whose last line on the error output is what the
+        step's control group counted. Docker's record (OOMKilled) was seen missing once on a hosted runner, a step ended 137
+        under its memory bound: the group's « oom » alone makes it a limit, whatever the step's code. A step killed otherwise
+        (no « oom », or « oom_kill » alone: a host short of memory) stays the judge's failure, and a line the step writes
+        itself counts only where it is the last one, which the judge's own always follows."""
+        runner = proof.load_runner()
+
+        def ended(code, stderr, oom_killed=False):
+            def launch(*args, **named):
+                ran = subprocess.CompletedProcess(args, code, b"", stderr)
+                ran.oom_killed = oom_killed
+                return ran
+            return launch
+
+        for number, (launch, verdict) in enumerate(((ended(137, b"Killed\nBEE-MEMORY oom 1 oom_kill 1\n"), "limit"),
+                                                     (ended(0, b"BEE-MEMORY oom 2 oom_kill 1\n"), "limit"),
+                                                     (ended(1, b"BEE-MEMORY oom 1 oom_kill 0\r\n"), "limit"),
+                                                     (ended(137, b"", oom_killed=True), "limit"),  # (Docker's record still counts)
+                                                     (ended(137, b"BEE-MEMORY oom - oom_kill -\n", oom_killed=True), "limit"),
+                                                     (ended(137, b"Killed\n"), "failed"),
+                                                     (ended(137, b"BEE-MEMORY oom 0 oom_kill 0\n"), "failed"),
+                                                     (ended(137, b"BEE-MEMORY oom 0 oom_kill 1\n"), "failed"),
+                                                     (ended(137, b"BEE-MEMORY oom - oom_kill -\n"), "failed"),
+                                                     (ended(137, b"BEE-MEMORY oom 1 oom_kill 1\nBEE-MEMORY oom 0 oom_kill 0\n"), "failed"),
+                                                     (ended(137, b"x BEE-MEMORY oom 1 oom_kill 1\n"), "failed"))):
+            with self.subTest(case=number):
+                launched = []
+
+                def counted(*args, **named):
+                    launched.append(args[0])
+                    return launch(*args, **named)
+                code, report = self.answer(launch=counted)
+                self.assertEqual((report["runner"]["verdict"], report["runner"]["step"]), (verdict, "compile"), report)
+                self.assertEqual(code, 1 if verdict == "limit" else 2, report)
+                if verdict == "limit":
+                    self.assertIn("stopped at its memory bound", report["reason"])
+                self.assertEqual(launched[0][:4], ["sh", "-c", runner.WATCH, "watch"], "the judge's shell, the step's first process")
+                self.assertEqual(launched[0][4:7], ["timeout", "-s", "KILL"])
+
     def test_a_step_stopped_once_at_its_time_bound_runs_once_more_and_one_step_alone(self):
         """A busy machine can stop an honest step near its time bound once: the step is run once more, and its second run
         decides (here a refusal, its own words, then an acceptance's first step). One step of a judgement at most is run

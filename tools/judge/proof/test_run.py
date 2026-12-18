@@ -221,6 +221,19 @@ class TestTheRunner(unittest.TestCase):
         heavy = self.fake(compile_script=': > "$4"', verify_script="tail /dev/zero")
         got = self.judge(heavy, memory="128m")
         self.assertEqual((got["verdict"], got["step"]), ("limit", "verify"), got)
+        # the same, Docker's record of it (OOMKilled) withheld, as it was once on a hosted runner: the kernel's own count,
+        # read by the judge's first process in the container (run.WATCH), makes it a limit; a step killed otherwise does not
+        launch = run.Docker.launch
+
+        def unrecorded(docker, *args, **named):
+            ran = launch(docker, *args, **named)
+            ran.oom_killed = False
+            return ran
+        with mock.patch.object(run.Docker, "launch", unrecorded):
+            got = self.judge(heavy, memory="128m")
+            self.assertEqual((got["verdict"], got["step"], got["reason"]), ("limit", "verify", "stopped at its memory bound"), got)
+            got = self.judge(self.fake(compile_script=': > "$4"', verify_script="kill -9 $$"), memory="128m")
+            self.assertEqual((got["verdict"], got["step"]), ("failed", "verify"), got)
         # a stack that overflowed, in Lean's words or Rust's, is a bound too; any other crash, the judge's failure
         for script, word in (('echo "Stack overflow detected. Aborting." >&2; exit 134', "limit"),
                              ("echo \"thread 'main' has overflowed its stack\" >&2; exit 134", "limit"),

@@ -86,6 +86,22 @@ CHECKED = re.compile(rb"^Checked [0-9]+ declarations with no typechecker errors"
 # A step whose stack overflowed, in its own words: Lean's runtime (« Stack overflow detected. Aborting. ») or Rust's, for the
 # second kernel (« thread 'main' has overflowed its stack »), each then aborting. Only a step that did not end with 0 or 1.
 STACK = re.compile(rb"Stack overflow detected|has overflowed its stack")
+# A step's memory, in the kernel's own count. Docker's record of a container the kernel ended for its memory (OOMKilled)
+# comes from an event Docker receives apart from the container's end, and was seen missing once on a hosted runner (a
+# step ended 137 in 0.2 s under a bound of 128 MiB, called the judge's failure): a candidate's file past its memory would
+# then cost it nothing. So each step's container has the judge's shell as its first process (WATCH), which the step's
+# processes cannot stop (the first process of its own namespace, which the kernel gives no signal it does not catch; those it
+# catches do nothing, and run only once the step has ended) and which starts no other process after the step: once
+# the step has ended, it ends what the step left, then writes as the last line of its error output what its control
+# group's memory.events (cgroup v2) counts: « oom », the times the group reached its own memory bound and the kernel had to
+# end a process of it for that (never a host short of memory as a whole: that is counted in « oom_kill » alone), and
+# « oom_kill ». A step whose group counts an « oom » was stopped at its memory bound, whatever its code (as Docker's
+# record, which still counts too); a line a step writes itself can only come before the judge's, and could only refuse
+# it. Without the file (cgroup v1), « - »: Docker's record alone.
+WATCH = ('trap : HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM; "$@"; c=$?; kill -9 -1 2>/dev/null; o=-; k=-; f=/sys/fs/cgroup/memory.events; '
+         'if [ -r $f ]; then while read -r w n; do case $w in oom) o=$n;; oom_kill) k=$n;; esac; done < $f; fi; '
+         'echo "BEE-MEMORY oom $o oom_kill $k" >&2; exit $c')
+COUNTED = re.compile(r"BEE-MEMORY oom ([0-9]+|-) oom_kill ([0-9]+|-)")
 
 
 def verdict(word, step, reason):
@@ -126,7 +142,8 @@ def once(docker, command, mounts, seconds, took, name):
     """One run of a step (step)."""
     start = time.monotonic()
     try:
-        ran = docker.launch(["timeout", "-s", "KILL", str(seconds + GRACE)] + command, mounts, pids=PIDS, timeout_seconds=seconds)
+        ran = docker.launch(["sh", "-c", WATCH, "watch", "timeout", "-s", "KILL", str(seconds + GRACE)] + command, mounts, pids=PIDS,
+                            timeout_seconds=seconds)
     except MachineFailure:
         raise
     except Refusal:  # Docker.launch's word for a container that ran and was stopped at its time
@@ -134,11 +151,17 @@ def once(docker, command, mounts, seconds, took, name):
     finally:
         if took is not None:
             took[name] = round(took.get(name, 0) + time.monotonic() - start, 1)
-    if ran.oom_killed:
+    if ran.oom_killed or at_its_memory_bound(ran.stderr):
         return None, "stopped at its memory bound"
     if ran.returncode not in (0, 1) and STACK.search(ran.stderr or b""):
         return None, f"its stack overflowed (exit {ran.returncode})"
     return ran, None
+
+
+def at_its_memory_bound(stderr):
+    """Whether the judge's last line on a step's error output (WATCH) says its control group reached its memory bound."""
+    counted = COUNTED.fullmatch(last_line(stderr or b""))
+    return bool(counted) and counted.group(1) not in ("-", "0")
 
 
 def emptied(folder):

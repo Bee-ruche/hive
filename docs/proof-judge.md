@@ -253,7 +253,10 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   - The verdict comes from the second step: refused on its exit code 1 with a last line `REFUSED`; on its exit code 0
     with a last line `ACCEPTED`, a third step must agree before the candidate is accepted. What the first step prints
     counts only when it refuses. Any other
-    ending, and Docker's own failures, are the judge's failure; a step stopped at its time or memory bound, or whose
+    ending, and Docker's own failures, are the judge's failure; a step stopped at its time or memory bound (the
+    memory: Docker's record of the container, or, since that record was once seen missing, the step's control group's
+    own count of it, « oom » in its `memory.events`, which the judge's shell, the container's first process, reads once
+    the step has ended: `run.WATCH`), or whose
     stack overflowed (Lean's or Rust's own words for it), or a compiled module over its bound (written whole, or stopped by
     the full tmpfs it is written in), is a « limit », kept apart from both by the runner, which cannot tell a candidate
     from the canary: the kind refuses a candidate for it, and takes the canary's for the machine's (section 4). A step
