@@ -127,7 +127,7 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   seven codes C1 reads (`cannot_hold`, `duplicate`, `needs_first`, `off_task_request`, `outside_files`, `too_large`,
   `unclear`), how many established members said it on the task, on
   any line, not only the releases C1 counted; `gate`: its copy with a lower goal keeps words the gate refuses in a new
-  line, a link or a line's end; `ids_exhausted`: the project's ids reached its `-9999`, which you report to the
+  line, a link or a control; `ids_exhausted`: the project's ids reached its `-9999`, which you report to the
   architect). These are yours:
   cut them again ("Writing tasks"); a `signalled` one as its codes say (below, "What members signalled"). **Cut the
   `signalled` ones first**, before any task you write because the project is short: no rule will cut them, and the
@@ -244,8 +244,9 @@ writes its `goal`, whatever the published lines do.
   a published line never changes while the tip moves on, and the figures as they are now are the deal's and the
   feed's to give, not the context's. Copy only the published contexts' facts about how to check work: a
   published line the charter contradicts (a pointer it forbids) is no model. Invent nothing. Never a link (the gate
-  refuses `://` in a title or a context), never a text from the code, and plain text on one line: no line's end, no
-  tab, no control or invisible character anywhere in the line (the gate refuses them).
+  refuses `://` in a title or a context), never a text from the code, and plain text: a title on one line; a context
+  may hold line ends and tabs, but no other control nor invisible character, anywhere in the line (the gate refuses
+  them).
 - **A task drawn from an outside source** (the reference's documentation, a paper, a list of problems;
   docs/practices.md, P10): its context quotes the few lines it rests on, word for word, and names where they are (the
   document and its section, never a link); never a bare pointer to a page. Quote only lines that `hive/charter.md`

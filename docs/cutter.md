@@ -413,7 +413,7 @@ within `cutter.changes` lines added or closed:
    the old one as its `parent`, and its context says what was lowered, after the architect's own words.
    A task whose goal is « correct », or already at its floor, is closed and left to the AI cutter (`for_the_cutter`);
    so is one whose lower copy the gate would refuse as a new line (`gate`: its words, which the copy keeps, hold a
-   link or a line's end, say), or when no id is left (`ids_exhausted`: the project's ids reached its `-9999`).
+   link or a control, say), or when no id is left (`ids_exhausted`: the project's ids reached its `-9999`).
    **C1**: so is a stuck task more than half of whose counted failures are releases whose member said the task, not
    its goal, stood in the way (`signalled_failures`, "Signals"): it is closed and left to the AI cutter as
    `signalled`, with how many established members said each such code, and never cut again with a lower goal by rule,
@@ -644,7 +644,8 @@ prints every reason it finds to refuse it, and passes it only if there is none (
 - a published line is compared as JSON (`1`, `1.0` and `true` are three values), and a number that is none (NaN, an
   infinity) is refused;
 - what is published is the file's bytes, which a person, or a model reading the line as text, reads too, so the gate
-  holds them: a line says each key once (a key said twice does not read, in any task file the hive reads); a published
+  holds them: a line the proposal writes, new or closed, says each key once, at any depth (a published line
+  that says one twice still reads, as its last value, so that it stops no reader); a published
   line is kept byte for byte, or, closed, written as `hive cut` writes it (its JSON, as `json.dumps` writes it, with
   `"closed": true`) or as itself with `, "closed": true` just before its last brace; a new line is written as `hive cut`
   writes it: its JSON, its keys in the order it gives them, one space after each comma and colon and none elsewhere, a
@@ -657,10 +658,11 @@ prints every reason it finds to refuse it, and passes it only if there is none (
   (`<project>-<four digits>`, 64 characters at most, so that a marker and a signal can name it), a title of printable characters, files of the project's tip that are not protected
   (a file it says it creates, `creates`, need not be on the tip; it is still not protected), a
   context within `cutter.context_chars`, and options only under names the project's judge or its published tasks
-  already use, each a short plain value; no word of it, key or value, holds a control (a line's end included), a mark
-  that hides text or turns its order (a zero-width character, a bidi override or isolate, a tag), or a lone surrogate,
-  which no UTF-8 writes; and neither its title nor its context holds a link (`://`): a task names a document and its
-  section, never an address;
+  already use, each a short plain value; no word of it, key or value, holds a control (a line's end included, but in
+  its context, which may hold line ends and tabs: the architect's paragraphs), a mark that hides text or turns its
+  order (a zero-width space or direction mark, a bidi override or isolate, a tag; the zero-width non-joiner and joiner,
+  which scripts and emoji write words with, stand), or a lone surrogate, which no UTF-8 writes; and neither its title
+  nor its context holds a link (`://`): a task names a document and its section, never an address;
 - a new task's id is one the published backlog plans, and the task is then that line as it reads, or an id no file
   holds, at most twice `cutter.changes` above the highest id the tasks file and the backlog publish: ids only grow,
   one cut at a time, and a line under `<project>-9999` would leave none for good. A published backlog that cannot be

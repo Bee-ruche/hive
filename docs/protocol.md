@@ -1487,7 +1487,8 @@ cannot measure on the judge's data.
   what guardians may waive depends on a project's judge, and `members.per_guardian` has recommendations of its own
   for a project that names them; `members.most_active` bounds the members without guardians, and has presets.
 - `hive/tasks.jsonl`, beside it, read at the same commit: one task per line, a JSON object that says each key once (a
-  line that says a key twice, at any depth, does not read, and the file is not run): `id` (the project's name, a dash and four
+  line a cut writes is held to it by the gate; a published line that says a key twice reads as its last value, as JSON
+  reads it): `id` (the project's name, a dash and four
   digits: 9999 tasks at most in a project, as many as one plan may list candidates for), `title`, `files` (exact paths, or a
   folder ending with `/`), and optionally `size`, `tier`, `goal`, `options`, `context`, `closed`, and the links
   that make the project's map: `parent` (the task it was cut from), `needs` (the tasks to be done before it) and

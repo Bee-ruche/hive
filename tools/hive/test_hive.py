@@ -7005,6 +7005,10 @@ class TestProjectSettings(Base):
             self.w.set_config(wrong)
             with self.subTest(wrong=wrong), self.assertRaises(hive.HiveError):
                 hive.load_config(path)
+        self.w.set_config({"deal_hours": 1})
+        with self.assertRaises(hive.HiveError) as said:
+            hive.load_config(path)
+        self.assertIn("sets « deal_hours » to 2 at least", str(said.exception), "a project file with 1 is told plainly what to change")
         self.w.set_config({"deal_hours": 6, "grace_hours": 0, "backoff_hours": 1, "members": {"deals_per_day": 1}})
         config = hive.load_config(path)
         self.assertEqual((config["deal_hours"], config["grace_hours"], config["backoff_hours"], config["members"]["deals_per_day"]), (6, 0, 1, 1))
@@ -8525,11 +8529,16 @@ class TestVolunteerSide(Volunteer):
         away = self.w.root / "away.git"
         self.alice.bare.rename(away)
         unreached = ("your fork could not be asked what its branch {branch} holds (it did not answer, or not in time, or its branch moved while "
-                     "it was read): nothing was made or pushed. Run the command again; if it stops so again, stop and tell the user")
-        self.one_line(self.next(), unreached.format(branch="hive/submit/toy-0001"))
+                     "it was read): nothing was made or pushed. Check that your fork still exists on GitHub and that this machine reaches GitHub, "
+                     "then run the command again; if it stops so again, stop and tell the user")
+        missing = ("there is no repository at your fork's address, or none you may read, so its branch {branch} could not be asked: nothing "
+                   "was made or pushed. Your fork may not exist yet, or was renamed or deleted: stop and tell the user, who makes it "
+                   "(docs/join.md, « Set it up once », step 1: gh repo fork <the project's repository> --default-branch-only); then run the "
+                   "command again")
+        self.one_line(self.next(), missing.format(branch="hive/submit/toy-0001"))  # (git is told there is no repository there)
         feed = self.w.feed_file()
         (self.w.state / "feed.json").write_text(json.dumps({**feed, "deals": {}}))
-        self.one_line(self.next(), unreached.format(branch="hive/ready"))
+        self.one_line(self.next(), missing.format(branch="hive/ready"))
         away.rename(self.alice.bare)
         (self.w.state / "feed.json").write_text(json.dumps(feed))
         real = hive.listed_tip
@@ -9306,6 +9315,10 @@ class TestVolunteerSide(Volunteer):
             code, text = self.submit("toy-0001", dealt, "--no-push", *state)
             self.assertEqual((code, self.spoken(text)[0].split()[0]), (0, "NOT-PUSHED"), "the feed still shows the deal: the hive takes it "
                                                                                        "until its run ends the deal")
+        # A feed published before the instant given (12:00, the instant 12:05) shows an older deal of the same task: it is
+        # only older than the new deal, and the clock decides, as without a feed.
+        code, text = self.submit("toy-0001", "2026-11-12T12:05:00Z", "--no-push", *state)
+        self.assertEqual((code, self.spoken(text)[0].split()[0]), (0, "NOT-PUSHED"), text + self.err)
 
     def test_a_clone_cut_short_is_one_a_candidate_is_made_in(self):
         """A session's checkout holds the project's last commit and no older one. The project's history ends there
@@ -18115,12 +18128,25 @@ class TestTheCutGate(unittest.TestCase):
 
     def test_a_line_says_each_key_once(self):
         """A key said twice is read by JSON's readers as its last value, and by a person or a model reading the line as
-        either: such a line is no task's (tasks_of), at any depth, wherever the hive reads a task file."""
-        for line in ('{"id": "toy-0006", "title": "A", "title": "B", "files": ["lib.c"]}',
-                     '{"id": "toy-0006", "title": "A", "files": ["lib.c"], "goal": {"kind": "correct", "kind": "metric"}}'):
-            with self.subTest(line=line), self.assertRaises(ValueError):
-                hive.tasks_of([line], "the proposal")
-        self.assertEqual(list(hive.tasks_of(['{"id": "toy-0006", "title": "A", "files": ["lib.c"]}'], "the proposal")), ["toy-0006"])
+        either. A published line that says one twice still reads, as before (tasks_of: its last value), so that no
+        reader stops on it; a line a proposal writes, new or closed, says each key once, at any depth (lines_refusals)."""
+        twice = ('{"id": "toy-0006", "title": "A", "title": "B", "files": ["lib.c"]}',
+                 '{"id": "toy-0006", "title": "A", "files": ["lib.c"], "goal": {"kind": "correct", "kind": "metric"}}')
+        self.assertEqual(hive.tasks_of([twice[0]], hive.TASKS_FILE)["toy-0006"]["title"], "B", "a published line reads, its last value")
+        self.assertEqual(hive.tasks_of([twice[1]], hive.TASKS_FILE)["toy-0006"]["goal"], {"kind": "metric"})
+        lines = [json.dumps(task) for task in TASKS]
+        published = ("\n".join(lines) + "\n").encode()
+        for line in twice:
+            with self.subTest(line=line):
+                held = ("\n".join([*lines, line]) + "\n").encode()
+                self.assertEqual(hive.lines_refusals(held, held), [], "a published line kept byte for byte, though it says a key twice")
+                refusals = hive.lines_refusals(published, held)
+                self.assertTrue(any("each key once" in refusal for refusal in refusals), refusals)
+        old = lines[0][:-1] + ', "closed": false}'
+        held = ("\n".join([old, *lines[1:]]) + "\n").encode()
+        closing = ("\n".join([old[:-1] + ', "closed": true}', *lines[1:]]) + "\n").encode()
+        self.assertTrue(any("each key once" in r for r in hive.lines_refusals(held, closing)), "closed by its own bytes, « closed » said twice")
+        self.assertEqual(hive.lines_refusals(held, ("\n".join([json.dumps({**TASKS[0], "closed": True}), *lines[1:]]) + "\n").encode()), [])
 
     def test_the_gate_holds_the_files_bytes(self):
         """What is published is the file's bytes (lines_refusals): a published line is kept byte for byte, or closed as
@@ -18162,14 +18188,20 @@ class TestTheCutGate(unittest.TestCase):
         hive.task_line(odd).encode("utf-8")
 
     def test_no_word_of_a_new_task_holds_a_control_a_hidden_mark_or_a_link(self):
-        """Every string of a new line, its keys included (new_task_refusals): no control (a line's end among them), no mark
-        that hides text or turns its order, no lone surrogate (which no UTF-8 writes: the cut that writes the line would
-        stop); and no link in its title or its context. A plain character beyond ASCII, a no-break space, stands."""
+        """Every string of a new line, its keys included (new_task_refusals): no control (a line's end among them, but in
+        its context, which may hold line ends and tabs), no mark that hides text or turns its order, no lone surrogate
+        (which no UTF-8 writes: the cut that writes the line would stop); and no link in its title or its context. A plain
+        character beyond ASCII, a no-break space, the zero-width non-joiner and joiner (U+200C, U+200D) stand."""
         said = "no plain text's"
-        for name, change in (("a line's end in the context", {"context": "one\ntwo"}), ("a tab", {"context": "a\tb"}),
+        for name, change in (("a line's end in the title", {"title": "one\ntwo"}), ("a tab in the title", {"title": "a\tb"}),
+                             ("a carriage return in the context", {"context": "one\r\ntwo"}), ("a vertical tab in the context", {"context": "a\x0bb"}),
+                             ("a line separator in the context", {"context": "a" + chr(0x2028) + "b"}),
                              ("a bidi override", {"context": "abc" + chr(0x202E) + "def"}), ("a zero-width space", {"context": "a" + chr(0x200B) + "b"}),
+                             ("a left-to-right mark", {"context": "a" + chr(0x200E) + "b"}), ("a word joiner", {"context": "a" + chr(0x2060) + "b"}),
+                             ("a byte-order mark", {"context": "a" + chr(0xFEFF) + "b"}),
                              ("a tag", {"context": "a" + chr(0xE0041) + "b"}), ("a lone surrogate", {"context": "a" + chr(0xD800) + "b"}),
                              ("a C1 control", {"context": "a" + chr(0x85) + "b"}), ("in a file's name", {"files": ["lib" + chr(0x7F) + ".c"]}),
+                             ("a line's end in a file's name", {"files": ["lib\n.c"]}),
                              ("in an option's value", {"options": {"unit": "a" + chr(0x2066)}}),
                              ("in a goal's key", {"goal": {**PROVED_GAIN, "x" + chr(0x0): 1}})):
             with self.subTest(name):
@@ -18181,6 +18213,13 @@ class TestTheCutGate(unittest.TestCase):
         self.assertTrue(any("a link" in r for r in hive.new_task_refusals(self.config, "toy-0006", {**self.NEW, "title": "x://y"}, set())))
         plain = {**self.NEW, "title": "f0 : moitié moins de branches", "context": "Écrire « f0 »" + chr(0xA0) + "; voir reference/cJSON.c, section 2."}
         self.assertEqual(hive.new_task_refusals(self.config, "toy-0006", plain, set()), [])
+        for name, change in (("paragraphs in the context", {"context": "First, f0.\n\nThen:\n\t- f1;\n\t- f2."}),
+                             ("joiners in the context", {"context": "mi" + chr(0x200C) + "khaham, " + chr(0x1F469) + chr(0x200D) + chr(0x1F4BB)}),
+                             ("joiners in the title", {"title": "f0 " + chr(0x0915) + chr(0x094D) + chr(0x200D) + " " + chr(0x200C)})):
+            with self.subTest(name):
+                self.assertEqual(hive.new_task_refusals(self.config, "toy-0006", {**self.NEW, **change}, set()), [])
+                line = hive.task_line({**self.NEW, **change})
+                self.assertNotIn("\n", line, "the line JSON writes stays one line")
 
     def test_a_new_tasks_id_is_short_and_grows_within_a_bound(self):
         """A new id is at most ID_CHARS long, so that a marker and a signal can name it; it is at most twice cutter.changes
@@ -24327,7 +24366,7 @@ class TestTheDoctor(Base):
         self.assertIn("deal_hours", keys)
         self.assertNotIn("branch", keys, "a setting the file gives is decided")
         self.assertNotIn("limits.files", keys, "a setting the list recommends nothing for has no line of its own")
-        self.assertIn("deal_hours: How long a member has to push its candidate once a task is dealt to it. Default 3 (least 1, most 168); "
+        self.assertIn("deal_hours: How long a member has to push its candidate once a task is dealt to it. Default 3 (least 2, most 168); "
                       "recommended: trial 3, invitation 3, open 3.", decided)
         self.assertIn("members.only: Null: any account that meets the other rules may work. Default null; recommended: trial (the lead's own "
                       "account), invitation (the accounts the lead invites), open null.", decided)
@@ -26229,7 +26268,7 @@ class TestCuts(Base):
 
     def test_a_cut_is_held_to_its_files_bytes(self):
         """What is published is the files' bytes (lines_refusals): a cut whose lines are not written as the hive writes
-        them is refused by the gate, though the tasks they read as would pass; and a line that says a key twice does not read."""
+        them is refused by the gate, though the tasks they read as would pass; and so is a new line that says a key twice."""
         for clock, text in (("12:00:00", "".join(json.dumps(task, separators=(",", ":")) + "\n" for task in [*CLOSED_FOUR, NEW_SEVEN])),
                             ("12:10:00", task_lines(CLOSED_FOUR) + json.dumps(NEW_SEVEN)[:-1] + ', "title": "Another"}\n')):
             with self.subTest(clock=clock), mock.patch.dict(os.environ, {"HIVE_NOW": f"2026-11-12T{clock}Z"}):
@@ -28465,7 +28504,7 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertEqual((code, self.said(lines, "default-branch")), (0, [("OK", "GitHub's default branch is stable, the branch the project publishes")]))
         self.assertEqual(self.said(lines, "rulesets"), [
             ("OK", "other branches: creation, update and deletion restricted; main: no force-push, no deletion; hive-state: no force-push, no deletion; "
-                   "stable: changed by pull request, its checks required; tags: creation, update, deletion and force-push restricted"),
+                   "stable: changed by pull request, its checks required; tags: creation, update and deletion restricted"),
             ("NOTE", "the bypass lists are not read: GitHub shows them an admin of the repository alone (--network --gh, with the caller's gh "
                      "signed in as one)")], lines)
         for check in ("actions-permissions", "workflow-permissions", "pull-requests"):
@@ -28480,15 +28519,15 @@ class TestTheDoctorAndTheMembers(Base):
                  "main: rules that refuse the run's own pushes apply to it (update): the run writes this branch"),
                 (lambda: self.rules("hive-state", "deletion", "pull_request", number=2), "WRONG", "hive-state: no active ruleset blocks its force-push"),
                 (lambda: self.github.__setitem__("repos/Bee-ruche/toy/rulesets?targets=tag&per_page=100", []), "WRONG",
-                 "no active ruleset restricts the creation, update, deletion, force-push of every tag"),
+                 "no active ruleset restricts the creation, update, deletion of every tag"),
                 (lambda: self.github["repos/Bee-ruche/toy/rulesets/3"]["conditions"]["ref_name"].__setitem__("include", ["refs/tags/v*"]), "WRONG",
-                 "no active ruleset restricts the creation, update, deletion, force-push of every tag (one restricts some of them only)"),
+                 "no active ruleset restricts the creation, update, deletion of every tag (one restricts some of them only)"),
                 # (a tag's name may hold a /: refs/tags/* takes none of those)
                 (lambda: self.github["repos/Bee-ruche/toy/rulesets/3"]["conditions"]["ref_name"].__setitem__("include", ["refs/tags/*"]), "WRONG",
                  "(one restricts some of them only)"),
-                # (the tags' ruleset a project set before: its creation alone; settings.sh run again adds the three others)
+                # (the tags' ruleset a project set before: its creation alone; settings.sh run again adds the two others)
                 (lambda: self.github["repos/Bee-ruche/toy/rulesets/3"].__setitem__("rules", [{"type": "creation"}]), "WRONG",
-                 "no active ruleset restricts the update, deletion, force-push of every tag (settings.sh's \"hive: tags\" restricts all four: a project it "
+                 "no active ruleset restricts the update, deletion of every tag (settings.sh's \"hive: tags\" restricts all three: a project it "
                  "set before, with the creation alone, runs it again)"),
                 # (no rule on the published branch at all: the run's own token, as any account that writes, pushes it)
                 (lambda: self.rules("stable", "deletion", number=4), "WRONG",
@@ -28539,6 +28578,32 @@ class TestTheDoctorAndTheMembers(Base):
         code, lines = self.run_doctor("--network")
         self.assertEqual(self.said(lines, "rulesets")[0][0], "CANNOT", lines)
         self.assertIn("(the branches: other branches: creation, update and deletion restricted", self.said(lines, "rulesets")[0][1])
+        # (the names read as GitHub takes them: a bare name as refs/heads/..., ~DEFAULT_BRANCH as the published branch
+        # while GitHub's default branch is it; then compared with the hive's own)
+        self.as_settings_sets_them()
+        self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["~DEFAULT_BRANCH", "main", "refs/heads/hive-state",
+                                                                                              "publish/*", "refs/heads/cutter/*"]
+        code, lines = self.run_doctor("--network")
+        self.assertEqual((code, self.said(lines, "rulesets")[0][0]), (0, "OK"), lines)
+
+    def test_a_rulesets_branches_are_read_as_github_takes_them(self):
+        """ruleset_whole: a bare name is refs/heads/<name>, and ~DEFAULT_BRANCH the published branch where the default
+        branch is it (the caller says so), before each is compared with the hive's own; anything else left out is said."""
+        known = {f"refs/heads/{name}" for name in ("stable", "main", "hive-state")} | {f"refs/heads/{p}" for p in hive.OTHER_BRANCH_LEFT_OUT}
+
+        def ruleset(include, exclude):
+            return {"conditions": {"ref_name": {"include": include, "exclude": exclude}}}
+        for include, exclude in ((["~ALL"], ["refs/heads/stable", "refs/heads/main", "refs/heads/hive-state"]),
+                                 (["~ALL"], ["stable", "main", "hive-state", "publish/*", "hive-own/**"]),
+                                 (["refs/heads/**"], ["~DEFAULT_BRANCH", "refs/heads/main", "hive-state"]),
+                                 (["**"], ["refs/heads/stable"])):
+            with self.subTest(include=include, exclude=exclude):
+                self.assertEqual(hive.ruleset_whole(ruleset(include, exclude), known, "stable"), (True, ""))
+        self.assertEqual(hive.ruleset_whole(ruleset(["~ALL"], ["~DEFAULT_BRANCH", "main"]), known),
+                         (False, "leaves out ~DEFAULT_BRANCH too"), "the default branch is not the published one: never taken for it")
+        self.assertEqual(hive.ruleset_whole(ruleset(["~ALL"], ["main", "dev/**"]), known, "stable"), (False, "leaves out dev/** too"))
+        self.assertEqual(hive.ruleset_whole(ruleset(["refs/heads/*"], []), known, "stable"), (False, "names some branches only (refs/heads/*)"))
+        self.assertEqual(hive.ruleset_whole(ruleset(["~ALL"], [3]), known, "stable"), (None, "its branches could not be read"))
 
     def test_with_gh_the_settings_an_admin_sees_are_read(self):
         # (--gh: the caller's own gh, its account; the doctor reads no token. GitHub shows the Actions settings and the bypass
@@ -39856,7 +39921,7 @@ if bare == repo and method == "GET":''')
         """Step 6 compares the two branches on GitHub: the hive's branch behind the published one is moved forward, never
         forced; one that holds it already (ahead of it, as once the hive has accepted work) is left as it is, so that a launch
         run again goes on; one that has diverged stops it, with the mend. A tags' ruleset an earlier launch set (creation
-        alone) is set again with the three others, never a stop."""
+        alone) is set again with the two others, never a stop."""
         state = self.github()
         state["not_forward"] = True
         self.github(state)

@@ -244,7 +244,7 @@ else
   echo "       settings.sh alone to see what it would replace):"
   echo "       « hive: other branches » (every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/*,"
   echo "       hive-own/** and hive-pr/**: creation, update and deletion restricted; bypass: Repository admin), « hive: the hive's branches »"
-  echo "       ($branch and hive-state: no force-push, no deletion), « hive: tags » (creation, update, deletion and force-push"
+  echo "       ($branch and hive-state: no force-push, no deletion), « hive: tags » (creation, update and deletion"
   echo "       restricted; bypass: Repository admin), « hive: the published branch » ($published: by pull request, no deletion,"
   echo "       no force-push, no bypass)"
   echo "     - the Actions settings read, not changed"

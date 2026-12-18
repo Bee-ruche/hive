@@ -2402,6 +2402,12 @@ mkdir -p "$HOME/.hive/locks/Bee-ruche/toy" && echo $$ > "$HOME/.hive/locks/Bee-r
 launch hive next --project Bee-ruche/toy --login alice
 check "refused: a young lock held, its folder named and what to do said" eval \
   'refused 2 "another run of local.sh is going on this project (process $$, for 2 minute(s); its lock is $HOME/.hive/locks/Bee-ruche/toy): wait for it to end, then run the command again. If no run of local.sh is going on this machine, remove that folder" && nothing_ran'
+# (Its numbers read in base 10, whatever zeros lead them; and a stop this early, before the sandbox's functions are
+# defined, says its one line and nothing else: no « command not found » as the launcher leaves.)
+printf '0%s\n' "$$" > "$HOME/.hive/locks/Bee-ruche/toy/pid" && printf '00%s\n' $(( $(date -u +%s) - 120 )) > "$HOME/.hive/locks/Bee-ruche/toy/since"
+launch hive next --project Bee-ruche/toy --login alice
+check "refused: a lock whose numbers begin with zeros read in base 10, and no other line as the launcher leaves" eval \
+  'refused 2 "another run of local.sh is going on this project (process $$, for 2 minute(s);" && nothing_ran && ! printf "%s\n" "$ERR" | grep -q "command not found"'
 rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
 # The gates a killed launcher of this install left running: removed by the next run that starts its own, a gate whose
 # launcher still runs left; and the temporaries a killed launcher left, older than a day, removed, a younger one kept.
@@ -2410,16 +2416,19 @@ for c in "hive-egress-999999-1" "hive-egress-$$-2"; do
   echo created > "$STUB_DIR/container.$c"; printf '%s' "$c" | sha256sum | cut -c1-64 > "$STUB_DIR/id.$c"
   printf '%s\n' hive.role=egress "hive.install=$TOKEN_NOW" > "$STUB_DIR/labels.$c"
 done
-mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/.toy.old1"
+mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted"
 touch "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/.out.young1"
-touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/.toy.old1"
+touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" \
+  "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted"
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 DEAD_GATE=$(printf '%s' hive-egress-999999-1 | sha256sum | cut -c1-64)
 check "a gate a killed launcher left removed, one whose launcher runs left" eval \
   '[ "$CODE" -eq 0 ] && grep -qx "rm -f $DEAD_GATE" "$STUB_DIR/calls" && [ ! -e "$STUB_DIR/container.hive-egress-999999-1" ] && [ -e "$STUB_DIR/container.hive-egress-$$-2" ]'
-check "a killed launcher's temporaries older than a day removed, a younger one kept" eval \
+check "a killed launcher's temporaries older than a day removed, a younger one kept, and the lock of a project whose name begins with a dot kept" eval \
   '[ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
-   && [ ! -e "$HOME/.hive/locks/Bee-ruche/.toy.old1" ] && [ -e "$HOME/.hive/.out.young1" ]'
+   && [ ! -e "$HOME/.hive/locks/Bee-ruche/+toy.old1" ] && [ ! -e "$HOME/.hive/locks/+builder.old1" ] && [ -e "$HOME/.hive/.out.young1" ] \
+   && [ -d "$HOME/.hive/locks/Bee-ruche/.dotted" ]'
+rmdir "$HOME/.hive/locks/Bee-ruche/.dotted"
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$HOME/.hive/.out.young1"
 # Docker reads a mount's words as fields separated by commas: a home whose path holds one is refused, with what to do.
 mkdir -p "$T/com,ma"
@@ -2661,6 +2670,21 @@ launch "${SANDBOX[@]}"
 check "the project's build: a builder made with no bounds removed, then made again with them" eval \
   '[ "$CODE" -eq 0 ] && [ "$(grep -n "^buildx rm hive-project-builder$" "$STUB_DIR/calls" | cut -d: -f1)" -lt "$(grep -n -x "$BOUNDED_CREATE" "$STUB_DIR/calls" | cut -d: -f1)" ] \
    && grep -q "^build --progress=plain --builder hive-project-builder " "$STUB_DIR/calls"'
+check "the project's build: the lock all projects share over the builder given back" eval '[ ! -e "$HOME/.hive/locks/.builder" ]'
+# A builder with bounds of other values (another launcher's choice): left as it is, built in, never removed. A lock over
+# the builder whose process has ended: taken over.
+printf '%s' 'cpu-period="100000" cpu-quota="400000" memory="8g" memory-swap="8g"' > "$HOME/.hive/docker-config/buildx-hive-project-builder.opts"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "the project's build: a builder bounded otherwise left as it is, and built in" eval \
+  '[ "$CODE" -eq 0 ] && ! grep -q "^buildx create\|^buildx rm" "$STUB_DIR/calls" && ! printf "%s\n" "$OUT" | grep -q "^LOCAL builder-unbounded" \
+   && grep -q "^build --progress=plain --builder hive-project-builder " "$STUB_DIR/calls"'
+: > "$HOME/.hive/docker-config/buildx-hive-project-builder.opts"
+mkdir -p "$HOME/.hive/locks/.builder" && sh -c 'echo $$ > "$1/pid"' sh "$HOME/.hive/locks/.builder"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "the project's build: a lock over the builder whose process has ended taken over, then given back" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "buildx rm hive-project-builder" "$STUB_DIR/calls" && grep -qx "$BOUNDED_CREATE" "$STUB_DIR/calls" && [ ! -e "$HOME/.hive/locks/.builder" ]'
 rm -f "$HOME/.hive/docker-config/buildx-hive-project-builder" "$HOME/.hive/docker-config/buildx-hive-project-builder.opts"
 STUB_BUILDX_NO_OPTS=1 launch "${SANDBOX[@]}"
 UNBOUNDED_SAID="LOCAL builder-unbounded: this Docker's buildx sets no bound on the processors and memory of the builder of the projects' images (a newer Docker may): the project's image is built without one"

@@ -23,7 +23,7 @@
 #     bypass list (a personal repository's bypass list takes roles alone);
 #   - « hive: the hive's branches »: the hive's branch and hive-state, no force-push, no deletion (the run writes them);
 #   - « hive: tags »: the creation, update and deletion of tags restricted, the Repository admin role in its
-#     bypass list (a project set before by this script, with the creation alone, has the three others added);
+#     bypass list (a project set before by this script, with the creation alone, has the two others added);
 #   - « hive: the published branch »: a pull request to change it, the judge check required once it has run there
 #     (until then, the command to run again later is printed), no deletion, no force-push, and no bypass: the owner
 #     merges their own pull requests plainly (docs/architect.md, section 6);
@@ -172,7 +172,7 @@ expect_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$br
 expect_B="$B|branch|active|$(sorted "refs/heads/$branch" refs/heads/hive-state)||deletion,non_fast_forward|||"
 expect_C="$C|tag|active|~ALL||creation,deletion,update|RepositoryRole:5:always||"
 # (The tags' ruleset as this script set it before it restricted their updates and deletions: what a project
-# set then holds, which a run of this one, a launch's included, sets again with the three added.)
+# set then holds, which a run of this one, a launch's included, sets again with the two added.)
 before_C="$C|tag|active|~ALL||creation|RepositoryRole:5:always||"
 expect_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request ${required:+required_status_checks})||${required:+strict=$strict:create=false:$check@$app}|dismiss_stale_reviews_on_push=false;require_code_owner_review=false;require_last_push_approval=false;required_approving_review_count=0;required_review_thread_resolution=false;reviewers=0;merges=$methods"
 # (The published branch's ruleset as this script sets it before its check has run: what a launch finds there between its
@@ -199,7 +199,7 @@ for one in A B C D; do
   case "$one" in
     A) echo "      every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/*, hive-own/** and hive-pr/** (the architect's guide's own pull requests): creation, update and deletion restricted; bypass: Repository admin. (An account with the write role passes none of these, but pushes the branches left out, $branch and hive-state, and merges its own pull requests into $published, its workflows included, once their check is green: give that role only to whom you trust as yourself)" ;;
     B) echo "      $branch and hive-state: no force-push, no deletion; no bypass" ;;
-    C) echo "      every tag: creation, update, deletion and force-push restricted; bypass: Repository admin" ;;
+    C) echo "      every tag: creation, update and deletion restricted; bypass: Repository admin" ;;
     D) echo "      $published: changed by pull request (no approval asked), no deletion, no force-push; no bypass: you merge your own pull requests plainly"
        if [ -n "$kept" ] && [ "$app" = any ]; then echo "      the check \"$check\" still required, from any source (it was already)"
        elif [ -n "$kept" ]; then echo "      the check \"$check\" still required (it was already)"

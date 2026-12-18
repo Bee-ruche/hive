@@ -927,6 +927,10 @@ def config_of(raw, path, repository=None):
     alone = one_account_alone(config)
     for key, least in (("deal_hours", WORK_MARGIN_HOURS + 1), ("grace_hours", 0), ("backoff_hours", 0 if alone else 1)):
         if type(config[key]) is not int or not least <= config[key] <= BACKOFF_MAX_HOURS:
+            if key == "deal_hours" and type(config[key]) is int and 0 < config[key] < least:
+                raise HiveError(f"{path}: deal_hours: {config[key]} is too short now, since a worker starts on a deal only with "
+                                f"{WORK_MARGIN_HOURS} hour(s) left: the project's architect sets « deal_hours » to {least} at least "
+                                f"(a whole number of hours, from {least} to {BACKOFF_MAX_HOURS}) in {PROJECT_FILE} and publishes it")
             raise HiveError(f"{path}: {key}: a whole number of hours, from {least} to {BACKOFF_MAX_HOURS}")
     # What the project takes from one candidate and what a run spends (limits): whole numbers, from 1 to the most the
     # hive takes for each (LIMITS_MOST: what its machine and its workflow carry), and the files a candidate may leave
@@ -1495,9 +1499,10 @@ def load_tasks(path):
 
 
 def one_key_once(pairs):
-    """An object of a task's line (tasks_of's object_pairs_hook): each key once. A key said twice is read by JSON's
-    readers as its last value, and by a person, or a model reading the line as text, as either: a line that says two
-    things is no task's (ValueError, as any line that does not read)."""
+    """An object of a line a proposal writes (lines_refusals' object_pairs_hook): each key once. A key said twice is
+    read by JSON's readers as its last value, and by a person, or a model reading the line as text, as either: a line
+    that says two things is refused (ValueError). A published line is read as before (tasks_of: the last value), so
+    that one the gate let through once stops no reader."""
     keys = [key for key, _ in pairs]
     if len(set(keys)) != len(keys):
         raise ValueError("a key said twice in one object")
@@ -1507,12 +1512,13 @@ def one_key_once(pairs):
 def tasks_of(lines, path):
     """The project's tasks (JSON lines, trusted, read beside its settings: hive/tasks.jsonl): id, title, files, and
     optionally size, tier, goal, options, closed, and « creates »: those of its files the task is to create, which the
-    project's tip need not hold yet (created_files), each one of its own « files », a file and not a folder, once. An
-    object that says a key twice does not read (one_key_once)."""
+    project's tip need not hold yet (created_files), each one of its own « files », a file and not a folder, once. A
+    key said twice reads as its last value, as JSON's readers read it: a published line stops no reader; a line a
+    proposal writes is held to each key once by the gate (lines_refusals)."""
     tasks = {}
     for number, line in enumerate(lines, 1):
         if line.strip():
-            task = json.loads(line, object_pairs_hook=one_key_once)
+            task = json.loads(line)
             if not (isinstance(task, dict) and isinstance(task.get("id"), str) and TASK_ID.match(task["id"])):
                 raise HiveError(f"{path}:{number}: a task needs an id like project-0001")
             files = task.get("files")
@@ -8340,13 +8346,18 @@ NEW_TASK_KEYS = ("id", "title", "files", "size", "tier", "goal", "options", "con
 OPTION_CHARS = 200  # the longest value an option of a new task may give
 LINE_SLACK = 8192  # what a new task's line may weigh beyond its context
 # What no word of a new task holds (new_task_refusals), by code point: the controls (C0, DEL, C1: a line's end among
-# them), the marks that hide text or turn its order (zero-width ones, the line and paragraph separators, the bidi
-# embeddings, overrides and isolates, the invisible operators, the byte-order mark, the interlinear annotations, the
-# tags), and the lone surrogates, which no UTF-8 encodes. Code points, not Unicode's categories: the gate says the same
-# whichever Python reads the line.
-HIDDEN_RANGES = ((0x0000, 0x001F), (0x007F, 0x009F), (0x200B, 0x200F), (0x2028, 0x202E), (0x2060, 0x2064), (0x2066, 0x2069),
-                 (0xD800, 0xDFFF), (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0xE0000, 0xE007F))
+# them), the marks that hide text or turn its order (the zero-width space and the left-to-right and right-to-left
+# marks, the line and paragraph separators, the bidi embeddings, overrides and isolates, the invisible operators, the
+# byte-order mark, the interlinear annotations, the tags), and the lone surrogates, which no UTF-8 encodes. The
+# zero-width non-joiner and joiner (U+200C, U+200D) are not among them: scripts of the world, and emoji, write words
+# with them. A task's context alone may hold a line's end (LF) and a tab (CONTEXT_BREAKS): it is the architect's
+# paragraphs, which JSON writes on the task's one line as \n and \t; its title, and every other word, stays on one
+# line. Code points, not Unicode's categories: the gate says the same whichever Python reads the line.
+HIDDEN_RANGES = ((0x0000, 0x001F), (0x007F, 0x009F), (0x200B, 0x200B), (0x200E, 0x200F), (0x2028, 0x202E), (0x2060, 0x2064),
+                 (0x2066, 0x2069), (0xD800, 0xDFFF), (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0xE0000, 0xE007F))
 HIDDEN = re.compile("[" + "".join(f"{chr(low)}-{chr(high)}" for low, high in HIDDEN_RANGES) + "]")
+CONTEXT_BREAKS = (chr(0x0A), chr(0x09))  # what a task's context may hold beside plain text (HIDDEN): a line's end, a tab
+JOINERS = (chr(0x200C), chr(0x200D))  # the zero-width non-joiner and joiner: plain text's (HIDDEN), a title's too
 LINK = "://"  # a link's mark: a context or a title holds none (a volunteer's agent follows no address a task gives)
 
 
@@ -8409,6 +8420,12 @@ def lines_refusals(published, proposed, closing=True):
             continue
         task = json.loads(line)
         old = kept.get(task["id"])
+        if line != old:  # (a line the proposal writes, new or closed: each key once, at any depth; a published one is kept as it reads)
+            try:
+                json.loads(line, object_pairs_hook=one_key_once)
+            except ValueError:
+                refusals.append(f"{task['id']}: a line the proposal writes says each key once, at any depth")
+                continue
         if old is not None:
             closed, brace = json.loads(old), old.rfind("}")  # (the published line's own bytes, closed: its end kept, or its spaces dropped)
             forms = line_forms({**closed, "closed": True}) | {old[:brace] + ', "closed": true' + old[brace:], old[:brace] + ', "closed": true}'}
@@ -8526,11 +8543,15 @@ def new_task_refusals(config, task_id, task, known_options):
         refusals.append(f"{task_id}: a new task's id is the project's own: {config['project']}-<four digits>, {ID_CHARS} characters at most")
     if "closed" in task:
         refusals.append(f"{task_id}: a new task is open")
-    if any(HIDDEN.search(text) for text in strings_in(task)):
+    context = task.get("context")  # (its line ends and tabs taken out first: CONTEXT_BREAKS; a context that is no string, read as any value)
+    words = strings_in({key: value for key, value in task.items() if key != "context"}) + (
+        ["".join(c for c in context if c not in CONTEXT_BREAKS)] if isinstance(context, str) else strings_in(context))
+    if any(HIDDEN.search(text) for text in words):
         refusals.append(f"{task_id}: a character that is no plain text's (a control, a line's end, a mark that hides text or turns its "
-                        "order, a lone surrogate), in a key or a value: every word of a task is plain text, on its one line")
+                        "order, a lone surrogate), in a key or a value: every word of a task is plain text, on its one line, but its "
+                        "context, which may hold line ends and tabs")
     title = task.get("title")
-    if not (isinstance(title, str) and title.strip() and len(title) <= TITLE_CHARS and title.isprintable()):
+    if not (isinstance(title, str) and title.strip() and len(title) <= TITLE_CHARS and "".join(c for c in title if c not in JOINERS).isprintable()):
         refusals.append(f"{task_id}: title: a sentence of printable characters, {TITLE_CHARS} at most")
     if not (isinstance(task.get("context", ""), str) and len(task.get("context", "")) <= cutter["context_chars"]):
         refusals.append(f"{task_id}: context: {cutter['context_chars']} characters at most (cutter.context_chars)")
@@ -14168,7 +14189,7 @@ def doctor_repository(out, seen):
         for check in actions:
             out.say("CANNOT", check, "the settings do not load")
         return
-    doctor_branch_rules(out, seen, repository, published, fix)
+    doctor_branch_rules(out, seen, repository, published, fix, default)
     doctor_actions(out, seen, repository, fix)
 
 
@@ -14197,19 +14218,27 @@ def rule_word(rule):
     return "force-push" if rule == "non_fast_forward" else rule
 
 
-def ruleset_whole(ruleset, known):
+def ruleset_whole(ruleset, known, published=None):
     """Whether a ruleset (GitHub's answer about it) covers every branch but some of `known` (full names and patterns,
-    compared as written), as settings.sh's « hive: other branches » does: (True, ""); (False, why) when it names some
-    branches only (no ~ALL, nor refs/heads/**) or leaves out another one too; (None, why) when its branches do not read."""
+    refs/heads/...), as settings.sh's « hive: other branches » does: (True, ""); (False, why) when it names some
+    branches only (no ~ALL, nor refs/heads/**) or leaves out another one too; (None, why) when its branches do not read.
+    Each name is read as GitHub takes it before it is compared: a bare one (x) as refs/heads/x, and ~DEFAULT_BRANCH as
+    the published branch's own name where `published` names it (the repository's default branch is the published one:
+    doctor_repository's default-branch line holds it so), and as itself otherwise."""
     conditions = ruleset.get("conditions") if isinstance(ruleset, dict) else None
     names = conditions.get("ref_name") if isinstance(conditions, dict) else None
     include = (names.get("include") or []) if isinstance(names, dict) else None
     exclude = (names.get("exclude") or []) if isinstance(names, dict) else None
     if not isinstance(include, list) or not isinstance(exclude, list) or not all(isinstance(p, str) for p in include + exclude):
         return None, "its branches could not be read"
-    if "~ALL" not in include and "refs/heads/**" not in include:
+
+    def full(pattern):
+        if pattern == "~DEFAULT_BRANCH" and published:
+            return f"refs/heads/{published}"
+        return pattern if pattern.startswith(("refs/", "~")) else f"refs/heads/{pattern}"
+    if "~ALL" not in include and "refs/heads/**" not in map(full, include):
         return False, "names some branches only (" + ", ".join(safe_text(p, 60) for p in include[:5]) + ")"
-    extra = sorted({p for p in exclude if p not in known})
+    extra = sorted({p for p in exclude if full(p) not in known})
     if extra:
         return False, "leaves out " + ", ".join(safe_text(p, 60) for p in extra[:5]) + (" and more" if len(extra) > 5 else "") + " too"
     return True, ""
@@ -14225,7 +14254,7 @@ def bypass_beyond(actors, admins):
         actor.get("actor_type") == "RepositoryRole" and actor.get("actor_id") == 5)))])
 
 
-def doctor_branch_rules(out, seen, repository, published, fix):
+def doctor_branch_rules(out, seen, repository, published, fix, default=None):
     """The rulesets line of doctor_repository: what GitHub applies to each branch the hive names, to any other branch
     (each ruleset that restricts it read: it must take every branch, and leave out none but the hive's own) and to tags
     (their creation, update and deletion, on every tag); with --gh, the bypass lists (a guard held only by
@@ -14260,7 +14289,7 @@ def doctor_branch_rules(out, seen, repository, published, fix):
     known = {f"refs/heads/{name}" for name in (published, branch, STATE_BRANCH)} | {f"refs/heads/{pattern}" for pattern in OTHER_BRANCH_LEFT_OUT}
     lacking, partial, unread = [], {}, []
     for rule in OTHER_BRANCH_RULES:
-        verdicts = {number: ruleset_whole(ruleset(number), known) for number in holders("other", rule)}
+        verdicts = {number: ruleset_whole(ruleset(number), known, published if default == published else None) for number in holders("other", rule)}
         whole = [number for number, (fine, _) in verdicts.items() if fine]
         if not verdicts:
             lacking.append(rule)
@@ -14339,15 +14368,15 @@ def doctor_branch_rules(out, seen, repository, published, fix):
     if listed is None:
         pass
     elif not missing_tags:
-        said.append("tags: creation, update, deletion and force-push restricted")
+        said.append("tags: creation, update and deletion restricted")
         guards += [(f"the {rule_word(rule)} of tags", on_tags[rule], True) for rule in TAG_RULES]
     elif unread_tags or len(active) > RULESETS_READ_MOST:
         cannot.append(f"the rulesets on tags could not all be read ({len(active)} active, {RULESETS_READ_MOST} read at most): whether one restricts "
-                      "the creation, update, deletion and force-push of every tag is not known")
+                      "the creation, update and deletion of every tag is not known")
     else:
         wrong.append(f"no active ruleset restricts the {', '.join(rule_word(rule) for rule in missing_tags)} of every tag"
                      + (" (one restricts some of them only)" if partial_tags else "")
-                     + " (settings.sh's « hive: tags » restricts all four: a project it set before, with the creation alone, runs it again)")
+                     + " (settings.sh's « hive: tags » restricts all three: a project it set before, with the creation alone, runs it again)")
     beyond = {}
     if seen.gh:
         # (a guard holds where one ruleset that holds it may be bypassed by none but whom it allows: GitHub applies them all)
@@ -18725,11 +18754,25 @@ def project_address(repository, given=None):
     return given or address
 
 
+class NoRepository(HiveError):
+    """git asked a repository and was told there is none at that address (listed_tip): no such repository, or none this
+    machine's credentials may see. Told apart from a repository that did not answer: a fork not made yet is the
+    common case (FORK_MISSING)."""
+
+
+# What git says when the address names no repository it may read (GitHub over https and ssh, a path on this machine):
+# read to tell the case apart, never repeated (git's own words may quote what the address holds).
+NO_REPOSITORY = re.compile(r"repository not found|repository '[^'\n]*' not found|does not appear to be a git repository", re.I)
+
+
 def listed_tip(clone, address, branch):
     """The commit a branch is at, as the repository at `address` says it now, or None if it lists no such branch. git
     lists a remote's references by the end of their names: the branch is the one of exactly that name. A repository
-    that cannot be asked (git failing, or not within its time) is no answer: HiveError, never « no such branch »."""
-    listed = clone.git("ls-remote", address, f"refs/heads/{branch}", to=address, timeout=60)
+    that cannot be asked (git failing, or not within its time) is no answer: HiveError, never « no such branch »; one
+    that git is told does not exist there, NoRepository."""
+    listed = clone.git("ls-remote", address, f"refs/heads/{branch}", to=address, timeout=60, check=False)
+    if listed.returncode != 0:
+        raise (NoRepository if NO_REPOSITORY.search(listed.stderr or "") else HiveError)(f"git ls-remote failed ({listed.returncode})")
     tips = [line.split("\t")[0] for line in listed.stdout.splitlines() if line.split("\t")[1:] == [f"refs/heads/{branch}"]]
     return tips[0] if len(tips) == 1 and is_sha(tips[0]) else None
 
@@ -20427,7 +20470,12 @@ def feed_family(feed, task_id):
 
 
 FORK_UNREAD = ("your fork could not be asked what its branch {branch} holds (it did not answer, or not in time, or its branch moved "
-               "while it was read): nothing was made or pushed. Run the command again; if it stops so again, stop and tell the user")
+               "while it was read): nothing was made or pushed. Check that your fork still exists on GitHub and that this machine "
+               "reaches GitHub, then run the command again; if it stops so again, stop and tell the user")
+FORK_MISSING = ("there is no repository at your fork's address, or none you may read, so its branch {branch} could not be asked: "
+                "nothing was made or pushed. Your fork may not exist yet, or was renamed or deleted: stop and tell the user, who makes "
+                "it (docs/join.md, « Set it up once », step 1: gh repo fork <the project's repository> --default-branch-only); then run "
+                "the command again")
 
 
 def fork_tip(clone, url, branch):
@@ -20436,7 +20484,8 @@ def fork_tip(clone, url, branch):
     the branch is at, and the commit is then fetched if the clone lacks it, and read by that id, as bytes this tool
     hashes (Objects): no reference of the clone is read, and none is written. What the commit holds is data.
     A fork that cannot be asked, or whose listed commit could not be fetched, is told from a fork that holds no such
-    branch: the command stops (FORK_UNREAD), and nothing is taken for absent that was not read."""
+    branch: the command stops (FORK_UNREAD; FORK_MISSING where git is told there is no repository there, a fork not
+    made yet), and nothing is taken for absent that was not read."""
     branch = fork_branch(branch)
     try:
         sha = listed_tip(clone, url, branch)
@@ -20445,6 +20494,8 @@ def fork_tip(clone, url, branch):
                       timeout=300)
     except NotPlain:
         raise
+    except NoRepository:
+        raise HiveError(FORK_MISSING.format(branch=branch)) from None
     except HiveError:
         raise HiveError(FORK_UNREAD.format(branch=branch)) from None
     if sha is None:
@@ -21235,10 +21286,12 @@ def deal_holds(args, config, task):
     or pushed. With --state, where its feed reads and is this project's, the feed decides: this member's deal of this
     task at that instant is the deal, live as the feed was published, and is taken whatever this machine's clock says
     (the hive takes a candidate of a live deal until its run ends the deal); one at another instant says the instant
-    given is not the deal's; a feed published after that instant that shows no such deal says the deal is over, or never
-    was. Without such a feed, by this machine's clock: an instant still to come (beyond DEAL_CLOCK_MINUTES) is no deal's,
-    and a deal whose time (the project's deal_hours, as its settings say now) and grace are past is one the hive has
-    ended, or ends at its next run. The feed is believed for ids and instants alone."""
+    given is not the deal's, unless the feed was published before the instant given (the task dealt to the member again
+    since: the feed is only older than the new deal, and the clock decides, as below); a feed published after that
+    instant that shows no such deal says the deal is over, or never was. Without such a feed, by this machine's clock:
+    an instant still to come (beyond DEAL_CLOCK_MINUTES) is no deal's, and a deal whose time (the project's deal_hours,
+    as its settings say now) and grace are past is one the hive has ended, or ends at its next run. The feed is
+    believed for ids and instants alone."""
     feed = None
     if getattr(args, "state", None) is not None:
         status, read = read_untrusted(Path(args.state) / "feed.json", STATE_BYTES)
@@ -21248,12 +21301,13 @@ def deal_holds(args, config, task):
     dealt = parse_iso(args.deal)
     if feed is not None:
         deal, _ = my_deal(feed, args.login)
-        if deal is not None and deal["task"] == task["id"]:
-            if deal["at"] != args.deal:
-                raise HiveError(f"--deal: the hive's feed shows your deal of task {task['id']} at {deal['at']}, not at the instant given: give "
-                                "the instant next printed after DEAL. Nothing was made or pushed")
-            return
         published = instant(feed.get("generated_at"))
+        older = published is not None and published < dealt  # (a feed published before the instant given: it cannot show that deal yet)
+        if deal is not None and deal["task"] == task["id"] and deal["at"] == args.deal:
+            return
+        if deal is not None and deal["task"] == task["id"] and not older:
+            raise HiveError(f"--deal: the hive's feed shows your deal of task {task['id']} at {deal['at']}, not at the instant given: give "
+                            "the instant next printed after DEAL. Nothing was made or pushed")
         if published is not None and published > dealt:
             raise HiveError(f"the hive's feed, published after that instant, shows no deal of yours for task {task['id']} at it: the deal is "
                             "over, or --deal is not the instant next printed after DEAL. Nothing was made or pushed: run next again")

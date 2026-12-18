@@ -44,6 +44,7 @@
 #   made-in-sandbox/<owner>/<name>/ what a sandbox command made, so named, below the root (protected_aside)
 #   push/<owner>/<name>.git        this launcher's store: the only place this machine's git fetches into and pushes from
 #   locks/<owner>/<name>           one run at a time for a project
+#   locks/.builder                 the builder of the projects' images removed or made by one launcher at a time (builder_lock)
 #   quarantine/<owner>/<name>/     a clone moved aside whole, where a file could not be moved out of it (quarantine_clone)
 #   docker-config/                 Docker's settings for a project's build: none of the user's sign-ins (build_settings)
 #
@@ -563,6 +564,7 @@ EGRESS="hive-egress-$$-$RANDOM"  # the gate's container, this run's own
 PUSHED_NOW="" GATE_UP="" EMPTY_ON_EXIT="" COPY="" LOCKED="" FETCHER="" SANDBOXING="" SANDBOX_DOG="" SAID="" LISTED="" BUILD_FILE="" BUILD_OUT="" BUILD_KEPT=""
 SAME="" ASIDE_LINES="" PUT_BACK_PENDING="" LEAVE_MODE=tip KEPT="" STAGE="" RECORD_COPY="" TIP=""
 SANDBOX_DISK="" DISK_FILE="" OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE="" CODE_FILE="" CUT_FILE=""  # (the sandbox's output and disk: close_output, disk_watch)
+BUILDER_LOCKED=""  # (the lock all projects share over their builder: builder_lock)
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
 leave() {
   # The tip's files named as an agent's instructions, put back for a command that then ended before they were set aside
@@ -580,7 +582,7 @@ leave() {
   if [ -n "$SANDBOXING" ]; then
     if ! ( remove_sandbox_container "$SANDBOXING" || true ) >/dev/null 2>&1; then PUT_BACK_PENDING="" unremoved=1; fi
   fi
-  close_output
+  [ -z "$OUTPUT_OPEN" ] || close_output leaving  # (as the watchers: open only once sandbox_run, defined below, ran; an early stop calls none)
   if [ -n "$unremoved" ]; then
     printf 'hive: STOP: the sandbox'"'"'s container (%s) could not be removed as the launcher left: the clone (%s) may still be written to. Read nothing of the clone and run nothing more: tell the user\n' "$SANDBOXING" "$CLONE" >&2
   fi
@@ -606,6 +608,7 @@ leave() {
   [ -z "$LISTED" ] || rm -f "$LISTED" "$LISTED.tip"
   [ -z "$SAID" ] || rm -f "$SAID"
   [ -z "$LOCKED" ] || rm -rf "$LOCK"
+  [ -z "$BUILDER_LOCKED" ] || rm -rf "$BUILDER_LOCK"
   rm -f ${BUILD_FILE:+"$BUILD_FILE"} ${BUILD_OUT:+"$BUILD_OUT"} ${BUILD_KEPT:+"$BUILD_KEPT"}
   rm -rf ${LOGIN_ASK:+"$LOGIN_ASK"} ${LOGIN_ANSWER:+"$LOGIN_ANSWER"}
 }
@@ -625,12 +628,13 @@ case "$(host_path "$HIVE_REAL")" in
   *,*|*'"'*|*$'\n'*|*$'\r'*) die "the path of $HIVE ($(host_path "$HIVE_REAL")) holds a comma, a double quote or a line's end, which Docker does not take in the places this launcher shows its containers: run the launcher from a home folder whose path holds none of them (a home folder of its own, as for a second GitHub login, docs/local.md)" ;;
 esac
 # A launcher killed before it left kept its temporaries: those older than a day go (files of their names, and the
-# folders of a hand-over's copy, of a build's context and of a lock being taken; never a link; a launcher running now
-# has younger ones).
+# folders of a hand-over's copy, of a build's context and of a lock being taken, this one named +<name>.XXXXXX, as no
+# login nor repository is, so that a project's own lock, whatever its name, is never one of them; never a link; a
+# launcher running now has younger ones).
 find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.*' -o -name '.links.*' -o -name '.aside.*' -o -name '.same.*' \
   -o -name '.out.*' -o -name '.needs.*' -o -name '.kept.*' -o -name '.record.*' -o -name '.token.*' \) -mtime +0 -exec rm -f {} + 2>/dev/null
 find "$HIVE_REAL/push" -mindepth 1 -maxdepth 1 -type d \( -name '.copy.*' -o -name '.context.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
-[ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 2 -maxdepth 2 -type d -name '.*' -mtime +0 -exec rm -rf {} + 2>/dev/null
+[ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 1 -maxdepth 2 -type d -name '+*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/docker-config" ] || find "$HIVE_REAL/docker-config" -maxdepth 1 -type f -name '.config.*' -mtime +0 -exec rm -f {} + 2>/dev/null
 # (And found_login's, in the temporary folder: GitHub's answer about the account, older than a day; another account's
 # there, if any, stays, as rm leaves it.)
@@ -703,7 +707,7 @@ LOCK_SECONDS=$((BUILD_SECONDS + SANDBOX_SECONDS + 3600))
 mkdir -p "$HIVE/locks/$OWNER" || die "no room under $HIVE"
 take_lock() {
   local aside
-  aside=$(mktemp -d "$HIVE/locks/$OWNER/.$NAME.XXXXXX") || return 1
+  aside=$(mktemp -d "$HIVE/locks/$OWNER/+$NAME.XXXXXX") || return 1
   printf '%s\n' "$$" > "$aside/pid" && date -u +%s > "$aside/since"
   mv "$aside" "$LOCK" 2>/dev/null
   if [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && [ ! -e "$LOCK/$(basename "$aside")" ]; then return 0; fi
@@ -711,9 +715,11 @@ take_lock() {
   return 1
 }
 if ! take_lock; then
-  holder=$(cat "$LOCK/pid" 2>/dev/null) since=$(cat "$LOCK/since" 2>/dev/null)
-  [[ $since =~ ^[0-9]{1,12}$ ]] || since=""  # (an older launcher's lock holds its pid alone)
-  if [[ $holder =~ ^[0-9]+$ ]] && kill -0 "$holder" 2>/dev/null && { [ -z "$since" ] || [ $(( $(date -u +%s) - since )) -lt "$LOCK_SECONDS" ]; }; then
+  holder=$(head -c 32 "$LOCK/pid" 2>/dev/null | tr -d '\r\n') since=$(head -c 32 "$LOCK/since" 2>/dev/null | tr -d '\r\n')
+  # (Numbers read in base 10, whatever zeros lead them: a shell's arithmetic would read 0123 as octal, and 09 as none.)
+  if [[ $holder =~ ^[0-9]{1,10}$ ]]; then holder=$((10#$holder)); else holder=""; fi
+  if [[ $since =~ ^[0-9]{1,12}$ ]]; then since=$((10#$since)); else since=""; fi  # (an older launcher's lock holds its pid alone)
+  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null && { [ -z "$since" ] || [ $(( $(date -u +%s) - since )) -lt "$LOCK_SECONDS" ]; }; then
     die "another run of local.sh is going on this project (process $holder${since:+, for $(( ($(date -u +%s) - since) / 60 )) minute(s)}; its lock is $LOCK): wait for it to end, then run the command again. If no run of local.sh is going on this machine, remove that folder, then run the command again"
   fi
   rm -rf "$LOCK"
@@ -861,13 +867,37 @@ BUILD_CPUS=2
 BUILD_MEMORY=4g
 BUILDER_BOUNDS=(--driver-opt "memory=$BUILD_MEMORY" --driver-opt "memory-swap=$BUILD_MEMORY" --driver-opt cpu-period=100000
   --driver-opt "cpu-quota=$((BUILD_CPUS * 100000))")
-builder_bounded() {  # <what buildx inspect said>: true if its driver's options are the bounds above
+builder_unbounded() {  # <what buildx inspect said>: true if its driver's options hold no bound at all (none of memory,
+  # memory-swap, cpu-period, cpu-quota), as an older launcher made it; bounds of other values are another launcher's
+  # choice (a newer one's), left as they are
   local options
   options=$(printf '%s\n' "$1" | tr -d '\r' | sed -n 's/^Driver Options:[[:space:]]*//p' | head -n 1)
-  case " $options " in *" memory=\"$BUILD_MEMORY\" "*) ;; *) return 1 ;; esac
-  case " $options " in *" memory-swap=\"$BUILD_MEMORY\" "*) ;; *) return 1 ;; esac
-  case " $options " in *" cpu-period=\"100000\" "*) ;; *) return 1 ;; esac
-  case " $options " in *" cpu-quota=\"$((BUILD_CPUS * 100000))\" "*) return 0 ;; *) return 1 ;; esac
+  case " $options " in *" memory="*|*" memory-swap="*|*" cpu-period="*|*" cpu-quota="*) return 1 ;; *) return 0 ;; esac
+}
+# The builder is every project's of this install: it is removed and made under one lock that all of them share
+# (~/.hive/locks/.builder, a name no login takes), so that two launchers, of two projects, never remove it or make it
+# at once (one would remove the builder the other just made, or fail to make one the other made). The lock is taken as a project's is (a folder holding its process id, renamed into
+# place), waited for BUILD_SECONDS at most, and taken over from a process that has ended.
+BUILDER_LOCK="$HIVE/locks/.builder"
+builder_lock() {
+  local aside holder start="$SECONDS"
+  mkdir -p "$HIVE/locks" || die "no room under $HIVE"
+  while :; do
+    aside=$(mktemp -d "$HIVE/locks/+builder.XXXXXX") || die "no room under $HIVE"
+    printf '%s\n' "$$" > "$aside/pid"
+    mv "$aside" "$BUILDER_LOCK" 2>/dev/null
+    if [ "$(cat "$BUILDER_LOCK/pid" 2>/dev/null)" = "$$" ] && [ ! -e "$BUILDER_LOCK/$(basename "$aside")" ]; then BUILDER_LOCKED=1; return 0; fi
+    rm -rf "$BUILDER_LOCK/$(basename "$aside")" "$aside"
+    holder=$(head -c 16 "$BUILDER_LOCK/pid" 2>/dev/null | tr -d '\r\n')
+    if ! [[ $holder =~ ^[0-9]{1,10}$ ]] || ! kill -0 "$((10#$holder))" 2>/dev/null; then rm -rf "$BUILDER_LOCK"; continue; fi
+    [ $((SECONDS - start)) -lt "$BUILD_SECONDS" ] \
+      || die "another launcher of this machine (process $holder) holds the builder of the projects' images ($BUILDER_LOCK) and did not give it back: wait for it to end, then run the command again. If no launcher is running on this machine, remove that folder, then run the command again"
+    sleep 1
+  done
+}
+builder_unlock() {
+  [ -z "$BUILDER_LOCKED" ] || rm -rf "$BUILDER_LOCK"
+  BUILDER_LOCKED=""
 }
 project_builder() {  # after build_settings: the builder a project's own image is built in, made once if there is none
   # A BuildKit of its own, in a container of Docker's (docker buildx create --driver docker-container), recorded in this
@@ -876,21 +906,36 @@ project_builder() {  # after build_settings: the builder a project's own image i
   # daemon's. --load then hands the image to the daemon, where the sandbox runs it. Its container and its cache stay
   # on this machine between runs (docker buildx rm hive-project-builder removes them). A builder of that name with
   # another driver (the daemon's own) is refused: nothing is built through it.
-  # It is made with its bounds (BUILDER_BOUNDS); one made without them, by an older launcher, is removed and made again.
-  # A buildx that takes no such option (« invalid driver option ») makes it without them, and one line says so at each
-  # build; the file builder-unbounded keeps that buildx's version, so that the builder and its cache are not made again
-  # at every run, until another buildx comes.
+  # It is made with its bounds (BUILDER_BOUNDS); one made with no bound at all, by an older launcher, is removed and
+  # made again (builder_unbounded; one with bounds of other values is left as it is, and built in). A buildx that takes
+  # no such option (« invalid driver option ») makes it without them, and one line says so at each build; the file
+  # builder-unbounded keeps that buildx's version, so that the builder and its cache are not made again at every run,
+  # until another buildx comes. Removing it and making it are done under the lock all projects share (builder_lock).
   local said made version unbounded="$HIVE/docker-config/builder-unbounded"
   version=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx version 2>/dev/null | tr -d '\r' | head -n 1)
   if said=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx inspect "$PROJECT_BUILDER" 2>/dev/null); then
     builder_driver "$said"
-    if ! builder_bounded "$said" && [ "$(head -c 512 "$unbounded" 2>/dev/null | tr -d '\r\n')" != "$version" ]; then
-      GIT_MEMORY_KB="" within 120 /dev/null env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx rm "$PROJECT_BUILDER" >/dev/null 2>&1 \
-        || die "Docker could not remove the builder of the projects' images ($PROJECT_BUILDER), made without bounds on its processors and memory, to make it again with them: tell the user, then run the command again"
-      said=""
+    if builder_unbounded "$said" && [ "$(head -c 512 "$unbounded" 2>/dev/null | tr -d '\r\n')" != "$version" ]; then
+      builder_lock
+      # (Read again under the lock: another launcher may have made it again meanwhile.)
+      if said=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx inspect "$PROJECT_BUILDER" 2>/dev/null); then
+        builder_driver "$said"
+        if builder_unbounded "$said" && [ "$(head -c 512 "$unbounded" 2>/dev/null | tr -d '\r\n')" != "$version" ]; then
+          GIT_MEMORY_KB="" within 120 /dev/null env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx rm "$PROJECT_BUILDER" >/dev/null 2>&1 \
+            || die "Docker could not remove the builder of the projects' images ($PROJECT_BUILDER), made without bounds on its processors and memory, to make it again with them: tell the user, then run the command again"
+          said=""
+        fi
+      else
+        said=""
+      fi
     fi
   else
     said=""
+  fi
+  if [ -z "$said" ]; then
+    [ -n "$BUILDER_LOCKED" ] || builder_lock
+    # (Made by another launcher while this one waited for the lock: taken as it is.)
+    said=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx inspect "$PROJECT_BUILDER" 2>/dev/null) || said=""
   fi
   if [ -z "$said" ]; then
     if made=$(GIT_MEMORY_KB="" within "$BUILD_SECONDS" /dev/null env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx create --name "$PROJECT_BUILDER" \
@@ -908,9 +953,10 @@ project_builder() {  # after build_settings: the builder a project's own image i
     fi
     said=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx inspect "$PROJECT_BUILDER" 2>/dev/null) \
       || die "Docker could not make the builder of the projects' images ($PROJECT_BUILDER, with docker buildx create --driver docker-container): tell the user, then run the command again"
-    builder_driver "$said"
   fi
-  builder_bounded "$said" \
+  builder_unlock
+  builder_driver "$said"
+  ! builder_unbounded "$said" \
     || say "LOCAL builder-unbounded: this Docker's buildx sets no bound on the processors and memory of the builder of the projects' images (a newer Docker may): the project's image is built without one"
 }
 builder_driver() {  # <what buildx inspect said>: a stop if the builder is not one of a container of its own
@@ -2092,6 +2138,12 @@ disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watche
       now=$(free_kb "$CLONE")
       [[ $now =~ ^[0-9]+$ ]] || continue
       if [ $((first - now)) -gt "$SANDBOX_WRITE_KB" ] || [ "$now" -lt "$SANDBOX_FREE_KB" ]; then
+        # (A command that ended by itself meanwhile is no failure: its client's code written, or Docker shows its
+        # container running no more (not yet started, or ended: looked at again later). Nothing is written then, and
+        # nothing removed. A Docker that does not answer is no such word: the bound holds.)
+        [ ! -s "$CODE_FILE" ] || exit 0
+        running=$(docker_said ps -q --no-trunc --filter "name=^/$SANDBOXING\$" --filter status=running) && [ -z "$running" ] && continue
+        [ ! -s "$CODE_FILE" ] || exit 0
         printf '%s %s\n' "$first" "$now" > "$DISK_FILE"
         for try in 1 2 3; do
           ( remove_sandbox_container "$SANDBOXING" ); [ $? -le 1 ] && break
@@ -2102,12 +2154,18 @@ disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watche
     done ) < /dev/null > /dev/null 2>&1 &
   SANDBOX_DISK=$!
 }
-stop_disk_watch() {
+stop_disk_watch() {  # the watcher stopped, and waited for a few seconds at most: one busy asking Docker or the disk takes
+  # its stop only once that ends (a trap waits for the command it interrupts), so past STOP_SECONDS it is killed outright
+  # (what it had started then ends by its own bounds)
+  local i=0
   [ -n "$SANDBOX_DISK" ] || return 0
   kill "$SANDBOX_DISK" 2>/dev/null
+  while kill -0 "$SANDBOX_DISK" 2>/dev/null && [ "$i" -lt $((STOP_SECONDS * 10)) ]; do sleep 0.1; i=$((i + 1)); done
+  kill -9 "$SANDBOX_DISK" 2>/dev/null
   wait "$SANDBOX_DISK" 2>/dev/null
   SANDBOX_DISK=""
 }
+STOP_SECONDS=5
 # What a command in the sandbox prints, on either stream, is the project's text, which the assistant reads: each line is
 # shown after « | », between « === OUTPUT … === » and « === END OF OUTPUT === », with no byte of control (a carriage
 # return, an escape, a NUL are taken out; a tab stays) and every byte beyond ASCII shown as « ? », a line longer than
@@ -2125,12 +2183,18 @@ fenced_output() {  # <file the count of lines not shown is written to>: the stan
         while (kept > half) { kept -= length(ring[first]) + 3; delete ring[first]; first++; dropped++ } }
       END { for (i = first; i < last; i++) print "| " ring[i]; printf "%d %d\n", dropped, head > cut }'
 }
-close_output() {  # the fence of the sandbox's output closed, once: its client ended if it still runs (as the launcher
-  # leaves), what it wrote read to its end, the closing line, and how many lines were not shown
+close_output() {  # [leaving]: the fence of the sandbox's output closed, once: its client ended if it still runs (as the
+  # launcher leaves), what it wrote read to its end, the closing line, and how many lines were not shown. As the launcher
+  # leaves, a client whose number is not written yet (a stop as it started) leaves nothing to end: the fence is not
+  # waited for, which would wait for a client nothing ends; it is ended itself, and its lines stop there.
   local client="" dropped="" head=""
   [ -n "$OUTPUT_OPEN" ] || return 0
   [ -z "$CLIENT_FILE" ] || client=$(head -c 16 "$CLIENT_FILE" 2>/dev/null | tr -d '\r\n')
-  [[ $client =~ ^[0-9]+$ ]] && kill -9 "$client" 2>/dev/null
+  if [[ $client =~ ^[0-9]+$ ]]; then
+    kill -9 "$client" 2>/dev/null
+  elif [ "${1:-}" = leaving ] && [ -n "$OUTPUT_FENCE" ] && [ ! -s "$CODE_FILE" ]; then
+    kill -9 "$OUTPUT_FENCE" 2>/dev/null
+  fi
   [ -z "$OUTPUT_FENCE" ] || wait "$OUTPUT_FENCE" 2>/dev/null
   OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE=""
   say "=== END OF OUTPUT ==="

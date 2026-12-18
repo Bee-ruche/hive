@@ -185,12 +185,14 @@ too: a yes written in this conversation is no yes there. You never type, relay o
 in a terminal of your own making (a pseudo-terminal, `script`, `expect`), never read `settings.sh` or `launch.sh` into a
 shell (`.` or `source`), and never set `launch_yes`: their yes is the person's alone. **WSL from inside, or Windows' PowerShell: ask, never assume.** On Windows with
 the hive in WSL, WSL's signs (`WSL_DISTRO_NAME`, `/proc/sys/fs/binfmt_misc/WSLInterop`) say where the hive runs, never
-which terminals the person opens. Ask once, in plain words, unless they said it already (« Sur ce PC, ouvrez-vous aussi
-Windows PowerShell, ou seulement le terminal Ubuntu ? »). A person who works inside Linux alone (WSL's terminal, Ubuntu's)
-gets every command in its bash form, for that terminal, and never hears of PowerShell or of the Task Scheduler. For an
+which terminals the person opens. Ask once, in plain words and in their language, unless they said it already (in
+French, for instance: « Sur ce PC, ouvrez-vous aussi Windows PowerShell, ou seulement le terminal Ubuntu ? »). A
+person who works inside Linux alone (WSL's terminal, Ubuntu's) gets every command in its bash form, for that terminal, and never hears of PowerShell or of the Task Scheduler. For an
 architect on Windows whose hive runs in WSL and who types in Windows' PowerShell, give it
 also in PowerShell's form, the command between single quotes (PowerShell then changes nothing in it, `$` and `~`
-included): `wsl -d <distribution> -- bash -lc '<the command>'`, the distribution's name as `wsl -l -q` lists it. That form
+included): `wsl -d <distribution> -- bash -lc '<the command>'`, the distribution's name as `echo "$WSL_DISTRO_NAME"`
+prints it in this session (WSL sets it in every shell of the distribution; never guessed from `wsl -l -q`, whose
+answer is in UTF-16 and lists every distribution). That form
 holds for a command with no quote of either kind and nothing but printable ASCII (Windows PowerShell 5.1 mangles quotes
 inside, and takes curly ones for its own); for any other, write the command into a script file of theirs and give
 `wsl -d <distribution> -- bash <that file>`.
@@ -715,7 +717,9 @@ lacks its later commits): run the doctor on `<CLONE>` again after the merge.
 **Before the launch** (a new project, section 7), nothing of what you prepared is on GitHub, and a repository not made
 yet gives `<CLONE>` no `origin` to read: the doctor on `<CLONE>` says `MISSING published`, or reads GitHub's older
 branches. Read what you prepared in a throwaway clone of `<CLONE>` itself, never `<CLONE>`: its branches are there the
-clone's own, under `refs/remotes/origin`, and `<published>` named as its origin's default one:
+clone's own, under `refs/remotes/origin`, and `<published>` named as its origin's default one. Such a clone carries
+only what `<CLONE>` has committed: commit every change first, and check that `git -C <CLONE> status --porcelain` prints
+nothing:
 
 ```bash
 (
@@ -766,7 +770,11 @@ step 1, does, with the `--times` you want.
   proposal of yours or a command you run. The way is the machine's owner's, in their own terminal: on a WSL
   distribution, the Windows account that holds it opens a root shell there itself (`wsl -d <distribution> -u root`, in
   their PowerShell; for one who works in WSL's terminal alone, `wsl.exe -d <distribution> -u root` typed there, where WSL
-  may start Windows' programs) and writes the same rule by the same three commands, with no `sudo` before them in that root shell
+  may start Windows' programs; `<distribution>` as `echo "$WSL_DISTRO_NAME"` prints it in this session. Where `wsl.exe`
+  does not start from WSL's terminal (WSL's interop turned off, or no Windows' program found), the root shell can only
+  be opened from Windows' side (`wsl -d <distribution> -u root` in a Windows PowerShell): tell the person so, plainly,
+  and never improvise another way in) and writes the same rule by the same three commands, with no `sudo` before them
+  in that root shell
   (`printf … | tee /etc/sudoers.d/.hive-mount.new > /dev/null`, `visudo -c -f /etc/sudoers.d/.hive-mount.new`, then
   `install -m 0440 /etc/sudoers.d/.hive-mount.new /etc/sudoers.d/hive-mount && rm /etc/sudoers.d/.hive-mount.new`),
   installing `sudo` first, where the system has none; on a machine someone else
@@ -882,7 +890,7 @@ person's questions:
   admin alone in the bypass list (no Write role, team, app or deploy key: `hive.py doctor --network --gh` says WRONG of
   them) and GitHub Actions never. On `<branch>` and `hive-state`, another ruleset: "Block force pushes" and
   "Restrict deletions", and nothing that restricts their updates or asks for a pull request: the run writes them; on
-  every tag, "Restrict creations", "Restrict updates", "Restrict deletions" and "Block force pushes". A ruleset on all branches that leaves out only `<published>`, `<branch>` and
+  every tag, "Restrict creations", "Restrict updates" and "Restrict deletions". A ruleset on all branches that leaves out only `<published>`, `<branch>` and
   `hive-state` refuses `publish.sh` its first branch (the first real publication met it), unless the architect's
   account is in its bypass list: `hive.py doctor --network` notes it on its line `rulesets-branches`, before any
   publication, and cannot see a bypass list; the exclusions above are the way it can read.
@@ -957,7 +965,9 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    `.github/workflows/watchdog.yml`, its `COMMIT:` line the same commit as the pin (step 6 there); `<branch>` made from
    it; `hive-state` as section 4 says. Run the doctor on what the clone holds, in a throwaway clone of it (section 4,
    "Before the launch"); have the judge judged on what the launch pushes (below); then give the architect, for their
-   own terminal:
+   own terminal, the launch line below. A throwaway clone carries only what `<CLONE>` has committed, never a change
+   left in its work tree: commit every change first, on the branch it belongs to, and check that
+   `git -C <CLONE> status --porcelain` prints nothing before the doctor's clone and the judge's (below) are made.
 
    ```bash
    bash ~/.hive/architect/tools/hive/launch.sh <PROJECT> --clone <CLONE>
@@ -968,9 +978,14 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    then goes by a pull request, merged by the person, and the same line again (a simulated trial of 17 December 2026: a
    reference judge whose manifest said a unit refuses inputs its drawn cases never held). The doctor reads the files,
    never runs the judge: what runs it here is `measure` (section 5), which judges `<branch>`'s tip as the run judges it,
-   and it reads a clone with an `origin`, which `<CLONE>` lacks before the launch. So, once the doctor reads the
-   throwaway clone as it should, give the architect for their own terminal (`measure` mounts as root: section 5's
-   `sudo` rule, theirs; for a `common` project, `--plugin-runs-here` added only as section 5 says):
+   and it reads a clone with an `origin`, which `<CLONE>` lacks before the launch. This check is optional, and it needs
+   root or `sudo` without a password (`measure` mounts as root): check first, in this session, that `sudo -n true`
+   succeeds (it runs nothing and asks no password), or that `id -u` prints 0. Where that fails, do not give the line: say in one sentence that the judge is not run before the launch
+   on this machine (no `sudo` without a password here), that the launch's own wait is then the judge's first run, and
+   that a failure there is mended by a pull request and the same launch line again; then go on to the launch line.
+   Never propose section 5's `sudo` rule for this check: that rule is for a real measurement (section 5), asked for
+   there. Where it passes, once the doctor reads the throwaway clone as it should, give the architect for their own
+   terminal (for a `common` project, `--plugin-runs-here` added only as section 5 says):
 
    ```bash
    (
@@ -988,9 +1003,8 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    not do all the judge check does: a `reference` judge is asked the units the open tasks name, where the check asks
    every unit of the manifest, and the known failure is not laid over the tip; so hold
    `bee/judge/known-failure.reason` to the reason that judge really gives (section 4), and say both to the architect.
-   Where `measure` cannot run here (no root nor that `sudo`, off Linux with no container of their own: section 5),
-   say so before the line, in one sentence: the launch's own wait is then the judge's first run, and a failure there is
-   mended by a pull request and the same line again.
+   Where `measure` cannot run here for another reason (off Linux with no container of their own: section 5), say so
+   the same way, in one sentence, and go on to the launch line.
 
    The launch takes as published the branch `hive/project.json` names where the clone stands (else `main`): where that is not
    the clone's `<published>`, add `--published <published>`; and `--check <name>` where the judge check's job is not
@@ -1388,7 +1402,8 @@ install it.
 
 1. **The machine.** Say what you find, and check each value live:
    - the system and the shell (Git Bash on Windows, Terminal on macOS, a Linux shell; on Windows with the hive in WSL,
-     whether the person works in WSL's terminal alone or also in Windows' PowerShell: asked, never assumed, step 5);
+     whether the person works in WSL's terminal alone or also in Windows' PowerShell: asked, never assumed, as
+     "Commands the architect types" says, near the top);
    - `gh`: its whole path (`command -v gh`), the account it answers as (`gh api user --jq .login`), and, where the
      architect keeps a second account on this machine, the config folder (`GH_CONFIG_DIR`) whose active account is the
      project's publisher;
@@ -1518,9 +1533,14 @@ install it.
      2026: a person with Linux terminals alone was given both, of no use to her). Say what keeps it ticking: cron running
      in the distribution (`controller.sh set` says whether it does; `sudo service cron start`, or systemd turned on in
      `/etc/wsl.conf`), and WSL awake, which Windows stops after a while with no terminal of it open: a terminal of it left
-     open, or WSL's idle stop turned off (`vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, seen from
-     WSL as `/mnt/c/Users/<their Windows name>/.wslconfig`, read when WSL starts again; it keeps WSL's memory taken).
-     That is the way the trials' WSL controllers ran.
+     open, or WSL's idle stop turned off (`vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`; it keeps
+     WSL's memory taken). That file is the person's: offer the change, and on their yes they write it themselves, with
+     an editor of theirs; you never write it. Its folder is their Windows profile's, which you find as
+     `wslpath "$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')"` prints it (`/mnt/c/Users/<their Windows
+     name>`), or by asking them where `cmd.exe` does not start from WSL; never guessed from a list of `/mnt/c/Users`. Say
+     both limits plainly: WSL reads it only once restarted from Windows' side (for them, the simplest:
+     Windows restarted), and the setting exists on a recent Windows 11 only (elsewhere WSL ignores it: a terminal of it
+     left open is then the way). That is the way the trials' WSL controllers ran.
    - **They also use Windows' PowerShell**: offer, beside cron kept awake as above, the Task Scheduler's entry that wakes
      the distribution at each tick, given whole as `docs/controller.md`, "The schedule", gives it (its PowerShell block,
      the distribution, the project, the digest and the pace filled in), to type in Windows' own PowerShell, never in a WSL

@@ -286,7 +286,7 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   the hive does not name, "Restrict creations", "Restrict updates" and "Restrict deletions"; on the hive's branch and
   `hive-state`, no force-push and no deletion, and no rule that refuses the run's own pushes (updates restricted, a pull
   request or checks asked, linear history, signatures); on the published branch, a pull request asked or its updates
-  restricted; on every tag, "Restrict creations", "Restrict updates", "Restrict deletions" and "Block force pushes". Each
+  restricted; on every tag, "Restrict creations", "Restrict updates" and "Restrict deletions". Each
   ruleset that restricts the other branches is read: one counts where it takes every branch (`~ALL`) and leaves out none
   but the published branch, the hive's, `hive-state`, `publish/*`, `cutter/*`, `revert/*`, `hive-own/**` and `hive-pr/**`
   (one on `refs/heads/*` alone misses every name with a `/`); on tags, one on `~ALL` or `refs/tags/**`, with no exclusion.
@@ -862,7 +862,7 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
     "Restrict deletions" and "Block force pushes";
   - on the hive's own branch and on `hive-state`: "Block force pushes" and "Restrict deletions". The hive's pushes
     only add to them;
-  - on every tag: "Restrict creations", "Restrict updates", "Restrict deletions" and "Block force pushes", the
+  - on every tag: "Restrict creations", "Restrict updates" and "Restrict deletions", the
     repository's admins alone in the bypass list: no tag is made, moved or removed but by them.
   (The token cannot change a file under `.github/workflows/`: GitHub refuses that to the token of a workflow.)
   What a job's token could do if it leaked, while its job runs, is therefore what those rules let it: write the

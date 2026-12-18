@@ -649,8 +649,10 @@ showed. When the wait is over, `next` says `ASK`.
   hive. Nothing was pushed: stop without submitting (below); the deal runs out by itself.
 - `hive: the hive's feed shows no deal of yours for task <id> at that instant …`: the deal is over, or `--deal` is not
   the instant `next` printed after `DEAL`. Nothing was pushed: stop.
-- `hive: your deal ended at <instant> and its grace … is over …`: its time and the project's grace (`grace_hours`) are
-  up, and it runs out by itself. Nothing was pushed: stop. Within the grace, the deal is still given back.
+- `hive: your deal ended at <instant> and its grace … is over …` (from `release`), or `hive: your deal ended at
+  <instant> and the hive's grace of … after it is over …` (from `submit`): its time and the project's grace
+  (`grace_hours`) are up, and it runs out by itself. Nothing was pushed: stop. Within the grace, the deal is still
+  given back, and a candidate still submitted.
 - `hive: task <id> is a probe …` or `hive: your candidate for this deal is pushed …`: nothing was pushed, and there is
   nothing to give back: stop.
 - `hive: the push to your fork did not land, and this tool deletes no branch: … leaves no room for
