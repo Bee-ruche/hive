@@ -22,10 +22,8 @@
 # as the local bee's has; the program check has none). tools/hive/test_hive.py (TestTheRehearsal) holds it.
 
 finish() {
-  if [ "$wrongs" -eq 0 ]; then
-    if [ "$cannots" -eq 0 ]; then echo "REHEARSAL green"; else echo "REHEARSAL green ($cannots CANNOT: not read on this machine, each said above)"; fi
-    exit 0
-  fi
+  [ "$cannots" -eq 0 ] || echo "NOTE rehearsal: $cannots CANNOT above, each what this machine does not read (no fault: the launch reads it in its place)"
+  if [ "$wrongs" -eq 0 ]; then echo "REHEARSAL green"; exit 0; fi
   echo "REHEARSAL not green: $wrongs to mend"
   exit 1
 }
@@ -121,6 +119,7 @@ else
           "kind "*) kind="${rest#kind }" ;;
           "dockerfile "*) dockerfile="${rest#dockerfile }" ;;
           "program "*) programs="$programs ${rest#program }" ;;
+          "guess "*) programs="$programs +${rest#guess }" ;;
         esac ;;
       OK|WRONG|CANNOT|NOTE) say "$word" "$rest" ;;
     esac
@@ -164,50 +163,86 @@ else
 fi
 
 # ---- the sandbox's image: built, then asked, with no network, for the programs the tasks need -----------------------------
+# Docker with settings of the rehearsal's own, as the local bee's launcher gives a project's build (local.sh,
+# build_settings): no sign-in, credential helper or proxy of the user's (DOCKER_CONFIG, a folder of its own whose one
+# setting is where the user's plugins of docker lie, buildx among them), and the daemon the current context names
+# (DOCKER_HOST): every command below talks to that one daemon.
 docker="$(command -v docker 2>/dev/null)" || docker=""
+host_path() { if command -v cygpath > /dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+endpoint=""
+if [ -n "$docker" ]; then
+  endpoint="$("$docker" context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)" || endpoint=""
+  case "$endpoint" in unix://*|npipe://*|tcp://*|ssh://*) ;; *) endpoint="" ;; esac
+  mkdir -p "$scratch/docker-config"
+  plugins="\"$(host_path "$HOME/.docker/cli-plugins")\""
+  case "$docker" in */resources/bin/docker|*/resources/bin/docker.exe) plugins="$plugins, \"$(host_path "${docker%/bin/docker*}/cli-plugins")\"" ;; esac
+  case "$plugins" in *\\*|*[[:cntrl:]]*) plugins="" ;; esac
+  printf '{"cliPluginsExtraDirs": [%s]}\n' "$plugins" > "$scratch/docker-config/config.json"
+fi
+dk() { env DOCKER_CONFIG="$(host_path "$scratch/docker-config")" ${endpoint:+DOCKER_HOST="$endpoint"} "$docker" "$@"; }
 docker_up=""
-[ -n "$docker" ] && "$docker" info > /dev/null 2>&1 && docker_up=1
+[ -n "$docker" ] && dk info > /dev/null 2>&1 && docker_up=1
+built=""
+trap '[ -z "$built" ] || dk image rm -f "$built" > /dev/null 2>&1; rm -rf "$scratch"' EXIT
 if [ "$dockerfile" = ok ]; then
   if [ -z "$docker_up" ]; then
     say CANNOT "sandbox: no Docker answers on this machine: the sandbox's image is not built here (the local bee builds it on the person's machine)"
   else
     context="$scratch/sandbox"
-    mkdir -p "$context" "$scratch/docker-config"
+    mkdir -p "$context"
     gitc archive --format=tar "$local_B" bee/sandbox 2> /dev/null | tar -x -C "$context" 2> /dev/null
     tag="hive-rehearse-sandbox:$(printf '%s' "$project" | tr 'A-Z' 'a-z' | cksum | cut -d ' ' -f 1)"
     if [ ! -f "$context/bee/sandbox/Dockerfile" ]; then
       say CANNOT "sandbox: bee/sandbox could not be taken from $branch"
-    elif ! bounded_run 1800 env DOCKER_CONFIG="$scratch/docker-config" "$docker" build --quiet -t "$tag" "$context/bee/sandbox" > "$scratch/build" 2>&1; then
-      say WRONG "sandbox: bee/sandbox/Dockerfile on $branch did not build ($(last_lines "$scratch/build")): mend it, as the local bee builds it on each bee's machine"
     else
-      # (each group: one of its programs at least; sh runs the asking, every project's check being a sh script)
-      # shellcheck disable=SC2086  # (one word each)
-      said="$(bounded_run 120 "$docker" run --rm --network none --pull never --user 65534:65534 --entrypoint "" "$tag" sh -c \
-        'missing=""; for group do found=""; IFS="|"; for p in $group; do command -v "$p" > /dev/null 2>&1 && found=1; done; unset IFS; [ -n "$found" ] || missing="$missing $group"; done; echo "missing:$missing"' \
-        sh $programs 2>&1)"
-      case "$said" in
-        *missing:*)
-          missing="$(printf '%s\n' "$said" | sed -n 's/^.*missing: *//p' | tail -n 1)"
-          if [ -n "$missing" ]; then
-            say WRONG "sandbox: the image of bee/sandbox/Dockerfile holds no$(for group in $missing; do printf ' %s,' "$(printf '%s' "$group" | sed 's/|/ or /g')"; done | sed 's/,$//'), which the project's check or its tasks' files ask: install it in the Dockerfile (a bee runs every command of the project's in that image, with no network)"
-          else
-            say OK "sandbox: bee/sandbox/Dockerfile builds, and its image holds what the check and the tasks ask:${programs:- nothing named}"
-          fi ;;
-        *) say WRONG "sandbox: the image of bee/sandbox/Dockerfile runs no sh as a user of no rights ($(shown "$(printf '%s' "$said" | tail -n 2 | tr '\n' ' ')")): every project's check is a sh script; give it a shell" ;;
-      esac
+      echo "  (building the sandbox's image from bee/sandbox/Dockerfile, with network, as a bee's machine builds it: 30 minutes at most)"
+      built="$tag" code=0
+      bounded_run 1800 env DOCKER_CONFIG="$(host_path "$scratch/docker-config")" ${endpoint:+DOCKER_HOST="$endpoint"} "$docker" build --quiet -t "$tag" \
+        "$(host_path "$context/bee/sandbox")" > "$scratch/build" 2>&1 || code=$?
+      if [ "$code" -ne 0 ]; then
+        # (a step of the recipe that failed, or an image it names that is not there, is the recipe's; anything else, this
+        # machine's: Docker's builder missing, a build cut at its bound, the network gone)
+        if [ "$code" -ne 124 ] && grep -q -E 'failed to solve|returned a non-zero code|did not complete successfully|manifest unknown|not found: manifest|COPY failed|failed to compute cache key|dockerfile parse error|unknown instruction' "$scratch/build"; then
+          say WRONG "sandbox: bee/sandbox/Dockerfile on $branch did not build ($(last_lines "$scratch/build")): mend it, as the local bee builds it on each bee's machine"
+        else
+          say CANNOT "sandbox: the sandbox's image could not be built on this machine ($( [ "$code" -eq 124 ] && echo "not done in 30 minutes" || last_lines "$scratch/build")): the programs in it are not asked here"
+        fi
+      else
+        # (each group: one of its programs at least; sh runs the asking, every project's check being a sh script)
+        # shellcheck disable=SC2086  # (one word each)
+        said="$(bounded_run 120 env DOCKER_CONFIG="$(host_path "$scratch/docker-config")" ${endpoint:+DOCKER_HOST="$endpoint"} "$docker" run --rm \
+          --network none --pull never --user 65534:65534 --entrypoint "" "$tag" sh -c \
+          'missing=""; for group do found=""; IFS="|"; for p in $group; do command -v "${p#+}" > /dev/null 2>&1 && found=1; done; unset IFS; [ -n "$found" ] || missing="$missing $group"; done; echo "missing:$missing"' \
+          sh $programs 2>&1)"
+        case "$said" in
+          *missing:*)
+            missing="$(printf '%s\n' "$said" | sed -n 's/^.*missing: *//p' | tail -n 1)"
+            firm="" guessed=""
+            for group in $missing; do
+              words="$(printf '%s' "$group" | sed 's/^+//; s/|/ or /g')"
+              case "$group" in "+"*) guessed="$guessed${guessed:+, }$words" ;; *) firm="$firm${firm:+, }$words" ;; esac
+            done
+            [ -z "$firm" ] || say WRONG "sandbox: the image of bee/sandbox/Dockerfile holds no $firm, which the project's check, its needs or its tasks' files ask: install it in the Dockerfile (a bee runs every command of the project's in that image, with no network)"
+            [ -z "$guessed" ] || say NOTE "sandbox: the image holds no $guessed, which the tasks' files suggest (their suffix): where the bees need it, install it in the Dockerfile"
+            [ -n "$firm$guessed" ] || say OK "sandbox: bee/sandbox/Dockerfile builds, and its image holds what the check and the tasks ask:$(printf ' %s' $programs | sed 's/ +/ /g')"
+            [ -z "$guessed" ] || [ -n "$firm" ] || say OK "sandbox: bee/sandbox/Dockerfile builds, and its image holds what the check and its needs ask" ;;
+          *) say WRONG "sandbox: the image of bee/sandbox/Dockerfile runs no sh as a user of no rights ($(shown "$(printf '%s' "$said" | tail -n 2 | tr '\n' ' ')")): every project's check is a sh script; give it a shell" ;;
+        esac
+      fi
+      dk image rm -f "$tag" > /dev/null 2>&1 || :
+      built=""
     fi
-    "$docker" image rm -f "$tag" > /dev/null 2>&1 || :
   fi
 fi
 
 # ---- the judge on the tip, and fake candidates: hive.py measure --times 1 --fakes -------------------------------------------
+# (measure itself tries a mount first, as root or through sudo that asks no password, and stops before judging where it
+# cannot: that stop is a CANNOT here, and no rule of sudo is ever written for a rehearsal)
 not_here="the launch's wait for the judge check is then the judge's first run, and a failure there is mended by a pull request"
 if [ -z "$python" ] || [ -z "$linux" ]; then
   say CANNOT "judge: the judge runs on Linux alone, with Python 3 and Docker: it is not run here; $not_here"
 elif [ -z "$docker_up" ]; then
   say CANNOT "judge: no Docker answers on this machine: the judge is not run here; $not_here"
-elif [ "$(id -u 2>/dev/null)" != 0 ] && ! sudo -n true > /dev/null 2>&1; then
-  say CANNOT "judge: the judge mounts memory file systems, as root or through sudo with no password, and neither is here: it is not run here (no rule of sudo is written for a rehearsal); $not_here"
 elif [ "$kind" = common ] && [ -z "$plugin_here" ]; then
   say CANNOT "judge: the common judge loads the project's plug-in (bee/judge/project.py) in its own process, on this machine: once the architect has read it (the guide, section 5), rehearse again with --plugin-runs-here; $not_here"
 elif ! make_view; then
@@ -217,24 +252,31 @@ else
   if [ "$judged" != "$pin" ]; then
     say NOTE "judge: judged here with the hive of $(shown "$here")${judged:+ at ${judged:0:12}}, where the launch's check judges with the hive at ${pin:0:12}: a judge changed between the two may answer otherwise"
   fi
+  echo "  (judging $branch's tip once, then up to two fake candidates for each of the first ten open tasks, as the run judges them: four hours at most, most often well under one)"
   code=0
-  "$python" -I -B "$here/hive.py" measure --project "$project" --repo "$view" --times 1 --fakes ${plugin_here:+--plugin-runs-here} \
+  bounded_run 14400 "$python" -I -B "$here/hive.py" measure --project "$project" --repo "$view" --times 1 --fakes ${plugin_here:+--plugin-runs-here} \
     > "$scratch/measure" 2> "$scratch/measure.err" < /dev/null || code=$?
-  faults=0
-  while IFS= read -r line; do
-    [ "$line" != DECIDE ] || break
-    word="${line%% *}" rest="${line#* }"
-    case "$word" in
-      OK|NOTE|CANNOT) say "$word" "judge/$rest" ;;
-      WRONG|MISSING) faults=$((faults + 1)); say WRONG "judge/$rest" ;;
-    esac
-  done < "$scratch/measure"
-  if [ "$code" -eq 2 ]; then
-    say WRONG "judge: measure could not judge the tip: $(last_lines "$scratch/measure.err")"
-  elif [ "$code" -ne 0 ] && [ "$faults" -eq 0 ]; then
-    say WRONG "judge: measure ended with $code: $(last_lines "$scratch/measure.err")"
+  if [ "$code" -eq 2 ] && grep -q "needs root, or sudo that asks no password" "$scratch/measure.err"; then
+    say CANNOT "judge: the judge mounts memory file systems, as root or through sudo that asks no password, and neither works here: it is not run here (no rule of sudo is written for a rehearsal); $not_here"
+  elif [ "$code" -eq 124 ]; then
+    say CANNOT "judge: measure did not end within four hours here: the judge is not read here; $not_here"
+  else
+    faults=0
+    while IFS= read -r line; do
+      [ "$line" != DECIDE ] || break
+      word="${line%% *}" rest="${line#* }"
+      case "$word" in
+        OK|NOTE|CANNOT) say "$word" "judge/$rest" ;;
+        WRONG|MISSING) faults=$((faults + 1)); say WRONG "judge/$rest" ;;
+      esac
+    done < "$scratch/measure"
+    if [ "$code" -eq 2 ]; then
+      say WRONG "judge: measure could not judge the tip: $(last_lines "$scratch/measure.err")"
+    elif [ "$code" -ne 0 ] && [ "$faults" -eq 0 ]; then
+      say WRONG "judge: measure ended with $code: $(last_lines "$scratch/measure.err")"
+    fi
+    say NOTE "judge: the known failure is not laid over the tip here (the judge check does it on GitHub), and its DECIDE lines (the bounds) are section 5's"
   fi
-  say NOTE "judge: the known failure is not laid over the tip here (the judge check does it on GitHub), and its DECIDE lines (the bounds) are section 5's"
 fi
 
 finish

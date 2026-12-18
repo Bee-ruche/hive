@@ -36,6 +36,7 @@ PAUSED_LINE = re.compile(r"[ \t]*\"paused\":[ \t]*true[ \t]*,?[ \t]*")
 BY_SUFFIX = {".c": "cc|gcc|clang|tcc", ".h": "cc|gcc|clang|tcc", ".cc": "c++|g++|clang++", ".cpp": "c++|g++|clang++",
              ".cxx": "c++|g++|clang++", ".hpp": "c++|g++|clang++", ".rs": "cargo|rustc", ".go": "go", ".py": "python3|python",
              ".js": "node", ".ts": "node", ".java": "javac", ".zig": "zig", ".hs": "ghc", ".ml": "ocaml|ocamlfind|dune"}
+GUESSED = frozenset({".py", ".js", ".ts"})  # (a script's suffix suggests its interpreter, which the project may not run: a NOTE)
 # The programs a check's script names that the sandbox must hold (a toolchain, a builder): words at a command's place.
 TOOLCHAINS = frozenset("cc gcc clang c++ g++ clang++ make cmake ninja meson cargo rustc go python3 node npm lean lake "
                        "javac mvn gradle zig ghc cabal dune".split())
@@ -44,7 +45,9 @@ PINNED = re.compile(r"[^\s]+@sha256:[0-9a-f]{64}\Z")
 
 
 def say(word, check, text):
-    print(f"{word} {check}: {text}".replace("\n", " ").replace("\r", " "))
+    """One line: no character of control, and no mark that reorders what a terminal shows (a name the project wrote
+    may hold either), each written ?."""
+    print(re.sub(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]", "?", f"{word} {check}: {text}"))
 
 
 def shown(text, most=120):
@@ -750,11 +753,12 @@ def dockerfile_lines(data):
 
 def programs_of(repo, commit, config, tasks):
     """The groups of programs (any one of each: « cc|gcc|clang ») the sandbox must hold: those the project's needs name,
-    the check's own command and the toolchains its script names, and those the tasks' files ask by their suffix."""
+    the check's own command and the toolchains its script names, and those the tasks' files ask by their suffix (a
+    suffix of GUESSED written with a « + » first: what it suggests, said as a NOTE where it is missing)."""
     groups = []
 
     def add(group):
-        if group and group not in groups and all(PROGRAM.match(p) for p in group.split("|")):
+        if group and group not in groups and group.lstrip("+") not in groups and all(PROGRAM.match(p) for p in group.lstrip("+").split("|")):
             groups.append(group)
     for need in config.get("needs") or []:
         if isinstance(need, dict) and need.get("kind") == "program" and isinstance(need.get("name"), str):
@@ -788,7 +792,7 @@ def programs_of(repo, commit, config, tasks):
         for path in task.get("files") or []:
             if isinstance(path, str):
                 suffix = "." + path.rpartition(".")[2].lower() if "." in path.rpartition("/")[2] else ""
-                add(BY_SUFFIX.get(suffix, ""))
+                add(("+" if suffix in GUESSED and BY_SUFFIX[suffix] not in groups else "") + BY_SUFFIX[suffix] if suffix in BY_SUFFIX else "")
     return groups
 
 
@@ -897,7 +901,7 @@ def read(args):
         return
     print("FACT dockerfile ok")
     for group in programs_of(repo, args.hive_commit, tip_config, read_tasks(repo, args.hive_commit, tip_config)):
-        print(f"FACT program {group}")
+        print(f"FACT guess {group[1:]}" if group.startswith("+") else f"FACT program {group}")
 
 
 def main(argv):

@@ -23056,6 +23056,28 @@ class TestTheDoctor(Base):
         self.assertIn("5 listed, 4 left to do, 4 open, 4 dealable now", self.text(lines, "tasks"))
         self.assertFalse([line for line in lines if "[cut]" in line], "nothing is cut")
 
+    def test_a_project_paused_before_its_launch_read_as_the_rehearsal_reads_it_is_all_ok(self):
+        """launch.sh --rehearse (tools/hive/rehearse.sh) runs this doctor on a throwaway clone of the architect's clone,
+        whose three branches are its own (refs/heads): cloned with no work tree, its published branch named as its
+        origin's. A project set up as hosting says, paused for its launch, reads there with no WRONG and no MISSING: each
+        one would stop every architect's rehearsal."""
+        self.healthy()
+        self.w.set_config({"paused": True})
+        published = self.w.publish()
+        made = self.clone()
+        current = sh("git", "branch", "--show-current", cwd=made).stdout.strip()
+        for ref in sh("git", "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/", cwd=made).stdout.split():
+            name = ref.partition("/")[2]  # (the architect's clone holds the three branches as its own)
+            if name and name not in ("HEAD", current):
+                sh("git", "branch", name, ref, cwd=made)
+        view = Path(self.tmp.name) / "view"
+        sh("git", "-c", "core.hooksPath=/dev/null", "clone", "--quiet", "--no-checkout", str(made), str(view), cwd=self.tmp.name)
+        sh("git", "remote", "set-head", "origin", "stable", cwd=view)
+        code, lines = self.doctor(view)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[0], f"OK published: stable at {published}")
+        self.assertFalse([line for line in lines if line.split(" ")[0] in ("WRONG", "MISSING")], lines)
+
     def test_a_clone_that_names_no_published_branch(self):
         clone = self.clone()
         sh("git", "symbolic-ref", "--delete", "refs/remotes/origin/HEAD", cwd=clone)
@@ -40567,12 +40589,13 @@ args = sys.argv[1:]
 config = os.environ.get("DOCKER_CONFIG")
 with open(os.path.join(fake, "docker.log"), "a") as log:
     log.write(json.dumps({"args": args, "config": config, "config_files": sorted(os.listdir(config)) if config else None,
+                          "settings": json.load(open(os.path.join(config, "config.json"))) if config else None,
                           "context": sorted(os.listdir(args[-1])) if args[0] == "build" else None}) + "\n")
 if args[0] == "info":
     sys.exit(0 if state.get("up", True) else 1)
 if args[0] == "build":
     if state.get("build", 0):
-        print("ERROR: failed to solve: process did not complete successfully")
+        print(state.get("build_said", "ERROR: failed to solve: process did not complete successfully"))
     sys.exit(state.get("build", 0))
 if args[0] == "run":
     if state.get("no_sh"):
@@ -40583,7 +40606,6 @@ if args[0] == "run":
     sys.exit(0)
 sys.exit(0)
 """
-    SUDO = '#!/bin/sh\n[ "$1 $2" = "-n true" ] && [ ! -e "$FAKE/sudo-asks" ]\n'
 
     def setUp(self):
         TestTheLaunch.setUp(self)  # (the stand-ins of gh and git, GitHub's state, the clone: make_clone below)
@@ -40592,7 +40614,7 @@ sys.exit(0)
         for name in ("launch.sh", "settings.sh", "rehearse.sh", "rehearse.py"):
             shutil.copy(REGISTRY / "tools/hive" / name, self.tools / name)
         (self.tools / "hive.py").write_text(self.HIVE_PY)
-        for name, text in (("docker", self.DOCKER), ("sudo", self.SUDO)):
+        for name, text in (("docker", self.DOCKER),):
             (self.bin / name).write_text(text)
             os.chmod(self.bin / name, 0o755)
         self.state("docker", {})
@@ -40689,7 +40711,10 @@ sys.exit(0)
         self.assertEqual(ran[1]["argv"][ran[1]["argv"].index("--times"):], ["--times", "1", "--fakes", "--plugin-runs-here"])
         docker = self.logged("docker")
         build = next(entry for entry in docker if entry["args"][0] == "build")
-        self.assertEqual((build["config_files"], build["context"]), ([], ["Dockerfile"]), "built with no sign-in of the machine's, from bee/sandbox alone")
+        self.assertEqual((build["config_files"], build["context"]), (["config.json"], ["Dockerfile"]), "built with no sign-in of the machine's, from bee/sandbox alone")
+        self.assertEqual(build["settings"], {"cliPluginsExtraDirs": [f"{self.home}/.docker/cli-plugins"]}, "the user's plugins of docker alone")
+        self.assertTrue(all(entry["config"] == build["config"] for entry in docker if entry["args"][0] != "context"),
+                        "every command of docker with the same settings, one daemon (the user's own read for its context alone)")
         run = next(entry for entry in docker if entry["args"][0] == "run")["args"]
         for word in ("--network none", "--pull never", "--user 65534:65534", "--rm"):
             self.assertIn(word, " ".join(run))
@@ -40706,13 +40731,18 @@ sys.exit(0)
         self.assertEqual(code, 0, (out, err))
         self.assertIn("CANNOT judge: the common judge loads the project's plug-in (bee/judge/project.py) in its own process, on this machine: once the "
                       "architect has read it (the guide, section 5), rehearse again with --plugin-runs-here", out)
-        self.assertEqual(out.splitlines()[-1], "REHEARSAL green (1 CANNOT: not read on this machine, each said above)")
+        self.assertEqual(out.splitlines()[-2:], ["NOTE rehearsal: 1 CANNOT above, each what this machine does not read (no fault: the launch reads it in its place)",
+                                                 "REHEARSAL green"])
         self.assertEqual([entry["argv"][0] for entry in self.logged("hive-py")], ["doctor"], "no measure without the architect's flag")
-        (self.tmp / "sudo-asks").write_text("")
+        standing = json.loads((self.tmp / "hive-py.json").read_text())
+        self.state("hive-py", {**standing, "measure": {"lines": [], "code": 2, "err": "hive: the common judge mounts a memory file system for each execution "
+                                                                    "of the built variants (container.Execution): it needs root, or sudo that asks no "
+                                                                    "password (sudo -n) for mount and umount (mount: permission denied)\n"}})
         code, out, err = self.rehearse("--plugin-runs-here")
         self.assertEqual(code, 0, (out, err))
-        self.assertIn("CANNOT judge: the judge mounts memory file systems, as root or through sudo with no password, and neither is here: it is not run "
-                      "here (no rule of sudo is written for a rehearsal); the launch's wait for the judge check is then the judge's first run", out)
+        self.assertIn("CANNOT judge: the judge mounts memory file systems, as root or through sudo that asks no password, and neither works here: it is "
+                      "not run here (no rule of sudo is written for a rehearsal); the launch's wait for the judge check is then the judge's first run", out)
+        self.assertNotIn("WRONG", out)
         self.state("docker", {"up": False})
         code, out, err = self.rehearse("--plugin-runs-here")
         self.assertIn("CANNOT sandbox: no Docker answers on this machine", out)
@@ -40721,7 +40751,8 @@ sys.exit(0)
         code, out, err = self.rehearse("--plugin-runs-here")
         self.assertEqual(code, 0, (out, err))
         self.assertIn("CANNOT github: no gh on this machine's PATH", out)
-        self.assertEqual(out.splitlines()[-1], "REHEARSAL green (3 CANNOT: not read on this machine, each said above)")
+        self.assertEqual(out.splitlines()[-2:], ["NOTE rehearsal: 3 CANNOT above, each what this machine does not read (no fault: the launch reads it in its place)",
+                                                 "REHEARSAL green"])
         self.assertEqual(self.pushes(), [])
 
     def test_each_fault_the_launch_would_meet_after_its_yes_is_a_wrong(self):
@@ -40758,7 +40789,7 @@ sys.exit(0)
             ("no recipe", lambda root: (root / "bee/sandbox/Dockerfile").unlink(), {}, {},
              "WRONG sandbox: hive holds no bee/sandbox/Dockerfile"),
             ("no compiler", None, {"missing": ["cc|gcc|clang|tcc"]}, {},
-             "WRONG sandbox: the image of bee/sandbox/Dockerfile holds no cc or gcc or clang or tcc, which the project's check or its tasks' files ask"),
+             "WRONG sandbox: the image of bee/sandbox/Dockerfile holds no cc or gcc or clang or tcc, which the project's check, its needs or its tasks' files ask"),
             ("no build", None, {"build": 1}, {}, "WRONG sandbox: bee/sandbox/Dockerfile on hive did not build"),
             ("no shell", None, {"no_sh": True}, {}, "WRONG sandbox: the image of bee/sandbox/Dockerfile runs no sh"),
             ("doctor", None, {}, {"doctor": {"lines": ["OK published: main", "WRONG tasks: toy-0001: no goal", "MISSING charter: write it", "DECIDE"], "code": 1}},
@@ -40781,6 +40812,19 @@ sys.exit(0)
                 wrongs = len([line for line in out.splitlines() if line.startswith("WRONG ")])
                 self.assertEqual(out.splitlines()[-1], f"REHEARSAL not green: {wrongs} to mend", out)
                 self.assertEqual((self.writes(), self.pushes()), ([], []))
+        # A script's suffix only suggests its interpreter: a NOTE. A build that cannot start here is this machine's: a CANNOT.
+        self.make_clone(mutate=self.edit("hive/tasks.jsonl", "src/toy.c", "src/toy.py"))
+        self.state("docker", {"missing": ["+python3|python"]})
+        code, out, err = self.rehearse("--plugin-runs-here")
+        self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), out)
+        self.assertIn("NOTE sandbox: the image holds no python3 or python, which the tasks' files suggest (their suffix)", out)
+        self.assertIn("OK sandbox: bee/sandbox/Dockerfile builds, and its image holds what the check and its needs ask", out)
+        self.state("docker", {"build": 1, "build_said": "ERROR: BuildKit is enabled but the buildx component is missing or broken."})
+        code, out, err = self.rehearse("--plugin-runs-here")
+        self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), out)
+        self.assertIn("CANNOT sandbox: the sandbox's image could not be built on this machine (ERROR: BuildKit is enabled but the buildx component is "
+                      "missing or broken. ): the programs in it are not asked here", out)
+        self.state("docker", {})
         # GitHub's, read alone: a pin off the hive's main, a repository that is private.
         self.make_clone()
         state = self.github()
@@ -40804,8 +40848,8 @@ sys.exit(0)
         git("checkout", "--quiet", "-f", "main")
         code, out, err = self.rehearse()
         self.assertEqual(code, 1, (out, err))
-        self.assertEqual(out.splitlines()[-2:], ["WRONG hive, in the clone, is not made from main: your AI makes it from main",
-                                                 "REHEARSAL not green: 1 to mend (it stopped at this one: what comes after it was not read)"])
+        self.assertEqual(out.splitlines()[-3:], ["WRONG hive, in the clone, is not made from main: your AI makes it from main",
+                                                 "NOTE rehearsal: it stopped at this one: what comes after it was not read", "REHEARSAL not green: 1 to mend"])
         self.make_clone(pin="0" * 40)
         code, out, err = self.rehearse()
         self.assertEqual(code, 1, (out, err))
@@ -40854,7 +40898,7 @@ sys.exit(0)
         self.assertTrue(caught.exception.unread, "an anchor: not read here, nothing said of it")
         self.assertEqual(rehearse.programs_of(".", "HEAD", {"needs": [{"kind": "program", "name": "lean"}], "check": "cargo test"},
                                               {"t": {"files": ["a/b.rs", "c.py"]}, "u": {"files": ["d.c"], "closed": True}}),
-                         ["lean", "cargo", "cargo|rustc", "python3|python"])
+                         ["lean", "cargo", "cargo|rustc", "+python3|python"], "a script's suffix: a guess")
         self.assertEqual(rehearse.dockerfile_lines(b"# syntax=docker/dockerfile:1\nFROM scratch\n"),
                          ["a « # syntax= » or « # escape= » line (a frontend of its own)"])
         self.assertEqual(rehearse.dockerfile_lines(b"FROM x@sha256:" + b"c" * 64 + b" AS base\nFROM base\nCOPY --from=base /a /a\n"), [])
@@ -40993,7 +41037,7 @@ SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_
     "TestTheMeasure": 25, "TestTheNamesADiskHolds": 3, "TestTheNeedsInTheLocalBee": 2,
     "TestTheNeedsInTheWorkerCommands": 2, "TestTheNextDealAfterAProbesAnswer": 11, "TestTheNextRunWorkflow": 3,
     "TestTheNextRunWorkflowWithJq": 3, "TestTheOwnerAsItsOwnBee": 3, "TestThePrivateCheck": 218,
-    "TestTheProjectHoldsItsSettingsAndItsState": 5, "TestThePublishStep": 11, "TestTheRevert": 4, "TestTheRoles":
+    "TestTheProjectHoldsItsSettingsAndItsState": 5, "TestThePublishStep": 11, "TestTheRehearsal": 25, "TestTheRevert": 4, "TestTheRoles":
     146, "TestTheSettings": 9, "TestTheSignal": 64, "TestTheStepsAsTheWorkflowRunsThem": 1,
     "TestTheTallyGivesTheTipsFigures": 1, "TestTheTick": 20, "TestTheTickAsksWithGh": 214, "TestTheTipAsACandidate":
     16, "TestTheWatchdog": 12, "TestTheWatchdogOnDuesOwnLines": 1, "TestTheWorkersClone": 9,

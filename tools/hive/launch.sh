@@ -63,7 +63,8 @@ say() { echo "$1 $2"; [ "$1" != WRONG ] || wrongs=$((wrongs + 1)); [ "$1" != CAN
 stop() {
   if [ -n "${rehearsing:-}" ]; then
     say WRONG "$1"
-    echo "REHEARSAL not green: $wrongs to mend (it stopped at this one: what comes after it was not read)"
+    echo "NOTE rehearsal: it stopped at this one: what comes after it was not read"
+    echo "REHEARSAL not green: $wrongs to mend"
     exit 1
   fi
   echo "launch.sh: $1" >&2; exit 2

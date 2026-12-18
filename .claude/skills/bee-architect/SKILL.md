@@ -761,7 +761,9 @@ the clone holds them now; the launch pushes those very branches. Off Linux, the 
 ## 5. Measuring: the step and the bounds
 
 **The architect runs it**, on a Linux machine of theirs with Docker, or as "Off Linux" says below; you prepare the
-line and read its output with them:
+line and read its output with them. (One exception: the launch's rehearsal, section 7, which you run, judges the tip once
+with its fake candidates through this same command, where the machine already lets it mount; no rule of `sudo` is
+written for it, and every measurement of this section stays the architect's.)
 
 ```bash
 hive measure --project <PROJECT> --repo <CLONE> --times 5
@@ -1014,7 +1016,11 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    bash ~/.hive/architect/tools/hive/launch.sh --rehearse <PROJECT> --clone <CLONE>
    ```
 
-   One line per check (OK, NOTE, WRONG with its mend, CANNOT with why), then its last line: the three branches as the
+   It takes a few minutes to an hour or more (its longest steps, the sandbox's build and the judge with up to twenty
+   fake candidates, say their bound as they start): say so to the architect before, and run it so that it may outlast
+   your tool's own wait (in the background, its lines kept in a file you read once it has ended). One line per check
+   (OK, NOTE, WRONG with its mend, CANNOT with why), then its last line, `REHEARSAL green` or `REHEARSAL not green: N to
+   mend`: the three branches as the
    launch pushes them (`<branch>` made from `<published>`, none under `hive-pr/`); GitHub's (the pin on the hive's
    main, the repository, its branches); `hive/project.json` as the launch reads it back (repo, published, branch, one
    line `"paused": true`); every workflow of `<published>` read as YAML GitHub reads; the judge check the launch waits
@@ -1027,7 +1033,8 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    yes for the change, and the rehearsal again: nothing is on GitHub yet, so no pull request. Run it again after any
    later change of the branches: the launch pushes them as they are then. **A CANNOT is no fault**: it says what this
    machine cannot read (no Python here, no Docker, no root nor `sudo` that asks no password for the judge's mounts, a
-   `common` plug-in not yet read); say each in one sentence to the architect and go on. For the judge, the sentence
+   `common` plug-in not yet read); say each in one sentence to the architect and go on. Off Linux, or with no Python 3,
+   it reads the branches and GitHub alone: where WSL or a Linux machine holds the clone, rehearse there. For the judge, the sentence
    says that the judge is not run before the launch on this machine, that the launch's own wait is then the judge's
    first run, and that a failure there is mended by a pull request and the same launch line again. Never propose
    section 5's `sudo` rule for this check: that rule is for a real measurement (section 5), asked for there. **Never
