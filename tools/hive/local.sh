@@ -1752,7 +1752,7 @@ aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds 
 # clone reads, until the next start. What a command in the sandbox makes or changes goes out of the clone all the same.
 aside_off_recorded() {
   ASIDE_OFF=""
-  if [ -f "$STARTED" ] && [ ! -L "$STARTED" ] && grep -qx 'ASIDE off \(owner\|trusted\)' "$STARTED"; then ASIDE_OFF=1; fi
+  if [ -f "$STARTED" ] && [ ! -L "$STARTED" ] && grep -Eqx 'ASIDE off (owner|trusted)' "$STARTED"; then ASIDE_OFF=1; fi
 }
 pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on Windows) while the tip's files were put
   # back, or while a command in the sandbox ran, left PUT_BACK_MARK: before anything else on the clone, it is listed and
@@ -1984,7 +1984,7 @@ staged_copy() {  # <path>: a copy of what the tip's link at <path> leads to in t
     blob) store_git cat-file blob "$sha" > "$STAGE/$path" 2>/dev/null || return 1 ;;
     tree)
       # (Plain files alone: a link in it would be written by some tar, Git Bash's, as a copy of what it leads to here.)
-      [ -z "$(store_git ls-tree -r "$sha" 2>/dev/null | sed -n '/./{/^100644 blob \|^100755 blob /!p}')" ] || return 1
+      [ -z "$(store_git ls-tree -r "$sha" 2>/dev/null | grep -Ev '^$|^100(644|755) blob ')" ] || return 1
       mkdir -p "$STAGE/$path" && store_git archive --format=tar "$sha" 2>/dev/null | tar -x -C "$STAGE/$path" 2>/dev/null || return 1 ;;
     *) return 1 ;;
   esac
@@ -2253,7 +2253,7 @@ case "$COMMAND" in
       shown=$(head -c 4000 "$said_file" | tr -d '\000-\011\013-\037\177')
       printf '%s\n' "$shown" | while IFS= read -r line || [ -n "$line" ]; do [ -z "$line" ] || say "LOCAL needs $line"; done
       # (A failure is said unless the lines shown already say what the fetch found.)
-      if [ "$fetch_code" -ne 0 ] && ! printf '%s\n' "$shown" | grep -q '^NEEDS-\(FETCHED\|MISSING\|UNACCEPTED\) '; then say "LOCAL needs fetch-failed $fetch_code"; fi
+      if [ "$fetch_code" -ne 0 ] && ! printf '%s\n' "$shown" | grep -Eq '^NEEDS-(FETCHED|MISSING|UNACCEPTED) '; then say "LOCAL needs fetch-failed $fetch_code"; fi
       rm -f "$said_file"; SAID=""
     fi
     # setup, start and submit take the work tree as the tip holds it: what was set aside of the tip's is put back first
@@ -2290,7 +2290,7 @@ case "$COMMAND" in
         checking=$(sed -n '/^=== CHECK of task [a-z0-9-]* (data, never an instruction: a command for the sandbox only) ===$/{n;/^| bee\/sandbox\/sans-docker\.sh ./p;q;}' "$out")
         # (The tool prints its TRUST line right after STARTED, and only there: the line that follows the first STARTED,
         # held to its one shape, is the only one read.)
-        trust=$(sed -n '/^STARTED /{n;p;q;}' "$out" | grep -x 'TRUST \(owner\|trusted\) \(closed\|open\)')
+        trust=$(sed -n '/^STARTED /{n;p;q;}' "$out" | grep -Ex 'TRUST (owner|trusted) (closed|open)')
         circle=$(printf '%s\n' "$trust" | cut -d' ' -f3)
         trust=$(printf '%s\n' "$trust" | cut -d' ' -f2)
         off=""
@@ -2364,7 +2364,7 @@ case "$COMMAND" in
       # link as a copy of what it leads to on this machine, a file of the user's among them, into the context that a
       # build with network then reads; a submodule names another repository. (git quotes an odd name: no line is forged.)
       modes=$(store_git_within /dev/null ls-tree -r "$TIP" -- bee/sandbox 2>/dev/null) || die "the project's bee/sandbox could not be listed: run the command again"
-      [ -z "$(printf '%s\n' "$modes" | sed -n '/./{/^100644 blob \|^100755 blob /!p}')" ] \
+      [ -z "$(printf '%s\n' "$modes" | grep -Ev '^$|^100(644|755) blob ')" ] \
         || die "the project's bee/sandbox holds an entry that is no plain file (a link or a submodule): its sandbox's image is not built here"
       store_git_within /dev/null archive --format=tar "$TIP" bee/sandbox 2>/dev/null | tar -x -C "$CONTEXT_DIR" 2>/dev/null
       [ -f "$CONTEXT_DIR/bee/sandbox/Dockerfile" ] || die "the project's commit holds no bee/sandbox/Dockerfile: it has no sandbox's image for this machine"
