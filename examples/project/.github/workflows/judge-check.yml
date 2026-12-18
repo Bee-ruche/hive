@@ -12,6 +12,9 @@
 # - a step that expects a refusal keeps the code (code=0, then the command followed by || code=$?) and fails unless
 #   it is the code expected; ! before a command does not fail a step under set -e;
 # - a command's output read through <(...) or a pipe's first command fails nothing under set -e: write it to a file.
+# The tip is given to the judge as the hive's run gives it: its files, and in its repository the commits judge.history
+# names, read by id (with_history, from the project's checkout, which fetches its whole history for them: a commit it
+# lacks fails the job, said); the candidate's side is plain files.
 # It holds no secret, reads only (contents: read, and no checkout keeps a credential), and names each action by a
 # commit. It runs the pull request's own copy of itself: it tells mistakes, it does not guard against a pull request
 # that changes it (who merges reads that). tools/hive/test_hive.py (TestTheJudgeCheckExample) holds this example.
@@ -39,6 +42,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           path: project
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -57,12 +61,25 @@ jobs:
             echo "::error::move this workflow's judge and both of hive.yml's commits together"
             exit 1
           fi
-      - name: The tip, written out without its repository (the judge refuses a tree that is one)
+      - name: The tip as the hive's run gives it to the judge (its files, and the commits of judge.history read by id), and a plain copy, the candidate's side
         run: |
           set -euo pipefail
-          mkdir tip
+          mkdir tip plain
           git -C project archive HEAD > tip.tar
           tar -x -C tip -f tip.tar
+          tar -x -C plain -f tip.tar
+          python3 -I -B - "$GITHUB_WORKSPACE/protocol" "$GITHUB_WORKSPACE/project" "$GITHUB_WORKSPACE/tip" <<'EOF'
+          import json, sys
+          sys.path.insert(0, sys.argv[1] + "/tools/hive")
+          import hive
+          with open(sys.argv[3] + "/hive/project.json", encoding="utf-8") as f:
+              history = (json.load(f).get("judge") or {}).get("history") or []
+          try:
+              hive.with_history(sys.argv[2], sys.argv[3], history)
+          except hive.HiveError as error:
+              sys.exit(f"::error::{error}: the project's checkout (its whole history) lacks a commit of judge.history, which the judge reads by its id")
+          print(f"the tip holds the {len(history)} commit(s) of judge.history, as the hive's run gives them to the judge")
+          EOF
       - name: What the hive gives the judge (the time of a judgement, less what the hive keeps; judge.repetitions; judge.options, with the options of the task the hive's image uses)
         run: |
           set -euo pipefail
@@ -90,7 +107,7 @@ jobs:
           set -euo pipefail
           mapfile -t arguments < arguments.txt
           code=0
-          python3 -B protocol/tools/judge/judge.py --tooling tip --source-a tip --source-b tip "${arguments[@]}" --json itself.json || code=$?
+          python3 -B protocol/tools/judge/judge.py --tooling tip --source-a tip --source-b plain "${arguments[@]}" --json itself.json || code=$?
           if [ "$code" -ne 0 ]; then
             echo "::error::the judge did not accept the tip against itself (code $code)"
             exit 1
@@ -110,7 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t arguments < arguments.txt
-          cp -R tip refused
+          cp -R plain refused
           cp -R tip/bee/judge/known-failure/. refused/
           code=0
           python3 -B protocol/tools/judge/judge.py --tooling tip --source-a tip --source-b refused "${arguments[@]}" --json refused.json || code=$?

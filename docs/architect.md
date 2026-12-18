@@ -528,7 +528,9 @@ it what pasting it does, and that it is for a project one trusts. A text you may
   result that beats other cases").
 - Measure again once the project has moved far.
 - Take a newer hive by changing the lines that name its commit together (the caller's two `uses:` lines, a third where
-  it has the page's job, and the judge check's `ref:`), reviewed and merged as a change of the judge ([hosting.md](hosting.md), "Which version of the
+  it has the page's job, the judge check's `ref:`, and the watchdog's `COMMIT:` line, its file first compared with
+  `examples/project/.github/workflows/watchdog.yml` at the new commit and made that example again where it changed:
+  the doctor's `watchdog` holds it), reviewed and merged as a change of the judge ([hosting.md](hosting.md), "Which version of the
   hive a project runs"); copy again `suspects.py` and `analysis.py` of the new commit where your check keeps them
   ([common-judge.md](common-judge.md), "Seeing the suspects before submitting"); stop it by disabling the workflow or
   with `"paused": true` ("Stopping the hive").

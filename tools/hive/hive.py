@@ -579,6 +579,9 @@ REFERENCE_MARGIN = 120  # seconds of a judgement's time kept for what is not a c
                         # judge is given the rest of judge.timeout_seconds as its own time: --budget)
 JUDGE_SECONDS_LEAST = 60  # the least time a judge itself is given in a judgement (its --budget): judge.timeout_seconds less the margin
 JUDGEMENT_SECONDS_LEAST = REFERENCE_MARGIN + JUDGE_SECONDS_LEAST  # the least one judgement may be given (judge.timeout_seconds): 180 s
+JUDGING_OVERHEAD = 60  # what a run's judging takes before its first judgement may start (the plan's candidates read, their trees merged):
+                       # limits.judging_seconds holds one judgement (judge.timeout_seconds) and this, or no judgement ever starts
+JUDGING_SECONDS_LEAST = JUDGEMENT_SECONDS_LEAST + JUDGING_OVERHEAD  # the least limits.judging_seconds may be: 240 s
 REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "task_closed": "the task was closed while the candidate waited",
     "unrelated": "the candidate shares no history with the project",
@@ -936,8 +939,9 @@ def config_of(raw, path, repository=None):
     # hive takes for each (LIMITS_MOST: what its machine and its workflow carry), and the files a candidate may leave
     # changed no heavier together than CHANGED_BYTES_MOST. The hive's own constants bound what a run does besides.
     for key in DEFAULTS["limits"]:
-        if type(config["limits"][key]) is not int or not LIMITS_LEAST <= config["limits"][key] <= LIMITS_MOST[key]:
-            raise HiveError(f"{path}: limits.{key}: a whole number, from {LIMITS_LEAST} to {LIMITS_MOST[key]}")
+        least = JUDGING_SECONDS_LEAST if key == "judging_seconds" else LIMITS_LEAST
+        if type(config["limits"][key]) is not int or not least <= config["limits"][key] <= LIMITS_MOST[key]:
+            raise HiveError(f"{path}: limits.{key}: a whole number, from {least} to {LIMITS_MOST[key]}")
     if config["limits"]["files"] * config["limits"]["file_bytes"] > CHANGED_BYTES_MOST:
         raise HiveError(f"{path}: limits.files x limits.file_bytes: what a candidate's files may weigh together, {CHANGED_BYTES_MOST} at most")
     if type(config["members"]["deals_per_day"]) is not int or config["members"]["deals_per_day"] < 1:
@@ -990,6 +994,14 @@ def config_of(raw, path, repository=None):
                                    f"copies and checks, and {JUDGE_SECONDS_LEAST} s of its own at least (hive.py measure proposes it)")):
         if key in judge and (type(judge[key]) is not int or not least <= judge[key] <= most):
             raise HiveError(f"{path}: judge.{key}: a whole number, from {least} to {most}{why}")
+    # The judging starts no judgement that could end after its time (judging): a time that cannot hold one judgement and
+    # what comes before it starts none, at any run, and every candidate waits for ever.
+    one = judge.get("timeout_seconds", JUDGEMENT_SECONDS_MOST)
+    if config["limits"]["judging_seconds"] < one + JUDGING_OVERHEAD:
+        raise HiveError(f"{path}: limits.judging_seconds: {config['limits']['judging_seconds']} s cannot hold one judgement "
+                        f"(judge.timeout_seconds, {one} s{'' if 'timeout_seconds' in judge else ' by default'}) and the {JUDGING_OVERHEAD} s "
+                        f"the judging takes before it, so no candidate would ever be judged: {one + JUDGING_OVERHEAD} at least, or "
+                        "judge.timeout_seconds lower")
     if judge.get("options_task") is not None and not (isinstance(judge["options_task"], str) and TASK_ID.match(judge["options_task"])):
         raise HiveError(f"{path}: judge.options_task: the id of a task of the project (project-0001), whose options the common judge "
                         "is given when it judges no task's candidate (its image, the tip measured)")
@@ -1628,6 +1640,18 @@ def deal_prefer(deal, tasks, config=None, ledger=None):
     return {"file": part, "kept": False, "because": PREFER_BECAUSE[PREFER_BECAUSE.index(because)]}
 
 
+def keeps_off(e, tasks):
+    """Whether a deal's ending keeps its member from ever being dealt its task again, as the plan reads it
+    (Ledger.kept_from) and the tally counts who can still answer a probe (answerers_left): a release out of reach or
+    because the member's assistant would not do it, or a probe's deal let run out at the member's cost; never an ending
+    at no fault of the member's, nor a release « cannot_run ». A probe the member answered is kept from it besides
+    (Ledger.answered). `tasks`: the project's, which say which task is a probe."""
+    if e.get("type") != "expired" or e.get("fault") or not isinstance(e.get("task"), str):
+        return False
+    released = e.get("released")
+    return released in ("out_of_reach", "assistant_refused") or (released not in RELEASES and tasks.get(e["task"], {}).get("kind") == "probe")
+
+
 class Ledger:
     """The project's append-only record: one JSON object per line.
 
@@ -1805,13 +1829,7 @@ class Ledger:
         (a probe it could not try: dealt again, it would run out again). A release « cannot_run » says nothing of the
         task, and keeps the rule for what a member held in vain (held_in_vain). `tasks`: the project's, which say
         which task is a probe."""
-        kept = self.answered(member_id) | self.released_out_of_reach(member_id)
-        for e in self.events:
-            if e.get("member_id") != member_id or e.get("type") != "expired" or e.get("fault") or not isinstance(e.get("task"), str):
-                continue
-            if e.get("released") == "assistant_refused" or (e.get("released") not in RELEASES and tasks.get(e["task"], {}).get("kind") == "probe"):
-                kept.add(e["task"])
-        return kept
+        return self.answered(member_id) | {e["task"] for e in self.events if e.get("member_id") == member_id and keeps_off(e, tasks)}
 
     def used_asks(self):
         """The asks the deals used, as their lines name them (« asks »: deal_lines): an ask is used once, and the ledger
@@ -6040,8 +6058,9 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
     which a kind takes from the report its judge wrote: TIP_FAULT).
 
     The judging has a total time allowed: no judgement is started that could end after `deadline` (on the
-    monotonic clock), `longest` being what one judgement may take. And `save` is called after each answer, so that
-    a judging step that is stopped leaves the answers it had.
+    monotonic clock), `longest` being what one judgement of the current judge may take (an older version's, its own
+    judge.timeout_seconds; a version whose own exceeds the judging's whole time is « stale », below). And `save` is called
+    after each answer, so that a judging step that is stopped leaves the answers it had.
 
     EACH CANDIDATE BY ITS DEAL'S JUDGE (`judges`: Judges). A candidate dealt under an older version is judged by that
     version's judge function and settings, the tip's tree and its own both given that version's judge's files
@@ -6049,7 +6068,7 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
     be put in a tree, or its judge fails on the tip against itself while the current judge does not, the answer is
     « stale » (code 2): the write step ends the deal at no cost (judge_retired), and no machine is blamed. A version's
     failure on the tip is asked of that version: an older judge that cannot judge the tip stops no other candidate."""
-    state = {"down": False, "works": {}, "machine": False}
+    state, created = {"down": False, "works": {}, "machine": False}, time.monotonic()
     judges = judges or Judges(repo, {"judge": {"metrics": metrics, "history": list(history), "require": [], "confirm": []}}, judge)
     stale = {"code": 2, "stale": True}
 
@@ -6101,12 +6120,19 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
         return answer
 
     def verdict_of(entry, task, tip, tree, commit):
-        if not state["down"] and deadline is not None and time.monotonic() + longest > deadline:
+        # (the time its own judge may take: an older version's is that version's judge.timeout_seconds, not the current one's)
+        version, _, settings_of = judges.versions(entry) if not state["down"] else (None, False, None)
+        own = longest if judges.is_current(version) or not isinstance(settings_of, dict) else settings_of.get("timeout_seconds", 3600)
+        if not state["down"] and deadline is not None and not judges.is_current(version) and own > deadline - created:
+            # (a version whose judgement the run's whole judging time cannot hold would wait at the head of every run)
+            log(f"{entry['sha'][:12]}: the judge its deal was dealt under ({version['id']}) may take {own} s, more than the run's whole "
+                "time for judging: the deal ends at no cost")
+            return keep(commit, dict(stale))
+        if not state["down"] and deadline is not None and time.monotonic() + own > deadline:
             state["down"] = True
             log("the time allowed for judging is used up: what is left waits for the next run")
         if state["down"]:
             return None
-        version = judges.versions(entry)[0]
         if started is not None:
             started.append(commit)  # said before the judge runs: if the judging stops here, this is the one it was on
             if save:
@@ -7158,8 +7184,9 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
     judge's figures and whether its member had an acceptance on the project before it (`answers`); and how many
     distinct members answered, and of them how many had (`answered_by`, `answered_by_established`); how many answers
     it still needs from established members (`answers_needed`), and how many established members have not answered it
-    (`answerers_left`). A probe's answer (probe_answer) is no refusal and no failure; the probe is done once as many
-    distinct established members answered as it asks (Ledger.done). A probe left to do that fewer established members
+    and may still be dealt it (`answerers_left`: not those it is kept from, keeps_off). A probe's answer (probe_answer)
+    is no refusal and no failure; the probe is done once as many distinct established members answered as it asks
+    (Ledger.done). A probe left to do that fewer established members
     can still answer than it needs is SHORT OF MEMBERS (`short_of_members`): the members the project has can no longer
     complete it, and it would stay open for ever; on a project's first day, before any acceptance, every probe is.
 
@@ -7213,7 +7240,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
             first[line["member_id"]] = line["at"]
         if line["type"] == "verdict" and line["result"] == "accepted":
             tip = {"task": line["task"], "at": line["at"], "ruling": line["ruling"], "report": dict(line["report"])}
-    rows, failed, holders, latest, answered, asked, gave_up = {}, {}, {}, {}, {}, {}, {}
+    rows, failed, holders, latest, answered, asked, gave_up, kept_off = {}, {}, {}, {}, {}, {}, {}, {}
     # The members' signals (signals_of): each account's latest value of each code on each task (`said`), whether each
     # member's latest failure on a task carried a code of SIGNALLED_FAILURES (`marked`), and what the project-wide lists
     # gather, from established members alone (`gathered`).
@@ -7264,6 +7291,8 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
         row = rows.get(line["task"])
         if row is None:
             continue  # a task the project's file no longer lists
+        if keeps_off(line, tasks):  # (as the plan reads it: its member is never dealt the task again)
+            kept_off.setdefault(line["task"], set()).add(line["member_id"])
         if line["type"] == "deal":
             row["deals"] += 1
             holders[line["task"]].add(line["member_id"])
@@ -7341,10 +7370,12 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
                     values[str(value)] = values.get(str(value), 0) + 1
             row["signals"][code] = {"by": len(by), "by_established": sum(established_at(m, at) for m, (_, at) in by.items()), "values": values}
         if "answers" in row:
-            # Who could still complete it: the established members who have not answered it (a member is never dealt a
-            # probe it answered). Fewer than the answers it still needs, and it can no longer be done by the members the
-            # project has: « short_of_members », for the cutter to close.
-            row["answerers_left"] = len((set(first) if taken is None else set(first) & set(taken)) - set(answered.get(task_id, {})))
+            # Who could still complete it: the established members who have not answered it and whom the plan may still deal
+            # it (a member is never dealt a probe it answered, gave back out of its reach or because its assistant would not
+            # do it, or let run out at its cost: keeps_off). Fewer than the answers it still needs, and it can no longer be done
+            # by the members the project has: « short_of_members », for the cutter to close.
+            row["answerers_left"] = len((set(first) if taken is None else set(first) & set(taken)) - set(answered.get(task_id, {}))
+                                        - kept_off.get(task_id, set()))
             row["answers_needed"] = max(0, asked.get(task_id, row["answers_asked"]) - sum(answered.get(task_id, {}).values()))
     left = {task_id for task_id, row in rows.items() if row["status"] in ("open", "dealt")}
     short = sorted(task_id for task_id in left if "answers" in rows[task_id] and rows[task_id]["answerers_left"] < rows[task_id]["answers_needed"])
@@ -7426,17 +7457,23 @@ def judge_process(command, timeout):
 
 
 def remove_judge_containers(label):
-    """docker rm -f of every container under the label judge_process gave a judge, where docker is found."""
+    """docker rm -f of every container under the label judge_process gave a judge, where docker is found. The log says
+    they were removed only once docker said so; a listing or a removal that failed is said as such (in the log alone: it
+    changes no judgement's answer, and nothing here raises)."""
     docker = shutil.which("docker")
     if docker is None:
         return
     try:
         listed = subprocess.run([docker, "ps", "-aq", "--filter", f"label=bee.judge={label}"], capture_output=True, text=True,
                                 timeout=60, stdin=subprocess.DEVNULL)
+        if listed.returncode != 0:
+            log("the judge's containers could not be listed (docker ps failed): any it left behind are still there")
+            return
         left = [name for name in listed.stdout.split() if re.fullmatch(r"[0-9a-f]{12,64}", name)]
         if left:
-            log(f"the judge left {len(left)} container(s) behind: removed")
-            subprocess.run([docker, "rm", "-f", *left], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+            removed = subprocess.run([docker, "rm", "-f", *left], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+            log(f"the judge left {len(left)} container(s) behind: " + ("removed" if removed.returncode == 0 else
+                                                                         "docker did not remove them (docker rm failed)"))
     except (OSError, subprocess.SubprocessError):
         log("the judge's containers could not be listed or removed")
 
@@ -21579,7 +21616,9 @@ def cmd_release(args):
     if slot is None:
         print(f"RELEASED {commit}")
     trusted = worker_trust(config, getattr(args, "account", None))[0] != "unknown"  # (no wait: unguarded)
-    waits = "and deals you again at its next run (the project trusts you: no wait)" if trusted else f"then deals you nothing for {config['backoff_hours']} hour(s)"
+    waits = "and deals you again at its next run (the project trusts you: no wait)" if trusted else (
+        f"then deals you nothing for {config['backoff_hours']} hour(s) at least (more after over {FLAT_ENDINGS} releases or deals run out in "
+        f"{ESCALATION_DAYS} days, since your last acceptance: hive.py next says until when)")
     if args.because == "cannot_run":
         print("THEN: stop here, and ask for no task: this machine cannot run the project's sandbox. The hive ends the deal at its next "
               "run (about an hour). Tell the user, and ask again only from a machine that runs it")

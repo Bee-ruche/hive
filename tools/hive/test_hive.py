@@ -7245,12 +7245,14 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"ASKED {COMMIT}",
     r"WITHDRAWN",
     rf"RELEASED {COMMIT}",
-    r"THEN: stop here\. The hive ends the deal at its next run \(about an hour\), then deals you nothing for [0-9]+ hour\(s\), as after a "
+    r"THEN: stop here\. The hive ends the deal at its next run \(about an hour\), then deals you nothing for [0-9]+ hour\(s\) at least "
+    r"\(more after over 3 releases or deals run out in 7 days, since your last acceptance: hive\.py next says until when\), as after a "
     r"refused candidate\. Once that wait is over, the next run of this worker asks again \(next says ASK\)",
     r"THEN: stop here, and ask for no task: this machine cannot run the project's sandbox\. The hive ends the deal at its next run \(about "
     r"an hour\)\. Tell the user, and ask again only from a machine that runs it",
     r"THEN: stop here, and tell the user which task your assistant would not do\. The hive ends the deal at its next run \(about an hour\), then "
-    r"deals you nothing for [0-9]+ hour\(s\); this makes no task stuck\. Once that wait is over, the next run of this worker asks again "
+    r"deals you nothing for [0-9]+ hour\(s\) at least \(more after over 3 releases or deals run out in 7 days, since your last "
+    r"acceptance: hive\.py next says until when\); this makes no task stuck\. Once that wait is over, the next run of this worker asks again "
     r"\(next says ASK\): another task may suit your assistant",
     r"REFUSED \([a-z_]+\): [ -~]+ \{.*\}",
     rf"PUSHED {COMMIT}",
@@ -11571,7 +11573,7 @@ class TestTheJudgeCheckExample(unittest.TestCase):
         for line in self.code:
             if "||" in line:
                 self.assertTrue(line.endswith(" || code=$?") or re.fullmatch(r' *if \[ [^]]* \] \|\| \[ [^]]* \]; then', line), line)
-        itself = next(run for run in self.runs if "--source-b tip " in run)
+        itself = next(run for run in self.runs if "--source-b plain " in run)
         refused = next(run for run in self.runs if "--source-b refused " in run)
         for run, expected in ((itself, 0), (refused, 1)):
             self.assertIn(" || code=$?\n", run)
@@ -11580,8 +11582,8 @@ class TestTheJudgeCheckExample(unittest.TestCase):
         # What each judgement checks, read from the judge's own report, and the arguments the hive gives, in every step that asks the judge.
         self.assertIn('if report["judge"]["outcome"] != "correct":\n    sys.exit(', itself)
         self.assertIn('if metric.get("exact") is True and metric["A"]["values"] != metric["B"]["values"]:\n        sys.exit(', itself)
-        self.assertIn("python3 -B protocol/tools/judge/judge.py --tooling tip --source-a tip --source-b tip \"${arguments[@]}\" --json itself.json", itself)
-        self.assertIn("cp -R tip refused\ncp -R tip/bee/judge/known-failure/. refused/\n", refused)
+        self.assertIn("python3 -B protocol/tools/judge/judge.py --tooling tip --source-a tip --source-b plain \"${arguments[@]}\" --json itself.json", itself)
+        self.assertIn("cp -R plain refused\ncp -R tip/bee/judge/known-failure/. refused/\n", refused)
         self.assertIn("python3 -B protocol/tools/judge/judge.py --tooling tip --source-a tip --source-b refused \"${arguments[@]}\" --json refused.json",
                       refused)
         self.assertIn("python3 -I -B - refused.json tip/bee/judge/known-failure.reason <<'EOF'\n", refused)
@@ -11618,6 +11620,47 @@ class TestTheJudgeCheckExample(unittest.TestCase):
                 said.append([line for line in ran.stdout.splitlines() if line.startswith("--budget")])
         given = json.loads((self.ROOT / "examples/project/hive/project.json").read_text(encoding="utf-8"))["judge"].get("timeout_seconds", 3600)
         self.assertEqual(said, [[f"--budget={given - hive.REFERENCE_MARGIN}"], ["--budget=480"]])
+
+    def test_its_tip_holds_the_declared_history_as_the_runs_does(self):
+        """The run gives the judge a base whose repository holds the commits of judge.history, read by id (with_history),
+        and the candidate as plain files; the check gives the same: the project's checkout with its whole history, the
+        tip made from it with those commits, a plain copy beside it on the candidate's side. Its step run as it is, on a
+        project whose plugin reads a file frozen at an earlier commit: that object is read in the tip, and a commit the
+        checkout lacks fails the step, said."""
+        project, = [step for step in self.job["steps"] if step.get("with", {}).get("path") == "project"]
+        self.assertEqual(project["with"].get("fetch-depth"), 0, "every commit of the project's own history at hand")
+        step = next(run for run in self.runs if "with_history" in run)
+        self.assertTrue(step.startswith("set -euo pipefail\nmkdir tip plain\ngit -C project archive HEAD > tip.tar\ntar -x -C tip -f tip.tar\n"
+                                        "tar -x -C plain -f tip.tar\n"), step)
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / "project/hive").mkdir(parents=True)
+            sh("git", "init", "--quiet", "-b", "main", str(work / "project"), cwd=work)
+            (work / "project/corpus.txt").write_text("frozen\n")
+            sh("git", "add", "-A", cwd=work / "project")
+            sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "corpus", cwd=work / "project")
+            frozen = sh("git", "rev-parse", "HEAD", cwd=work / "project").stdout.strip()
+            (work / "project/corpus.txt").write_text("moved on\n")
+            for history, code in (([frozen], 0), (["e" * 40], 1)):
+                with self.subTest(history=history):
+                    (work / "project/hive/project.json").write_text(json.dumps({"judge": {"history": history}}))
+                    sh("git", "add", "-A", cwd=work / "project")
+                    sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "tip", cwd=work / "project")
+                    for name in ("tip", "plain"):
+                        shutil.rmtree(work / name, ignore_errors=True)
+                    (work / "tip.tar").unlink(missing_ok=True)
+                    if not (work / "protocol").exists():
+                        os.symlink(self.ROOT, work / "protocol")
+                    ran = subprocess.run(["bash", "-c", step], cwd=work, env={**os.environ, "GITHUB_WORKSPACE": str(work)},
+                                         capture_output=True, text=True, timeout=120)
+                    self.assertEqual(ran.returncode, code, ran.stderr)
+                    if code == 0:
+                        self.assertEqual(sh("git", "cat-file", "-p", f"{frozen}:corpus.txt", cwd=work / "tip").stdout, "frozen\n",
+                                         "the plugin reads the frozen file by its commit, as in the run")
+                        self.assertEqual((work / "tip/corpus.txt").read_text(), "moved on\n")
+                        self.assertFalse((work / "plain/.git").exists(), "the candidate's side is plain files")
+                    else:
+                        self.assertIn(f"::error::judge.history: commit {'e' * 12} is not in the hive's clone of the project", ran.stderr)
 
     def test_it_reads_only_holds_no_secret_and_names_each_action_by_a_commit(self):
         self.assertEqual(self.flow["permissions"], {"contents": "read"})
@@ -16523,12 +16566,14 @@ class TestTheSettingsList(unittest.TestCase):
         self.assertTrue(self.loads(base))
         bounded = 0
         for key, entry in self.settings.items():
-            # A setting bound with others (joint_bounds) is tried with those others at their least: its own bound alone.
+            # A setting bound with others (joint_bounds) is tried with those others where they leave it free: its own bound alone
+            # (at their least for a product; for a margin, the one it must exceed at its least, the one that must exceed it at its most).
             alone = base
             for joint in self.listed["joint_bounds"]:
                 if key in joint["settings"]:
-                    for other in joint["settings"]:
-                        alone = alone if other == key else self.laid(alone, other, self.settings[other]["least"])
+                    for place, other in enumerate(joint["settings"]):
+                        free = "most" if "margin_least" in joint and place == 0 else "least"
+                        alone = alone if other == key else self.laid(alone, other, self.settings[other][free])
             for bound, outside in (("least", -1), ("most", 1)):
                 if bound in entry:
                     bounded += 1
@@ -16564,7 +16609,8 @@ class TestTheSettingsList(unittest.TestCase):
                           "judge.repetitions": hive.REPETITIONS_MOST, "judge.timeout_seconds": hive.JUDGEMENT_SECONDS_MOST,
                           **{f"cutter.{key}": most for key, (_, most) in hive.CUTTER_BOUNDS.items()}})
         self.assertEqual({key: (entry.get("least"), entry.get("most")) for key, entry in self.settings.items() if entry["section"] == "limits"},
-                         {f"limits.{key}": (hive.LIMITS_LEAST, most) for key, most in hive.LIMITS_MOST.items()}, "each limit has its least and its most")
+                         {f"limits.{key}": (hive.JUDGING_SECONDS_LEAST if key == "judging_seconds" else hive.LIMITS_LEAST, most)
+                          for key, most in hive.LIMITS_MOST.items()}, "each limit has its least and its most")
         self.assertEqual(set(hive.LIMITS_MOST), set(hive.DEFAULTS["limits"]))
 
     def test_a_setting_the_list_gives_no_bound_takes_a_far_out_value_of_its_type(self):
@@ -16589,12 +16635,15 @@ class TestTheSettingsList(unittest.TestCase):
         worker. The table of mosts is the tool's own: a constant the hive bounds a run by besides, lowered in a test,
         lowers none of them. The projects the registry declares load as they are."""
         for key, most in hive.LIMITS_MOST.items():
+            least = hive.JUDGING_SECONDS_LEAST if key == "judging_seconds" else 1  # (a time that holds one judgement: below, none starts)
             for wrong in (0, -1, 1.5, "20", None, True, [20], {}, most + 1, 2 ** 31):
                 with self.subTest(key, wrong=wrong):
-                    with self.assertRaisesRegex(hive.HiveError, rf"limits\.{key}: a whole number, from 1 to {most}\Z"):
+                    with self.assertRaisesRegex(hive.HiveError, rf"limits\.{key}: a whole number, from {least} to {most}\Z"):
                         self.load({**self.MINIMAL, "limits": {key: wrong}})
             partner = {"files": {"file_bytes": 1}, "file_bytes": {"files": 1}}.get(key, {})  # (the two bound together: the other at its least)
-            self.assertEqual([self.load({**self.MINIMAL, "limits": {key: value, **partner}})["limits"][key] for value in (1, most)], [1, most])
+            judge = {"judge": {"timeout_seconds": hive.JUDGEMENT_SECONDS_LEAST}} if key == "judging_seconds" else {}  # (and the judgement it holds)
+            self.assertEqual([self.load({**self.MINIMAL, **judge, "limits": {key: value, **partner}})["limits"][key] for value in (least, most)],
+                             [least, most])
             self.assertLessEqual(hive.DEFAULTS["limits"][key], most, "the hive's own default is within the bound")
         with mock.patch.object(hive, "HEADS_PER_FORK_MAX", 4), mock.patch.object(hive, "BUNDLE_BYTES", 100):
             self.assertEqual(self.load({**self.MINIMAL, "limits": {"heads_per_fork": 2000, "history_bytes": 256 << 20}})["limits"]["heads_per_fork"], 2000)
@@ -16639,7 +16688,7 @@ class TestTheSettingsList(unittest.TestCase):
         """limits.files x limits.file_bytes: each changed file is read whole in the judging step and again in the
         writing step, and the merged tree is written out for the judge. Together they are no more than the list's
         joint bound (CHANGED_BYTES_MOST); each keeps its own most besides."""
-        joint, = [joint for joint in self.listed["joint_bounds"] if joint["settings"] != ["needs"]]
+        joint, = [joint for joint in self.listed["joint_bounds"] if "product_most" in joint]
         self.assertEqual((joint["settings"], joint["product_most"], sorted(joint)), (["limits.files", "limits.file_bytes"], hive.CHANGED_BYTES_MOST,
                                                                                     ["product_most", "settings", "what"]))
         self.assertLessEqual(hive.CHANGED_BYTES_MOST, hive.LIMITS_MOST["history_bytes"], "no more than a candidate's commits may weigh packed")
@@ -16653,6 +16702,31 @@ class TestTheSettingsList(unittest.TestCase):
         for path in (folder / hive.PROJECT_FILE for folder in example_projects()):
             limits = hive.load_config(path)["limits"]
             self.assertLessEqual(limits["files"] * limits["file_bytes"], hive.CHANGED_BYTES_MOST, path.name)
+
+    def test_what_a_run_spends_judging_holds_one_judgement_and_what_comes_before_it(self):
+        """The judging starts no judgement that could end after limits.judging_seconds (judging): a time that cannot hold
+        one judgement (judge.timeout_seconds, its default when the file gives none) and JUDGING_OVERHEAD would start none
+        at any run. Such a file does not load, and says why (the doctor's WRONG settings says the same); the list's joint
+        bound is this one, and every example project, the default and the presets hold it."""
+        joint, = [joint for joint in self.listed["joint_bounds"] if "margin_least" in joint]
+        self.assertEqual((joint["settings"], joint["margin_least"], sorted(joint)),
+                         (["limits.judging_seconds", "judge.timeout_seconds"], hive.JUDGING_OVERHEAD, ["margin_least", "settings", "what"]))
+        self.assertEqual((hive.JUDGING_SECONDS_LEAST, self.settings["limits.judging_seconds"]["least"]),
+                         (hive.JUDGEMENT_SECONDS_LEAST + hive.JUDGING_OVERHEAD,) * 2)
+        default = self.settings["judge.timeout_seconds"]["default"]
+        for judging, timeout, loads in ((default + 60, None, True), (default + 59, None, False), (1800, None, False), (1800, 1740, True),
+                                        (1800, 1741, False), (240, 180, True), (239, 180, False), (14400, 3600, True)):
+            with self.subTest(judging=judging, timeout=timeout):
+                file = self.laid(self.MINIMAL, "limits.judging_seconds", judging)
+                self.assertEqual(self.loads(file if timeout is None else self.laid(file, "judge.timeout_seconds", timeout)), loads)
+        with self.assertRaisesRegex(hive.HiveError, r"limits\.judging_seconds: 1800 s cannot hold one judgement \(judge\.timeout_seconds, 3600 s by "
+                                                    r"default\) and the 60 s the judging takes before it, so no candidate would ever be judged: "
+                                                    r"3660 at least, or judge\.timeout_seconds lower"):
+            self.load(self.laid(self.MINIMAL, "limits.judging_seconds", 1800))
+        for path in (folder / hive.PROJECT_FILE for folder in example_projects()):
+            config = hive.load_config(path)
+            self.assertGreaterEqual(config["limits"]["judging_seconds"],
+                                    config["judge"].get("timeout_seconds", hive.JUDGEMENT_SECONDS_MOST) + hive.JUDGING_OVERHEAD, path.name)
 
     def test_a_key_the_hive_does_not_know_stops_the_file_and_a_block_of_settings_is_one(self):
         """A key mistyped would leave a setting at its default without a word: a protection, a requirement, a pause
@@ -19736,11 +19810,13 @@ class TestTheTipAsACandidate(Base):
             hive.write_tip_answers(self.v.writer, self.v.state, self.v.tip(), backlog, tasks, backlog, {"leaf-0002": "passing"},
                                    hive.parse_iso("2026-11-14T00:00:00Z"), config, "f" * 32, self.identity())
         self.assertEqual(list(self.written()), ["leaf-0002"])
-        # and no question is started that could end after the judging's time
-        self.v.set_config({**LEAF_JUDGE, "limits": {"judging_seconds": 60}})
+        # and no question is started that could end after the judging's time (a time too short for one judgement, which a
+        # project's file cannot give since limits.judging_seconds holds one: the guard of the judging itself, below that rule)
         (self.v.state / hive.TIP_FILE).unlink()
         judge_of_leaves.asked = []
-        self.assertEqual((self.run_leaves(), judge_of_leaves.asked), ({}, []))
+        with mock.patch.object(hive, "JUDGING_OVERHEAD", 300 - hive.JUDGEMENT_SECONDS_MOST):
+            self.v.set_config({**LEAF_JUDGE, "limits": {"judging_seconds": 300}})
+            self.assertEqual((self.run_leaves(), judge_of_leaves.asked), ({}, []))
 
     def test_after_an_unknown_nothing_more_is_asked_in_the_run(self):
         """The judge could not say: its machine may be failing, and what is left waits for the next run."""
@@ -20005,6 +20081,33 @@ class TestProbes(Base):
         self.w.set_config({"members": {"banned": [102]}})
         self.assertEqual((self.tallied()["short_of_members"], self.tallied()["tasks"]["toy-0006"]["answerers_left"]), (["toy-0006"], 0),
                          "an account the project's file no longer takes is no answerer left")
+
+    def test_a_member_the_plan_never_deals_the_probe_again_is_no_answerer_left(self):
+        """answerers_left counts the established members the plan may still deal the probe (keeps_off, as Ledger.kept_from):
+        not one that let its deal on it run out at its own cost, nor one that gave it back out of its reach or because its
+        assistant would not do it; one whose deal ended at no fault of its own, or that gave it back for want of a machine,
+        is still one."""
+        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in [{**PROBE, "answers": 2}, TASKS[1], TASKS[2]]))
+        self.w.publish()
+        self.established(self.alice)
+        bob = self.w.fork("bob", 102)
+        self.with_tasks({**PROBE, "answers": 2}, ELSEWHERE)
+        self.established(bob, "toy-0008")
+        row = self.tallied()["tasks"]["toy-0006"]
+        self.assertEqual((row["answers_needed"], row["answerers_left"], self.tallied()["short_of_members"]), (2, 2, []))
+        config, tasks, _ = self.w.load()
+        for ending, left in (({"fault": True}, 2), ({"fault": False, "released": "cannot_run"}, 2), ({"fault": False}, 1),
+                             ({"fault": False, "released": "out_of_reach"}, 1), ({"fault": False, "released": "assistant_refused"}, 1)):
+            with self.subTest(ending=ending):
+                kept = list((self.w.state / hive.LEDGER_FILE).read_bytes().splitlines(keepends=True)) if (self.w.state / hive.LEDGER_FILE).exists() else None
+                line = {"type": "expired", "at": NOW, "task": "toy-0006", "deal": self.w.deal(bob, "toy-0006", fresh=True),
+                        "member_id": bob.id, "repo_id": bob.id + 1000, **ending}
+                hive.Ledger(self.w.state).append([line])
+                _, _, ledger = self.w.load()
+                self.assertEqual(("toy-0006" in ledger.kept_from(bob.id, tasks), self.tallied()["tasks"]["toy-0006"]["answerers_left"]),
+                                 (left == 1, left), "the tally counts as the plan deals")
+                self.assertEqual(self.tallied()["short_of_members"], [] if left == 2 else ["toy-0006"])
+                (self.w.state / hive.LEDGER_FILE).write_bytes(b"".join(kept))
 
     def test_an_answer_behind_a_push_that_did_not_land_is_answered_at_the_next_run(self):
         """A probe's answer judged after an accepted candidate whose push did not land is unused, as any candidate there:
@@ -21780,8 +21883,9 @@ class TestGivingADealBack(Volunteer):
         code, text = self.release("toy-0001", dealt)
         given = self.fork_branch("hive/release/toy-0001")
         self.assertEqual((code, self.spoken(text)), (0, [f"RELEASED {given}",
-                         "THEN: stop here. The hive ends the deal at its next run (about an hour), then deals you nothing for 2 hour(s), as after "
-                         "a refused candidate. Once that wait is over, the next run of this worker asks again (next says ASK)"]), self.err)
+                         "THEN: stop here. The hive ends the deal at its next run (about an hour), then deals you nothing for 2 hour(s) at least "
+                         "(more after over 3 releases or deals run out in 7 days, since your last acceptance: hive.py next says until when), "
+                         "as after a refused candidate. Once that wait is over, the next run of this worker asks again (next says ASK)"]), self.err)
         raw = sh("git", "cat-file", "commit", given, cwd=self.alice.bare).stdout
         self.assertNotIn("\nparent ", raw)
         self.assertIn(f"tree {hive.EMPTY_TREE}\n", raw)
@@ -21833,7 +21937,9 @@ class TestGivingADealBack(Volunteer):
         self.w.run()
         code, text = self.release("toy-0001", dealt, "assistant_refused")
         self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here, and tell the user which task your assistant would not do. The hive "
-                                                            "ends the deal at its next run (about an hour), then deals you nothing for 2 hour(s); "
+                                                            "ends the deal at its next run (about an hour), then deals you nothing for 2 hour(s) at least (more "
+                                                            "after over 3 releases or deals run out in 7 days, since your last acceptance: "
+                                                            "hive.py next says until when); "
                                                             "this makes no task stuck. Once that wait is over, the next run of this worker "
                                                             "asks again (next says ASK): another task may suit your assistant"), self.err)
         self.assertIn("Hive-Because: assistant_refused\n", sh("git", "cat-file", "commit", self.fork_branch("hive/release/toy-0001"), cwd=self.alice.bare).stdout)
@@ -22922,6 +23028,11 @@ class TestTheDoctor(Base):
                                                                                "(Bee-ruche/toy), and no other")]))
         self.published_file(hive.PROJECT_FILE, json.dumps({**CONFIG, "published": "main", "branch": "hive"}))
         self.assertEqual(self.word(self.doctor()[1], "settings"), "WRONG", "a file that names another branch than the one published")
+        self.published_file(hive.PROJECT_FILE, json.dumps({**CONFIG, "limits": {**CONFIG.get("limits", {}), "judging_seconds": 1800}}))
+        code, lines = self.doctor()
+        self.assertEqual(code, 1)
+        self.assertRegex(self.text(lines, "settings"), r"^hive/project\.json: limits\.judging_seconds: 1800 s cannot hold one judgement ",
+                         "a judging time that would judge nothing, said by the doctor")
 
     def test_settings_that_do_not_load_leave_every_check_that_needs_them_said(self):
         self.healthy()
@@ -31911,6 +32022,53 @@ time.sleep(60)
 """
 
 
+class TestTheJudgingTimeOfEachVersion(unittest.TestCase):
+    """judging: no judgement is started that could end after the judging's time, by the time its own judge may take (an
+    older version's judge.timeout_seconds, not the current one's); a version whose judgement the run's whole judging time
+    cannot hold ends its deal at no cost (« stale »), and the candidates after it are judged."""
+
+    class Versions:
+        """Judges as the judging step reads them: the current version « new », and an older one per candidate (its sha's
+        first letter: « o » older with 900 s, « h » older with 3600 s)."""
+        current = {"id": "new"}
+
+        def is_current(self, version):
+            return version is None or version["id"] == "new"
+
+        def versions(self, entry):
+            timeout = {"o": 900, "h": 3600}.get(entry["sha"][0])
+            return ({"id": "new"}, False, {"metrics": []}) if timeout is None else ({"id": f"old{timeout}"}, False, {"metrics": [], "timeout_seconds": timeout})
+
+        def of(self, version):
+            return (None, self.versions({"sha": {"new": "n", "old900": "o", "old3600": "h"}[version["id"]]})[2], None, {})
+
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
+
+    def judge(self, shas, starts):
+        """The verdicts of a judging of 1000 s whose current judge takes 600, each candidate asked at its instant (`starts`,
+        on the monotonic clock, from 0): {sha: its answer, or None when it was not asked}."""
+        clock, verdicts = [0.0], {}
+        with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(hive, "judge_trees", return_value={"code": 0, "report": {}}), mock.patch("sys.stderr"):
+            verdict_of = hive.judging(None, None, self.work, verdicts, [], deadline=1000, longest=600, judges=self.Versions())
+            answers = {}
+            for sha, at in zip(shas, starts):
+                clock[0] = at
+                answers[sha] = verdict_of({"sha": sha}, {"id": "toy-0001"}, "t" * 40, None, sha)
+        return answers
+
+    def test_an_older_judge_is_started_only_where_its_own_time_fits(self):
+        self.assertEqual(self.judge(["o1"], [0]), {"o1": {"code": 0, "report": {}}}, "900 s from 0: within the 1000")
+        self.assertEqual(self.judge(["o1", "n1"], [200, 200]), {"o1": None, "n1": None},
+                         "900 s from 200 ends after the 1000, though the current judge's 600 would not: nothing more this run")
+        self.assertEqual(self.judge(["n1"], [200]), {"n1": {"code": 0, "report": {}}})
+
+    def test_a_version_whose_judgement_the_whole_time_cannot_hold_ends_its_deal_at_no_cost(self):
+        self.assertEqual(self.judge(["h1", "n1"], [0, 0]), {"h1": {"code": 2, "stale": True}, "n1": {"code": 0, "report": {}}})
+
+
 class TestTheCommonJudgesProcess(unittest.TestCase):
     """Review of 29 November 2026: the common judge is given the judgement's time less the margin (--budget); it runs in a
     session of its own, its containers under a label of its own (BEE_JUDGE_LABEL); past its time it is told to stop
@@ -31966,6 +32124,21 @@ class TestTheCommonJudgesProcess(unittest.TestCase):
                 hive.judge_process([sys.executable, str(self.tmp / "judge.py"), str(self.tmp)], 30)
             labels.add((self.tmp / "label").read_text())
         self.assertEqual(len(labels), 2, "a label of its own for each judgement")
+
+    def test_the_containers_left_are_said_removed_only_once_docker_removed_them(self):
+        """remove_judge_containers: the log says the containers were removed only when docker rm succeeded; a listing or a
+        removal that failed is said as such, and nothing raises (it runs in judge_process's finally)."""
+        for ps, rm, said in (("0", "0", "the judge left 1 container(s) behind: removed"),
+                             ("0", "1", "the judge left 1 container(s) behind: docker did not remove them (docker rm failed)"),
+                             ("1", "0", "the judge's containers could not be listed (docker ps failed): any it left behind are still there")):
+            with self.subTest(ps=ps, rm=rm):
+                (self.tmp / "bin/docker").write_text(f"#!/bin/sh\necho \"$@\" >> \"$DOCKER_LOG\"\n"
+                                                     f"[ \"$1\" = ps ] && {{ echo 0123456789ab; exit {ps}; }}\nexit {rm}\n")
+                (self.tmp / "docker.log").unlink(missing_ok=True)
+                with mock.patch.object(hive, "log") as logged:
+                    hive.remove_judge_containers("x")
+                self.assertEqual([call.args[0] for call in logged.call_args_list], [said])
+                self.assertEqual(len((self.tmp / "docker.log").read_text().splitlines()), 1 if ps == "1" else 2, "no removal of what was not listed")
 
     def test_the_budget_given_and_the_tips_fault_carried(self):
         root = self.tmp / "registry"
@@ -34906,6 +35079,16 @@ if os.environ.get("FAKE_CONF_CHANGED"):  # (the config changed while the tick ru
 given = next(a for a in args if a.startswith("ARGS="))
 with open(os.path.join(fake, "due.log"), "a") as log:
     log.write(given + "\n")
+if os.environ.get("FAKE_REAL_DUE"):  # (due's own lines and code: hive.DueOut given the told keys, as cmd_due makes them)
+    sys.path.insert(0, os.environ["FAKE_REAL_DUE"])
+    import hive
+    words = given[len("ARGS="):].split()
+    told = [words[n + 1] for n in range(len(words) - 1) if words[n] == "--told"]
+    out = hive.DueOut(told)
+    for level, item, fields, hint, key in json.loads(os.environ["FAKE_REAL_LINES"]):
+        out.say(level, item, [tuple(field) for field in fields], hint, key=key)
+    print("NEXT --since 7" + "".join(f" --told {key}" for key in dict.fromkeys(told) if key in out.keys))
+    sys.exit(hive.DUE_ACT if "DUE" in out.levels else hive.DUE_WAIT if "WAIT" in out.levels else 0)
 code = int(os.environ.get("FAKE_DUE_CODE", "10"))
 if code == 1:
     sys.stderr.write("Traceback (most recent call last): a crash\n")
@@ -35289,6 +35472,87 @@ print("{}")
         self.assertEqual(kept.read_text(), "pass ok\n", "a cannot an hour old: checked again")
         self.assertIn("--told report:2026-12-12", self.file("args"), "due kept its told keys (the stand-in as due)")
         self.assertNotIn(f"accept:{commit[:12]}", self.file("args"), "a told cannot that now passes wakes the session again")
+
+    def real_due(self, *lines):
+        """due's own lines and exit code (hive.DueOut, given the told keys of the tick's arguments): [level, item, fields, hint, key]."""
+        return {"FAKE_REAL_DUE": str(REGISTRY / "tools/hive"), "FAKE_REAL_LINES": json.dumps(list(lines))}
+
+    def test_a_told_check_that_could_not_run_is_run_again_after_its_hour_and_wakes_the_session(self):
+        """With due's own lines, a key told is HELD, and a tick with nothing else due ends with 0: the private check of a
+        told acceptance whose word was cannot is run again all the same once its hour is over, and a word that is no longer
+        cannot names the item DUE again in that very tick (exit 10, its NOTE check line) and takes its key out of what is
+        told. Still cannot: it stays HELD, and is tried again an hour later."""
+        commit, keep = "c" * 40, self.dir / "bee-ruche__toy.checked"
+        key = f"accept:{commit[:12]}"
+        accept = ["DUE", "accept", [["task", "toy-0007"], ["commit", commit], ["line", 11], ["pending", 1]], "the private check", key]
+        kept, says, runs = keep / f"{commit}-{'1' * 12}", self.tmp / "check-says", self.tmp / "check-runs"
+        # (the check's bytes never change, or the digest would, and with it every word kept: what it says is read from a file)
+        self.check.write_text(f"#!/bin/sh\necho run >> {runs}\nword=\"$(cat {says})\"\necho \"$word\" > \"$3\"\n"
+                              "case \"$word\" in PASS*) exit 0 ;; FAIL*) exit 1 ;; *) exit 2 ;; esac\n")
+        says.write_text("CANNOT docker-unsteady\n")
+        code, out, err = self.tick(more=self.real_due(accept))
+        self.assertEqual(code, 10, (out, err))
+        self.assertIn(f"NOTE check commit={commit} result=cannot reason=docker-unsteady: ", self.file("out"))
+        (self.dir / "bee-ruche__toy.told-new").write_text(f"told {key}\n")  # (the session told the person: its JOURNAL line)
+        code, out, err = self.tick(more=self.real_due(accept))
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn(f"HELD accept key={key} ", self.file("out"))
+        self.assertNotIn("NOTE check", self.file("out"), "within its hour, a cannot is not run again")
+        self.assertIn(f"--told {key}", self.file("args"))
+        os.utime(kept, (time.time() - 3700, time.time() - 3700))
+        code, out, err = self.tick(more=self.real_due(accept))
+        self.assertEqual((code, self.file("out").count("HELD accept")), (0, 1), "still cannot: still HELD, nobody woken")
+        self.assertEqual(len(runs.read_text().splitlines()), 2, "run again once its hour was over")
+        self.assertEqual(kept.read_text(), "cannot docker-unsteady\n")
+        self.assertIn(f"--told {key}", self.file("args"))
+        says.write_text("PASS ok\n")
+        code, out, err = self.tick(more=self.real_due(accept))
+        self.assertEqual(code, 0, "tried again an hour after the last try, not at every tick")
+        self.assertEqual(len(runs.read_text().splitlines()), 2)
+        os.utime(kept, (time.time() - 3700, time.time() - 3700))
+        code, out, err = self.tick(more=self.real_due(accept))
+        self.assertEqual(code, 10, (out, err))
+        self.assertIn(f"DUE accept key={key} task=toy-0007 commit={commit} ", self.file("out"))
+        self.assertNotIn("HELD accept", self.file("out"))
+        self.assertIn(f"NOTE check commit={commit} result=pass reason=ok: ", self.file("out"))
+        self.assertNotIn(key, self.file("args"), "its key no longer told")
+        # A cannot held against another published tip than the one the orders read now: run again at once.
+        shutil.rmtree(keep)
+        says.write_text("CANNOT docker-unsteady\n")
+        self.tick(more=self.real_due(accept))
+        kept.rename(keep / f"{commit}-{'2' * 12}")
+        (self.dir / "bee-ruche__toy.told-new").write_text(f"told {key}\n")
+        says.write_text("FAIL unit-differs\n")
+        code, out, err = self.tick(more=self.real_due(accept))
+        self.assertEqual(code, 10, (out, err))
+        self.assertIn(f"NOTE check commit={commit} result=fail reason=unit-differs: ", self.file("out"))
+        self.assertIn(f"DUE accept key={key} ", self.file("out"))
+
+    def test_a_publication_whose_branch_has_no_pull_request_has_its_check_line(self):
+        """A publication whose branch publish/<sha> stands without its pull request (DUE publish state=no-pr): the tick
+        gives its commit's private check too (a pass kept is not run again), so that the session may open it; told after a
+        cannot, it is run again after its hour as an acceptance is."""
+        commit = "d" * 40
+        key = f"publish:{commit[:12]}"
+        line = ["DUE", "publish", [["commit", commit], ["state", "no-pr"]], "its branch has no open pull request", key]
+        counted = self.tmp / "check-runs"
+        self.check.write_text(f"#!/bin/sh\necho run >> {counted}\necho 'PASS ok' > \"$3\"\nexit 0\n")
+        code, out, err = self.tick(more=self.real_due(line))
+        self.assertEqual(code, 10, (out, err))
+        self.assertIn(f"NOTE check commit={commit} result=pass reason=ok: ", self.file("out"))
+        self.tick(more=self.real_due(line))
+        self.assertEqual(len(counted.read_text().splitlines()), 1, "a pass kept: the check runs once")
+        self.tick(more={**self.real_due(line), "FAKE_ORDERS": json.dumps({"publish": "no"})})
+        self.assertNotIn("NOTE check", self.file("out"), "publish no: no check")
+        kept = self.dir / f"bee-ruche__toy.checked/{commit}-{'1' * 12}"
+        kept.write_text("cannot docker-unsteady\n")
+        os.utime(kept, (time.time() - 3700, time.time() - 3700))
+        (self.dir / "bee-ruche__toy.told-new").write_text(f"told {key}\n")
+        code, out, err = self.tick(more=self.real_due(line))
+        self.assertEqual(code, 10, (out, err))
+        self.assertIn(f"DUE publish key={key} commit={commit} state=no-pr", self.file("out"))
+        self.assertIn(f"NOTE check commit={commit} result=pass reason=ok: ", self.file("out"))
+        self.assertNotIn(key, self.file("args"))
 
     def test_keys_told_are_folded_in_and_a_failed_one_tried_again_with_each_new_hive(self):
         # (real run 4: a publish.sh that failed for the wrong account was told for good, and nothing woke it once the hive
@@ -37540,8 +37804,25 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                          "the journal's line made of the items as read, never of the line's own bytes")
         self.assertEqual(self.file("told-new"), "told pin:advised:f36693a84605\n", "spaces and empty parts tolerated")
         (self.dir / "bee-ruche__toy.told-new").unlink()
-        for bad in ("JOURNAL accept:b5e06b132096 published; pin:advised:x maybe", "Told: done.", "JOURNAL accept:b5e06b132096 told extra",
-                    "JOURNAL " + "; ".join(f"accept:{n:012d} told" for n in range(21))):
+        # A line of more items than it holds: its first 20 held, those after said not held (they wake the next session
+        # again), never a reason to void the rest; so for a line longer than it reads, up to its last « ; » within them.
+        many = {"FAKE_FORGE_LINE": "\n".join(f"DUE accept key=accept:{n:012d} task=toy-0002: a check" for n in range(30))}
+        for count, held in ((21, 20), (30, 20)):
+            with self.subTest(count=count):
+                code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai",
+                                         more={"FAKE_AI_SAY": "JOURNAL " + "; ".join(f"accept:{n:012d} told" for n in range(count)), **many})
+                self.assertEqual(code, 0, err)
+                self.assertEqual(self.file("told-new"), "".join(f"told accept:{n:012d}\n" for n in range(held)))
+                self.assertRegex(self.file("journal").splitlines()[-1], r" session accept:000000000000 told; .*accept:000000000019 told \[not held: "
+                                 r"the items past the first 20 or past 2400 characters \(they wake the next session again\)\]$")
+                (self.dir / "bee-ruche__toy.told-new").unlink()
+        long = "JOURNAL " + "; ".join(f"accept:{n:012d} told" for n in range(8)) + "; " + "; ".join(["accept:000000000009 told"] * 120)
+        self.assertGreater(len(long), 2400)
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": long, **many})
+        self.assertEqual(self.file("told-new").splitlines()[:8], [f"told accept:{n:012d}" for n in range(8)], "read up to its last « ; » in 2400")
+        self.assertIn("[not held: the items past the first 20 or past 2400 characters", self.file("journal").splitlines()[-1])
+        (self.dir / "bee-ruche__toy.told-new").unlink()
+        for bad in ("JOURNAL accept:b5e06b132096 published; pin:advised:x maybe", "Told: done.", "JOURNAL accept:b5e06b132096 told extra"):
             with self.subTest(bad=bad[:60]):
                 code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={"FAKE_AI_SAY": bad, **self.DUES})
                 self.assertEqual(code, 0, err)

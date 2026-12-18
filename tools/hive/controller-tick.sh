@@ -347,11 +347,12 @@ orders_untell() {  # the orders read now (.seen/orders) against those the last t
   fi
 }
 
-private_check() {  # private_check COMMIT PUBLISHED: the private check (the very bytes the digest holds, $TICK_WORK/check) run on
-  # COMMIT by this tick, its word read here, never by a session: « pass|fail|cannot <code> », kept in .checked/ by the
+private_check() {  # private_check COMMIT PUBLISHED [KEY]: the private check (the very bytes the digest holds, $TICK_WORK/check) run
+  # on COMMIT by this tick, its word read here, never by a session: « pass|fail|cannot <code> », kept in .checked/ by the
   # commit and the published tip it was held against (a cannot an hour alone), all of it forgotten when the digest
-  # changes (another check, another config); sets CHECKED
-  local sha="$1" kept="$base.checked/$1-${2:0:12}" first ended said was="" listed run first_word=""
+  # changes (another check, another config); sets CHECKED, and adds KEY (an acceptance's by default) to UNTOLD when a
+  # word kept as cannot is no longer one
+  local sha="$1" kept="$base.checked/$1-${2:0:12}" key="${3:-accept:${1:0:12}}" first ended said was="" listed run first_word=""
   CHECKED=""
   [ -d "$base.checked" ] && [ ! -L "$base.checked" ] && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" = "$digest" ] \
     || { rm -rf "$base.checked" && mkdir "$base.checked" && printf '%s\n' "$digest" > "$base.checked/digest"; } || return 0
@@ -395,9 +396,49 @@ private_check() {  # private_check COMMIT PUBLISHED: the private check (the very
   done
   [ -z "$first_word" ] || [ "$CHECKED" = "$first_word" ] || CHECKED="cannot docker-unsteady"
   printf '%s\n' "$CHECKED" | put "$kept"
-  # A word that was cannot, and is now pass or fail: the acceptance the session told the person of wakes it again.
+  # A word that was cannot, and is now pass or fail: the item the session told the person of wakes it again.
   # (the key is taken out of the arguments the tick writes from due's NEXT line, below)
-  if [[ "$was" =~ ^cannot\  && ! "$CHECKED" =~ ^cannot\  ]]; then UNTOLD="accept:${sha:0:12}"; fi
+  if [[ "$was" =~ ^cannot\  && ! "$CHECKED" =~ ^cannot\  ]]; then UNTOLD="$UNTOLD${UNTOLD:+ }$key"; fi
+}
+
+held_cannot() {  # held_cannot COMMIT PUBLISHED: 0 when the newest word kept for COMMIT (under this digest) is a cannot due for
+  # another try: held against another published tip, or an hour old (a told item whose check could not run is run again,
+  # though due names it HELD)
+  local newest
+  [ -d "$base.checked" ] && [ ! -L "$base.checked" ] && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" = "$digest" ] || return 1
+  # shellcheck disable=SC2012
+  newest="$(ls -t "$base.checked/$1-"* 2>/dev/null | head -n 1)"
+  [ -n "$newest" ] && [ -f "$newest" ] && [ ! -L "$newest" ] || return 1
+  [[ "$(head -n 1 "$newest")" =~ ^cannot\ [a-z0-9-]{1,40}$ ]] || return 1
+  [ "$newest" != "$base.checked/$1-${2:0:12}" ] || [ -n "$(find "$newest" -maxdepth 0 -mmin +60 2>/dev/null)" ]
+}
+
+check_item() {  # check_item LINE PUBLISHED: the private check of the commit of one line of due's, an acceptance (accept) or a
+  # publication whose branch has no pull request (publish state=no-pr), its key the commit's own; a DUE line is checked (a
+  # pass kept is not run again), a HELD one only when held_cannot says so, and named DUE again, in .out, when its word is
+  # no longer cannot (the session woken: code 10). Its NOTE check line, for a DUE line or one named DUE again.
+  local line="$1" level key short sha said
+  if [[ "$line" =~ ^(DUE|HELD)\ accept\ key=(accept:([0-9a-f]{12}))\ task=[^\ ]+\ commit=([0-9a-f]{40})\  ]] \
+     || [[ "$line" =~ ^(DUE|HELD)\ publish\ key=(publish:([0-9a-f]{12}))\ commit=([0-9a-f]{40})\ state=no-pr(:|$) ]]; then
+    level="${BASH_REMATCH[1]}" key="${BASH_REMATCH[2]}" short="${BASH_REMATCH[3]}" sha="${BASH_REMATCH[4]}"
+  else
+    return 0
+  fi
+  [ "${sha:0:12}" = "$short" ] || return 0
+  if [ "$level" = HELD ]; then
+    held_cannot "$sha" "$2" || return 0
+    private_check "$sha" "$2" "$key"
+    [ -n "$CHECKED" ] && [[ ! "$CHECKED" =~ ^cannot\  ]] || return 0
+    case " $UNTOLD " in *" $key "*) ;; *) UNTOLD="$UNTOLD${UNTOLD:+ }$key" ;; esac
+    while IFS= read -r said || [ -n "$said" ]; do
+      if [ "$said" = "$line" ]; then printf 'DUE%s\n' "${said#HELD}"; line=""; else printf '%s\n' "$said"; fi
+    done < "$TICK_WORK/out" > "$TICK_WORK/out.woken" && mv -f "$TICK_WORK/out.woken" "$TICK_WORK/out"
+    code=10
+  else
+    private_check "$sha" "$2" "$key"
+  fi
+  [ -z "$CHECKED" ] || printf 'NOTE check commit=%s result=%s reason=%s: the private check of that commit, run by the tick\n' \
+    "$sha" "${CHECKED%% *}" "${CHECKED#* }" >> "$TICK_WORK/out"
 }
 
 digest_of() {  # digest_of FOLDER: the SHA-256 of the config and the check as FOLDER holds their copies, each framed by its name
@@ -463,7 +504,7 @@ main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code every word was failed_list kept_failed
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
-  local next megabytes count listed accept cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed tests_hive
+  local next megabytes count listed published held cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed tests_hive
   TICK_START="$(date +%s)"
   umask 077  # (what the tick writes, the copies of the config and the check among them, is the person's alone)
   while [ $# -gt 0 ]; do
@@ -784,18 +825,22 @@ main() {
         "$cut_pr" "$cut_sha" "$cut_state" >> "$TICK_WORK/out"
     fi
   fi
-  # The private check of the newest acceptance due, run here (never by a session, which reads only its word in the .out). Only
-  # the tick's own NOTE check line counts: any other is taken out first.
+  # The private check of the newest acceptance due, and of the first publication due whose branch has no pull request (its
+  # commit's word, which publish.sh --sha needs to open it), run here (never by a session, which reads only its word in the
+  # .out); and of the first such item told (HELD) whose word was cannot, once its hour is over (check_item). Only the tick's
+  # own NOTE check lines count: any other is taken out first.
   # (in every spacing and case, and no carriage return left in any line: what the session reads as the check's word is the tick's alone)
   tr -d '\r' < "$TICK_WORK/out" | grep -a -v -i -E '^[[:space:]]*NOTE[[:space:]]+check' > "$TICK_WORK/out.clean"; mv -f "$TICK_WORK/out.clean" "$TICK_WORK/out"
-  if [ "$code" = 10 ] && [ "$PUBLISH" = yes ] && [ -f "$TICK_WORK/check" ]; then
-    accept="$(grep -a -m 1 -E '^DUE accept key=accept:[0-9a-f]{12} task=[^ ]+ commit=[0-9a-f]{40} ' "$TICK_WORK/out")"
-    if [[ "$accept" =~ ^DUE\ accept\ key=accept:([0-9a-f]{12})\ task=[^\ ]+\ commit=([0-9a-f]{40})\  ]] && [ "${BASH_REMATCH[2]:0:12}" = "${BASH_REMATCH[1]}" ]; then
-      accept="${BASH_REMATCH[2]}"
-      private_check "$accept" "$(head -n 1 "$TICK_WORK/orders.said" | grep -o -E 'published=[0-9a-f]{40}' | cut -d= -f2)"
-      [ -z "$CHECKED" ] || printf 'NOTE check commit=%s result=%s reason=%s: the private check of that commit, run by the tick\n' \
-        "$accept" "${CHECKED%% *}" "${CHECKED#* }" >> "$TICK_WORK/out"
-    fi
+  if [[ "$code" =~ ^(0|10|11)$ ]] && [ "$PUBLISH" = yes ] && [ -f "$TICK_WORK/check" ]; then
+    published="$(head -n 1 "$TICK_WORK/orders.said" | grep -o -E 'published=[0-9a-f]{40}' | cut -d= -f2)"
+    check_item "$(grep -a -m 1 -E '^DUE accept key=' "$TICK_WORK/out")" "$published"
+    check_item "$(grep -a -m 1 -E '^DUE publish key=publish:[0-9a-f]{12} commit=[0-9a-f]{40} state=no-pr(:|$)' "$TICK_WORK/out")" "$published"
+    held="$(grep -a -E '^HELD (accept key=accept:|publish key=publish:[0-9a-f]{12} commit=[0-9a-f]{40} state=no-pr(:|$))' "$TICK_WORK/out" | head -n 8)"
+    while IFS= read -r line; do
+      CHECKED=""
+      check_item "$line" "$published"
+      [ -z "$CHECKED" ] || break  # (one told item run again in a tick at most: the others at the next)
+    done <<< "$held"
   fi
   case "$code" in
     0|10|11) put "$notes.out" < "$TICK_WORK/out" ;;
@@ -807,7 +852,7 @@ main() {
   esac
   next="$(grep -a '^NEXT' "$notes.out" | tail -n 1)"; next="${next#NEXT}"
   next="${next# }"
-  if [ -n "$UNTOLD" ]; then next=" $next "; next="${next// --told $UNTOLD / }"; next="${next# }"; next="${next% }"; fi
+  for key in $UNTOLD; do next=" $next "; next="${next// --told $key / }"; next="${next# }"; next="${next% }"; done
   [ -z "$next" ] || printf '%s\n' "$next" | put "$notes.args"
   if [ "$daily" = 1 ]; then
     # (a day's items due could not read (the doctor's checks it could not see, mostly GitHub's answers; the count of
@@ -973,7 +1018,7 @@ pins_advised() {  # pins_advised: the value of the key « advised » of the JSON
 }
 
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read orders_untell private_check kill_group upto hgit clone_config_holds pins_advised " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read orders_untell private_check held_cannot check_item kill_group upto hgit clone_config_holds pins_advised " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac

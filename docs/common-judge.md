@@ -485,8 +485,9 @@ A candidate is judged by its deal's version, never by a newer one:
 - its pin's code: the run's own when the pin is the same, else the hive's tree at that pin, which the judging job's
   image step fetches from the hive's main (taken only where that commit is on main, before the run's own pin) and whose
   own `judge_of` makes the judge. The judge's files are taken by the version's own `protected` patterns, those of its
-  settings. Its judgement's time is its own setting; the judging's total time is the current one's, which counts the
-  current judge's longest judgement when it decides whether one more fits.
+  settings. Its judgement's time is its own setting; the judging's total time is the current one's, and a judgement
+  under that version starts only while that version's own time still fits in what is left of it. A version whose own
+  time is more than the judging's whole time could never start: its deal ends at no cost, as for a version not rebuilt.
 
 The verdict's line names the version that judged it (`judged_by`). New deals get the current version. A guardian's
 ruling, the questions about the tip and `hive measure` use the current judge; so does a deal whose line names no
@@ -578,7 +579,10 @@ so that any check that fails fails the job; nothing lets a failure pass (no `set
 a step that expects a refusal keeps the judge's code (`code=0`, then the command followed by `|| code=$?`) and fails
 unless it is the code expected, and a refusal for another reason than the one the project names (`judge.json`'s
 `judge.reason`, against `bee/judge/known-failure.reason`) fails too; each action is named by a commit; the workflow
-holds no secret, reads only (`contents: read`), and no checkout keeps a credential (`persist-credentials: false`). A
+holds no secret, reads only (`contents: read`), and no checkout keeps a credential (`persist-credentials: false`). Its
+tip is given to the judge as the run gives it (above, "Declared history"): the project's files, its repository holding
+the commits of `judge.history` read by id (`with_history`, from the project's checkout, which fetches its whole history
+for them: a commit it lacks fails the check, which says so), and the candidate's side plain files. A
 check under `set +e` whose command is not the step's last passes whatever it finds.
 
 **A project that runs without it, or with a copy older than the reference, adopts it.** The doctor's NOTE

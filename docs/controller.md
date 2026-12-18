@@ -163,7 +163,9 @@ that woke this session is queued: one the session gives that was in none (an ite
 steer it to hold) is journaled as not held. The last line is read from what the session wrote on its output, never its
 errors, which `.replies` keeps apart; the journal's line is made of the items as read, and a failed key is kept with the
 hive's commit read before the session began. A reply whose last line is no `JOURNAL` line of its shape tells nothing:
-its items wake the session again at the next tick. After two sessions in a row that queued no key (no `JOURNAL` line,
+its items wake the session again at the next tick. A line holds its first 20 items, read up to its last `;` within 2400
+characters: the items after them are journaled as not held and wake the session again at the next tick, and those
+before them are held all the same. After two sessions in a row that queued no key (no `JOURNAL` line,
 `JOURNAL none`, keys of no `DUE` line), woken for the same items, the next waits an hour, then two, four, up to a day
 (`.unjournaled`). Other items, another hive commit or another digest wake it at once; a session that queues a key, and
 `controller.sh retry`, forget them; `controller.sh show` says when it is held back. A session stopped past its time
@@ -421,11 +423,12 @@ the judge, the goals, invitations, and the merge of any change of `.github/`.
 ## The private check, run by the tick
 
 The private check is a command of the person's machine, outside the repository, covered by the digest: the config's
-`private_check`. When the tick ends with 10 on an `accept` item and `publish` is `yes`, the tick itself runs the very
-bytes the digest holds (its copy of that tick) on the newest accepted commit, `<check> <commit> <published> <word file>`,
-with none of the controller's credentials in its environment, killed with its process group past `tick_timeout` (and
-then every container labelled `hive-check-of=<owner>__<name>` removed), and writes its word on a line of the `.out`
-(any other line of that shape is taken out first):
+`private_check`. When `publish` is `yes` and due names an `accept` item, or a `publish` item `state=no-pr` (a branch
+`publish/<sha>` without its pull request: `publish.sh --sha` opens it only on a pass), the tick itself runs the very
+bytes the digest holds (its copy of that tick) on that commit (the newest accepted one, or the publication's),
+`<check> <commit> <published> <word file>`, with none of the controller's credentials in its environment, killed with
+its process group past `tick_timeout` (and then every container labelled `hive-check-of=<owner>__<name>` removed), and
+writes its word on a line of the `.out` (any other line of that shape is taken out first):
 
 ```text
 NOTE check commit=<40 hex> result=pass|fail|cannot reason=<code>: the private check of that commit, run by the tick
@@ -450,9 +453,11 @@ hours. A check that fails a
 good commit every time is the person's to see: they read it, close the revert, and release the commit (`controller.sh
 release`). The word is kept in
 `~/.hive/controller/<owner>__<name>.checked/` by the commit and the published tip it was held against (a `cannot` an
-hour alone, then the check runs again; a `cannot` the session told the person of that then passes or fails wakes it
-again), all of it forgotten when the digest changes. No session runs the check or relays its word: a session reads the
-`NOTE check` line of the `.out`.
+hour alone, then the check runs again; a `cannot` the session told the person of, which due then names `HELD`, is run
+again all the same once its hour is over, or at once against another published tip, and a word that is then a pass
+or a fail names the item `DUE` again in that very tick and wakes the session; one told item so at most in a tick),
+all of it forgotten when the digest changes. No session runs the check or relays its word: a session reads the `NOTE
+check` line of the `.out`.
 
 **The skeleton.** [`tools/hive/private-check.sh`](../tools/hive/private-check.sh) keeps that contract. It is one
 self-contained file in two parts.

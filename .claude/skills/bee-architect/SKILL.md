@@ -1298,9 +1298,12 @@ The details of each way:
 - **The step and the bounds again**, with `hive measure`, once the tip has moved far.
 - **A newer hive**: the three lines that name the hive's commit changed together (`hive.yml`'s two `uses:` lines and
   the `ref:` of `judge-check.yml`'s checkout of `Bee-ruche/hive`; a fourth, `page.yml`'s, where the caller has the
-  page's job), and nothing else, reviewed as code is, and merged as
-  a change of the judge (above): deals live go on under the pin they were dealt under. The doctor says WRONG (`next-run`, `judge-check`)
-  while they differ (`docs/hosting.md`, "Which version of the hive a project runs").
+  page's job; in a project with the watchdog, the `COMMIT:` line of `.github/workflows/watchdog.yml` as well,
+  that file first compared with the example at the new pin (`git -C ~/.hive/architect show
+  <pin>:examples/project/.github/workflows/watchdog.yml`): where the example changed beyond its `COMMIT:` line, the file
+  becomes that example with the pin written in, as section 11 step 6 makes it), and nothing else, reviewed as code is,
+  and merged as a change of the judge (above): deals live go on under the pin they were dealt under. The doctor says
+  WRONG (`next-run`, `judge-check`, `watchdog`) while they differ (`docs/hosting.md`, "Which version of the hive a project runs").
 - **The project's judge check, adopted**: where the doctor's NOTE `judge-check` says the project has none, or what
   its own lacks of `examples/project/.github/workflows/judge-check.yml` (`set -euo pipefail` first in a step, a failure
   let pass, the commits compared, a known failure), copy the reference and keep the project's own checks as its steps

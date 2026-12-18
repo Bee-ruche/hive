@@ -27,6 +27,8 @@ for imported in $(builtin compgen -A function); do builtin unset -f "$imported";
 SESSION_SECONDS=2700  # the most one session may take (stopped past it, with what it started in its process group)
 SIGNEDOUT_FIRST=1800  # after a session whose AI was not signed in, the wait before the next (doubled at each, up to:)
 SIGNEDOUT_MOST=14400
+JOURNAL_ITEMS=20  # the items of a JOURNAL line held, the first ones: those after wake the next session again (not held)
+JOURNAL_CHARS=2400  # the JOURNAL line read, up to its last ";" within them
 
 # The session's lock (main, "One session at a time"): its file pid holds the process id of the run that holds it, then
 # this machine's name and the bash that ran it (as the tick's busy mark: an id of another machine's or another bash's
@@ -68,7 +70,7 @@ main() {
   set -u
   export LC_ALL=C
   umask 077  # (the session's reply, its errors and what the tick writes are the person's alone)
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok timed_out signedout out_count out_at out_digest out_wait now_ gone
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok later taken timed_out signedout out_count out_at out_digest out_wait now_ gone
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -342,21 +344,29 @@ main() {
   # was in no DUE line of this run is never queued: a session steered by a project's text holds nothing this run was not
   # woken for. The session writes no file. (Real run 5: told to write its journal line, which its rules refused, it wrote
   # it by its edit tool with a time it made up.)
-  journal="" queued="" kept="" dropped="" journal_ok=0
+  journal="" queued="" kept="" dropped="" journal_ok=0 later=0
+  # (a line past JOURNAL_CHARS is read up to its last ";" within them, and its first JOURNAL_ITEMS items alone: those after
+  # are held by nothing, said in the journal as not held, and wake the next session again; never a reason to void the rest)
+  if [[ "$last" =~ ^[[:space:]]*JOURNAL\  ]] && [ "${#last}" -gt "$JOURNAL_CHARS" ]; then
+    last="${last:0:$JOURNAL_CHARS}"
+    case "$last" in *';'*) last="${last%;*}"; later=1 ;; esac
+  fi
   # (a session stopped past its time tells nothing: its last line, if a JOURNAL one, may not be its end)
-  if [ "$noshell" = 0 ] && [ "$signedout" = 0 ] && [ "$timed_out" = 0 ] && [[ "$last" =~ ^[[:space:]]*JOURNAL\ (.+)$ ]] && [ "${#last}" -le 2400 ]; then
+  if [ "$noshell" = 0 ] && [ "$signedout" = 0 ] && [ "$timed_out" = 0 ] && [[ "$last" =~ ^[[:space:]]*JOURNAL\ (.+)$ ]] && [ "${#last}" -le "$JOURNAL_CHARS" ]; then
     items="${BASH_REMATCH[1]}"
     items="${items%"${items##*[![:space:]]}"}"
     if [ "$items" = none ]; then
       journal_ok=1
     else
       IFS=';' read -r -a parts <<< "$items"
-      [ "${#parts[@]}" -gt 20 ] || journal_ok=1  # (a line of more than 20 items tells nothing)
+      journal_ok=1 taken=0
       for part in "${parts[@]}"; do
         [ "$journal_ok" = 1 ] || break
         part="${part#"${part%%[![:space:]]*}"}"
         part="${part%"${part##*[![:space:]]}"}"
         [ -n "$part" ] || continue  # (an empty part, ";;" or a ";" at the end, tells nothing and voids nothing)
+        taken=$((taken + 1))
+        if [ "$taken" -gt "$JOURNAL_ITEMS" ]; then later=1; continue; fi
         if [[ "$part" =~ ^([a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})\ (published|merged|opened|cut|closed|reverted|told|failed|none)$ ]]; then
           key="${BASH_REMATCH[1]}" word="${BASH_REMATCH[2]}"
           case $'\n'"$due_keys"$'\n' in
@@ -377,6 +387,7 @@ main() {
     fi
   fi
   if [ "$journal_ok" = 1 ]; then
+    [ "$later" = 0 ] || dropped="${dropped:+$dropped; }the items past the first $JOURNAL_ITEMS or past $JOURNAL_CHARS characters (they wake the next session again)"
     journal="${kept:-none}${dropped:+ [not held: $dropped]}"
   else
     queued="" dropped=""

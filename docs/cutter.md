@@ -124,13 +124,15 @@ thing to be tried without knowing whether it helps, and records what the judge m
   instant, its reason, the judge's figures, and whether its member had an acceptance on the project before it),
   how many distinct members answered and of them how many had, how many answers it still needs from established
   members (`answers_needed`), and `answerers_left`. That number is exactly the accounts with an acceptance on the
-  project that its file still takes (neither banned nor left out where it is open by invitation) and that have not
-  answered the probe. It does not know the tier a member asks for, nor whether a member will come back. Numbers and
-  codes, as everything the tally gives.
+  project that its file still takes (neither banned nor left out where it is open by invitation), that have not
+  answered the probe, and that the plan may still deal it (not those that gave it back out of their reach or because
+  their assistant would not do it, nor those that let it run out at their cost: none of them is dealt it again). It
+  does not know the tier a member asks for, nor whether a member will come back. Numbers and codes, as everything the
+  tally gives.
 - **A probe short of members** (`short_of_members` in the tally): it still needs more answers than there are
-  established members who have not answered it, for instance two answers in a project with one member. It would stay
-  open for ever and count as left to do. The cutter closes it, and cuts it again asking fewer answers if a direction
-  is still worth trying.
+  established members who have not answered it and may still be dealt it, for instance two answers in a project with
+  one member. It would stay open for ever and count as left to do. The cutter closes it, and cuts it again asking fewer
+  answers if a direction is still worth trying.
 - **How to read it.** One short answer from one member is weak evidence: nobody can check that the thing was
   really tried, and a correct candidate that changes nothing the judge counts answers « nothing gained ». A
   direction is closed on several answers from established members, or on the architect's word. A later task states

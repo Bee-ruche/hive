@@ -371,6 +371,7 @@ class Listing:
             summary = health["projects"][0]
             accepted = [e for e in ledger.events if isinstance(e, dict) and e.get("type") == "verdict" and e.get("result") == "accepted"]
             instants = [i for i in (instant_of(e.get("at")) for e in accepted) if i is not None and i <= self.instant]
+            # (« open »: the tasks left to do, open or dealt, as the project's page's « Left to do »; the home says so)
             card.update(kind=kind, open=summary["tasks"]["open"] + summary["tasks"]["dealt"], done=summary["tasks"]["done"],
                         members=len({e.get("member_id") for e in accepted if type(e.get("member_id")) is int}),
                         last=hive.iso(max(instants)) if instants else None)
