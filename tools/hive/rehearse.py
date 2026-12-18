@@ -40,6 +40,7 @@ GUESSED = frozenset({".py", ".js", ".ts"})  # (a script's suffix suggests its in
 # The programs a check's script names that the sandbox must hold (a toolchain, a builder): words at a command's place.
 TOOLCHAINS = frozenset("cc gcc clang c++ g++ clang++ make cmake ninja meson cargo rustc go python3 node npm lean lake "
                        "javac mvn gradle zig ghc cabal dune".split())
+SHELL_WORDS = frozenset("then do else elif if while until exec time ! { } $".split())
 PROGRAM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\Z")
 PINNED = re.compile(r"[^\s]+@sha256:[0-9a-f]{64}\Z")
 
@@ -781,11 +782,17 @@ def programs_of(repo, commit, config, tasks):
             shebang = re.match(r"#!\s*(?:/usr/bin/env\s+)?(\S+)", first)
             if shebang:
                 add(shebang.group(1).rpartition("/")[2])
-            for line in data.decode("utf-8", "replace").split("\n"):
+            text = data.decode("utf-8", "replace")
+            # (a toolchain the script probes for, command -v cc, which clang, is one it may do without: a guess)
+            probed = set(re.findall(r"\b(?:command\s+-v|which|type|hash)\s+([A-Za-z0-9][A-Za-z0-9._+-]*)", text))
+            for line in text.split("\n"):
                 code = line.split("#", 1)[0]
-                for word in re.findall(r"(?:^|[;&|(`!]|\b(?:then|do|else|if|while|until|exec|time)\b)\s*([A-Za-z0-9][A-Za-z0-9._+-]*)", code):
-                    if word in TOOLCHAINS:
-                        add(word)
+                for segment in re.split(r"[;&|()`]", code):  # (each command of the line: its first word, past the keywords and assignments)
+                    words = segment.split()
+                    while words and (words[0] in SHELL_WORDS or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\S*", words[0])):
+                        words = words[1:]
+                    if words and words[0] in TOOLCHAINS:
+                        add(("+" if words[0] in probed else "") + words[0])
     for _, task in sorted(tasks.items()):
         if task.get("closed"):
             continue

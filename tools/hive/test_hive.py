@@ -40817,13 +40817,26 @@ sys.exit(0)
         self.state("docker", {"missing": ["+python3|python"]})
         code, out, err = self.rehearse("--plugin-runs-here")
         self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), out)
-        self.assertIn("NOTE sandbox: the image holds no python3 or python, which the tasks' files suggest (their suffix)", out)
+        self.assertIn("NOTE sandbox: the image holds no python3 or python, which the check's script only probes for, or the tasks' files suggest by their suffix", out)
         self.assertIn("OK sandbox: bee/sandbox/Dockerfile builds, and its image holds what the check and its needs ask", out)
         self.state("docker", {"build": 1, "build_said": "ERROR: BuildKit is enabled but the buildx component is missing or broken."})
         code, out, err = self.rehearse("--plugin-runs-here")
         self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), out)
         self.assertIn("CANNOT sandbox: the sandbox's image could not be built on this machine (ERROR: BuildKit is enabled but the buildx component is "
                       "missing or broken. ): the programs in it are not asked here", out)
+        self.state("docker", {"build": 1, "build_said": "ERROR: failed to solve: mirror.gcr.io/library/ubuntu: failed to do request: dial tcp: lookup "
+                                                                 "mirror.gcr.io: no such host"})
+        code, out, err = self.rehearse("--plugin-runs-here")
+        self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), "a registry that does not answer is this machine's, not the recipe's")
+        self.assertIn("CANNOT sandbox: the sandbox's image could not be built on this machine (ERROR: failed to solve", out)
+        # A toolchain the check's script probes for (command -v) is one it may do without: a NOTE where the image lacks it.
+        self.make_clone(mutate=self.edit("bee/check.sh", "make -C src\n", "if command -v clang > /dev/null; then clang -c src/toy.c; fi\nmake -C src\n"))
+        self.state("docker", {"missing": ["+clang"]})
+        code, out, err = self.rehearse("--plugin-runs-here")
+        self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), out)
+        self.assertIn("NOTE sandbox: the image holds no clang, which the check's script only probes for", out)
+        run = [entry["args"] for entry in self.logged("docker") if entry["args"][0] == "run"][-1]
+        self.assertEqual(run[run.index("-c") + 3:], ["sh", "+clang", "make", "cc|gcc|clang|tcc"])
         self.state("docker", {})
         # GitHub's, read alone: a pin off the hive's main, a repository that is private.
         self.make_clone()

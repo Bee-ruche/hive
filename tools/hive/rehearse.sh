@@ -201,8 +201,9 @@ if [ "$dockerfile" = ok ]; then
         "$(host_path "$context/bee/sandbox")" > "$scratch/build" 2>&1 || code=$?
       if [ "$code" -ne 0 ]; then
         # (a step of the recipe that failed, or an image it names that is not there, is the recipe's; anything else, this
-        # machine's: Docker's builder missing, a build cut at its bound, the network gone)
-        if [ "$code" -ne 124 ] && grep -q -E 'failed to solve|returned a non-zero code|did not complete successfully|manifest unknown|not found: manifest|COPY failed|failed to compute cache key|dockerfile parse error|unknown instruction' "$scratch/build"; then
+        # machine's: Docker's builder missing, a build cut at its bound, the network gone, a registry that did not answer)
+        if [ "$code" -ne 124 ] && ! grep -q -i -E 'Temporary failure in name resolution|Could not resolve|no such host|dial tcp|i/o timeout|TLS handshake timeout|connection refused|connection reset|50[234] (Bad Gateway|Service Unavailable|Gateway Time)|failed to do request|network is unreachable' "$scratch/build" \
+          && grep -q -E 'failed to solve|returned a non-zero code|did not complete successfully|manifest unknown|not found: manifest|COPY failed|failed to compute cache key|dockerfile parse error|unknown instruction' "$scratch/build"; then
           say WRONG "sandbox: bee/sandbox/Dockerfile on $branch did not build ($(last_lines "$scratch/build")): mend it, as the local bee builds it on each bee's machine"
         else
           say CANNOT "sandbox: the sandbox's image could not be built on this machine ($( [ "$code" -eq 124 ] && echo "not done in 30 minutes" || last_lines "$scratch/build")): the programs in it are not asked here"
@@ -223,7 +224,7 @@ if [ "$dockerfile" = ok ]; then
               case "$group" in "+"*) guessed="$guessed${guessed:+, }$words" ;; *) firm="$firm${firm:+, }$words" ;; esac
             done
             [ -z "$firm" ] || say WRONG "sandbox: the image of bee/sandbox/Dockerfile holds no $firm, which the project's check, its needs or its tasks' files ask: install it in the Dockerfile (a bee runs every command of the project's in that image, with no network)"
-            [ -z "$guessed" ] || say NOTE "sandbox: the image holds no $guessed, which the tasks' files suggest (their suffix): where the bees need it, install it in the Dockerfile"
+            [ -z "$guessed" ] || say NOTE "sandbox: the image holds no $guessed, which the check's script only probes for, or the tasks' files suggest by their suffix: where the bees need it, install it in the Dockerfile"
             [ -n "$firm$guessed" ] || say OK "sandbox: bee/sandbox/Dockerfile builds, and its image holds what the check and the tasks ask:$(printf ' %s' $programs | sed 's/ +/ /g')"
             [ -z "$guessed" ] || [ -n "$firm" ] || say OK "sandbox: bee/sandbox/Dockerfile builds, and its image holds what the check and its needs ask" ;;
           *) say WRONG "sandbox: the image of bee/sandbox/Dockerfile runs no sh as a user of no rights ($(shown "$(printf '%s' "$said" | tail -n 2 | tr '\n' ' ')")): every project's check is a sh script; give it a shell" ;;
