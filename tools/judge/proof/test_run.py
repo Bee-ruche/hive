@@ -235,6 +235,11 @@ class TestTheRunner(unittest.TestCase):
             # a last line the step leaves open on its error output never joins the judge's
             got = self.judge(self.fake(compile_script=': > "$4"', verify_script="printf x >&2; tail /dev/zero"), memory="128m")
             self.assertEqual((got["verdict"], got["step"], got["reason"]), ("limit", "verify", "stopped at its memory bound"), got)
+            # the judge's own first process made the kernel's likeliest victim, and killed: no line of its own, still a limit
+            got = self.judge(self.fake(compile_script=': > "$4"', verify_script="echo 1000 > /proc/1/oom_score_adj; "
+                                       "dd if=/dev/zero of=/tmp/f bs=1M count=60 2>/dev/null; tail /dev/zero"), memory="128m")
+            self.assertEqual((got["verdict"], got["step"]), ("limit", "verify"), got)
+            self.assertIn("the judge's own first process killed", got["reason"])
             got = self.judge(self.fake(compile_script=': > "$4"', verify_script="kill -9 $$"), memory="128m")
             self.assertEqual((got["verdict"], got["step"]), ("failed", "verify"), got)
             self.assertIn("(its memory: oom 0, oom_kill 0)", got["reason"])

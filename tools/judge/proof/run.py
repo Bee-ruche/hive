@@ -103,6 +103,12 @@ WATCH = ('trap : HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM; "$@"; c=$?; kill -9
          'if [ -r $f ]; then while read -r w n; do case $w in oom) o=$n;; oom_kill) k=$n;; esac; done < $f; fi; '
          'printf "\\nBEE-MEMORY oom %s oom_kill %s\\n" "$o" "$k" >&2; exit $c')
 COUNTED = re.compile(r"BEE-MEMORY oom ([0-9]+|-) oom_kill ([0-9]+|-)")
+# A step that ends with no line of the judge's: WATCH, its container's first process, was ended before it could write one,
+# and only the kernel ends it so (SIGKILL, exit 137: no process of its own namespace can). The kernel's memory killer
+# takes it when it is the group's likeliest victim, which a step's process of the same user can make it (its
+# oom_score_adj raised, the group's memory filled with what no process holds, a tmpfs file): a limit, never the free
+# failure. (A container a host or the hive itself kills ends so too, the judge then stopped or its machine failing.)
+KILLED = 137
 
 
 def verdict(word, step, reason):
@@ -154,6 +160,8 @@ def once(docker, command, mounts, seconds, took, name):
             took[name] = round(took.get(name, 0) + time.monotonic() - start, 1)
     if ran.oom_killed or at_its_memory_bound(ran.stderr):
         return None, "stopped at its memory bound"
+    if ran.returncode == KILLED and not COUNTED.fullmatch(last_line(ran.stderr or b"")):
+        return None, f"stopped at its memory bound (the judge's own first process killed: exit {KILLED}, no line of its own)"
     if ran.returncode not in (0, 1) and STACK.search(ran.stderr or b""):
         return None, f"its stack overflowed (exit {ran.returncode})"
     return ran, None

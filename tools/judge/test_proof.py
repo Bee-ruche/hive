@@ -386,7 +386,9 @@ class TestTheOutcomes(unittest.TestCase):
         step's control group counted. Docker's record (OOMKilled) was seen missing once on a hosted runner, a step ended 137
         under its memory bound: the group's « oom » alone makes it a limit, whatever the step's code. A step killed otherwise
         (no « oom », or « oom_kill » alone: a host short of memory) stays the judge's failure, and a line the step writes
-        itself counts only where it is the last one, which the judge's own always follows."""
+        itself counts only where it is the last one, which the judge's own always follows. A step ended 137 with no line of
+        the judge's at all is a limit: the judge's own first process was killed, which only the kernel does, and which a
+        step can bring about under its memory bound (run.KILLED)."""
         runner = proof.load_runner()
 
         def ended(code, stderr, oom_killed=False):
@@ -401,13 +403,15 @@ class TestTheOutcomes(unittest.TestCase):
                                                      (ended(1, b"BEE-MEMORY oom 1 oom_kill 0\r\n"), "limit"),
                                                      (ended(137, b"", oom_killed=True), "limit"),  # (Docker's record still counts)
                                                      (ended(137, b"BEE-MEMORY oom - oom_kill -\n", oom_killed=True), "limit"),
-                                                     (ended(137, b"Killed\n"), "failed"),
+                                                     (ended(137, b"Killed\n"), "limit"),  # (no line of the judge's: its own first process was killed)
+                                                     (ended(139, b"Killed\n"), "failed"),
                                                      (ended(137, b"BEE-MEMORY oom 0 oom_kill 0\n"), "failed"),
                                                      (ended(137, b"BEE-MEMORY oom 0 oom_kill 1\n"), "failed"),
                                                      (ended(137, b"BEE-MEMORY oom - oom_kill -\n"), "failed"),
                                                      (ended(137, b"BEE-MEMORY oom 1 oom_kill 1\nBEE-MEMORY oom 0 oom_kill 0\n"), "failed"),
                                                      (ended(137, b"x\nBEE-MEMORY oom 1 oom_kill 1\n"), "limit"),  # (a line the step left open, then the judge's)
-                                                     (ended(137, b"x BEE-MEMORY oom 1 oom_kill 1\n"), "failed"))):  # (no line of the judge's)
+                                                     (ended(137, b"x BEE-MEMORY oom 0 oom_kill 0\n"), "limit"),  # (no line of the judge's, 137: as above)
+                                                     (ended(3, b"x BEE-MEMORY oom 1 oom_kill 1\n"), "failed"))):  # (no line of the judge's)
             with self.subTest(case=number):
                 launched = []
 
