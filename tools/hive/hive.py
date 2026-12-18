@@ -8407,6 +8407,7 @@ def lines_refusals(published, proposed, closing=True):
     def lines_of(data):  # (a file's lines: the newline at its end ends its last line, and opens none)
         lines = data.decode("utf-8").split("\n")
         return lines[:-1] if lines[-1] == "" else lines
+
     def each_key_once(line):  # (one_key_once, at any depth)
         try:
             json.loads(line, object_pairs_hook=one_key_once)

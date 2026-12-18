@@ -718,9 +718,10 @@ lacks its later commits): run the doctor on `<CLONE>` again after the merge.
 yet gives `<CLONE>` no `origin` to read: the doctor on `<CLONE>` says `MISSING published`, or reads GitHub's older
 branches. Read what you prepared in a throwaway clone of `<CLONE>` itself, never `<CLONE>`: its branches are there the
 clone's own, under `refs/remotes/origin`, and `<published>` named as its origin's default one. Such a clone carries
-only what `<CLONE>` has committed: commit what you prepared in this session, with the person's yes, and nothing else;
-any other change in its work tree, ask the person about (never commit it yourself, nor a file git does not track, such
-as a `.env`). Then check that `git -C <CLONE> status --porcelain` prints nothing:
+only what `<CLONE>` has committed: commit what you prepared in this session, with the person's yes, and nothing else.
+Any other change in its work tree (one you did not make; a file git does not track that you did not write, such as a
+`.env`) is the person's: never commit it, ask them about it. Then check that `git -C <CLONE> status --porcelain`
+prints nothing but what they chose to leave there, which the throwaway clone does not carry:
 
 ```bash
 (
@@ -968,9 +969,10 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    "Before the launch"); have the judge judged on what the launch pushes (below); then give the architect, for their
    own terminal, the launch line below. A throwaway clone carries only what `<CLONE>` has committed, never a change
    left in its work tree: commit what you prepared in this session, with the person's yes, on the branch it belongs
-   to, and nothing else; any other change in its work tree, ask the person about (never commit it yourself, nor a
-   file git does not track, such as a `.env`). Then check that `git -C <CLONE> status --porcelain` prints nothing
-   before the doctor's clone and the judge's (below) are made.
+   to, and nothing else. Any other change in its work tree (one you did not make; a file git does not track that you
+   did not write, such as a `.env`) is the person's: never commit it, ask them about it. Then check that
+   `git -C <CLONE> status --porcelain` prints nothing but what they chose to leave there, before the doctor's clone and
+   the judge's (below) are made.
 
    ```bash
    bash ~/.hive/architect/tools/hive/launch.sh <PROJECT> --clone <CLONE>

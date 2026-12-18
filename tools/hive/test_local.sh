@@ -2861,7 +2861,7 @@ disk_case "less than 1 GiB left free on the clone's disk" "1500000 1000000"
 # remove, but the line said all the same, and the run failed.
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 rm -f "$STUB_DIR/df-calls"; saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-disk.sh"
-STUB_DF_FREE="100000000 90000000" STUB_SANDBOX_HELD=8 STUB_SANDBOX_CODE=0 launch "${SANDBOX[@]}"
+STUB_DF_FREE="100000000 90000000" STUB_SANDBOX_HELD=12 STUB_SANDBOX_CODE=0 launch "${SANDBOX[@]}"
 LAUNCHER="$saved_launcher"
 check "sandbox: a command that took the disk and ended before the look: said after the fence, its code 0 made 1" eval \
   '[ "$CODE" -eq 1 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-disk: the command took more than 8 GiB .* (looked at every 5 seconds); it had ended by itself\. " \

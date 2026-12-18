@@ -20325,8 +20325,10 @@ class TestTheArchitectsGuide(unittest.TestCase):
         guide, architect = self.flat(".claude/skills/bee-architect/SKILL.md"), self.flat("docs/architect.md")
         for said in ("have the judge judged on what the launch pushes (below); then give the architect, for their own terminal, the launch line below",
                      "check that `git -C <CLONE> status --porcelain` prints nothing",
-                     "commit what you prepared in this session, with the person's yes, on the branch it belongs to, and nothing else; any other "
-                     "change in its work tree, ask the person about (never commit it yourself, nor a file git does not track, such as a `.env`)",
+                     "commit what you prepared in this session, with the person's yes, on the branch it belongs to, and nothing else. Any other "
+                     "change in its work tree (one you did not make; a file git does not track that you did not write, such as a `.env`) is the "
+                     "person's: never commit it, ask them about it.",
+                     "prints nothing but what they chose to leave there, before the doctor's clone and the judge's (below) are made",
                      "Where that fails, do not give the line", "Never propose section 5's `sudo` rule for this check",
                      "**The judge, judged before the launch line.**",
                      "&& python3 -I ~/.hive/architect/tools/hive/hive.py measure --project <PROJECT> --repo \"$view/clone\" --times 1",
