@@ -212,9 +212,13 @@ below.
   work, the halved task is out of reach too: the AI cutter reports it to the architect, who closes it if it is not
   dealt (the gate never closes a dealt task) and plans the rungs.
 - **Closing by hand**, where no AI cutter runs: the architect adds `"closed": true` to the task's line in
-  `hive/tasks.jsonl`, and changes nothing else in it, by a commit of their own on the published branch, while the tally
+  `hive/tasks.jsonl`, as `, "closed": true` just before the line's last brace, and changes nothing else in it (the gate
+  holds the bytes: "The gate"), by a commit of their own on the published branch, while the tally
   shows the task neither dealt nor with a candidate waiting for the judge (a change of the judge needs no closing: each deal
-  keeps the judge it was dealt under: [common-judge.md](common-judge.md), "Changing the judge while deals run"). Just
+  keeps the judge it was dealt under: [common-judge.md](common-judge.md), "Changing the judge while deals run"). Closing
+  a task also ends the guardians' look at its refusals: a ruling that comes once it is closed admits nothing
+  ([protocol.md](protocol.md), "Guardians": `task_closed`). Where the project has guardians, a task refused lately, whose
+  refusal a guardian may still rule on, is closed once that ruling is in or the guardians have let it go. Just
   before it lands, `hive cut-check --proposal <the changed tasks file>`, without `--backlog`, on a state fetched again,
   holds that change to the gate: one closing, never under a holder.
   In the same commit, the lines of the backlog that need the task are written again to need a rung, or taken out
@@ -262,14 +266,15 @@ and the ledger's outcomes: a signal is its member's word, said at no cost beyond
   whose member said the task, not its goal, stood in the way (`cannot_hold`, `outside_files`, `unclear`, `needs_first`,
   `duplicate`, `too_large`, `off_task_request`). A probe's answers carry the member's `outlook` (`promising`, `dead_end`,
   `inconclusive`) and `effort` where it said them: a dead end recorded with its cost. Project-wide, from established
-  members alone: `headroom` (tasks accepted with `more_gain`), `disagreements` (per task, candidates the judge examined
-  and refused, `judge_refused`, that their member's own check passed: read per judge kind, since a reference judge
+  members alone: `headroom` (tasks accepted with `more_gain`), `disagreements` (per task, the members with a candidate
+  the judge examined and refused, `judge_refused`, that their own check passed: read per judge kind, since a reference judge
   draws its cases when it judges and a relay worker cannot measure on the judge's data), `alarms` (tasks left to do on
   which a member saw the project ask for something other than the task) and `calibration` (`felt` and `effort` by
   size, and the verdicts by `confidence`); and `signalled`, the tasks C1 closed for the AI cutter from which no task
-  has been cut yet. In `signals`, each account counts once per task and code; `disagreements`
-  and `calibration` count candidates and releases, so one member can fill them: read them beside the `by_established`
-  counts. An account with no acceptance before it said a code counts in `by` and in nothing else, so throwaway
+  has been cut yet. In `signals`, each account counts once per task and code; `disagreements` counts, per task, the
+  distinct established members whose check passed where the judge refused (`disagreed_by`, the distinct members on every
+  task), and `calibration`, the distinct established members who said each value (by size, and by verdict for
+  `confidence`): one member who says the same again and again counts once. An account with no acceptance before it said a code counts in `by` and in nothing else, so throwaway
   accounts steer nothing. `health` adds them up.
 - **What the deterministic cutter does with them**: C1 alone ("The deterministic cutter", below). It closes only what
   the stuck rule closes; a signal only changes who cuts the task again: the AI cutter, in place of any rule (a lower
@@ -406,7 +411,9 @@ within `cutter.changes` lines added or closed:
    figures the project floors (`cutter.floors`): each such condition asks half as much, never less than its floor;
    the proof it holds stays, so that a candidate that changes nothing still meets none of it. The new task names
    the old one as its `parent`, and its context says what was lowered, after the architect's own words.
-   A task whose goal is « correct », or already at its floor, is closed and left to the AI cutter (`for_the_cutter`).
+   A task whose goal is « correct », or already at its floor, is closed and left to the AI cutter (`for_the_cutter`);
+   so is one whose lower copy the gate would refuse as a new line (`gate`: its words, which the copy keeps, hold a
+   link or a line's end, say), or when no id is left (`ids_exhausted`: the project's ids reached its `-9999`).
    **C1**: so is a stuck task more than half of whose counted failures are releases whose member said the task, not
    its goal, stood in the way (`signalled_failures`, "Signals"): it is closed and left to the AI cutter as
    `signalled`, with how many established members said each such code, and never cut again with a lower goal by rule,
@@ -516,7 +523,8 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
   - `raise_most_active`: the active members reach four fifths of `members.most_active`. Where both bounds are set, only
     the one that binds is named, or both where they are equal: raising the other alone changes nothing;
   - `stuck_tasks`: stuck tasks, or tasks C1 closed, have no rule left to cut them again;
-  - `judge_doubt`: two or more refusals where the established member's own check passed, or judge errors.
+  - `judge_doubt`: two or more, counting the established members whose own check passed where the judge refused (each
+    member once, on however many tasks: one account alone never raises it) and the judge's errors.
   - `assistant_refusals`: assistants of members with an acceptance would not do some tasks left (`assistant_refused`): the architect
     sees which, and whether each says plainly what is asked and why. A task is never worded to get round an
     assistant's own rules; some assistants may simply never take it.
@@ -635,12 +643,28 @@ prints every reason it finds to refuse it, and passes it only if there is none (
 - a cut adds and closes at most `cutter.changes` lines;
 - a published line is compared as JSON (`1`, `1.0` and `true` are three values), and a number that is none (NaN, an
   infinity) is refused;
+- what is published is the file's bytes, which a person, or a model reading the line as text, reads too, so the gate
+  holds them: a line says each key once (a key said twice does not read, in any task file the hive reads); a published
+  line is kept byte for byte, or, closed, written as `hive cut` writes it (its JSON, as `json.dumps` writes it, with
+  `"closed": true`) or as itself with `, "closed": true` just before its last brace; a new line is written as `hive cut`
+  writes it: its JSON, its keys in the order it gives them, one space after each comma and colon and none elsewhere, a
+  character beyond ASCII as itself or escaped (`\u00e9`), ending with LF alone; an empty line, or one of spaces
+  alone, stands only where the published file holds it. So a file grows by its new lines and its closings alone,
+  each bounded. A proposal whose bytes alone differ from the published file (another order, other spaces) publishes
+  nothing, and a trusted account's duty ends on it as nothing to cut; the gate refuses it otherwise;
 - a new task is open and says nothing but what a task says (`id`, `title`, `files`, `size`, `tier`, `goal`,
   `options`, `context`, `parent`, `needs`, `kind`, `answers`, `creates`), within bounds: an id of the project's own
-  (`<project>-<four digits>`), a title of printable characters, files of the project's tip that are not protected
+  (`<project>-<four digits>`, 64 characters at most, so that a marker and a signal can name it), a title of printable characters, files of the project's tip that are not protected
   (a file it says it creates, `creates`, need not be on the tip; it is still not protected), a
   context within `cutter.context_chars`, and options only under names the project's judge or its published tasks
-  already use, each a short plain value;
+  already use, each a short plain value; no word of it, key or value, holds a control (a line's end included), a mark
+  that hides text or turns its order (a zero-width character, a bidi override or isolate, a tag), or a lone surrogate,
+  which no UTF-8 writes; and neither its title nor its context holds a link (`://`): a task names a document and its
+  section, never an address;
+- a new task's id is one the published backlog plans, and the task is then that line as it reads, or an id no file
+  holds, at most twice `cutter.changes` above the highest id the tasks file and the backlog publish: ids only grow,
+  one cut at a time, and a line under `<project>-9999` would leave none for good. A published backlog that cannot be
+  read lets no task be added until the architect mends it;
 - every condition of a new task's goal on a figure the project floors (`cutter.floors`, for figures where more is
   better, never a proof) asks at least that floor, with a « min »;
 - a new task's goal asks what `judge.require` asks on the figures it names (`require_refusals`): every bound the
@@ -660,9 +684,11 @@ prints every reason it finds to refuse it, and passes it only if there is none (
   ("The proof at the tip"); or, the manual way, the architect's word (`--failing <id>`), which the gate prints and
   cannot check. A new task a run of the judge showed the tip passes already is refused, whatever word is given.
 
-The backlog a cut changes is held with it (`--backlog`): a line of the published backlog is never removed or changed,
-and a line the cut adds is held to what the gate holds a new task's own line to, under an id the tasks file does not
-use. That holds a cut's proposal. The architect's own change of the plan, by a commit of their own ("Changing the
+The backlog a cut changes is held with it (`--backlog`): a line of the published backlog is never removed or changed
+(byte for byte), a cut adds at most `cutter.changes` lines to it (`PASSED` says how many: `backlog: <k> planned`, and
+`cutter.sh publish` holds its title's « backlog: k » to it), and a line the cut adds is held to what the gate holds
+a new task's own line to, its bytes included, under an id the tasks file does not use, within the same bound on ids.
+That holds a cut's proposal. The architect's own change of the plan, by a commit of their own ("Changing the
 plan"), may rewrite a line not published yet or take it out, which `--backlog` refuses: it is checked with `hive cut
 --plan` and `hive doctor --plan` instead, and a closing in the same commit with `cut-check` without `--backlog`.
 
@@ -847,9 +873,9 @@ hive reads; it is sent nothing, and it posts nothing for anyone.
   judge did not answer; `hive`: the hive's machine; `push`: the project's repository declined the commit; `none`: the
   judge started and gave no answer in the run) and the tasks they fell on; acceptance by kind and by size of task;
   the hours from a deal to its acceptance, and their median; the members' signals by code (by accounts, and by the
-  established), the tasks with an alarm and those accepted with more gain in sight, the candidates the judge refused
-  that their established member's own check passed, and what the established said of their effort, of a task against
-  its size and of their confidence beside the verdict ("Signals"). Acceptance is counted by answer: of the candidates
+  established), the tasks with an alarm and those accepted with more gain in sight, the established members whose own
+  check passed where the judge refused (each once per task), and how many of the established said each word of their
+  effort, of a task against its size and of their confidence beside the verdict ("Signals"). Acceptance is counted by answer: of the candidates
   answered, the deals run out at the member's cost and the deals given back as out of reach, the share accepted. A
   refusal the protocol puts on the hive's or the project's side (`not_answered`, `task_closed`, `judge_retired`, `judge_changed`)
   is left out;
@@ -889,7 +915,11 @@ checked, on the commit it checked, and pushes it to a branch `cutter/<commit>`, 
 publishes by a pull request always, one at a time, merged plainly by `cutter.sh merge --merge` once green and between
 runs, after the gate held it once more, where the architect lets the cutter merge its cuts, and by the person otherwise.
 A cut whose published commit is no longer the tip, or that the gate now refuses, is closed and made again at the next
-cycle. A trusted account's cut duty still runs on Linux.
+cycle. The architect's word that a new task « correct » fails at the tip goes with `--failing <id>` to `cutter.sh
+check` and `publish` (never run by the controller, which refuses it), into the pull request's body, and to the gate
+`merge` runs once more; `cutter.sh read` takes no word, so a planned line « correct » on a project whose judge cannot
+answer is published by the architect's own cut: the line copied from the backlog into the tasks file they propose,
+with `--failing`. A trusted account's cut duty still runs on Linux.
 
 Or on a trusted account's side: an account the project trusts with `cut` cuts during the duties the hive deals it
 ([protocol.md](protocol.md), "Trusted accounts and their duties"). Its agent runs the same guide, from a clone of

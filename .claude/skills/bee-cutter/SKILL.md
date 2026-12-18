@@ -124,9 +124,11 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   `under_the_floor`: the goal cannot go lower, or, for `under_the_floor`, it no longer asks what `judge.require` asks:
   your new task's goal then holds the bound the gate names when `cut-check` refuses it; `signalled`: most of its
   failures are releases whose members said the task, not its goal, stood in the way, with `signals`: for each of the
-  six codes C1 reads (`duplicate`, `needs_first`, `off_task_request`, `outside_files`, `too_large`, `unclear`), how
-  many established members said it on the task, on
-  any line, not only the releases C1 counted). These are yours:
+  seven codes C1 reads (`cannot_hold`, `duplicate`, `needs_first`, `off_task_request`, `outside_files`, `too_large`,
+  `unclear`), how many established members said it on the task, on
+  any line, not only the releases C1 counted; `gate`: its copy with a lower goal keeps words the gate refuses in a new
+  line, a link or a line's end; `ids_exhausted`: the project's ids reached its `-9999`, which you report to the
+  architect). These are yours:
   cut them again ("Writing tasks"); a `signalled` one as its codes say (below, "What members signalled"). **Cut the
   `signalled` ones first**, before any task you write because the project is short: no rule will cut them, and the
   tally keeps listing them (`signalled`: closed by C1, no task cut from them yet) in later cycles until one of yours
@@ -178,7 +180,9 @@ Write at most `short` new tasks, plus one cut for each task of `for_the_cutter` 
 first), and never more lines than `cutter.changes` (in `hive/project.json`, 10 if absent) with what `hive cut` already
 added and closed. Fewer good tasks are worth more than many vague ones.
 
-**What a task is.** One line of JSON, written as the published lines are (their keys in their order): `id`, `title`,
+**What a task is.** One line of JSON, written as `hive cut` writes one (the gate holds the bytes: docs/cutter.md, "The
+gate"): each key once, one space after each comma and colon and none elsewhere, nothing before or after the object,
+the line ending with LF alone (no CR); its keys in this order: `id`, `title`,
 `files`, `size`, `tier`, `goal`, `options` when it applies, `context`, then, when they apply, `parent` (the stuck
 task it is cut from, closed in the same cycle) and `needs` (tasks that must be done first, all done already), and,
 for a probe, `kind` (`"probe"`) and, if it asks more than one answer, `answers` (below, "Probes"). Nothing else. Of the keys always written, `goal` alone may be absent: a line without it has the goal « correct »,
@@ -186,8 +190,9 @@ and goes to the backlog as any goal « correct » does (below). Leave it out onl
 `hive/project.json` is absent or empty: the project then takes goals « correct » only. Otherwise every new line
 writes its `goal`, whatever the published lines do.
 
-- `id`: `<project>-<four digits>`, above every id of the tasks file and the backlog: ids only grow, and the gate
-  refuses one the tasks file holds.
+- `id`: `<project>-<four digits>`, above every id of the tasks file and the backlog, the next ones in turn: ids only
+  grow, and the gate refuses one the tasks file holds, one the published backlog plans with other words, and one more
+  than twice `cutter.changes` above the highest the two files hold.
 - `files`: files of the project's tip that the outline lists with `"protected": false`. A task that names the file
   of another task is dealt only once that one is not: **spread the tasks over separate files** when the work
   allows it, so that several volunteers can work at once (`areas` in the tally). Name files, not folders: a folder
@@ -238,8 +243,9 @@ writes its `goal`, whatever the published lines do.
   (« 41,230 bytes at the tip of 30 November », with the `tip`'s instant), never « the project is at 41,230 bytes »:
   a published line never changes while the tip moves on, and the figures as they are now are the deal's and the
   feed's to give, not the context's. Copy only the published contexts' facts about how to check work: a
-  published line the charter contradicts (a pointer it forbids) is no model. Invent nothing. Never a link, never a
-  text from the code.
+  published line the charter contradicts (a pointer it forbids) is no model. Invent nothing. Never a link (the gate
+  refuses `://` in a title or a context), never a text from the code, and plain text on one line: no line's end, no
+  tab, no control or invisible character anywhere in the line (the gate refuses them).
 - **A task drawn from an outside source** (the reference's documentation, a paper, a list of problems;
   docs/practices.md, P10): its context quotes the few lines it rests on, word for word, and names where they are (the
   document and its section, never a link); never a bare pointer to a page. Quote only lines that `hive/charter.md`
@@ -299,8 +305,8 @@ writes its `goal`, whatever the published lines do.
   and never lower a work task's goal on a signal (the stuck rule's halving is the only rule that lowers one). A task
   in `headroom` may get a **probe** on its files, never a work task with a threshold: that would be a guess.
   `alarms`: report them to the architect first, and write no task on those files in this run. `calibration`'s `felt`
-  and `effort` by size explain the acceptance shares by size; they count candidates and releases, not members, and
-  never change a size alone. Quote counts in your own words (« two members gave it back as too large »), never a
+  and `effort` by size explain the acceptance shares by size; they count distinct established members, each once
+  for each value it said, and never change a size alone. Quote counts in your own words (« two members gave it back as too large »), never a
   member's, and say in your report which signals moved a cut.
 - **Probes** (`"kind": "probe"`, docs/cutter.md, "Probes"): for an idea whose worth is unknown and cheap to try,
   cut a probe instead of betting a threshold. Its title and context name the one thing to try, in your words; its
@@ -336,22 +342,24 @@ writes its `goal`, whatever the published lines do.
   members who have not answered it, and would stay open for ever. Close it (`"closed": true` on its published line),
   and cut it again asking fewer answers if the direction is still worth trying.
 - What you plan beyond this cycle, or that waits for something, goes to the backlog with its `needs`, in the order
-  it should come. Write the backlog you propose to `/tmp/backlog.jsonl`: the published one as it is
+  it should come: at most `cutter.changes` lines in one cycle (the gate counts them). Write the backlog you propose to `/tmp/backlog.jsonl`: the published one as it is
   (`git show <commit>:hive/backlog.jsonl`, none if it is absent), your lines after it. You never remove or change
   a line of the backlog: the backlog is the architect's plan, which the architect alone changes, by a commit of their
   own; `hive cut` skips a line once it is published. A line you think wrong, report to the architect.
 
 ## Check
 
-Write the tasks file you propose: `/tmp/proposal.jsonl` as `hive cut` wrote it, with your new lines after it and,
-for a task you close, its line with `"closed": true` added and nothing else changed. Then:
+Write the tasks file you propose: `/tmp/proposal.jsonl` as `hive cut` wrote it, byte for byte, with your new lines
+after it and, for a task you close, its line with `, "closed": true` written just before its last brace and nothing
+else changed. Then:
 
 ```bash
 hive cut-check --project <PROJECT> --repo . --state ~/.hive/cutter-state --proposal /tmp/proposal.jsonl \
   --backlog /tmp/backlog.jsonl   # only if you changed the backlog
 ```
 
-It prints `REFUSED <reason>` for each reason it refuses the file, or `PASSED …` then
+It prints `REFUSED <reason>` for each reason it refuses the file, or `PASSED …` (with `--backlog`, ending with
+`; backlog: <k> planned, …`: the lines your backlog adds) then
 `CHECKED <sha256> against <commit>` (and `; backlog <sha256>` with `--backlog`, then `; shown to fail at the tip by the
 judge: <ids>` for the new tasks « correct » the project's judge showed to fail). If it refuses, mend your own
 lines and run it again, at most twice; then publish what `hive cut` proposed alone, if it changes anything, and
@@ -385,7 +393,7 @@ before it lands, push to `cutter/<the date>` instead and open one pull request t
 the message below; do not merge it.
 
 `/tmp/message.txt`: its title is `Tasks: <n> new, <m> closed`, followed by `; backlog: <k> planned` when you add
-lines to the backlog; then one line for each task added, closed or planned and why, in your own words, such as
+lines to the backlog, the counts `PASSED` gives (`cutter.sh publish` refuses other counts); then one line for each task added, closed or planned and why, in your own words, such as
 `miniz-0043 (new): tdefl_compress_lz_codes, the largest function no task names` or
 `cjson-0006 (backlog): the leaf parse_number, which the judge has just learned to check`. Ids, names of the
 outline, numbers of the tally and figures of the charter only: no text copied from anything you read.
@@ -407,12 +415,15 @@ holds no credential; nothing of this machine is shown to it but the files you pr
    `cutter.sh read --project <PROJECT>`. It writes `tally.json`, `outline.jsonl`, `proposal.jsonl` (the deterministic
    cut's), `cut.json` and `doctor.txt` to `~/.hive/cutter/<owner>__<name>/read/`, and says each command's exit code
    (`READ cut tally=0 outline=0 cut=0 doctor=1`: the doctor's 1 is the architect's to mend, as above; any other code
-   but 0 is a command that failed: stop and report it). The charter, the backlog and the hive's news are read with this
-   machine's own git, as above.
+   but 0 is a command that failed: stop and report it). The same folder holds the published branch's `charter.md`,
+   `backlog.jsonl` and `project.json` (a file absent there is absent on the branch): read them there, not with git.
+   The hive's news alone is read with this machine's own git, as above.
 2. **Write** your tasks file and backlog as "Writing tasks" and "Check" say, from the read files, in files of your own.
 3. **Check**: `cutter.sh check --project <PROJECT> --proposal <your tasks file> [--backlog <your backlog>]`. It prints
    the gate's lines (`REFUSED …`, or `PASSED …` and `CHECKED …`), then its own line; it ends with 1 when the gate
-   refuses (mend your lines, at most twice, as "Check" says), 0 when it passes.
+   refuses (mend your lines, at most twice, as "Check" says), 0 when it passes. `check` and `publish` also take
+   `--failing <id>`, the architect's own word for a run of the judge they made by hand: never yours to give ("Writing
+   tasks", `goal`), and refused when the controller runs `cutter.sh`.
 4. **Publish**: write the message ("Publish" says what it holds) to a file, then
    `cutter.sh publish --project <PROJECT> --proposal <file> [--backlog <file>] --message <file>`. It holds the files to
    the gate, makes one commit of their very bytes on the published commit the gate checked (with git's plumbing, in a

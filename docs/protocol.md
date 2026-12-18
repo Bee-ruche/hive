@@ -926,7 +926,8 @@ Hive-Area: null
 `Hive-Deal` is the duty's instant; the digests are those `hive.py cut-check` prints (`CHECKED`); `Hive-Area` is
 reserved, and a proposal that gives it another value is none. It counts only in the fork of an account the project
 trusts with `cut`, by that fork's owner, at the tip of `hive/cut`, for the live duty that account holds at that
-instant; anything else is nothing, and every proposal is read once. It is pushed straight to `hive/cut`: a commit the
+instant, in the fork the duty was dealt in (a proposal from the account's other fork is read once and ends nothing);
+anything else is nothing, and every proposal is read once. It is pushed straight to `hive/cut`: a commit the
 hive has read at another branch of the fork is not read again; and once pushed it is not taken back (`hive.py duty
 --withdraw` takes back an ask): the next run reads it. The plan holds it, in this order:
 
@@ -943,10 +944,14 @@ hive has read at another branch of the fork is not read again; and once pushed i
    the inputs `hive.py cut-check` gathers: the published tasks, the tasks dealt now (this plan's own deals
    included) and those done, the files of the tip of the branch the hive writes, and, as the tasks shown to fail or
    to pass at that tip, **the judge's answers in the state and nothing else**: no account's word is taken for a task
-   « correct ». Refused: `refused` as `gate`. What the hive reads there of its own (the project's published backlog,
+   « correct ». Refused only because a task it closes is dealt now (a deal made after it was cut, the plan's own
+   included: the gate with no task dealt would pass it): `refused` as `dealt`, at no cost, as a branch that moved is.
+   Refused otherwise: `refused` as `gate`. What the hive reads there of its own (the project's published backlog,
    the tip's files, the state) and cannot read: `refused` as `unchecked`, at no cost;
-6. a change of tasks, a task added or closed or a task planned: `cut`. Files whose bytes changed and whose tasks did
-   not (another order, other spaces): `nothing`.
+6. a change of tasks, a task added or closed or a task planned. Files whose bytes changed and whose tasks did not
+   (another order, other spaces): `nothing`;
+7. its files' bytes: each published line kept as it is or closed as the hive writes it, each new line as the hive
+   writes it ([cutter.md](cutter.md), "The gate"): otherwise `refused` as `gate`; else `cut`.
 
 A proposal and a release of the same duty: the proposal is read, and the release is spent. The duty's end names the
 proposal's commit, the published commit and the fork the plan read it in (`repo_id`); `cut` and `nothing` add the
@@ -1042,7 +1047,7 @@ release of another duty, of a duty that is over, or of someone else's, ends noth
 doubled for each duty of the account's that ran out in a row, seven days at most. A cut that stands, or nothing to
 cut, clears every wait, as an acceptance clears a member's. One given back, or whose proposal was refused as
 `malformed` or by the `gate`, costs the first wait, each time, never doubled; one ended at no cost (the role taken
-away, a pause, a day without a run or a read of its fork, a proposal gone `stale` or `unchecked`) costs nothing. That wait is the
+away, a pause, a day without a run or a read of its fork, a proposal gone `stale`, `unchecked` or `dealt`) costs nothing. That wait is the
 account's duty standing, read from the duty lines alone. **A duty never reaches a member's standing, the day's limit, the cover or the tally**: none of them reads a
 duty line, and a duty is no deal. A trusted account that is also a member is dealt tasks as anyone is.
 
@@ -1237,10 +1242,10 @@ The hive's files there:
   plan reads a pause), and `area`, null: no part of the project is named yet. A `duty-end` line carries the role,
   the account's number, the duty's instant (`duty`), `outcome` (`expired`, `released`, `cut`, `nothing` or
   `refused`) and `fault` (true when it ended at no cost to its account: the role taken away, a pause, a day without
-  a run or a read, a proposal gone stale or unchecked); one given back adds `because`, the release's code, and `release`, its
+  a run or a read, a proposal gone stale, unchecked or refused because a task it closes was dealt since); one given back adds `because`, the release's code, and `release`, its
   commit id; one ended on its proposal adds `proposal`, the proposal's commit id, `published`, the commit it was
   cut against, and `repo_id`, the number of the fork it was read in, and then `digests` (`tasks`, and `backlog` where it changes it: SHA-256) for `cut` and `nothing`, or
-  `reason` (`stale`, `unchecked`, `malformed` or `gate`) for `refused`. A duty is recorded once per role and run, its end once per
+  `reason` (`stale`, `unchecked`, `dealt`, `malformed` or `gate`) for `refused`. A duty is recorded once per role and run, its end once per
   duty. No reader of deals, verdicts or expiries reads either line.
 - `feed.json`: the project's tasks with their status (`open`, `dealt`, `done`, `closed`), their tier, the number
   of judged refusals and the task's context (a probe adds `kind`, how many answers it asks and how many it has, and
@@ -1481,7 +1486,8 @@ cannot measure on the judge's data.
   one fork, what all the fetches of a run leave, what a plan carries to the other steps). Presets name no guardian:
   what guardians may waive depends on a project's judge, and `members.per_guardian` has recommendations of its own
   for a project that names them; `members.most_active` bounds the members without guardians, and has presets.
-- `hive/tasks.jsonl`, beside it, read at the same commit: one task per line: `id` (the project's name, a dash and four
+- `hive/tasks.jsonl`, beside it, read at the same commit: one task per line, a JSON object that says each key once (a
+  line that says a key twice, at any depth, does not read, and the file is not run): `id` (the project's name, a dash and four
   digits: 9999 tasks at most in a project, as many as one plan may list candidates for), `title`, `files` (exact paths, or a
   folder ending with `/`), and optionally `size`, `tier`, `goal`, `options`, `context`, `closed`, and the links
   that make the project's map: `parent` (the task it was cut from), `needs` (the tasks to be done before it) and
