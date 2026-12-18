@@ -103,7 +103,8 @@ API = "https://api.github.com"
 HTTP_SECONDS = 30  # what one request may take in all, from its start to the last byte read
 HTTP_BYTES = 1 << 20  # what is read of an answer at most: an answer larger than this is not read
 USER_AGENT = "bee-ruche-hive-listing"
-TOKEN = re.compile(r"[A-Za-z0-9_.-]{1,255}\Z")
+# (GitHub's installation tokens, the Actions token among them, are stateless since 2026: about 520 characters)
+TOKEN = re.compile(r"[A-Za-z0-9_.-]{1,4096}\Z")
 UNANSWERED = (403, 429)  # GitHub's API says it will not answer now (its limit)
 CHECKS = ("repository", "license", "owner", "settings", "alive", "warning", "page", "needs", "delisted")
 CHEAP = ("repository", "license", "owner")  # what must pass before the costly read of the state
