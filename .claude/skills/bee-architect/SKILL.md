@@ -459,12 +459,12 @@ architect decides each one, and the first commit stays a paused trial whatever t
 chosen, and write it so in the charter and the tasks. A bee runs every command of the project's, and every program of
 its own (a search, a solver, a sweep), inside the project's sandbox alone (`docs/local.md`, rule 5): a container of the
 image `bee/sandbox/Dockerfile` makes, with no network, 2 processors and 2 GB, the clone at `/work`, a writable `/tmp`
-where a program built there runs, and three hours a command at most. There is no « outside the sandbox » for a bee: never write that
-the search runs elsewhere. The image holds what its recipe installs and nothing more (the hive's own tool image is
-another one, which no project's code sees): a recipe copied from another project holds that project's tools, not
-yours. So the recipe carries what a bee needs to do the task, not only what the check needs: a compiler (`gcc` and `libc6-dev`
-by `apt-get` on an Ubuntu base), a language's toolchain, a library, each named in the charter (section 4, item 6, says
-how the recipe is written).
+where a program built there runs, and three hours a command at most. There is no « outside the sandbox » for a bee:
+never write that the search runs elsewhere. The image holds what its recipe installs and nothing more (the hive's own
+tool image is another one, which no project's code sees): a recipe copied from another project holds that project's
+tools, not yours. So the recipe carries what a bee needs to do the task, not only what the check needs: a compiler
+(`gcc` and `libc6-dev` by `apt-get` on an Ubuntu base), a language's toolchain, a library, each named in the charter
+(section 4, item 6, says how the recipe is written).
 
 ## 2. Choosing a judge
 
