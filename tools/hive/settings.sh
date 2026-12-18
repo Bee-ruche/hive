@@ -22,7 +22,7 @@
 #     own pull requests: never through the admin's bypass): their creation, update and deletion restricted, the Repository admin role in its
 #     bypass list (a personal repository's bypass list takes roles alone);
 #   - « hive: the hive's branches »: the hive's branch and hive-state, no force-push, no deletion (the run writes them);
-#   - « hive: tags »: the creation, update, deletion and force-push of tags restricted, the Repository admin role in its
+#   - « hive: tags »: the creation, update and deletion of tags restricted, the Repository admin role in its
 #     bypass list (a project set before by this script, with the creation alone, has the three others added);
 #   - « hive: the published branch »: a pull request to change it, the judge check required once it has run there
 #     (until then, the command to run again later is printed), no deletion, no force-push, and no bypass: the owner
@@ -171,7 +171,7 @@ CANON='[.name, .target, .enforcement, (.conditions.ref_name.include|sort|join(",
 expect_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$branch" refs/heads/hive-state 'refs/heads/publish/*' 'refs/heads/cutter/*' 'refs/heads/revert/*' 'refs/heads/hive-own/**' 'refs/heads/hive-pr/**')|creation,deletion,update|RepositoryRole:5:always||"
 expect_B="$B|branch|active|$(sorted "refs/heads/$branch" refs/heads/hive-state)||deletion,non_fast_forward|||"
 expect_C="$C|tag|active|~ALL||creation,deletion,update|RepositoryRole:5:always||"
-# (The tags' ruleset as this script set it before it restricted their updates, deletions and force-pushes: what a project
+# (The tags' ruleset as this script set it before it restricted their updates and deletions: what a project
 # set then holds, which a run of this one, a launch's included, sets again with the three added.)
 before_C="$C|tag|active|~ALL||creation|RepositoryRole:5:always||"
 expect_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request ${required:+required_status_checks})||${required:+strict=$strict:create=false:$check@$app}|dismiss_stale_reviews_on_push=false;require_code_owner_review=false;require_last_push_approval=false;required_approving_review_count=0;required_review_thread_resolution=false;reviewers=0;merges=$methods"
@@ -193,7 +193,7 @@ for one in A B C D; do
       unseen="$unseen \"$name\""
     elif [ "$reads" = "$wanted" ]; then echo "  - the ruleset \"$name\" ($number), set again as it is:"
     elif [ "$one" = D ] && [ "$reads" = "$before_D" ]; then echo "  - the ruleset \"$name\" ($number), as this script set it before its check had run, set again:"
-    elif [ "$one" = C ] && [ "$reads" = "$before_C" ]; then echo "  - the ruleset \"$name\" ($number), as this script set it before (the creation of tags alone), set again with their update, deletion and force-push restricted too:"
+    elif [ "$one" = C ] && [ "$reads" = "$before_C" ]; then echo "  - the ruleset \"$name\" ($number), as this script set it before (the creation of tags alone), set again with their update and deletion restricted too:"
     else unseen="$unseen \"$name\""; echo "  - the ruleset \"$name\" ($number), REPLACED WHOLE: what it holds now and these do not set (a rule, a bypass, a check or a pull request's setting added since) is dropped. It reads now: $(shown_whole "$reads")"; fi
   fi
   case "$one" in

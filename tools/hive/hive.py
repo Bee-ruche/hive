@@ -14122,7 +14122,7 @@ def doctor_repository(out, seen):
       on the hive's branch and hive-state, no force-push and no deletion, and nothing that refuses the run's pushes; on
       the published branch, WRONG where neither a pull request is asked nor updates restricted, a NOTE where a rule asks
       a bypass of every merge; on the owner's own branches (hive-own/...), a NOTE where they are restricted; on every
-      tag, their creation, update, deletion and force-push restricted (its rulesets on tags). With --gh, the bypass lists
+      tag, their creation, update and deletion restricted (its rulesets on tags). With --gh, the bypass lists
       (WRONG where a guard is held only by rulesets that someone else than the repository's admins may bypass, or anyone
       on the hive's branch and hive-state; each list a NOTE, as GitHub shows it an admin alone) and the accounts that may
       push, a NOTE;
@@ -14228,7 +14228,7 @@ def bypass_beyond(actors, admins):
 def doctor_branch_rules(out, seen, repository, published, fix):
     """The rulesets line of doctor_repository: what GitHub applies to each branch the hive names, to any other branch
     (each ruleset that restricts it read: it must take every branch, and leave out none but the hive's own) and to tags
-    (their creation, update, deletion and force-push, on every tag); with --gh, the bypass lists (a guard held only by
+    (their creation, update and deletion, on every tag); with --gh, the bypass lists (a guard held only by
     rulesets that someone else than the repository's admins may bypass, or anyone on the hive's branch and hive-state, is
     WRONG) and the accounts that may push."""
     branch, said, wrong, cannot, notes, ids = seen.config["branch"], [], [], [], [], set()
