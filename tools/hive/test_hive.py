@@ -18359,13 +18359,14 @@ class TestTheCut(unittest.TestCase):
     def test_a_stuck_task_with_no_id_left_or_words_the_gate_refuses_is_left_to_the_ai_cutter(self):
         """The rules cut a stuck task again only into a line the gate takes: with <project>-9999 taken no id is left
         (« ids_exhausted », said apart from « changes »), and a copy that keeps words of its context the gate refuses in a
-        new line (a link, a line's end) is not made (« gate »). The task is closed all the same; the cut passes the gate."""
+        new line (a link, a control: a carriage return) is not made (« gate »). The task is closed all the same; the cut
+        passes the gate."""
         self.published["toy-9999"] = {"id": "toy-9999", "title": "The last id", "files": ["other.c"]}
         proposal, said = self.cut(stuck=["toy-0004"])
         self.assertEqual((proposal["toy-0004"]["closed"], said["added"], said["for_the_cutter"]),
                          (True, [], [{"id": "toy-0004", "because": "ids_exhausted"}]))
         del self.published["toy-9999"]
-        for context in ("See https://example.org for the measure.", "Two lines:\nthe second."):
+        for context in ("See https://example.org for the measure.", "Two lines:\r\nthe second."):
             with self.subTest(context=context):
                 self.published["toy-0004"] = {**TASKS[3], "context": context}
                 proposal, said = self.cut(stuck=["toy-0004"])
@@ -20479,7 +20480,8 @@ class TestTheCuttersGuide(unittest.TestCase):
                       "the stretches that do not move (a still screen, a frozen frame) apart from those that do, one family of cases at a time, "
                       "one clock or one scene at a time",
                       "**What the rules already did.**", "one given back with `goal_beyond` stays with that halving",
-                      "the architect adds `\"closed\": true` to the task's line in `hive/tasks.jsonl`, and changes nothing else in it",
+                      "the architect adds `\"closed\": true` to the task's line in `hive/tasks.jsonl`, as `, \"closed\": true` just before "
+                      "the line's last brace, and changes nothing else in it",
                       "`hive cut-check --proposal <the changed tasks file>`, without `--backlog`, on a state fetched again, holds that change to the gate",
                       "before the push, look for its id in the `needs` of the backlog's lines",
                       "a task needs cutting again as its members' signals say", "who closes it if it is not dealt (the gate never closes a dealt task)",
@@ -26373,8 +26375,9 @@ class TestCuts(Base):
         self.alice.ready(tier=1)  # alice takes tier 1 alone: the plan deals her toy-0001
         cut_proposal(self.carol, duty, tasks=task_lines([dict(TASKS[0], closed=True), TASKS[3]]))
         made = self.w.plan()
-        self.assertEqual(([d["task"] for d in made["deals"]], made["duty_ends"][0]["outcome"], made["duty_ends"][0]["reason"]),
-                         (["toy-0001"], "refused", "gate"))
+        self.assertEqual(([d["task"] for d in made["deals"]], made["duty_ends"][0]["outcome"], made["duty_ends"][0]["reason"],
+                          made["duty_ends"][0]["fault"]), (["toy-0001"], "refused", "dealt", True),
+                         "refused only because the task it closes is dealt by this very plan: at no cost to its account")
 
     def test_a_proposal_counts_only_for_the_live_duty_its_account_holds_at_hive_cut_in_its_own_fork(self):
         duty = self.dealt()
@@ -28595,8 +28598,7 @@ class TestTheDoctorAndTheMembers(Base):
             return {"conditions": {"ref_name": {"include": include, "exclude": exclude}}}
         for include, exclude in ((["~ALL"], ["refs/heads/stable", "refs/heads/main", "refs/heads/hive-state"]),
                                  (["~ALL"], ["stable", "main", "hive-state", "publish/*", "hive-own/**"]),
-                                 (["refs/heads/**"], ["~DEFAULT_BRANCH", "refs/heads/main", "hive-state"]),
-                                 (["**"], ["refs/heads/stable"])):
+                                 (["refs/heads/**"], ["~DEFAULT_BRANCH", "refs/heads/main", "hive-state"])):
             with self.subTest(include=include, exclude=exclude):
                 self.assertEqual(hive.ruleset_whole(ruleset(include, exclude), known, "stable"), (True, ""))
         self.assertEqual(hive.ruleset_whole(ruleset(["~ALL"], ["~DEFAULT_BRANCH", "main"]), known),

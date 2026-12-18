@@ -9469,7 +9469,7 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
         elif following > 9999:
             said["for_the_cutter"].append({"id": task_id, "because": "ids_exhausted"})  # (<project>-9999 is taken: no id is left)
         elif new_task_refusals(config, f"{config['project']}-{following:04d}", {**child, "parent": task_id}, known_options):
-            # (the architect's own words, carried into its context, that the gate refuses in a new line: a link, a line's end)
+            # (the architect's own words, carried into its context, that the gate refuses in a new line: a link, a control)
             said["for_the_cutter"].append({"id": task_id, "because": "gate"})
         else:
             new_id = f"{config['project']}-{following:04d}"
@@ -14236,7 +14236,7 @@ def ruleset_whole(ruleset, known, published=None):
         if pattern == "~DEFAULT_BRANCH" and published:
             return f"refs/heads/{published}"
         return pattern if pattern.startswith(("refs/", "~")) else f"refs/heads/{pattern}"
-    if "~ALL" not in include and "refs/heads/**" not in map(full, include):
+    if "~ALL" not in include and "refs/heads/**" not in include:
         return False, "names some branches only (" + ", ".join(safe_text(p, 60) for p in include[:5]) + ")"
     extra = sorted({p for p in exclude if full(p) not in known})
     if extra:

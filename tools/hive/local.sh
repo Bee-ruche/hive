@@ -2185,15 +2185,23 @@ fenced_output() {  # <file the count of lines not shown is written to>: the stan
 }
 close_output() {  # [leaving]: the fence of the sandbox's output closed, once: its client ended if it still runs (as the
   # launcher leaves), what it wrote read to its end, the closing line, and how many lines were not shown. As the launcher
-  # leaves, a client whose number is not written yet (a stop as it started) leaves nothing to end: the fence is not
-  # waited for, which would wait for a client nothing ends; it is ended itself, and its lines stop there.
+  # leaves, a client whose number is not written yet (a stop as it started) is looked for STOP_SECONDS at most, never
+  # waited for without end: past that the fence is ended itself, and its lines stop there.
   local client="" dropped="" head=""
   [ -n "$OUTPUT_OPEN" ] || return 0
   [ -z "$CLIENT_FILE" ] || client=$(head -c 16 "$CLIENT_FILE" 2>/dev/null | tr -d '\r\n')
   if [[ $client =~ ^[0-9]+$ ]]; then
     kill -9 "$client" 2>/dev/null
-  elif [ "${1:-}" = leaving ] && [ -n "$OUTPUT_FENCE" ] && [ ! -s "$CODE_FILE" ]; then
-    kill -9 "$OUTPUT_FENCE" 2>/dev/null
+  elif [ "${1:-}" = leaving ] && [ -n "$OUTPUT_FENCE" ]; then
+    # (Its number looked for again a few seconds at most, the client ended as soon as it is written; a fence that has not
+    # ended by then is ended itself, never waited for. Its container is removed already: a client started now ends at once.)
+    local i=0
+    while kill -0 "$OUTPUT_FENCE" 2>/dev/null && [ "$i" -lt $((STOP_SECONDS * 10)) ]; do
+      [ -z "$CLIENT_FILE" ] || client=$(head -c 16 "$CLIENT_FILE" 2>/dev/null | tr -d '\r\n')
+      if [[ $client =~ ^[0-9]+$ ]]; then kill -9 "$client" 2>/dev/null; break; fi
+      sleep 0.1; i=$((i + 1))
+    done
+    [[ $client =~ ^[0-9]+$ ]] || kill -9 "$OUTPUT_FENCE" 2>/dev/null
   fi
   [ -z "$OUTPUT_FENCE" ] || wait "$OUTPUT_FENCE" 2>/dev/null
   OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE=""
