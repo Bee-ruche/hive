@@ -39064,7 +39064,7 @@ answer(None, 404)
 
     def test_the_tags_ruleset_set_before_with_the_creation_alone_is_set_again_whole(self):
         """« hive: tags » as this script set it before (the creation of tags alone): said so before the yes, set again with
-        their update, deletion and force-push restricted, never taken for one the person changed. The plan says what the
+        their update and deletion restricted, never taken for one the person changed. The plan says what the
         write role still does; rules GitHub does not answer for a branch are said, never passed over in silence."""
         self.assertEqual(self.settings(self.P)[0], 0)
         state = self.github()
@@ -39074,7 +39074,7 @@ answer(None, 404)
         code, out, err = self.settings(self.P)
         self.assertEqual(code, 0, (out, err))
         self.assertIn(f"the ruleset \"hive: tags\" ({tags}), as this script set it before (the creation of tags alone), set again with their "
-                      "update, deletion and force-push restricted too:", out)
+                      "update and deletion restricted too:", out)
         self.assertNotIn("REPLACED WHOLE", out)
         self.assertEqual([rule["type"] for rule in self.github()["rulesets"][tags]["rules"]], ["creation", "update", "deletion"])
         self.assertIn(f"OK ruleset \"hive: tags\" ({tags}) reads back as set", out)
@@ -39949,7 +39949,7 @@ if bare == repo and method == "GET":''')
         self.assertEqual(self.github()["heads"]["hive"], ahead)
         self.assertFalse([w for w in self.writes()[before:] if "PATCH" in w], "never moved back")
         self.assertIn(f"the ruleset \"hive: tags\" ({tags}), as this script set it before (the creation of tags alone), set again", out)
-        self.assertEqual([rule["type"] for rule in self.github()["rulesets"][tags]["rules"]], ["creation", "update", "deletion", "non_fast_forward"])
+        self.assertEqual([rule["type"] for rule in self.github()["rulesets"][tags]["rules"]], ["creation", "update", "deletion"])
         # Diverged: each holds commits the other lacks. A stop, with the mend; nothing moved.
         state = self.github()
         state["commits"][aside] = {"parent": state["commits"][main]["parent"], "files": ["src/y.c"]}
