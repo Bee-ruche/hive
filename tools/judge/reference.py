@@ -70,6 +70,14 @@ OVERHEAD = 10            # seconds counted for one container's start and end: al
 SEED = re.compile(r"[0-9a-f]{64}")
 STATE = {}               # what the report says of a judgement that stops: the step, the seed
 SHARED = []              # the manifest's reference paths a candidate's build also gets (shared_with_skeleton), said after the outcome
+# What a unit's file in the « rust » image may not name, anywhere in it (comments included): whole words, as macros may
+# paste the rest. Each brings in code, bytes or a symbol that is not the port's own Rust: assembly, a file read at compile
+# time, a symbol placed or named for the linker, a foreign function or crate. And the attributes that place code or load
+# another file as a module, and a module read from another file.
+RUST_WORDS = re.compile(r"\b(asm|global_asm|naked_asm|include|include_str|include_bytes|link_section|no_mangle|export_name|"
+                        r"link_name|extern)\b")
+RUST_FORMS = re.compile(r"#\s*!?\s*\[\s*(?:unsafe\s*\(\s*)?(?:path|link|used)\b|\bmod\s+\$?\w+\s*;")
+UNIT_LANGUAGES = {"rust": (".rs",)}  # the image's units' language: a reference path shared with the skeleton holds no such file
 
 
 class TipFault(JudgeError):
@@ -144,6 +152,50 @@ def check_manifest(raw):
         if any(within(path, taken) or path == "bee" for path in unit["blank"]):
             raise JudgeError(f"the manifest's unit {name}: a blank file is a unit's own file")
     return manifest
+
+
+def rust_refusal(text):
+    """What of RUST_WORDS and RUST_FORMS a unit's file (its text) holds, the first found, or None."""
+    found = RUST_WORDS.search(text) or RUST_FORMS.search(text)
+    return found.group(0) if found else None
+
+
+def units_own_rust(folder, files):
+    """Refusal where one of a unit's files, as the candidate gives it (copied to `folder`), names what a port to Rust may not
+    use (rust_refusal): the « rust » image's rule, whatever the project's own build refuses."""
+    for relative in files:
+        if not relative.endswith(".rs"):
+            continue
+        with open(os.path.join(folder, relative), "rb") as f:
+            text = f.read().decode("utf-8", "replace")
+        said = rust_refusal(text)
+        if said is not None:
+            raise Refusal(f"the unit's file {relative} names what a port to Rust may not use in this image ({clean(said, 40)}): "
+                          "no assembly, no file read at compile time, no symbol named or placed for the linker, no foreign code "
+                          "or module from another file (docs/reference-judge.md)")
+
+
+def shared_sources(root, manifest):
+    """The files in the units' own language (UNIT_LANGUAGES) that are both under a skeleton path (given to every
+    candidate's build) and under a reference path, sorted: the reference's side given to a candidate's build in the
+    language it writes, which a unit could take whole. No link is followed."""
+    endings, found = UNIT_LANGUAGES.get(manifest["image"]), set()
+    if not endings:
+        return []
+    for path in manifest["skeleton"]:
+        top = os.path.join(root, path)
+        if os.path.islink(top):
+            continue
+        if os.path.isfile(top):
+            names = [path]
+        else:
+            names = []
+            for folder, folders, files in os.walk(top):
+                folders[:] = [n for n in folders if not os.path.islink(os.path.join(folder, n))]
+                names += [os.path.relpath(os.path.join(folder, n), root).replace(os.sep, "/") for n in files]
+        found |= {name for name in names if name.endswith(endings)
+                  and any(name == p or name.startswith(p + "/") for p in manifest["reference"])}
+    return sorted(found)
 
 
 def shared_with_skeleton(manifest):
@@ -527,11 +579,17 @@ def judge(args, work):
     if needed > args.budget:
         raise JudgeError(f"the manifest's bounds add up to {needed} s, above the {args.budget} s a judgement of this project is given")
     tip_is_ready(args.tip, unit["files"])
+    shared = shared_sources(args.tip, manifest)
+    if shared:
+        raise JudgeError(f"the manifest shares with the skeleton reference files in the units' own language ({', '.join(shared[:3])}"
+                         f"{', ...' if len(shared) > 3 else ''}): a candidate's build would get them whole; keep them on the reference's side alone")
     judgement = Judgement(image_of(manifest), manifest, work)
     if not args.tip_itself:  # what can be told of a candidate without running anything is told first
         only_the_unit_differs(args.tip, args.candidate, unit["files"])
         candidate_sources = judgement.folder("candidate-sources")
         copy_paths(args.candidate, unit["files"], candidate_sources, Refusal, file_limit=manifest["unit_bytes"], files_only=True)
+        if manifest["image"] == "rust":
+            units_own_rust(candidate_sources, unit["files"])
 
     # Steps 2 and 3 build and run the project's own programs alone, before anything of the candidate's is built or
     # run: what fails there in a build or a run is on the tip's side (TipFault), and the base may take it for that (it

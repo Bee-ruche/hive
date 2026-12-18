@@ -149,6 +149,16 @@ purpose: the drivers' headers, the build scripts, the original sources a port li
 itself in `reference` only. The judge names the shared paths in its log at the end of every judgement, whatever its
 outcome (`reference.shared_with_skeleton`), so that the project's architect confirms each one is intended.
 
+**The `rust` image's own rule.** In a project of the `rust` image, no file in the units' own language (`.rs`) is both under a
+skeleton path and under a reference path: the judge refuses to judge with one (a failure to judge, the project's to mend: `reference.shared_sources`), and
+`hive.py doctor` says WRONG on `judge`. And each `.rs` file of a candidate's unit is refused (`reference.units_own_rust`)
+when it names anywhere, comments included and as a whole word, `asm`, `global_asm`, `naked_asm`, `include`,
+`include_str`, `include_bytes`, `link_section`, `no_mangle`, `export_name`, `link_name` or `extern`, or holds a `path`,
+`link` or `used` attribute, or a module read from another file (`mod name;`): a port is the unit's own Rust, never
+assembly, bytes read at compile time, a symbol named or placed for the linker, or foreign code it links to, whatever
+the project's own build refuses on top. The other images have no such rule: their units are in the reference's
+language, and what a project shares there (drivers, headers) is the project's to mean.
+
 ## What the project's programs are given
 
 | Program | Container sees | Asked |

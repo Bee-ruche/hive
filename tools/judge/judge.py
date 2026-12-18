@@ -308,6 +308,88 @@ def judges_files_untouched(tooling, source_b, plugin):
             raise Refusal(f"the candidate changes a file the judge itself takes from the base ({clean(relative, 120)})")
 
 
+# The most entries (files, links, folders) of a tree the judge reads whole (outside_untouched): far above any project's.
+TREE_ENTRIES_MOST = 400000
+
+
+def judged_paths(repo, patterns):
+    """The files of `repo` its SOURCES patterns name, as copy_sources finds them (glob, relative paths with « / »)."""
+    repo, found = os.path.abspath(repo), set()
+    for pattern in patterns:
+        for path in glob.glob(os.path.join(glob.escape(repo), pattern)):
+            found.add(os.path.relpath(path, repo).replace(os.sep, "/"))
+    return found
+
+
+def tree_entries(root, base):
+    """{relative path (« / »): what} of every entry of a tree that is not a folder, no link followed: a file's size and
+    whether it is executable, a link's target, anything else as such. A link to a folder is a link. The base's own
+    repository (.git at its root, which judge.history makes: hive.with_history) and Python's compiled files are left
+    out of the base's side, which may hold them; on the candidate's side they count as any entry. Past
+    TREE_ENTRIES_MOST, a failure to judge for the base, the candidate's refusal for B."""
+    seen, count = {}, 0
+    for folder, folders, files in os.walk(root):
+        if base:
+            if folder == root and ".git" in folders:
+                folders.remove(".git")
+            folders[:] = [name for name in folders if name != "__pycache__"]
+        for name in folders + files:
+            count += 1
+            if count > TREE_ENTRIES_MOST:
+                if base:
+                    raise JudgeError("the base's tree holds too many entries for this judge")
+                raise Refusal("the candidate's tree holds too many entries to be read")
+            path = os.path.join(folder, name)
+            relative = os.path.relpath(path, root).replace(os.sep, "/")
+            status = os.lstat(path)
+            if stat.S_ISDIR(status.st_mode):
+                continue
+            if base and name.endswith(".pyc"):
+                continue
+            if stat.S_ISLNK(status.st_mode):
+                seen[relative] = ("link", os.readlink(path))
+            elif stat.S_ISREG(status.st_mode):
+                seen[relative] = ("file", status.st_size, status.st_mode & 0o111 != 0)
+            else:
+                seen[relative] = ("other",)
+    return seen
+
+
+def outside_untouched(source_a, source_b, plugin):
+    """Refusal unless the candidate's tree (B) is the base's (A) everywhere but at the files this judge judges: those
+    its plugin's SOURCES name (in either tree) and those judges_files_untouched holds (bee/, the plugin, BUILD, TOOLING:
+    B holds nothing there or the base's own). The project integrates the whole tree a candidate gives, and the judge
+    reads SOURCES alone: a file elsewhere (a build file, a configuration, a script) would land unjudged, as the
+    reference, relay and proof kinds already refuse. Compared by kind, executable bit, a link's target and a file's
+    bytes, no link followed; a file B removes is a change too. Folders are not compared (git keeps none of its own)."""
+    judged = judged_paths(source_a, plugin.SOURCES) | judged_paths(source_b, plugin.SOURCES)
+    own = [p.replace(os.sep, "/") for p in (HIVE_FOLDER, PLUGIN_PATH, plugin.BUILD, *plugin.TOOLING)]
+
+    def outside(relative):
+        return relative not in judged and not any(relative == p or relative.startswith(p.rstrip("/") + "/") for p in own)
+
+    ours = {k: v for k, v in tree_entries(source_a, True).items() if outside(k)}
+    theirs = {k: v for k, v in tree_entries(source_b, False).items() if outside(k)}
+    changed = sorted(set(ours) ^ set(theirs)) or sorted(k for k in ours if ours[k] != theirs[k])
+    if not changed:
+        changed = [k for k in sorted(ours) if ours[k][0] == "file"
+                   and not same_file_bytes(os.path.join(source_a, k), os.path.join(source_b, k))][:1]
+    if changed:
+        raise Refusal("the candidate changes a file this judge does not judge (outside its plugin's SOURCES, which alone are "
+                      f"built and measured): {clean(changed[0], 120)}" + (f" and {len(changed) - 1} more" if len(changed) > 1 else ""))
+
+
+def same_file_bytes(one, other):
+    """True when the two files hold the same bytes (read by blocks)."""
+    with open(one, "rb") as a, open(other, "rb") as b:
+        while True:
+            block = a.read(1 << 20)
+            if block != b.read(1 << 20):
+                return False
+            if not block:
+                return True
+
+
 def copy_tooling(tooling, source_a, destination, plugin):
     """What the BASE gives the container: its tooling folders (TOOLING) and its headers (BASE_HEADERS).
 
@@ -419,6 +501,21 @@ def refuse_never_allowed(suspects):
         raise Refusal("B calls or defines a function that is never allowed (analysis.NEVER_ALLOWED): "
                       + ", ".join(clean(n, 64) for n in names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
                       + " (a name B defines counts too, even local to its file: rename it)")
+
+
+COUNT_STOPS = ("valgrind_preamble",)  # what suspends the instruction count: refused where it is taken (refuse_count_stops)
+
+
+def refuse_count_stops(suspects):
+    """Refusal where B holds, more often than the base, the preamble of Valgrind's client requests (an `instruction` or
+    `bytes` suspect of that word), in a judgement that counts instructions (the plugin's INSTRUCTIONS, not
+    --no-instructions): it serves only to stop or steer the count, never to compute. Where nothing is counted it stays a
+    suspicious construct, as every other kind."""
+    found = sorted({s["detail"].split(":", 1)[0] for s in suspects
+                    if s["type"] in ("instruction", "bytes") and s["detail"].split(":", 1)[0] in COUNT_STOPS})
+    if found:
+        raise Refusal("B holds what suspends the instruction count, more often than the base, in a judgement that counts "
+                      "instructions: " + ", ".join(found))
 
 
 def texts_of(folder):
@@ -699,6 +796,14 @@ def fetch_history(tooling, text, token=None, budget=600):
 
 # ------------------------------------------------------------------ program
 
+def drawn_prefix(seed, most):
+    """The length of the counted inputs' prefix for one judgement (--instructions-prefix is its most): drawn from the
+    judge's seed (drawn after the builds), between half of it and all of it, from a generator of its own so that the
+    inputs' draw is unchanged. A program cannot tell it is counted by the length of what it is given."""
+    draw = random.Random(int.from_bytes(hashlib.sha256(b"instructions-prefix\0" + seed).digest(), "big"))
+    return draw.randint(max(1, (most + 1) // 2), max(1, most))
+
+
 def options_of(given):
     options = {}
     for o in given or []:
@@ -792,6 +897,7 @@ def judged(args, parser, beginning):
         image = container.build_image(getattr(plugin, "PACKAGES", ()), args.build_network)
         docker = container.Docker(container.image_id(image), args.memory)  # every container runs the image by its id
         judges_files_untouched(tooling, os.path.abspath(args.source_b), plugin)
+        outside_untouched(os.path.abspath(args.source_a), os.path.abspath(args.source_b), plugin)
         source_a = copy_sources(args.source_a, os.path.join(workdir, "sources-A"), plugin.SOURCES, plugin.REQUIRED_SOURCES, TipFault)
         source_b = copy_sources(args.source_b, os.path.join(workdir, "sources-B"), plugin.SOURCES, plugin.REQUIRED_SOURCES)
         tools = copy_tooling(tooling, source_a, os.path.join(workdir, "tooling"), plugin)
@@ -816,6 +922,8 @@ def judged(args, parser, beginning):
             suspects.append({"type": "architecture", "detail": f"{architecture}: the objects' instructions not analyzed "
                                                                "(analysis.py covers only x86-64)"})
         refuse_never_allowed(suspects)
+        if plugin.INSTRUCTIONS and not args.no_instructions:
+            refuse_count_stops(suspects)
         by_type = dict(sorted(collections.Counter(s["type"] for s in suspects).items()))
         suspects.sort(key=lambda s: SEVERITY.index(s["type"]) if s["type"] in SEVERITY else len(SEVERITY))
         omitted, suspects = max(0, len(suspects) - SUSPICIOUS_MAX), suspects[:SUSPICIOUS_MAX]
@@ -825,6 +933,8 @@ def judged(args, parser, beginning):
         # The seed is drawn now, after compilation: nothing that was compiled knows it.
         seed = bytes.fromhex(args.seed) if args.seed else secrets.token_bytes(16)
         rng = random.Random(int.from_bytes(seed, "big"))
+        prefix = drawn_prefix(seed, args.instructions_prefix)  # (the counted inputs' length: drawn per judgement)
+        inputs_module.SEED = seed  # (a corpus generator may draw from it: inputs.load_corpus)
         corpus = plugin.corpus(tooling)
         run = container.Execution(docker, stopwatch, variants, workdir)
         compared = 0
@@ -861,7 +971,7 @@ def judged(args, parser, beginning):
         if not all(by_side.values()):
             raise JudgeError("a measured side has no verification input to run again in its scenarios: invalid plugin")
         how_many = {s: -(-len(l) // (args.warmup + args.repetitions)) for s, l in by_side.items()}
-        light = {s: [e for e in l if max(len(e.data), e.size) <= args.instructions_prefix]
+        light = {s: [e for e in l if max(len(e.data), e.size) <= prefix]
                  for s, l in by_side.items() if s in {plugin.SCENARIOS[c] for c in plugin.INSTRUCTIONS}}
         without_apart = sorted(c for c in plugin.INSTRUCTIONS if not light.get(plugin.SCENARIOS[c]))
         inputs_apart = 0
@@ -936,7 +1046,7 @@ def judged(args, parser, beginning):
 
         # 3. Instruction count: Valgrind in the container, the whole process, its summary read by chrono.
         if not args.no_instructions and plugin.INSTRUCTIONS:
-            inputs, _ = rename(rng, plugin.instructions(rng, corpus, args.instructions_prefix))
+            inputs, _ = rename(rng, plugin.instructions(rng, corpus, prefix))
             folders = prepare(workdir, "instructions", inputs, sides)
             plans = {side: [(s, VALGRIND + [container.HARNESS, s, "/inputs", "/outputs"])
                             for s in plugin.INSTRUCTIONS if plugin.SCENARIOS[s] == side] for side in sides}
@@ -973,11 +1083,13 @@ def judged(args, parser, beginning):
                     "beyond_noise": gain is not None and abs(gain) > args.instructions_threshold}
             report["method"]["instructions"] = (
                 f"valgrind --tool=cachegrind in the container, the harness's whole process (nothing escapes the count), "
-                f"the plugin's inputs (a prefix of {args.instructions_prefix} bytes), perturbed; summary read by "
+                f"the plugin's inputs (a prefix of {prefix} bytes, drawn from the judge's seed between half of {args.instructions_prefix} and "
+                f"{args.instructions_prefix}), perturbed; summary read by "
                 f"chrono on the last line of Valgrind's own channel (never the harness's error output); beyond the noise if the difference exceeds {100 * args.instructions_threshold:.2f}%")
 
         verification = {"outputs_compared": compared, "inputs_apart": inputs_apart, "instructions_without_apart": without_apart,
-                        "fixed_without_measurement": without_measurement}
+                        "fixed_without_measurement": without_measurement,
+                        "instructions_prefix": prefix if plugin.INSTRUCTIONS and not args.no_instructions else None}
         verification.update(getattr(plugin, "VERIFICATION", {}))
         report["judge"] = {
             "version": JUDGE_VERSION,
@@ -993,7 +1105,7 @@ def judged(args, parser, beginning):
             "image": image,
             "image_id": docker.image,
             "suspicious_constructs_omitted": omitted, "suspicious_constructs_by_type": by_type,
-            "isolation": " ".join(container.ISOLATION + container.Docker.BOUNDS) + " --pids-limit 2 and "
+            "isolation": " ".join(container.ISOLATION + container.Docker.BOUNDS) + " --hostname (drawn for each container) --pids-limit 2 and "
                          + " ".join(container.Docker.EXECUTION_BOUNDS) + " (execution), --pids-limit 64 (compilation); "
                          f"each execution on its own tmpfs ({container.TMPFS}), filled anew",
             "verification": verification,

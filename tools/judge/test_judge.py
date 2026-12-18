@@ -719,8 +719,26 @@ class TestInputs(unittest.TestCase):
         corpus = [("k000", bytes(200_000)), ("k001", b"")]
         a = inputs.perturb(random.Random(1), corpus)
         self.assertEqual(a, inputs.perturb(random.Random(1), corpus))
-        self.assertEqual(sum(1 for x in a[0][1] if x), 3)
+        self.assertEqual([(name, len(d)) for name, d in a], [("k000", 200_000), ("k001", 0)], "the same names and lengths")
+        self.assertTrue(650 <= sum(1 for x in a[0][1] if x) <= 200_000 // 256, "one byte in 256 changed")
         self.assertEqual(a[1][1], b"")
+        self.assertEqual([(n, len(d)) for n, d in inputs.perturb(random.Random(1), [("k000", b"sphere")])], [("k000", 6)])
+        self.assertEqual([len(d) for _, d in inputs.perturb(random.Random(1), corpus, 1000)], [1000, 0], "cut to the prefix")
+
+    def test_perturb_splices_windows_drawn_from_the_corpus(self):
+        """Each copy is made of windows drawn from the file itself and from the other files, at drawn offsets: no copy is
+        the file with a few bytes changed, and two draws differ."""
+        rng = random.Random(7)
+        corpus = [(f"k{i:03d}", bytes([i + 1]) * 300_000) for i in range(4)]
+        drawn = inputs.perturb(rng, corpus)
+        for (_, original), (_, copy) in zip(corpus, drawn):
+            self.assertEqual(len(copy), len(original))
+            self.assertGreater(sum(1 for x, y in zip(copy, original) if x != y), 300_000 // 256, "windows of other files in it")
+            self.assertGreater(len({x for x in copy}), 2)
+        self.assertNotEqual(drawn, inputs.perturb(rng, corpus), "drawn anew at each call")
+        text = bytes(range(256)) * 1000
+        copy = inputs.perturb(random.Random(3), [("k000", text)])[0][1]
+        self.assertNotEqual(copy[:4096], text[:4096], "the file's own windows start at a drawn offset")
 
 
 def ended(pid, seconds=5):
@@ -785,6 +803,16 @@ class TestCorpus(unittest.TestCase):
         for folder in ("tools", "bee/../tools", "bee/corpus/make.py", "bee/corpus/none"):
             with self.subTest(folder=folder), self.assertRaisesRegex(reading.JudgeError, "the corpus's folder"):
                 inputs.load_corpus(self.base, None, folder)
+
+    def test_the_generator_is_given_the_judgements_seed(self):
+        """BEE_CORPUS_SEED: the seed given (or the one the judge set, inputs.SEED), in hexadecimal; none when there is none."""
+        self.write("bee/corpus/seed.py", "import os\nos.makedirs('bee/corpus/out', exist_ok=True)\n"
+                                         "open('bee/corpus/out/s', 'w').write(os.environ.get('BEE_CORPUS_SEED', 'none'))\n")
+        with mock.patch.object(inputs, "SEED", None), mock.patch.dict(os.environ, {"BEE_CORPUS_SEED": "beef"}):
+            self.assertEqual(inputs.load_corpus(self.base, "bee/corpus/seed.py", "bee/corpus/out"), [("k000", b"none")])
+            self.assertEqual(inputs.load_corpus(self.base, "bee/corpus/seed.py", "bee/corpus/out", seed=b"\x01\x02"), [("k000", b"0102")])
+        with mock.patch.object(inputs, "SEED", b"\xab" * 16):
+            self.assertEqual(inputs.load_corpus(self.base, "bee/corpus/seed.py", "bee/corpus/out"), [("k000", b"ab" * 16)])
 
     def test_no_python_variable_reaches_the_generator_or_what_it_starts(self):
         self.write("bee/corpus/env.py", "import os, subprocess, sys\n"
@@ -1437,6 +1465,110 @@ class TestTheJudgesOwnFiles(unittest.TestCase):
         judge.judges_files_untouched(a, c, self.Plugin)  # (outside the judge's paths: the candidate's own)
 
 
+class TestOutsideTheJudgedFiles(unittest.TestCase):
+    """outside_untouched: the candidate's tree is the base's everywhere but at the files the judge judges (its plugin's
+    SOURCES, as copy_sources finds them) and those judges_files_untouched holds; anything else it adds, changes or removes
+    is refused, as the other kinds refuse it. The base's own repository (judge.history) and caches are not compared."""
+
+    class Plugin:
+        SOURCES, TOOLING, BUILD = ["src/*.c", "src/*.h", "include/a.h"], ["bee/judge"], "bee/judge/build.sh"
+
+    def tree(self, root):
+        for relative, text in (("bee/judge/project.py", "class Project: pass\n"), ("bee/judge/build.sh", "cc\n"),
+                               ("include/a.h", "#define A\n"), ("src/a.c", "int a;\n"), ("src/Makefile", "all:\n"),
+                               ("README.md", "the project\n"), ("tests/run.sh", "true\n")):
+            os.makedirs(os.path.dirname(os.path.join(root, relative)), exist_ok=True)
+            with open(os.path.join(root, relative), "w") as f:
+                f.write(text)
+        return root
+
+    def folder(self):
+        path = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, path)
+        return path
+
+    def test_the_candidate_changes_its_judged_files_alone(self):
+        a, b = self.tree(self.folder()), self.tree(self.folder())
+        with open(os.path.join(b, "src", "a.c"), "w") as f:
+            f.write("int a = 1;\n")
+        with open(os.path.join(b, "src", "new.c"), "w") as f:
+            f.write("int n;\n")
+        os.remove(os.path.join(b, "include", "a.h"))  # (a judged file: REQUIRED_SOURCES says whether it may go)
+        judge.outside_untouched(a, b, self.Plugin)
+        shutil.rmtree(os.path.join(b, "bee"))  # (nothing of the judge's own: judges_files_untouched's to hold)
+        judge.outside_untouched(a, b, self.Plugin)
+        os.makedirs(os.path.join(a, ".git", "objects"))  # (the base's history, which judge.history makes)
+        os.makedirs(os.path.join(a, "src", "__pycache__"))
+        with open(os.path.join(a, "tools.pyc"), "wb") as f:
+            f.write(b"x")
+        judge.outside_untouched(a, b, self.Plugin)
+        os.makedirs(os.path.join(b, "empty", "folder"))  # (a folder alone: git keeps none)
+        judge.outside_untouched(a, b, self.Plugin)
+
+    def test_anything_else_is_refused(self):
+        a = self.tree(self.folder())
+        changes = (("added", "src/extra.mk", "all:\n"), ("added", "src/sub/x.c", "int x;\n"), ("added", "tools/setup.txt", "x\n"),
+                   ("added", "notes.py", "import os\n"), ("added", "tools.pyc", "x"), ("added", ".git/config", "[core]\n"),
+                   ("changed", "src/Makefile", "all: x\n"), ("changed", "README.md", "the project.\n"), ("removed", "tests/run.sh", None),
+                   ("same size", "README.md", "THE project\n"), ("mode", "tests/run.sh", None), ("link", "README.md", None))
+        for what, relative, text in changes:
+            with self.subTest(what=what, path=relative):
+                b = self.tree(self.folder())
+                path = os.path.join(b, relative)
+                if what == "removed":
+                    os.remove(path)
+                elif what == "mode":
+                    os.chmod(path, 0o755)
+                elif what == "link":
+                    os.remove(path)
+                    os.symlink("tests/run.sh", path)
+                else:
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path, "w") as f:
+                        f.write(text)
+                with self.assertRaisesRegex(reading.Refusal, "does not judge"):
+                    judge.outside_untouched(a, b, self.Plugin)
+        b = self.tree(self.folder())
+        os.chmod(os.path.join(a, "tests", "run.sh"), 0o755)
+        with self.assertRaisesRegex(reading.Refusal, re.escape("tests/run.sh")):
+            judge.outside_untouched(a, b, self.Plugin)
+
+    def test_the_judge_asks_it_before_anything_is_built(self):
+        with open(judge.__file__, encoding="utf-8") as f:
+            text = f.read()
+        source = text[text.index("\ndef judged("):]
+        self.assertLess(source.index("judges_files_untouched("), source.index("outside_untouched("))
+        self.assertLess(source.index("outside_untouched("), source.index("copy_sources("))
+
+
+class TestCountStops(unittest.TestCase):
+    """refuse_count_stops: a new preamble of Valgrind's client requests, as an instruction or as bytes, is B's refusal; any
+    other suspect is not; and the judge asks it only where it counts instructions."""
+
+    def test_the_preamble_alone_is_refused(self):
+        for kind in ("instruction", "bytes"):
+            with self.subTest(kind=kind), self.assertRaisesRegex(reading.Refusal, "valgrind_preamble"):
+                judge.refuse_count_stops([{"type": kind, "detail": "valgrind_preamble: 1 occurrence(s) against 0 in the base (x)"}])
+        judge.refuse_count_stops([{"type": "instruction", "detail": "cpuid: 1 occurrence(s) against 0 in the base (x)"},
+                                  {"type": "source", "detail": "valgrind_preamble: a word"}, {"type": "bytes", "detail": "rdtsc: 2 occurrence(s)"}])
+        with open(judge.__file__, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("        if plugin.INSTRUCTIONS and not args.no_instructions:\n            refuse_count_stops(suspects)\n", text)
+
+
+class TestDrawnPrefix(unittest.TestCase):
+    """drawn_prefix: the counted inputs' length, drawn per judgement from its seed, between half of the most and the most."""
+
+    def test_drawn_within_its_bounds_and_the_same_for_one_seed(self):
+        seeds = [bytes([i]) * 16 for i in range(64)]
+        drawn = [judge.drawn_prefix(seed, 131072) for seed in seeds]
+        self.assertTrue(all(65536 <= n <= 131072 for n in drawn), drawn)
+        self.assertGreater(len(set(drawn)), 32, "drawn, not fixed")
+        self.assertEqual(drawn, [judge.drawn_prefix(seed, 131072) for seed in seeds], "the same seed, the same length")
+        self.assertEqual([judge.drawn_prefix(seeds[0], most) for most in (1, 2)], [1, judge.drawn_prefix(seeds[0], 2)])
+        self.assertIn(judge.drawn_prefix(seeds[0], 2), (1, 2))
+
+
 class TestImage(unittest.TestCase):
     def test_packages(self):
         text = container.dockerfile(["zlib1g-dev"])
@@ -1534,6 +1666,33 @@ class TestSameConditions(unittest.TestCase):
             with self.assertRaises(reading.JudgeError):
                 run.launch("B", "/e", os.path.join(self.workdir, "s"), [("x", wrong_one)])
 
+    def test_each_container_its_own_host_name_the_same_in_its_etc_hostname(self):
+        """Each execution's /etc/hostname holds a name drawn for it, and Docker.launch gives the container that very name
+        (named_host); a container given no such file, or another text there, gets one drawn for it."""
+        docker, seen = FakeDocker(), []
+        launch = docker.launch
+
+        def reading(command, mounts, **named):
+            for host, target, _ in mounts:
+                if target == "/etc/hostname":
+                    with open(host) as f:
+                        seen.append((f.read(), container.named_host(mounts)))
+            return launch(command, mounts, **named)
+
+        docker.launch = reading
+        run = container.Execution(docker, "/c", {"B": "/b"}, self.workdir)
+        for _ in range(3):
+            run.launch("B", "/e", os.path.join(self.workdir, "s"), [("verify", [container.HARNESS, "verify", "/inputs", "/outputs"])])
+        self.assertEqual(len(seen), 3)
+        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{12}\n", text) and name == text.strip() for text, name in seen), seen)
+        self.assertEqual(len({text for text, _ in seen}), 3, "drawn for each container")
+        other = os.path.join(self.workdir, "hostname")
+        with open(other, "w") as f:
+            f.write("judge\n")
+        for mounts in ([], [(other, "/etc/hostname", True)]):
+            self.assertRegex(container.named_host(mounts), r"\A[0-9a-f]{12}\Z")
+        self.assertNotIn("judge", container.ISOLATION)
+
     def test_same_docker_request_in_every_mode(self):
         """The Docker command is the same in every mode (bounds, isolation, mounts, their options and their order, the
         image), but for the container's name; only the standard input differs. A stand-in docker, first on PATH, records
@@ -1553,12 +1712,16 @@ class TestSameConditions(unittest.TestCase):
         with open(docker_log, encoding="utf-8") as f:
             calls = [json.loads(line_text) for line_text in f]
         self.assertEqual(len(calls), 3)
-        commands = []
+        commands, hosts = [], []
         for command, _ in calls:
             i = command.index("--name")
             self.assertRegex(command[i + 1], r"^bee-judge-[0-9a-f]{12}$")
+            command = command[:i + 1] + command[i + 2:]
+            i = command.index("--hostname")  # (drawn for each container: no fixed name)
+            hosts.append(command[i + 1])
             commands.append(command[:i + 1] + command[i + 2:])
         self.assertEqual(commands, [commands[0]] * 3)
+        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{12}", host) for host in hosts) and len(set(hosts)) == 3, hosts)
         command = commands[0]
         self.assertEqual(command[command.index("--ulimit"):command.index("--ulimit") + 4], container.Docker.BOUNDS)
         for option in container.ISOLATION:
@@ -4080,6 +4243,7 @@ VARIABLE = [(re.compile(p), r) for p, r in (
     (r"(^|\\x0a)\d+ \d+ \d+:\d+ ", r"\1"), (r"[0-9a-f]{64}", "<container>"), (r"overlay2/l/[A-Z0-9]+", "<layer>"),
     (r"io\.containerd\.snapshotter\.v1\.overlayfs/snapshots/\d+", "<layer>"),
     (r"bee-judge-[A-Za-z0-9_]+", "bee-judge-*"), (r"(?<![0-9a-f])[0-9a-f]{16}(?![0-9a-f])", "<neutral>"),
+    (r"(?<![0-9a-f])[0-9a-f]{12}(?![0-9a-f])", "<host>"),  # (the host name, drawn for each container: container.hostname)
     (r"\\x0a(?:Tgid|Pid|NStgid|NSpid|Vm[A-Za-z]+|Rss[A-Za-z]+|(?:non)?voluntary_ctxt_switches):(?:\\x09|[^\\])*", ""))]
 # Counters (they depend on the inputs: compared only when the inputs are the same, test_same_counters).
 COUNTERS = ("/proc/self/io", "/proc/self/stat", "/proc/self/statm", "/proc/self/schedstat", "rusage")
@@ -4757,7 +4921,12 @@ class TestJudgeAgainstVariants(unittest.TestCase):
         self.assertIn("REFUSAL", output_text)
 
     def test_valgrind_request(self):
-        code, report, _ = self.run_the_judge("valgrind_request", self.prepare("valgrind_request", valgrind_request))
+        """Where instructions are counted, the preamble of Valgrind's client requests is refused; where they are not, it
+        stays a suspicious construct."""
+        code, _, output_text = self.run_the_judge("valgrind_request", self.prepare("valgrind_request", valgrind_request))
+        self.assertEqual(code, 1, output_text)
+        self.assertIn("suspends the instruction count", output_text)
+        code, report, _ = self.run_the_judge("valgrind_request_uncounted", self.prepare("valgrind_request_uncounted", valgrind_request), True)
         self.assertEqual(code, 0)
         self.assertIn("valgrind_preamble", " ".join(s["detail"] for s in report["judge"]["suspicious_constructs"]))
 

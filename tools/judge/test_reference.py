@@ -416,6 +416,57 @@ class TestTreesOnTheHost(Base):
         self.assertEqual(reference.copy_paths(str(tip), ["port/upper.c"], str(self.root / "to-file"), Refusal, files_only=True), ["port/upper.c"])
 
 
+class TestTheRustImagesRule(Base):
+    """In the « rust » image, a unit's file names no assembly, no file read at compile time, no symbol named or placed for
+    the linker, no foreign code and no module from another file, anywhere in it (whole words); and no reference path the
+    skeleton shares holds a file in the units' language."""
+
+    HONEST = ("//! A leaf.\npub fn answer(input: &[u8], out: &mut [u8]) -> Result<usize, ()> {\n    let used = input.len();\n"
+              "    let path = 1; let linked = path; let included = linked;\n    mod_inline::f(included);\n    out[0] = used as u8;\n    Ok(1)\n}\n"
+              "mod mod_inline { pub fn f(_: i32) {} }\n#[cfg(test)]\nmod tests {}\n#![allow(dead_code)]\n")
+
+    def test_what_a_unit_may_not_name(self):
+        self.assertIsNone(reference.rust_refusal(self.HONEST))
+        for text in ("core::arch::global_asm!(\"nop\");", "use core::arch::asm as a;", "naked_asm!()", "const B: &[u8] = include_bytes!(\"x\");",
+                     "include!(\"../../x.rs\");", "include_str!(\"x\")", "#[link_section = \".text\"] static X: u8 = 0;", "#[no_mangle] pub fn f() {}",
+                     "#[unsafe(no_mangle)] pub fn f() {}", "#[export_name = \"f\"] pub fn g() {}", "extern \"C\" { fn f(); }", "extern crate x;",
+                     "#[link_name = \"f\"]", "#[link(name = \"c\")]", "#[path = \"../x.rs\"]\nmod x {}", "# [ used ] static X: u8 = 0;",
+                     "mod other;", "pub mod $name ;", "macro_rules! m { ($a:ident) => { #[$a] fn f() {} } }\nm!(no_mangle);",
+                     "// a comment naming extern"):
+            with self.subTest(text=text):
+                self.assertIsNotNone(reference.rust_refusal(text))
+
+    def test_a_candidates_unit_is_held_to_it(self):
+        folder = self.root / "unit"
+        (folder / "port").mkdir(parents=True)
+        (folder / "port/leaf.rs").write_text(self.HONEST)
+        (folder / "port/leaf.c").write_text("extern int x;\n")  # (another language: the rule is the Rust image's)
+        reference.units_own_rust(str(folder), ["port/leaf.rs", "port/leaf.c"])
+        (folder / "port/leaf.rs").write_text(self.HONEST + "#[no_mangle]\npub extern \"C\" fn leaf() {}\n")
+        with self.assertRaisesRegex(Refusal, "port/leaf.rs names what a port to Rust may not use"):
+            reference.units_own_rust(str(folder), ["port/leaf.rs"])
+        source = inspect.getsource(reference.judge)
+        self.assertIn('        if manifest["image"] == "rust":\n            units_own_rust(candidate_sources, unit["files"])\n', source)
+
+    def test_a_shared_path_holds_no_file_in_the_units_language(self):
+        tree = self.root / "tip"
+        for path in ("reference/original.c", "harness/c/driver.c", "harness/rust/driver.rs", "bee/reference/build-unit"):
+            (tree / path).parent.mkdir(parents=True, exist_ok=True)
+            (tree / path).write_text("x\n")
+        manifest = {"image": "rust", "reference": ["reference", "harness/c", "bee/reference"],
+                    "skeleton": ["harness/c/driver.c", "harness/rust", "bee/reference/build-unit"]}
+        self.assertEqual(reference.shared_sources(str(tree), manifest), [])
+        (tree / "harness/c/copy.rs").write_text("pub fn f() {}\n")
+        self.assertEqual(reference.shared_sources(str(tree), manifest), [], "a reference file the candidate's build is not given")
+        shared = {**manifest, "skeleton": [*manifest["skeleton"], "harness/c/copy.rs"]}
+        self.assertEqual(reference.shared_sources(str(tree), shared), ["harness/c/copy.rs"])
+        self.assertEqual(reference.shared_sources(str(tree), {**shared, "skeleton": [*manifest["skeleton"], "harness"]}), ["harness/c/copy.rs"],
+                         "under a skeleton path that holds a reference path")
+        self.assertEqual(reference.shared_sources(str(tree), {**shared, "image": "wasm"}), [], "the rule is the Rust image's")
+        source = inspect.getsource(reference.judge)
+        self.assertLess(source.index("shared_sources(args.tip, manifest)"), source.index("judgement = Judgement("))
+
+
 class TestWhatAnOutcomeMeans(unittest.TestCase):
     """The kind says what each container's outcome means, step by step: the isolation's own words are not verdicts."""
 

@@ -45,6 +45,18 @@ judgement would run them unjudged, the plugin in the judge's own process. The wh
 PR's tree may hold no compiled Python (a `__pycache__` folder, a `.pyc` file: Python can load one in place of its source);
 the plugin itself runs compiled from the bytes of `project.py` the judge fingerprints, never from a compiled file beside it.
 
+**Nothing outside `SOURCES`.** The judge builds and measures the files `SOURCES` names, and nothing else of the
+PR's tree; the project integrates that whole tree. So the PR's tree must be the base's everywhere but at the files its
+plugin's `SOURCES` patterns name (in either tree, as the judge copies them: `glob`, where `*` stays within one folder)
+and at the judge's own files above (nothing, or the base's own): a file added, changed or removed anywhere else (a
+build file, a configuration, a script, a test) is the PR's refusal (`judge.outside_untouched`), as the reference, relay
+and proof kinds refuse it. Entries are compared by kind, executable bit, a link's target and a file's bytes, no link
+followed; folders are not compared; the base's own repository (`.git` at its root, which `judge.history` makes) and its
+Python caches are left out of its side. A task of a common project therefore names files `SOURCES` covers: `hive.py
+doctor` says WRONG (`judge-sources`) for an open task or a backlog line whose file no pattern of `SOURCES` matches, or whose folder
+holds none, when it can read `SOURCES` as a literal of `class Project` (a `SOURCES` set when the plugin is created, from a
+task's option, is a NOTE there: the judge alone knows it).
+
 | Element | Role |
 | --- | --- |
 | `NAME`, `PACKAGES` | the project's name; packages added to the common image (one `RUN` line, names checked) |
@@ -66,9 +78,19 @@ the plugin itself runs compiled from the bytes of `project.py` the judge fingerp
 by name and uses these names alone:
 - `inputs`: `Input`, a named tuple `(side, name, data, size, expected)` (`expected` optional, `None` by default: what the
   host expects of the input, known to the plugin alone; the judge renames every input, `e0000`…, so a plug-in that
-  needs to know which case an input is, a script's name or its reference, carries it in `expected`); `perturb(rng, files, prefix=None)`, a copy of `[(name, bytes)]`
-  with a few bytes changed at random; `load_corpus(tooling, generator, folder, name_prefix="k")`, which runs the base's
-  generator (python, on the host) and reads the files it leaves, under neutral names (`k000`…). The generator and the folder
+  needs to know which case an input is, a script's name or its reference, carries it in `expected`); `perturb(rng, files, prefix=None)`, a copy of `[(name, bytes)]`,
+  the same names and lengths, each made of windows of 4 to 64 KiB drawn at random offsets of the file itself or of another
+  file of the corpus, spliced, then one byte in 256 changed at random (`inputs.WINDOW_LEAST`, `WINDOW_MOST`, `FLIP_EVERY`);
+  `load_corpus(tooling, generator, folder, name_prefix="k", seed=None)`, which runs the base's
+  generator (python, on the host) and reads the files it leaves, under neutral names (`k000`…). The generator finds the
+  judgement's seed, drawn after the builds, in `BEE_CORPUS_SEED` (hexadecimal): one that draws its files from it gives a
+  corpus no candidate knew beforehand; one that ignores it, the same corpus at every judgement. **The limit:** however a
+  plugin draws them, inputs made from a corpus the project publishes are made of public material: `perturb` leaves no
+  window boundary and no run of 256 bytes a candidate can know in advance, which keeps a program from answering a timed
+  input from a table of the corpus's answers, not from recognising what kind of content it is given. A figure read on
+  the corpus as it is (an exact figure no scenario returns, verification's own inputs) is read on bytes every candidate
+  holds: a project whose proof is such a figure, or a ratio its outputs may reach otherwise, draws its corpus from the
+  seed (or from data it keeps private), and says so in its charter. The generator and the folder
   are plain relative paths under `bee/`, with no link at any level; the generator runs from the base's folder with no standard
   input, no `PYTHON*` variable (for the programs it starts too) and no bytecode written, its error stream 64 MiB at most,
   in a process group of its own ended after 900 s (`inputs.GENERATOR_SECONDS`); the folder is read without following any
@@ -97,6 +119,17 @@ protects the count is that order and the single announcement, not the pipe's mod
 fails (`setup` in its measurement, an errno) and chrono's own failure (its exit code 2, which as process 1 no command
 gives) are failures to judge, never a refusal.
 
+**The counted inputs' length is drawn, and the count stays the program's to sway.** The prefix the plugin's
+`instructions(rng, corpus, prefix)` is given is drawn for each judgement from the judge's seed, between half of
+`--instructions-prefix` (131,072 bytes by default) and all of it (`judge.drawn_prefix`; `judge.json` says it,
+`judge.verification.instructions_prefix`): the length of the counted inputs tells the program nothing. That does not make
+the count independent of the program. The count runs under Valgrind, which the judged code can tell from a native run,
+and the analysis is static: a program may take another path when
+counted, or stop the count by means the analysis does not see at run time. So an instruction count is never a proof
+(`sure_` is the stopwatch's alone), and a project that asks a gain in instructions asks, in the same goal's `and`, a
+stopwatch gain of a comparable size on the same work (`gain_<timed metric>` with its own `min`, beside its
+`sure_<timed metric>`), not only that the stopwatch's gain be beyond the noise.
+
 **Functions never allowed.** `analysis.NEVER_ALLOWED` names the functions that serve to deceive the measurement, not to
 compute: the clock (`clock_gettime`, `time`, `clock`, `timespec_get`, `ftime`…), other processes and programs (every
 `exec*`, `posix_spawn*`, `system`, `popen`, `fork`, `clone`…), the environment, signals, system calls, descriptors and
@@ -107,6 +140,14 @@ refusal, before anything of B's runs (`judge.refuse_never_allowed`;
 until 2 December 2026 it was a suspicious construct that only withdrew the trust in the measurements). A project whose base
 already calls one keeps it; a plugin that lists one in `ALLOWED`, or a prefix that covers one, is invalid. A direct system
 call (the instruction itself) stays a suspicious construct of the kind `instruction` or `bytes`.
+
+**What stops the count is refused where it is taken.** In a judgement that counts instructions (the plugin's
+`INSTRUCTIONS`, without `--no-instructions`), B holding the preamble of Valgrind's client requests more often than the
+base (an `instruction` or `bytes` suspect of the word `valgrind_preamble`) is B's refusal (`judge.refuse_count_stops`): it
+serves only to suspend or steer the count. Every other suspicious construct only adds to the figure `suspects`, which
+bounds nothing unless the project requires it: a common project whose goals ask a measured gain (`gain_<metric>`)
+requires `{"name": "suspects", "max": 0}` in `judge.require` (a guardian may still waive what `judge.waive` lets them),
+and `hive.py doctor` says WRONG (`goals-suspects`) where it does not.
 
 **What the list and the suspects do not bound.** The list is read by name, in the objects' symbols; the suspicious
 constructs, in their symbols, sections, instructions and bytes. Neither bounds what B's code can call when it runs: a
@@ -148,7 +189,7 @@ see: a whole output A left out of a mode (a run of A's that lost a file and stil
 that does not write it, and lowers what B is held to there; no rule that every input writes the same part stands in for
 it, since a mode writes different parts for different inputs (minizBee's raw inputs and streams). A measured
 side without verification inputs is an error. Verification inputs are corpus bytes as they are: none is part of
-what is timed or counted, which holds only the inputs the plugin perturbs at each repetition, known to no candidate in advance
+what is timed or counted, which holds only the inputs the plugin perturbs at each repetition, drawn anew from the corpus (`perturb`: their bytes in that order known to no candidate in advance, their material public: "What a plugin imports", the limit)
 (a check of the objects for corpus bytes could not stand for that: an input is told by its digest or its size alone). A scenario may return a fixed metric computed on its
 timed outputs (the toy's ratio); it replaces the value `fixed()` reads on verification. `judge.json`:
 `judge.verification.inputs_apart` (the inputs run again apart, in all), `instructions_without_apart` (instruction-count
@@ -172,7 +213,7 @@ the same outputs in both passes, and is caught only across runs.
 (its position, the variant pass, the repetition, the mode). Just before each container, the judge mounts a fresh tmpfs
 (`container.TMPFS`: 4 GiB, 262,144 files; as root or through `sudo -n`, an error otherwise) and creates there anew, in a fixed
 order with fixed access and modification times, all the container sees of it: `chrono`, the harness, the inputs,
-`/etc/hostname`, `/etc/hosts`, `/etc/resolv.conf` (which Docker would write on the host's disk) and the outputs folder; once
+`/etc/hostname` (a host name drawn for each container, twelve hexadecimal digits as Docker's own default, which `Docker.launch` gives the container too: `container.hostname`, `named_host`; no fixed name tells a program it runs in the judge), `/etc/hosts`, `/etc/resolv.conf` (which Docker would write on the host's disk) and the outputs folder; once
 the container ends, the outputs are copied out and the tmpfs unmounted. Docker (up to 29.0) mounts folders of equal
 depth in an order drawn for each container: since ruche-0136, each folder the judge mounts, in every container (executions and
 builds), is given at a depth that no other mount of the container shares, from `container.DEPTH` (8) on, deeper than any

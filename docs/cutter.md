@@ -338,7 +338,7 @@ is a dry run of the cut on the backlog as the change will leave it, read from a 
 the published tasks and the state: it prints what the cut would publish once the change lands, and writes nothing; a
 plan that does not read ends with 2, never as a cut that publishes nothing. `hive doctor --plan <file>` reads the same
 file in place of the published backlog for every check of the doctor that reads the backlog (`backlog`,
-`backlog-changed`, `backlog-needs`, `backlog-dry`, `goals-require`, `goals-cases`, `goals-tip`, `exact`); everything else it reads on
+`backlog-changed`, `backlog-needs`, `backlog-dry`, `goals-require`, `goals-suspects`, `goals-cases`, `goals-tip`, `exact`, `judge-sources`); everything else it reads on
 the published branch, as the clone's last fetch left it: without `--plan` the doctor checks the backlog as merged, never
 a change that has not landed. Off Linux, [architect.md](architect.md), "On Windows or macOS", gives their block. A line already published
 is a task: it is closed and cut again, never rewritten; the doctor says `backlog-changed` (a NOTE) for a line of the
@@ -456,7 +456,10 @@ stuck: deals taken by accounts made for the purpose do not make the cutter publi
 the judge found done. `cutter.open_more` is a hard ceiling, and `cutter.changes` still bounds each cut, so a pace
 read wrong cannot flood the project; tasks that share files are dealt one after the other whatever the aim (`areas`).
 So name files, not folders, in a task's `files`: a folder is a rival of every file below it (`rivals_of`), and a task
-that names one waits for every task on a file in it, and holds them all back while it is dealt.
+that names one waits for every task on a file in it, and holds them all back while it is dealt. In a project of the
+common judge, name only files its plugin's `SOURCES` covers: the judge refuses a candidate that changes any other file
+([common-judge.md](common-judge.md), "Nothing outside `SOURCES`"), and the doctor says WRONG on `judge-sources` for a
+task or a line of the backlog that names one (the gate of `cut-check` does not read the plugin).
 With few members the pace is noisy, and the floor and the ceiling do most of the work. No run reads `open_more`: a
 run deals a cut duty early while fewer tasks are left than `cutter.open`, and otherwise every `trusted.cut_hours`,
 the horizon the aim is measured over. `cut` says the aim and what it read (`pace`); `cut-check` says the aim too.
