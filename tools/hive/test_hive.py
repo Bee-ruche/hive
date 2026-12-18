@@ -40870,10 +40870,59 @@ sys.exit(0)
         self.assertEqual(self.logged("hive-py"), [], "nothing more run")
         self.assertIn("none under hive-pr/", self.rehearse("--branch", "hive-pr/x")[1], "the arguments, as the launch reads them")
 
-    def test_the_reader_reads_every_workflow_of_the_hive_and_refuses_what_github_refuses(self):
+    def reader(self):
         spec = importlib.util.spec_from_file_location("rehearse", REGISTRY / "tools/hive/rehearse.py")
         rehearse = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(rehearse)
+        return rehearse
+
+    def test_a_reading_that_stops_is_a_wrong_never_a_green(self):
+        """rehearse.py that ends otherwise than with 0, or says nothing, is a WRONG; within it, a part it cannot read
+        (an error it did not foresee, a file nested too deep) is a WRONG of that part, git out of time a CANNOT; a value
+        of another type than the hive's files give (types: [[x]], needs: 5, files: 5) is read, never a crash."""
+        for text, code in (("import sys\nprint('OK project-file: read')\nsys.exit(3)\n", "3"), ("pass\n", "0, with nothing said")):
+            with self.subTest(code):
+                (self.tools / "rehearse.py").write_text(text)
+                ran, out, err = self.rehearse("--plugin-runs-here")
+                self.assertEqual(ran, 1, (out, err))
+                self.assertIn(f"WRONG files: rehearse.py ended with {code} (", out)
+                self.assertEqual(out.splitlines()[-1], "REHEARSAL not green: 1 to mend", out)
+        rehearse = self.reader()
+        for error, said in ((ValueError("a value it did not foresee"), "WRONG sandbox: this reading stopped on it (ValueError: a value it did not foresee)"),
+                            (RecursionError(), "WRONG sandbox: a file of this part is nested too deep: GitHub refuses it"),
+                            (subprocess.TimeoutExpired(["git"], 120), "CANNOT sandbox: git did not answer in its time on the clone")):
+            with self.subTest(type(error).__name__):
+                out = io.StringIO()
+
+                def stops():
+                    raise error
+                with mock.patch("sys.stdout", out):
+                    self.assertIsNone(rehearse.part("sandbox", stops))
+                self.assertTrue(out.getvalue().startswith(said), out.getvalue())
+        deep = "on: push\njobs:\n" + "".join("  " * (depth + 1) + f"k{depth}:\n" for depth in range(100)) + "  " * 101 + "v: 1\n"
+        for text in (deep, "on: push\njobs: " + "[" * 500 + "]" * 500 + "\n"):
+            with self.assertRaises(rehearse.YamlError) as caught:
+                rehearse.read_yaml(text)
+            self.assertIn("nested more than 64 levels deep", str(caught.exception))
+            self.assertFalse(caught.exception.unread)
+        with mock.patch.object(rehearse, "read_yaml", side_effect=RecursionError):
+            self.assertEqual(rehearse.check_workflows([(".github/workflows/a.yml", "on: push\n")], "main", "judge", self.PIN, "", True)[0],
+                             ("WRONG", "workflow-yaml", ".github/workflows/a.yml: nested too deep: GitHub refuses it; mend it in main"))
+        check = (REGISTRY / "examples/project/.github/workflows/judge-check.yml").read_text().replace("0" * 40, self.PIN)
+        check = check.replace("  pull_request:\n", "  pull_request:\n    types: [[opened]]\n")
+        lines = rehearse.check_workflows([(".github/workflows/judge-check.yml", check)], "main", "judge", self.PIN, "", True)
+        self.assertIn(("WRONG", "check-events", ".github/workflows/judge-check.yml on pull_request: its types are not a list of event types: no check would "
+                       "come on the pause's pull request (it changes hive/project.json alone), which the launch waits for; take that filter out, or let "
+                       "main and hive/project.json in"), lines)
+        self.assertEqual(rehearse.programs_of(".", "HEAD", {"needs": 5, "check": ""}, {"t": {"files": 5}, "u": {"files": [5, "a.c"]}}),
+                         ["cc|gcc|clang|tcc"])
+        self.make_clone(file=self.FILE.replace('"check": "sh bee/check.sh"', '"check": "sh bee/check.sh",\n  "needs": 5'))
+        ran, out, err = self.rehearse("--plugin-runs-here")
+        self.assertNotIn("this reading stopped on it", out)
+        self.assertIn("OK sandbox: bee/sandbox/Dockerfile builds", out)
+
+    def test_the_reader_reads_every_workflow_of_the_hive_and_refuses_what_github_refuses(self):
+        rehearse = self.reader()
         paths = sorted(REGISTRY.glob(".github/workflows/*.yml")) + sorted(REGISTRY.glob("examples/*/.github/workflows/*.yml"))
         self.assertGreater(len(paths), 8)
         for path in paths:

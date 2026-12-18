@@ -25,6 +25,7 @@ import sys
 NO_COMMIT = "0" * 40
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 FILE_MOST = 1 << 20  # the most a workflow, the project's file or the sandbox's recipe may weigh to be read here
+DEPTH_MOST = 64  # the deepest a workflow's nodes may nest here (GitHub's own workflows nest a few levels)
 KNOWN_FAILURE = "bee/judge/known-failure"
 # The reference judge check's first step reads hive.yml's two uses lines with this sed, strictly: one line each, written so,
 # with nothing after the commit (no quote, no comment, no carriage return) (examples/project/.github/workflows/judge-check.yml).
@@ -109,6 +110,7 @@ class Reader:
         self.lines = text.split("\n")
         self.lines = [line[:-1] if line.endswith("\r") else line for line in self.lines]
         self.i = 0
+        self.depth = 0  # (how deep the node being read is: DEPTH_MOST at most)
 
     def fail(self, message, line=None, unread=False):
         raise YamlError(self.i + 1 if line is None else line, message, unread)
@@ -164,7 +166,16 @@ class Reader:
 
     def block(self, indent):
         _, content = self.peek()
-        return self.sequence(indent) if self.is_item(content) else self.mapping(indent)
+        self.deeper()
+        try:
+            return self.sequence(indent) if self.is_item(content) else self.mapping(indent)
+        finally:
+            self.depth -= 1
+
+    def deeper(self, line=None):
+        self.depth += 1
+        if self.depth > DEPTH_MOST:
+            self.fail(f"nested more than {DEPTH_MOST} levels deep: GitHub refuses a workflow nested so deep", line=line)
 
     def mapping(self, indent):
         found, lines = {}, {}
@@ -429,34 +440,44 @@ class Reader:
             raise YamlError(line, "a flow collection cut short")
         c = text[i]
         if c in "[{":
-            closing, items, pairs = "]" if c == "[" else "}", [], {}
-            i += 1
-            while True:
-                while i < len(text) and text[i] in " \t":
-                    i += 1
-                if i < len(text) and text[i] == closing:
-                    return (items if c == "[" else pairs), i + 1
-                node, i = self.flow_node(text, i, line)
-                while i < len(text) and text[i] in " \t":
-                    i += 1
-                if c == "{":
-                    value = None
-                    if i < len(text) and text[i] == ":":
-                        value, i = self.flow_node(text, i + 1, line) if text[i + 1:i + 2] not in (",", "}") else (None, i + 1)
-                    key = node if isinstance(node, str) else shown(node)
-                    if key in pairs:
-                        raise YamlError(line, f"the key {shown(key, 60)} is there twice in the same mapping: GitHub refuses the workflow")
-                    pairs[key] = value
-                else:
-                    items.append(node)
-                while i < len(text) and text[i] in " \t":
-                    i += 1
-                if i < len(text) and text[i] == ",":
-                    i += 1
-                    continue
-                if i < len(text) and text[i] == closing:
-                    return (items if c == "[" else pairs), i + 1
-                raise YamlError(line, f"a flow collection whose items are not separated by commas, near {shown(text[i:i + 20], 20)}")
+            self.deeper(line)
+            try:
+                return self.flow_collection(text, i, line, c)
+            finally:
+                self.depth -= 1
+        return self.flow_scalar(text, i, line, c)
+
+    def flow_collection(self, text, i, line, c):
+        closing, items, pairs = "]" if c == "[" else "}", [], {}
+        i += 1
+        while True:
+            while i < len(text) and text[i] in " \t":
+                i += 1
+            if i < len(text) and text[i] == closing:
+                return (items if c == "[" else pairs), i + 1
+            node, i = self.flow_node(text, i, line)
+            while i < len(text) and text[i] in " \t":
+                i += 1
+            if c == "{":
+                value = None
+                if i < len(text) and text[i] == ":":
+                    value, i = self.flow_node(text, i + 1, line) if text[i + 1:i + 2] not in (",", "}") else (None, i + 1)
+                key = node if isinstance(node, str) else shown(node)
+                if key in pairs:
+                    raise YamlError(line, f"the key {shown(key, 60)} is there twice in the same mapping: GitHub refuses the workflow")
+                pairs[key] = value
+            else:
+                items.append(node)
+            while i < len(text) and text[i] in " \t":
+                i += 1
+            if i < len(text) and text[i] == ",":
+                i += 1
+                continue
+            if i < len(text) and text[i] == closing:
+                return (items if c == "[" else pairs), i + 1
+            raise YamlError(line, f"a flow collection whose items are not separated by commas, near {shown(text[i:i + 20], 20)}")
+
+    def flow_scalar(self, text, i, line, c):
         if c in "\"'":
             saved = self.i
             self.i = line - 1
@@ -552,7 +573,9 @@ def event_reaches(event, branch, path, branches_key):
         return False, f"its paths-ignore filter takes {path} out"
     types = event.get("types")
     if branches_key == "pull_request" and types is not None:
-        listed = [types] if isinstance(types, str) else types if isinstance(types, list) else []
+        listed = [types] if isinstance(types, str) else types if isinstance(types, list) else None
+        if listed is None or not all(isinstance(item, str) for item in listed):
+            return False, "its types are not a list of event types"
         if not {"opened", "synchronize"} <= set(listed):
             return False, "its types leave out opened or synchronize"
     return True, ""
@@ -570,10 +593,16 @@ def read_only(permissions):
     return "a value that does not read"
 
 
+def steps_of(job):
+    """The steps of a job, a list of mappings ([] where it holds none, or no list)."""
+    steps = job.get("steps")
+    return [step for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
+
+
 def hive_checkouts(job):
     """[ref] of each step of the job that checks out Bee-ruche/hive (actions/checkout with repository: Bee-ruche/hive)."""
     refs = []
-    for step in job.get("steps") or []:
+    for step in steps_of(job):
         if not isinstance(step, dict):
             continue
         uses, given = step.get("uses"), step.get("with") or {}
@@ -591,6 +620,8 @@ def check_workflows(files, published, check, pin, hive_yml, known_held):
     for path, text in files:
         try:
             read.append((path, read_yaml(text), text))
+        except RecursionError:
+            lines.append(("WRONG", "workflow-yaml", f"{path}: nested too deep: GitHub refuses it; mend it in {published}"))
         except YamlError as error:
             if error.unread:
                 unread.append(path)
@@ -674,7 +705,7 @@ def check_workflows(files, published, check, pin, hive_yml, known_held):
         runs_on = str(job.get("runs-on", ""))
         if re.search(r"windows|macos", runs_on, re.I):
             lines.append(("WRONG", "check-runner", f"{where} runs on {shown(runs_on, 40)}: the judge runs on Linux alone (ubuntu-24.04, as the reference)"))
-        scripts = "\n".join(str(step.get("run", "")) for step in job.get("steps") or [] if isinstance(step, dict))
+        scripts = "\n".join(str(step.get("run", "")) for step in steps_of(job))
         if "hive.yml" in scripts and "run\\.yml@" in scripts:
             # (the reference's first step: hive.yml's two uses lines read with a strict sed, one line each, nothing after)
             wrongs = []
@@ -761,7 +792,8 @@ def programs_of(repo, commit, config, tasks):
     def add(group):
         if group and group not in groups and group.lstrip("+") not in groups and all(PROGRAM.match(p) for p in group.lstrip("+").split("|")):
             groups.append(group)
-    for need in config.get("needs") or []:
+    needs = config.get("needs")
+    for need in needs if isinstance(needs, list) else []:
         if isinstance(need, dict) and need.get("kind") == "program" and isinstance(need.get("name"), str):
             add(need["name"])
     check = config.get("check") if isinstance(config.get("check"), str) else ""
@@ -796,7 +828,8 @@ def programs_of(repo, commit, config, tasks):
     for _, task in sorted(tasks.items()):
         if task.get("closed"):
             continue
-        for path in task.get("files") or []:
+        files = task.get("files")
+        for path in files if isinstance(files, list) else []:
             if isinstance(path, str):
                 suffix = "." + path.rpartition(".")[2].lower() if "." in path.rpartition("/")[2] else ""
                 add(("+" if suffix in GUESSED and BY_SUFFIX[suffix] not in groups else "") + BY_SUFFIX[suffix] if suffix in BY_SUFFIX else "")
@@ -824,7 +857,28 @@ def read_tasks(repo, commit, config):
 
 # ---- the whole reading ---------------------------------------------------------------------------------------------------
 
+def part(name, step, *given):
+    """One part of the reading, step(*given), its value or None: a part that cannot go on (git not answering in its
+    time, a file this reading does not survive) is said, as CANNOT or WRONG, and the others go on."""
+    try:
+        return step(*given)
+    except subprocess.TimeoutExpired:
+        say("CANNOT", name, "git did not answer in its time on the clone: this part is not read here")
+    except RecursionError:
+        say("WRONG", name, "a file of this part is nested too deep: GitHub refuses it; mend it")
+    except Exception as error:  # (a file this reading did not foresee: said, never taken as read)
+        say("WRONG", name, f"this reading stopped on it ({type(error).__name__}: {shown(error, 100)}): read the part's files, and mend what they hold "
+            "otherwise than the hive's files say")
+    return None
+
+
 def read(args):
+    config = part("project-file", read_project, args)
+    part("workflow-yaml", read_workflows, args)
+    part("sandbox", read_sandbox, args, config)
+
+
+def read_project(args):
     repo = args.repo
     raw = blob(repo, args.published_commit, "hive/project.json")
     config = None
@@ -854,6 +908,11 @@ def read(args):
                 "request of its own (its step 5): write it so, on a line of its own")
         else:
             say("OK", "paused", "hive/project.json holds « \"paused\": true » on a line of its own, which the launch lifts")
+    return config
+
+
+def read_workflows(args):
+    repo = args.repo
     listed = git(repo, "ls-tree", "-z", "--name-only", args.published_commit, ".github/workflows/")
     names = [n.decode("utf-8", "replace") for n in listed.stdout.split(b"\0") if n] if listed.returncode == 0 else []
     files, held = [], True
@@ -873,7 +932,11 @@ def read(args):
     held = bool(reason.strip()) and any(mode.startswith("100") for mode, _ in entries(repo, args.published_commit, KNOWN_FAILURE))
     for word, check, text in check_workflows(files, args.published, args.check, args.pin, hive_yml, held):
         say(word, check, text)
-    # The sandbox, from the hive's branch's tip, where a bee starts.
+
+
+def read_sandbox(args, config):
+    """The sandbox, from the hive's branch's tip, where a bee starts."""
+    repo = args.repo
     tip_config = config
     tip_raw = blob(repo, args.hive_commit, "hive/project.json")
     if tip_raw is not None:

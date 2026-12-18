@@ -107,10 +107,10 @@ linux=""
 kind="" dockerfile="" programs=""
 if [ -z "$python" ]; then
   say CANNOT "files: no Python 3 on this machine: hive/project.json, the workflows, the judge check and the sandbox's recipe are not read here (they are in WSL, or in a Linux container with the clone)"
-elif ! "$python" -I -B "$here/rehearse.py" read --repo "$clone" --project "$project" --published "$published" --published-commit "$local_P" \
-       --branch "$branch" --hive-commit "$local_B" --check "$check" --pin "$pin" > "$scratch/read" 2> "$scratch/read.err"; then
-  say CANNOT "files: rehearse.py could not read the clone: $(last_lines "$scratch/read.err")"
 else
+  code=0 said_lines=0
+  "$python" -I -B "$here/rehearse.py" read --repo "$clone" --project "$project" --published "$published" --published-commit "$local_P" \
+    --branch "$branch" --hive-commit "$local_B" --check "$check" --pin "$pin" > "$scratch/read" 2> "$scratch/read.err" < /dev/null || code=$?
   while IFS= read -r line; do
     word="${line%% *}" rest="${line#* }"
     case "$word" in
@@ -121,9 +121,12 @@ else
           "program "*) programs="$programs ${rest#program }" ;;
           "guess "*) programs="$programs +${rest#guess }" ;;
         esac ;;
-      OK|WRONG|CANNOT|NOTE) say "$word" "$rest" ;;
+      OK|WRONG|CANNOT|NOTE) said_lines=$((said_lines + 1)); say "$word" "$rest" ;;
     esac
   done < "$scratch/read"
+  [ "$code" -ne 0 ] || [ "$said_lines" -gt 0 ] || code="0, with nothing said"
+  # (what it printed is said; an end of it otherwise than with 0 is a WRONG: what it did not read is no reading, never a green)
+  [ "$code" = 0 ] || say WRONG "files: rehearse.py ended with $code ($(last_lines "$scratch/read.err")): what it did not read is not checked; rehearse again once it ends with 0, and tell the hive's founder if the project's files hold nothing wrong"
 fi
 
 # ---- the doctor, on a throwaway clone of the clone (its branches under origin, the published one its origin's own) ---------
