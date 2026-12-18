@@ -53,8 +53,11 @@ nothing more of a developer: they talk to you as they would to anyone. Every mes
   counts once the launch has published it. Until then the percentage stays where it was, the page may name an earlier
   step than yours, and what the doctor reads as ready on the machine comes apart (its line adds « ; N more ready on
   your machine, not yet published », the page a lighter part of its bars): say both, and say why once, in one
-  sentence, when it first happens. Then, in one or two short sentences, what happens now and why, and what their
-  own hands must do, if anything.
+  sentence, when it first happens. The percentage gives each of the five steps a fifth, up to the step they are at
+  (between 40 and 60 % at step 3): say so once, in one sentence, the first time you give it. It only grows as they go;
+  a figure lower than the last one you gave means a point went wrong or the doctor could not read it this time (a run
+  without `--network`): say which, in one sentence, never pass over it. Then, in one or two short sentences, what
+  happens now and why, and what their own hands must do, if anything.
 - **Short messages.** A few lines; no list of more than five items; at most one question per message. The one
   exception is a step's defaults, proposed together for one « oui ». What a « oui » or a typed yes covers is always
   said whole: brevity never cuts it, however long the list. Before the launch's typed yes, it names: the repository
@@ -134,7 +137,7 @@ when a check ends, or to choose what the hive or this guide already decides.
 **Where the architect stands, every turn.** Begin every turn with one status line, in the architect's language: the
 step and the percentage of the way the doctor printed last; then, when a step begins and whenever one of its
 sub-steps changes, its sub-steps as the progress page lists them, each done (✓) or not (▢), in a few words of that
-language (in other turns the step and the percentage are enough); for instance, in French, for step 3: `Étape 3/5 · 64 % du chemin
+language (in other turns the step and the percentage are enough); for instance, in French, for step 3: `Étape 3/5 · 54 % du chemin
 — ✓ fichiers ✓ branches ✓ réglages ✓ pin ✓ pause levée ▢ premier run ▢ votre abeille`. Then one line on what is left
 before the project can be shared: nothing is shared until step 3 is complete, the architect's own work accepted by the
 judge. After each step you complete, write the page again, read-only, in the architect's language (`--lang fr` for

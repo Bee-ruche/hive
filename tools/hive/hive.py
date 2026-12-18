@@ -11828,9 +11828,10 @@ def cmd_bootstrap(args):
 # checks found and said, in the five steps of docs/architect.md ("Your path, in five steps"). Nothing in it acts: its one
 # script copies a command to the clipboard, allowed by its hash in the page's Content-Security-Policy; it loads nothing.
 # Every text in it is escaped; it names no token, no e-mail and no member's number (the repository's owner/name alone).
-# It is written for a person who is no developer, in their language (--lang en or fr): one percentage for the whole way
-# and one per step, each the sub-steps the doctor read as done over those it counts (rounded down: 100 % only when all
-# are done; a sub-step it could not read, or that waits, is not done), one plain sentence under each step, and the one
+# It is written for a person who is no developer, in their language (--lang en or fr): one percentage per step, the sub-steps
+# the doctor read as done over those it counts (rounded down: 100 % only when all are done; a sub-step it could not read,
+# or that waits, is not done), and one for the whole way, each step a fifth of it up to the step the person is at
+# (progress_way), one plain sentence under each step, and the one
 # thing to do now at the top, with what to paste and a Copy button. What it offers to copy is the hive's own text alone
 # (a command of the hive's, a line of docs/join.md, a sentence for the person's AI), with at most the project's
 # owner/name in it; never a line of the doctor's, which can quote the project's files.
@@ -12002,8 +12003,11 @@ PROGRESS_SAY = {
         "counted": "Points done: {done} of {total}.",
         "ready": "{ready} more ready on your machine, not yet published: the lighter part of the bar.",
         "how": "How it is counted: the doctor (the hive's tool that checks your project) counts {total} points on the copy of your "
-               "project that GitHub has, rounded down, so 100 % means every one. What your AI prepares on your machine is the lighter "
-               "part of the bars until the launch publishes it. Your machine's prerequisites are not counted: the doctor cannot read them.",
+               "project that GitHub has. Each step's bar is its own points done. The figure at the top gives each of the five steps a "
+               "fifth: the steps before yours whole, yours by its points done, the steps after it nothing yet, even where some of their "
+               "points are done already; rounded down, so 100 % means every point, and the figure only grows as you go, unless a point "
+               "goes wrong or the doctor could not read it this time. What your AI prepares on your machine is the lighter part of the "
+               "bars until the launch publishes it. Your machine's prerequisites are not counted: the doctor cannot read them.",
         "now": "What you do now", "all_done": "Every step the doctor reads is done.",
         "to_ai": "Paste this to your AI, in its conversation:",
         "in_terminal": "In a terminal of yours, not in your AI's conversation. It shows what it will do, then asks you to type yes there "
@@ -12041,7 +12045,7 @@ PROGRESS_SAY = {
         "nothing_wrong": "Nothing MISSING or WRONG.", "more": "{count} more not shown: the doctor's own output lists them all.",
         "footer": "Made {when} by hive.py doctor --page, from your project's copy and what the doctor read; nothing on this page "
                   "acts. The steps: docs/architect.md, \"Your path, in five steps\".",
-        "summary": "Step {step}/5, {title}: {pct} % of the way ({done} of {total} points the doctor checks)",
+        "summary": "Step {step}/5, {title}: {pct} % of the way, each step a fifth ({done} of {total} points the doctor checks)",
         "summary_ready": "; {ready} more ready on your machine, not yet published",
     },
     "fr": {
@@ -12050,7 +12054,11 @@ PROGRESS_SAY = {
         "counted": "Points faits : {done} sur {total}.",
         "ready": "{ready} de plus prêts sur votre machine, pas encore publiés : la partie claire de la barre.",
         "how": "Comment c'est compté : le docteur (l'outil de la ruche qui vérifie votre projet) compte {total} points sur la copie de "
-               "votre projet qu'a GitHub, arrondis vers le bas : 100 % veut dire tous. Ce que votre IA prépare sur votre machine est la "
+               "votre projet qu'a GitHub. La barre de chaque étape, ce sont ses propres points faits. Le chiffre du haut donne à chacune "
+               "des cinq étapes un cinquième : les étapes avant la vôtre en entier, la vôtre selon ses points faits, les suivantes rien "
+               "encore, même si certains de leurs points sont déjà faits ; arrondi vers le bas : 100 % veut dire tous les points, et le "
+               "chiffre ne fait que monter à mesure que vous avancez, sauf si un point se dégrade ou que le docteur n'a pas pu le lire "
+               "cette fois. Ce que votre IA prépare sur votre machine est la "
                "partie claire des barres, jusqu'à ce que le lancement le publie. Les prérequis de votre machine ne sont pas comptés : le "
                "docteur ne peut pas les lire.",
         "now": "Ce que vous faites maintenant", "all_done": "Toutes les étapes que le docteur lit sont faites.",
@@ -12096,7 +12104,7 @@ PROGRESS_SAY = {
         "nothing_wrong": "Rien de MISSING ni de WRONG.", "more": "{count} de plus, non montrées : la sortie du docteur les donne toutes.",
         "footer": "Faite le {when} par hive.py doctor --page, à partir de la copie de votre projet et de ce que le docteur a lu ; rien sur "
                   "cette page n'agit. Les étapes : docs/architect.md, « Your path, in five steps ».",
-        "summary": "Étape {step}/5, {title} : {pct} % du chemin ({done} sur {total} points vérifiés par le docteur)",
+        "summary": "Étape {step}/5, {title} : {pct} % du chemin, chaque étape un cinquième ({done} sur {total} points vérifiés par le docteur)",
         "summary_ready": " ; {ready} de plus prêts sur votre machine, pas encore publiés",
     },
 }
@@ -12309,6 +12317,24 @@ def progress_where(steps, current):
     return current + 1, sum(done for done, _ in counts), sum(total for _, total in counts)
 
 
+def progress_way(steps, ready=None):
+    """The percentage of the way, the page's figure and the doctor's summary line: each of the five steps a fifth; the
+    steps before the one the person is at (the first with a counted sub-step not done) whole, that one by its sub-steps
+    done over those it counts, the steps after it nothing yet, whatever of them is done ahead of its turn (the
+    controller's orders and watchdog ride with the launch); rounded down, 100 only when every one is done. So the figure
+    stays within the step the person is at (from 20 % a step before it to 20 % a step after), and grows as they go: a
+    simulated trial of 18 December 2026 saw 64, 85 and then 92 % of the points of all five steps while at step 3 and 4,
+    which read as incoherent beside « Step 3 of 5 ». `ready` ({sub-step: True}, progress_ready's): those taken as done
+    too, for the lighter part of the bar."""
+    ready = ready or {}
+    marks = [[state == "done" or label in ready for label, state, _ in subs if label not in PROGRESS_UNCOUNTED] for _, subs in steps]
+    marks = [step for step in marks if step]
+    if not marks:
+        return 0
+    at = next((index for index, step in enumerate(marks) if not all(step)), len(marks) - 1)
+    return 100 * (at * len(marks[at]) + sum(marks[at])) // (len(marks) * len(marks[at]))
+
+
 def progress_summary(out, seen, lang="en", found=None, local=None):
     """One line for the person's AI to repeat (doctor --page prints it): the step, its title and the percentage of the
     way, from the same counts as the page (`found`: progress_steps' answer, read once for both), and what is ready on
@@ -12317,7 +12343,7 @@ def progress_summary(out, seen, lang="en", found=None, local=None):
     step, done, total = progress_where(steps, current)
     ready = len(progress_ready(steps, local, progress_unlaunched(out, seen)))
     return (PROGRESS_SAY[lang]["summary"].format(step=step, title=PROGRESS_STEP_SAID[steps[current][0]][lang][0],
-                                                 pct=progress_percent(done, total), done=done, total=total)
+                                                 pct=progress_way(steps), done=done, total=total)
             + (PROGRESS_SAY[lang]["summary_ready"].format(ready=ready) if ready else ""))
 
 
@@ -12430,7 +12456,7 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
                 and (state in ("todo", "check", "yours") or state == "blocked" and ready)), None)
     shared = all(state == "done" for _, subs in steps[:3] for label, state, _ in subs if label not in PROGRESS_UNCOUNTED)
     step, done, total = progress_where(steps, current)
-    percent = progress_percent(done, total)
+    percent, prepared = progress_way(steps), progress_way(steps, ready)
     heading = say["title"].format(repository=repository) if isinstance(repository, str) and repository else say["title_none"]
     parts = ["<!DOCTYPE html>", f'<html lang="{lang}">', "<head>", '<meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -12438,7 +12464,7 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
              f"<title>{e(heading)}</title>", f"<style>{PROGRESS_CSS}</style>", "</head>", "<body>", "<main>",
              f'<p class="kicker">{e(say["kicker"])}</p>', f"<h1>{e(heading)}</h1>",
              '<section class="overall">', f'<p class="figure">{percent} %</p>', f'<p class="soft">{e(say["of_way"])}</p>',
-             f'<progress class="sr" value="{done}" max="{total}">{percent} %</progress>', progress_svg(done, len(ready), total),
+             f'<progress class="sr" value="{percent}" max="100">{percent} %</progress>', progress_svg(percent, prepared - percent, 100),
              f"<p><strong>{e(say['where'].format(step=step, title=title_of(steps[current][0])))}</strong></p>",
              f"<p>{e(say['counted'].format(done=done, total=total))}</p>"]
     if ready:

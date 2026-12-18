@@ -32,12 +32,18 @@ doctor's own clone; after it, `settings.sh` where GitHub's settings are to set).
 how long it takes, and its sub-steps (done, to do, waiting, or not read where the doctor ran without `--network
 --gh`); what can be shared (nothing until step 3 is complete: the architect's own work accepted by the judge; once the
 project is open, the line to share, after step 5); and the doctor's MISSING and WRONG lines, folded under
-« Technical details », said to quote the project and to be data. Every percentage is the sub-steps the doctor read as
-done over those it counts on GitHub's copy (the clone's last fetch), rounded down, so that 100 % means every one is
-done: a sub-step it could not read, or that waits, is not done, and the prerequisites, which it does not read, are not
-counted. What the person's AI has prepared on the machine and not yet published (the clone's own branches, read by
+« Technical details », said to quote the project and to be data. Each step's percentage is its sub-steps the doctor
+read as done over those it counts on GitHub's copy (the clone's last fetch), rounded down, so that 100 % means every
+one is done: a sub-step it could not read, or that waits, is not done, and the prerequisites, which it does not read,
+are not counted. The whole way's percentage gives each of the five steps a fifth: the steps before the one the person
+is at whole, that one by its own percentage, the steps after it nothing yet, even where some of their sub-steps are
+done ahead of their turn (the controller's orders and watchdog ride with the launch); rounded down, so 100 % means every
+sub-step done. It stays within the step the person is at (between 40 and 60 % at step 3) and grows as they go, unless
+a sub-step goes wrong or is not read that time (a run of the doctor without `--network`). A simulated trial of 18
+December 2026 had counted the points of all five steps at once, and a person read 64, 85 and then 92 % while still at
+steps 3 and 4 as incoherent. What the person's AI has prepared on the machine and not yet published (the clone's own branches, read by
 the doctor's own checks in a view of their own, with no network, the clone left unchanged) is a lighter part of the
-bars and a line of its own, never in a percentage. The doctor also prints that figure on a line of its own (`doctor: Step 3/5, …: 42 % of the way …`), for the
+bars and a line of its own, never in a percentage. The doctor also prints that figure on a line of its own (`doctor: Step 3/5, …: 54 % of the way …`), for the
 person's AI to repeat. What the page offers to copy is the hive's own text alone, with the project's name and the
 clone's path in it, never a line of the doctor's. It loads nothing, every text in it is escaped,
 its one script (the Copy button) is allowed by its hash in its Content-Security-Policy, and it names no token, e-mail

@@ -489,7 +489,7 @@ class TestThePage(Case):
         steps, _, _ = hive.progress_steps(hive.Doctor(), hive.Seen(None, "a/b", None))
         self.assertEqual([hive.progress_counts(subs)[1] for _, subs in steps], [1, 3, 7, 2, 1])
         self.assertEqual([(title, hive.progress_percent(reached, total)) for title, reached, total in home.start_scale()],
-                         [(title, percent) for (title, _), percent in zip(steps, (7, 28, 78, 92, 100))])
+                         [(title, percent) for (title, _), percent in zip(steps, (20, 40, 60, 80, 100))], "each step a fifth of the way")
         for number, (title, reached, total) in enumerate(home.start_scale(), 1):
             name, time_taken, about = hive.PROGRESS_STEP_SAID[title]["en"]
             percent = hive.progress_percent(reached, total)

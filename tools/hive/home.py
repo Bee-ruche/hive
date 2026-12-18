@@ -150,14 +150,15 @@ START_LINE = ("Help me put <owner/project> in the hive: take https://github.com/
 
 
 def start_scale():
-    """[(the step's title, the percentage of the way the progress page shows once that step is done)], from the progress
-    page's own steps and counts (hive.progress_steps on nothing read: the same sub-steps the doctor counts)."""
+    """[(the step's title, the percentage of the way the progress page shows once that step is done, 100)], from the
+    progress page's own steps and its figure (hive.progress_way: each step a fifth), that step and those before it done
+    and nothing after it."""
     steps, _, _ = hive.progress_steps(hive.Doctor(), hive.Seen(None, "a/b", None))
-    counts = [hive.progress_counts(subs)[1] for _, subs in steps]
-    total, reached, scale = sum(counts), 0, []
-    for (title, _), count in zip(steps, counts):
-        reached += count
-        scale.append((title, reached, total))
+    scale = []
+    for index, (title, _) in enumerate(steps):
+        reached = [(name, [(label, "done" if number <= index else "todo", action) for label, _, action in subs])
+                   for number, (name, subs) in enumerate(steps)]
+        scale.append((title, hive.progress_way(reached), 100))
     return scale
 
 
