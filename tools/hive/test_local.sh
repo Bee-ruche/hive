@@ -425,6 +425,8 @@ case "$role" in
     for p in ${STUB_SANDBOX_CHMOD:-}; do chmod a-w "$work/$p"; done
     # (Folders whose every right the command takes away, STUB_SANDBOX_LOCK, the deepest first.)
     for p in ${STUB_SANDBOX_LOCK:-}; do chmod 0 "$work/$p"; done
+    # (A process of the command's that holds its output for STUB_SANDBOX_HELD seconds once the client has ended.)
+    [ -z "${STUB_SANDBOX_HELD:-}" ] || { sleep "$STUB_SANDBOX_HELD" < /dev/null & }
     exit "${STUB_SANDBOX_CODE:-0}" ;;
   refresh)
     # The state taken (git, not played here), then what of it is named as an agent's instructions removed: the
@@ -2408,6 +2410,10 @@ printf '0%s\n' "$$" > "$HOME/.hive/locks/Bee-ruche/toy/pid" && printf '00%s\n' $
 launch hive next --project Bee-ruche/toy --login alice
 check "refused: a lock whose numbers begin with zeros read in base 10, and no other line as the launcher leaves" eval \
   'refused 2 "another run of local.sh is going on this project (process $$, for 2 minute(s);" && nothing_ran && ! printf "%s\n" "$ERR" | grep -q "command not found"'
+# (A process number of 0, however many zeros write it, is none: kill -0 0 would ask the launcher's own group.)
+printf '00\n' > "$HOME/.hive/locks/Bee-ruche/toy/pid" && printf '%s\n' $(( $(date -u +%s) - 120 )) > "$HOME/.hive/locks/Bee-ruche/toy/since"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a young lock whose process number is 0 taken over, and given back" eval '[ "$CODE" -eq 0 ] && [ ! -e "$HOME/.hive/locks/Bee-ruche/toy" ]'
 rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
 # The gates a killed launcher of this install left running: removed by the next run that starts its own, a gate whose
 # launcher still runs left; and the temporaries a killed launcher left, older than a day, removed, a younger one kept.
@@ -2685,6 +2691,12 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 launch "${SANDBOX[@]}"
 check "the project's build: a lock over the builder whose process has ended taken over, then given back" eval \
   '[ "$CODE" -eq 0 ] && grep -qx "buildx rm hive-project-builder" "$STUB_DIR/calls" && grep -qx "$BOUNDED_CREATE" "$STUB_DIR/calls" && [ ! -e "$HOME/.hive/locks/.builder" ]'
+: > "$HOME/.hive/docker-config/buildx-hive-project-builder.opts"  # (unbounded: removed and made again, under the lock)
+mkdir -p "$HOME/.hive/locks/.builder" && printf '0\n' > "$HOME/.hive/locks/.builder/pid"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "the project's build: a lock over the builder whose process number is 0 taken over, then given back, nothing left aside" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "buildx rm hive-project-builder" "$STUB_DIR/calls" && [ ! -e "$HOME/.hive/locks/.builder" ] && ! ls -A "$HOME/.hive/locks" | grep -q "^+builder\.stale\."'
 rm -f "$HOME/.hive/docker-config/buildx-hive-project-builder" "$HOME/.hive/docker-config/buildx-hive-project-builder.opts"
 STUB_BUILDX_NO_OPTS=1 launch "${SANDBOX[@]}"
 UNBOUNDED_SAID="LOCAL builder-unbounded: this Docker's buildx sets no bound on the processors and memory of the builder of the projects' images (a newer Docker may): the project's image is built without one"
@@ -2845,6 +2857,16 @@ disk_case() {  # <name> <the first answer's kibibytes free, then the later ones'
 }
 disk_case "more than 8 GiB of the clone's disk taken" "100000000 90000000"
 disk_case "less than 1 GiB left free on the clone's disk" "1500000 1000000"
+# A command that took the disk and ended before the next look (its output held open past it): no container left to
+# remove, but the line said all the same, and the run failed.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+rm -f "$STUB_DIR/df-calls"; saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-disk.sh"
+STUB_DF_FREE="100000000 90000000" STUB_SANDBOX_HELD=8 STUB_SANDBOX_CODE=0 launch "${SANDBOX[@]}"
+LAUNCHER="$saved_launcher"
+check "sandbox: a command that took the disk and ended before the look: said after the fence, its code 0 made 1" eval \
+  '[ "$CODE" -eq 1 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-disk: the command took more than 8 GiB .* (looked at every 5 seconds); it had ended by itself\. " \
+   && [ ! -e "$PUT_BACK_MARK" ]'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$STUB_DIR/df-calls"
 # The deadline in the container, run for real by this machine's sh (dash where it is /bin/sh), its kill of every
 # process of the user stood in for by a kill of the command alone (here it would end the tests themselves).
 deadline_run() {  # <seconds> <command…>: the launcher's script under sh, kill -9 -1 played; prints the code and the time

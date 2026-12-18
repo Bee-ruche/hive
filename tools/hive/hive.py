@@ -8350,14 +8350,15 @@ LINE_SLACK = 8192  # what a new task's line may weigh beyond its context
 # marks, the line and paragraph separators, the bidi embeddings, overrides and isolates, the invisible operators, the
 # byte-order mark, the interlinear annotations, the tags), and the lone surrogates, which no UTF-8 encodes. The
 # zero-width non-joiner and joiner (U+200C, U+200D) are not among them: scripts of the world, and emoji, write words
-# with them. A task's context alone may hold a line's end (LF) and a tab (CONTEXT_BREAKS): it is the architect's
-# paragraphs, which JSON writes on the task's one line as \n and \t; its title, and every other word, stays on one
-# line. Code points, not Unicode's categories: the gate says the same whichever Python reads the line.
+# with them, in a title or a context alone (JOINERS). A task's context alone may hold a line's end (LF) and a tab
+# (CONTEXT_BREAKS): it is the architect's paragraphs, which JSON writes on the task's one line as \n and \t; its
+# title, and every other word, stays on one line. Code points, not Unicode's categories: the gate says the same
+# whichever Python reads the line.
 HIDDEN_RANGES = ((0x0000, 0x001F), (0x007F, 0x009F), (0x200B, 0x200B), (0x200E, 0x200F), (0x2028, 0x202E), (0x2060, 0x2064),
                  (0x2066, 0x2069), (0xD800, 0xDFFF), (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0xE0000, 0xE007F))
 HIDDEN = re.compile("[" + "".join(f"{chr(low)}-{chr(high)}" for low, high in HIDDEN_RANGES) + "]")
 CONTEXT_BREAKS = (chr(0x0A), chr(0x09))  # what a task's context may hold beside plain text (HIDDEN): a line's end, a tab
-JOINERS = (chr(0x200C), chr(0x200D))  # the zero-width non-joiner and joiner: plain text's (HIDDEN), a title's too
+JOINERS = (chr(0x200C), chr(0x200D))  # the zero-width non-joiner and joiner: a title's and a context's, no other word's
 LINK = "://"  # a link's mark: a context or a title holds none (a volunteer's agent follows no address a task gives)
 
 
@@ -8406,6 +8407,12 @@ def lines_refusals(published, proposed, closing=True):
     def lines_of(data):  # (a file's lines: the newline at its end ends its last line, and opens none)
         lines = data.decode("utf-8").split("\n")
         return lines[:-1] if lines[-1] == "" else lines
+    def each_key_once(line):  # (one_key_once, at any depth)
+        try:
+            json.loads(line, object_pairs_hook=one_key_once)
+        except ValueError:
+            return False
+        return True
     kept, spare, refusals = {}, {}, []
     for line in lines_of(published or b""):
         if line.strip():
@@ -8420,15 +8427,17 @@ def lines_refusals(published, proposed, closing=True):
             continue
         task = json.loads(line)
         old = kept.get(task["id"])
-        if line != old:  # (a line the proposal writes, new or closed: each key once, at any depth; a published one is kept as it reads)
-            try:
-                json.loads(line, object_pairs_hook=one_key_once)
-            except ValueError:
-                refusals.append(f"{task['id']}: a line the proposal writes says each key once, at any depth")
-                continue
+        # A new line says each key once, at any depth; a published line is kept as it reads, and closed (below) as one
+        # of its closed forms: one that said each key once still does, one that said a key twice may still be closed.
+        if line != old and (old is None or each_key_once(old)) and not each_key_once(line):
+            refusals.append(f"{task['id']}: a line the proposal writes says each key once, at any depth")
+            continue
         if old is not None:
-            closed, brace = json.loads(old), old.rfind("}")  # (the published line's own bytes, closed: its end kept, or its spaces dropped)
-            forms = line_forms({**closed, "closed": True}) | {old[:brace] + ', "closed": true' + old[brace:], old[:brace] + ', "closed": true}'}
+            # (The published line's own bytes, closed: its end kept, or its spaces dropped; never where it says « closed »
+            # already, which they would say twice.)
+            closed, brace = json.loads(old), old.rfind("}")
+            forms = line_forms({**closed, "closed": True}) | (
+                set() if "closed" in closed else {old[:brace] + ', "closed": true' + old[brace:], old[:brace] + ', "closed": true}'})
             if line != old and not (closing and closed.get("closed") is not True and line in forms):
                 refusals.append(f"{task['id']}: a published line is kept byte for byte" + (", or closed as hive cut writes it (its JSON with « closed »: "
                                                                                           "true, or its own bytes with « , \"closed\": true » before its last brace)"
@@ -8555,7 +8564,12 @@ def new_task_refusals(config, task_id, task, known_options):
         refusals.append(f"{task_id}: title: a sentence of printable characters, {TITLE_CHARS} at most")
     if not (isinstance(task.get("context", ""), str) and len(task.get("context", "")) <= cutter["context_chars"]):
         refusals.append(f"{task_id}: context: {cutter['context_chars']} characters at most (cutter.context_chars)")
-    if any(isinstance(task.get(key), str) and LINK in task[key] for key in ("title", "context")):
+    if any(c in JOINERS for text in strings_in({key: value for key, value in task.items() if not (key in ("title", "context") and isinstance(value, str))})
+           for c in text):  # (a key, a file's name, an option's value, a goal's word: none holds a mark the eye does not see)
+        refusals.append(f"{task_id}: a zero-width joiner or non-joiner outside its title and its context: a key, a file's name and every "
+                        "other word of a task holds none")
+    if any(isinstance(task.get(key), str) and LINK in "".join(c for c in task[key] if c not in JOINERS + CONTEXT_BREAKS) for key in ("title", "context")):
+        # (read as an eye reads it: the joiners and the context's line ends and tabs, which it does not see between two characters, taken out)
         refusals.append(f"{task_id}: a link (« {LINK} ») in its title or its context: a task names documents and their sections, never an address")
     options = task.get("options", {})
     if not (isinstance(options, dict) and all(name in known_options for name in options)

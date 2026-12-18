@@ -18128,7 +18128,7 @@ class TestTheCutGate(unittest.TestCase):
     def test_a_line_says_each_key_once(self):
         """A key said twice is read by JSON's readers as its last value, and by a person or a model reading the line as
         either. A published line that says one twice still reads, as before (tasks_of: its last value), so that no
-        reader stops on it; a line a proposal writes, new or closed, says each key once, at any depth (lines_refusals)."""
+        reader stops on it; a new line says each key once, at any depth, and a closed one adds no key twice (lines_refusals)."""
         twice = ('{"id": "toy-0006", "title": "A", "title": "B", "files": ["lib.c"]}',
                  '{"id": "toy-0006", "title": "A", "files": ["lib.c"], "goal": {"kind": "correct", "kind": "metric"}}')
         self.assertEqual(hive.tasks_of([twice[0]], hive.TASKS_FILE)["toy-0006"]["title"], "B", "a published line reads, its last value")
@@ -18146,6 +18146,21 @@ class TestTheCutGate(unittest.TestCase):
         closing = ("\n".join([old[:-1] + ', "closed": true}', *lines[1:]]) + "\n").encode()
         self.assertTrue(any("each key once" in r for r in hive.lines_refusals(held, closing)), "closed by its own bytes, « closed » said twice")
         self.assertEqual(hive.lines_refusals(held, ("\n".join([json.dumps({**TASKS[0], "closed": True}), *lines[1:]]) + "\n").encode()), [])
+        # A published line that says a key twice can still be closed, by its JSON or by its own bytes (its keys said
+        # twice kept, none added); one that says « closed » already, by its JSON alone.
+        for line in twice:
+            with self.subTest(closing=line):
+                held = ("\n".join([*lines, line]) + "\n").encode()
+                for closed in (json.dumps({**json.loads(line), "closed": True}), line[:-1] + ', "closed": true}'):
+                    self.assertEqual(hive.lines_refusals(held, ("\n".join([*lines, closed]) + "\n").encode()), [], closed)
+                own = line[:-1] + ', "closed": true}'
+                self.assertTrue(any("each key once" in r for r in hive.lines_refusals(published, ("\n".join([*lines, own]) + "\n").encode())),
+                                "the same bytes, as a new line, are refused")
+        old = '{"id": "toy-0006", "title": "A", "title": "B", "files": ["lib.c"], "closed": false}'
+        held = ("\n".join([*lines, old]) + "\n").encode()
+        self.assertTrue(any("kept byte for byte" in r for r in hive.lines_refusals(held, ("\n".join([*lines, old[:-1] + ', "closed": true}']) + "\n").encode())),
+                        "closed by its own bytes, « closed » said twice")
+        self.assertEqual(hive.lines_refusals(held, ("\n".join([*lines, json.dumps({**json.loads(old), "closed": True})]) + "\n").encode()), [])
 
     def test_the_gate_holds_the_files_bytes(self):
         """What is published is the file's bytes (lines_refusals): a published line is kept byte for byte, or closed as
@@ -18206,10 +18221,21 @@ class TestTheCutGate(unittest.TestCase):
             with self.subTest(name):
                 refusals = hive.new_task_refusals(self.config, "toy-0006", {**self.NEW, **change}, {"unit"})
                 self.assertTrue(any(said in r for r in refusals), refusals)
-        for text in ("see https://example.org/x", "FTP://host"):
+        for text in ("see https://example.org/x", "FTP://host", "https:/" + chr(0x200D) + "/x", "https:" + chr(0x200C) + "//x",
+                     "https:/\n/x", "https:\t//x"):
             with self.subTest(link=text):
                 self.assertTrue(any("a link" in r for r in hive.new_task_refusals(self.config, "toy-0006", {**self.NEW, "context": text}, set())))
-        self.assertTrue(any("a link" in r for r in hive.new_task_refusals(self.config, "toy-0006", {**self.NEW, "title": "x://y"}, set())))
+        for title in ("x://y", "x:/" + chr(0x200D) + "/y"):
+            with self.subTest(link=title):
+                self.assertTrue(any("a link" in r for r in hive.new_task_refusals(self.config, "toy-0006", {**self.NEW, "title": title}, set())))
+        # The joiners stand in a title and a context alone: a key, a file's name, an option's value, a goal's word hold none.
+        for name, change in (("in a file's name", {"files": ["lib" + chr(0x200D) + ".c"]}), ("in a key", {"goal": {**PROVED_GAIN, "x" + chr(0x200C): 1}}),
+                             ("in an option's value", {"options": {"unit": "a" + chr(0x200D)}}),
+                             ("in a goal's word", {"goal": {**PROVED_GAIN, "name": PROVED_GAIN["name"] + chr(0x200C)}}),
+                             ("in a context that is no string", {"context": ["a" + chr(0x200D)]})):
+            with self.subTest(joiner=name):
+                refusals = hive.new_task_refusals(self.config, "toy-0006", {**self.NEW, **change}, {"unit"})
+                self.assertTrue(any("joiner" in r for r in refusals), refusals)
         plain = {**self.NEW, "title": "f0 : moitié moins de branches", "context": "Écrire « f0 »" + chr(0xA0) + "; voir reference/cJSON.c, section 2."}
         self.assertEqual(hive.new_task_refusals(self.config, "toy-0006", plain, set()), [])
         for name, change in (("paragraphs in the context", {"context": "First, f0.\n\nThen:\n\t- f1;\n\t- f2."}),
@@ -20299,6 +20325,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
         guide, architect = self.flat(".claude/skills/bee-architect/SKILL.md"), self.flat("docs/architect.md")
         for said in ("have the judge judged on what the launch pushes (below); then give the architect, for their own terminal, the launch line below",
                      "check that `git -C <CLONE> status --porcelain` prints nothing",
+                     "commit what you prepared in this session, with the person's yes, on the branch it belongs to, and nothing else; any other "
+                     "change in its work tree, ask the person about (never commit it yourself, nor a file git does not track, such as a `.env`)",
                      "Where that fails, do not give the line", "Never propose section 5's `sudo` rule for this check",
                      "**The judge, judged before the launch line.**",
                      "&& python3 -I ~/.hive/architect/tools/hive/hive.py measure --project <PROJECT> --repo \"$view/clone\" --times 1",
@@ -26310,7 +26338,7 @@ class TestCuts(Base):
         made = self.w.plan()
         self.assertEqual(([d["task"] for d in made["conditional"]], made["duty_ends"][0]["outcome"], made["duty_ends"][0]["reason"],
                           made["duty_ends"][0]["fault"]), (["toy-0001"], "refused", "dealt", True),
-                         "refused only because the task it closes is dealt now: a race with a deal, at no cost to its account")
+                         "refused only because the task it closes is dealt now: a race with a deal, the project's side (fault True), at no cost to its account")
 
     def test_a_proposal_of_another_form_is_refused_as_malformed_and_costs_the_first_wait(self):
         text = task_lines([*CLOSED_FOUR, NEW_SEVEN])
@@ -26378,7 +26406,7 @@ class TestCuts(Base):
         made = self.w.plan()
         self.assertEqual(([d["task"] for d in made["deals"]], made["duty_ends"][0]["outcome"], made["duty_ends"][0]["reason"],
                           made["duty_ends"][0]["fault"]), (["toy-0001"], "refused", "dealt", True),
-                         "refused only because the task it closes is dealt by this very plan: at no cost to its account")
+                         "refused only because the task it closes is dealt by this very plan: the project's side (fault True), at no cost to its account")
 
     def test_a_proposal_counts_only_for_the_live_duty_its_account_holds_at_hive_cut_in_its_own_fork(self):
         duty = self.dealt()

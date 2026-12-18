@@ -874,8 +874,8 @@ Everything in this guide holds, with these changes and no others:
     `LOCAL` line there is the project's). Past 64 KiB its middle is not shown, and `LOCAL output-cut <n>`, after the
     fence, says how many lines: filter the output in the same command (`grep`, `head`, `tail`).
   - The command may take up to 8 GiB of the disk that holds the clone, and must leave 1 GiB free there: past either
-    (looked at every 5 seconds), it is stopped, and `LOCAL sandbox-disk` says so. What it wrote stays in the clone:
-    tell the user, and never run it again as it is.
+    (looked at every 5 seconds), it is stopped if it still runs, and `LOCAL sandbox-disk` says so. What it wrote
+    stays in the clone: tell the user, and never run it again as it is.
   - The launcher builds the project's sandbox image from the commit `start` proved (the first time takes minutes).
     That build runs on this machine with network access (the internet, and the local network too), before the
     sandbox. The launcher first refuses a Dockerfile with a frontend of its own (`# syntax=`), a cache mount, or an

@@ -717,7 +717,8 @@ take_lock() {
 if ! take_lock; then
   holder=$(head -c 32 "$LOCK/pid" 2>/dev/null | tr -d '\r\n') since=$(head -c 32 "$LOCK/since" 2>/dev/null | tr -d '\r\n')
   # (Numbers read in base 10, whatever zeros lead them: a shell's arithmetic would read 0123 as octal, and 09 as none.)
-  if [[ $holder =~ ^[0-9]{1,10}$ ]]; then holder=$((10#$holder)); else holder=""; fi
+  # (A process number is 1 or more: kill -0 0 asks this very group, and would hold a lock of pid 0 for live.)
+  if [[ $holder =~ ^[0-9]{1,10}$ ]] && [ "$((10#$holder))" -ge 1 ]; then holder=$((10#$holder)); else holder=""; fi
   if [[ $since =~ ^[0-9]{1,12}$ ]]; then since=$((10#$since)); else since=""; fi  # (an older launcher's lock holds its pid alone)
   if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null && { [ -z "$since" ] || [ $(( $(date -u +%s) - since )) -lt "$LOCK_SECONDS" ]; }; then
     die "another run of local.sh is going on this project (process $holder${since:+, for $(( ($(date -u +%s) - since) / 60 )) minute(s)}; its lock is $LOCK): wait for it to end, then run the command again. If no run of local.sh is going on this machine, remove that folder, then run the command again"
@@ -880,7 +881,7 @@ builder_unbounded() {  # <what buildx inspect said>: true if its driver's option
 # place), waited for BUILD_SECONDS at most, and taken over from a process that has ended.
 BUILDER_LOCK="$HIVE/locks/.builder"
 builder_lock() {
-  local aside holder start="$SECONDS"
+  local aside holder stale start="$SECONDS"
   mkdir -p "$HIVE/locks" || die "no room under $HIVE"
   while :; do
     aside=$(mktemp -d "$HIVE/locks/+builder.XXXXXX") || die "no room under $HIVE"
@@ -889,14 +890,27 @@ builder_lock() {
     if [ "$(cat "$BUILDER_LOCK/pid" 2>/dev/null)" = "$$" ] && [ ! -e "$BUILDER_LOCK/$(basename "$aside")" ]; then BUILDER_LOCKED=1; return 0; fi
     rm -rf "$BUILDER_LOCK/$(basename "$aside")" "$aside"
     holder=$(head -c 16 "$BUILDER_LOCK/pid" 2>/dev/null | tr -d '\r\n')
-    if ! [[ $holder =~ ^[0-9]{1,10}$ ]] || ! kill -0 "$((10#$holder))" 2>/dev/null; then rm -rf "$BUILDER_LOCK"; continue; fi
+    # (A holder that has ended, or no process number at all (0 included: kill -0 0 asks this very group): taken over by
+    # one rename, as cutter.sh takes its lock over. What was moved aside is removed if it still names that holder;
+    # otherwise another waiter took it over first, and the lock is put back, unless one stands there again.)
+    if ! [[ $holder =~ ^[0-9]{1,10}$ ]] || [ "$((10#$holder))" -lt 1 ] || ! kill -0 "$((10#$holder))" 2>/dev/null; then
+      stale="$HIVE/locks/+builder.stale.$$.$RANDOM"
+      if mv "$BUILDER_LOCK" "$stale" 2>/dev/null; then
+        if [ "$(head -c 16 "$stale/pid" 2>/dev/null | tr -d '\r\n')" = "$holder" ]; then rm -rf "$stale"
+        elif [ ! -e "$BUILDER_LOCK" ] && mv "$stale" "$BUILDER_LOCK" 2>/dev/null && [ -e "$BUILDER_LOCK/${stale##*/}" ]; then
+          mv "$BUILDER_LOCK/${stale##*/}" "$stale" 2>/dev/null  # (a rename onto a folder moves into it: moved back out)
+        fi
+      fi
+      continue
+    fi
     [ $((SECONDS - start)) -lt "$BUILD_SECONDS" ] \
       || die "another launcher of this machine (process $holder) holds the builder of the projects' images ($BUILDER_LOCK) and did not give it back: wait for it to end, then run the command again. If no launcher is running on this machine, remove that folder, then run the command again"
     sleep 1
   done
 }
 builder_unlock() {
-  [ -z "$BUILDER_LOCKED" ] || rm -rf "$BUILDER_LOCK"
+  # (This launcher's lock alone: one another took over meanwhile is left to it.)
+  [ -z "$BUILDER_LOCKED" ] || [ "$(head -c 16 "$BUILDER_LOCK/pid" 2>/dev/null | tr -d '\r\n')" != "$$" ] || rm -rf "$BUILDER_LOCK"
   BUILDER_LOCKED=""
 }
 project_builder() {  # after build_settings: the builder a project's own image is built in, made once if there is none
@@ -2057,7 +2071,7 @@ SANDBOX_DEADLINE='s=$1; shift; "$@" & c=$!; { sleep "$s" && kill -9 -1; } </dev/
 sandbox_run() {  # <docker create's words…>: the container SANDBOXING created by its name, then started with its client
   # attached; past SANDBOX_SECONDS (and CONTAINER_SECONDS, for the container's own deadline to end it first) removed here
   # by its name, as remove_sandbox_container holds it, whatever its client does; the client's code, 125 if it was not made
-  local code began
+  local code began how
   # (Made, not run: a create Docker answers late makes a container that never starts. Its id is not said.)
   GIT_MEMORY_KB="" within 120 /dev/null "$DOCKER" "$@" > /dev/null || return 125
   began=$SECONDS
@@ -2096,7 +2110,8 @@ sandbox_run() {  # <docker create's words…>: the container SANDBOXING created 
     say "LOCAL sandbox-timeout $SANDBOX_SECONDS: the command ran for its whole time (seconds) and was stopped, its container removed"
   fi
   if [ -s "$DISK_FILE" ]; then
-    say "LOCAL sandbox-disk: the command took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds the clone, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped, its container removed. What it wrote stays in the clone: tell your owner, and never run the command again as it is"
+    if grep -q ' ended$' "$DISK_FILE"; then how="; it had ended by itself"; else how=", and was stopped, its container removed"; fi
+    say "LOCAL sandbox-disk: the command took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds the clone, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds)$how. What it wrote stays in the clone: tell your owner, and never run the command again as it is"
     [ "$code" -ne 0 ] || code=1
   fi
   return "$code"
@@ -2138,12 +2153,13 @@ disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watche
       now=$(free_kb "$CLONE")
       [[ $now =~ ^[0-9]+$ ]] || continue
       if [ $((first - now)) -gt "$SANDBOX_WRITE_KB" ] || [ "$now" -lt "$SANDBOX_FREE_KB" ]; then
-        # (A command that ended by itself meanwhile is no failure: its client's code written, or Docker shows its
-        # container running no more (not yet started, or ended: looked at again later). Nothing is written then, and
-        # nothing removed. A Docker that does not answer is no such word: the bound holds.)
-        [ ! -s "$CODE_FILE" ] || exit 0
-        running=$(docker_said ps -q --no-trunc --filter "name=^/$SANDBOXING\$" --filter status=running) && [ -z "$running" ] && continue
-        [ ! -s "$CODE_FILE" ] || exit 0
+        # (A container Docker shows running no more, its client's code not written yet (not yet started, or ending), is
+        # looked at again later. A Docker that does not answer is no such word: the bound holds. A command that has
+        # ended, its client's code written, took that disk all the same: it is said, and only its removal skipped.)
+        if [ ! -s "$CODE_FILE" ]; then
+          running=$(docker_said ps -q --no-trunc --filter "name=^/$SANDBOXING\$" --filter status=running) && [ -z "$running" ] && continue
+        fi
+        if [ -s "$CODE_FILE" ]; then printf '%s %s ended\n' "$first" "$now" > "$DISK_FILE"; exit 0; fi
         printf '%s %s\n' "$first" "$now" > "$DISK_FILE"
         for try in 1 2 3; do
           ( remove_sandbox_container "$SANDBOXING" ); [ $? -le 1 ] && break

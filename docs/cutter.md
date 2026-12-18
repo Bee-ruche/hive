@@ -644,8 +644,8 @@ prints every reason it finds to refuse it, and passes it only if there is none (
 - a published line is compared as JSON (`1`, `1.0` and `true` are three values), and a number that is none (NaN, an
   infinity) is refused;
 - what is published is the file's bytes, which a person, or a model reading the line as text, reads too, so the gate
-  holds them: a line the proposal writes, new or closed, says each key once, at any depth (a published line
-  that says one twice still reads, as its last value, so that it stops no reader); a published
+  holds them: a new line says each key once, at any depth (a published line that says one twice still reads, as
+  its last value, so that it stops no reader, and can still be closed; a closing adds no key twice); a published
   line is kept byte for byte, or, closed, written as `hive cut` writes it (its JSON, as `json.dumps` writes it, with
   `"closed": true`) or as itself with `, "closed": true` just before its last brace; a new line is written as `hive cut`
   writes it: its JSON, its keys in the order it gives them, one space after each comma and colon and none elsewhere, a
@@ -661,8 +661,9 @@ prints every reason it finds to refuse it, and passes it only if there is none (
   already use, each a short plain value; no word of it, key or value, holds a control (a line's end included, but in
   its context, which may hold line ends and tabs: the architect's paragraphs), a mark that hides text or turns its
   order (a zero-width space or direction mark, a bidi override or isolate, a tag; the zero-width non-joiner and joiner,
-  which scripts and emoji write words with, stand), or a lone surrogate, which no UTF-8 writes; and neither its title
-  nor its context holds a link (`://`): a task names a document and its section, never an address;
+  which scripts and emoji write words with, stand in its title and its context alone), or a lone surrogate, which no
+  UTF-8 writes; and neither its title nor its context holds a link (`://`, read with its joiners, line ends and tabs
+  taken out): a task names a document and its section, never an address;
 - a new task's id is one the published backlog plans, and the task is then that line as it reads, or an id no file
   holds, at most twice `cutter.changes` above the highest id the tasks file and the backlog publish: ids only grow,
   one cut at a time, and a line under `<project>-9999` would leave none for good. A published backlog that cannot be
