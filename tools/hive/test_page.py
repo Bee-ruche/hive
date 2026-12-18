@@ -3213,7 +3213,12 @@ class TestThePageWorkflow(unittest.TestCase):
     PUBLISHED = {"name": "The project's tasks, settings and backlog, as its published branch holds them (each file held to its size and written as "
                          "data; no tree is checked out), and the list of its branches",
                  "env": {"REPOSITORY": "${{ github.repository }}"},
-                 "run": 'git clone --quiet --depth 1 --no-checkout "https://github.com/$REPOSITORY" project\n'
+                 "run": "for attempt in 1 2 3; do  # the clone, tried three times at most, 10 then 20 seconds apart\n"
+                        "  rm -rf project\n"
+                        '  if git clone --quiet --depth 1 --no-checkout "https://github.com/$REPOSITORY" project; then break; fi\n'
+                        '  if (( attempt == 3 )); then echo "the project could not be cloned, three times" >&2; exit 1; fi\n'
+                        "  sleep $(( attempt * 10 ))\n"
+                        "done\n"
                         "mkdir published\n"
                         "for file in tasks.jsonl:16777216 project.json:1048576; do\n"
                         '  name="${file%%:*}" most="${file##*:}"\n'
@@ -3334,7 +3339,7 @@ class TestThePageWorkflow(unittest.TestCase):
         runs = "\n".join(step.get("run", "") for job in self.jobs.values() for step in job["steps"])
         self.assertEqual([line.strip() for line in runs.splitlines() if "python3" in line],
                          ['python3 protocol/tools/hive/page.py --state state --out page "--title=$TITLE" --repo-url "https://github.com/$REPOSITORY" \\'])
-        self.assertEqual(re.findall(r"git clone[^\n]*", runs), ['git clone --quiet --depth 1 --no-checkout "https://github.com/$REPOSITORY" project'])
+        self.assertEqual(re.findall(r"git clone[^\n]*", runs), ['git clone --quiet --depth 1 --no-checkout "https://github.com/$REPOSITORY" project; then break; fi'])
         self.assertEqual(re.findall(r"git -C project (\S+) (\S+)", runs), [("ls-tree", "HEAD"), ("cat-file", "-s"), ("cat-file", "blob")] * 2
                          + [("ls-remote", "--heads")], "the two files, the backlog, and the list of the branches (a listing: nothing is taken)")
         for word in ("hive.py", "artifact.py", "fetch", "forks", "bundle", "candidate", "push", "git checkout", "curl", "wget", "pip ", "npm ", "docker",

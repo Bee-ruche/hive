@@ -7,13 +7,17 @@ bounded_group() {  # bounded_group SECONDS COMMAND…: the command (its input an
   # SECONDS (124) with what it started: its own process group (job control), TERM then KILL, and on Windows (Git Bash,
   # MSYS2, Cygwin) the tree Windows knows (taskkill): a native program it started (git-remote-https, gh, docker) is in no
   # group of bash's. No git asks anyone for anything: a prompt on the terminal would stop the group until the bound
-  local seconds_="$1" pid_ waited_=0
+  local seconds_="$1" pid_ waited_=0 q_
   shift
   set -m
   GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never "$@" &
   pid_=$!
   set +m
-  while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do sleep 1; waited_=$((waited_ + 1)); done
+  # (each round a second, the first in tenths: a command that ends at once costs no whole second, and the bound is as many rounds)
+  while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do
+    if [ "$waited_" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid_" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi
+    waited_=$((waited_ + 1))
+  done
   if kill -0 "$pid_" 2>/dev/null; then kill_group "$pid_"; return 124; fi
   wait "$pid_"
 }

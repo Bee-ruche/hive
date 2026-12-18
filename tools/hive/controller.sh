@@ -62,7 +62,7 @@ digest() {  # the tick's own reading: its digest line, or its CANNOT line and th
 # once, given 20 seconds; nothing where it cannot be read. (A run holds the window from its start until its writing is
 # over, and asks for the next one next_minutes after its start: the starts are what is known of the run's schedule.)
 run_minutes() {
-  local gh folder said pid waited=0 at epoch minute
+  local gh folder said pid waited=0 at epoch minute q_
   gh="$(grep -a -m 1 '^gh=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
   folder="$(grep -a -m 1 '^gh_config_dir=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
   [[ "$gh" =~ ^/ ]] && [ -f "$gh" ] && [ -x "$gh" ] || return 0
@@ -72,7 +72,10 @@ run_minutes() {
     "$gh" api --method GET "repos/$project/actions/workflows/hive.yml/runs?per_page=10" --jq '.workflow_runs[].run_started_at' \
     > "$said" 2> /dev/null < /dev/null &
   pid=$!
-  while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt 20 ]; do sleep 1; waited=$((waited + 1)); done
+  while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt 20 ]; do  # (the first second in tenths: an answer that comes at once waits no whole second)
+    if [ "$waited" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi
+    waited=$((waited + 1))
+  done
   kill "$pid" 2> /dev/null
   wait "$pid" 2> /dev/null
   while IFS= read -r at; do

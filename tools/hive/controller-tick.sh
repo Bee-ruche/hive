@@ -125,12 +125,15 @@ sha256_of() {  # sha256_of TEXT: its SHA-256 (sha256sum, or shasum on macOS)
 
 ask_github() {  # ask_github GH PATH FILE DEADLINE: one GET by this machine's gh, written as due reads an answer (DueAnswers):
   # how, then the body; gh killed past DEADLINE (seconds since the epoch: status 4, nothing written)
-  local body="$3.body" said how pid ended
+  local body="$3.body" said how pid ended rounds=0 q_
   set -m  # (its own process group: gh and what it starts are killed together past the deadline)
   ( cd "${3%/*}" && "$1" api --method GET "$2" 2> "$3.said" < /dev/null | head -c $((ANSWER_BYTES + 1)) > "$body"; exit "${PIPESTATUS[0]}" ) &
   pid=$!
   set +m
-  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$4" ]; do sleep 1; done
+  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$4" ]; do  # (the first second in tenths: an answer that comes at once waits no whole second)
+    if [ "$rounds" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi
+    rounds=$((rounds + 1))
+  done
   if kill -0 "$pid" 2>/dev/null; then kill_group "$pid"; rm -f "$body" "$3.said"; return 4; fi
   wait "$pid"; ended=$?
   if [ "$ended" = 0 ] && [ "$(wc -c < "$body" | tr -d ' ')" -le "$ANSWER_BYTES" ]; then how=ok
@@ -144,11 +147,14 @@ ask_github() {  # ask_github GH PATH FILE DEADLINE: one GET by this machine's gh
 
 exec_bounded() {  # exec_bounded DEADLINE NAME OUT ERR IN ARG…: docker exec, killed with its container past DEADLINE (seconds
   # since the epoch); IN its standard input (/dev/null for none); sets code (4 past the deadline)
-  local deadline="$1" name="$2" out="$3" err="$4" in="$5" pid
+  local deadline="$1" name="$2" out="$3" err="$4" in="$5" pid rounds=0 q_
   shift 5
   MSYS_NO_PATHCONV=1 docker exec -i "$@" < "$in" > "$out" 2>> "$err" &
   pid=$!
-  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do sleep 1; done
+  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do  # (the first second in tenths, as in ask_github)
+    if [ "$rounds" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi
+    rounds=$((rounds + 1))
+  done
   if kill -0 "$pid" 2>/dev/null; then
     docker kill "$name" > /dev/null 2>&1
     docker rm -f "$name" > /dev/null 2>&1
@@ -935,13 +941,17 @@ bounded_group() {  # bounded_group SECONDS COMMAND…: the command (its input an
   # SECONDS (124) with what it started: its own process group (job control), TERM then KILL, and on Windows (Git Bash,
   # MSYS2, Cygwin) the tree Windows knows (taskkill): a native program it started (git-remote-https, gh, docker) is in no
   # group of bash's. No git asks anyone for anything: a prompt on the terminal would stop the group until the bound
-  local seconds_="$1" pid_ waited_=0
+  local seconds_="$1" pid_ waited_=0 q_
   shift
   set -m
   GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never "$@" &
   pid_=$!
   set +m
-  while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do sleep 1; waited_=$((waited_ + 1)); done
+  # (each round a second, the first in tenths: a command that ends at once costs no whole second, and the bound is as many rounds)
+  while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do
+    if [ "$waited_" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid_" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi
+    waited_=$((waited_ + 1))
+  done
   if kill -0 "$pid_" 2>/dev/null; then kill_group "$pid_"; return 124; fi
   wait "$pid_"
 }

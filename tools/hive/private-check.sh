@@ -273,7 +273,7 @@ run_container() {
 aside() {  # aside SECONDS COMMAND…: the command in the background, its output to the log, waited for second by second
   # (a TERM sent to this check is handled at once: bash runs a trap only between commands), killed past SECONDS (0: no
   # bound of its own); 124 when it was
-  local seconds="$1" pid waited=0
+  local seconds="$1" pid waited=0 q_
   shift
   MSYS_NO_PATHCONV=1 "$@" < /dev/null >> "$LOG" 2>&1 &
   pid=$! ASIDE_PID=$!
@@ -281,7 +281,7 @@ aside() {  # aside SECONDS COMMAND…: the command in the background, its output
     if [ "$seconds" -gt 0 ] && [ "$waited" -ge "$seconds" ]; then
       stop_containers "label=$LABEL"; kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 124
     fi
-    sleep 1 & wait $!
+    if [ "$waited" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1 & wait $!; done; else sleep 1 & wait $!; fi  # (the first second in tenths)
     waited=$((waited + 1))
   done
   wait "$pid"
@@ -289,7 +289,7 @@ aside() {  # aside SECONDS COMMAND…: the command in the background, its output
 
 bounded() {  # bounded SECONDS COMMAND…: the command, its input and output the caller's, killed past SECONDS (124)
   # with what it started (its own process group)
-  local seconds="$1" pid waited=0
+  local seconds="$1" pid waited=0 q_
   shift
   set -m
   "$@" &
@@ -297,7 +297,7 @@ bounded() {  # bounded SECONDS COMMAND…: the command, its input and output the
   set +m
   while kill -0 "$pid" 2>/dev/null; do
     [ "$waited" -lt "$seconds" ] || { kill -TERM -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 124; }
-    sleep 1 & wait $!
+    if [ "$waited" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1 & wait $!; done; else sleep 1 & wait $!; fi  # (the first second in tenths)
     waited=$((waited + 1))
   done
   wait "$pid"
