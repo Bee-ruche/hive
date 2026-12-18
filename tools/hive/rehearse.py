@@ -708,8 +708,12 @@ def check_workflows(files, published, check, pin, hive_yml, known_held):
                               f"{published} and hive/project.json in"))
             else:
                 lines.append(("OK", "check-events", f"{path} runs on {event} for {published}"))
-        if job.get("if") is not None:
-            lines.append(("NOTE", "check-events", f"{where} has an if: ({shown(job['if'], 60)}): a job it skips is no green check for the launch"))
+        condition = job.get("if")
+        if isinstance(condition, str) and re.fullmatch(r"\s*(false|\$\{\{\s*false\s*\}\})\s*", condition, re.I):
+            lines.append(("WRONG", "check-events", f"{where} has « if: {shown(condition, 30)} »: GitHub skips it at every run, and a job skipped is no "
+                          "green check: the launch would wait for it in vain; take that line out"))
+        elif condition is not None:
+            lines.append(("NOTE", "check-events", f"{where} has an if: ({shown(condition, 60)}): a job it skips is no green check for the launch"))
         top, own = workflow.get("permissions"), job.get("permissions")
         if top is None and own is None:
             lines.append(("WRONG", "check-permissions", f"{path} names no permissions: its token would get what the repository gives by default; "

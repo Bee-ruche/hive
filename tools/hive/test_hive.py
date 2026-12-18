@@ -40787,6 +40787,18 @@ sys.exit(0)
         self.assertEqual(out.splitlines()[-2:], ["NOTE rehearsal: 3 CANNOT above, each what this machine does not read (no fault: the launch reads it in its place)",
                                                  "REHEARSAL green"])
         self.assertEqual(self.pushes(), [])
+        # A machine with no timeout that works runs nothing unbounded: each part that would run is a CANNOT.
+        self.state("docker", {})
+        (self.bin / "timeout").write_text("#!/bin/sh\nexit 1\n")
+        os.chmod(self.bin / "timeout", 0o755)
+        for name in ("docker", "hive-py"):
+            (self.tmp / f"{name}.log").unlink(missing_ok=True)
+        code, out, err = self.rehearse("--plugin-runs-here")
+        self.assertEqual(code, 0, (out, err))
+        for part in ("files", "doctor", "judge"):
+            self.assertIn(f"CANNOT {part}: this machine has no timeout command that works (timeout 1 true), and the rehearsal runs nothing "
+                          "unbounded", out)
+        self.assertEqual((self.logged("docker"), self.logged("hive-py")), ([], []), "nothing run")
 
     def test_each_fault_the_launch_would_meet_after_its_yes_is_a_wrong(self):
         hive_yml, check = ".github/workflows/hive.yml", ".github/workflows/judge-check.yml"
@@ -40809,6 +40821,8 @@ sys.exit(0)
              "reads hive.yml's uses lines as the reference does, strictly"),
             ("crlf", lambda root: (root / hive_yml).write_bytes((root / hive_yml).read_bytes().replace(b"\n", b"\r\n")), {}, {},
              "(run.yml: 0 lines read; next.yml: 0 lines read)"),
+            ("skipped", self.edit(check, "  judge:\n    runs-on", "  judge:\n    if: false\n    runs-on"), {}, {},
+             "WRONG check-events: .github/workflows/judge-check.yml, job judge has « if: false »: GitHub skips it at every run"),
             ("another pin", self.edit(check, f'ref: "{self.PIN}"', f'ref: "{"b" * 40}"'), {}, {},
              "WRONG check-pin: .github/workflows/judge-check.yml, job judge checks out Bee-ruche/hive at " + "b" * 40),
             ("no known failure", lambda root: shutil.rmtree(root / "bee/judge/known-failure"), {}, {},

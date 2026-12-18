@@ -28,9 +28,15 @@ finish() {
   exit 1
 }
 last_lines() { shown "$(tail -n "${2:-3}" "$1" 2>/dev/null | tr '\n' ' ')"; }
-bounded_run() {  # <seconds> <command...>: the command, ended after that long where this machine has timeout
+# Every command of the rehearsal that may last (rehearse.py, the doctor, Docker, measure) is bounded by timeout, held to
+# work first (timeout 1 true: a timeout of another kind, Windows' own, answers otherwise); with none, each of those parts
+# is a CANNOT, never run unbounded.
+bound_here=""
+timeout 1 true > /dev/null 2>&1 && bound_here=1
+unbounded="this machine has no timeout command that works (timeout 1 true), and the rehearsal runs nothing unbounded"
+bounded_run() {  # <seconds> <command...>: the command, ended (killed) after that long
   local seconds="$1"; shift
-  if command -v timeout > /dev/null 2>&1; then timeout "$seconds" "$@"; else "$@"; fi
+  timeout "$seconds" "$@"
 }
 
 echo "Rehearsal of the launch of $project, from the clone $(shown "$clone") (nothing is written on GitHub, nothing pushed):"
@@ -107,6 +113,8 @@ linux=""
 kind="" dockerfile="" programs=""
 if [ -z "$python" ]; then
   say CANNOT "files: no Python 3 on this machine: hive/project.json, the workflows, the judge check and the sandbox's recipe are not read here (they are in WSL, or in a Linux container with the clone)"
+elif [ -z "$bound_here" ]; then
+  say CANNOT "files: $unbounded"
 else
   code=0 said_lines=0
   bounded_run 120 "$python" -I -B "$here/rehearse.py" read --repo "$clone" --project "$project" --published "$published" --published-commit "$local_P" \
@@ -140,6 +148,8 @@ make_view() {
 }
 if [ -z "$python" ] || [ -z "$linux" ]; then
   say CANNOT "doctor: it runs on Linux alone, with Python 3: read here, it says nothing; in WSL, or in a Linux container with the clone, the rehearsal runs it"
+elif [ -z "$bound_here" ]; then
+  say CANNOT "doctor: $unbounded"
 elif ! make_view; then
   say CANNOT "doctor: no throwaway clone of the clone could be made: $(last_lines "$scratch/view.err")"
 else
@@ -187,7 +197,11 @@ docker="$(command -v docker 2>/dev/null)" || docker=""
 host_path() { if command -v cygpath > /dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 endpoint="" docker_why="no Docker answers on this machine"
 if [ -n "$docker" ]; then
-  endpoint="$("$docker" context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)" || endpoint=""
+  if [ -n "$bound_here" ]; then
+    endpoint="$(bounded_run 30 "$docker" context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)" || endpoint=""
+  else
+    docker_why="$unbounded" docker=""
+  fi
   case "$endpoint" in
     ""|unix://*|npipe://*) ;;
     *) docker_why="Docker's current context names a daemon that is not this machine's own ($(shown "$endpoint"); only unix:// and npipe:// are taken, as the local bee's launcher takes them): switch to this machine's own context (docker context use default), then rehearse again"
@@ -207,7 +221,7 @@ if [ -n "$docker" ]; then
 fi
 dk() { "${dkcmd[@]}" "$@"; }
 docker_up=""
-[ -n "$docker" ] && dk info > /dev/null 2>&1 && docker_up=1
+[ -n "$docker" ] && bounded_run 60 "${dkcmd[@]}" info > /dev/null 2>&1 && docker_up=1
 unique="$$-$(date +%s)-$RANDOM"
 built="" builder="" running=""
 leave() {
@@ -220,6 +234,8 @@ trap 'leave; rm -rf "$scratch"' EXIT
 if [ "$dockerfile" = ok ]; then
   if [ -z "$docker_up" ]; then
     say CANNOT "sandbox: $docker_why: the sandbox's image is not built here (the local bee builds it on the person's machine)"
+  elif [ -z "$bound_here" ]; then
+    say CANNOT "sandbox: $unbounded: the sandbox's image is not built here"
   else
     context="$scratch/sandbox"
     mkdir -p "$context"
@@ -283,6 +299,8 @@ if [ -z "$python" ] || [ -z "$linux" ]; then
   say CANNOT "judge: the judge runs on Linux alone, with Python 3 and Docker: it is not run here; $not_here"
 elif [ -z "$docker_up" ]; then
   say CANNOT "judge: $docker_why: the judge is not run here; $not_here"
+elif [ -z "$bound_here" ]; then
+  say CANNOT "judge: $unbounded: the judge is not run here; $not_here"
 elif [ "$kind" = common ] && [ -z "$plugin_here" ]; then
   say CANNOT "judge: the common judge loads the project's plug-in (bee/judge/project.py) in its own process, on this machine: once the architect has read it (the guide, section 5), rehearse again with --plugin-runs-here; $not_here"
 elif ! make_view; then
