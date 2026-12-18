@@ -33272,6 +33272,9 @@ if os.environ.get("FAKE_AGE_LOCK"):  # (the call's lock made old while its conta
     time.sleep(12)
     with open(os.path.join(fake, "lock-age"), "w") as f:
         f.write(str(time.time() - os.stat(lock).st_mtime))
+if os.environ.get("FAKE_STEAL_LOCK_AT") == str(count):  # (the call's lock taken over while it waits: another call's now)
+    with open(os.path.join(os.environ["HOME"], ".hive/cutter/bee-ruche__toy/lock/owner"), "w") as f:
+        f.write("another.call\n")
 if os.environ.get("FAKE_SLEEP"):
     time.sleep(int(os.environ["FAKE_SLEEP"]))
 def mode(name, default):
@@ -33666,6 +33669,27 @@ sys.exit(int(mode("code", "0")))
                          ["hive/backlog.jsonl", "hive/tasks.jsonl"])
         blob = subprocess.run(["git", "cat-file", "blob", f"{cut}:hive/backlog.jsonl"], cwd=self.upstream, capture_output=True, check=True).stdout
         self.assertEqual(blob, backlog.read_bytes(), "a CR LF kept as given: the bytes the gate checked")
+
+    def test_a_call_whose_lock_was_taken_over_meanwhile_pushes_opens_and_merges_nothing(self):
+        """A call suspended past LOCK_MINUTES (a machine asleep) may have its lock taken over by another call: right before
+        the push, the pull request and the merge, the lock is read again, and a call whose lock is another's now stops
+        with WAIT, and gives back no lock of another's."""
+        lock = self.home / ".hive/cutter/bee-ruche__toy/lock"
+        runs = lambda: len([name for name in os.listdir(self.tmp) if name.startswith("in-")])  # noqa: E731
+        code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message),
+                              more={"FAKE_STEAL_LOCK_AT": str(runs() + 1)})  # (during the gate's second reading)
+        self.assertEqual((code, said.split(":")[0]), (11, "WAIT cut state=lock"), said)
+        self.assertEqual(sh("git", "for-each-ref", "--format=%(refname)", cwd=self.upstream).stdout.split(), ["refs/heads/stable"], "nothing pushed")
+        self.assertEqual(self.gh_writes(), [], "no pull request opened")
+        self.assertEqual((lock / "owner").read_text(), "another.call\n", "the other call's lock, left as it is")
+        (lock / "owner").unlink()
+        lock.rmdir()
+        cut = self.opened()
+        writes = len(self.gh_writes())
+        code, said = self.cut("merge", "--project", self.P, "--merge", world=self.merged_world(cut), more={"FAKE_STEAL_LOCK_AT": str(runs())})
+        self.assertEqual((code, said.split(":")[0]), (11, "WAIT cut state=lock"), said)
+        self.assertEqual(self.gh_writes()[writes:], [], "nothing merged")
+        self.assertEqual((lock / "owner").read_text(), "another.call\n")
 
     def test_one_call_at_a_time_and_only_this_machines_docker(self):
         lock = self.home / ".hive/cutter/bee-ruche__toy/lock"
@@ -35400,6 +35424,16 @@ class TestTheRoles(unittest.TestCase):
         self.assertNotIn("SECRET", ran.stdout, "nothing the role wrote reaches the session")
         return ran.returncode, ran.stdout.strip()
 
+    def test_the_last_background_process_is_read_plain_for_bash_3_2(self):
+        """« ${!:-} » may be read by bash 3.2 (macOS's) as the start of an indirect expansion: role.sh reads « $! » plain, a
+        background process started (its id taken right after its &) before any read, so that set -u never stops on it."""
+        text = (REGISTRY / "tools/hive/role.sh").read_text()
+        self.assertNotIn("${!:-}", text)
+        self.assertNotIn("${!-}", text)
+        started = text.index(": &\nfirst_=$!\n")
+        self.assertLess(started, text.index('before_="$!"'))
+        self.assertLess(started, text.index('local group_="$!"'))
+
     def test_on_windows_the_role_is_given_the_bash_that_runs_it(self):
         # (Claude Code runs its Bash tool with Git for Windows' bash and does not find a Git installed for one person: the
         # bash that runs role.sh, as cygpath -w writes it, once it is a file; the person's own value kept; elsewhere none.
@@ -36287,7 +36321,8 @@ check_unit() {
         ran = run({"FAKE_BY_TREE": source})
         self.assertEqual((ran.returncode, ran.stdout.splitlines()[:1]), (2, ["self-test: a tick of this project runs now (its busy mark): run the "
                                                                             "self-test again once it has ended, or with the schedule off"]))
-        (self.home / ".hive/controller/owner__toy.busy").rmdir()
+        (self.home / ".hive/controller/owner__toy.busy").rmdir()  # (empty: what its rename moved into it was taken back out)
+        self.assertEqual(list((self.home / ".hive/controller").glob("owner__toy.busy.new.*")), [], "nothing made aside is left")
         self.assertTrue(record.exists(), "a self-test that could not run leaves the record as it was")
         ran = run({})  # (a check that answers the same whatever the unit holds)
         self.assertEqual(ran.returncode, 1, ran.stdout)
@@ -36307,6 +36342,34 @@ check_unit() {
                              capture_output=True, text=True, timeout=300)
         self.assertEqual(ran.returncode, 2, ran.stdout)
         self.assertIn("no unit's file of the range holds a digit to change", ran.stdout)
+
+    def test_its_self_test_touches_the_busy_mark_while_it_runs(self):
+        """The self-test's busy mark is touched while it runs, as a tick's is (take_busy reads that second sign where the
+        owner's process cannot be seen: another Windows session, an elevated terminal), and let go with its toucher."""
+        source = "fn rstrip() -> u8 { 17 }\n// the end\n"
+        sh("git", "checkout", "--quiet", "-b", "figure", self.accepted, cwd=self.repo)
+        (self.repo / "port/src/rstrip.rs").write_text(source)
+        accepted = self.commit("a leaf with a figure")
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+               "FAKE_BY_TREE": source, "FAKE_RUN_SLEEP": "2", "HIVE_TICK_TOUCH_SECONDS": "1"}
+        busy = self.home / ".hive/controller/owner__toy.busy"
+        testing = subprocess.Popen([shutil.which("bash"), str(self.check), "--self-test", accepted, self.published], env=env, cwd=str(self.tmp),
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            for _ in range(300):
+                if (busy / "owner").exists():
+                    break
+                time.sleep(0.1)
+            self.assertTrue((busy / "owner").exists(), "the self-test holds the mark, its owner file in it from the first")
+            old = time.time() - 30 * 60
+            os.utime(busy, (old, old))
+            time.sleep(3)
+            self.assertGreater(busy.stat().st_mtime, time.time() - 60, "touched while the self-test runs")
+        finally:
+            out, err = testing.communicate(timeout=300)
+        self.assertEqual(testing.returncode, 0, (out, err))
+        self.assertFalse(busy.exists(), "let go")
+        self.assertEqual(list(busy.parent.glob("owner__toy.busy.new.*")), [])
 
     def test_its_word_is_the_comparers_own_and_its_exit_code_agrees(self):
         code, word, err = self.run_check(self.accepted, self.published)
@@ -36942,6 +37005,28 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         old = time.time() - 3 * 60
         os.utime(self.dir / "bee-ruche__toy.session.taking", (old, old))
         taken("a take-over older than two minutes is one killed half-way: moved aside, the lock taken")
+        # Two runs saw the same stale take-over: the faster moved it aside and made its own before the slower moved it. What
+        # the slower moved is fresh: put back, and the slower wakes none (here a find that, once, makes the fresh one right
+        # after the slower read the stale one's age).
+        lock_as(f"{gone.pid}\n{where}\n")
+        taking = self.dir / "bee-ruche__toy.session.taking"
+        taking.mkdir()
+        os.utime(taking, (old, old))
+        race = self.tmp / "race-bin"
+        race.mkdir()
+        (race / "find").write_text('#!/bin/sh\n"$REAL_FIND" "$@"; code=$?\ncase "$1" in *.session.taking)\n'
+                                   '  [ -e "$FAKE/raced" ] || { : > "$FAKE/raced"; rm -rf "$1"; mkdir "$1"; };;\nesac\nexit $code\n')
+        os.chmod(race / "find", 0o755)
+        woken = len(self.told())
+        code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai",
+                                 more={"PATH": f"{race}:{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "REAL_FIND": shutil.which("find")})
+        self.assertEqual((code, len(self.told()) - woken), (11, 0), err)
+        self.assertIn("another run takes its lock over now", err)
+        self.assertTrue((self.tmp / "raced").exists(), "the race was made")
+        self.assertTrue(taking.is_dir() and taking.stat().st_mtime > time.time() - 60, "the faster run's take-over, put back")
+        self.assertEqual(list(self.dir.glob("bee-ruche__toy.session.taking.gone*")), [])
+        taking.rmdir()
+        taken("then, the take-over over, the lock is taken")
         group.kill()
         group.wait()
         lock_as(f"{gone.pid}\n{where}\n{leader}\n")
@@ -37044,8 +37129,8 @@ class TestTheControllerTool(unittest.TestCase):
         run = f"bash {os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest {new} --path {self.bin}"
         entry = re.search(r"\nthe entry for cron \(os-scheduler\), every 30 minutes:\n  (\S.*)\n", out).group(1)
         self.assertRegex(entry, r"^\*/30 \* \* \* \* " + re.escape(run) + r"( --path \S+)?$", "every 30 minutes; the AI's folder too, where one is found")
-        self.assertIn(f"\n  (crontab -l 2>/dev/null | grep -v -F 'controller-run.sh {self.P} '; echo '{entry}') | crontab -\n", out,
-                      "installed with no editor, in place of the project's earlier entry")
+        self.assertIn(f"\n  (crontab -l 2>/dev/null | grep -v -i -F 'controller-run.sh {self.P} '; echo '{entry}') | crontab -\n", out,
+                      "installed with no editor, in place of the project's earlier entry, written in whatever case")
         self.assertNotIn("HIVE_IN_WSL", out)
         code, out, err = self.tool("set", self.P, "pace_minutes=120", more={"WSL_DISTRO_NAME": "Ubuntu"})
         self.assertEqual(code, 0, (out, err))
@@ -37058,6 +37143,11 @@ class TestTheControllerTool(unittest.TestCase):
         code, out, err = self.tool("set", self.P, "pace_minutes=45")
         self.assertEqual(code, 0, (out, err))
         self.assertIn("cron: no even entry for a pace of 45 minutes", out)
+        self.assertNotIn("crontab -", out)
+        code, out, err = self.tool("set", self.P, "pace_minutes=300")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("cron: no even entry for a pace of 300 minutes: a pace that divides 60, or a whole number of hours that divides 24", out,
+                      "five hours: */5 would fire at 20 and again at 0")
         self.assertNotIn("crontab -", out)
         # (the config's ai by its name, as controller-run.sh runs it: the folder this PATH finds it in, in the entry)
         folder = self.tmp / "ai-folder"
@@ -39194,6 +39284,16 @@ if bare == repo and method == "GET":''')
         self.assertEqual((code, err.strip()), (2, "launch.sh: not confirmed: nothing done"), out)
         for said in ("push master, new, at ", "     - the default branch: master\n", "wait for the judge check \"judge\" on master's newest commit"):
             self.assertIn(said, out)
+        self.assertNotIn("push main", out)
+        self.assertRegex(out, r"\n  \(the published branch: master, read from hive/project\.json on the clone's \S+ at [0-9a-f]{12}\)\n",
+                         "the list says where it read it")
+        # A file written on one line (minified): read all the same, never main by default.
+        self.make_clone(json.dumps(json.loads(self.FILE.replace('"published": "main"', '"published": "master"')), separators=(",", ":")))
+        sh(self.real_git, "branch", "-m", "main", "master", cwd=self.clone)
+        code, out, err = self.launch(answer="no\n")
+        self.assertEqual((code, err.strip()), (2, "launch.sh: not confirmed: nothing done"), out)
+        self.assertIn("push master, new, at ", out)
+        self.assertRegex(out, r"\n  \(the published branch: master, read from hive/project\.json on the clone's \S+ at [0-9a-f]{12}\)\n")
         self.assertNotIn("push main", out)
         self.make_clone(self.FILE.replace('  "published": "main",\n', ""))
         sh(self.real_git, "branch", "-m", "main", "master", cwd=self.clone)

@@ -333,19 +333,40 @@ self_test() {  # --self-test <accepted commit> <published>: the check on the acc
   # it one digit wrong, made here as local commits of the check's own clone (never pushed, no address rewritten), it must
   # say FAIL unit-differs. Up to three copies, each a different digit of a unit's file the range changes, from its end (a
   # digit in a comment changes nothing): the first FAIL unit-differs ends it. Prints what it did; 0 when both held.
-  local commit="${1:-}" published="${2:-}" words code said lower clone path mode blob tries=0 offset digit wrong tree scratch record bytes
+  local commit="${1:-}" published="${2:-}" words code said lower clone path mode blob tries=0 offset digit wrong tree scratch record bytes aside every
   [ $# -eq 2 ] && [[ "$commit" =~ ^[0-9a-f]{40}$ && "$published" =~ ^[0-9a-f]{40}$ ]] \
     || { echo "self-test: --self-test <accepted commit> <published commit>, each forty hexadecimal digits"; return 2; }
   lower="$(printf '%s' "$PROJECT" | tr '[:upper:]' '[:lower:]')"
   # (The tick's own folder, clone and containers are the check's: never run beside a tick of this project. The self-test
   # holds the tick's busy mark while it runs, as a tick does (its process id, this machine's name and the bash that runs
-  # it), so that a tick that begins meanwhile waits (WAIT busy); let go as it ends.)
+  # it), so that a tick that begins meanwhile waits (WAIT busy); let go as it ends. The mark is made whole aside, its owner
+  # file in it, and renamed into place: no interruption leaves a mark without its owner. A rename onto a folder that is
+  # there moves into it instead: the mark is then another's, and what was moved into it is taken back out. And it is
+  # touched each minute while the self-test runs, as a tick's is, so that no tick takes it over (take_busy) where this
+  # process cannot be seen: another Windows session, an elevated terminal.)
   SELF_TEST_MARK="$HOME/.hive/controller/${lower/\//__}.busy"  # (global: the trap runs once self_test has returned)
-  [ ! -L "$SELF_TEST_MARK" ] && mkdir "$SELF_TEST_MARK" 2>/dev/null \
-    || { echo "self-test: a tick of this project runs now (its busy mark): run the self-test again once it has ended, or with the schedule off"; return 2; }
-  printf '%s\nwhere=%s %s\n' "$$" "$(uname -n 2>/dev/null)" "$BASH" > "$SELF_TEST_MARK/owner"
   trap let_go_mark EXIT
   trap 'exit 2' INT TERM
+  aside="$SELF_TEST_MARK.new.$$"
+  rm -rf "$aside"
+  [ ! -L "$SELF_TEST_MARK" ] && [ ! -e "$SELF_TEST_MARK" ] && mkdir "$aside" 2>/dev/null \
+    && printf '%s\nwhere=%s %s\n' "$$" "$(uname -n 2>/dev/null)" "$BASH" > "$aside/owner" \
+    && mv "$aside" "$SELF_TEST_MARK" 2>/dev/null && [ ! -e "$SELF_TEST_MARK/${aside##*/}" ] && [ ! -L "$SELF_TEST_MARK" ] \
+    && [ "$(head -n 1 "$SELF_TEST_MARK/owner" 2>/dev/null)" = "$$" ] \
+    || { rm -rf "$aside" "$SELF_TEST_MARK/${aside##*/}"
+         echo "self-test: a tick of this project runs now (its busy mark): run the self-test again once it has ended, or with the schedule off"; return 2; }
+  every=60  # (the toucher's round, a minute as a tick's; HIVE_TICK_TOUCH_SECONDS, a second to a minute, only makes it shorter)
+  ! [[ "${HIVE_TICK_TOUCH_SECONDS:-}" =~ ^[1-9][0-9]?$ ]] || [ "$HIVE_TICK_TOUCH_SECONDS" -gt 60 ] || every="$HIVE_TICK_TOUCH_SECONDS"
+  ( nap="" rounds=0
+    trap '[ -z "$nap" ] || kill "$nap" 2> /dev/null; exit 0' TERM
+    exec < /dev/null > /dev/null 2>&1
+    while [ "$rounds" -lt "$((SELF_TEST_TOUCH_MINUTES * 60 / every))" ] && kill -0 "$$" 2> /dev/null && [ ! -L "$SELF_TEST_MARK" ] \
+        && [ ! -L "$SELF_TEST_MARK/owner" ] && [ "$(head -n 1 "$SELF_TEST_MARK/owner" 2> /dev/null)" = "$$" ]; do
+      touch -c "$SELF_TEST_MARK"; rounds=$((rounds + 1))
+      sleep "$every" & nap=$!
+      wait "$nap"
+    done ) &
+  SELF_TEST_TOUCHER=$!
   # (its record, beside the config: the check proven, for these very bytes: read once, now, before anything runs)
   record="$HOME/.hive/controller/${lower/\//__}.check-proven"
   bytes="$(sha256_of < "${BASH_SOURCE[0]}")"
@@ -410,10 +431,14 @@ proven() {  # proven RECORD CHECK COMMIT PUBLISHED WRONG
     || { rm -f "$1.new.$$"; echo "self-test: its record could not be written ($1)"; }
 }
 
-let_go_mark() {  # the busy mark the self-test holds, let go as it ends (only while it is still its own)
+let_go_mark() {  # the busy mark the self-test holds, let go as it ends (only while it is still its own), its toucher first
+  [ -z "$SELF_TEST_TOUCHER" ] || { kill "$SELF_TEST_TOUCHER" 2>/dev/null; wait "$SELF_TEST_TOUCHER" 2>/dev/null; }
+  SELF_TEST_TOUCHER=""
+  [ -z "$SELF_TEST_MARK" ] || rm -rf "$SELF_TEST_MARK.new.$$"  # (a mark made aside, not renamed yet)
   [ -z "$SELF_TEST_MARK" ] || [ "$(head -n 1 "$SELF_TEST_MARK/owner" 2>/dev/null)" != "$$" ] || rm -rf "$SELF_TEST_MARK"
 }
-SELF_TEST_MARK=""
+SELF_TEST_MARK="" SELF_TEST_TOUCHER=""
+SELF_TEST_TOUCH_MINUTES=150  # (as a tick's BUSY_MINUTES: a mark touched no longer than a tick's)
 
 unproven() {  # unproven RECORD: a self-test that failed leaves no record of an earlier one standing
   [ ! -e "$1" ] && [ ! -L "$1" ] || { rm -f "$1" && echo "self-test: the record of an earlier self-test taken out ($1)"; }

@@ -256,12 +256,12 @@ GitHub notifies.
   <owner/name> --digest <digest> --path <docker's folder> --path <the AI's folder>`. cron's PATH is short
   (`/usr/bin:/bin`; `~` there is the person's folder, a space in it no harm): the folders are `dirname "$(command -v docker)"` and `dirname "$(command -v claude)"`, read in the
   person's own shell. `*/<pace>` keeps an even pace only when the pace divides 60 (5, 10, 15, 20, 30, 60): for another
-  pace, list the minutes (`7,52`), or take the nearest that divides 60; above 60, a whole number of hours, its
+  pace, list the minutes (`7,52`), or take the nearest that divides 60; above 60, a whole number of hours that divides 24 (`*/5` in the hours' field fires at 20 and again at 0), its
   line `<minute> */<hours> * * *` (`*/<pace>` in the minutes' field never goes past 59). `controller.sh set` (and
   `digest`) prints this entry whole for the machine it runs on, after the person's yes: the time fields from
   `pace_minutes` where cron keeps it evenly, `--path` for the folders of `docker` and of the AI that `/usr/bin:/bin`
   lacks, `HIVE_IN_WSL=yes` before `bash` in WSL, and the line that installs it with no editor, in place of the
-  project's earlier entry (each `set` changes the digest): `(crontab -l 2>/dev/null | grep -v -F 'controller-run.sh
+  project's earlier entry (each `set` changes the digest): `(crontab -l 2>/dev/null | grep -v -i -F 'controller-run.sh
   <owner/name> '; echo '<the entry>') | crontab -`, which the person runs in their own terminal. cron itself must be
   running there: in WSL it often is not (`sudo service cron start`, or `systemd=true` under `[boot]` in
   `/etc/wsl.conf`), and `controller.sh set` says whether it is, on Linux.

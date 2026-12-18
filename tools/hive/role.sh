@@ -134,11 +134,16 @@ mkdir "$work/read" "$work/session" || cannot "no room for the role's files"
 # command bounded, so that nothing one leaves behind holds role.sh's output open)
 exec 5>&1
 running_="" before_="" container_=""
+# ($! names a process from here on: a background « : », its id taken right after its &, and waited for. So $! is read
+# plain below, under set -u, never in braces with a default, which bash 3.2, macOS's, may read as an indirect expansion)
+: &
+first_=$!
+wait "$first_" 2> /dev/null
 without_5() { "$@" 5>&-; }
 held_group() {  # held_group SECONDS COMMAND…: bounded_group, the process group it starts ($!) known to stopped while it runs
   local code_ seconds_="$1"
   shift
-  before_="${!:-}" running_=1
+  before_="$!" running_=1
   bounded_group "$seconds_" without_5 "$@"; code_=$?
   running_=""
   return "$code_"
@@ -149,7 +154,7 @@ stop_them() {  # stop_them GROUP CONTAINER: the group killed whole, the containe
 }
 stopped() {  # (in this order: the session's KILL may end role.sh a second after its TERM, while it waits on stop_them, which
   # then goes on alone: its line, its inputs kept and its marks taken away first)
-  local group_="${!:-}"
+  local group_="$!"
   trap '' TERM INT HUP PIPE
   if [ -n "$running_" ] && [[ "$group_" =~ ^[1-9][0-9]{0,19}$ ]] && [ "$group_" != "$before_" ]; then
     kill -TERM -- "-$group_" 2> /dev/null || kill -TERM "$group_" 2> /dev/null

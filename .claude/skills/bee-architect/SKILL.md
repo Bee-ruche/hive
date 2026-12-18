@@ -1451,7 +1451,7 @@ install it.
      prints that entry whole at the person's terminal, after their yes: its time fields from the pace, its `--path`
      folders, `HIVE_IN_WSL=yes` before the command in WSL (the cutter's script refuses WSL's bash without it), and the one
      line, for that same terminal, that installs it with no editor in place of the project's earlier entry:
-     `(crontab -l 2>/dev/null | grep -v -F 'controller-run.sh <owner/name> '; echo '<the entry>') | crontab -`. Cron
+     `(crontab -l 2>/dev/null | grep -v -i -F 'controller-run.sh <owner/name> '; echo '<the entry>') | crontab -`. Cron
      must be running on that machine, which it says too (in WSL it often is not: `sudo service cron start`, or systemd
      turned on in `/etc/wsl.conf`). The digest is printed at their terminal alone: ask them to paste here its one line,
      `new digest …` (sixty-four hexadecimal digits, no secret), so that you read the ticks against it; nothing else of
@@ -1509,7 +1509,7 @@ install it.
    things stand (`controller.sh show`), how to change a choice (an order: a pull request; the config: `controller.sh
    set`, then the new digest in the entry), how to pause it (the scheduler's entry disabled, at once; or
    `"paused": "yes"` in the orders, by a pull request, while the watchdog still keeps its issue), and how to remove it:
-   the scheduler's entry (under cron, `crontab -l | grep -v -F 'controller-run.sh <owner/name> ' | crontab -`); then, once the person has kept what they want of it (the private check,
+   the scheduler's entry (under cron, `crontab -l | grep -v -i -F 'controller-run.sh <owner/name> ' | crontab -`); then, once the person has kept what they want of it (the private check,
    the page, the journal), `~/.hive/controller/` and the images `hive-tool:*`; and in the project, by a pull request,
    `.github/workflows/watchdog.yml` and `hive/controller.json`.
 

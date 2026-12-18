@@ -73,11 +73,11 @@ entry() {
   pace="$(grep -a -m 1 '^pace_minutes=' "$conf" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
   [[ "$pace" =~ ^[0-9]{1,4}$ ]] && pace=$((10#$pace)) || pace=0
   if [ "$pace" -ge 5 ] && [ "$pace" -lt 60 ] && [ $((60 % pace)) -eq 0 ]; then fields="*/$pace * * * *"
-  elif [ "$pace" -ge 60 ] && [ "$pace" -le 1440 ] && [ $((pace % 60)) -eq 0 ]; then
+  elif [ "$pace" -ge 60 ] && [ "$pace" -le 1440 ] && [ $((pace % 60)) -eq 0 ] && [ $((24 % (pace / 60))) -eq 0 ]; then  # (hours that divide a day: */5 would fire at 20 then at 0)
     hours=$((pace / 60))
     if [ "$hours" -eq 1 ]; then fields="0 * * * *"; elif [ "$hours" -eq 24 ]; then fields="0 0 * * *"; else fields="0 */$hours * * *"; fi
   else
-    echo "cron: no even entry for a pace of $pace minutes: a pace that divides 60, or a whole number of hours (controller.sh set $project pace_minutes=<it>), or the minutes listed by hand (docs/controller.md, \"The schedule\")"
+    echo "cron: no even entry for a pace of $pace minutes: a pace that divides 60, or a whole number of hours that divides 24 (controller.sh set $project pace_minutes=<it>), or the minutes listed by hand (docs/controller.md, \"The schedule\")"
     return 0
   fi
   # (the script by the controller's clone's own path, ~ as cron's shell reads it, where this is that clone)
@@ -105,7 +105,7 @@ entry() {
     echo "(a folder holds a space or a sign a cron line reads otherwise:$odd): write the entry by hand (crontab -e), with that folder"
   else
     echo "to install it in place of this project's earlier entry, with no editor, in a terminal of yours on this machine:"
-    echo "  (crontab -l 2>/dev/null | grep -v -F 'controller-run.sh $project '; echo '$line') | crontab -"
+    echo "  (crontab -l 2>/dev/null | grep -v -i -F 'controller-run.sh $project '; echo '$line') | crontab -"
   fi
   if [ "$(uname -s 2>/dev/null)" = Linux ]; then
     command -v crontab > /dev/null 2>&1 || echo "no crontab command on this machine: install cron first (on Ubuntu and in WSL: sudo apt install cron)"

@@ -175,6 +175,13 @@ if ! mkdir "$lock" 2>/dev/null; then
   mkdir "$lock" 2>/dev/null || line WAIT "state=busy" "another call of cutter.sh for this project goes ($lock): call again later" 11
 fi
 give_back() { [ "$(head -n 1 "$lock/owner" 2>/dev/null)" = "$token" ] && rm -rf "$lock"; }  # (this call's lock alone)
+# A call suspended past LOCK_MINUTES (a machine asleep) may find its lock taken over meanwhile: right before each step that
+# cannot be taken back (the push, the pull request opened, the merge), the lock is read again, and a call whose lock is no
+# longer its own does nothing more.
+still_ours() {
+  [ ! -L "$lock" ] && [ "$(head -n 1 "$lock/owner" 2>/dev/null)" = "$token" ] \
+    || line WAIT "state=lock" "this call's lock ($lock) was taken over while it was stopped (a machine asleep past $LOCK_MINUTES minutes): it does nothing more; call again" 11
+}
 printf '%s\n' "$token" > "$lock/owner" || { rm -rf "$lock"; line CANNOT "" "$lock could not be written" 2; }
 work="$(mktemp -d "$notes/.work.XXXXXX")" || { give_back; line CANNOT "" "no room for this call's files in $notes" 2; }
 trap 'rm -rf "$work"; give_back 2>/dev/null' EXIT
@@ -505,6 +512,7 @@ if [ "$COMMAND" = publish ]; then
   first="$checked"
   gate "$work/again.out"
   [ "$checked" = "$first" ] || line WAIT "commit=$commit state=again" "the gate's second reading differs from the first (the published branch or the state moved): run the cutter again" 11
+  still_ours
   printf 'pending %s\n' "$cut" > "$pull_file" || line CANNOT "commit=$cut" "$pull_file could not be written" 2
   # (git pushes with gh's own account, the one that opens and merges the pull request: never another credential of the machine)
   if ! bounded 600 git --git-dir="$bare" -c credential.helper= -c "credential.helper=!\"$gh\" auth git-credential" \
@@ -521,6 +529,7 @@ if [ "$COMMAND" = publish ]; then
   body="$(tail -n +2 "$work/message.txt")
 
 Opened by tools/hive/cutter.sh: the cutter's gate (hive.py cut-check) passed these two files twice, the second time on the state taken again, against $commit ($passed). cutter.sh merge holds them to the gate once more and merges this pull request plainly at its commit, once its checks are green and no run of the hive goes."
+  still_ours
   github number --method POST "repos/$project/pulls" -f "title=$title" -f "head=cutter/$cut" -f "base=$published" -f "body=$body" --jq .number \
     || line CANNOT "commit=$cut" "GitHub did not open the pull request: cutter.sh merge looks for it, or says what to do" 2
   [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT "commit=$cut" "GitHub's answer named no pull request" 2
@@ -680,6 +689,7 @@ ask still branch "repos/$project/branches/$published" .commit.sha
 [ "$still" = "$published_tip" ] || close_it stale "the published branch moved since the cut was checked: closed; cut again"
 # (GitHub's plain refusal (it moved, a rule refused) is CANNOT; no answer is a WAIT: the next call reads the pull request again
 # and finds it merged if it was, then DONE without reading back what GitHub made)
+still_ours
 github merged --method PUT "repos/$project/pulls/$pull/merge" -f merge_method=merge -f "sha=$head" --jq '"\(.merged) \(.sha)"' \
   || unanswered "pr=$pull commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick"
 [[ "$merged" =~ ^true\ ([0-9a-f]{40})$ ]] || line CANNOT "pr=$pull commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick" 2

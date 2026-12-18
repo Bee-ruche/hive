@@ -117,11 +117,20 @@ done
 [ -z "$(gitc config --get extensions.partialClone 2>/dev/null)$(gitc config --get-regexp '^remote\..*\.(promisor|partialclonefilter)$' 2>/dev/null)" ] \
   || stop "the clone is a partial one (a promisor remote): a whole clone made with git clone is pushed"
 # The published branch, where --published does not name it: the one hive/project.json names where the clone stands (each
-# of the project's branches made from it names the same), else main. Shown in the list, and read back on GitHub after the
-# push.
+# of the project's branches made from it names the same), else main: its first « "published": "<name>" », wherever it
+# stands on its line (a file written on one line too). Shown in the list with where it was read, and read back on GitHub
+# after the push.
+published_from="given: --published"
 if [ -z "$published_given" ]; then
-  published="$(gitc cat-file blob HEAD:hive/project.json 2>/dev/null | sed -n 's/^[[:space:]]*"published"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p' | head -n 1)"
-  branch_name "$published" || published=main
+  stands="$(gitc symbolic-ref --quiet --short HEAD 2>/dev/null)" || stands=""
+  stands="${stands:-a detached HEAD} at $(gitc rev-parse --short=12 HEAD 2>/dev/null)"
+  published="$(gitc cat-file blob HEAD:hive/project.json 2>/dev/null | grep -o '"published"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 \
+    | sed 's/^.*"\([^"]*\)"$/\1/')"
+  if branch_name "$published"; then
+    published_from="read from hive/project.json on the clone's $(shown "$stands")"
+  else
+    published=main published_from="hive/project.json on the clone's $(shown "$stands") names none: main"
+  fi
 fi
 branch_name "$published" && branch_name "$branch" || stop "--published, --branch: a branch's name, none under hive-pr/ (the guide's own, and this script's $UNPAUSE)"
 [ "$published" != "$branch" ] && [ "$published" != hive-state ] && [ "$branch" != hive-state ] || stop "the published branch, the hive's branch and hive-state are three branches"
@@ -200,6 +209,7 @@ brings() {  # brings ROLE
 }
 {  # (the list, kept to be shown at the terminal too: in this shell, so that a stop in it stops here)
 echo "On $project, with the gh of this terminal (signed in as $login), from the clone $(shown "$clone"):"
+echo "  (the published branch: $published, $published_from)"
 step=0
 item() { step=$((step + 1)); echo "  $step. $1"; }
 [ -n "$exists" ] || item "make the repository $project on GitHub, public"

@@ -68,7 +68,7 @@ main() {
   set -u
   export LC_ALL=C
   umask 077  # (the session's reply, its errors and what the tick writes are the person's alone)
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok timed_out signedout out_count out_at out_digest out_wait now_
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok timed_out signedout out_count out_at out_digest out_wait now_ gone
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -186,8 +186,23 @@ main() {
       return 11
     fi
     if ! mkdir "$lock.taking" 2> /dev/null; then
-      [ -n "$(find "$lock.taking" -maxdepth 0 -mmin +2 2> /dev/null)" ] && mv "$lock.taking" "$lock.taking.gone.$$" 2> /dev/null \
-        && rm -rf "$lock.taking.gone.$$" && mkdir "$lock.taking" 2> /dev/null \
+      # (moved aside, then the age of what was moved read again, as cutter.sh does: of two runs that both saw it stale, the
+      # slower one may move the faster one's fresh .taking. A fresh one is put back (a rename onto a folder that stands there
+      # again moves into it: what landed inside is moved back out), and this run wakes none)
+      gone="$lock.taking.gone.$$"
+      if [ -n "$(find "$lock.taking" -maxdepth 0 -mmin +2 2> /dev/null)" ] && mv "$lock.taking" "$gone" 2> /dev/null; then
+        if [ -n "$(find "$gone" -maxdepth 0 -mmin +2 2> /dev/null)" ]; then
+          rm -rf "$gone"
+        else
+          if [ ! -e "$lock.taking" ] && mv "$gone" "$lock.taking" 2> /dev/null && [ -e "$lock.taking/${gone##*/}" ]; then
+            mv "$lock.taking/${gone##*/}" "$gone" 2> /dev/null
+          fi
+          [ ! -d "$gone" ] || rmdir "$gone" 2> /dev/null
+          echo "controller-run.sh: a session is still at work (another run takes its lock over now): this run woke no other" >&2
+          return 11
+        fi
+      fi
+      mkdir "$lock.taking" 2> /dev/null \
         || { echo "controller-run.sh: a session is still at work (another run takes its lock over now): this run woke no other" >&2; return 11; }
     fi
     if lock_held "$lock" || ! { rm -rf "$lock" && mkdir "$lock"; }; then
