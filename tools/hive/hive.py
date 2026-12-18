@@ -6127,6 +6127,8 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
             # (a version whose judgement the run's whole judging time cannot hold would wait at the head of every run)
             log(f"{entry['sha'][:12]}: the judge its deal was dealt under ({version['id']}) may take {own} s, more than the run's whole "
                 "time for judging: the deal ends at no cost")
+            if started is not None:
+                started.append(commit)  # (answered as every candidate begun is)
             return keep(commit, dict(stale))
         if not state["down"] and deadline is not None and time.monotonic() + own > deadline:
             state["down"] = True

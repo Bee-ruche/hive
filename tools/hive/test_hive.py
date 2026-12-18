@@ -16714,15 +16714,15 @@ class TestTheSettingsList(unittest.TestCase):
         self.assertEqual((hive.JUDGING_SECONDS_LEAST, self.settings["limits.judging_seconds"]["least"]),
                          (hive.JUDGEMENT_SECONDS_LEAST + hive.JUDGING_OVERHEAD,) * 2)
         default = self.settings["judge.timeout_seconds"]["default"]
-        for judging, timeout, loads in ((default + 60, None, True), (default + 59, None, False), (1800, None, False), (1800, 1740, True),
-                                        (1800, 1741, False), (240, 180, True), (239, 180, False), (14400, 3600, True)):
+        for judging, timeout, loads in ((default + 60, None, True), (default + 59, None, False), (2000, None, False), (2000, 1940, True),
+                                        (2000, 1941, False), (240, 180, True), (239, 180, False), (14400, 3600, True)):
             with self.subTest(judging=judging, timeout=timeout):
                 file = self.laid(self.MINIMAL, "limits.judging_seconds", judging)
                 self.assertEqual(self.loads(file if timeout is None else self.laid(file, "judge.timeout_seconds", timeout)), loads)
-        with self.assertRaisesRegex(hive.HiveError, r"limits\.judging_seconds: 1800 s cannot hold one judgement \(judge\.timeout_seconds, 3600 s by "
+        with self.assertRaisesRegex(hive.HiveError, r"limits\.judging_seconds: 2000 s cannot hold one judgement \(judge\.timeout_seconds, 3600 s by "
                                                     r"default\) and the 60 s the judging takes before it, so no candidate would ever be judged: "
                                                     r"3660 at least, or judge\.timeout_seconds lower"):
-            self.load(self.laid(self.MINIMAL, "limits.judging_seconds", 1800))
+            self.load(self.laid(self.MINIMAL, "limits.judging_seconds", 2000))
         for path in (folder / hive.PROJECT_FILE for folder in example_projects()):
             config = hive.load_config(path)
             self.assertGreaterEqual(config["limits"]["judging_seconds"],
@@ -22560,6 +22560,26 @@ class TestJudgeVersions(Base):
         self.assertIsNone(ledger.standing(self.alice.id, hive.now(), config)[1], "no wait")
         self.assertEqual(judge_by_rule.seen, [], "no judgement spent on it")
 
+    def test_an_older_judge_whose_own_time_the_whole_judging_cannot_hold_ends_its_deal_at_no_cost(self):
+        """A deal under a version whose judgement may take longer than the current settings' whole judging time could
+        never be started: it ends at no cost (judge_retired), with no judgement spent, and the current judge goes on."""
+        self.alice.ready()
+        self.go()
+        first = self.deal_of(self.alice)
+        self.w.set_config({"limits": {"judging_seconds": 1200}, "judge": {**JUDGE, "timeout_seconds": 700}})  # (version 1: 3600 s)
+        self.bob.ready()
+        self.alice.attempt(first["task"], first["at"])
+        result = self.one(self.go())
+        self.assertEqual((result["result"], result["reason"]), ("refused", "judge_retired"))
+        config, _, ledger = self.w.load()
+        self.assertIsNone(ledger.standing(self.alice.id, hive.now(), config)[1], "no wait")
+        self.assertEqual(judge_by_rule.seen, [], "no judgement spent on it")
+        second = self.deal_of(self.bob)
+        self.assertNotEqual(second["judge"]["id"], first["judge"]["id"])
+        self.bob.attempt(second["task"], second["at"])
+        outcome = [o for o in self.go() if o["member_id"] == self.bob.id][0]
+        self.assertEqual((outcome["result"], outcome["judged_by"]), ("accepted", second["judge"]["id"]), "the current judge judges on")
+
     def test_an_older_versions_settings_that_leave_its_judge_no_time_are_not_read(self):
         """A version named from settings that gave a judgement less than the least (120 s: its judge had 1 s and failed on
         the tip itself) is read no more: its settings do not load, so its judge is not made and its deals end at no cost
@@ -23028,10 +23048,10 @@ class TestTheDoctor(Base):
                                                                                "(Bee-ruche/toy), and no other")]))
         self.published_file(hive.PROJECT_FILE, json.dumps({**CONFIG, "published": "main", "branch": "hive"}))
         self.assertEqual(self.word(self.doctor()[1], "settings"), "WRONG", "a file that names another branch than the one published")
-        self.published_file(hive.PROJECT_FILE, json.dumps({**CONFIG, "limits": {**CONFIG.get("limits", {}), "judging_seconds": 1800}}))
+        self.published_file(hive.PROJECT_FILE, json.dumps({**CONFIG, "limits": {**CONFIG.get("limits", {}), "judging_seconds": 2000}}))
         code, lines = self.doctor()
         self.assertEqual(code, 1)
-        self.assertRegex(self.text(lines, "settings"), r"^hive/project\.json: limits\.judging_seconds: 1800 s cannot hold one judgement ",
+        self.assertRegex(self.text(lines, "settings"), r"^hive/project\.json: limits\.judging_seconds: 2000 s cannot hold one judgement ",
                          "a judging time that would judge nothing, said by the doctor")
 
     def test_settings_that_do_not_load_leave_every_check_that_needs_them_said(self):
@@ -23440,8 +23460,8 @@ class TestTheDoctor(Base):
         self.published_file(self.CALLER, self.caller())
         step = lambda name: re.sub(r"      - name: " + re.escape(name) + r".*?(?=      - name: |\Z)", "", reference, flags=re.S)  # noqa: E731
         added = lambda text: reference + text  # noqa: E731
-        loose = reference.replace("          set -euo pipefail\n          mkdir tip\n", "          mkdir tip\n")
-        at = loose.split("\n").index("          mkdir tip")
+        loose = reference.replace("          set -euo pipefail\n          mkdir tip plain\n", "          mkdir tip plain\n")
+        at = loose.split("\n").index("          mkdir tip plain")
         for content, words in ((loose, f"set -euo pipefail is not the first line of the step at line(s) {at}, as the reference begins"),
                                (reference.replace("set -euo pipefail\n          mkdir", "set -eo pipefail\n          mkdir"), "is not the first line"),
                                (reference.replace("set -euo pipefail\n          mkdir", "set -Eeuo pipefail\n          mkdir"), None),
@@ -23495,8 +23515,8 @@ class TestTheDoctor(Base):
         self.published_file("bee/judge/known-failure/lib.c", "int broken(void) { return 1; }\n")
         self.published_file("bee/judge/known-failure.reason", "the build fails\n")
         reference = self.reference_check()
-        loose = reference.replace("          set -euo pipefail\n          mkdir tip\n", "          mkdir tip\n")
-        at = loose.split("\n").index("          mkdir tip")
+        loose = reference.replace("          set -euo pipefail\n          mkdir tip plain\n", "          mkdir tip plain\n")
+        at = loose.split("\n").index("          mkdir tip plain")
         strict = (f"set -euo pipefail is not the first line of the step at line(s) {at}, as the reference begins every step that runs more than "
                   "one command: a failure there may not fail the job")
         self.assertEqual(sorted(hive.JUDGE_CHECK_RULES), ["compared", "known", "known_held", "let_pass", "steps", "strict"])
@@ -23508,8 +23528,8 @@ class TestTheDoctor(Base):
                          f"judge's folder, a change of the judge ({hive.CHANGING_JUDGE})")], "pinned at a hive that reads the rule: as before")
         # The project pinned at an older hive, whose tools/hive/hive.py reads none of these rules.
         self.published_file(self.CALLER, self.caller(self.old_pin))
-        self.published_file(self.JUDGE_CHECK, self.reference_check(self.old_pin).replace("          set -euo pipefail\n          mkdir tip\n",
-                                                                                          "          mkdir tip\n"))
+        self.published_file(self.JUDGE_CHECK, self.reference_check(self.old_pin).replace("          set -euo pipefail\n          mkdir tip plain\n",
+                                                                                          "          mkdir tip plain\n"))
         code, lines = self.doctor()
         self.assertEqual(self.said(lines, "judge-check"), [("NOTE", f"{self.JUDGE_CHECK}: rules of a newer hive than the one the project pins "
                          f"({self.old_pin}), which does not read them: {strict}. Nothing is wrong for that pin: take them when it moves (the "
@@ -32029,30 +32049,30 @@ class TestTheJudgingTimeOfEachVersion(unittest.TestCase):
 
     class Versions:
         """Judges as the judging step reads them: the current version « new », and an older one per candidate (its sha's
-        first letter: « o » older with 900 s, « h » older with 3600 s)."""
+        first letter: « o » older with 800 s, « h » older with 2400 s)."""
         current = {"id": "new"}
 
         def is_current(self, version):
             return version is None or version["id"] == "new"
 
         def versions(self, entry):
-            timeout = {"o": 900, "h": 3600}.get(entry["sha"][0])
+            timeout = {"o": 800, "h": 2400}.get(entry["sha"][0])
             return ({"id": "new"}, False, {"metrics": []}) if timeout is None else ({"id": f"old{timeout}"}, False, {"metrics": [], "timeout_seconds": timeout})
 
         def of(self, version):
-            return (None, self.versions({"sha": {"new": "n", "old900": "o", "old3600": "h"}[version["id"]]})[2], None, {})
+            return (None, self.versions({"sha": {"new": "n", "old800": "o", "old2400": "h"}[version["id"]]})[2], None, {})
 
     def setUp(self):
         self.work = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
 
     def judge(self, shas, starts):
-        """The verdicts of a judging of 1000 s whose current judge takes 600, each candidate asked at its instant (`starts`,
+        """The verdicts of a judging of 1000 s whose current judge takes 500, each candidate asked at its instant (`starts`,
         on the monotonic clock, from 0): {sha: its answer, or None when it was not asked}."""
         clock, verdicts = [0.0], {}
         with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(hive, "judge_trees", return_value={"code": 0, "report": {}}), mock.patch("sys.stderr"):
-            verdict_of = hive.judging(None, None, self.work, verdicts, [], deadline=1000, longest=600, judges=self.Versions())
+            verdict_of = hive.judging(None, None, self.work, verdicts, [], deadline=1000, longest=500, judges=self.Versions())
             answers = {}
             for sha, at in zip(shas, starts):
                 clock[0] = at
@@ -32060,10 +32080,10 @@ class TestTheJudgingTimeOfEachVersion(unittest.TestCase):
         return answers
 
     def test_an_older_judge_is_started_only_where_its_own_time_fits(self):
-        self.assertEqual(self.judge(["o1"], [0]), {"o1": {"code": 0, "report": {}}}, "900 s from 0: within the 1000")
-        self.assertEqual(self.judge(["o1", "n1"], [200, 200]), {"o1": None, "n1": None},
-                         "900 s from 200 ends after the 1000, though the current judge's 600 would not: nothing more this run")
-        self.assertEqual(self.judge(["n1"], [200]), {"n1": {"code": 0, "report": {}}})
+        self.assertEqual(self.judge(["o1"], [0]), {"o1": {"code": 0, "report": {}}}, "800 s from 0: within the 1000")
+        self.assertEqual(self.judge(["o1", "n1"], [300, 300]), {"o1": None, "n1": None},
+                         "800 s from 300 ends after the 1000, though the current judge's 500 would not: nothing more this run")
+        self.assertEqual(self.judge(["n1"], [300]), {"n1": {"code": 0, "report": {}}})
 
     def test_a_version_whose_judgement_the_whole_time_cannot_hold_ends_its_deal_at_no_cost(self):
         self.assertEqual(self.judge(["h1", "n1"], [0, 0]), {"h1": {"code": 2, "stale": True}, "n1": {"code": 0, "report": {}}})

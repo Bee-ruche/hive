@@ -456,8 +456,9 @@ release`). The word is kept in
 hour alone, then the check runs again; a `cannot` the session told the person of, which due then names `HELD`, is run
 again all the same once its hour is over, or at once against another published tip, and a word that is then a pass
 or a fail names the item `DUE` again in that very tick and wakes the session; one told item so at most in a tick),
-all of it forgotten when the digest changes. No session runs the check or relays its word: a session reads the `NOTE
-check` line of the `.out`.
+all of it forgotten when the digest changes. (So an item told after a `cannot` and before a change of the config or
+the check stays `HELD`: `controller.sh retry <owner/name> <key>` wakes it.) No session runs the check or relays its
+word: a session reads the `NOTE check` line of the `.out`.
 
 **The skeleton.** [`tools/hive/private-check.sh`](../tools/hive/private-check.sh) keeps that contract. It is one
 self-contained file in two parts.
