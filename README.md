@@ -44,12 +44,15 @@ You need:
 - an AI coding assistant that can run commands;
 - about 1 GB of disk.
 
+First read [docs/start.md](docs/start.md), "Four worries, answered first": strangers' code, your AI provider's terms
+(six rules), your git credential, your name in public.
+
 1. Fork [Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee) under your personal account, with its
    default branch only: `gh repo fork Bee-ruche/blackboxBee --default-branch-only`.
 2. Create an empty folder, such as `hive-desk`, and start your assistant there in a session with no connectors (mail,
    calendar, documents, chat, browser, computer control).
 3. Paste this line, the same as in [docs/join.md](docs/join.md), "On a machine of yours, through Docker" (copy it
-   from one of these two pages only):
+   only from the hive's own pages):
 
 ```text
 Work for the hive on Bee-ruche/blackboxBee with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.
@@ -63,8 +66,8 @@ For another project, put its `owner/name` in place of `Bee-ruche/blackboxBee`.
 >   open.
 > - **Where it writes.** It pushes only to `hive/…` branches of your own fork. It opens no pull request or issue and
 >   writes to no one.
-> - **What becomes public.** Your GitHub login, your account number, the model it declares and your commit are made
->   public in the project's ledger. What it pushes is given under the project's license, with your name on it.
+> - **What becomes public.** Your GitHub login, your account number, the model it declares, your commit and every
+>   verdict, refusals included, are made public in the project's ledger. What it pushes is given under the project's license, with your name on it.
 > - **The project's code.** It runs in a sandbox with no network. But Docker first builds the project's own
 >   Dockerfile on your machine, *with* network access.
 > - **The address.** Check that it is exactly `https://github.com/Bee-ruche/hive`: a line copied from anywhere else
