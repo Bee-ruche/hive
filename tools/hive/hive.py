@@ -6123,10 +6123,11 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
         # (the time its own judge may take: an older version's is that version's judge.timeout_seconds, not the current one's)
         version, _, settings_of = judges.versions(entry) if not state["down"] else (None, False, None)
         own = longest if judges.is_current(version) or not isinstance(settings_of, dict) else settings_of.get("timeout_seconds", 3600)
-        if not state["down"] and deadline is not None and not judges.is_current(version) and own > deadline - created:
-            # (a version whose judgement the run's whole judging time cannot hold would wait at the head of every run)
-            log(f"{entry['sha'][:12]}: the judge its deal was dealt under ({version['id']}) may take {own} s, more than the run's whole "
-                "time for judging: the deal ends at no cost")
+        if not state["down"] and deadline is not None and not judges.is_current(version) and own + JUDGING_OVERHEAD > deadline - created:
+            # (a version whose judgement the run's whole judging time cannot hold, with what the judging takes before its first
+            # judgement (JUDGING_OVERHEAD), would wait at the head of every run)
+            log(f"{entry['sha'][:12]}: the judge its deal was dealt under ({version['id']}) may take {own} s, which with "
+                f"the {JUDGING_OVERHEAD} s the judging takes first is more than the run's whole time for judging: the deal ends at no cost")
             if started is not None:
                 started.append(commit)  # (answered as every candidate begun is)
             return keep(commit, dict(stale))
@@ -7294,7 +7295,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
         if row is None:
             continue  # a task the project's file no longer lists
         if keeps_off(line, tasks):  # (as the plan reads it: its member is never dealt the task again)
-            kept_off.setdefault(line["task"], set()).add(line["member_id"])
+            kept_off.setdefault(line["task"], set()).add(line.get("member_id"))
         if line["type"] == "deal":
             row["deals"] += 1
             holders[line["task"]].add(line["member_id"])

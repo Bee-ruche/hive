@@ -686,6 +686,9 @@ class TestThePage(Case):
         with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "bad value\n"}), contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertEqual(home.main(["--out", str(out), "--registry", str(self.registry)]), 2)
         self.assertNotIn("bad value", said.getvalue())
+        long = "ghs_" + "a1B2-c3D4_e5.F6" * 34  # (a stateless installation token, as the Actions token is since 2026: about 520 characters)
+        self.assertTrue(listing.TOKEN.match(long), "the Actions token of 2026 is a token's shape")
+        self.assertFalse(listing.TOKEN.match("x" * 4097))
 
     def test_the_command_line_writes_one_file(self):
         out = Path(self.tmp.name) / "out"
