@@ -21,9 +21,9 @@ import time
 from reading import JudgeError, MachineFailure, Refusal, clean, copy_out, log, plain
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# A control group namespace of its own for every container, whatever the daemon's default (private under cgroup v2, the
-# host's under v1): /sys/fs/cgroup is the container's own group (the proof judge reads its memory.events there, proof/run.py
-# WATCH), and nothing of the host's groups shows.
+# A control group namespace of its own for every container (`--cgroupns`, Docker 20.10 or later), whatever the daemon's
+# default (private under cgroup v2, the host's under v1): /sys/fs/cgroup is the container's own group (the proof judge
+# reads its memory.events there, proof/run.py WATCH), and nothing of the host's groups shows.
 ISOLATION = ["--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
              "--user", "65534:65534", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", "-e", "HOME=/tmp", "-e", "LC_ALL=C", "--hostname", "judge",
              "--cgroupns", "private"]

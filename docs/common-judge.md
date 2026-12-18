@@ -113,8 +113,9 @@ constructs, in their symbols, sections, instructions and bytes. Neither bounds w
 function reached through an address computed at run time leaves no name and,
 when no instruction or byte of the kinds above shows, no suspect. A count of suspects of 0 (`suspects == 0` in a project's
 `judge.require`) says that the analysis saw none of these constructs, not that the code calls none of these functions.
-What bounds the code at run time is the container (no network, read-only, no privilege, user 65534, two processes, the
-kernel's clock and Valgrind's count read outside it: chrono.c), and the outputs, which are checked whatever the code did.
+What bounds the code at run time is the container (no network, read-only, no privilege, user 65534, two processes, a
+control group namespace of its own, which needs Docker 20.10 or later (`--cgroupns`), the kernel's clock and Valgrind's
+count read outside it: chrono.c), and the outputs, which are checked whatever the code did.
 Nor can the analysis tell the flags a memory mapping is asked with (memory both writable and executable, made at run time,
 is not seen; in the linked program's own segments it is, `segment_wx`).
 
@@ -153,8 +154,10 @@ timed outputs (the toy's ratio); it replaces the value `fixed()` reads on verifi
 `judge.verification.inputs_apart` (the inputs run again apart, in all), `instructions_without_apart` (instruction-count
 scenarios that got none); `judge.scenarios.steps` records them as the steps `apart` and `instructions_apart`. Since ruche-0117, the byte-for-byte check wants a comparable output in each scenario of the side, and
 a fixed metric that no scenario returns, read on verification alone, is named in `fixed_without_measurement`, marked
-`verification_only` in `metrics` and never `beyond_noise` nor `degradation_beyond_noise`: its value is the same at every repetition (unless the plugin
-declares it exact: "Exact figures", below).
+`verification_only` in `metrics` and never `beyond_noise` nor `degradation_beyond_noise`: its value is the same at
+every repetition (unless the plugin declares it exact: "Exact figures", below). Such a figure, not declared exact, thus
+never gives `worse_<figure>` 1 (it once could, its one value copied into every repetition): a project that guards it
+with a requirement such as `worse_<figure>` at most 0 declares it EXACT, or has a scenario return it.
 
 **State kept from one case to the next.** When the harness plays a scripted sequence of cases in one process (games,
 sessions, a list of inputs), a candidate that keeps state from one case to the next (a static, a cache, a counter) can give
