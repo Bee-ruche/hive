@@ -180,7 +180,12 @@ given as `! <command>`: they go to the architect's own terminal, always. A comma
 `settings.sh`, `controller.sh set`) is said to be typed « in a terminal of yours, not in this session », and its yes
 too: a yes written in this conversation is no yes there. You never type, relay or pipe that yes, never run such a script
 in a terminal of your own making (a pseudo-terminal, `script`, `expect`), never read `settings.sh` or `launch.sh` into a
-shell (`.` or `source`), and never set `launch_yes`: their yes is the person's alone. For an architect on Windows whose hive runs in WSL, give it
+shell (`.` or `source`), and never set `launch_yes`: their yes is the person's alone. **WSL from inside, or Windows' PowerShell: ask, never assume.** On Windows with
+the hive in WSL, WSL's signs (`WSL_DISTRO_NAME`, `/proc/sys/fs/binfmt_misc/WSLInterop`) say where the hive runs, never
+which terminals the person opens. Ask once, in plain words, unless they said it already (« Sur ce PC, ouvrez-vous aussi
+Windows PowerShell, ou seulement le terminal Ubuntu ? »). A person who works inside Linux alone (WSL's terminal, Ubuntu's)
+gets every command in its bash form, for that terminal, and never hears of PowerShell or of the Task Scheduler. For an
+architect on Windows whose hive runs in WSL and who types in Windows' PowerShell, give it
 also in PowerShell's form, the command between single quotes (PowerShell then changes nothing in it, `$` and `~`
 included): `wsl -d <distribution> -- bash -lc '<the command>'`, the distribution's name as `wsl -l -q` lists it. That form
 holds for a command with no quote of either kind and nothing but printable ASCII (Windows PowerShell 5.1 mangles quotes
@@ -755,7 +760,8 @@ the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the n
   privileged container, no `docker run` as the machine's root, no other way to a root the account was not given, as a
   proposal of yours or a command you run. The way is the machine's owner's, in their own terminal: on a WSL
   distribution, the Windows account that holds it opens a root shell there itself (`wsl -d <distribution> -u root`, in
-  their PowerShell) and writes the same rule by the same three commands, with no `sudo` before them in that root shell
+  their PowerShell; for one who works in WSL's terminal alone, `wsl.exe -d <distribution> -u root` typed there, where WSL
+  may start Windows' programs) and writes the same rule by the same three commands, with no `sudo` before them in that root shell
   (`printf … | tee /etc/sudoers.d/.hive-mount.new > /dev/null`, `visudo -c -f /etc/sudoers.d/.hive-mount.new`, then
   `install -m 0440 /etc/sudoers.d/.hive-mount.new /etc/sudoers.d/hive-mount && rm /etc/sudoers.d/.hive-mount.new`),
   installing `sudo` first, where the system has none; on a machine someone else
@@ -1345,7 +1351,8 @@ A system change (a cron line, a scheduled task of Windows, a launchd agent) is t
 install it.
 
 1. **The machine.** Say what you find, and check each value live:
-   - the system and the shell (Git Bash on Windows, Terminal on macOS, a Linux shell);
+   - the system and the shell (Git Bash on Windows, Terminal on macOS, a Linux shell; on Windows with the hive in WSL,
+     whether the person works in WSL's terminal alone or also in Windows' PowerShell: asked, never assumed, step 5);
    - `gh`: its whole path (`command -v gh`), the account it answers as (`gh api user --jq .login`), and, where the
      architect keeps a second account on this machine, the config folder (`GH_CONFIG_DIR`) whose active account is the
      project's publisher;
@@ -1468,16 +1475,26 @@ install it.
    CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY claude auth status --text`, which says whether the sign-in holds without
    those variables (`docs/controller.md`, "The AI signed in, for the scheduler").
 
-   **On Windows with the hive in WSL** (a person whose terminals are WSL's alone), choose for them: the Task Scheduler's
-   entry that wakes the distribution at each tick, given whole as `docs/controller.md`, "The schedule", gives it (its
-   PowerShell block, the distribution, the project, the digest and the pace filled in), to type in Windows' own PowerShell,
-   never in a WSL terminal: say how to open it (the Start menu, « PowerShell », then « Windows PowerShell »). Cron in WSL
-   only where they keep WSL awake anyway (a terminal of it left open, or `vmIdleTimeout=-1` in their `.wslconfig`). Say
-   what stops the controller: Windows asleep or off, their signing out of Windows, and WSL shut down (`wsl --shutdown`, an
-   update), the next tick starting it again; under cron, WSL stopped when idle too. The watchdog's issue tells them when an
-   item stays due past `alarm_hours`. That Task Scheduler entry has not been tried for real yet (the trials' WSL
-   controllers ran under cron, WSL kept awake): say so to them, and that the supervised tick (step 7) is its test;
-   where it fails there, cron in WSL with WSL kept awake is the way that was tried.
+   **On Windows with the hive in WSL, two cases**, told apart by your one question ("Commands the architect types": which
+   terminals they open), never by WSL's signs, which say where the hive runs, not how the person works:
+   - **They work inside Linux alone** (WSL's terminal, Ubuntu's; no PowerShell): cron, in that terminal, the entry
+     `controller.sh set` prints, and not a word of PowerShell or of the Task Scheduler (a simulated trial of 17 December
+     2026: a person with Linux terminals alone was given both, of no use to her). Say what keeps it ticking: cron running
+     in the distribution (`controller.sh set` says whether it does; `sudo service cron start`, or systemd turned on in
+     `/etc/wsl.conf`), and WSL awake, which Windows stops after a while with no terminal of it open: a terminal of it left
+     open, or WSL's idle stop turned off (`vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, seen from
+     WSL as `/mnt/c/Users/<their Windows name>/.wslconfig`, read when WSL starts again; it keeps WSL's memory taken).
+     That is the way the trials' WSL controllers ran.
+   - **They also use Windows' PowerShell**: offer, beside cron kept awake as above, the Task Scheduler's entry that wakes
+     the distribution at each tick, given whole as `docs/controller.md`, "The schedule", gives it (its PowerShell block,
+     the distribution, the project, the digest and the pace filled in), to type in Windows' own PowerShell, never in a WSL
+     terminal: say how to open it (the Start menu, « PowerShell », then « Windows PowerShell »). That Task Scheduler entry
+     has not been tried for real yet: say so to them, and that the supervised tick (step 7) is its test; where it fails
+     there, cron in WSL with WSL kept awake is the way that was tried.
+
+   Either way, say what stops the controller: Windows asleep or off, their signing out of Windows, and WSL shut down
+   (`wsl --shutdown`, an update), the next tick starting it again; under cron, WSL stopped when idle too. The watchdog's
+   issue tells them when an item stays due past `alarm_hours`.
 
    Say what each costs: no model call when quiet in the first, one short session a tick in the second; and, for both,
    the image's build (a few minutes and about a gigabyte of disk, once per hive commit), a container of the config's

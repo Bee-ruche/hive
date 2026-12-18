@@ -169,7 +169,7 @@ entry() {
     if pgrep -x cron > /dev/null 2>&1 || pgrep -x crond > /dev/null 2>&1; then echo "cron runs on this machine."
     else echo "cron does not seem to run on this machine, and the entry ticks only where it does: start it (sudo service cron start; with systemd: sudo systemctl enable --now cron)."; fi
   fi
-  [ -z "$wsl" ] || echo "in WSL, cron ticks only while the distribution is awake (a terminal of it left open, or vmIdleTimeout=-1 in .wslconfig); or Windows' Task Scheduler entry that wakes it at each tick, not tried for real yet (docs/controller.md, \"The schedule\")."
+  [ -z "$wsl" ] || echo "in WSL, cron ticks only while the distribution is awake (a terminal of it left open, or vmIdleTimeout=-1 in the Windows user's .wslconfig, read when WSL starts again); only for a person who also uses Windows' PowerShell, a Task Scheduler entry that wakes it at each tick, not tried for real yet (docs/controller.md, \"The schedule\")."
   return 0
 }
 

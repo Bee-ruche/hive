@@ -202,7 +202,11 @@ Windows user's `.wslconfig`, `[wsl2]` then `vmIdleTimeout=-1`, which keeps WSL's
 memory), or schedule the entry with Windows' Task Scheduler as `wsl -d <distribution> -- bash -lc '<the entry's
 command>'`, which wakes the distribution at each tick. A controller that works in WSL on purpose says so in its entry,
 `HIVE_IN_WSL=yes` before the command (the cutter's script refuses WSL's bash otherwise, which a scheduler may start by
-mistake). For a person whose terminals are WSL's alone, the bootstrap gives the Task Scheduler's entry, whole, to type
+mistake). Which of the two is the person's is asked, never read from WSL's signs, which say where the hive runs and
+not which terminals the person opens: a person who works inside Linux alone (WSL's terminal) gets cron there, and
+what keeps WSL awake, with no word of PowerShell (a simulated trial of 17 December 2026: the Task Scheduler's text was
+of no use to a person with Linux terminals alone). For a person who also uses Windows' PowerShell, the bootstrap may
+give the Task Scheduler's entry, whole, to type
 in Windows' own PowerShell (the Start menu, « PowerShell », then « Windows PowerShell »; not a WSL terminal), the
 distribution as `wsl -l -q` lists it, and `--path <folder>` added after the digest where a login shell of the
 distribution lacks the folder of `docker` or of the AI:

@@ -19991,15 +19991,23 @@ class TestTheArchitectsGuide(unittest.TestCase):
 
     def test_the_controllers_schedule_keeps_the_ais_sign_in_on_disk_and_chooses_for_wsl(self):
         """Simulated trials of 17 December 2026: the first cron tick's session said « Not logged in » (the sign-in lived only
-        in the shell's variable), and a person with WSL's terminals alone found the Task Scheduler's text of no use. The
-        guide says, before the entry, a sign-in kept on disk and no token anywhere; it chooses the WSL entry for the person,
-        given whole for Windows' own PowerShell, the entry's command word for word inside it."""
+        in the shell's variable), and a person with WSL's terminals alone found the Task Scheduler's text of no use (and
+        again on 18 December: an AI spoke of PowerShell to a person with Linux terminals alone). The guide says, before the
+        entry, a sign-in kept on disk and no token anywhere; it asks whether the person works inside WSL alone (cron there,
+        WSL kept awake, no word of PowerShell) or also in Windows' PowerShell (the WSL entry given whole for it, the entry's
+        command word for word inside it), never reading it from WSL's signs."""
         guide, controller = self.flat(".claude/skills/bee-architect/SKILL.md"), self.read("docs/controller.md")
         for said in ("**Before the entry is installed, the AI's own sign-in.**", "(for Claude, `claude auth login`; in WSL, inside the distribution)",
                      "never a token in an environment variable", "never a token written into the entry, a file of the project, the config or a log",
-                     "**On Windows with the hive in WSL**", "never in a WSL terminal: say how to open it (the Start menu, « PowerShell », then « Windows PowerShell »)",
-                     "Say what stops the controller"):
+                     "**On Windows with the hive in WSL, two cases**", "never in a WSL terminal: say how to open it (the Start menu, « PowerShell », then « Windows PowerShell »)",
+                     "Either way, say what stops the controller", "**WSL from inside, or Windows' PowerShell: ask, never assume.**",
+                     "**They work inside Linux alone** (WSL's terminal, Ubuntu's; no PowerShell): cron, in that terminal",
+                     "and not a word of PowerShell or of the Task Scheduler", "**They also use Windows' PowerShell**",
+                     "gets every command in its bash form, for that terminal, and never hears of PowerShell or of the Task Scheduler",
+                     "whether the person works in WSL's terminal alone or also in Windows' PowerShell: asked, never assumed"):
             self.assertIn(said, guide)
+        self.assertNotIn("(a person whose terminals are WSL's alone), choose for them: the Task Scheduler's", guide)
+        self.assertIn("a person who works inside Linux alone (WSL's terminal) gets cron there", " ".join(controller.split()))
         self.assertIn("**The AI signed in, for the scheduler.**", controller)
         block = re.search(r"```powershell\n(.*?)\n```", controller, re.S).group(1)
         entry = re.search(r"```bash\n(bash ~/\.hive/controller/hive/tools/hive/controller-run\.sh <owner/name> --digest <digest>)\n```", controller).group(1)
