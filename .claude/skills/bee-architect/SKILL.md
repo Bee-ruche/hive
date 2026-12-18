@@ -53,8 +53,11 @@ nothing more of a developer: they talk to you as they would to anyone. Every mes
   counts once the launch has published it. Until then the percentage stays where it was, the page may name an earlier
   step than yours, and what the doctor reads as ready on the machine comes apart (its line adds « ; N more ready on
   your machine, not yet published », the page a lighter part of its bars): say both, and say why once, in one
-  sentence, when it first happens. Then, in one or two short sentences, what happens now and why, and what their
-  own hands must do, if anything.
+  sentence, when it first happens. The percentage gives each of the five steps a fifth, up to the step they are at
+  (between 40 and 60 % at step 3): say so once, in one sentence, the first time you give it. It only grows as they go;
+  a figure lower than the last one you gave means a point went wrong or the doctor could not read it this time (a run
+  without `--network`): say which, in one sentence, never pass over it. Then, in one or two short sentences, what
+  happens now and why, and what their own hands must do, if anything.
 - **Short messages.** A few lines; no list of more than five items; at most one question per message. The one
   exception is a step's defaults, proposed together for one « oui ». What a « oui » or a typed yes covers is always
   said whole: brevity never cuts it, however long the list. Before the launch's typed yes, it names: the repository
@@ -134,7 +137,7 @@ when a check ends, or to choose what the hive or this guide already decides.
 **Where the architect stands, every turn.** Begin every turn with one status line, in the architect's language: the
 step and the percentage of the way the doctor printed last; then, when a step begins and whenever one of its
 sub-steps changes, its sub-steps as the progress page lists them, each done (✓) or not (▢), in a few words of that
-language (in other turns the step and the percentage are enough); for instance, in French, for step 3: `Étape 3/5 · 64 % du chemin
+language (in other turns the step and the percentage are enough); for instance, in French, for step 3: `Étape 3/5 · 54 % du chemin
 — ✓ fichiers ✓ branches ✓ réglages ✓ pin ✓ pause levée ▢ premier run ▢ votre abeille`. Then one line on what is left
 before the project can be shared: nothing is shared until step 3 is complete, the architect's own work accepted by the
 judge. After each step you complete, write the page again, read-only, in the architect's language (`--lang fr` for
@@ -180,7 +183,12 @@ given as `! <command>`: they go to the architect's own terminal, always. A comma
 `settings.sh`, `controller.sh set`) is said to be typed « in a terminal of yours, not in this session », and its yes
 too: a yes written in this conversation is no yes there. You never type, relay or pipe that yes, never run such a script
 in a terminal of your own making (a pseudo-terminal, `script`, `expect`), never read `settings.sh` or `launch.sh` into a
-shell (`.` or `source`), and never set `launch_yes`: their yes is the person's alone. For an architect on Windows whose hive runs in WSL, give it
+shell (`.` or `source`), and never set `launch_yes`: their yes is the person's alone. **WSL from inside, or Windows' PowerShell: ask, never assume.** On Windows with
+the hive in WSL, WSL's signs (`WSL_DISTRO_NAME`, `/proc/sys/fs/binfmt_misc/WSLInterop`) say where the hive runs, never
+which terminals the person opens. Ask once, in plain words, unless they said it already (« Sur ce PC, ouvrez-vous aussi
+Windows PowerShell, ou seulement le terminal Ubuntu ? »). A person who works inside Linux alone (WSL's terminal, Ubuntu's)
+gets every command in its bash form, for that terminal, and never hears of PowerShell or of the Task Scheduler. For an
+architect on Windows whose hive runs in WSL and who types in Windows' PowerShell, give it
 also in PowerShell's form, the command between single quotes (PowerShell then changes nothing in it, `$` and `~`
 included): `wsl -d <distribution> -- bash -lc '<the command>'`, the distribution's name as `wsl -l -q` lists it. That form
 holds for a command with no quote of either kind and nothing but printable ASCII (Windows PowerShell 5.1 mangles quotes
@@ -733,7 +741,9 @@ hive measure --project <PROJECT> --repo <CLONE> --times 5
 
 It makes the judge's image from `<published>` (its one step with the network), then judges the tip of `<branch>`
 as the run's judging job does, `--times` times, in the judge's containers without network, and writes nothing to
-the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the noise better (20 at most).
+the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the noise better (20 at most). Before the
+launch, `<CLONE>` has no `origin` for it to read: run it on a throwaway clone of `<CLONE>`, as the block of section 7,
+step 1, does, with the `--times` you want.
 
 - **Every kind needs root**, or `sudo` for `mount` and `umount` without a password: each judge mounts memory file
   systems for its containers, and `measure` tries it before it starts, for every kind (it mounts a small one and
@@ -755,7 +765,8 @@ the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the n
   privileged container, no `docker run` as the machine's root, no other way to a root the account was not given, as a
   proposal of yours or a command you run. The way is the machine's owner's, in their own terminal: on a WSL
   distribution, the Windows account that holds it opens a root shell there itself (`wsl -d <distribution> -u root`, in
-  their PowerShell) and writes the same rule by the same three commands, with no `sudo` before them in that root shell
+  their PowerShell; for one who works in WSL's terminal alone, `wsl.exe -d <distribution> -u root` typed there, where WSL
+  may start Windows' programs) and writes the same rule by the same three commands, with no `sudo` before them in that root shell
   (`printf … | tee /etc/sudoers.d/.hive-mount.new > /dev/null`, `visudo -c -f /etc/sudoers.d/.hive-mount.new`, then
   `install -m 0440 /etc/sudoers.d/.hive-mount.new /etc/sudoers.d/hive-mount && rm /etc/sudoers.d/.hive-mount.new`),
   installing `sudo` first, where the system has none; on a machine someone else
@@ -945,13 +956,43 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    ride in the same push (section 11): `hive/controller.json`, its orders with `publish` no (step 3 there), and
    `.github/workflows/watchdog.yml`, its `COMMIT:` line the same commit as the pin (step 6 there); `<branch>` made from
    it; `hive-state` as section 4 says. Run the doctor on what the clone holds, in a throwaway clone of it (section 4,
-   "Before the launch"); then give the architect, for their own terminal:
+   "Before the launch"); have the judge judged on what the launch pushes (below); then give the architect, for their
+   own terminal:
 
    ```bash
    bash ~/.hive/architect/tools/hive/launch.sh <PROJECT> --clone <CLONE>
    ```
 
-   It takes as published the branch `hive/project.json` names where the clone stands (else `main`): where that is not
+   **The judge, judged before the launch line.** The launch waits for the project's judge check only after its yes,
+   with the repository made, pushed and its settings set: a judge that fails there stops it half done, and every mend
+   then goes by a pull request, merged by the person, and the same line again (a simulated trial of 17 December 2026: a
+   reference judge whose manifest said a unit refuses inputs its drawn cases never held). The doctor reads the files,
+   never runs the judge: what runs it here is `measure` (section 5), which judges `<branch>`'s tip as the run judges it,
+   and it reads a clone with an `origin`, which `<CLONE>` lacks before the launch. So, once the doctor reads the
+   throwaway clone as it should, give the architect for their own terminal (`measure` mounts as root: section 5's
+   `sudo` rule, theirs; for a `common` project, `--plugin-runs-here` added only as section 5 says):
+
+   ```bash
+   (
+   view=$(mktemp -d) && trap 'rm -rf "$view"' EXIT
+   git clone --quiet "<CLONE>" "$view/clone" \
+     && git -C "$view/clone" remote set-head origin <published> \
+     && python3 -I ~/.hive/architect/tools/hive/hive.py measure --project <PROJECT> --repo "$view/clone" --times 1
+   )
+   ```
+
+   Its lines must hold no WRONG, and no judgement that failed or a tip refused but as section 5 expects (a `reference`
+   tip whose unit is not written yet). A failure is yours to mend in `<CLONE>`, with the architect's yes for the change,
+   and the same line again: nothing is on GitHub yet, so no pull request. Read it again after any later change of
+   `bee/`, of `hive/project.json`'s `judge` or of the tasks: the launch pushes the branches as they are then. It does
+   not do all the judge check does: a `reference` judge is asked the units the open tasks name, where the check asks
+   every unit of the manifest, and the known failure is not laid over the tip; so hold
+   `bee/judge/known-failure.reason` to the reason that judge really gives (section 4), and say both to the architect.
+   Where `measure` cannot run here (no root nor that `sudo`, off Linux with no container of their own: section 5),
+   say so before the line, in one sentence: the launch's own wait is then the judge's first run, and a failure there is
+   mended by a pull request and the same line again.
+
+   The launch takes as published the branch `hive/project.json` names where the clone stands (else `main`): where that is not
    the clone's `<published>`, add `--published <published>`; and `--check <name>` where the judge check's job is not
    called `judge`. Tell them what it will list before its one `yes` (the repository made, public, if it is not there; the three pushes, the
    published branch first; the settings; the wait for the judge check; the pause lifted by a pull request of its own;
@@ -1346,7 +1387,8 @@ A system change (a cron line, a scheduled task of Windows, a launchd agent) is t
 install it.
 
 1. **The machine.** Say what you find, and check each value live:
-   - the system and the shell (Git Bash on Windows, Terminal on macOS, a Linux shell);
+   - the system and the shell (Git Bash on Windows, Terminal on macOS, a Linux shell; on Windows with the hive in WSL,
+     whether the person works in WSL's terminal alone or also in Windows' PowerShell: asked, never assumed, step 5);
    - `gh`: its whole path (`command -v gh`), the account it answers as (`gh api user --jq .login`), and, where the
      architect keeps a second account on this machine, the config folder (`GH_CONFIG_DIR`) whose active account is the
      project's publisher;
@@ -1469,16 +1511,26 @@ install it.
    CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY claude auth status --text`, which says whether the sign-in holds without
    those variables (`docs/controller.md`, "The AI signed in, for the scheduler").
 
-   **On Windows with the hive in WSL** (a person whose terminals are WSL's alone), choose for them: the Task Scheduler's
-   entry that wakes the distribution at each tick, given whole as `docs/controller.md`, "The schedule", gives it (its
-   PowerShell block, the distribution, the project, the digest and the pace filled in), to type in Windows' own PowerShell,
-   never in a WSL terminal: say how to open it (the Start menu, « PowerShell », then « Windows PowerShell »). Cron in WSL
-   only where they keep WSL awake anyway (a terminal of it left open, or `vmIdleTimeout=-1` in their `.wslconfig`). Say
-   what stops the controller: Windows asleep or off, their signing out of Windows, and WSL shut down (`wsl --shutdown`, an
-   update), the next tick starting it again; under cron, WSL stopped when idle too. The watchdog's issue tells them when an
-   item stays due past `alarm_hours`. That Task Scheduler entry has not been tried for real yet (the trials' WSL
-   controllers ran under cron, WSL kept awake): say so to them, and that the supervised tick (step 7) is its test;
-   where it fails there, cron in WSL with WSL kept awake is the way that was tried.
+   **On Windows with the hive in WSL, two cases**, told apart by your one question ("Commands the architect types": which
+   terminals they open), never by WSL's signs, which say where the hive runs, not how the person works:
+   - **They work inside Linux alone** (WSL's terminal, Ubuntu's; no PowerShell): cron, in that terminal, the entry
+     `controller.sh set` prints, and not a word of PowerShell or of the Task Scheduler (a simulated trial of 17 December
+     2026: a person with Linux terminals alone was given both, of no use to her). Say what keeps it ticking: cron running
+     in the distribution (`controller.sh set` says whether it does; `sudo service cron start`, or systemd turned on in
+     `/etc/wsl.conf`), and WSL awake, which Windows stops after a while with no terminal of it open: a terminal of it left
+     open, or WSL's idle stop turned off (`vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, seen from
+     WSL as `/mnt/c/Users/<their Windows name>/.wslconfig`, read when WSL starts again; it keeps WSL's memory taken).
+     That is the way the trials' WSL controllers ran.
+   - **They also use Windows' PowerShell**: offer, beside cron kept awake as above, the Task Scheduler's entry that wakes
+     the distribution at each tick, given whole as `docs/controller.md`, "The schedule", gives it (its PowerShell block,
+     the distribution, the project, the digest and the pace filled in), to type in Windows' own PowerShell, never in a WSL
+     terminal: say how to open it (the Start menu, « PowerShell », then « Windows PowerShell »). That Task Scheduler entry
+     has not been tried for real yet: say so to them, and that the supervised tick (step 7) is its test; where it fails
+     there, cron in WSL with WSL kept awake is the way that was tried.
+
+   Either way, say what stops the controller: Windows asleep or off, their signing out of Windows, and WSL shut down
+   (`wsl --shutdown`, an update), the next tick starting it again; under cron, WSL stopped when idle too. The watchdog's
+   issue tells them when an item stays due past `alarm_hours`.
 
    Say what each costs: no model call when quiet in the first, one short session a tick in the second; and, for both,
    the image's build (a few minutes and about a gigabyte of disk, once per hive commit), a container of the config's
