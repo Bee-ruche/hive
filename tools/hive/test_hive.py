@@ -20297,7 +20297,9 @@ class TestTheArchitectsGuide(unittest.TestCase):
         launch pushes before it gives the launch line: measure, by the architect, on a throwaway clone of the clone (which
         has no origin before the launch), and says what it does not cover, and what is left where it cannot run."""
         guide, architect = self.flat(".claude/skills/bee-architect/SKILL.md"), self.flat("docs/architect.md")
-        for said in ("have the judge judged on what the launch pushes (below); then give the architect, for their own terminal:",
+        for said in ("have the judge judged on what the launch pushes (below); then give the architect, for their own terminal, the launch line below",
+                     "check that `git -C <CLONE> status --porcelain` prints nothing",
+                     "Where that fails, do not give the line", "Never propose section 5's `sudo` rule for this check",
                      "**The judge, judged before the launch line.**",
                      "&& python3 -I ~/.hive/architect/tools/hive/hive.py measure --project <PROJECT> --repo \"$view/clone\" --times 1",
                      "A failure is yours to mend in `<CLONE>`, with the architect's yes for the change, and the same line again: nothing is "
