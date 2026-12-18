@@ -176,42 +176,65 @@ else
 fi
 
 # ---- the sandbox's image: built, then asked, with no network, for the programs the tasks need -----------------------------
-# Docker with settings of the rehearsal's own, as the local bee's launcher gives a project's build (local.sh,
-# build_settings): no sign-in, credential helper or proxy of the user's (DOCKER_CONFIG, a folder of its own whose one
-# setting is where the user's plugins of docker lie, buildx among them), and the daemon the current context names
-# (DOCKER_HOST): every command below talks to that one daemon.
+# Docker as the local bee's launcher takes it for a project's build (local.sh, build_settings, project_builder): the daemon
+# of this machine's own (the current context's, unix:// or npipe:// alone), with settings of the rehearsal's own (no
+# sign-in, credential helper or proxy of the user's: DOCKER_CONFIG, a folder whose one setting is where the user's plugins
+# of docker lie, buildx among them); the image built in a builder of its own, in a container of Docker's bounded to 2
+# processors and 4 GiB (never the user's default builder), removed after; the program check run as local.sh runs a
+# sandbox (no network, read-only, no capability, no privilege gained, bounded processes and memory, under an init), in a
+# container named for this run, removed at its bound. Every name is this run's own: nothing of another's is touched.
 docker="$(command -v docker 2>/dev/null)" || docker=""
 host_path() { if command -v cygpath > /dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
-endpoint=""
+endpoint="" docker_why="no Docker answers on this machine"
 if [ -n "$docker" ]; then
   endpoint="$("$docker" context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)" || endpoint=""
-  case "$endpoint" in unix://*|npipe://*|tcp://*|ssh://*) ;; *) endpoint="" ;; esac
+  case "$endpoint" in
+    ""|unix://*|npipe://*) ;;
+    *) docker_why="Docker's current context names a daemon that is not this machine's own ($(shown "$endpoint"); only unix:// and npipe:// are taken, as the local bee's launcher takes them): switch to this machine's own context (docker context use default), then rehearse again"
+       docker="" ;;
+  esac
+fi
+dkcmd=()
+if [ -n "$docker" ]; then
   mkdir -p "$scratch/docker-config"
   plugins="\"$(host_path "$HOME/.docker/cli-plugins")\""
   case "$docker" in */resources/bin/docker|*/resources/bin/docker.exe) plugins="$plugins, \"$(host_path "${docker%/bin/docker*}/cli-plugins")\"" ;; esac
   case "$plugins" in *\\*|*[[:cntrl:]]*) plugins="" ;; esac
   printf '{"cliPluginsExtraDirs": [%s]}\n' "$plugins" > "$scratch/docker-config/config.json"
+  dkcmd=(env "DOCKER_CONFIG=$(host_path "$scratch/docker-config")")
+  [ -z "$endpoint" ] || dkcmd+=("DOCKER_HOST=$endpoint")
+  dkcmd+=("$docker")
 fi
-dk() { env DOCKER_CONFIG="$(host_path "$scratch/docker-config")" ${endpoint:+DOCKER_HOST="$endpoint"} "$docker" "$@"; }
+dk() { "${dkcmd[@]}" "$@"; }
 docker_up=""
 [ -n "$docker" ] && dk info > /dev/null 2>&1 && docker_up=1
-built=""
-trap '[ -z "$built" ] || dk image rm -f "$built" > /dev/null 2>&1; rm -rf "$scratch"' EXIT
+unique="$$-$(date +%s)-$RANDOM"
+built="" builder="" running=""
+leave() {
+  [ -z "$running" ] || dk rm -f "$running" > /dev/null 2>&1
+  [ -z "$built" ] || dk image rm -f "$built" > /dev/null 2>&1
+  [ -z "$builder" ] || dk buildx rm "$builder" > /dev/null 2>&1
+  running="" built="" builder=""
+}
+trap 'leave; rm -rf "$scratch"' EXIT
 if [ "$dockerfile" = ok ]; then
   if [ -z "$docker_up" ]; then
-    say CANNOT "sandbox: no Docker answers on this machine: the sandbox's image is not built here (the local bee builds it on the person's machine)"
+    say CANNOT "sandbox: $docker_why: the sandbox's image is not built here (the local bee builds it on the person's machine)"
   else
     context="$scratch/sandbox"
     mkdir -p "$context"
     gitc archive --format=tar "$local_B" bee/sandbox 2> /dev/null | tar -x -C "$context" 2> /dev/null
-    tag="hive-rehearse-sandbox:$(printf '%s' "$project" | tr 'A-Z' 'a-z' | cksum | cut -d ' ' -f 1)"
+    tag="hive-rehearse-sandbox:$unique"
     if [ ! -f "$context/bee/sandbox/Dockerfile" ]; then
       say CANNOT "sandbox: bee/sandbox could not be taken from $branch"
+    elif ! bounded_run 300 "${dkcmd[@]}" buildx create --name "hive-rehearse-$unique" --driver docker-container --driver-opt memory=4g \
+           --driver-opt memory-swap=4g --driver-opt cpu-period=100000 --driver-opt cpu-quota=200000 > "$scratch/builder" 2>&1; then
+      say CANNOT "sandbox: no builder of the rehearsal's own could be made here (docker buildx create --driver docker-container, bounded: $(last_lines "$scratch/builder")): the image is not built here, never in Docker's default builder; it is built at the launch, on each bee's machine"
     else
-      echo "  (building the sandbox's image from bee/sandbox/Dockerfile, with network, as a bee's machine builds it: 30 minutes at most)"
+      builder="hive-rehearse-$unique"
+      echo "  (building the sandbox's image from bee/sandbox/Dockerfile, with network, in a builder of its own, as a bee's machine builds it: 30 minutes at most)"
       built="$tag" code=0
-      bounded_run 1800 env DOCKER_CONFIG="$(host_path "$scratch/docker-config")" ${endpoint:+DOCKER_HOST="$endpoint"} "$docker" build --quiet -t "$tag" \
-        "$(host_path "$context/bee/sandbox")" > "$scratch/build" 2>&1 || code=$?
+      bounded_run 1800 "${dkcmd[@]}" buildx build --builder "$builder" --load --quiet -t "$tag" "$(host_path "$context/bee/sandbox")" > "$scratch/build" 2>&1 || code=$?
       if [ "$code" -ne 0 ]; then
         # (a step of the recipe that failed, or an image it names that is not there, is the recipe's; anything else, this
         # machine's: Docker's builder missing, a build cut at its bound, the network gone, a registry that did not answer)
@@ -223,12 +246,16 @@ if [ "$dockerfile" = ok ]; then
         fi
       else
         # (each group: one of its programs at least; sh runs the asking, every project's check being a sh script)
+        running="hive-rehearse-$unique" code=0
         # shellcheck disable=SC2086  # (one word each)
-        said="$(bounded_run 120 env DOCKER_CONFIG="$(host_path "$scratch/docker-config")" ${endpoint:+DOCKER_HOST="$endpoint"} "$docker" run --rm \
-          --network none --pull never --user 65534:65534 --entrypoint "" "$tag" sh -c \
+        said="$(bounded_run 120 "${dkcmd[@]}" run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 \
+          --cpus 2 --memory 2g --pull never --network none --user 65534:65534 --name "$running" --entrypoint "" "$tag" sh -c \
           'missing=""; for group do found=""; IFS="|"; for p in $group; do command -v "${p#+}" > /dev/null 2>&1 && found=1; done; unset IFS; [ -n "$found" ] || missing="$missing $group"; done; echo "missing:$missing"' \
-          sh $programs 2>&1)"
-        case "$said" in
+          sh $programs 2>&1)" || code=$?
+        dk rm -f "$running" > /dev/null 2>&1  # (gone already, --rm, unless its bound ended it first)
+        running=""
+        case "$code:$said" in
+          124:*) say CANNOT "sandbox: the image did not answer within 2 minutes which programs it holds: they are not asked here" ;;
           *missing:*)
             missing="$(printf '%s\n' "$said" | sed -n 's/^.*missing: *//p' | tail -n 1)"
             firm="" guessed=""
@@ -243,9 +270,8 @@ if [ "$dockerfile" = ok ]; then
           *) say WRONG "sandbox: the image of bee/sandbox/Dockerfile runs no sh as a user of no rights ($(shown "$(printf '%s' "$said" | tail -n 2 | tr '\n' ' ')")): every project's check is a sh script; give it a shell" ;;
         esac
       fi
-      dk image rm -f "$tag" > /dev/null 2>&1 || :
-      built=""
     fi
+    leave
   fi
 fi
 
@@ -256,7 +282,7 @@ not_here="the launch's wait for the judge check is then the judge's first run, a
 if [ -z "$python" ] || [ -z "$linux" ]; then
   say CANNOT "judge: the judge runs on Linux alone, with Python 3 and Docker: it is not run here; $not_here"
 elif [ -z "$docker_up" ]; then
-  say CANNOT "judge: no Docker answers on this machine: the judge is not run here; $not_here"
+  say CANNOT "judge: $docker_why: the judge is not run here; $not_here"
 elif [ "$kind" = common ] && [ -z "$plugin_here" ]; then
   say CANNOT "judge: the common judge loads the project's plug-in (bee/judge/project.py) in its own process, on this machine: once the architect has read it (the guide, section 5), rehearse again with --plugin-runs-here; $not_here"
 elif ! make_view; then

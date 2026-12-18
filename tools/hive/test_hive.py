@@ -40590,10 +40590,17 @@ config = os.environ.get("DOCKER_CONFIG")
 with open(os.path.join(fake, "docker.log"), "a") as log:
     log.write(json.dumps({"args": args, "config": config, "config_files": sorted(os.listdir(config)) if config else None,
                           "settings": json.load(open(os.path.join(config, "config.json"))) if config else None,
-                          "context": sorted(os.listdir(args[-1])) if args[0] == "build" else None}) + "\n")
+                          "context": sorted(os.listdir(args[-1])) if args[:2] == ["buildx", "build"] else None}) + "\n")
+if args[0] == "context":
+    print(state.get("endpoint", "unix:///var/run/docker.sock"))
+    sys.exit(0)
 if args[0] == "info":
     sys.exit(0 if state.get("up", True) else 1)
-if args[0] == "build":
+if args[:2] == ["buildx", "create"]:
+    if state.get("no_builder"):
+        print("ERROR: failed to find driver \"docker-container\"")
+    sys.exit(1 if state.get("no_builder") else 0)
+if args[:2] == ["buildx", "build"]:
     if state.get("build", 0):
         print(state.get("build_said", "ERROR: failed to solve: process did not complete successfully"))
     sys.exit(state.get("build", 0))
@@ -40710,13 +40717,24 @@ sys.exit(0)
             self.assertNotEqual(entry["argv"][entry["argv"].index("--repo") + 1], str(self.clone), "never the clone itself")
         self.assertEqual(ran[1]["argv"][ran[1]["argv"].index("--times"):], ["--times", "1", "--fakes", "--plugin-runs-here"])
         docker = self.logged("docker")
-        build = next(entry for entry in docker if entry["args"][0] == "build")
+        build = next(entry for entry in docker if entry["args"][:2] == ["buildx", "build"])
+        create = next(entry["args"] for entry in docker if entry["args"][:2] == ["buildx", "create"])
+        builder = create[create.index("--name") + 1]
+        self.assertRegex(builder, r"^hive-rehearse-\d+-\d+-\d+$", "a builder of this run's own")
+        self.assertEqual(create[3:], ["--driver", "docker-container", "--driver-opt", "memory=4g", "--driver-opt", "memory-swap=4g", "--driver-opt",
+                                      "cpu-period=100000", "--driver-opt", "cpu-quota=200000"], "bounded, as local.sh's")
+        self.assertEqual(build["args"][2:4], ["--builder", builder], "never the user's default builder")
+        self.assertIn(["buildx", "rm", builder], [entry["args"] for entry in docker], "the builder removed after")
+        tag = build["args"][build["args"].index("-t") + 1]
+        self.assertRegex(tag, r"^hive-rehearse-sandbox:\d+-\d+-\d+$", "an image of this run's own")
+        self.assertIn(["image", "rm", "-f", tag], [entry["args"] for entry in docker])
         self.assertEqual((build["config_files"], build["context"]), (["config.json"], ["Dockerfile"]), "built with no sign-in of the machine's, from bee/sandbox alone")
         self.assertEqual(build["settings"], {"cliPluginsExtraDirs": [f"{self.home}/.docker/cli-plugins"]}, "the user's plugins of docker alone")
         self.assertTrue(all(entry["config"] == build["config"] for entry in docker if entry["args"][0] != "context"),
                         "every command of docker with the same settings, one daemon (the user's own read for its context alone)")
         run = next(entry for entry in docker if entry["args"][0] == "run")["args"]
-        for word in ("--network none", "--pull never", "--user 65534:65534", "--rm"):
+        for word in ("--network none", "--pull never", "--user 65534:65534", "--rm --init --read-only --cap-drop ALL --security-opt no-new-privileges "
+                     "--pids-limit 512 --cpus 2 --memory 2g", f"--name hive-rehearse-{builder[len('hive-rehearse-'):]}"):
             self.assertIn(word, " ".join(run))
         self.assertEqual(run[run.index("-c") + 3:], ["sh", "make", "cc|gcc|clang|tcc"], "the check's shell, its script's toolchain, the tasks' compiler")
         self.assertTrue(any(entry["args"][:2] == ["image", "rm"] for entry in docker), "its image removed")
@@ -40743,6 +40761,18 @@ sys.exit(0)
         self.assertIn("CANNOT judge: the judge mounts memory file systems, as root or through sudo that asks no password, and neither works here: it is "
                       "not run here (no rule of sudo is written for a rehearsal); the launch's wait for the judge check is then the judge's first run", out)
         self.assertNotIn("WRONG", out)
+        self.state("docker", {"endpoint": "tcp://10.0.0.5:2376"})
+        (self.tmp / "docker.log").unlink()
+        code, out, err = self.rehearse("--plugin-runs-here")
+        said = "Docker's current context names a daemon that is not this machine's own (tcp://10.0.0.5:2376; only unix:// and npipe:// are taken"
+        self.assertIn(f"CANNOT sandbox: {said}", out)
+        self.assertIn(f"CANNOT judge: {said}", out)
+        self.assertEqual([entry["args"][0] for entry in self.logged("docker")], ["context"], "nothing asked of another machine's daemon")
+        self.state("docker", {"no_builder": True})
+        code, out, err = self.rehearse("--plugin-runs-here")
+        self.assertIn("CANNOT sandbox: no builder of the rehearsal's own could be made here (docker buildx create --driver docker-container, bounded: "
+                      "ERROR: failed to find driver", out)
+        self.assertFalse([entry for entry in self.logged("docker") if entry["args"][:2] == ["buildx", "build"]], "never built in the default builder")
         self.state("docker", {"up": False})
         code, out, err = self.rehearse("--plugin-runs-here")
         self.assertIn("CANNOT sandbox: no Docker answers on this machine", out)
