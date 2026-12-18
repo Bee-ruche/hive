@@ -186,11 +186,22 @@ case "${1:-}" in
     # The launcher's own builder, recorded in the settings it is given (DOCKER_CONFIG), as buildx records it there.
     echo "DOCKER_CONFIG=${DOCKER_CONFIG:-}" > "$S/buildx-env"
     case "${2:-}" in
+      # (Its driver's options as buildx names them, « key="value" » sorted, on a line of its own; STUB_BUILDX_NO_OPTS:
+      # a buildx that takes none, as an older one says.)
       inspect) [ -f "${DOCKER_CONFIG:-/nonexistent}/buildx-$3" ] || exit 1
-               printf 'Name:          %s\nDriver:        %s\n' "$3" "$(cat "$DOCKER_CONFIG/buildx-$3")"; exit 0 ;;
+               printf 'Name:          %s\nDriver:        %s\n' "$3" "$(cat "$DOCKER_CONFIG/buildx-$3")"
+               [ ! -s "$DOCKER_CONFIG/buildx-$3.opts" ] || printf '\nNodes:\nName:                  %s0\nDriver Options:        %s\n' "$3" "$(cat "$DOCKER_CONFIG/buildx-$3.opts")"
+               exit 0 ;;
       create) [ -z "${STUB_BUILDX_CREATE_FAILS:-}" ] || exit 1
               [ "$3 $5 $6" = "--name --driver docker-container" ] || exit 1
-              echo docker-container > "$DOCKER_CONFIG/buildx-$4"; exit 0 ;;
+              made="$4" opts=(); shift 6
+              while [ $# -gt 0 ]; do [ "$1" = --driver-opt ] && [ $# -ge 2 ] || exit 1; opts+=("${2%%=*}=\"${2#*=}\""); shift 2; done
+              if [ ${#opts[@]} -gt 0 ] && [ -n "${STUB_BUILDX_NO_OPTS:-}" ]; then
+                echo "ERROR: failed to initialize builder $made (${made}0): invalid driver option ${opts[0]%%=*} for docker-container driver" >&2; exit 1
+              fi
+              echo docker-container > "$DOCKER_CONFIG/buildx-$made"
+              { [ ${#opts[@]} -eq 0 ] || printf '%s\n' "${opts[@]}" | sort | tr '\n' ' ' | sed 's/ $//'; } > "$DOCKER_CONFIG/buildx-$made.opts"; exit 0 ;;
+      rm) rm -f "$DOCKER_CONFIG/buildx-$3" "$DOCKER_CONFIG/buildx-$3.opts"; exit 0 ;;
     esac
     exit 1 ;;
   context) echo "${STUB_CONTEXT_HOST:-unix:///var/run/docker.sock}"; exit 0 ;;
@@ -2631,13 +2642,38 @@ rm "$HOME/.hive/docker-config" && mv "$T/docker-config-real" "$HOME/.hive/docker
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 rm -f "$HOME/.hive/docker-config/buildx-hive-project-builder"
 launch "${SANDBOX[@]}"
-check "the project's build: in the launcher's own builder (docker-container), made in its own settings of Docker" eval \
-  '[ "$CODE" -eq 0 ] && grep -qx "buildx create --name hive-project-builder --driver docker-container" "$STUB_DIR/calls" \
+BOUNDED_CREATE="buildx create --name hive-project-builder --driver docker-container --driver-opt memory=4g --driver-opt memory-swap=4g --driver-opt cpu-period=100000 --driver-opt cpu-quota=200000"
+check "the project's build: in the launcher's own builder (docker-container), made in its own settings of Docker, its processors and memory bounded" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "$BOUNDED_CREATE" "$STUB_DIR/calls" && ! printf "%s\n" "$OUT" | grep -q "^LOCAL builder-unbounded" \
    && [ "$(cat "$STUB_DIR/buildx-env")" = "DOCKER_CONFIG=$HOME/.hive/docker-config" ] \
    && grep -q "^build --progress=plain --builder hive-project-builder --load -t hive-sandbox:" "$STUB_DIR/calls"'
 launch "${SANDBOX[@]}"
 check "the project's build: the builder made once, then taken as it is" eval \
-  '[ "$CODE" -eq 0 ] && ! grep -q "^buildx create" "$STUB_DIR/calls" && grep -qx "buildx inspect hive-project-builder" "$STUB_DIR/calls"'
+  '[ "$CODE" -eq 0 ] && ! grep -q "^buildx create\|^buildx rm" "$STUB_DIR/calls" && grep -qx "buildx inspect hive-project-builder" "$STUB_DIR/calls"'
+# A builder an older launcher made with no bounds: removed and made again with them. A buildx that takes no such option:
+# made without them, said at each build, and not made again at each run while that buildx stays (its version kept);
+# another buildx: tried again.
+: > "$HOME/.hive/docker-config/buildx-hive-project-builder.opts"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "the project's build: a builder made with no bounds removed, then made again with them" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(grep -n "^buildx rm hive-project-builder$" "$STUB_DIR/calls" | cut -d: -f1)" -lt "$(grep -n -x "$BOUNDED_CREATE" "$STUB_DIR/calls" | cut -d: -f1)" ] \
+   && grep -q "^build --progress=plain --builder hive-project-builder " "$STUB_DIR/calls"'
+rm -f "$HOME/.hive/docker-config/buildx-hive-project-builder" "$HOME/.hive/docker-config/buildx-hive-project-builder.opts"
+STUB_BUILDX_NO_OPTS=1 launch "${SANDBOX[@]}"
+UNBOUNDED_SAID="LOCAL builder-unbounded: this Docker's buildx sets no bound on the processors and memory of the builder of the projects' images (a newer Docker may): the project's image is built without one"
+check "the project's build: a buildx that takes no bound, the builder made without, said, its version kept" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "$BOUNDED_CREATE" "$STUB_DIR/calls" && grep -qx "buildx create --name hive-project-builder --driver docker-container" "$STUB_DIR/calls" \
+   && printf "%s\n" "$OUT" | grep -qxF "$UNBOUNDED_SAID" && [ "$(cat "$HOME/.hive/docker-config/builder-unbounded")" = "github.com/docker/buildx v0.20.0" ] \
+   && grep -q "^build --progress=plain --builder hive-project-builder " "$STUB_DIR/calls"'
+STUB_BUILDX_NO_OPTS=1 launch "${SANDBOX[@]}"
+check "the project's build: with that buildx, the builder taken as it is at the next run, said again" eval \
+  '[ "$CODE" -eq 0 ] && ! grep -q "^buildx create\|^buildx rm" "$STUB_DIR/calls" && printf "%s\n" "$OUT" | grep -qxF "$UNBOUNDED_SAID"'
+echo "github.com/docker/buildx v0.11.0" > "$HOME/.hive/docker-config/builder-unbounded"
+launch "${SANDBOX[@]}"
+check "the project's build: another buildx, the builder made again with its bounds, the version forgotten" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "buildx rm hive-project-builder" "$STUB_DIR/calls" && grep -qx "$BOUNDED_CREATE" "$STUB_DIR/calls" \
+   && [ ! -e "$HOME/.hive/docker-config/builder-unbounded" ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL builder-unbounded"'
 echo docker > "$HOME/.hive/docker-config/buildx-hive-project-builder"
 launch "${SANDBOX[@]}"
 check "refused: a builder of that name that is the daemon's own (another driver), before any build" eval \

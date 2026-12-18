@@ -855,11 +855,11 @@ Everything in this guide holds, with these changes and no others:
     (looked at every 5 seconds), it is stopped, and `LOCAL sandbox-disk` says so. What it wrote stays in the clone:
     tell the user, and never run it again as it is.
   - The launcher builds the project's sandbox image from the commit `start` proved (the first time takes minutes).
-    That build runs on this machine with network access, before the sandbox. The launcher first refuses a
-    Dockerfile with a frontend of its own (`# syntax=`), a cache mount, or an image not pinned by its digest
-    (`name@sha256:…`), and builds it in a builder of its own (`hive-project-builder`), which sees none of this
-    machine's images. It runs the command there with no network, as an unprivileged user, with the project's guarded
-    files read-only.
+    That build runs on this machine with network access (the internet, and the local network too), before the
+    sandbox. The launcher first refuses a Dockerfile with a frontend of its own (`# syntax=`), a cache mount, or an
+    image not pinned by its digest (`name@sha256:…`), and builds it in a builder of its own (`hive-project-builder`),
+    which sees none of this machine's images. It runs the command there with no network, as an unprivileged user,
+    with the project's guarded files read-only.
   - Run nothing of the project in any other way.
   - When the sandbox's image cannot be built, a `hive:` line names a log,
     `~/.hive/build-sandbox-<owner>__<name>.log` (the project's owner and name in lower case), or says that no log

@@ -850,6 +850,20 @@ build_settings() {  # BUILD_ENV for a project's build: Docker's settings of this
     || die "Docker's buildx component does not answer with this launcher's own settings of Docker (docker buildx version, DOCKER_CONFIG=$(host_path "$folder")), which the builds of a project's image use: install it where Docker looks for its plugins (Ubuntu's own Docker, docker.io: sudo apt install docker-buildx; Docker's own packages: sudo apt install docker-buildx-plugin; Docker Desktop holds it), then run the command again"
 }
 PROJECT_BUILDER="hive-project-builder"
+# What the builder's container may take while it builds a project's image (its RUN steps run in it): docker-container's
+# driver options (a recent buildx takes them), named by buildx inspect on its line « Driver Options: ».
+BUILD_CPUS=2
+BUILD_MEMORY=4g
+BUILDER_BOUNDS=(--driver-opt "memory=$BUILD_MEMORY" --driver-opt "memory-swap=$BUILD_MEMORY" --driver-opt cpu-period=100000
+  --driver-opt "cpu-quota=$((BUILD_CPUS * 100000))")
+builder_bounded() {  # <what buildx inspect said>: true if its driver's options are the bounds above
+  local options
+  options=$(printf '%s\n' "$1" | tr -d '\r' | sed -n 's/^Driver Options:[[:space:]]*//p' | head -n 1)
+  case " $options " in *" memory=\"$BUILD_MEMORY\" "*) ;; *) return 1 ;; esac
+  case " $options " in *" memory-swap=\"$BUILD_MEMORY\" "*) ;; *) return 1 ;; esac
+  case " $options " in *" cpu-period=\"100000\" "*) ;; *) return 1 ;; esac
+  case " $options " in *" cpu-quota=\"$((BUILD_CPUS * 100000))\" "*) return 0 ;; *) return 1 ;; esac
+}
 project_builder() {  # after build_settings: the builder a project's own image is built in, made once if there is none
   # A BuildKit of its own, in a container of Docker's (docker buildx create --driver docker-container), recorded in this
   # launcher's folder of Docker's settings: it resolves no image of the daemon's (a FROM or a COPY --from names a
@@ -857,14 +871,45 @@ project_builder() {  # after build_settings: the builder a project's own image i
   # daemon's. --load then hands the image to the daemon, where the sandbox runs it. Its container and its cache stay
   # on this machine between runs (docker buildx rm hive-project-builder removes them). A builder of that name with
   # another driver (the daemon's own) is refused: nothing is built through it.
-  local said
-  if ! said=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx inspect "$PROJECT_BUILDER" 2>/dev/null); then
-    GIT_MEMORY_KB="" within "$BUILD_SECONDS" /dev/null env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx create --name "$PROJECT_BUILDER" \
-      --driver docker-container >/dev/null 2>&1 \
-      && said=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx inspect "$PROJECT_BUILDER" 2>/dev/null) \
-      || die "Docker could not make the builder of the projects' images ($PROJECT_BUILDER, with docker buildx create --driver docker-container): tell the user, then run the command again"
+  # It is made with its bounds (BUILDER_BOUNDS); one made without them, by an older launcher, is removed and made again.
+  # A buildx that takes no such option (« invalid driver option ») makes it without them, and one line says so at each
+  # build; the file builder-unbounded keeps that buildx's version, so that the builder and its cache are not made again
+  # at every run, until another buildx comes.
+  local said made version unbounded="$HIVE/docker-config/builder-unbounded"
+  version=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx version 2>/dev/null | tr -d '\r' | head -n 1)
+  if said=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx inspect "$PROJECT_BUILDER" 2>/dev/null); then
+    builder_driver "$said"
+    if ! builder_bounded "$said" && [ "$(head -c 512 "$unbounded" 2>/dev/null | tr -d '\r\n')" != "$version" ]; then
+      GIT_MEMORY_KB="" within 120 /dev/null env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx rm "$PROJECT_BUILDER" >/dev/null 2>&1 \
+        || die "Docker could not remove the builder of the projects' images ($PROJECT_BUILDER), made without bounds on its processors and memory, to make it again with them: tell the user, then run the command again"
+      said=""
+    fi
+  else
+    said=""
   fi
-  printf '%s\n' "$said" | tr -d '\r' | grep -q '^Driver:[[:space:]]*docker-container[[:space:]]*$' \
+  if [ -z "$said" ]; then
+    if made=$(GIT_MEMORY_KB="" within "$BUILD_SECONDS" /dev/null env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx create --name "$PROJECT_BUILDER" \
+        --driver docker-container "${BUILDER_BOUNDS[@]}" 2>&1); then
+      rm -f "$unbounded"
+    else
+      case "$made" in
+        *"invalid driver option"*)
+          GIT_MEMORY_KB="" within "$BUILD_SECONDS" /dev/null env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx create --name "$PROJECT_BUILDER" \
+            --driver docker-container >/dev/null 2>&1 \
+            || die "Docker could not make the builder of the projects' images ($PROJECT_BUILDER, with docker buildx create --driver docker-container): tell the user, then run the command again"
+          printf '%s\n' "$version" > "$unbounded" ;;
+        *) die "Docker could not make the builder of the projects' images ($PROJECT_BUILDER, with docker buildx create --driver docker-container): tell the user, then run the command again" ;;
+      esac
+    fi
+    said=$(env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx inspect "$PROJECT_BUILDER" 2>/dev/null) \
+      || die "Docker could not make the builder of the projects' images ($PROJECT_BUILDER, with docker buildx create --driver docker-container): tell the user, then run the command again"
+    builder_driver "$said"
+  fi
+  builder_bounded "$said" \
+    || say "LOCAL builder-unbounded: this Docker's buildx sets no bound on the processors and memory of the builder of the projects' images (a newer Docker may): the project's image is built without one"
+}
+builder_driver() {  # <what buildx inspect said>: a stop if the builder is not one of a container of its own
+  printf '%s\n' "$1" | tr -d '\r' | grep -q '^Driver:[[:space:]]*docker-container[[:space:]]*$' \
     || die "the builder $PROJECT_BUILDER in this launcher's settings of Docker is not one of a container of its own (docker-container): nothing is built through it. Tell the user (docker buildx rm $PROJECT_BUILDER, with DOCKER_CONFIG set to ~/.hive/docker-config, removes it)"
 }
 # A FROM, a COPY --from or a mount's from= the launcher builds: a registry's image named by its digest, never a tag

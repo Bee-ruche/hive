@@ -239,11 +239,13 @@ The local bee is the same one task now, on Windows, macOS or Linux, with the hiv
   clone of your fork, the project's needs (read-only) and, for a proof project, the hive's check of a proof file
   (read-only).
 - Before the sandbox, the project's own Dockerfile (`bee/sandbox/Dockerfile`) is built on your machine, with network
-  access: its build steps are the project's code too, and they reach the internet. The launcher refuses a Dockerfile
-  that brings a frontend of its own (`# syntax=`), mounts a cache, or names an image not pinned by its digest, and
-  builds it in a builder of its own (a container Docker keeps, with its cache), which sees none of your machine's
-  images, sign-ins or files. Only the images are pinned: an `ADD` of an address or a git repository, and what a
-  `RUN` step downloads, come from the network as they are, unpinned.
+  access: its build steps are the project's code too, and they reach the internet and your local network as well
+  (your router, the other machines and services on that network, and Docker's other containers). The launcher refuses
+  a Dockerfile that brings a frontend of its own (`# syntax=`), mounts a cache, or names an image not pinned by its
+  digest, and builds it in a builder of its own (a container Docker keeps, with its cache, bounded to 2 processors and
+  4 GiB of memory where Docker's buildx allows it), which sees none of your machine's images, sign-ins or files.
+  Only the images are pinned: an `ADD` of an address or a git repository, and what a `RUN` step downloads, come from
+  the network as they are, unpinned.
 - The push to your fork is made by your own git, with the credentials it already holds for GitHub, once the
   launcher has checked what the tool handed it.
 

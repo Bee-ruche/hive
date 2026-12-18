@@ -48,8 +48,8 @@ The project's owner, and a member the project trusts whose owner pasted the trus
     it nowhere); the pushes then sign in with that credential, and open no window;
   - Docker runs the hive's tool and the project's sandbox: the project's code runs only there, with no network and
     nothing of this machine but the clone, the needs and a proof project's check (read-only), but first the project's
-    own Dockerfile is built on this machine with network access (its images pinned, not what its steps fetch); the
-    first time builds two images (minutes, a gigabyte);
+    own Dockerfile is built on this machine with network access, the local network's too (its images pinned, not
+    what its steps fetch); the first time builds two images (minutes, a gigabyte);
   - files are written under `~/.hive` only (Docker also keeps its images, a network, `hive-inner`, and a builder);
   - what it can cost: a task dealt and not accepted counts among the account's tasks of the day (five by default); a
     candidate the judge refuses, or a task given back, costs a wait (two hours by default; for tasks given back, it
