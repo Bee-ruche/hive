@@ -27,8 +27,8 @@ depends on), and exits with the verdict's code:
 - 3 `limit`, the file's proof past one of the judge's bounds: a step stopped at its time bound twice (it is run once
   more, one step per judgement at most: a busy machine can stop an honest step near its bound once) or at its memory
   bound, or whose stack
-  overflowed (Lean's or the second kernel's own words for it, on its error output), or a compiled module over its bound
-  (written whole, or stopped by the full memory file system it is written in).
+  overflowed (Lean's or the second kernel's own words for it, on its error output), or a compiled module or the third
+  step's export over its bound (written whole, or stopped by the full memory file system it is written in).
 
 A limit is kept apart from both here, since this runner cannot tell a candidate's file from the kind's canary: the proof
 kind refuses a candidate for it (proof.py, docs/proof-judge.md section 4: the bounds are the project's published ones, the
@@ -57,24 +57,29 @@ MODULE = "Candidate"  # the candidate's module name, the runner's and never the 
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_']*(\.[A-Za-z_][A-Za-z0-9_']*)*")
 SOURCE_MAX = 1 << 20  # bytes of the candidate's file
 OLEAN_MAX = 64 << 20  # bytes of the compiled module that crosses between the two steps
+# Bytes of the third step's export, written in a memory file system of its own of this size and a mebibyte more: below the
+# size every container may write in a file (container.Docker.BOUNDS, 256 MiB), so that the file system fills first. Its
+# pages count in the step's memory.
+EXPORT_MAX = 192 << 20
 SECONDS = 600  # each step's time bound
 MEMORY = "4g"  # each step's memory bound
 PIDS = 256  # Lean's threads count as processes
 VERDICTS = {"accepted": 0, "refused": 1, "failed": 2, "limit": 3}
 # The third step, the second kernel: the solution and all it rests on exported by Lean's own exporter (lean4export, in the
 # release), then checked again by nanoda, a type checker written apart from Lean's kernel (in Rust, shipped in the
-# release), with the three axioms alone. The export goes to the container's /tmp first: a failed export never feeds the
-# checker a part of itself. The exporter ends with 0 even where it panics (a constant not found: it then exports
+# release), with the three axioms alone. The export goes to a memory file system of its own first (/export, EXPORT_MAX
+# bytes and a mebibyte more: an export past EXPORT_MAX is a limit, the file's): a failed export never feeds the checker a
+# part of itself. The exporter ends with 0 even where it panics (a constant not found: it then exports
 # nothing, which the checker passes), so the export must leave no error and end with a theorem, the solution, dumped
 # after all it rests on.
 KERNEL = ('export LEAN_PATH=/workspace/lib:/crossed; '
-          'leanexport Candidate -- "$1" > /tmp/export.ndjson 2> /tmp/export.err || { echo "EXPORT-FAILED $?"; exit 3; }; '
+          'leanexport Candidate -- "$1" > /export/export.ndjson 2> /tmp/export.err || { echo "EXPORT-FAILED $?"; exit 3; }; '
           'if [ -s /tmp/export.err ]; then echo "EXPORT-FAILED $(head -c 160 /tmp/export.err | tr -c "[:print:]" " ")"; exit 3; fi; '
-          'tail -n 1 /tmp/export.ndjson | grep -q \'^{"thm":\' || { echo "EXPORT-FAILED it does not end with the solution"; exit 3; }; '
-          'n=$(tail -n 1 /tmp/export.ndjson | sed -n \'s/.*"name":\\([0-9][0-9]*\\).*/\\1/p\'); '
-          'grep -q "^{\\"in\\":$n,\\"str\\":{\\"pre\\":[0-9][0-9]*,\\"str\\":\\"solution\\"}}$" /tmp/export.ndjson '
+          'tail -n 1 /export/export.ndjson | grep -q \'^{"thm":\' || { echo "EXPORT-FAILED it does not end with the solution"; exit 3; }; '
+          'n=$(tail -n 1 /export/export.ndjson | sed -n \'s/.*"name":\\([0-9][0-9]*\\).*/\\1/p\'); '
+          'grep -q "^{\\"in\\":$n,\\"str\\":{\\"pre\\":[0-9][0-9]*,\\"str\\":\\"solution\\"}}$" /export/export.ndjson '
           '|| { echo "EXPORT-FAILED its last theorem is not named solution"; exit 3; }; '
-          'exec nanoda_bin /settings/nanoda.json < /tmp/export.ndjson')
+          'exec nanoda_bin /settings/nanoda.json < /export/export.ndjson')
 NANODA = {"use_stdin": True, "permitted_axioms": ["propext", "Classical.choice", "Quot.sound"],
           "unpermitted_axiom_hard_error": False, "nat_extension": True, "string_extension": True, "print_success_message": True}
 CHECKED = re.compile(rb"^Checked [0-9]+ declarations with no typechecker errors", re.M)
@@ -194,13 +199,13 @@ def read_candidate(candidate):
 
 
 def unmount(folder):
-    """The first step's tmpfs unmounted; where that fails, detached (umount -l) and the failure said: never left behind
-    silently."""
+    """A step's tmpfs (the first step's, or the export's) unmounted; where that fails, detached (umount -l) and the
+    failure said: never left behind silently."""
     try:
         mount_point("umount", folder, timeout=60)
     except (JudgeError, OSError, subprocess.SubprocessError) as e:
         mount_point("umount", "-l", folder, timeout=60)
-        raise MachineFailure(f"the first step's tmpfs could not be unmounted at once (detached): {e}") from None
+        raise MachineFailure(f"the tmpfs {folder} could not be unmounted at once (detached): {e}") from None
 
 
 def check_workspace(workspace):
@@ -209,17 +214,19 @@ def check_workspace(workspace):
             raise JudgeError(f"the workspace has no {path}")
 
 
-def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memory=MEMORY, olean_max=OLEAN_MAX, tmpfs=True):
+def judge(image, workspace, candidate, statement, modules, seconds=SECONDS, memory=MEMORY, olean_max=OLEAN_MAX, tmpfs=True,
+          export_max=EXPORT_MAX):
     """judged's verdict, with the seconds each step that ran took (« seconds »: {step: seconds}), which no verdict depends on."""
     took = {}
-    return {**judged(image, workspace, candidate, statement, modules, seconds, memory, olean_max, tmpfs, took), "seconds": took}
+    return {**judged(image, workspace, candidate, statement, modules, seconds, memory, olean_max, tmpfs, took, export_max), "seconds": took}
 
 
-def judged(image, workspace, candidate, statement, modules, seconds, memory, olean_max, tmpfs, took):
+def judged(image, workspace, candidate, statement, modules, seconds, memory, olean_max, tmpfs, took, export_max=EXPORT_MAX):
     """The verdict on one candidate file, as a dict (see the module's text). Raises JudgeError on a wrong configuration or
     where the host cannot mount. The first step writes in a tmpfs of its own, bounded in size and in files, mounted on the
     host as root or through sudo -n as the common judge's executions are (container.mount_point), and unmounted after:
-    nothing it writes reaches the host's disk or outlives the judgement. `tmpfs` False (tests on a host that cannot
+    nothing it writes reaches the host's disk or outlives the judgement; the third step writes its export in one of its own
+    the same way (export_max bytes and a mebibyte more). `tmpfs` False (tests on a host that cannot
     mount) writes in a plain folder instead."""
     if not NAME.fullmatch(statement) or not modules or not all(NAME.fullmatch(m) for m in modules):
         raise JudgeError("a statement and modules must be Lean names")
@@ -229,7 +236,7 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
     check_workspace(workspace)
     docker = Docker(image, memory=memory)
     with tempfile.TemporaryDirectory(prefix="bee-proof-", ignore_cleanup_errors=True) as work:  # (what a step wrote is its user's)
-        source, compiled, crossed, settings = (os.path.join(work, n) for n in ("source", "compiled", "crossed", "settings"))
+        source, compiled, crossed, settings, exported = (os.path.join(work, n) for n in ("source", "compiled", "crossed", "settings", "exported"))
         os.makedirs(source)
         data = read_candidate(candidate)
         if data is None:
@@ -244,6 +251,7 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
             mount_point("mount", "-t", "tmpfs", "-o", f"size={olean_max + (1 << 20)},nr_inodes=16,mode=0777,nosuid,nodev,noexec",
                         "tmpfs", compiled, timeout=60)
         lean_path, spare = ["env", "LEAN_PATH=/workspace/lib"], {"runs": 1}  # (one step of the three run once more at most)
+        mounted = []  # (the export's tmpfs, once mounted)
         try:
             ran, limit = step(docker, lean_path + ["/workspace/bin/bee_compile", "/workspace/allowed-kinds.txt",
                                                     f"/source/{MODULE}.lean", MODULE, f"/compiled/{MODULE}.olean"] + modules,
@@ -285,10 +293,18 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
                 json.dump(NANODA, f)
             os.chmod(os.path.join(settings, "nanoda.json"), 0o444)
             os.chmod(settings, 0o555)
+            open_folder(exported)
+            if tmpfs:
+                mount_point("mount", "-t", "tmpfs", "-o", f"size={export_max + (1 << 20)},nr_inodes=16,mode=0777,nosuid,nodev,noexec",
+                            "tmpfs", exported, timeout=60)
+                mounted.append(exported)
             ran, limit = step(docker, ["sh", "-c", KERNEL, "kernel", f"{statement}.solution"],
-                              [(workspace, "/workspace", True), (crossed, "/crossed", True), (settings, "/settings", True)], seconds, took, "kernel", spare=spare)
+                              [(workspace, "/workspace", True), (crossed, "/crossed", True), (settings, "/settings", True),
+                               (exported, "/export", False)], seconds, took, "kernel", spare=spare)
             if limit:
                 return verdict("limit", "kernel", limit)
+            if written(exported) > export_max:  # (stopped by its full tmpfs, or written whole: whatever the step then said)
+                return verdict("limit", "kernel", f"its export is over {export_max} bytes")
             if ran.returncode == 0 and CHECKED.search(ran.stdout):
                 return verdict("accepted", "verify", accepted)
             return verdict("failed", "kernel", f"the second kernel does not agree: exit {ran.returncode}: {last_line(ran.stdout)}")
@@ -300,8 +316,12 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
                     if os.path.isdir(folder):
                         os.chmod(folder, 0o755)
             finally:
-                if tmpfs:
-                    unmount(compiled)
+                try:
+                    if tmpfs:
+                        unmount(compiled)
+                finally:
+                    for folder in mounted:
+                        unmount(folder)
 
 
 def main(argv):

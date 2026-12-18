@@ -341,6 +341,18 @@ class TestTreesOnTheHost(Base):
         with self.assertRaises(Refusal):
             reference.only_the_unit_differs(str(with_link), str(moved), files)
 
+    def test_a_candidates_tree_past_the_entries_read_is_its_refusal_and_the_tips_the_projects(self):
+        tip, files = write_tree(self.root / "tip"), ["port/upper.c"]
+        other = write_tree(self.root / "other", {"port/upper.c": UPPER})
+        too_many = JudgeError("the project's tree holds too many entries for this judge")
+        with mock.patch.object(reference, "snapshot", side_effect=[{}, too_many]), self.assertRaisesRegex(Refusal, "too many entries"):
+            reference.only_the_unit_differs(str(tip), str(other), files)
+        with mock.patch.object(reference, "snapshot", side_effect=too_many), self.assertRaises(JudgeError) as raised:
+            reference.only_the_unit_differs(str(tip), str(other), files)  # the tip's own tree: the project's
+        self.assertNotIsInstance(raised.exception, Refusal)
+        with mock.patch.object(reference, "snapshot", side_effect=[{}, OSError(36, "File name too long")]), self.assertRaises(OSError):
+            reference.only_the_unit_differs(str(tip), str(other), files)  # (a tree that cannot be read: said as before)
+
     def test_what_the_tip_must_hold_for_a_unit_to_be_written(self):
         tip = write_tree(self.root / "tip")
         files = ["port/upper.c"]

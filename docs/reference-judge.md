@@ -87,7 +87,8 @@ For a task whose unit is U, the tip's tree and the candidate's tree written out 
 The verdict:
 
 - **0, correct**: every build, every run, every byte.
-- **1, refused**: what the candidate brings or does: a tree that differs elsewhere, a unit that does not build
+- **1, refused**: what the candidate brings or does: a tree that differs elsewhere (or that holds more entries than the
+  judge reads, 400,000; the tip's own such tree is a failure to judge), a unit that does not build
   within its bounds, a run that fails, passes its bounds or does not give exactly the expected file.
 - **2, failure to judge**: what the candidate has no part in: the manifest, the task, the reference's side, the
   control, the machine. The base then asks about the tip itself ([protocol.md](protocol.md)); that question is
@@ -166,6 +167,14 @@ run`, plus 10 seconds for Docker's own start-up (`OVERHEAD`, which the budget al
 a step near its bound on a busy machine is not stopped for the time Docker took to start it. A container's command
 also carries a time of its own, a little after the judge's (`GRACE`, 30 seconds past its bound, counted inside):
 it ends even if the judge is no longer there to stop it.
+These bounds are time elapsed on the judging machine's clock, not the processor time of the step: a unit whose build or
+run is stopped at its bound is refused, even where a busy machine slowed it: this kind runs no step once more (above,
+"On the tip's side"). A project gives its unit's bounds room for the machine that judges it.
+
+**A unit's driver runs in the judge's whole image.** Its build and its runs are containers of the image the manifest
+names (`common`, `rust` or `wasm`), which holds a compiler, `python3` and the system's libraries and tools: a candidate's
+unit could call tools present in the image. The kind does not bound what the unit uses; it checks the answers, which must
+be exactly the reference's whatever the unit used to write them.
 
 **`/tmp` is small and not executable.** In every container, `/tmp` is a memory file system of 64 MB, mounted
 `noexec`, and `HOME` points there. A build that runs a program it wrote in `/tmp`, or keeps a large cache there (a

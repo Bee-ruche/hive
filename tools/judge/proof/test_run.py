@@ -140,6 +140,16 @@ class TestTheRunner(unittest.TestCase):
                                    verify_script="echo ACCEPTED x; exit 0"), olean_max=1024)
         self.assertFailed(got, "compile", "exit 2")
 
+    def test_an_export_over_its_bound_is_a_limit_never_the_judges_failure(self):
+        """The third step writes its export in a memory file system of its own (export_max and a mebibyte more, under the
+        size any container may write in a file): an export past export_max, written whole or stopped by that full file
+        system, is the file's proof past the judge's bound (a limit, which proof.py refuses), whatever the step then said;
+        within it, the honest proof is accepted."""
+        self.assertLess(run.EXPORT_MAX + (1 << 20), 256 << 20)
+        got = self.judge(export_max=1024)
+        self.assertEqual((got["verdict"], got["step"], got["reason"]), ("limit", "kernel", "its export is over 1024 bytes"), got)
+        self.assertEqual(self.judge()["verdict"], "accepted")
+
     def test_the_second_step_sees_its_module_alone_and_read_only(self):
         """/workspace is writable by all in the fake copy: only the read-only mount keeps the step out of it. (/crossed is
         also kept by its modes, 0555 and 0444; its mount is read-only all the same.)"""

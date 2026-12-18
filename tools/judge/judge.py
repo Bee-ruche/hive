@@ -168,14 +168,17 @@ def load_plugin(tooling, options):
     if any(os.path.islink(os.path.join(tooling, *parts[:i + 1])) for i in range(len(parts))):
         raise JudgeError(f"plugin {PLUGIN_PATH}: every component of its path must be a real folder or file, not a link")
     with open(path, "rb") as f:
-        fingerprint = hashlib.sha256(f.read()).hexdigest()
+        source = f.read()
+    fingerprint = hashlib.sha256(source).hexdigest()
     spec = importlib.util.spec_from_file_location("bee_judge_plugin", path)
     module = importlib.util.module_from_spec(spec)
     # No bytecode written beside the plugin: the base is the judge's to read, never to change (its bee/judge/__pycache__
-    # would make every candidate's tree differ from it where judges_files_untouched compares them).
+    # would make every candidate's tree differ from it where judges_files_untouched compares them). And none read: the
+    # plugin runs compiled from the very bytes fingerprinted above, never from a compiled file found beside it (a
+    # hash-based one is taken unchecked by Python's own loader).
     before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     try:
-        spec.loader.exec_module(module)
+        exec(compile(source, path, "exec", dont_inherit=True), module.__dict__)  # noqa: S102
     finally:
         sys.dont_write_bytecode = before
     if not hasattr(module, "Project"):
@@ -266,10 +269,13 @@ def judges_files_untouched(tooling, source_b, plugin):
     judgement unjudged, the plugin outside any container. A project protects them (bee/**), and the reference and relay
     kinds hold the same of their own files; this holds it whatever the project's list says. B holding nothing there
     brings nothing to run (a tree of its sources alone, as the meta-tests give). The base's headers (BASE_HEADERS) are
-    no part of it: a candidate may change a header of its own work, and the harness is compiled with the base's copy."""
-    def listing(root, relative):
+    no part of it: a candidate may change a header of its own work, and the harness is compiled with the base's copy.
+    Python's compiled files (a __pycache__ folder, a .pyc file) are left out of the base's side, which may hold its own;
+    on the candidate's, any one there is its refusal: Python can load one in place of its source, or with no source."""
+    def listing(root, relative, candidate=False):
         """{path below root: ("file", sha256) | ("link", target) | ("other", None)} for a file or a folder, links not
-        followed, Python's caches left out (the base's own may hold them once its plugin was loaded)."""
+        followed, Python's caches left out (the base's own may hold them once its plugin was loaded); in the candidate's
+        tree, one is a Refusal."""
         found, stack = {}, [os.path.join(root, relative)]
         while stack:
             path = stack.pop()
@@ -279,6 +285,9 @@ def judges_files_untouched(tooling, source_b, plugin):
                 continue
             name = os.path.relpath(path, root)
             if os.path.basename(path) == "__pycache__" or path.endswith(".pyc"):
+                if candidate:
+                    raise Refusal(f"the candidate brings Python's compiled code where the judge takes its files from the base "
+                                  f"({clean(name, 120)})")
                 continue
             if stat.S_ISLNK(mode):
                 found[name] = ("link", os.readlink(path))
@@ -294,7 +303,7 @@ def judges_files_untouched(tooling, source_b, plugin):
     # The whole of the hive's folder (bee/) too: the plugin may import a module beside it, run a corpus generator or
     # read a corpus there, on the host, none of which it names to the judge (the review of 2 December 2026).
     for relative in [HIVE_FOLDER, PLUGIN_PATH, plugin.BUILD, *plugin.TOOLING]:
-        theirs = listing(source_b, relative)
+        theirs = listing(source_b, relative, candidate=True)
         if theirs and theirs != listing(tooling, relative):
             raise Refusal(f"the candidate changes a file the judge itself takes from the base ({clean(relative, 120)})")
 
@@ -408,7 +417,8 @@ def refuse_never_allowed(suspects):
     names = sorted({s["detail"].split(" ", 1)[0] for s in suspects if s["type"] in NEVER})
     if names:
         raise Refusal("B calls or defines a function that is never allowed (analysis.NEVER_ALLOWED): "
-                      + ", ".join(clean(n, 64) for n in names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else ""))
+                      + ", ".join(clean(n, 64) for n in names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
+                      + " (a name B defines counts too, even local to its file: rename it)")
 
 
 def texts_of(folder):
@@ -1086,21 +1096,43 @@ def stop_it(code, message, fault=False, tip=False):
     return code
 
 
+def exit_status(argv=None):
+    """The judge's exit code, main's or that of the way it stopped (stop_it), its report written. What escapes the ways
+    below, a signal's OutOfTime raised while one of them begins (before its stopping()), an interruption or an exit of
+    another code, is a failure to judge (2, with its report), never the 1 of an exception left uncaught, which reads as a
+    refusal; argparse's own exits (0 for its help, 2 for a wrong command line) stay what they are."""
+    try:
+        try:
+            return main(argv)
+        except Refusal as e:
+            stopping()
+            return stop_it(1, f"judge: REFUSAL: {clean(str(e), 3000)}")
+        except OutOfTime as e:
+            return stop_it(2, f"judge: error: {clean(str(e), 3000)}")
+        except TipFault as e:
+            stopping()
+            return stop_it(2, f"judge: error, on the tip's side: {clean(str(e), 3000)}", tip=True)
+        except JudgeError as e:
+            stopping()
+            return stop_it(2, f"judge: error: {clean(str(e), 3000)}", isinstance(e, MachineFailure))
+        except Exception:  # noqa: BLE001 — a defect of the judge or of the plugin: never a success, never a raw traceback
+            stopping()
+            return stop_it(2, "judge: internal error (judge or plugin): " + clean(traceback.format_exc(), 3000))
+    except SystemExit as e:
+        if type(e.code) is int and e.code in (0, 2):
+            return e.code
+        stopping()
+        return stop_it(2, f"judge: error: an exit with the code {clean(repr(e.code), 100)}, taken for a failure to judge")
+    except BaseException as e:  # noqa: BLE001
+        stopping()
+        return stop_it(2, f"judge: error: stopped on its way out ({type(e).__name__}: {clean(str(e), 3000)})")
+
+
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, out_of_time)  # its caller's word to stop: its containers removed on the way out (OutOfTime)
     try:
-        sys.exit(main())
-    except Refusal as e:
-        stopping()
-        sys.exit(stop_it(1, f"judge: REFUSAL: {clean(str(e), 3000)}"))
-    except OutOfTime as e:
-        sys.exit(stop_it(2, f"judge: error: {clean(str(e), 3000)}"))
-    except TipFault as e:
-        stopping()
-        sys.exit(stop_it(2, f"judge: error, on the tip's side: {clean(str(e), 3000)}", tip=True))
-    except JudgeError as e:
-        stopping()
-        sys.exit(stop_it(2, f"judge: error: {clean(str(e), 3000)}", isinstance(e, MachineFailure)))
-    except Exception:  # noqa: BLE001 — a defect of the judge or of the plugin: never a success, never a raw traceback
-        stopping()
-        sys.exit(stop_it(2, "judge: internal error (judge or plugin): " + clean(traceback.format_exc(), 3000)))
+        status = exit_status()
+        stopping()  # (its outcome known: no signal turns it into another between here and the exit)
+    except BaseException:  # noqa: BLE001 — (a signal inside exit_status's last ways out: still never a refusal's 1)
+        status = 2
+    sys.exit(status)

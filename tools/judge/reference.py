@@ -290,8 +290,13 @@ def tip_is_ready(tip, files):
 
 def only_the_unit_differs(tip, candidate, files):
     """Refusal unless the candidate's tree is the tip's everywhere but at the unit's files. The base integrates the
-    whole tree a candidate gives: what this judge does not build must be what the project already holds."""
-    ours, theirs = snapshot(tip), snapshot(candidate)
+    whole tree a candidate gives: what this judge does not build must be what the project already holds. A candidate's
+    tree with more entries than the judge reads is its own (a refusal, as in the relay kind); the tip's, the project's."""
+    ours = snapshot(tip)
+    try:
+        theirs = snapshot(candidate)
+    except JudgeError:  # (snapshot's bound on entries: Refusal is no JudgeError, and an unreadable tree is said as before)
+        raise Refusal("the candidate's tree holds too many entries to be read") from None
     for relative in files:  # the unit's files are the candidate's to hold, whether the tip has them or not
         ours.pop(relative, None), theirs.pop(relative, None)
     if ours != theirs:
