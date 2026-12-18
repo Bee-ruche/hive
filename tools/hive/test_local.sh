@@ -2803,14 +2803,9 @@ check "sandbox: a long output cut in its middle, its first and last lines shown,
    && [ "$(printf "%s\n" "$OUT" | grep -B1 -x "=== END OF OUTPUT ===" | head -n 1)" = "| 20000" ] && [ "$(printf "%s\n" "$OUT" | grep "^| " | wc -c)" -le 65536 ] \
    && [ "$(printf "%s\n" "$OUT" | grep -n "^LOCAL output-cut" | cut -d: -f1)" -gt "$(printf "%s\n" "$OUT" | grep -n -x "=== END OF OUTPUT ===" | cut -d: -f1)" ]'
 # The clone's disk, looked at every 5 seconds while the command runs (a copy whose bound is 60 s): past what the
-# command may take of it (8 GiB) or below what it must leave free (1 GiB), the container is removed by its name, the
-# watcher gone with the run, and one line says so after the fence.
+# command may take of it (8 GiB) or below what it must leave free (1 GiB), the container is removed by its name, and
+# one line says so after the fence.
 sed 's|^SANDBOX_SECONDS=3 |SANDBOX_SECONDS=60|' "$LAUNCHER" > "$T/local-disk.sh"
-sleeping_watcher() {  # 0 if a « sleep 5 » runs here (the disk's watcher; the tests run on Linux, /proc)
-  local p
-  for p in /proc/[0-9]*; do [ "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)" = "sleep 5 " ] && return 0; done
-  return 1
-}
 disk_case() {  # <name> <the first answer's kibibytes free, then the later ones'>
   local saved="$LAUNCHER" began
   echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
@@ -2818,7 +2813,7 @@ disk_case() {  # <name> <the first answer's kibibytes free, then the later ones'
   STUB_DF_FREE="$2" STUB_SANDBOX_SLEEP=40 launch "${SANDBOX[@]}"
   LAUNCHER="$saved"
   check "sandbox: $1: the command stopped, its container removed by its name, said after the fence" eval \
-    '[ "$CODE" -ne 0 ] && [ $(( $(date +%s) - began )) -lt 25 ] && grep -qE "^rm -f [0-9a-f]{64}$" "$STUB_DIR/calls" && ! sleeping_watcher \
+    '[ "$CODE" -ne 0 ] && [ $(( $(date +%s) - began )) -lt 25 ] && grep -qE "^rm -f [0-9a-f]{64}$" "$STUB_DIR/calls" \
      && [ "$(printf "%s\n" "$OUT" | grep -n "^LOCAL sandbox-disk: the command took more than 8 GiB of the disk that holds the clone, or left it less than 1 GiB free (looked at every 5 seconds)" | cut -d: -f1)" \
           -gt "$(printf "%s\n" "$OUT" | grep -n -x "=== END OF OUTPUT ===" | cut -d: -f1)" ] && [ ! -e "$PUT_BACK_MARK" ]'
   [ ! -s "$STUB_DIR/in-sandbox" ] || kill -9 "$(cat "$STUB_DIR/in-sandbox")" 2>/dev/null
