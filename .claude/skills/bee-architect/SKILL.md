@@ -182,7 +182,8 @@ their eyes. A command that asks them something as it runs (`gh auth login`, whic
 browser), or one for another terminal, says which terminal: « in your own terminal, not this session »
 (`settings.sh`, which asks a yes typed there), « in a new session » (the bee's, step 3). `sudo …` and `settings.sh` are never
 given as `! <command>`: they go to the architect's own terminal, always. A command that asks a typed yes (`launch.sh`,
-`settings.sh`, `controller.sh set`; not `launch.sh --rehearse`, which asks none and which you run yourself, section 7) is said to be typed « in a terminal of yours, not in this session », and its yes
+`settings.sh`, `controller.sh set`; not `launch.sh --rehearse`, which asks no yes and which you run yourself, section 7, its
+`--plugin-runs-here` on the person's own yes alone) is said to be typed « in a terminal of yours, not in this session », and its yes
 too: a yes written in this conversation is no yes there. You never type, relay or pipe that yes, never run such a script
 in a terminal of your own making (a pseudo-terminal, `script`, `expect`), never read `settings.sh` or `launch.sh` into a
 shell (`.` or `source`), and never set `launch_yes`: their yes is the person's alone. **WSL from inside, or Windows' PowerShell: ask, never assume.** On Windows with
@@ -762,8 +763,9 @@ the clone holds them now; the launch pushes those very branches. Off Linux, the 
 
 **The architect runs it**, on a Linux machine of theirs with Docker, or as "Off Linux" says below; you prepare the
 line and read its output with them. (One exception: the launch's rehearsal, section 7, which you run, judges the tip once
-with its fake candidates through this same command, where the machine already lets it mount; no rule of `sudo` is
-written for it, and every measurement of this section stays the architect's.)
+with its fake candidates through this same command, where the machine already lets it mount (root, or a `sudo` that
+asks no password, for its mounts alone); no rule of `sudo` is written for it, `--plugin-runs-here` is the person's yes as
+below, and every measurement of this section stays the architect's.)
 
 ```bash
 hive measure --project <PROJECT> --repo <CLONE> --times 5
@@ -1010,7 +1012,10 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    find, a sandbox's image with no compiler, a hive's branch not made from the published one. The rehearsal reads all
    of it before the yes, and you run it yourself, in this session (it asks no yes, writes nothing on GitHub and pushes
    nothing; it reads GitHub with the gh of this machine where it is signed in), with the launch line's own options
-   (`--published`, `--check`, below) and, for a `common` project, `--plugin-runs-here` added only as section 5 says:
+   (`--published`, `--check`, below). For a `common` project, **`--plugin-runs-here` only on the person's explicit yes**,
+   given in this conversation once they have read `bee/judge/project.py` at the tip of `<branch>` (section 5): it runs
+   the plug-in on this machine, in the judge's own process, with what that process reaches; never add it in their place,
+   and without it the judge's line reads CANNOT:
 
    ```bash
    bash ~/.hive/architect/tools/hive/launch.sh --rehearse <PROJECT> --clone <CLONE>
@@ -1037,7 +1042,9 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    it reads the branches and GitHub alone: where WSL or a Linux machine holds the clone, rehearse there. For the judge, the sentence
    says that the judge is not run before the launch on this machine, that the launch's own wait is then the judge's
    first run, and that a failure there is mended by a pull request and the same launch line again. Never propose
-   section 5's `sudo` rule for this check: that rule is for a real measurement (section 5), asked for there. **Never
+   section 5's `sudo` rule for this check: that rule is for a real measurement (section 5), asked for there. Said plainly:
+   `measure` may use a `sudo` that already asks no password, for the mount and unmount of its memory file systems
+   alone; the rehearsal writes no rule of `sudo`, asks for none, and runs nothing else as root. **Never
    give the launch line while the last line reads `REHEARSAL not green`.** What it does not do: the known failure is not
    laid over the tip (the judge check does it, on GitHub), and a `reference` judge is asked the units the open tasks
    name, where the check asks every unit of the manifest; so hold `bee/judge/known-failure.reason` to the reason that

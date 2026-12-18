@@ -20487,7 +20487,10 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "**A CANNOT is no fault**", "Never propose section 5's `sudo` rule for this check",
                      "**Never give the launch line while the last line reads `REHEARSAL not green`.**",
                      "the known failure is not laid over the tip", "that the launch's own wait is then the judge's first run",
-                     "not `launch.sh --rehearse`, which asks none and which you run yourself, section 7",
+                     "not `launch.sh --rehearse`, which asks no yes and which you run yourself, section 7, its `--plugin-runs-here` on the person's own yes alone",
+                     "**`--plugin-runs-here` only on the person's explicit yes**", "never add it in their place, and without it the judge's line reads CANNOT",
+                     "`measure` may use a `sudo` that already asks no password, for the mount and unmount of its memory file systems alone; the "
+                     "rehearsal writes no rule of `sudo`, asks for none, and runs nothing else as root",
                      "Never run it, nor any part of it, yourself (its rehearsal aside, above): the launch is the person's."):
             self.assertIn(said, guide)
         self.assertLess(guide.index("**The rehearsal, run by you, before the launch line.**"), guide.index("Tell them what it will list before its one `yes`"))
