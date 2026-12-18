@@ -34655,7 +34655,8 @@ print("{}")
         self.conf(private_check=None)
         self.assertEqual(self.tick()[0], 10)
         self.assertIsNone(self.file("seen/check"), "a check the config does not name: no copy of it")
-        self.assertEqual(oct((self.dir / "bee-ruche__toy.seen/conf").stat().st_mode & 0o777), "0o600", "the person's alone")
+        if not sys.platform.startswith(("msys", "cygwin", "win32")):  # (Windows: no mode of the umask's to read, 0644 whatever it is)
+            self.assertEqual(oct((self.dir / "bee-ruche__toy.seen/conf").stat().st_mode & 0o777), "0o600", "the person's alone")
 
     def test_the_checks_word_is_the_ticks_alone_and_a_fail_is_checked_twice(self):
         commit, other = "c" * 40, "e" * 40
