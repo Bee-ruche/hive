@@ -43,7 +43,8 @@ TOOLCHAINS = frozenset("cc gcc clang c++ g++ clang++ make cmake ninja meson carg
                        "javac mvn gradle zig ghc cabal dune".split())
 SHELL_WORDS = frozenset("then do else elif if while until exec time ! { } $".split())
 PROGRAM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\Z")
-PINNED = re.compile(r"[^\s]+@sha256:[0-9a-f]{64}\Z")
+PINNED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:-]*@sha256:[0-9a-f]{64}\Z")  # (local.sh's PINNED_RE)
+SPACE = r"[ \t\n\r\x0b\x0c]"  # (bash's [[:space:]], in the C locale local.sh reads in)
 
 
 def say(word, check, text):
@@ -750,54 +751,79 @@ def check_workflows(files, published, check, pin, hive_yml, known_held):
 # ---- the sandbox's recipe, as the local bee's launcher reads it (tools/hive/local.sh, dockerfile_held) ---------------------
 
 def dockerfile_lines(data):
-    """[(word, check, text)] of the project's bee/sandbox/Dockerfile as the local bee's launcher reads it before it builds
-    it: the refusals it makes said as WRONG, so that none waits for the first bee."""
+    """The refusals the local bee's launcher makes of the project's bee/sandbox/Dockerfile before it builds it
+    (tools/hive/local.sh, dockerfile_held, ported line for line, so that none waits for the first bee): its bytes (no
+    byte order mark, no byte of control but the tab, the line's end and a carriage return right before it, nothing
+    beyond ASCII but in a comment line), no « # syntax= » or « # escape= » line, no JSON form, no cache mounted (read once
+    quotes and backslashes are taken out: BuildKit takes them out of an option's word), no mount named through a
+    variable, and every image it takes (FROM, --from= and a mount's from= on any instruction) scratch, an earlier stage
+    or one pinned by its digest. Lines are joined as BuildKit joins them. [what], in the launcher's order."""
     found = []
     if data.startswith(b"\xef\xbb\xbf"):
         found.append("it begins with a byte order mark")
-    text = data.decode("utf-8", "replace")
-    if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", text) or re.search(r"\r(?!\n)", text):
+    if re.search(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", data) or re.search(rb"\r[^\n]", data):
         found.append("it holds a byte of control (a vertical tab, a form feed, a carriage return within a line)")
-    lines = text.replace("\r\n", "\n").split("\n")
-    if any(not line.lstrip().startswith("#") and re.search(r"[^\x00-\x7f]", line) for line in lines):
+    if any(re.search(rb"[\x80-\xff]", line) for line in data.split(b"\n") if not re.match(rb"[ \t\r\x0b\x0c]*#", line)):
         found.append("a character beyond ASCII outside a comment line")
-    for line in lines:
-        if re.match(r"[ \t]*(#|//)[ \t]*(syntax|escape)[ \t]*=", line, re.I):
-            found.append("a « # syntax= » or « # escape= » line (a frontend of its own)")
-            break
-        if line.strip() and not line.lstrip().startswith("#"):
-            break
-    if text.lstrip().startswith("{"):
-        found.append("it begins with « { » (a JSON form)")
-    joined, logical = [], ""
-    for line in lines:
-        if line.lstrip().startswith("#") or not line.strip():
+    text = data.decode("latin-1")
+    raw = text.split("\n")
+    if raw and raw[-1] == "":
+        raw.pop()  # (read -r takes a last line without its end, never an empty one after the last end)
+    lines, logical, going = [], "", False
+    for line in raw:
+        line = line[:-1] if line.endswith("\r") else line
+        if re.match(SPACE + r"*(#|//)" + SPACE + r"*(syntax|escape)" + SPACE + r"*=", line, re.I):
+            found.append("a « # syntax= » or « # escape= » line (a frontend of its own, or another escape character)")
+        if going and re.fullmatch(SPACE + r"*(#.*)?", line, re.S):
             continue
-        if line.rstrip().endswith("\\"):
-            logical += line.rstrip()[:-1] + " "
+        if not going and re.match(SPACE + r"*#", line):
             continue
-        joined.append(logical + line)
-        logical = ""
-    if logical:
-        joined.append(logical)
+        continued = re.fullmatch(r"(.*)\\" + SPACE + "*", line, re.S)
+        if continued:
+            logical, going = logical + continued.group(1), True
+            continue
+        lines.append(logical + line)
+        logical, going = "", False
+    if going:
+        lines.append(logical)
+    first = next((line for line in lines if not re.fullmatch(SPACE + "*", line)), "")
+    if re.match(SPACE + r"*\{", first):
+        found.append("it begins with « { » (a JSON form, which may name a frontend of its own)")
     stages = set()
-    for line in joined:
-        words = line.split()
-        instruction = words[0].upper() if words else ""
-        if instruction == "RUN" and re.search(r"--mount=[^ ]*type=cache|--mount=[^ ]*\$", line, re.I):
-            found.append("RUN --mount=type=cache (a cache shared by every project's build)")
-        if instruction == "FROM":
-            rest = [w for w in words[1:] if not w.startswith("--")]
-            image = rest[0] if rest else ""
-            if not (image.lower() == "scratch" or image.lower() in stages or PINNED.fullmatch(image)):
+
+    def held(image):
+        return image.lower() == "scratch" or image.lower() in stages or PINNED.fullmatch(image) is not None
+    for line in lines:
+        line = re.sub(r"[\"'\\]", "", line)
+        if "type=cache" in line.lower() or re.search(r"--mount=[^ \t\n\r\x0b\x0c]*\$", line, re.I):
+            found.append("a cache mounted (RUN --mount=type=cache, a cache shared by every project's build), or a mount named through a variable")
+        words = [word for word in re.split(r"[ \t\n]+", line) if word]
+        if not words:
+            continue
+        if words[0].lower() == "from":
+            i = 1
+            while i < len(words) and words[i].startswith("--"):
+                i += 1
+            image = words[i] if i < len(words) else ""
+            if not held(image):
                 found.append(f"FROM {shown(image, 80)}, neither scratch, nor an earlier stage, nor an image pinned by its digest "
                              "(name@sha256:<64 hexadecimal digits>)")
-            if len(rest) >= 3 and rest[1].upper() == "AS":
-                stages.add(rest[2].lower())
-        if instruction in ("COPY", "ADD", "RUN"):
-            for value in re.findall(r"--from=(\S+)", line) + re.findall(r"--mount=\S*from=([^,\s]+)", line):
-                if not (value.lower() in stages or PINNED.fullmatch(value)):
-                    found.append(f"{instruction} from {shown(value, 80)}, neither an earlier stage nor an image pinned by its digest")
+            if i + 2 < len(words) and words[i + 1].lower() == "as" and words[i + 2]:
+                stages.add(words[i + 2].lower())
+            continue
+        for word in words:
+            if not word.startswith("--"):
+                continue
+            value = ""
+            if word.lower().startswith("--from="):
+                value = word.split("=", 1)[1]
+            elif word.lower().startswith("--mount="):
+                for item in word.split("=", 1)[1].split(","):
+                    if item.lower().startswith("from="):
+                        value = item.split("=", 1)[1]
+            if value and not re.fullmatch(r"[0-9]+", value) and not held(value):
+                found.append(f"{shown(words[0], 20)} from {shown(value, 80)}, neither an earlier stage nor an image pinned by its digest "
+                             "(name@sha256:<64 hexadecimal digits>)")
     return found
 
 

@@ -41006,9 +41006,20 @@ sys.exit(0)
                                               {"t": {"files": ["a/b.rs", "c.py"]}, "u": {"files": ["d.c"], "closed": True}}),
                          ["lean", "cargo", "cargo|rustc", "+python3|python"], "a script's suffix: a guess")
         self.assertEqual(rehearse.dockerfile_lines(b"# syntax=docker/dockerfile:1\nFROM scratch\n"),
-                         ["a « # syntax= » or « # escape= » line (a frontend of its own)"])
+                         ["a « # syntax= » or « # escape= » line (a frontend of its own, or another escape character)"])
         self.assertEqual(rehearse.dockerfile_lines(b"FROM x@sha256:" + b"c" * 64 + b" AS base\nFROM base\nCOPY --from=base /a /a\n"), [])
         self.assertEqual(len(rehearse.dockerfile_lines(b"FROM base\nRUN --mount=type=cache,target=/c true\n")), 2)
+        pinned = b"FROM x@sha256:" + b"c" * 64 + b"\n"
+        for text, said in ((b"RUN --mount=type=ca\"che\",target=/x true\n", "a cache mounted"), (b"RUN --mount=TYPE=CACHE,target=/x true\n", "a cache mounted"),
+                           (b"RUN \\\n  --mount=type=cache,target=/x true\n", "a cache mounted"), (b"RUN --mount=target=$C true\n", "a mount named through a variable"),
+                           (b"ADD --from=other /a /a\n", "ADD from other"), (b"RUN --mount=from=other,target=/y true\n", "RUN from other"),
+                           (b"ONBUILD COPY --from=other /a /a\n", "ONBUILD from other"), (b"FROM --platform=linux/amd64 ubuntu:24.04\n", "FROM ubuntu:24.04"),
+                           (b"#  ESCAPE=`\n", "another escape character"), (b"RUN true\r x\n", "a byte of control"),
+                           (b"RUN echo \xc3\xa9\n", "beyond ASCII")):
+            with self.subTest(text):
+                self.assertIn(said, " ".join(rehearse.dockerfile_lines(pinned + text)))
+        self.assertIn("a JSON form", " ".join(rehearse.dockerfile_lines(b"\n  {\"a\": 1}\n")))
+        self.assertEqual(rehearse.dockerfile_lines(pinned + b"# caf\xc3\xa9\nCOPY --from=0 /a /a\nRUN true\r\n"), [], "a comment beyond ASCII, a stage by its number, CR LF")
 
 
 class TestThePreflight(unittest.TestCase):
