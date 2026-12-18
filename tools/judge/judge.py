@@ -925,8 +925,8 @@ def judged(args, parser, beginning):
         if exact:
             report["method"]["exact"] = EXACT_METHOD
         # A fixed metric that no scenario computes from its timed outputs is read on verification alone (ruche-0117): flagged, and
-        # never beyond the noise (its value is the same at every repetition, which the sign test would take for a sure gain),
-        # unless the plugin declares it exact (EXACT: metrics_section).
+        # never beyond the noise either way, better or worse (its value is the same at every repetition, which the sign test would
+        # take for a sure gain or a sure degradation), unless the plugin declares it exact (EXACT: metrics_section).
         without_measurement = sorted((set(fixed["A"]) | set(fixed["B"])) - timed)
         report["metrics"] = metrics_section(plugin.METRICS, exact, measurements, without_measurement, args.repetitions,
                                             same_code=same_code)
@@ -1031,7 +1031,7 @@ def metrics_section(metrics, exact, measurements, without_measurement, repetitio
     worse beyond the noise.
 
     A measured figure takes the sign test (stats.sign_test); a fixed figure no scenario returns (`without_measurement`, read on
-    verification alone) is never beyond the noise, the same value at every repetition. A figure the plugin declares EXACT takes
+    verification alone) is never beyond the noise, better or worse, the same value at every repetition. A figure the plugin declares EXACT takes
     stats.exact_test instead, whether a scenario returns it or not: one number for A and one for B at every repetition, else
     JudgeError, or B's refusal when A gave its one number and B's judged files are not A's own (`same_code` False); B better
     than A, or worse, is then certain. Its entry says « exact »: true (false for every other)."""
@@ -1054,7 +1054,8 @@ def metrics_section(metrics, exact, measurements, without_measurement, repetitio
         entry = {
             "direction": direction, "unit": unit, "A": a, "B": b, "gain": stats.relative_gain(a["median"], b["median"], direction),
             "beyond_noise": sign["beyond_noise"] and name not in without_measurement,
-            "degradation_beyond_noise": sign["degradation_beyond_noise"], "verification_only": name in without_measurement,
+            "degradation_beyond_noise": sign["degradation_beyond_noise"] and name not in without_measurement,
+            "verification_only": name in without_measurement,
             "sign_test": sign, "exact": False,
             "minmax_disjoint": (a["median"] is not None and b["median"] is not None and (a["max"] < b["min"] or b["max"] < a["min"])),
         }

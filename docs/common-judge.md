@@ -113,8 +113,9 @@ constructs, in their symbols, sections, instructions and bytes. Neither bounds w
 function reached through an address computed at run time leaves no name and,
 when no instruction or byte of the kinds above shows, no suspect. A count of suspects of 0 (`suspects == 0` in a project's
 `judge.require`) says that the analysis saw none of these constructs, not that the code calls none of these functions.
-What bounds the code at run time is the container (no network, read-only, no privilege, user 65534, two processes, the
-kernel's clock and Valgrind's count read outside it: chrono.c), and the outputs, which are checked whatever the code did.
+What bounds the code at run time is the container (no network, read-only, no privilege, user 65534, two processes, a
+control group namespace of its own, which needs Docker 20.10 or later (`--cgroupns`), the kernel's clock and Valgrind's
+count read outside it: chrono.c), and the outputs, which are checked whatever the code did.
 Nor can the analysis tell the flags a memory mapping is asked with (memory both writable and executable, made at run time,
 is not seen; in the linked program's own segments it is, `segment_wx`).
 
@@ -153,8 +154,10 @@ timed outputs (the toy's ratio); it replaces the value `fixed()` reads on verifi
 `judge.verification.inputs_apart` (the inputs run again apart, in all), `instructions_without_apart` (instruction-count
 scenarios that got none); `judge.scenarios.steps` records them as the steps `apart` and `instructions_apart`. Since ruche-0117, the byte-for-byte check wants a comparable output in each scenario of the side, and
 a fixed metric that no scenario returns, read on verification alone, is named in `fixed_without_measurement`, marked
-`verification_only` in `metrics` and never `beyond_noise`: its value is the same at every repetition (unless the plugin
-declares it exact: "Exact figures", below).
+`verification_only` in `metrics` and never `beyond_noise` nor `degradation_beyond_noise`: its value is the same at
+every repetition (unless the plugin declares it exact: "Exact figures", below). Such a figure, not declared exact, thus
+never gives `worse_<figure>` 1 (it once could, its one value copied into every repetition): a project that guards it
+with a requirement such as `worse_<figure>` at most 0 declares it EXACT, or has a scenario return it.
 
 **State kept from one case to the next.** When the harness plays a scripted sequence of cases in one process (games,
 sessions, a list of inputs), a candidate that keeps state from one case to the next (a static, a cache, a counter) can give
@@ -458,8 +461,13 @@ What they cost:
 **Each deal is judged by the judge it was dealt under.** What judges a candidate is a *judge version*, named by twelve
 hexadecimal digits (`judge_version` in `tools/hive/hive.py`): a SHA-256 over three things, as a run reads them when it
 plans:
-- the hive's judge code at the run's pin: its judge programs (`tools/judge/`) and the hive's own call of the project's
-  kind (`judge_identity`, the digest an answer about the tip already records);
+- the hive's judge code at the run's pin: its judge programs (`tools/judge/`), the hive's own call of the project's
+  kind, `judge_process`, and what turns the kind's answer into the hive's codes and figures (`JUDGE_READERS` and the
+  kind's `KIND_READERS` in `tools/hive/hive.py`: for the common kind `judge_figures`, `exact_values`, `figure_key`, the
+  constants they read; `number`, `TIP_FAULT`, `REFERENCE_MARGIN`, `JUDGE_STOP_SECONDS` and `clean_report` for every
+  kind) (`judge_identity`, the digest an answer about the tip already records). What that path names in `hive.py` and
+  leaves out, because it reads no answer, is listed with its reason in `JUDGE_READERS_APART`, and a test holds every
+  name the path reaches to one list or the other;
 - the project's judge settings: the `judge` block of `hive/project.json` on the published branch, `judge.retire`
   aside (below);
 - the judge's files at the tip of the branch the hive writes: every path the project protects (`protected`), the

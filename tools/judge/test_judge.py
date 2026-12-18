@@ -666,6 +666,12 @@ class TestExactFigures(unittest.TestCase):
         self.assertEqual((plain["exact"], plain["beyond_noise"]), (False, True))
         plain = judge.metrics_section(self.METRICS[:1], (), {"A": six_a, "B": six_b}, ["frames"], 6)["frames"]
         self.assertEqual((plain["exact"], plain["beyond_noise"], plain["verification_only"]), (False, False, True))
+        # nor beyond the noise the other way: one value copied into six repetitions is no sure degradation either
+        plain = judge.metrics_section(self.METRICS[:1], (), {"A": six_b, "B": six_a}, [], 6)["frames"]
+        self.assertEqual((plain["beyond_noise"], plain["degradation_beyond_noise"]), (False, True))
+        plain = judge.metrics_section(self.METRICS[:1], (), {"A": six_b, "B": six_a}, ["frames"], 6)["frames"]
+        self.assertEqual((plain["beyond_noise"], plain["degradation_beyond_noise"], plain["verification_only"]), (False, False, True))
+        self.assertEqual(plain["sign_test"]["degradation_beyond_noise"], True, "the sign test recorded as it is, read by no one")
         self.assertEqual(self.section(a[:1], better[:1], repetitions=1)["frames"]["beyond_noise"], True)  # one repetition is enough
 
     def test_an_exact_figure_that_is_not_is_the_judges_error_when_A_is_not_and_Bs_refusal_when_B_alone_is_not(self):

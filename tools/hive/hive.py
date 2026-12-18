@@ -9751,13 +9751,38 @@ def settings_digest_of(settings):
 def judge_identity(registry_root, config):
     """(tools, settings): what judges, as two SHA-256 digests an answer about the tip records. tools: the protocol's
     judge programs (the files of TIP_JUDGE_FOLDER, their tests aside), the hive's own call of the project's kind
-    (reference_judge, proof_judge, relay_judge or common_judge, as this file defines them) and judge_process, which runs
-    every kind's program, as this run holds them; for the proof kind, also every file of its own folder
+    (reference_judge, proof_judge, relay_judge or common_judge, as this file defines them), judge_process, which runs
+    every kind's program, and what reads the kind's answer into codes and figures (JUDGE_READERS and the kind's
+    KIND_READERS: the_<kind>_judge, judge_figures and what it reads for the common kind, the constants they use), as this
+    run holds them; for the proof kind, also every file of its own folder
     (TIP_PROOF_FOLDER, at any depth, its tests aside, and what Python or Lake leave there aside, __pycache__ and .lake:
     the runner, the two programs, the list of kinds, the image, the canary); settings: the project's judge settings
     (settings_digest). An answer is carried to another run only under the same two: a judge changed since may answer
     otherwise."""
     return judge_code_digest(registry_root, config), settings_digest(config)
+
+
+# What reads a kind's answer into the hive's codes and figures, beside its call and judge_process (judge_code_digest): the
+# kind's settings made into its call (the_<kind>_judge), the functions that turn its report into figures, and the
+# constants they read. Names of this module, read when the digest is made: functions by their source, constants by value.
+JUDGE_READERS = ("number", "TIP_FAULT", "REFERENCE_MARGIN", "JUDGE_STOP_SECONDS", "clean_report")
+KIND_READERS = {"common": ("the_common_judge", "judge_figures", "exact_values", "figure_key", "SUSPECT_KINDS", "EXACT_PREFIXES", "PROOF"),
+                "reference": ("the_reference_judge",),
+                "relay": ("the_relay_judge", "RELAY_FIGURES", "TIP_RETRIED_MOST"),
+                "proof": ("the_proof_judge",)}
+# What the kinds' calls, judge_process, the readers above and the judging step's own reading of an answer (judging: ask)
+# name in this file and leave out of the digest, each for its reason: none of them reads a judge's answer. A test holds
+# every name they reach to the readers, the calls, or this list: a reader added later cannot be left out unseen. What
+# reads the figures after the judge's answer is kept (condition_met, goal_met, requirement_met: the project's goals and
+# requirements, the protocol's) is not the judge's, and is not reached from here.
+JUDGE_READERS_APART = {
+    "HiveError": "the hive's own error, raised past the judge: no verdict",
+    "judge_trees": "writes the two trees the judge reads and hands its answer back unread",
+    "with_judge_files": "puts an older judge version's own files in those trees (that version's files are in its own digest)",
+    "tree_of": "a commit's tree, as git has it",
+    "log": "the run's log",
+    "remove_judge_containers": "removes what a judge left running, after its answer",
+}
 
 
 def judge_code_digest(registry_root, config):
@@ -9768,6 +9793,10 @@ def judge_code_digest(registry_root, config):
     call = {"proof": PROOF_CALL, "relay": RELAY_CALL, "common": COMMON_CALL}.get(kind, REFERENCE_CALL)
     digest = hashlib.sha256(inspect.getsource(call).encode())
     digest.update(b"\0" + inspect.getsource(judge_process).encode())
+    for name in JUDGE_READERS + KIND_READERS.get(kind, KIND_READERS["reference"]):
+        value = globals()[name]
+        text = inspect.getsource(value) if inspect.isfunction(value) else json.dumps(value)
+        digest.update(b"\0" + name.encode() + b"\0" + text.encode())
     folder = Path(registry_root) / TIP_JUDGE_FOLDER
     for path in sorted(folder.iterdir(), key=lambda p: p.name) if folder.is_dir() else ():
         if path.is_file() and not path.is_symlink() and not path.name.startswith("test_"):

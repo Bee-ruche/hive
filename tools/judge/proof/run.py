@@ -86,6 +86,29 @@ CHECKED = re.compile(rb"^Checked [0-9]+ declarations with no typechecker errors"
 # A step whose stack overflowed, in its own words: Lean's runtime (« Stack overflow detected. Aborting. ») or Rust's, for the
 # second kernel (« thread 'main' has overflowed its stack »), each then aborting. Only a step that did not end with 0 or 1.
 STACK = re.compile(rb"Stack overflow detected|has overflowed its stack")
+# A step's memory, in the kernel's own count. Docker's record of a container the kernel ended for its memory (OOMKilled)
+# comes from an event Docker receives apart from the container's end, and was seen missing once on a hosted runner (a
+# step ended 137 in 0.2 s under a bound of 128 MiB, called the judge's failure): a candidate's file past its memory would
+# then cost it nothing. So each step's container has the judge's shell as its first process (WATCH), which the step's
+# processes cannot stop (the first process of its own namespace, which the kernel gives no signal it does not catch; those it
+# catches do nothing, and run only once the step has ended) and which starts no other process after the step: once
+# the step has ended, it ends what the step left, then writes as the last line of its error output (a line feed first,
+# so that a line the step left open never joins it) what its control group's memory.events (cgroup v2) counts: « oom »,
+# the times the group reached its own memory bound and the kernel had to end a process of it for that (never a host short
+# of memory as a whole: that is counted in « oom_kill » alone), and « oom_kill ». A step whose group counts an « oom »
+# and that did not end with 0 was stopped at its memory bound (as Docker's record, which still counts too, whatever the
+# code); a line a step writes itself can only come before the judge's, and could only refuse it. Without the file
+# (cgroup v1), « - »: Docker's record alone. (Containers have a control group namespace of their own, container.ISOLATION: the file is the step's group's.)
+WATCH = ('trap : HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM; "$@"; c=$?; kill -9 -1 2>/dev/null; o=-; k=-; f=/sys/fs/cgroup/memory.events; '
+         'if [ -r $f ]; then while read -r w n; do case $w in oom) o=$n;; oom_kill) k=$n;; esac; done < $f; fi; '
+         'printf "\\nBEE-MEMORY oom %s oom_kill %s\\n" "$o" "$k" >&2; exit $c')
+COUNTED = re.compile(r"BEE-MEMORY oom ([0-9]+|-) oom_kill ([0-9]+|-)")
+# A step that ends with no line of the judge's: WATCH, its container's first process, was ended before it could write one,
+# and only the kernel ends it so (SIGKILL, exit 137: no process of its own namespace can). The kernel's memory killer
+# takes it when it is the group's likeliest victim, which a step's process of the same user can make it (its
+# oom_score_adj raised, the group's memory filled with what no process holds, a tmpfs file): a limit, never the free
+# failure. (A container a host or the hive itself kills ends so too, the judge then stopped or its machine failing.)
+KILLED = 137
 
 
 def verdict(word, step, reason):
@@ -126,7 +149,8 @@ def once(docker, command, mounts, seconds, took, name):
     """One run of a step (step)."""
     start = time.monotonic()
     try:
-        ran = docker.launch(["timeout", "-s", "KILL", str(seconds + GRACE)] + command, mounts, pids=PIDS, timeout_seconds=seconds)
+        ran = docker.launch(["sh", "-c", WATCH, "watch", "timeout", "-s", "KILL", str(seconds + GRACE)] + command, mounts, pids=PIDS,
+                            timeout_seconds=seconds)
     except MachineFailure:
         raise
     except Refusal:  # Docker.launch's word for a container that ran and was stopped at its time
@@ -134,11 +158,28 @@ def once(docker, command, mounts, seconds, took, name):
     finally:
         if took is not None:
             took[name] = round(took.get(name, 0) + time.monotonic() - start, 1)
-    if ran.oom_killed:
+    if ran.oom_killed or at_its_memory_bound(ran):
         return None, "stopped at its memory bound"
+    if ran.returncode == KILLED and not COUNTED.fullmatch(last_line(ran.stderr or b"")):
+        return None, f"stopped at its memory bound (the judge's own first process killed: exit {KILLED}, no line of its own)"
     if ran.returncode not in (0, 1) and STACK.search(ran.stderr or b""):
         return None, f"its stack overflowed (exit {ran.returncode})"
     return ran, None
+
+
+def at_its_memory_bound(ran):
+    """Whether a step that did not succeed (its code not 0) was stopped at its memory bound, as the judge's last line on its
+    error output (WATCH) says its control group counted: a step whose group reached its bound and that still ended with 0
+    (a helper of its ended for memory, not the step) keeps its own verdict."""
+    counted = COUNTED.fullmatch(last_line(ran.stderr or b""))
+    return ran.returncode != 0 and bool(counted) and counted.group(1) not in ("-", "0")
+
+
+def ended(ran, said):
+    """A step's ending that is the judge's failure, in words: its code and its last line; for a step ended by a signal
+    (a code past 128), what its control group counted of its memory too (WATCH), for whoever reads the failure."""
+    counted = COUNTED.fullmatch(last_line(ran.stderr or b"")) if ran.returncode > 128 else None
+    return f"exit {ran.returncode}: {said}" + (f" (its memory: oom {counted.group(1)}, oom_kill {counted.group(2)})" if counted else "")
 
 
 def emptied(folder):
@@ -265,7 +306,7 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
             if ran.returncode != 0 and (written(compiled) > olean_max or over_its_bound(said, compiled, olean_max)):
                 return verdict("limit", "compile", f"its compiled module is over {olean_max} bytes")  # (stopped by the full tmpfs)
             if ran.returncode != 0:
-                return verdict("failed", "compile", f"exit {ran.returncode}: {said}")
+                return verdict("failed", "compile", ended(ran, said))
             names = sorted(os.listdir(compiled))
             if names != [MODULE + ".olean"]:
                 return verdict("failed", "compile", f"the first step left {len(names)} entries, not its one module")
@@ -286,7 +327,7 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
             if ran.returncode == 1 and said.startswith("REFUSED "):
                 return verdict("refused", "verify", said)
             if not (ran.returncode == 0 and said.startswith("ACCEPTED ")):
-                return verdict("failed", "verify", f"exit {ran.returncode}: {said}")
+                return verdict("failed", "verify", ended(ran, said))
             accepted = said
             os.makedirs(settings)
             with open(os.path.join(settings, "nanoda.json"), "w", encoding="utf-8") as f:
@@ -307,7 +348,7 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
                 return verdict("limit", "kernel", f"its export is over {export_max} bytes")
             if ran.returncode == 0 and CHECKED.search(ran.stdout):
                 return verdict("accepted", "verify", accepted)
-            return verdict("failed", "kernel", f"the second kernel does not agree: exit {ran.returncode}: {last_line(ran.stdout)}")
+            return verdict("failed", "kernel", "the second kernel does not agree: " + ended(ran, last_line(ran.stdout)))
         except MachineFailure as e:
             return verdict("failed", "machine", str(e))
         finally:
