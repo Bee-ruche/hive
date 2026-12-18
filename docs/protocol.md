@@ -95,8 +95,10 @@ Hive-Because: out_of_reach
   The member never words around those rules nor looks for another way, and a project never words a task to get round
   them either. Like `cannot_run`, it says nothing of the task: neither counts toward « stuck ». `hive.py release` writes nothing else
   in it, and the hive takes nothing else from it. `Hive-Task` and `Hive-Deal` name the deal it gives back, as on a
-  candidate: a release of another deal than the one its member holds, of a deal that is over, or of a probe given
-  back as out of reach (a probe's answer is a correct try, submitted), is nothing, and is not read again. A hive at an
+  candidate: a release of another deal than the one its member holds, or of a deal that is over, is nothing, and is
+  not read again. A probe is given back as out of reach only when its member cannot try it at all (a correct try short
+  of its goal is its answer, and is submitted); a hive whose feed does not say `probe_releases` reads such a release
+  as nothing. A hive at an
   older commit knows no such action: for it the commit holds no marker, and the deal runs out as it always did.
 
 - `Hive-Signal` (optional, on a candidate or a release, up to four lines, each code once): what the member says of
@@ -206,7 +208,9 @@ the hive's machine; and its new tips are read within 60 seconds once fetched, ea
 or the fork is not read at that run, at no cost (and not again on the same branches before its time to be tried
 again comes, below). Two forks of an
 account are read in a run: first the one a live deal of the account was dealt in, then the one under the project's
-own name (where the worker's commands push unless told `--fork`), then the newest; the others wait.
+own name (where the worker's commands push unless told `--fork`), then the newest; the others wait. The account's
+forks count as read (for a deal whose time is up, below) only when each of those two was: a candidate may sit in
+either.
 
 **What a fork's owner can bring about is never « could not be read »**. A fork counts as read once the hive has
 listed its branches and its fetch ended well (a branch that moved since the listing is read at the next run), or was
@@ -342,7 +346,9 @@ Each run, after the forks were read, in this order:
 1. **Deals whose time is up.** A deal lasts three hours from the moment it is published, plus one hour of grace.
    After that, if the member's fork was read whole in this run and holds no candidate for the task, the deal
    *expires*. If the fork could not be read, nothing is decided; a day later the task is freed at no cost to the
-   member. A deal on a task the project closed meanwhile ends at once, at no cost either. **A deal its member gives
+   member. A deal on a task the project closed meanwhile ends at once, at no cost either; so does a deal whose time
+   is up when the project was paused while it was live (its file said `"paused": true` on the published branch after
+   the commit the deal was dealt at: the member's tool told it to stop). **A deal its member gives
    back** (a release of that deal in the member's fork) ends at once too, whatever time it has left, and its task
    is free for others in the same run. A candidate for the same deal wins: it is judged, and the release is spent.
    A release counts as long as the ledger holds the deal as live, whenever the run that reads it comes (its time
@@ -355,7 +361,7 @@ Each run, after the forks were read, in this order:
    accepted, then those who never had one, then the others; within each group, a draw.
 4. **The deal.** Each asker gets one task, drawn among the open tasks that nobody holds and that it takes by its
    tier. While two at least of those tasks are ones the member never held in vain (a candidate of its own
-   refused, a deal it left without one), the draw is among these alone: a task that failed in a member's hands
+   refused, a candidate short of its proof alone excepted, or a deal it left without one), the draw is among these alone: a task that failed in a member's hands
    goes first to another member, or waits. With fewer than two, the draw is among all of them: the rule narrows
    a draw, it never names a task. An ending that was the hive's or the project's doing is not held against the
    task, and what a member held in vain stays so. A probe is among them only for a member with an acceptance of its
@@ -367,9 +373,12 @@ Each run, after the forks were read, in this order:
    decides. A member with nothing left to draw from is passed over, at no cost, and its ask stays. So a member can
    take a task out of its own draw by giving it back, at the cost of a release (its wait, and a deal of its day), and
    out of no one else's:
-   the rule still never names a task to a member, it only lets a member refuse one. A release because the machine
-   cannot run the sandbox, or because the assistant would not do the task, keeps the rule above. The draws use a key
-   drawn *after* the forks were read: nobody can push something that steers them. An ask is used once.
+   the rule still never names a task to a member, it only lets a member refuse one. A task the member gave back because
+   its assistant would not do it is never dealt to it again either (the same assistant would decline it again; it
+   says nothing of the task, and names it to nobody), nor a probe it let run out at its cost (it could not try it). A
+   release because the machine cannot run the sandbox keeps the rule above. The draws use a key
+   drawn *after* the forks were read: nobody can push something that steers them. An ask is used once: the deal's line
+   names it, and no later run serves it again.
 
 **A project's trusted base keeps pace with its members.** A project may say how many active members it takes at
 most (`members.most_active` in its file) (a member the file trusts, and the owner, are neither held back nor counted: "Three levels of trust"), and a project that names guardians ("Guardians") may say how many one
@@ -438,7 +447,8 @@ against the rules it was dealt by: the member waits for nothing; the day's limit
 member's deals of the day, so a member it brings to the limit is kept no task); the trusted base's cover (above: an
 acceptance keeps its member active, an answer does not, so a member whose last acceptance has left the project's
 window, and who held its place by its probe alone, is a new member then, dealt only if the base covers one more);
-and never a probe the member answered, nor a task it gave back as out of its reach.
+and never a probe the member answered, nor a task it gave back as out of its reach or because its assistant would not
+do it, nor a probe it let run out.
 If the candidate is refused otherwise, whatever the reason and even at no cost to its member, the ask stays, and is
 served at a later run, once any wait is over.
 
@@ -447,13 +457,13 @@ What ends a deal, and what it costs its member:
 | The deal ends when | Cost to the member |
 | --- | --- |
 | its candidate is accepted | none; it clears any wait |
-| the judge examined its candidate and refused it (`judge_refused`, `goal_not_met`, `requirement_not_met`) | a wait of two hours, each time, never doubled: a refusal there is ordinary, on tasks that ask for a measured gain |
+| the judge examined its candidate and refused it (`judge_refused`, `goal_not_met`, `requirement_not_met`) | a wait of two hours, each time, for the first three such endings (judged refusals and releases together) since the member's last accepted candidate: a refusal there is ordinary, on tasks that ask for a measured gain. From the fourth on, the wait doubles at each (four hours, then eight...), seven days at most |
 | its task is a probe, and the judge found its candidate correct, within every figure the project requires, and short of the probe's goal (`goal_not_met`): the probe's answer ("How a candidate is judged and integrated") | **no wait**, and no credit either: the class is left as it was, and the deal counts in the day's limit |
 | the judge examined its candidate, found it correct, nothing degraded and the figure the task asks for reached, and only the proof of it is missing or did not come out beyond the measure's noise (`not_proven`) | **no wait**: the hive does not charge a member for what its own stopwatch could not tell. It cost the hive a judgement all the same, and it is a deal that did not end in an acceptance: it counts in the day's limit and in the member's class |
 | its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | a wait that doubles |
-| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | a wait of two hours, each time, never doubled, as when the judge refused a candidate: the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach, it is never dealt to that member again |
+| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | the same wait as when the judge refused a candidate (two hours for the first three such endings since the last acceptance, then doubling): the deal ends hours before one left to run out, with no longer a wait, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach (a probe too, when its member cannot try it at all) or because the assistant would not do it, it is never dealt to that member again |
 | its time is up and the fork holds no candidate | the same wait that doubles |
-| the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task, or the judge the deal was dealt under could not be rebuilt for it (`judge_retired`), or the project retired that judge and the current one refused the candidate (`judge_changed`) | none: not the member's doing |
+| the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task, or the judge the deal was dealt under could not be rebuilt for it (`judge_retired`), or the project retired that judge and the current one refused the candidate (`judge_changed`) | none: not the member's doing (nor is a deal whose time ran out while the project was paused) |
 
 These are a project's defaults (two hours as the first wait); a project whose file names one account alone may
 set the wait to nothing while it is tried, and then only the day's count is left of what follows.
@@ -462,12 +472,15 @@ set the wait to nothing while it is tried, and then only the day's count is left
 wait, or, for a candidate that lacks a proof alone, its place in the day's limit. When the judge examined the
 candidate, the wait is two hours; there is none when the candidate is correct, reaches the task's own figure and
 lacks only a proof (`not_proven`): the hive cannot tell a gain the noise hid from no gain, so it neither accepts
-nor charges. **A deal given back costs two hours, each time**, as a judged refusal, never doubled, whatever signals the
+nor charges. **A deal given back costs two hours**, as a judged refusal, whatever signals the
 release carries. A worker that finds its task out of reach (or too large for one deal, another task's work, or that
 something in the project asked it for anything other than the task: the signals `too_large`, `duplicate` and
 `off_task_request`, whose releases count toward « stuck » as any `out_of_reach` from an established member does) and
 says so at once frees it for others hours earlier, spends no judgement, and is free itself
-as much sooner than after a deal it lets run out. When the task was held for nothing (no candidate, or one
+as much sooner than after a deal it lets run out. Those two hours hold for the first three judged refusals and
+releases (counted together) since the member's last accepted candidate; from the fourth on, the wait after each
+doubles (four hours, then eight, ...), seven days at most: an account that takes tasks and gives them back, or keeps
+sending what the judge refuses, waits longer and longer, as one that lets them run out does. When the task was held for nothing (no candidate, or one
 refused before the judge), it is two hours doubled at each such deal since the member's last accepted candidate,
 seven days at most; an acceptance clears both, and nothing else does. A project also limits the deals an account
 is given in a day (5 by default), **not counting those whose candidate was accepted**: the limit bounds what an
@@ -486,6 +499,7 @@ it**: exactly what would land.
 | --- | --- |
 | `unrelated`, `too_many_commits`, `history_too_big`, `conflict`, `empty` | the branch does not come from the project, is too long, holds commits that together weigh more than the project allows (32 MiB, unless the project says otherwise, as git packs them on the project's tip, which is how the hive carries them: whatever a commit added on the way counts, even removed since), does not merge on the tip, or changes nothing |
 | `path_outside_task` | a changed path is not one of the task's files (a hard rule, not a warning) |
+| `copied` | the candidate makes the task's files exactly what a candidate of another member's, refused on the same task, made them (the files it changed since it left the project's history, and what it left in each: a commit of its own changes nothing of it). The refused work is public in its author's fork; it is not another member's to send. Refused before the judge, at its cost |
 | `protected_path` | a changed path is protected, **at any depth of the tree**: CI and editor automation (`.github/`, `.vscode/`, `.devcontainer/`…), what steers git (`.gitattributes`, `.gitmodules`), **agent instruction files and folders** (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/`, `.cursor/`…), the hive's files (`hive/` at the root), and what the project adds (its tests, its judge) |
 | `special_file`, `mode_change` | a symbolic link or submodule, an empty folder or a folder that is not, byte for byte, the one git writes for its entries (written by hand: an entry twice, entries out of order), a changed file mode |
 | `bad_path` | a path that is not plain printable ASCII, or a **new** name that is not an identifier: letters, digits, `. _ + -`, 64 characters at most per part, not starting with a dot or a dash, not ending with a dot |
@@ -1159,7 +1173,10 @@ The hive's files there:
   line written before this rule has no `report`; it stays valid, and whatever reads the ledger takes both. **A
   probe's answer** ("How a candidate is judged and integrated") is such a line, refused for `goal_not_met`, with one
   number more: `probe`, how many answers the probe asks, from 1 to 5. A hive at an older commit reads it as the
-  refusal it also is.
+  refusal it also is. A member's candidate the hive could list the changes of adds `changes`: the SHA-256 of
+  what it made of the task's files (each file it changed since it left the project's history, with the object it left
+  there), by which a later candidate of another member's that is the same work is refused (`copied`). A line without
+  it (written before this rule) stays valid, and matches nothing.
 
   **A verdict names the commit of the hive that judged it**, `hive`: the commit of `Bee-ruche/hive` the project's
   caller pins, which every job of the run checks is on the hive's main and runs ([hosting.md](hosting.md), "What
@@ -1190,10 +1207,14 @@ The hive's files there:
   tasks are dealt">}`. An ask that named no part of the project's leaves no `prefer` at all: a deal's line written
   before this rule, or for such an ask, stays valid, and whatever reads the ledger takes both. The jobs that write
   copy nothing of a preference from the plan: before they write or push anything, they hold that it has that shape
-  and names a file of the project as its tasks write it, and they write the project's own string.
+  and names a file of the project as its tasks write it, and they write the project's own string. A `deal` line
+  also names the asks it used (`asks`: their commit ids), which no run serves again, and the commit of the published
+  branch the run read the project's settings at (`settings`), from which a later run reads whether the project was
+  paused while the deal was live. A line without them (written before this rule) reads as before.
 
   An `expired` line carries the task, the deal it ends, the account's number and `fault` (true when the deal ended
-  at no cost to its member: the fork could not be read for a day, or the project closed the task). One whose member
+  at no cost to its member: the fork could not be read for a day, the project closed the task, or it was paused
+  while the deal was live). One whose member
   gave the deal back adds `released`, the release's code (`out_of_reach`, `cannot_run` or `assistant_refused`), and
   `release`, the
   release's commit id, which anyone can find in the member's public fork: a hive at an older commit reads the line as
@@ -1230,7 +1251,11 @@ The hive's files there:
   hashes. A member is found there, as in `deals` and `wait`, under the login of the line of its latest deal: one
   that changed its login since is found there again once it is dealt a task under the new one. `releases` lists the
   codes of a release the run reads (a run at an older commit lists none, and a worker's tool then gives nothing
-  back). How often a task was given back is not in the feed: a worker reads the judge's word on a task, never
+  back). `probe_releases`, true, says the run takes a probe back as out of reach (a run at an older commit
+  writes no such key, and the tool then gives no probe back so). `cannot_run` lists, under the same hash, the members whose
+  latest deal that came to an end was given back for want of a machine that runs the project's sandbox: their tool
+  then asks for no task by itself (`CANNOT-ASK`) until their user asks again (a run at an older commit writes no such
+  key). How often a task was given back is not in the feed: a worker reads the judge's word on a task, never
   another member's that it could not do it. `signals` lists, in the same way, the codes of a signal the run reads (a
   run at an older commit lists none, and a worker's tool then refuses `--signal`): never a count of them, for the same
   reason. `duties` holds, under the same hash, the live duty of each account that

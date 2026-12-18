@@ -258,6 +258,7 @@ UNANSWERED_RUNS = 6  # a deal the hive spent this many runs on without an answer
 VOID_MEMORY_DAYS = 7  # how long a promised push the hive gave up on is still looked for in the project's history
 UNREAD_HOURS = 24  # a deal whose member's fork could not be read for this long after its time is closed, at no cost to the member
 BACKOFF_MAX_HOURS = 7 * 24
+FLAT_ENDINGS = 3  # the judged refusals and releases in a row since a member's last acceptance that cost the first wait alone; each later one doubles it
 ACTIVE_DAYS_MAX = 3650  # the longest a project may count a member active after a deal (members.active_days)
 CUTTER_BOUNDS = {"changes": (1, 500), "open": (1, 1000), "open_more": (0, 1000), "context_chars": (100, 20000)}  # the cutter's settings (cutter.*)
 PACE_HOURS = 72  # the hours of acceptances the cutter reads its pace from, with cutter.open_more (open_aim)
@@ -581,6 +582,7 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "mode_change": "a file's mode changed",
     "protected_path": "a changed path is protected (CI, judge, agent instructions)",
     "path_outside_task": "a changed path is outside the task's files",
+    "copied": "the candidate makes the task's files exactly what another member's candidate the hive refused on this task made them",
     "binary": "a binary file changed",
     "too_many_files": "too many files changed",
     "too_large": "too many changed lines",
@@ -1654,11 +1656,23 @@ class Ledger:
             self.folder.mkdir(parents=True, exist_ok=True)
             if self.path.exists():
                 # A last line cut short (a run stopped while writing it) was left out when the ledger was read: it is
-                # removed before anything is added, so that a new line is never glued to it.
+                # removed before anything is added, so that a new line is never glued to it. A last line that is whole
+                # JSON without its end of line (written by hand, or by another tool) was read as a line: it is kept, and
+                # ended, never removed.
                 content = self.path.read_bytes()
                 if content and not content.endswith(b"\n"):
-                    with open(self.path, "rb+") as f:
-                        f.truncate(content.rfind(b"\n") + 1)
+                    last = content[content.rfind(b"\n") + 1:]
+                    try:
+                        json.loads(last.decode("utf-8"))
+                        whole = bool(last.strip())
+                    except ValueError:
+                        whole = False
+                    if whole:
+                        with open(self.path, "ab") as f:
+                            f.write(b"\n")
+                    else:
+                        with open(self.path, "rb+") as f:
+                            f.truncate(content.rfind(b"\n") + 1)
             with open(self.path, "a", encoding="utf-8") as f:
                 for event in fresh:
                     f.write(json.dumps(event, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False) + "\n")
@@ -1755,6 +1769,28 @@ class Ledger:
         return {e.get("task") for e in self.events if e.get("member_id") == member_id and e.get("type") == "expired"
                 and e.get("released") == "out_of_reach" and not e.get("fault")}
 
+    def kept_from(self, member_id, tasks):
+        """The tasks never dealt to a member again, however few are left (plan, apply): the probes it answered
+        (answered); the tasks it gave back as out of its reach (released_out_of_reach), or because its assistant would
+        not do them (« assistant_refused »: the same assistant would decline them again, and a member alone on a
+        project, with no wait, would be dealt the same task at every run); and the probes it let run out at its cost
+        (a probe it could not try: dealt again, it would run out again). A release « cannot_run » says nothing of the
+        task, and keeps the rule for what a member held in vain (held_in_vain). `tasks`: the project's, which say
+        which task is a probe."""
+        kept = self.answered(member_id) | self.released_out_of_reach(member_id)
+        for e in self.events:
+            if e.get("member_id") != member_id or e.get("type") != "expired" or e.get("fault") or not isinstance(e.get("task"), str):
+                continue
+            if e.get("released") == "assistant_refused" or (e.get("released") not in RELEASES and tasks.get(e["task"], {}).get("kind") == "probe"):
+                kept.add(e["task"])
+        return kept
+
+    def used_asks(self):
+        """The asks the deals used, as their lines name them (« asks »: deal_lines): an ask is used once, and the ledger
+        remembers it whatever the state's list of what is not read again (ignored.json) holds. Lines written before
+        this rule name none."""
+        return {sha for e in self.events if e.get("type") == "deal" and isinstance(e.get("asks"), list) for sha in e["asks"] if is_sha(sha)}
+
     def accepted_members(self):
         return {e.get("member_id") for e in self.events if e.get("type") == "verdict" and e.get("result") == "accepted"}
 
@@ -1801,9 +1837,13 @@ class Ledger:
             gain at all, and the figure reached may be one a candidate can flatter: so it is still a deal that did not
             end in an acceptance, it cost a judgement, and it counts in the day's limit, which is the bound on the
             judge's time an account can take, and in the member's class;
-          - a deal its member gave back (a release, RELEASES): the first wait, each time, as a judged refusal, never
-            doubled. A member that finds a task out of its reach and says so at once costs the hive no judgement, and
-            frees the task for others, and itself, hours earlier than a deal left to run out would;
+          - a deal its member gave back (a release, RELEASES): the first wait, each time, as a judged refusal. A member
+            that finds a task out of its reach and says so at once costs the hive no judgement, and frees the task for
+            others, and itself, hours earlier than a deal left to run out would;
+          - but past FLAT_ENDINGS judged refusals and releases since the member's last acceptance (counted together, in
+            the ledger's order), the wait after each further one doubles (4 hours, then 8, ...), BACKOFF_MAX_HOURS at
+            most: an account that takes tasks and gives them back, or keeps sending what the judge refuses, is dealt
+            fewer and fewer, as one that lets them run out is;
           - a deal held for nothing (no candidate in time, or a candidate refused before the judge could examine
             it): the same wait, doubled at each such deal in a row, until an acceptance.
           What the hive's own side caused (a task closed meanwhile, a candidate it could not answer, a fork it could
@@ -1834,19 +1874,22 @@ class Ledger:
                              else "accepted" if e.get("result") == "accepted" else "judged" if e.get("reason") in JUDGED_REASONS
                              else "near" if e.get("reason") in NEAR_REASONS
                              else "fault" if e.get("reason") in HIVE_SIDE_REASONS else "penalty"))
-        streak, last, judged = 0, None, None
+        streak, last, judged, flat = 0, None, None, 0
         for at, kind in ends:
             if kind == "accepted":
-                streak, judged = 0, None
+                streak, judged, flat = 0, None, 0
             elif kind == "penalty":
                 streak, last = streak + 1, at
             elif kind in ("judged", "released"):  # (a release costs what a judged refusal costs: RELEASES)
-                judged = at
+                judged, flat = at, flat + 1
         waits = []
         if streak:
             waits.append(parse_iso(last) + dt.timedelta(hours=min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(streak - 1, 20))))
         if judged:
-            waits.append(parse_iso(judged) + dt.timedelta(hours=config["backoff_hours"]))
+            # The first wait for the first FLAT_ENDINGS of them since the last acceptance; doubled at each one after.
+            hours = config["backoff_hours"] if flat <= FLAT_ENDINGS else \
+                min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(flat - FLAT_ENDINGS, 20))
+            waits.append(parse_iso(judged) + dt.timedelta(hours=hours))
         wait = iso(max(waits)) if waits and instant < max(waits) else None
         counted = [kind for _, kind in ends if kind not in ("fault", "answer")]
         return (1 if not counted else 0 if counted[-1] == "accepted" else 2), wait, sum(1 for deal in today if deal not in accepted)
@@ -1921,14 +1964,17 @@ class Ledger:
         """The tasks a member was dealt and did not complete, by an ending that was its own: a candidate refused, or
         a deal left without one (its time ran out, or the member gave it back). What the hive's or the project's side
         caused (HIVE_SIDE_REASONS, an expiry at no fault of the member's) is not held against the task: the member's
-        work on it was not what failed. A task it completed is done and is dealt to nobody."""
+        work on it was not what failed. A task it completed is done and is dealt to nobody. Nor is a candidate short of its proof
+        alone (NEAR_REASONS): correct, and reaching the task's own figure, it is the member's working idea, which the
+        task may go back to it for; and no other member gains anything by copying it (process refuses « copied »)."""
         vain = set()
         for e in self.events:
             if e.get("member_id") != member_id:
                 continue
             if e.get("type") == "expired" and not e.get("fault"):
                 vain.add(e.get("task"))
-            elif e.get("type") == "verdict" and e.get("deal") and e.get("result") != "accepted" and e.get("reason") not in HIVE_SIDE_REASONS:
+            elif e.get("type") == "verdict" and e.get("deal") and e.get("result") != "accepted" and e.get("reason") not in HIVE_SIDE_REASONS \
+                    and e.get("reason") not in NEAR_REASONS:
                 vain.add(e.get("task"))
         return vain
 
@@ -2023,7 +2069,7 @@ def write_ignored(folder, mapping):
 
 def accounts_ok(data):
     return (isinstance(data, dict) and len(data) <= ACCOUNTS_KEPT_MOST
-            and all(isinstance(k, str) and FORK_ID.match(k) and (v == "" or stamp(v)) for k, v in data.items()))
+            and all(isinstance(k, str) and FORK_ID.match(k) and (v == "" or dated(v)) for k, v in data.items()))
 
 
 def read_accounts(folder):
@@ -2035,6 +2081,18 @@ def read_accounts(folder):
 
 def stamp(value):
     return isinstance(value, str) and bool(ISO.match(value))
+
+
+def dated(value):
+    """A stamp that is also an instant of the calendar (« 2026-02-30T00:00:00Z » has a stamp's shape and is none): what
+    the instants of a state file, and GitHub's date of an account, must be, since the plan reads them (parse_iso)."""
+    if not stamp(value):
+        return False
+    try:
+        parse_iso(value)
+    except ValueError:
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -2800,7 +2858,7 @@ def eligible(fork, api, config, instant, accounts, lookups=None, ask=True):
     key = str(fork["id"])
     if key not in accounts:
         if lookups is not None and lookups.get("unread", {}).get(key) == lookups.get("day"):
-            return False  # (GitHub's answer about it today could not be read: not asked again before tomorrow)
+            return None  # (GitHub's answer about it today could not be read: not asked again before tomorrow, and not read)
         if not ask:
             return None
         if lookups is not None:
@@ -2811,9 +2869,12 @@ def eligible(fork, api, config, instant, accounts, lookups=None, ask=True):
         if not isinstance(user, dict) or user.get("id") != fork["id"]:
             if lookups is not None and "unread" in lookups:
                 lookups["unread"][key] = lookups["day"]
-            return False  # an answer the hive cannot read is not kept: GitHub is asked again the next day
+            # An answer the hive cannot read is not kept: GitHub is asked again the next day. Until then the fork is not
+            # read, at no cost to its member: it is not known whether the hive reads it (never « read, holding nothing »,
+            # which would let a deal of the account expire at its cost).
+            return None
         created = user.get("created_at")
-        accounts[key] = created if user.get("type") == "User" and stamp(created) else ""
+        accounts[key] = created if user.get("type") == "User" and dated(created) else ""
     if not accounts[key]:
         return False
     # The age floor keeps out accounts made for the occasion, which nobody knows: never the project's owner, read in its
@@ -3306,8 +3367,8 @@ def empty_forks():
 def costly_ok(entry):
     return (isinstance(entry, dict) and set(entry) == {"heads", "why", "times", "next", "strikes"} and isinstance(entry["heads"], str)
             and bool(DIGEST.match(entry["heads"])) and entry["why"] in COSTLY and type(entry["times"]) is int
-            and 1 <= entry["times"] <= COSTLY_TIMES_MOST and stamp(entry["next"]) and isinstance(entry["strikes"], list)
-            and len(entry["strikes"]) <= STRIKES_KEPT and all(stamp(at) for at in entry["strikes"]))
+            and 1 <= entry["times"] <= COSTLY_TIMES_MOST and dated(entry["next"]) and isinstance(entry["strikes"], list)
+            and len(entry["strikes"]) <= STRIKES_KEPT and all(dated(at) for at in entry["strikes"]))
 
 
 def forks_ok(data):
@@ -3324,16 +3385,16 @@ def forks_ok(data):
                                                                              for k, v in data[part].items())
     return (isinstance(data, dict) and set(data) == set(empty_forks())
             and numbered("costly", COSTLY_KEPT_MOST, costly_ok)
-            and numbered("asking", ASKING_KEPT_MOST, stamp)
+            and numbered("asking", ASKING_KEPT_MOST, dated)
             and numbered("unread", UNREAD_KEPT_MOST, lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v)))
             and numbered("owners", OWNERS_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"why", "strikes"} and v["why"] in COSTLY
-                         and isinstance(v["strikes"], list) and 1 <= len(v["strikes"]) <= STRIKES_KEPT and all(stamp(at) for at in v["strikes"]))
-            and numbered("asked", ASKING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"since", "seen"} and stamp(v["since"]) and stamp(v["seen"]))
+                         and isinstance(v["strikes"], list) and 1 <= len(v["strikes"]) <= STRIKES_KEPT and all(dated(at) for at in v["strikes"]))
+            and numbered("asked", ASKING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"since", "seen"} and dated(v["since"]) and dated(v["seen"]))
             and numbered("pending", PENDING_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"id", "why", "at"} and type(v["id"]) is int
-                         and v["why"] in STRUGGLED and isinstance(v["at"], list) and 1 <= len(v["at"]) <= STRIKES_KEPT and all(stamp(at) for at in v["at"]))
+                         and v["why"] in STRUGGLED and isinstance(v["at"], list) and 1 <= len(v["at"]) <= STRIKES_KEPT and all(dated(at) for at in v["at"]))
             and numbered("read", READ_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"id", "pushed", "at", "quiet"} and type(v["id"]) is int
-                         and stamp(v["pushed"]) and stamp(v["at"]) and type(v["quiet"]) is bool)
-            and numbered("tried", TRIED_KEPT_MOST, stamp))
+                         and dated(v["pushed"]) and dated(v["at"]) and type(v["quiet"]) is bool)
+            and numbered("tried", TRIED_KEPT_MOST, dated))
 
 
 def forks_pruned(state, instant):
@@ -3599,7 +3660,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     if cut_short:  # (... but a list cut short says nothing of the forks it left out: what is known of them is kept)
         ignored = {**{fork: list(tips) for fork, tips in known.items()}, **ignored}
     # FORKS_PER_ACCOUNT forks of one account are read in a run, the others wait (what is said of the account, in
-    # `reads` and `duty_reads`, is said of the one read): first the fork a live deal or duty of the account was dealt
+    # `reads` and `duty_reads`, is said of those read: read only when each of them was): first the fork a live deal or duty of the account was dealt
     # in, then the one under the project's own name (where its members' commands push by default), then the newest (its
     # number: a fork made under another name, for a worker's --fork, is made after the one it stands in for).
     name, owners = config["repo"].split("/")[1].casefold(), {}
@@ -3638,15 +3699,21 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], *behind(fork), hashlib.sha256(order + str(fork["repo_id"]).encode()).hexdigest()))
     # An account that is not here has no fork the hive reads for a member (a fork the project bars is one of them,
     # even when it is read for its owner's rulings or duties).
+    # An account is read when EACH of its forks this run reads (FORKS_PER_ACCOUNT) was: a candidate may sit in any of
+    # them, so one fork read whole says nothing of the other (`member_forks`, `duty_forks`: each fork's own word, put
+    # together below, once every fork was read).
+    member_forks = {fork["repo_id"]: False for fork in forks if not barred(fork, config)}
+    duty_forks = {fork["repo_id"]: False for fork in forks if fork["id"] in roles and not fork.get("own")}  # (a trusted account's fork: read, or not, as below)
+    owner_of = {fork["repo_id"]: fork["id"] for fork in forks}
     reads = {fork["id"]: False for fork in forks if not barred(fork, config)}
-    duty_reads.update({fork["id"]: False for fork in forks if fork["id"] in roles and not fork.get("own")})  # (a trusted account's fork: read, or not, as below)
+    duty_reads.update({fork["id"]: False for fork in forks if fork["id"] in roles and not fork.get("own")})
 
     def read_as(fork, member, holds, whole):
         # What `reads` says of a fork read for a member, and `duty_reads` of one read for its owner's duties.
-        if member:
-            reads[fork["id"]] = whole
-        if holds:
-            duty_reads[fork["id"]] = whole
+        if member and fork["repo_id"] in member_forks:
+            member_forks[fork["repo_id"]] = whole
+        if holds and fork["repo_id"] in duty_forks:
+            duty_forks[fork["repo_id"]] = whole
     most, held = max(FETCH_WEIGHTS * limits["history_bytes"], FETCH_FLOOR), packs_weight(repo)
     stood, fetched = [], 0  # the forks whose fetch failed on branches that stood still; how many fetches ended well
     pending = []  # (fork, account, why): what is struck only in a run that tells it from GitHub's doing (healthy, below)
@@ -3701,8 +3768,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         entry, owner, walked, troubled, first_troubled, first_kept = costly.get(key), owned.get(account), 0.0, False, False, False
         if level == 3 and unchanged(fork):
             # Pushed to last when the hive last read it whole: it holds nothing new, and is read so, unlisted.
-            if fork["id"] in reads:
-                reads[fork["id"]] = True
+            if fork["repo_id"] in member_forks:
+                member_forks[fork["repo_id"]] = True
             continue
         # Tiers 0 to 2: each takes at most its share of the time (TIER_SHARES), as its forks really took it, and the
         # three end by TIERS_ABOVE_MOST of it: the forks of the other accounts always have the rest. A fork of theirs
@@ -3754,8 +3821,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                     lookups["said"] = True
                 if not guardian and not holds:
                     continue
-            if member is False and fork["id"] in reads:
-                reads[fork["id"]] = True  # an account whose forks the hive does not read: it holds nothing for the hive
+            if member is False and fork["repo_id"] in member_forks:
+                member_forks[fork["repo_id"]] = True  # an account whose forks the hive does not read: it holds nothing for the hive
             if not member and not guardian and not holds:
                 continue
             member = bool(member)
@@ -4017,6 +4084,10 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         for fork, member, holds in stood:
             costly[str(fork["repo_id"])]["why"] = "failed"
             read_as(fork, member, holds, True)
+    for account in reads:  # (an account is read when each of its forks this run reads was read)
+        reads[account] = all(whole for number, whole in member_forks.items() if owner_of[number] == account)
+    for account in {owner_of[number] for number in duty_forks}:
+        duty_reads[account] = all(whole for number, whole in duty_forks.items() if owner_of[number] == account)
     # What may be GitHub's doing (a fetch that failed, on branches that stood still or moved, one that ran out of the
     # whole of FETCH_SECONDS) waits in the state (« pending », a day at most) for a run that tells it from GitHub's
     # doing (healthy) and finds the fork failing: this one, or a later one. Then it counts toward being read last, one
@@ -4306,7 +4377,8 @@ def check_releases(plan_, tasks):
     """Holds each deal the plan says its member gave back (« released ») against what the plan itself shows, as the
     plan step makes it: no candidate of the plan's is for that member, task and deal (a candidate wins over a
     release); the release's commit is among the tips the plan says are not to be read again (it puts every release
-    it read there); it does not give a probe back as out of reach; and no two deals were given back by one release.
+    it read there); and no two deals were given back by one release. (A probe its member could not try is given back
+    as out of reach as any task is: tasks is kept for the callers.)
     That the member's fork held the release stays the plan's word. A plan that says otherwise is not the hive's:
     HiveError, and nothing of it is written."""
     answered = {(c["member_id"], c["task"], c["deal"]) for c in plan_["queue"]}
@@ -4317,8 +4389,6 @@ def check_releases(plan_, tasks):
             raise HiveError("the plan says a deal was given back whose candidate it also judges: nothing is written")
         if expiry["release"] not in spent:
             raise HiveError("the plan says a deal was given back by a release it does not set aside: nothing is written")
-        if expiry["released"] == "out_of_reach" and tasks.get(expiry["task"], {}).get("kind") == "probe":
-            raise HiveError("the plan says a probe was given back as out of reach: nothing is written")
     if len({expiry["release"] for expiry in given}) != len(given):
         raise HiveError("the plan says one release gave back two deals: nothing is written")
 
@@ -4451,7 +4521,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
        hive reads holds no candidate: the project bars its account, or the fork is gone; a fork GitHub's list did
        not hold is gone only once GitHub says so of the fork the deal was dealt in (fork_gone), and otherwise it
        was not read. A deal on a task the
-       project closed meanwhile ends at once, at no cost either. An expired deal is over: what its member pushes
+       project closed meanwhile ends at once, at no cost either. A deal whose time is up, and during which the project was
+       paused (paused_between, from the settings its line names), ends at no cost to its member too. An expired deal is over: what its member pushes
        for it afterwards is not a candidate.
        A deal its member GIVES BACK ends at once, whatever time it has left: a release (read_marker) in the member's
        fork, for the task and the deal it holds, when the fork holds no candidate for that deal (a candidate is
@@ -4459,8 +4530,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
        release's code (RELEASES), and « release »: its commit id. A release read while the deal is live counts, as a
        candidate does (its grace included, and whenever the run comes: the worker's tool gives nothing back once
        the deal's time is up, and a release pushed otherwise costs no less than a candidate the judge refused). A
-       release of another deal, of a deal that is over or of someone else's, and one that gives a probe back as out
-       of reach, is nothing, and is not read again; so is every release once read.
+       release of another deal, of a deal that is over or of someone else's is nothing, and is not read again; so is
+       every release once read. A probe its member could not try is given back as out of reach as any task is.
     2. Candidates. A submit for task T in member M's fork is a candidate if M holds T's live deal, the submit names
        that deal, and T is open. Of several, one stands (a draw). Every other submit is ignored for good: it costs
        the hive nothing. They are judged oldest deal first; after them those a run already failed on, and last
@@ -4566,6 +4637,7 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     deals, done, models, rivals = ledger.deals(), ledger.done(), set(config["models"]), rivals_of(tasks)
 
     submits, asks, rulings, releases, duty_entries = {}, {}, [], {}, []
+    used = ledger.used_asks()
     for entry in sorted(entries, key=lambda e: e["sha"]):
         if entry["action"] in ("duty", "cut"):
             duty_entries.append(entry)  # a trusted account's ask for a duty, its release of one, or its proposal: step 5, apart from every task
@@ -4580,13 +4652,14 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             ignored[str(entry["repo_id"])].append(entry["sha"])
         elif entry["action"] == "submit":
             submits.setdefault((entry["member_id"], entry["task"]), []).append(entry)
-        elif entry["action"] == "release" and entry["because"] == "out_of_reach" and tasks.get(entry["task"], {}).get("kind") == "probe":
-            # A probe is not given back as out of its member's reach: a correct try of the thing it names is its
-            # answer. No release, and never read again: the deal goes on as it would without it.
-            ignored[str(entry["repo_id"])].append(entry["sha"])
         elif entry["action"] == "release":
             releases.setdefault((entry["member_id"], entry["task"]), []).append(entry)
         else:
+            if entry["sha"] in used:
+                # An ask a deal already used (its line names it): never served again, whatever the state remembers (a
+                # fork the list once left out, an entry the state lost), and put aside again.
+                ignored[str(entry["repo_id"])].append(entry["sha"])
+                continue
             asks.setdefault(entry["member_id"], []).append(entry)
 
     def is_open(task_id):
@@ -4619,6 +4692,11 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             continue
         over = parse_iso(deal["until"]) + dt.timedelta(hours=config["grace_hours"])
         if instant <= over:
+            continue
+        if paused_between(repo, (ledger.deal_line(task_id, deal["member_id"], deal["at"]) or {}).get("settings"), settings):
+            # The project was paused while the deal was live (its line names the settings it was dealt under): the
+            # member's tool told it to stop, and the deal ends at no cost to it, as a duty does.
+            expiries.append({"task": task_id, "member_id": deal["member_id"], "deal": deal["at"], "fault": True})
             continue
         read = reads.get(deal["member_id"])
         if read is None:
@@ -4788,8 +4866,9 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
         # completes the probe (Ledger.done), and a member who answered is never dealt it again, whatever else is left
         # (its answer would be the same evidence twice). Nor is a task the member gave back as out of its reach
         # (Ledger.released_out_of_reach): dealt again to it, alone on a project, it came straight back (23 November
-        # 2026). In the ordinary and the conditional deal alike.
-        answered = ledger.answered(member_id) | ledger.released_out_of_reach(member_id)
+        # 2026); nor one it gave back because its assistant would not do it, nor a probe it let run out (Ledger.kept_from).
+        # In the ordinary and the conditional deal alike.
+        answered = ledger.kept_from(member_id, tasks)
         mine = [t for t in dealable if int(tasks[t].get("tier", 1)) <= tier and t not in answered
                 and (tasks[t].get("kind") != "probe" or member_id in established)]
         if not mine:
@@ -4818,7 +4897,7 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             conditional_deals.append({**line, "after": sorted(c["sha"] for c in queue if c["member_id"] == member_id and "admit" not in c),
                                       "asks": sorted(e["sha"] for e in asks[member_id])})
         else:
-            dealt.append(line)
+            dealt.append({**line, "asks": sorted(e["sha"] for e in asks[member_id])})  # (the asks it uses, named on its line: Ledger.used_asks)
             for entry in asks[member_id]:
                 ignored[str(entry["repo_id"])].append(entry["sha"])  # an ask is used once
 
@@ -5451,6 +5530,28 @@ def same_ledger(ledger, plan_):
 # Process: each candidate merged on a tip that moves, the same way in the judging step and in the writing step
 
 
+def changes_of(repo, tip, sha, task, limits):
+    """What a candidate itself makes of the task's files: the SHA-256 of the pairs (path, the object it leaves there;
+    nothing for a path it deletes), sorted, of the files it changed since it left the project's history (its merge base
+    with the tip), the task's files alone. The same work pushed by someone else, in a commit of their own, on the same
+    tip or on a later one, has the same; any other change has another. None when it changes none of the task's files,
+    or when its changes cannot be listed here (no history shared with the project, too many entries: derive says the
+    refusal)."""
+    base = git(repo, "merge-base", need_sha(tip), need_sha(sha), check=False)
+    if base.returncode != 0 or not is_sha(base.stdout.strip()):
+        return None
+    try:
+        changed = changed_entries(repo, tree_of(repo, base.stdout.strip()), tree_of(repo, sha), 4 * limits["files"] + 100)
+    except Refusal:
+        return None
+    pairs = sorted((path.encode("utf-8", "surrogateescape"), b"" if new_mode == "000000" else new_sha.encode("ascii"))
+                   for old_mode, new_mode, _, new_sha, path in changed
+                   if TREE_MODE not in (old_mode, new_mode) and in_task_files(path, task["files"]))
+    if not pairs:
+        return None
+    return hashlib.sha256(b"".join(path + b"\0" + blob + b"\n" for path, blob in pairs)).hexdigest()
+
+
 def derive(repo, tip, entry, task, config, instant):
     """Everything the hive derives from git about one candidate on one tip: the merged tree, the structure's
     figures and the commit that would be integrated. Raises Refusal."""
@@ -5599,6 +5700,14 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
     budget = config["limits"]["judgements_per_sweep"]
     outcomes, done, judged, halt, broken = [], set(ledger.done()), 0, False, False
     answered = ledger.ruled()
+    # What the refused candidates made of their task's files, as their lines keep it (changes_of): {(task, changes): the
+    # members whose candidate it was}: a copy refused as such is none of them (its author's work stays its author's). A line
+    # written before this rule keeps none, and matches nothing.
+    refused = {}
+    for e in ledger.events:
+        if e.get("type") == "verdict" and e.get("result") == "refused" and e.get("ruling") is None and isinstance(e.get("changes"), str) \
+                and e.get("reason") != "copied" and isinstance(e.get("task"), str):
+            refused.setdefault((e.get("task"), e["changes"]), set()).add(e.get("member_id"))
     for entry in queue:
         member_id, admit = entry["member_id"], entry.get("admit")
         outcome = {"sha": entry["sha"], "login": entry["login"], "member_id": member_id, "repo_id": entry["repo_id"],
@@ -5638,6 +5747,12 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
                 raise Refusal("judge_retired")  # (before any judgement: the version's settings are not to be had)
             if halt or broken or judged >= budget:
                 continue  # not tried in this run; oldest deal first: it is first at the next
+            if not admit:
+                # What it makes of the task's files (changes_of), kept on its line; and refused when it is what another
+                # member's refused candidate on the same task made of them: that work is public, and its author's.
+                outcome["changes"] = changes_of(repo, tip, entry["sha"], task, config["limits"])
+                if outcome["changes"] is not None and any(other != member_id for other in refused.get((entry["task"], outcome["changes"]), ())):
+                    raise Refusal("copied")
             tree, figures, commit = derive(repo, tip, entry, task, config, instant)
             outcome.update(merged_tree=tree, commit=commit, figures=figures)
             verdict = verdict_of(entry, task, tip, tree, commit)
@@ -6292,7 +6407,8 @@ def verdict_event(outcome, instant, kind="verdict", hive=None):
              "member_id": outcome["member_id"], "repo_id": outcome["repo_id"], "sha": outcome["sha"],
              "result": outcome["result"], "judged": outcome["judged"], "model": outcome["model"], **({"hive": hive} if hive else {}),
              **({"judged_by": outcome["judged_by"]} if outcome.get("judged_by") else {}),
-             **({"signals": outcome["signals"]} if outcome.get("signals") and not outcome.get("admit") else {})}
+             **({"signals": outcome["signals"]} if outcome.get("signals") and not outcome.get("admit") else {}),
+             **({"changes": outcome["changes"]} if outcome.get("changes") and not outcome.get("admit") else {})}
     if outcome["result"] == "refused":
         event.update(reason=outcome["reason"], detail=outcome["detail"])
         if outcome["reason"] in MEASURED_REASONS or (outcome["reason"] == "judge_changed" and outcome.get("report")):
@@ -6360,18 +6476,22 @@ def events_of(outcomes, instant, run, hive=None):
     return events
 
 
-def deal_lines(deals, key, config, tasks, judge=None):
+def deal_lines(deals, key, config, tasks, judge=None, settings=None):
     """The ledger lines of deals: their time starts now, when they are written and can be seen, not when they were
     planned. A deal whose ask named a part of the project says which, and whether the hive kept it (« prefer », as
     deal_prefer builds it again from the project's tasks); a deal whose ask named none has no such field. « judge »:
     the judge version the deal is dealt under (judge_version, the plan's), which judges its candidate (judged_under);
-    a deal written by a step given none has no such field."""
+    a deal written by a step given none has no such field. « asks »: the commits of the asks the deal used, which no
+    later run serves again, whatever the state remembers (plan). « settings »: the commit of the published branch the plan
+    read the project's settings at, from which a later plan reads whether the project was paused while the deal was
+    live (paused_between). A line written before these rules has neither, and reads as before."""
     at, lines = now(), []
     for d in deals:
         prefer = deal_prefer(d, tasks)
         lines.append({"type": "deal", "at": iso(at), "until": iso(at + dt.timedelta(hours=config["deal_hours"])), "run": key,
                       "task": d["task"], "member": d["member"], "member_id": d["member_id"], "repo_id": d["repo_id"],
-                      **({"prefer": prefer} if prefer else {}), **({"judge": dict(judge)} if judge else {})})
+                      **({"prefer": prefer} if prefer else {}), **({"judge": dict(judge)} if judge else {}),
+                      **({"asks": sorted(d["asks"])} if d.get("asks") else {}), **({"settings": settings} if is_sha(settings) else {})})
     return lines
 
 
@@ -6476,7 +6596,7 @@ def record(plan_, config, tasks, ledger, state_folder):
     # find there is left open: its push may land after the plan was made, and only the write step, which checks that
     # the project's tip has not moved since, can say that it never did.
     ledger.append(settle(ledger, instant, {commit: True for commit, landed in plan_["landed"].items() if landed}, own=key))
-    ledger.append(expired_lines(plan_) + duty_end_lines(plan_) + deal_lines(plan_["deals"], key, config, tasks, plan_.get("judge"))
+    ledger.append(expired_lines(plan_) + duty_end_lines(plan_) + deal_lines(plan_["deals"], key, config, tasks, plan_.get("judge"), plan_["settings"])
                   + duty_lines(plan_.get("duties", ()), key, config, plan_["settings"]))
     # Run again once the write step has run, this step leaves what that step decided: an ask that a conditional deal
     # of this plan used stays used (the ledger holds that deal's line for this run), and the feed names the tip the
@@ -6635,12 +6755,12 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
         free = unguarded(config, deal["member_id"], owner)
         new = cover is not None and not free and deal["member_id"] not in active
         if (all(sha in accepted or sha in probe_answers for sha in deal["after"]) and (free or (not wait and today < config["members"]["deals_per_day"]))
-                and deal["task"] not in ledger.answered(deal["member_id"]) | ledger.released_out_of_reach(deal["member_id"])
+                and deal["task"] not in ledger.kept_from(deal["member_id"], tasks)
                 and not (new and len(active) + len(admitted) >= cover)):
             kept_deals.append(deal)
             if new:
                 admitted.add(deal["member_id"])
-    ledger.append(deal_lines(kept_deals, run, config, tasks, plan_.get("judge")))
+    ledger.append(deal_lines(kept_deals, run, config, tasks, plan_.get("judge"), plan_["settings"]))
     if kept_deals:
         ignored = read_ignored(state_folder)
         for deal in kept_deals:
@@ -6672,7 +6792,10 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None):
     the same hash of their logins: whole numbers, a yes or a no, and hashes. A probe's answers (probe_answer) are
     counted apart from its refusals, and raise no hint: a probe lists how many answers it asks and how many it has.
     « releases » lists the codes of a release this run reads (RELEASES): a run at a commit before releases writes no
-    such key, and a worker's tool then gives nothing back (cmd_release). A task's releases are not in the feed: what a
+    such key, and a worker's tool then gives nothing back (cmd_release). « probe_releases », true, says the run takes a probe
+    back as out of reach. « cannot_run » lists, under the same hash of their logins, the members whose latest deal that
+    came to an end was given back for want of a machine that runs the sandbox: their tool asks for no task by itself
+    (cmd_next), whatever the member's wait; it says nothing of a task. A task's releases are not in the feed: what a
     worker reads of a task is the judge's word on its candidates, never another member's that it could not do it.
     « signals » lists, in the same way, the codes of a signal this run reads (SIGNALS): never a count of them, nor a
     task's, for the same reason; a run at a commit before signals writes no such key, and a worker's tool then writes
@@ -6732,6 +6855,14 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None):
         wait = None if unguarded(config, member_id, owner) else ledger.standing(member_id, instant, config)[1]  # (no wait: unguarded)
         if wait:
             waits[member_mark(login)] = wait
+    # The members whose latest deal that came to an end was given back for want of a machine that runs the project's
+    # sandbox (« cannot_run »), under the same hash: their tool asks for no task by itself (cmd_next: CANNOT-ASK) until
+    # their user asks again. Any later ending says nothing more of it.
+    ended = {}
+    for event in ledger.events:
+        if type(event.get("member_id")) is int and (event.get("type") == "expired" or (event.get("type") == "verdict" and event.get("deal"))):
+            ended[event["member_id"]] = event.get("released") if event.get("type") == "expired" and not event.get("fault") else None
+    machines = sorted(member_mark(members[member_id]) for member_id, why in ended.items() if why == "cannot_run" and member_id in members)
     # Duties, under the same hash of the account's login: the live one of each role, and the wait of each account that
     # was dealt one. Apart from the deals and the waits above, which read none of it.
     duties, duty_waits, holders = {}, {}, {}
@@ -6760,7 +6891,7 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None):
             "generated_at": iso(instant), "tip": tip, "check": config.get("check", ""),
             "min_account_age_days": config["members"]["min_account_age_days"],
             "deals_per_day": config["members"]["deals_per_day"], "deals": held, "wait": waits, "tasks": listed,
-            "members": base, "releases": list(RELEASES), "signals": sorted(SIGNALS), "duties": duties, "duty_wait": duty_waits,
+            "members": base, "releases": list(RELEASES), "probe_releases": True, "cannot_run": machines, "signals": sorted(SIGNALS), "duties": duties, "duty_wait": duty_waits,
             "models": list(config["models"]), **judges_in_feed(config, ledger, plan_), **({"settings": settings} if settings else {})}
 
 
@@ -19976,6 +20107,11 @@ def cmd_next(args):
         elif asked is None and needs_stop(args, config, clone, commit):
             print("CANNOT-ASK: this machine lacks what the project needs, or the user has not accepted them (the NEEDS lines above): "
                   "ask for no task; tell the user each of those lines")
+        elif asked is None and isinstance(feed.get("cannot_run"), list) and member_mark(args.login) in feed["cannot_run"]:
+            # The member's last deal was given back for want of a machine that runs the sandbox (build_feed): a worker run
+            # by a schedule would otherwise ask, be dealt, and give back, run after run. Its user asks again (ready).
+            print("CANNOT-ASK: your last deal was given back because this machine cannot run the project's sandbox: ask for no task; "
+                  "tell the user, who asks again (hive.py ready) once a machine runs it")
         elif asked is None:
             print(f"ASK: you hold no task. If this worker runs at least every {again} hours, ask for one: hive.py ready --project "
                   f"{config['repo']} {said_again(args)}{said_needs(args)}")
@@ -20689,8 +20825,9 @@ def cmd_release(args):
     at an older commit of the hive reads none, and the deal runs out as it always did); the feed shows this member
     holding the deal of this task at this instant, and its time is not up (a deal is given back early, or runs out);
     the fork holds no candidate for it (a candidate is answered, and a release would change nothing); and the task is
-    no probe given back as out of reach (a correct try of what it names is its answer). The state is believed for that
-    and nothing else: the codes, and this member's deal."""
+    no probe given back as out of reach where the run does not take one back so (its feed says « probe_releases »: a
+    correct try of what it names is its answer, and only a probe its member cannot try at all is given back so). The
+    state is believed for that and nothing else: the codes, this member's deal, and that word."""
     if not LOGIN.match(args.login):
         raise HiveError("--login: your GitHub login")
     clone = plain_clone()
@@ -20716,9 +20853,10 @@ def cmd_release(args):
         # A deal is given back while it is the member's: given back early, the task is free for others hours sooner. Once
         # its time is up there is nothing left to give, and the deal runs out by itself, at what that costs.
         raise HiveError(f"your deal ended at {deal['until']}: there is nothing left to give back, and it runs out by itself. Nothing was pushed")
-    if args.because == "out_of_reach" and task.get("kind") == "probe":
-        raise HiveError(f"task {task['id']} is a probe: a correct try of what it names is its answer, short of its goal or not, and it is "
-                        "submitted. A probe is not given back as out of reach: nothing was pushed")
+    if args.because == "out_of_reach" and task.get("kind") == "probe" and feed.get("probe_releases") is not True:
+        raise HiveError(f"task {task['id']} is a probe, and the project's hive does not take a probe back as out of reach yet (its run is at "
+                        "an older commit of the hive): nothing was pushed. A correct try of what it names is its answer, short of its "
+                        "goal or not: submit it; if you cannot try it at all, stop without submitting, and the deal runs out by itself")
     if deal.get("candidate") is True or pushed_candidate(clone, fork, task["id"], args.deal):
         raise HiveError("your candidate for this deal is pushed: the hive answers it, and giving the deal back would change nothing. "
                         "Nothing was pushed")

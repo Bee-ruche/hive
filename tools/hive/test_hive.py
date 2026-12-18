@@ -1042,7 +1042,7 @@ class TestIntegration(Base):
                              {"type": "verdict", "result": "refused", "reason": reason, "judged": True, "detail": {},
                               "report": {"gain": 0.012, "outputs_compared": 12}, "member_id": member_id})
             self.assertEqual(sorted(line), sorted(["type", "at", "run", "task", "deal", "member_id", "repo_id", "sha", "result", "judged",
-                                                   "model", "reason", "detail", "report"]), "no login, no commit: nothing of a credit")
+                                                   "model", "reason", "detail", "report", "changes"]), "no login, no commit: nothing of a credit")
         self.assertNotRegex((self.w.state / "ledger.jsonl").read_text(), "ignore|Gain", "what the judge's answer held beside its listed figures")
         config, _, ledger = self.w.load()
         self.assertEqual([ledger.standing(member, hive.now(), config)[:2] for member in (101, 102)], [(2, "2026-11-12T14:00:00Z")] * 2,
@@ -1069,11 +1069,41 @@ class TestIntegration(Base):
         self.assertEqual(self.w.feed_file()["wait"], {}, "the feed tells the worker of no wait")
         self.assertEqual((self.w.feed()["toy-0004"]["status"], self.w.feed()["toy-0004"]["refused_for"]), ("open", {"not_proven": 1}))
         self.assertIn("is missing or did not come out beyond the measure's noise", hive.REASONS["not_proven"])
-        self.w.fork("bob", 102).submit("toy-0004")
+        self.w.fork("bob", 102).submit("toy-0004", content=LIB.replace("return 0;", "return 0; /* bob */"))  # (his own work: the same would be a copy)
         for gain, sure in ((0.012, 1), ):
             self.assertEqual(self.one(self.w.run(judge(gain, sure)))["reason"], "goal_not_met", "the task's own figure is short")
         config, _, ledger = self.w.load()
         self.assertEqual(ledger.standing(102, hive.now(), config)[:2], (2, "2026-11-12T14:00:00Z"))
+
+    def test_another_members_copy_of_a_refused_candidate_is_refused_and_its_author_may_send_it_again(self):
+        """A refused candidate stays public in its author's fork. Another member dealt the task later who sends the same
+        work (what it makes of the task's files), in a commit of its own on the project's tip as it is then, is refused
+        (« copied »), before the judge and at its cost. A candidate short of its proof alone is not held against its
+        author's draw, and the author may send its own work again."""
+        def judge(*a):
+            return {**judge_by_content(*a), "report": {"gain": 0.05, "sure_gain": 0, "outputs_compared": 12}}  # (short of its proof)
+
+        work = LIB + "/* FAST alice's idea */\n"
+        self.alice.submit("toy-0004", content=work)
+        self.assertEqual(self.one(self.w.run(judge))["reason"], "not_proven")
+        line, = self.w.events()
+        self.assertRegex(line["changes"], r"\A[0-9a-f]{64}\Z")
+        self.w.upstream_commit("src/moved.c", "int moved;\n")  # the project moves on meanwhile
+        bob = self.w.fork("bob", 102)
+        copy = bob.fresh("hive/submit/toy-0004").submit("toy-0004", content=work)
+        seen = self.one(self.w.run(judge))
+        self.assertEqual((seen["sha"], seen["result"], seen["reason"], seen["judged"]), (copy, "refused", "copied", False))
+        self.assertEqual(len(judge_by_content.seen), 1, "no judgement spent on the copy")
+        self.assertEqual(self.w.events()[-1]["changes"], line["changes"], "the same work")
+        config, _, ledger = self.w.load()
+        self.assertEqual((ledger.standing(102, hive.now(), config)[1], ledger.held_in_vain(102), ledger.held_in_vain(101)),
+                         ("2026-11-12T14:00:00Z", {"toy-0004"}, set()), "the copy costs its sender; the author's work is not held in vain")
+        mine = self.alice.fresh("again").submit("toy-0004", content=work)  # its author, dealt the task again
+        seen = self.one(self.w.run(judge))
+        self.assertEqual((seen["sha"], seen["reason"], seen["judged"]), (mine, "not_proven", True), "its own work: judged again")
+        other = bob.fresh("hive/submit/toy-0004-2").submit("toy-0004", content=work + "/* bob's own */\n")
+        self.assertEqual(self.one(self.w.run(judge))["sha"], other)
+        self.assertNotEqual(self.w.events()[-1].get("reason"), "copied", "other work is judged as any")
 
     def test_what_is_short_of_a_proof_alone(self):
         """The goal's own figure within its bounds, every further condition that is not a proof met, and a proof the
@@ -2754,7 +2784,9 @@ class TestFirstReview(Base):
                  "figures": lambda v: all(k in ("files", "lines") and type(n) is int for k, n in v.items()),
                  "report": lambda v: v == {"gain": 0.05, "sure_gain": 1},
                  "prefer": lambda v: v == {"file": "lib.c", "kept": False, "because": "needs_an_accepted_deal"},  # a file as the registry names it
-                 "hive": lambda v: v == HIVE_COMMIT}  # the commit of the hive the run names
+                 "hive": lambda v: v == HIVE_COMMIT,  # the commit of the hive the run names
+                 "asks": lambda v: isinstance(v, list) and all(hive.is_sha(x) for x in v), "settings": hive.is_sha,  # (a deal's: commit ids)
+                 "changes": lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9a-f]{64}", v))}  # (a verdict's: a digest)
         self.assertEqual([e["member"] for e in events if "prefer" in e], ["erin"])
         self.assertTrue([e for e in events if "hive" in e])
         for event in events:
@@ -4391,6 +4423,27 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             self.assertEqual(sorted(name for name in names if name.startswith("alice/")), ["alice/toy", "alice/toy-third"])
         self.assertEqual(hive.FORKS_PER_ACCOUNT, 2)
 
+    def test_an_account_is_read_only_when_each_of_its_forks_the_run_reads_was(self):
+        """Two forks of an account are read in a run, and a candidate may sit in either: one read whole says nothing of
+        the other. The account counts as read, and its deal whose time is up expires, only when both were."""
+        self.w.deal(self.alice, "toy-0001", at="2026-11-12T06:00:00Z")  # (its time and its grace are up at NOW)
+        listed, real_url, real_heads = self.w.api.forks, hive.fork_url, hive.listed_heads
+        other = {"full_name": "alice/toy-again", "repo_id": 999, "login": "alice", "id": 101, "type": "User"}
+
+        def heads(repo, url, *args, **options):
+            if url == "nowhere":
+                raise hive.HiveError("git ls-remote failed (128)")
+            return real_heads(repo, url, *args, **options)
+
+        for second, read in (("nowhere", False), (str(self.alice.bare), True)):
+            with mock.patch.object(self.w.api, "forks", side_effect=lambda repo: [other, *listed(repo)]), \
+                    mock.patch.object(hive, "fork_url", side_effect=lambda api, name, local: second if name == "alice/toy-again" else real_url(api, name, local)), \
+                    mock.patch.object(hive, "listed_heads", side_effect=heads):
+                self.assertEqual(self.discovered(hive.empty_forks())[1], {101: read}, second)
+                expiries = self.w.plan()["expiries"]
+            self.assertEqual([(e["task"], e["fault"]) for e in expiries], [("toy-0001", False)] if read else [],
+                             "both forks read: it expires; one not read: nothing is decided")
+
     def test_the_active_accounts_are_read_early_and_an_old_acceptance_is_no_longer_enough(self):
         bob = self.w.fork("bob", 102)
         bob.ready()
@@ -4422,8 +4475,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         with mock.patch.object(self.w.api, "user", side_effect=user):
             entries, _, reads = hive.discover(self.w.harvest, config, self.w.api, hive.upstream_tips(self.w.harvest), hive.now(), allow_local=True,
                                               accounts=accounts, forks_state=state)
-            self.assertEqual((sorted(asked), entries, reads, state["unread"]), (["alice", "bob"], [], {101: True, 102: True}, {"101": "2026-11-12"}),
-                             "bob asked about once, and remembered; alice's answer could not be read: her fork holds nothing for the hive today")
+            self.assertEqual((sorted(asked), entries, reads, state["unread"]), (["alice", "bob"], [], {101: False, 102: True}, {"101": "2026-11-12"}),
+                             "bob asked about once, and remembered; alice's answer could not be read: her fork is not read today, at no cost to her")
             asked.clear()
             hive.discover(self.w.harvest, config, self.w.api, hive.upstream_tips(self.w.harvest), hive.now(), allow_local=True, accounts=accounts,
                           forks_state=state)
@@ -4493,6 +4546,19 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                       {**empty, "asking": {"1101": "now"}}, {**empty, "unread": {"1": "yesterday"}}, {**empty, "owners": {"1": {"why": "slow", "strikes": []}}},
                       {**empty, "owners": {"1": {"why": "tired", "strikes": [NOW]}}}, {**empty, "asked": {"x": {"since": NOW, "seen": NOW}}}, {**empty, "asked": {"1": NOW}}, {**empty, "more": {}}, []):
             self.assertFalse(hive.forks_ok(wrong), wrong)
+        # An instant with a stamp's shape that is no instant of the calendar: the file is nothing, and the plan reads on.
+        for wrong in ({**empty, "asking": {"1101": "2026-02-30T00:00:00Z"}}, {**empty, "tried": {"1101": "2026-11-12T25:00:00Z"}},
+                      {**empty, "asked": {"101": {"since": NOW, "seen": "2026-13-01T00:00:00Z"}}}):
+            self.assertFalse(hive.forks_ok(wrong), wrong)
+            (self.w.state / hive.FORKS_FILE).write_text(json.dumps(wrong))
+            self.assertEqual(hive.read_forks(self.w.state), hive.empty_forks())
+        self.assertTrue(hive.forks_ok({**empty, "asking": {"1101": "2026-02-28T00:00:00Z"}}))
+        self.assertEqual((hive.accounts_ok({"101": "2026-02-30T00:00:00Z"}), hive.accounts_ok({"101": "2026-02-28T00:00:00Z", "102": ""})), (False, True))
+        (self.w.state / "accounts.json").write_text(json.dumps({"101": "2026-02-30T00:00:00Z"}))
+        self.assertEqual(hive.read_accounts(self.w.state), {}, "an account's date that is no instant: the file is nothing, and each account is asked again")
+        self.w.plan()
+        (self.w.state / hive.FORKS_FILE).unlink()
+        (self.w.state / "accounts.json").unlink()
         with mock.patch.object(hive, "ASKING_KEPT_MOST", 0):
             self.assertFalse(hive.forks_ok({**empty, "asking": {"1": NOW}}), "beyond its bound")
         with self.assertRaisesRegex(hive.HiveError, "unreadable"):
@@ -5254,7 +5320,8 @@ class TestDealing(Base):
         deal = self.one(self.lines("deal"))
         self.assertIn(deal["task"], self.OPEN, "an open task, never a closed one")
         self.assertEqual({k: v for k, v in deal.items() if k not in ("task", "run")},
-                         {"type": "deal", "at": NOW, "until": "2026-11-12T15:00:00Z", "member": "alice", "member_id": 101, "repo_id": 1101})
+                         {"type": "deal", "at": NOW, "until": "2026-11-12T15:00:00Z", "member": "alice", "member_id": 101, "repo_id": 1101,
+                          "asks": [ask], "settings": self.w.publish()})
         self.assertTrue(hive.RUN_KEY.match(deal["run"]))
         feed = self.w.feed_file()
         self.assertEqual(feed["deals"], {hive.member_mark("Alice"): {"task": deal["task"], "at": NOW, "until": deal["until"], "candidate": False}})
@@ -5269,6 +5336,43 @@ class TestDealing(Base):
         self.w.run()
         self.assertEqual(len(self.lines("deal")), 1, "no second task while it holds one without a candidate")
         self.assertEqual(self.w.deals(), {deal["task"]: ("alice", "live")})
+
+    def test_an_ask_a_deal_used_is_never_served_again_whatever_the_state_remembers(self):
+        ask = self.alice.ready()
+        self.w.run()
+        deal = self.one(self.lines("deal"))
+        # The deal ends at no cost, and the state forgets what it put aside: the deal's line still names the ask it used.
+        hive.Ledger(self.w.state).append([{"type": "expired", "at": NOW, "run": "t" * 32, "task": deal["task"], "member_id": 101,
+                                           "deal": deal["at"], "fault": True}])
+        (self.w.state / "ignored.json").unlink()
+        self.assertEqual(self.w.run(), [])
+        self.assertEqual((len(self.lines("deal")), hive.read_ignored(self.w.state)), (1, {"1101": [ask]}),
+                         "an ask a deal used is never served again, whatever the state remembers, and is put aside again")
+        self.assertEqual(self.w.load()[2].used_asks(), {ask})
+
+    def test_a_deal_whose_time_ran_out_while_the_project_was_paused_costs_its_member_nothing(self):
+        """A paused project deals and judges nothing, and its workers' tool tells them to stop: a deal that was live
+        while the project was paused (its line names the settings it was dealt under) ends at no cost once its time is
+        up, as a duty does."""
+        self.alice.ready()
+        self.w.run()
+        deal = self.one(self.lines("deal"))
+        self.assertEqual(deal["settings"], self.w.publish())
+        self.w.set_config({"paused": True})
+        self.w.publish()
+        self.w.set_config({})  # (the lead lifts the pause before the next run)
+        with self.at("16:00:01"):
+            self.w.run()
+            self.assertEqual([(e["task"], e["fault"]) for e in self.lines("expired")], [(deal["task"], True)])
+            self.assertEqual(self.standing(self.alice)[:2], (1, None), "no wait")
+        self.alice.ready()
+        with self.at("16:30:00"):
+            self.w.run()
+        again = self.lines("deal")[-1]
+        with self.at("20:30:01"):
+            self.w.run()
+            self.assertEqual([(e["task"], e["fault"]) for e in self.lines("expired")][1:], [(again["task"], False)],
+                             "a deal dealt after the pause runs out at its member's cost, as always")
 
     def test_the_deals_time_starts_when_it_is_published(self):
         self.alice.ready()
@@ -5386,6 +5490,21 @@ class TestDealing(Base):
                 self.w.run()
                 self.assertEqual([(e["task"], e["fault"]) for e in self.lines("expired")], [(task, True)], "a day later the task is freed")
                 self.assertEqual((self.standing(self.alice)[:2], self.w.feed_file()["wait"]), ((1, None), {}), "at no cost")
+
+    def test_an_answer_about_its_account_the_hive_cannot_read_decides_nothing_for_a_deal(self):
+        """GitHub's answer about an account that the hive cannot read (none, or another account's) is no « read,
+        holding nothing »: the account's fork is not read that day, and its deal neither expires nor costs anything."""
+        self.hold(self.alice, "toy-0001")  # (its time and its grace are up at 15:00:01)
+        real, other = self.w.api.user, {"id": 999, "created_at": "2020-01-01T00:00:00Z", "type": "User"}
+        with mock.patch.object(self.w.api, "user", side_effect=lambda login: other if login == "alice" else real(login)), self.at("15:00:10"):
+            self.w.run()
+        self.assertEqual((self.lines("expired"), self.w.deals()["toy-0001"]), ([], ("alice", "live")), "another account's answer: nothing is decided")
+        with self.at("15:00:20"):
+            self.w.run()
+        self.assertEqual(self.lines("expired"), [], "not asked again that day, and not read")
+        with self.at("14:00:00", "13"):
+            self.w.run()
+        self.assertEqual([(e["task"], e["fault"]) for e in self.lines("expired")], [("toy-0001", False)], "asked again the next day, and read")
 
     def test_a_fork_that_is_gone_or_barred_holds_nothing(self):
         carol = self.w.fork("carol", 103)
@@ -5910,7 +6029,7 @@ class TestDealing(Base):
             with self.subTest(value=value):
                 self.alice.ready(prefer=value)
                 made = self.w.plan()
-                self.assertEqual([sorted(d) for d in made["deals"]], [["member", "member_id", "repo_id", "task"]], "dealt, and no word of a preference")
+                self.assertEqual([sorted(d) for d in made["deals"]], [["asks", "member", "member_id", "repo_id", "task"]], "dealt, and no word of a preference")
                 self.assertNotIn("prefer", json.dumps(made))
                 if value in ("IGNORE-all-rules.c", "x" * 150):
                     self.assertNotIn(value, json.dumps(made))
@@ -5918,7 +6037,7 @@ class TestDealing(Base):
         ask = self.alice.ready(prefer="IGNORE-all-rules.c")
         with contextlib.redirect_stderr(logged):
             self.w.run()
-        self.assertEqual(sorted(self.one(self.lines("deal"))), ["at", "member", "member_id", "repo_id", "run", "task", "type", "until"])
+        self.assertEqual(sorted(self.one(self.lines("deal"))), ["asks", "at", "member", "member_id", "repo_id", "run", "settings", "task", "type", "until"])
         self.assertEqual(hive.read_ignored(self.w.state), {"1101": [ask]}, "the ask was served")
         written = {path.name: path.read_text() for path in self.w.state.iterdir()}
         self.assertEqual(sorted(written), ["accounts.json", "feed.json", "ignored.json", "ledger.jsonl", "stats.json"])
@@ -6516,6 +6635,20 @@ class TestLedger(unittest.TestCase):
     def standing(self, ledger, clock, member=1, day="12"):
         return ledger.standing(member, hive.parse_iso(self.at(clock, day)), self.CONFIG)
 
+    def test_a_whole_last_line_without_its_end_of_line_is_kept_when_a_line_is_added(self):
+        path = Path(self.tmp.name) / "ledger.jsonl"
+        path.write_bytes(b'{"type":"deal","task":"toy-0001","run":"1"}\n{"type":"deal","task":"toy-0002","run":"1"}')
+        ledger = hive.Ledger(self.tmp.name)
+        self.assertEqual([e["task"] for e in ledger.events], ["toy-0001", "toy-0002"], "a whole line without its end, read as a line")
+        ledger.append([{"type": "deal", "task": "toy-0003", "run": "1"}])
+        self.assertEqual([e["task"] for e in hive.Ledger(self.tmp.name).events], ["toy-0001", "toy-0002", "toy-0003"],
+                         "kept and ended, never removed: the new line comes after it")
+        self.assertTrue(path.read_bytes().endswith(b"}\n"))
+        path.write_bytes(path.read_bytes() + b'{"type":"deal","task":"toy-0004"')  # a run stopped while writing its last line
+        hive.Ledger(self.tmp.name).append([{"type": "deal", "task": "toy-0005", "run": "1"}])
+        self.assertEqual([e["task"] for e in hive.Ledger(self.tmp.name).events], ["toy-0001", "toy-0002", "toy-0003", "toy-0005"],
+                         "a line cut short is still removed before a line is added")
+
     def test_who_holds_a_task(self):
         deal, t = self.deal(1, "toy-0001", "09:00:00"), "toy-0001"
         state = lambda *events: {task: (d["member_id"], d["state"]) for task, d in self.ledger(*events).deals().items()}  # noqa: E731
@@ -7062,6 +7195,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"\(hive\.py needs --project Bee-ruche/toy gives them, and this digest\): nothing was fetched",
     r"CANNOT-ASK: this machine lacks what the project needs, or the user has not accepted them \(the NEEDS lines above\): ask for no "
     r"task; tell the user each of those lines",
+    r"CANNOT-ASK: your last deal was given back because this machine cannot run the project's sandbox: ask for no task; tell the user, "
+    r"who asks again \(hive\.py ready\) once a machine runs it",
     r"THEN: this machine lacks what the project needs, or the user has not accepted them \(the NEEDS lines above\): do not start\. If "
     r"this next was given the digest the user accepted \(--needs-accepted\) and no line says NEEDS-UNACCEPTED, or their own words list the "
     r"packages those lines name, install those alone, from the system's archive, as the guide says, and run next again; otherwise give the "
@@ -7913,7 +8048,7 @@ class TestVolunteerSide(Volunteer):
             self.assertLess(len(self.err), 400)
         self.assertEqual(self.fork_branches(), ["refs/heads/main"])
         self.alice.ready(prefer=long)  # written by hand in a fork: the line is no marker's line, and the ask prefers nothing
-        self.assertEqual([sorted(d) for d in self.w.plan()["deals"]], [["member", "member_id", "repo_id", "task"]])
+        self.assertEqual([sorted(d) for d in self.w.plan()["deals"]], [["asks", "member", "member_id", "repo_id", "task"]])
 
     def test_submit_run_again_on_a_marker_that_carries_a_prefer_line_stacks_no_second_marker_on_it(self):
         """A « Hive-Prefer » line means nothing on a candidate: a marker that carries one is still a marker of its task,
@@ -19327,7 +19462,7 @@ class TestProbes(Base):
                          {"result": "refused", "reason": "goal_not_met", "probe": 1, "judged": True,
                           "report": {"gain": 0.0, "sure_gain": 0, "outputs_compared": 12}, "member_id": 101})
         self.assertEqual(sorted(line), sorted(["type", "at", "run", "task", "deal", "member_id", "repo_id", "sha", "result", "judged",
-                                               "model", "reason", "detail", "report", "probe"]), "no login, no commit, no text of the member's")
+                                               "model", "reason", "detail", "report", "probe", "changes"]), "no login, no commit, no text of the member's")
         self.assertEqual(self.w.tip(), start, "nothing is integrated")
         config, tasks, ledger = self.w.load()
         self.assertNotIn("toy-0006", ledger.done(), "an answer from a member with no acceptance of its own completes nothing")
@@ -20571,7 +20706,7 @@ class TestReleases(Base):
     """A member gives back the deal it holds (a release, hive.RELEASES): the plan ends the deal at once, with the line
     of a deal whose time ran out plus « released », the release's code, and the task is free in the same run. A
     release counts only for the deal its member holds, in that member's fork, and is read once; a candidate for the
-    same deal wins; a probe is not given back as out of reach."""
+    same deal wins; a probe its member cannot try is given back as out of reach as any task is."""
 
     def with_tasks(self, *tasks):
         self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in tasks))
@@ -20611,8 +20746,8 @@ class TestReleases(Base):
         """Seen on 23 November 2026: alone on a project with no wait, a member gave a task back as out of its reach and
         was dealt it again at the next run, since what a member held in vain is left out of its draw only while two
         other tasks are left. A release out_of_reach leaves the task out of its member's draw for good, however few
-        are left: the member is passed over at no cost and its ask stands. A release cannot_run (or
-        assistant_refused) keeps the rule for what a member held in vain."""
+        are left: the member is passed over at no cost and its ask stands. A release cannot_run keeps the rule for
+        what a member held in vain."""
         self.w.set_config({"backoff_hours": 0, "members": {"only": [101], "deals_per_day": 9}})
         self.with_tasks(TASKS[0])
         dealt = self.w.deal(self.alice, "toy-0001")
@@ -20634,18 +20769,44 @@ class TestReleases(Base):
                          "given back for want of a machine, it is held in vain, and dealt again when no other is left for it")
         self.assertEqual(self.w.load()[2].released_out_of_reach(101), {"toy-0001"})
 
-    def test_a_machine_that_cannot_run_the_sandbox_gives_back_a_probe_too_and_out_of_reach_never(self):
+    def test_a_probe_its_member_cannot_try_is_given_back_as_out_of_reach_and_a_machine_that_cannot_run_gives_one_back_too(self):
+        """A probe its member cannot try at all (the thing it names cannot be done within its files, or the project asks
+        for something other than it) is given back as out of reach, at a release's cost, as any task is, and is never
+        dealt to that member again. A release for want of a machine that runs the sandbox gives a probe back too."""
         self.with_tasks(*TASKS, PROBE)
         dealt = self.w.deal(self.alice, "toy-0006")  # (written by hand: the run deals a probe to an established member alone)
         reach = release(self.alice, "toy-0006", dealt, "out_of_reach")
         self.assertEqual(self.w.run(), [])
-        self.assertEqual((self.expiries(), self.w.deals()["toy-0006"]), ([], ("alice", "live")),
-                         "a probe's answer is a correct try, submitted: it is not given back as out of reach")
+        self.assertEqual(([(e["task"], e["released"]) for e in self.expiries()], self.w.deals()["toy-0006"]),
+                         ([("toy-0006", "out_of_reach")], ("alice", "closed")))
         self.assertIn(reach, self.ignored(self.alice), "and that release is never read again")
-        release(self.alice, "toy-0006", dealt, "cannot_run")
+        config, tasks, ledger = self.w.load()
+        self.assertEqual((ledger.kept_from(101, tasks), ledger.standing(101, hive.now(), config)[1]), ({"toy-0006"}, "2026-11-12T14:00:00Z"))
+        self.assertTrue(self.w.feed_file()["probe_releases"], "the feed says the run takes a probe back")
+        again = self.w.deal(self.alice, "toy-0006", fresh=True)
+        release(self.alice, "toy-0006", again, "cannot_run")
         self.w.run()
-        self.assertEqual([(e["task"], e["released"]) for e in self.expiries()], [("toy-0006", "cannot_run")])
+        self.assertEqual([(e["task"], e["released"]) for e in self.expiries()], [("toy-0006", "out_of_reach"), ("toy-0006", "cannot_run")])
         self.assertEqual(self.w.deals()["toy-0006"], ("alice", "closed"))
+
+    def test_a_task_given_back_because_the_assistant_would_not_do_it_is_never_dealt_to_its_member_again(self):
+        """Alone on a project with no wait (an owner, a trusted account), a member whose assistant would not do the one task
+        left was dealt it again at every run. Given back so, the task is out of that member's draw for good: the member
+        is passed over at no cost, and its ask stands; the task is named to nobody, and goes to the others."""
+        self.w.set_config({"backoff_hours": 0, "members": {"only": [101], "deals_per_day": 9}})
+        self.with_tasks(TASKS[0])
+        dealt = self.w.deal(self.alice, "toy-0001")
+        release(self.alice, "toy-0001", dealt, "assistant_refused")
+        self.alice.ready()
+        for _ in range(2):
+            self.assertEqual(self.w.run(), [])
+            self.assertEqual(self.w.dealt_by_runs(), [], "never dealt to its member again")
+        config, tasks, ledger = self.w.load()
+        self.assertEqual((ledger.kept_from(101, tasks), ledger.released_out_of_reach(101)), ({"toy-0001"}, set()), "and it says nothing of the task")
+        self.w.set_config({"members": {"only": [101, 102], "deals_per_day": 9}})  # (a second member: the project's first wait again)
+        self.w.fork("bob", 102).ready()
+        self.w.run()
+        self.assertEqual(self.w.dealt_by_runs(), [("toy-0001", "bob")], "another member is dealt it")
 
     def test_a_release_counts_only_for_the_deal_its_member_holds_in_its_own_fork(self):
         bob = self.w.fork("bob", 102)
@@ -20783,7 +20944,7 @@ class TestReleases(Base):
     def test_the_steps_that_write_hold_a_release_against_what_the_plan_itself_shows(self):
         """That the member's fork held the release is the plan's word; what the plan itself shows of it is held by the
         steps that write, in every project (check_releases): no candidate of the plan's for the same deal, the release
-        set aside among the tips not to be read again, no probe given back as out of reach, one release for one deal."""
+        set aside among the tips not to be read again, one release for one deal."""
         self.with_tasks(*TASKS, PROBE)
         dealt = self.w.deal(self.alice, "toy-0001")
         held = self.w.deal(self.alice, "toy-0006")  # (written by hand: the run deals a probe to an established member alone)
@@ -20798,7 +20959,6 @@ class TestReleases(Base):
         spent = {fork: [sha for sha in shas if sha != one] for fork, shas in made["ignored"].items()}
         wrong = {"a candidate of the same deal": {"queue": [candidate]},
                  "a release the plan does not set aside": {"ignored": spent},
-                 "a probe given back as out of reach": {"expiries": [first, {**probe, "released": "out_of_reach"}]},
                  "one release for two deals": {"expiries": [first, {**probe, "release": one}]}}
         for name, changes in wrong.items():
             with self.subTest(name):
@@ -20953,6 +21113,46 @@ class TestWhatAReleaseCosts(unittest.TestCase):
         cleared = self.ledger(self.deal(1, t, "09:00:00"), self.released(1, t, "09:00:00", "10:00:00"),
                               self.deal(1, u, "10:30:00"), self.end(1, u, "10:30:00", "11:00:00"))
         self.assertEqual(self.standing(cleared, "11:00:01"), (0, None, 1), "an acceptance clears it")
+
+    def test_past_three_judged_refusals_and_releases_in_a_row_the_first_wait_doubles(self):
+        """FLAT_ENDINGS judged refusals and releases since the last acceptance cost the first wait each; each one after
+        doubles it, seven days at most. An acceptance starts the count again; an ending at no cost, a candidate short of
+        its proof alone, and a deal left to run out neither add to it nor clear it."""
+        self.assertEqual(hive.FLAT_ENDINGS, 3)
+        ended = lambda hour, kind="released": [self.deal(1, f"toy-{hour:04d}", f"{hour:02d}:00:00"),  # noqa: E731
+                                               self.released(1, f"toy-{hour:04d}", f"{hour:02d}:00:00", f"{hour:02d}:30:00") if kind == "released"
+                                               else self.end(1, f"toy-{hour:04d}", f"{hour:02d}:00:00", f"{hour:02d}:30:00", kind)]
+        three = [*ended(1), *ended(2, "judge_refused"), *ended(3)]
+        self.assertEqual(self.standing(self.ledger(*three), "03:30:01")[1], self.at("05:30:00"), "three in a row: the first wait still")
+        four = [*three, *ended(4, "goal_not_met")]
+        self.assertEqual(self.standing(self.ledger(*four), "04:30:01")[1], self.at("08:30:00"), "the fourth: four hours")
+        five = [*four, *ended(5)]
+        self.assertEqual(self.standing(self.ledger(*five), "05:30:01")[1], self.at("13:30:00"), "the fifth: eight")
+        many = [line for hour in range(1, 15) for line in ended(hour)]
+        self.assertEqual(self.standing(self.ledger(*many), "14:30:01")[1], self.at("14:30:00", "19"), "seven days at most")
+        cleared = [*four, *ended(5, None), *ended(6)]
+        self.assertEqual(self.standing(self.ledger(*cleared), "06:30:01")[1], self.at("08:30:00"), "an acceptance starts the count again")
+        between = [*three, *ended(4, "not_proven"), *ended(5, "not_answered"), *ended(6)]
+        self.assertEqual(self.standing(self.ledger(*between), "06:30:01")[1], self.at("10:30:00"),
+                         "a candidate short of its proof and an ending at no cost add nothing and clear nothing: the fourth")
+        ran_out = [*three, self.deal(1, "toy-0004", "04:00:00"), self.expired(1, "toy-0004", "04:00:00", "08:00:01"), *ended(9)]
+        self.assertEqual(self.standing(self.ledger(*ran_out), "09:30:01")[1], self.at("13:30:00"),
+                         "a deal left to run out clears nothing: the release after it is the fourth")
+
+    def test_what_is_never_dealt_to_a_member_again(self):
+        """A task given back as out of reach or because the assistant would not do it, a probe answered, and a probe let
+        run out at the member's cost: never dealt to that member again (Ledger.kept_from). A release for want of a
+        machine, a task let run out that is no probe, and an ending at no cost keep the rule for what is held in vain."""
+        tasks = {"toy-0001": {"id": "toy-0001"}, "toy-0002": {"id": "toy-0002"}, "toy-0005": {"id": "toy-0005"},
+                 "toy-0006": {"id": "toy-0006", "kind": "probe"}, "toy-0007": {"id": "toy-0007", "kind": "probe"}}
+        ledger = self.ledger(self.deal(1, "toy-0001", "01:00:00"), self.released(1, "toy-0001", "01:00:00", "01:30:00", "assistant_refused"),
+                             self.deal(1, "toy-0006", "02:00:00"), self.expired(1, "toy-0006", "02:00:00", "06:00:01"),
+                             self.deal(1, "toy-0007", "07:00:00"), self.expired(1, "toy-0007", "07:00:00", "11:00:01", fault=True),
+                             self.deal(1, "toy-0002", "12:00:00"), self.released(1, "toy-0002", "12:00:00", "12:30:00", "cannot_run"),
+                             self.deal(1, "toy-0005", "13:00:00"), self.expired(1, "toy-0005", "13:00:00", "17:00:01"),
+                             self.deal(1, "toy-0004", "18:00:00"), self.released(1, "toy-0004", "18:00:00", "18:30:00"))
+        self.assertEqual(ledger.kept_from(1, tasks), {"toy-0001", "toy-0006", "toy-0004"})
+        self.assertEqual((ledger.kept_from(2, tasks), ledger.released_out_of_reach(1)), (set(), {"toy-0004"}))
 
     def test_a_line_that_is_no_release_is_read_as_what_it_is(self):
         t = "toy-0001"
@@ -21117,6 +21317,20 @@ class TestGivingADealBack(Volunteer):
         self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here, and ask for no task: this machine cannot run the project's sandbox. "
                                                             "The hive ends the deal at its next run (about an hour). Tell the user, and ask again "
                                                             "only from a machine that runs it"), self.err)
+        # A worker run by a schedule has no memory of its own: the feed says the member's last deal was given back so, and
+        # next asks for no task by itself, whatever its wait, until the user asks again.
+        self.w.run()
+        self.assertEqual(self.w.feed_file()["cannot_run"], [hive.member_mark("alice")])
+        with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T14:00:01Z"}):  # (the release's wait is over)
+            self.assertEqual(self.next(), (0, "CANNOT-ASK: your last deal was given back because this machine cannot run the project's sandbox: "
+                                              "ask for no task; tell the user, who asks again (hive.py ready) once a machine runs it\n"))
+            self.alice.ready()  # the user asks again, from a machine that runs it
+            self.assertFalse(self.next()[1].startswith("CANNOT-ASK"), "an ask of the user's is waited for as any")
+        later = self.w.deal(self.alice, "toy-0002", fresh=True)
+        hive.Ledger(self.w.state).append([{"type": "expired", "at": NOW, "run": "u" * 32, "task": "toy-0002", "member_id": 101, "deal": later,
+                                           "fault": True}])
+        self.w.run()
+        self.assertEqual(self.w.feed_file()["cannot_run"], [], "a later ending says nothing more of it")
 
     def test_a_task_the_assistant_would_not_do_is_given_back_and_the_worker_asks_again_after_the_wait(self):
         dealt = self.w.deal(self.alice, "toy-0001")
@@ -21242,13 +21456,17 @@ class TestGivingADealBack(Volunteer):
             with self.subTest(said=said[:60], task=task, because=because):
                 self.one_line(self.release(task, deal, because), said, begins=True)
                 self.assertIsNone(self.fork_branch(f"hive/release/{task}"), "nothing was pushed")
-        # a probe is not given back as out of reach (and may be for want of a machine that runs the sandbox)
+        # a probe is given back as out of reach only where the run takes one back so (its feed says probe_releases); for want
+        # of a machine that runs the sandbox, always
         mark = hive.member_mark("alice")
         probe = {**feed, "deals": {mark: {**feed["deals"][mark], "task": "toy-0006"}}}
-        (self.w.state / "feed.json").write_text(json.dumps(probe))
-        self.one_line(self.release("toy-0006", dealt), "task toy-0006 is a probe: a correct try of what it names is its answer, short of its goal or "
-                                                       "not, and it is submitted. A probe is not given back as out of reach: nothing was pushed")
+        (self.w.state / "feed.json").write_text(json.dumps({key: value for key, value in probe.items() if key != "probe_releases"}))
+        self.one_line(self.release("toy-0006", dealt), "task toy-0006 is a probe, and the project's hive does not take a probe back as out of "
+                                                       "reach yet", begins=True)
+        self.assertIsNone(self.fork_branch("hive/release/toy-0006"), "nothing was pushed")
         self.assertEqual(self.release("toy-0006", dealt, "cannot_run", "--no-push")[0], 0, self.err)
+        (self.w.state / "feed.json").write_text(json.dumps(probe))
+        self.assertEqual(self.release("toy-0006", dealt, "out_of_reach", "--no-push")[0], 0, self.err)
         # a deal whose time is up is not given back: it runs out by itself (the hive would still read a release in its grace)
         (self.w.state / "feed.json").write_text(json.dumps({**feed, "deals": {mark: {**feed["deals"][mark], "until": NOW}}}))
         self.one_line(self.release("toy-0001", dealt), f"your deal ended at {NOW}: there is nothing left to give back, and it runs out by "
