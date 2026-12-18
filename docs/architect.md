@@ -394,11 +394,15 @@ names another, and `--check <name>` the judge check where its job is not called 
 bash ~/.hive/architect/tools/hive/launch.sh <owner/project> --clone <your clone>
 ```
 
-Your AI prints this line for you and never runs it (a yes relayed by an AI is not yours). Before it does, it has
-the judge judged on the very branches the launch pushes: `hive.py measure` on a throwaway clone of your clone, a line
-it gives you for your own terminal (`measure` mounts as root), so that a judge that fails is mended before your yes
-rather than by a pull request after it; where `measure` cannot run on your machine, it says so, and the launch's wait
-for the judge check is then the judge's first run. What stays your own hands':
+Your AI prints this line for you and never runs it (a yes relayed by an AI is not yours). Before it does, it
+rehearses it: the same line with `--rehearse`, which it runs itself, as it asks no yes, writes nothing on GitHub and
+pushes nothing. The rehearsal reads what the launch would meet after your yes: the branches, `hive/project.json`, every
+workflow as GitHub parses it and the judge check the launch waits for (its job's name, its events, its pin, its
+permissions), the doctor, the sandbox's image and the programs your tasks need in it, and the judge on the very
+branches the launch pushes, with fake candidates it must refuse, so that a judge that fails is mended before your yes
+rather than by a pull request after it. Your AI gives you the launch line once it ends `REHEARSAL green`; what your
+machine cannot run (the judge needs root, or `sudo` that asks no password), it says in a sentence, and the launch's
+wait for the judge check is then the judge's first run. What stays your own hands':
 your logins (GitHub's and your AI's), the bee's line you paste in a session of its own (below), and, at step 4, the
 controller's scheduler line. Or, step by step, as before:
 

@@ -182,7 +182,7 @@ their eyes. A command that asks them something as it runs (`gh auth login`, whic
 browser), or one for another terminal, says which terminal: « in your own terminal, not this session »
 (`settings.sh`, which asks a yes typed there), « in a new session » (the bee's, step 3). `sudo …` and `settings.sh` are never
 given as `! <command>`: they go to the architect's own terminal, always. A command that asks a typed yes (`launch.sh`,
-`settings.sh`, `controller.sh set`) is said to be typed « in a terminal of yours, not in this session », and its yes
+`settings.sh`, `controller.sh set`; not `launch.sh --rehearse`, which asks none and which you run yourself, section 7) is said to be typed « in a terminal of yours, not in this session », and its yes
 too: a yes written in this conversation is no yes there. You never type, relay or pipe that yes, never run such a script
 in a terminal of your own making (a pseudo-terminal, `script`, `expect`), never read `settings.sh` or `launch.sh` into a
 shell (`.` or `source`), and never set `launch_yes`: their yes is the person's alone. **WSL from inside, or Windows' PowerShell: ask, never assume.** On Windows with
@@ -770,8 +770,8 @@ hive measure --project <PROJECT> --repo <CLONE> --times 5
 It makes the judge's image from `<published>` (its one step with the network), then judges the tip of `<branch>`
 as the run's judging job does, `--times` times, in the judge's containers without network, and writes nothing to
 the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the noise better (20 at most). Before the
-launch, `<CLONE>` has no `origin` for it to read: run it on a throwaway clone of `<CLONE>`, as the block of section 7,
-step 1, does, with the `--times` you want.
+launch, `<CLONE>` has no `origin` for it to read: run it on a throwaway clone of `<CLONE>`, as section 4's block "Before the launch" makes one (the
+rehearsal of section 7, step 1, runs it so, once), with the `--times` you want.
 
 - **Every kind needs root**, or `sudo` for `mount` and `umount` without a password: each judge mounts memory file
   systems for its containers, and `measure` tries it before it starts, for every kind (it mounts a small one and
@@ -988,51 +988,53 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    the forty zeros), `"paused": true` on a line of its own in `hive/project.json`, and the controller's two files that
    ride in the same push (section 11): `hive/controller.json`, its orders with `publish` no (step 3 there), and
    `.github/workflows/watchdog.yml`, its `COMMIT:` line the same commit as the pin (step 6 there); `<branch>` made from
-   it; `hive-state` as section 4 says. Run the doctor on what the clone holds, in a throwaway clone of it (section 4,
-   "Before the launch"); have the judge judged on what the launch pushes (below); then give the architect, for their
-   own terminal, the launch line below. A throwaway clone carries only what `<CLONE>` has committed, never a change
-   left in its work tree: commit what you prepared in this session, with the person's yes, on the branch it belongs
-   to, and nothing else. Any other change in its work tree (one you did not make; a file git does not track that you
-   did not write, such as a `.env`) is the person's: never commit it, ask them about it. Then check that
-   `git -C <CLONE> status --porcelain` prints nothing but what they chose to leave there, before the doctor's clone and
-   the judge's (below) are made.
+   it; `hive-state` as section 4 says. Then rehearse the launch yourself (**The rehearsal**,
+   below), and give the architect, for their own terminal, the launch line below only once the rehearsal's last line
+   reads `REHEARSAL green`. A rehearsal, as the doctor's throwaway clone, carries only what `<CLONE>` has committed,
+   never a change left in its work tree: commit what you prepared in this session, with the person's yes, on the branch
+   it belongs to, and nothing else. Any other change in its work tree (one you did not make; a file git does not track
+   that you did not write, such as a `.env`) is the person's: never commit it, ask them about it. Then check that
+   `git -C <CLONE> status --porcelain` prints nothing but what they chose to leave there, before the rehearsal is run.
 
    ```bash
    bash ~/.hive/architect/tools/hive/launch.sh <PROJECT> --clone <CLONE>
    ```
 
-   **The judge, judged before the launch line.** The launch waits for the project's judge check only after its yes,
-   with the repository made, pushed and its settings set: a judge that fails there stops it half done, and every mend
-   then goes by a pull request, merged by the person, and the same line again (a simulated trial of 17 December 2026: a
-   reference judge whose manifest said a unit refuses inputs its drawn cases never held). The doctor reads the files,
-   never runs the judge: what runs it here is `measure` (section 5), which judges `<branch>`'s tip as the run judges it,
-   and it reads a clone with an `origin`, which `<CLONE>` lacks before the launch. This check is optional, and it needs
-   root or `sudo` without a password (`measure` mounts as root): check first, in this session, that `sudo -n true`
-   succeeds (it runs nothing and asks no password), or that `id -u` prints 0. Where that fails, do not give the line: say in one sentence that the judge is not run before the launch
-   on this machine (no `sudo` without a password here), that the launch's own wait is then the judge's first run, and
-   that a failure there is mended by a pull request and the same launch line again; then go on to the launch line.
-   Never propose section 5's `sudo` rule for this check: that rule is for a real measurement (section 5), asked for
-   there. Where it passes, once the doctor reads the throwaway clone as it should, give the architect for their own
-   terminal (for a `common` project, `--plugin-runs-here` added only as section 5 says):
+   **The rehearsal, run by you, before the launch line.** The launch meets the files you wrote only after its yes,
+   with the repository made, pushed and its settings set: a file that fails there stops it half done, and every mend
+   then goes by a pull request, merged by the person, and the same line again. In simulated trials of December 2026
+   five launches of six stopped so, each on a file the AI had written: the judge refusing the tip, a judge check whose
+   YAML GitHub refused or whose job had another name than the check the launch waits for, a path the check did not
+   find, a sandbox's image with no compiler, a hive's branch not made from the published one. The rehearsal reads all
+   of it before the yes, and you run it yourself, in this session (it asks no yes, writes nothing on GitHub and pushes
+   nothing; it reads GitHub with the gh of this machine where it is signed in), with the launch line's own options
+   (`--published`, `--check`, below) and, for a `common` project, `--plugin-runs-here` added only as section 5 says:
 
    ```bash
-   (
-   view=$(mktemp -d) && trap 'rm -rf "$view"' EXIT
-   git clone --quiet "<CLONE>" "$view/clone" \
-     && git -C "$view/clone" remote set-head origin <published> \
-     && python3 -I ~/.hive/architect/tools/hive/hive.py measure --project <PROJECT> --repo "$view/clone" --times 1
-   )
+   bash ~/.hive/architect/tools/hive/launch.sh --rehearse <PROJECT> --clone <CLONE>
    ```
 
-   Its lines must hold no WRONG, and no judgement that failed or a tip refused but as section 5 expects (a `reference`
-   tip whose unit is not written yet). A failure is yours to mend in `<CLONE>`, with the architect's yes for the change,
-   and the same line again: nothing is on GitHub yet, so no pull request. Read it again after any later change of
-   `bee/`, of `hive/project.json`'s `judge` or of the tasks: the launch pushes the branches as they are then. It does
-   not do all the judge check does: a `reference` judge is asked the units the open tasks name, where the check asks
-   every unit of the manifest, and the known failure is not laid over the tip; so hold
-   `bee/judge/known-failure.reason` to the reason that judge really gives (section 4), and say both to the architect.
-   Where `measure` cannot run here for another reason (off Linux with no container of their own: section 5), say so
-   the same way, in one sentence, and go on to the launch line.
+   One line per check (OK, NOTE, WRONG with its mend, CANNOT with why), then its last line: the three branches as the
+   launch pushes them (`<branch>` made from `<published>`, none under `hive-pr/`); GitHub's (the pin on the hive's
+   main, the repository, its branches); `hive/project.json` as the launch reads it back (repo, published, branch, one
+   line `"paused": true`); every workflow of `<published>` read as YAML GitHub reads; the judge check the launch waits
+   for (a job named as `--check` says, run on `push` and on `pull_request` for `<published>` and `hive/project.json`, the
+   pin checked out, permissions that read alone, `hive.yml`'s two `uses` lines as its first step reads them, its known
+   failure); the doctor, on a throwaway clone of `<CLONE>` (section 4, "Before the launch"); the sandbox's image built
+   from `bee/sandbox/Dockerfile` and asked, with no network, for the programs the check and the tasks' files need (a
+   compiler for C); and the judge on `<branch>`'s tip with fake candidates refused (`hive.py measure --times 1
+   --fakes`, section 5), where this machine can run it. **A WRONG is yours to mend in `<CLONE>`**, with the architect's
+   yes for the change, and the rehearsal again: nothing is on GitHub yet, so no pull request. Run it again after any
+   later change of the branches: the launch pushes them as they are then. **A CANNOT is no fault**: it says what this
+   machine cannot read (no Python here, no Docker, no root nor `sudo` that asks no password for the judge's mounts, a
+   `common` plug-in not yet read); say each in one sentence to the architect and go on. For the judge, the sentence
+   says that the judge is not run before the launch on this machine, that the launch's own wait is then the judge's
+   first run, and that a failure there is mended by a pull request and the same launch line again. Never propose
+   section 5's `sudo` rule for this check: that rule is for a real measurement (section 5), asked for there. **Never
+   give the launch line while the last line reads `REHEARSAL not green`.** What it does not do: the known failure is not
+   laid over the tip (the judge check does it, on GitHub), and a `reference` judge is asked the units the open tasks
+   name, where the check asks every unit of the manifest; so hold `bee/judge/known-failure.reason` to the reason that
+   judge really gives (section 4), and say both to the architect. Its `DECIDE` lines are section 5's, not a fault.
 
    The launch takes as published the branch `hive/project.json` names where the clone stands (else `main`): where that is not
    the clone's `<published>`, add `--published <published>`; and `--check <name>` where the judge check's job is not
@@ -1045,7 +1047,7 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    on with step 4. A repository the launch made leaves `<CLONE>` with no `origin` (`git -C <CLONE> remote get-url origin`
    fails), and the doctor reads nothing there: before that reading, add it (it fetches, and pushes nothing):
    `git -C <CLONE> remote add origin https://github.com/<PROJECT> && git -C <CLONE> fetch --quiet origin && git -C
-   <CLONE> remote set-head origin <published>`. Never run it, nor any part of it, yourself: the launch is the person's.
+   <CLONE> remote set-head origin <published>`. Never run it, nor any part of it, yourself (its rehearsal aside, above): the launch is the person's.
 
    **On a WRONG, mend what is yours, and give the same line again**: a second run passes over what is done. Once its
    settings are set (its WRONG lines say what was done before the stop: « the settings set »), `<published>` changes by

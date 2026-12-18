@@ -2,9 +2,15 @@
 # The project's launch, with one typed yes (docs/architect.md, "7. The first run"):
 #
 #   launch.sh <owner/name> --clone <path> [--published <branch>] [--branch <branch>] [--check <name>]
+#   launch.sh --rehearse <owner/name> --clone <path> [the same options] [--plugin-runs-here]
 #
 # Without --published, the published branch is the one the clone's hive/project.json names ("published", read where the
 # clone stands), or main; --check names the judge check where its job is not called judge.
+#
+# --rehearse: the rehearsal, which the architect's AI runs itself before it gives the person the launch's line: no yes,
+# nothing written on GitHub, nothing pushed; it checks what the launch would meet after its yes (the branches, the project's
+# file, the workflows and the judge check, the doctor, the sandbox's image, the judge on the tip and fake candidates) and
+# ends with « REHEARSAL green » or « REHEARSAL not green: N to mend » (tools/hive/rehearse.sh says how).
 #
 # Run by the person, in their own terminal, with their own gh signed in (gh auth login --scopes workflow) and git pushing
 # through it (gh auth setup-git). The architect's AI prepares the project's three branches in the clone, the pin written
@@ -52,20 +58,31 @@ export LC_ALL=C GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 GIT_CONFIG_NOSYSTEM
 # (git reads objects as they are: no replacement ref, no graft, no object fetched as it is read)
 export GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1
 
-stop() { echo "launch.sh: $1" >&2; exit 2; }
-wrongs=0
-say() { echo "$1 $2"; [ "$1" != WRONG ] || wrongs=$((wrongs + 1)); }
+wrongs=0 cannots=0
+say() { echo "$1 $2"; [ "$1" != WRONG ] || wrongs=$((wrongs + 1)); [ "$1" != CANNOT ] || cannots=$((cannots + 1)); }
+stop() {
+  if [ -n "${rehearsing:-}" ]; then
+    say WRONG "$1"
+    echo "REHEARSAL not green: $wrongs to mend (it stopped at this one: what comes after it was not read)"
+    exit 1
+  fi
+  echo "launch.sh: $1" >&2; exit 2
+}
 shown() { printf '%s' "$1" | LC_ALL=C tr -c ' -~' '?' | head -c 300; }  # (printable ASCII alone: no control, no reordering mark)
 said_gh() { shown "$(head -c 600 "$scratch/said")"; }
 PAUSE="${HIVE_LAUNCH_PAUSE:-20}" WAIT="${HIVE_LAUNCH_WAIT:-1800}"  # (seconds between two readings of a check or a run; the longest wait)
 [[ "$PAUSE" =~ ^[0-9]{1,4}$ && "$WAIT" =~ ^[0-9]{1,5}$ ]] || stop "HIVE_LAUNCH_PAUSE and HIVE_LAUNCH_WAIT: numbers of seconds"
+rehearse="" plugin_here="" rehearsing=""
+[ "${1:-}" != --rehearse ] || { rehearse=1; shift; }
 project="${1:-}"
-[ $# -ge 1 ] && shift || stop "launch.sh <owner/name> --clone <path> [--published <branch>] [--branch <branch>] [--check <name>]"
+[ $# -ge 1 ] && shift || stop "launch.sh [--rehearse] <owner/name> --clone <path> [--published <branch>] [--branch <branch>] [--check <name>]"
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
   || stop "the project as owner/name"
 clone="" published="" published_given="" branch="hive" check="judge" check_given=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --rehearse) rehearse=1; shift ;;
+    --plugin-runs-here) plugin_here=1; shift ;;
     --clone) [ $# -ge 2 ] || stop "--clone <path>"; clone="$2"; shift 2 ;;
     --published) [ $# -ge 2 ] || stop "--published <branch>"; published="$2" published_given=1; shift 2 ;;
     --branch) [ $# -ge 2 ] || stop "--branch <branch>"; branch="$2"; shift 2 ;;
@@ -74,6 +91,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$clone" ] || stop "--clone <path>: the clone of the project your AI prepared"
+[ -z "$plugin_here" ] || [ -n "$rehearse" ] || stop "--plugin-runs-here: for --rehearse alone"
 UNPAUSE=hive-pr/unpause  # (under hive-pr/, the branches the guide and this script push for their own pull requests)
 branch_name() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ && ! "$1" =~ \.\. && ! "$1" =~ // && ! "$1" =~ /$ && ! "$1" =~ \.lock$ && ! "$1" =~ /\. ]] \
@@ -83,7 +101,7 @@ named='^[A-Za-z0-9][A-Za-z0-9 ._/()-]{0,99}$'
 [[ "$check" =~ $named ]] || stop "--check: a check's name"
 
 gh="$(command -v gh 2>/dev/null)" || gh=""
-case "$gh" in /*) ;; *) stop "no gh on this machine's PATH: install GitHub's gh, then gh auth login --scopes workflow" ;; esac
+case "$gh" in /*) ;; *) [ -n "$rehearse" ] && gh="" || stop "no gh on this machine's PATH: install GitHub's gh, then gh auth login --scopes workflow" ;; esac
 git="$(command -v git 2>/dev/null)" || git=""
 case "$git" in /*) ;; *) stop "no git on this machine's PATH" ;; esac
 scratch="$(mktemp -d)" || stop "no scratch folder"
@@ -100,6 +118,9 @@ gitc() {
 here="$(cd "$(dirname "$0")" && pwd -P)" || stop "the hive's tools cannot be found"
 settings_sh="$here/settings.sh"
 [ -f "$settings_sh" ] || stop "settings.sh is not beside this script: take the hive afresh"
+[ -z "$rehearse" ] || [ -f "$here/rehearse.sh" ] || stop "rehearse.sh is not beside this script: take the hive afresh"
+# (In a rehearsal, from here on, a stop is a WRONG of the clone's, and ends it: what comes after it reads what it read.)
+[ -z "$rehearse" ] || rehearsing=1
 
 # ---- what the clone holds -------------------------------------------------------------------------------------------
 [ -d "$clone" ] && [ ! -L "$clone" ] || stop "--clone: $clone is not a folder of its own"
@@ -170,6 +191,11 @@ else
   stop "$branch, in the clone, is not made from $published: your AI makes it from $published"
 fi
 [ -z "$(gitc ls-tree --name-only "$local_S" .github 2>/dev/null)" ] || stop "hive-state holds .github/: it holds the hive's state alone"
+# The rehearsal goes on from here, and ends there (exit 0 green, 1 not): nothing below it is done.
+if [ -n "$rehearse" ]; then
+  . "$here/rehearse.sh"
+  exit 1
+fi
 
 # ---- what GitHub holds ------------------------------------------------------------------------------------------------
 said_pin="$(api --method GET "repos/Bee-ruche/hive/compare/$pin...main" --jq .status)" || stop "the hive's commit the caller names ($pin) could not be read on GitHub: $(said_gh)"
@@ -222,6 +248,7 @@ brings() {  # brings ROLE
 {  # (the list, kept to be shown at the terminal too: in this shell, so that a stop in it stops here)
 echo "On $project, with the gh of this terminal (signed in as $login), from the clone $(shown "$clone"):"
 echo "  (the published branch: $published, $published_from)"
+echo "  (rehearsed first? your AI runs this same line with --rehearse, which writes nothing, and gives it to you once it ends « REHEARSAL green »)"
 step=0
 item() { step=$((step + 1)); echo "  $step. $1"; }
 [ -n "$exists" ] || item "make the repository $project on GitHub, public"
