@@ -399,7 +399,7 @@ class TestTheOutcomes(unittest.TestCase):
             return launch
 
         for number, (launch, verdict) in enumerate(((ended(137, b"Killed\nBEE-MEMORY oom 1 oom_kill 1\n"), "limit"),
-                                                     (ended(0, b"BEE-MEMORY oom 2 oom_kill 1\n"), "limit"),
+                                                     (ended(0, b"BEE-MEMORY oom 2 oom_kill 1\n"), "failed"),  # (a step that succeeds keeps its verdict: next line)
                                                      (ended(1, b"BEE-MEMORY oom 1 oom_kill 0\r\n"), "limit"),
                                                      (ended(137, b"", oom_killed=True), "limit"),  # (Docker's record still counts)
                                                      (ended(137, b"BEE-MEMORY oom - oom_kill -\n", oom_killed=True), "limit"),
@@ -430,6 +430,32 @@ class TestTheOutcomes(unittest.TestCase):
         self.assertEqual((code, report["runner"]["reason"]), (2, "exit 137:  (its memory: oom 0, oom_kill 1)"), report)
         code, report = self.answer(launch=ended(3, b"BEE-MEMORY oom 0 oom_kill 0\n"))
         self.assertEqual((code, report["runner"]["reason"]), (2, "exit 3: "), report)
+
+    def test_a_step_that_succeeds_keeps_its_verdict_though_its_group_reached_its_memory_bound(self):
+        """A helper of a step ended for memory while the step itself ends with 0: the group's « oom » alone is no limit
+        (run.at_its_memory_bound wants a step that did not succeed). Here every step succeeds, each with an « oom » counted:
+        accepted. The same second step ending 1, its own refusal, is then a limit."""
+        def steps(verify_code):
+            def launch(*args, **named):
+                command, mounts = args[0], args[1]
+                targets = {target: host for host, target, _ in mounts}
+                if "/compiled" in targets:
+                    Path(targets["/compiled"], "Candidate.olean").write_bytes(b"olean")
+                    said = (0, b"COMPILED Candidate\n")
+                elif "/export" in targets:
+                    said = (0, b"Checked 7 declarations with no typechecker errors\n")
+                else:
+                    said = (verify_code, b"ACCEPTED x\n" if verify_code == 0 else b"REFUSED x\n")
+                ran = subprocess.CompletedProcess(args, said[0], said[1], b"helper: Killed\n\nBEE-MEMORY oom 1 oom_kill 1\n")
+                ran.oom_killed = False
+                return ran
+            return launch
+
+        code, report = self.answer(launch=steps(0))
+        self.assertEqual((code, report["runner"]["verdict"]), (0, "accepted"), report)
+        code, report = self.answer(launch=steps(1))
+        self.assertEqual((code, report["runner"]["verdict"], report["runner"]["step"]), (1, "limit", "verify"), report)
+        self.assertIn("stopped at its memory bound", report["reason"])
 
     def test_a_step_stopped_once_at_its_time_bound_runs_once_more_and_one_step_alone(self):
         """A busy machine can stop an honest step near its time bound once: the step is run once more, and its second run

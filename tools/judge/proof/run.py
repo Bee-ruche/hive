@@ -96,9 +96,9 @@ STACK = re.compile(rb"Stack overflow detected|has overflowed its stack")
 # so that a line the step left open never joins it) what its control group's memory.events (cgroup v2) counts: « oom »,
 # the times the group reached its own memory bound and the kernel had to end a process of it for that (never a host short
 # of memory as a whole: that is counted in « oom_kill » alone), and « oom_kill ». A step whose group counts an « oom »
-# was stopped at its memory bound, whatever its code (as Docker's record, which still counts too); a line a step writes
-# itself can only come before the judge's, and could only refuse it. Without the file (cgroup v1), « - »: Docker's record
-# alone. (Containers have a control group namespace of their own, container.ISOLATION: the file is the step's group's.)
+# and that did not end with 0 was stopped at its memory bound (as Docker's record, which still counts too, whatever the
+# code); a line a step writes itself can only come before the judge's, and could only refuse it. Without the file
+# (cgroup v1), « - »: Docker's record alone. (Containers have a control group namespace of their own, container.ISOLATION: the file is the step's group's.)
 WATCH = ('trap : HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM; "$@"; c=$?; kill -9 -1 2>/dev/null; o=-; k=-; f=/sys/fs/cgroup/memory.events; '
          'if [ -r $f ]; then while read -r w n; do case $w in oom) o=$n;; oom_kill) k=$n;; esac; done < $f; fi; '
          'printf "\\nBEE-MEMORY oom %s oom_kill %s\\n" "$o" "$k" >&2; exit $c')
@@ -158,7 +158,7 @@ def once(docker, command, mounts, seconds, took, name):
     finally:
         if took is not None:
             took[name] = round(took.get(name, 0) + time.monotonic() - start, 1)
-    if ran.oom_killed or at_its_memory_bound(ran.stderr):
+    if ran.oom_killed or at_its_memory_bound(ran):
         return None, "stopped at its memory bound"
     if ran.returncode == KILLED and not COUNTED.fullmatch(last_line(ran.stderr or b"")):
         return None, f"stopped at its memory bound (the judge's own first process killed: exit {KILLED}, no line of its own)"
@@ -167,10 +167,12 @@ def once(docker, command, mounts, seconds, took, name):
     return ran, None
 
 
-def at_its_memory_bound(stderr):
-    """Whether the judge's last line on a step's error output (WATCH) says its control group reached its memory bound."""
-    counted = COUNTED.fullmatch(last_line(stderr or b""))
-    return bool(counted) and counted.group(1) not in ("-", "0")
+def at_its_memory_bound(ran):
+    """Whether a step that did not succeed (its code not 0) was stopped at its memory bound, as the judge's last line on its
+    error output (WATCH) says its control group counted: a step whose group reached its bound and that still ended with 0
+    (a helper of its ended for memory, not the step) keeps its own verdict."""
+    counted = COUNTED.fullmatch(last_line(ran.stderr or b""))
+    return ran.returncode != 0 and bool(counted) and counted.group(1) not in ("-", "0")
 
 
 def ended(ran, said):
