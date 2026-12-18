@@ -40721,29 +40721,27 @@ STATUS_FAILED = "github.com\n  X Failed to log in to github.com account octo-cat
 
 # The suite split for CI (.github/workflows/tests.yml runs HIVE_TEST_SHARD=i/n, one job each, side by side): every class
 # of this file in exactly one shard, the heaviest first into the lightest shard (each class's seconds measured in a test
-# container at 9c289b2; a class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole.
+# container at bdc526c, the whole file in one process on 4 CPUs, as its own runner prints them at the end of a run; a
+# class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole.
 SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_UNKNOWN)
-    "TestAForkThatCopiedTheProjectsBranches": 1, "TestAProbesAnswerIsNoRuling": 2,
-    "TestAWorkerReadsTheProjectWhereTheHiveDoes": 2, "TestApply": 22, "TestCuts": 19, "TestDealing": 100,
-    "TestDuties": 9, "TestFirstReview": 13, "TestGivingADealBack": 3, "TestGuardians": 66, "TestHostileData": 2,
-    "TestIgnoreList": 3, "TestIntegration": 34, "TestJudgeVersions": 12, "TestMarkers": 1, "TestMembers": 4,
-    "TestProbes": 13, "TestProjectSettings": 4, "TestPromise": 10, "TestPublishCut": 20, "TestReleases": 7,
-    "TestSecondReview": 55, "TestSignallingCommands": 2, "TestSignalsHeldByTheSteps": 2, "TestSignalsInTheRun": 4,
-    "TestStructure": 46, "TestTheAgreementCore": 2, "TestTheBaseCoversItsMembers": 27, "TestTheBound": 12,
-    "TestTheCommonJudgesProcess": 6, "TestTheControllerRun": 730, "TestTheControllerTick": 1458,
-    "TestTheControllerTool": 109, "TestTheCutCommand": 1, "TestTheCutterSteps": 96, "TestTheCuttersGuideProposal":
-    1, "TestTheCuttersState": 1, "TestTheDoctor": 116, "TestTheDoctorAndTheMembers": 24, "TestTheDoctorAndTheNeeds":
-    2, "TestTheDutyCommand": 2, "TestTheHandOver": 4, "TestTheHandOverCheck": 6, "TestTheHealthCommand": 5,
-    "TestTheHiveThatJudged": 2, "TestTheHivesBranchIsNotTheDefaultOne": 1, "TestTheMachineCheck": 1,
-    "TestTheMeasure": 25, "TestTheNamesADiskHolds": 3, "TestTheNeedsInTheLocalBee": 2,
-    "TestTheNeedsInTheWorkerCommands": 2, "TestTheNextDealAfterAProbesAnswer": 11, "TestTheNextRunWorkflow": 3,
-    "TestTheNextRunWorkflowWithJq": 3, "TestTheOwnerAsItsOwnBee": 3, "TestThePrivateCheck": 218,
-    "TestTheProjectHoldsItsSettingsAndItsState": 5, "TestThePublishStep": 11, "TestTheRevert": 4, "TestTheRoles":
-    146, "TestTheSettings": 9, "TestTheSignal": 64, "TestTheStepsAsTheWorkflowRunsThem": 1,
-    "TestTheTallyGivesTheTipsFigures": 1, "TestTheTick": 20, "TestTheTickAsksWithGh": 214, "TestTheTipAsACandidate":
-    16, "TestTheWatchdog": 12, "TestTheWatchdogOnDuesOwnLines": 1, "TestTheWorkersClone": 9,
-    "TestThreeLevelsOfTrust": 15, "TestTwoProjectsInOneHive": 11, "TestVolunteerSide": 66, "TestWhatIsDue": 40,
-    "TestWhatTheCloneCannotMakeTheToolSayOrMove": 48, "TestWhatTheRunsRememberOfTheForks": 17,
+    "TestAForkThatCopiedTheProjectsBranches": 2, "TestAProbesAnswerIsNoRuling": 3, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 2, "TestApply": 33,
+    "TestByInvitation": 1, "TestCuts": 28, "TestDealing": 155, "TestDuties": 11, "TestFirstReview": 20, "TestGivingADealBack": 4,
+    "TestGuardians": 105, "TestHostileData": 3, "TestIgnoreList": 5, "TestIntegration": 68, "TestJudgeVersions": 21, "TestMarkers": 2,
+    "TestMembers": 6, "TestProbes": 24, "TestProjectSettings": 6, "TestPromise": 16, "TestPublishCut": 29, "TestReleases": 10, "TestSecondReview": 88,
+    "TestSignallingCommands": 2, "TestSignalsHeldByTheSteps": 4, "TestSignalsInTheRun": 5, "TestStructure": 64, "TestTheAgreementCore": 2,
+    "TestTheBaseCoversAMemberThatGaveItsDealBack": 1, "TestTheBaseCoversItsMembers": 35, "TestTheBootstrap": 1, "TestTheBound": 13,
+    "TestTheCommonJudgesProcess": 6, "TestTheControllerRun": 167, "TestTheControllerTick": 236, "TestTheControllerTool": 25, "TestTheCutCommand": 2,
+    "TestTheCutterSteps": 48, "TestTheCuttersGuideProposal": 2, "TestTheCuttersState": 2, "TestTheDiskThatKeepsNamesTogether": 1,
+    "TestTheDoctor": 228, "TestTheDoctorAndTheMembers": 73, "TestTheDoctorAndTheNeeds": 3, "TestTheDutyCommand": 2, "TestTheDutyHandOver": 1,
+    "TestTheHandOver": 6, "TestTheHandOverCheck": 9, "TestTheHealthCommand": 9, "TestTheHiveThatJudged": 4, "TestTheHivesBranchIsNotTheDefaultOne": 3,
+    "TestTheLaunch": 70, "TestTheMachineCheck": 1, "TestTheMeasure": 32, "TestTheNamesADiskHolds": 4, "TestTheNeedsCommand": 1,
+    "TestTheNeedsFetch": 1, "TestTheNeedsInTheLocalBee": 3, "TestTheNeedsInTheWorkerCommands": 4, "TestTheNextDealAfterAProbesAnswer": 22,
+    "TestTheNextRunWorkflow": 3, "TestTheNextRunWorkflowWithJq": 4, "TestTheOutline": 1, "TestTheOwnerAsItsOwnBee": 5, "TestThePrivateCheck": 58,
+    "TestTheProjectHoldsItsSettingsAndItsState": 7, "TestThePublishStep": 88, "TestTheRevert": 10, "TestTheRoles": 35, "TestTheSettings": 14,
+    "TestTheSignal": 65, "TestTheStepsAsTheWorkflowRunsThem": 2, "TestTheTallyCommand": 1, "TestTheTallyGivesTheTipsFigures": 3, "TestTheTick": 6,
+    "TestTheTickAsksWithGh": 80, "TestTheTipAsACandidate": 21, "TestTheTrustedWorker": 1, "TestTheWatchdog": 11, "TestTheWatchdogOnDuesOwnLines": 1,
+    "TestTheWorkersClone": 11, "TestThreeLevelsOfTrust": 21, "TestTwoProjectsInOneHive": 17, "TestVolunteerSide": 87, "TestWhatIsDue": 59,
+    "TestWhatTheCloneCannotMakeTheToolSayOrMove": 63, "TestWhatTheRunsRememberOfTheForks": 21,
 }
 SHARD_UNKNOWN = 5.0
 

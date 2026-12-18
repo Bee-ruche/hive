@@ -34,8 +34,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The hive protocol's suite, split in four jobs side by side (it took 97 minutes in one at 9c289b2): each class of
-  # tools/hive/test_hive.py in exactly one shard, by its measured time (test_hive.py, TestTheShards, checks it).
+  # The hive protocol's suite, split in four jobs side by side (97 minutes in one at 9c289b2; 41 in a test container at
+  # bdc526c, once each bounded wait polled its first second in tenths): each class of tools/hive/test_hive.py in exactly
+  # one shard, by its measured time (test_hive.py, TestTheShards, checks it; each run prints its classes' seconds).
   hive-shards:
     name: The hive's tool, part ${{ matrix.shard }}
     runs-on: ubuntu-24.04
