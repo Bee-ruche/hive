@@ -108,7 +108,8 @@ such an offer.
   - a task dealt and left, or a candidate refused before the judge (a file outside the task, a branch that does not
     merge), costs a wait that doubles each time: two hours, then four, then eight;
   - a task given back with a code (after an honest try, or when this machine cannot run the project's sandbox) costs
-    the first wait, and it does not grow;
+    the first wait; past three such releases and tasks left in seven days, it doubles too (a release because this
+    machine cannot run the sandbox never counts);
   - an accepted task clears every wait. A project's file may set its own first wait and its own number of tasks a
     day: you tell them in step 2 if it does. There is no reward but the credit.
 - **Their AI provider's terms are theirs to check:** whether this counts as ordinary individual use is not settled
