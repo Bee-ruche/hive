@@ -19989,6 +19989,25 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn('"now": "What you do now"', self.read("tools/hive/hive.py"))
         self.assertIn("After a restart, or in a new conversation, give it the same line", self.flat("docs/architect.md"))
 
+    def test_the_judge_runs_before_the_launch_line(self):
+        """Simulated trial of 17 December 2026: the launch stopped on its wait for the judge check, on a judge the AI had
+        written, and the mend went by a pull request and a second launch. The guide has the judge judged on what the
+        launch pushes before it gives the launch line: measure, by the architect, on a throwaway clone of the clone (which
+        has no origin before the launch), and says what it does not cover, and what is left where it cannot run."""
+        guide, architect = self.flat(".claude/skills/bee-architect/SKILL.md"), self.flat("docs/architect.md")
+        for said in ("have the judge judged on what the launch pushes (below); then give the architect, for their own terminal:",
+                     "**The judge, judged before the launch line.**",
+                     "&& python3 -I ~/.hive/architect/tools/hive/hive.py measure --project <PROJECT> --repo \"$view/clone\" --times 1",
+                     "A failure is yours to mend in `<CLONE>`, with the architect's yes for the change, and the same line again: nothing is "
+                     "on GitHub yet, so no pull request",
+                     "the known failure is not laid over the tip", "the launch's own wait is then the judge's first run"):
+            self.assertIn(said, guide)
+        self.assertLess(guide.index("**The judge, judged before the launch line.**"), guide.index("Tell them what it will list before its one `yes`"))
+        self.assertIn("so that a judge that fails is mended before your yes rather than by a pull request after it", architect)
+        source = Path(hive.__file__).read_text(encoding="utf-8")
+        for flag in ('"--project"', '"--repo"', '"--times"', '"--plugin-runs-here"'):
+            self.assertIn(f'p.add_argument({flag}', source[source.index('sub.add_parser("measure"'):source.index("p.set_defaults(run=cmd_measure)")])
+
     def test_the_controllers_schedule_keeps_the_ais_sign_in_on_disk_and_chooses_for_wsl(self):
         """Simulated trials of 17 December 2026: the first cron tick's session said « Not logged in » (the sign-in lived only
         in the shell's variable), and a person with WSL's terminals alone found the Task Scheduler's text of no use (and

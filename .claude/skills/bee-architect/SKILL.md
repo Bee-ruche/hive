@@ -738,7 +738,9 @@ hive measure --project <PROJECT> --repo <CLONE> --times 5
 
 It makes the judge's image from `<published>` (its one step with the network), then judges the tip of `<branch>`
 as the run's judging job does, `--times` times, in the judge's containers without network, and writes nothing to
-the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the noise better (20 at most).
+the clone (`docs/hosting.md`, "Measuring a project"). More judgements tell the noise better (20 at most). Before the
+launch, `<CLONE>` has no `origin` for it to read: run it on a throwaway clone of `<CLONE>`, as the block of section 7,
+step 1, does, with the `--times` you want.
 
 - **Every kind needs root**, or `sudo` for `mount` and `umount` without a password: each judge mounts memory file
   systems for its containers, and `measure` tries it before it starts, for every kind (it mounts a small one and
@@ -950,13 +952,43 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    ride in the same push (section 11): `hive/controller.json`, its orders with `publish` no (step 3 there), and
    `.github/workflows/watchdog.yml`, its `COMMIT:` line the same commit as the pin (step 6 there); `<branch>` made from
    it; `hive-state` as section 4 says. Run the doctor on what the clone holds, in a throwaway clone of it (section 4,
-   "Before the launch"); then give the architect, for their own terminal:
+   "Before the launch"); have the judge judged on what the launch pushes (below); then give the architect, for their
+   own terminal:
 
    ```bash
    bash ~/.hive/architect/tools/hive/launch.sh <PROJECT> --clone <CLONE>
    ```
 
-   It takes as published the branch `hive/project.json` names where the clone stands (else `main`): where that is not
+   **The judge, judged before the launch line.** The launch waits for the project's judge check only after its yes,
+   with the repository made, pushed and its settings set: a judge that fails there stops it half done, and every mend
+   then goes by a pull request, merged by the person, and the same line again (a simulated trial of 17 December 2026: a
+   reference judge whose manifest said a unit refuses inputs its drawn cases never held). The doctor reads the files,
+   never runs the judge: what runs it here is `measure` (section 5), which judges `<branch>`'s tip as the run judges it,
+   and it reads a clone with an `origin`, which `<CLONE>` lacks before the launch. So, once the doctor reads the
+   throwaway clone as it should, give the architect for their own terminal (`measure` mounts as root: section 5's
+   `sudo` rule, theirs; for a `common` project, `--plugin-runs-here` added only as section 5 says):
+
+   ```bash
+   (
+   view=$(mktemp -d) && trap 'rm -rf "$view"' EXIT
+   git clone --quiet "<CLONE>" "$view/clone" \
+     && git -C "$view/clone" remote set-head origin <published> \
+     && python3 -I ~/.hive/architect/tools/hive/hive.py measure --project <PROJECT> --repo "$view/clone" --times 1
+   )
+   ```
+
+   Its lines must hold no WRONG, and no judgement that failed or a tip refused but as section 5 expects (a `reference`
+   tip whose unit is not written yet). A failure is yours to mend in `<CLONE>`, with the architect's yes for the change,
+   and the same line again: nothing is on GitHub yet, so no pull request. Read it again after any later change of
+   `bee/`, of `hive/project.json`'s `judge` or of the tasks: the launch pushes the branches as they are then. It does
+   not do all the judge check does: a `reference` judge is asked the units the open tasks name, where the check asks
+   every unit of the manifest, and the known failure is not laid over the tip; so hold
+   `bee/judge/known-failure.reason` to the reason that judge really gives (section 4), and say both to the architect.
+   Where `measure` cannot run here (no root nor that `sudo`, off Linux with no container of their own: section 5),
+   say so before the line, in one sentence: the launch's own wait is then the judge's first run, and a failure there is
+   mended by a pull request and the same line again.
+
+   The launch takes as published the branch `hive/project.json` names where the clone stands (else `main`): where that is not
    the clone's `<published>`, add `--published <published>`; and `--check <name>` where the judge check's job is not
    called `judge`. Tell them what it will list before its one `yes` (the repository made, public, if it is not there; the three pushes, the
    published branch first; the settings; the wait for the judge check; the pause lifted by a pull request of its own;
