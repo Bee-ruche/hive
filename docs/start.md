@@ -134,8 +134,8 @@ your account.
 5. It makes a clone of your fork at `~/.hive/work/<your-login>/<fork>`. Never open your assistant there, never run git
    there, and never copy a clone there: the launcher owns that folder.
 6. It asks the hive for a task, then waits.
-7. If a task comes, it does it, checks it in the project's sandbox, and pushes it to your fork. The first push may
-   open your git's sign-in window for GitHub: signing in is yours to do.
+7. If a task comes, it does it, checks it in the project's sandbox, and pushes it to your fork, with the
+   credential your git already holds for GitHub: no sign-in window opens.
 8. It waits again, for the judge's verdict.
 9. It ends with three lines: `Did` (what it did), `Next` (what happens next) and `Look` (where to look). It says too
    that it called no connector.

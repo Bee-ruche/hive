@@ -239,11 +239,13 @@ The local bee is the same one task now, on Windows, macOS or Linux, with the hiv
   clone of your fork, the project's needs (read-only) and, for a proof project, the hive's check of a proof file
   (read-only).
 - Before the sandbox, the project's own Dockerfile (`bee/sandbox/Dockerfile`) is built on your machine, with network
-  access: its build steps are the project's code too, and they reach the internet. The launcher refuses a Dockerfile
-  that brings a frontend of its own (`# syntax=`), mounts a cache, or names an image not pinned by its digest, and
-  builds it in a builder of its own (a container Docker keeps, with its cache), which sees none of your machine's
-  images, sign-ins or files. Only the images are pinned: an `ADD` of an address or a git repository, and what a
-  `RUN` step downloads, come from the network as they are, unpinned.
+  access: its build steps are the project's code too, and they reach the internet and your local network as well
+  (your router, the other machines and services on that network, and Docker's other containers). The launcher refuses
+  a Dockerfile that brings a frontend of its own (`# syntax=`), mounts a cache, or names an image not pinned by its
+  digest, and builds it in a builder of its own (a container Docker keeps, with its cache, bounded to 2 processors and
+  4 GiB of memory where Docker's buildx allows it), which sees none of your machine's images, sign-ins or files.
+  Only the images are pinned: an `ADD` of an address or a git repository, and what a `RUN` step downloads, come from
+  the network as they are, unpinned.
 - The push to your fork is made by your own git, with the credentials it already holds for GitHub, once the
   launcher has checked what the tool handed it.
 
@@ -262,8 +264,9 @@ nothing installed on your machine:
     the project's needs name, and those hosts then see your machine's address.
   - **What it holds of yours:** your needs' folder, which it writes into, and nothing else.
   - **The files:** each is held to its size and fingerprint, then shown read-only to the sandbox.
-- **resources:** the project's sandbox gets 2 processors and 2 GiB of memory. A project that needs more cannot be
-  worked this way today.
+- **resources:** the project's sandbox gets 2 processors and 2 GiB of memory. Its command may take up to 8 GiB of
+  the disk that holds the clone, and must leave 1 GiB free there: the launcher looks every 5 seconds, and stops it past
+  either. A project that needs more cannot be worked this way today.
 
 One limit today:
 - **One task now only.** The scheduled worker ("Set it up once") is not written for this way yet. After your first
@@ -321,8 +324,9 @@ machine and never in a container. Your assistant tells you which account that is
 the launcher (`local.sh check`) and makes the clone of your fork
 (`local.sh clone`, at `~/.hive/work/<your-login>/<fork>`). From then on, every command of the hive runs through
 the launcher. The first run builds two images (several minutes, about a gigabyte of disk), the project's with
-network access. The first push may open
-your git's sign-in window for GitHub: signing in is yours to do.
+network access. The pushes sign in with
+the credential your git already holds (with none, the launcher stops first, and your assistant helps you connect your
+account): they open no sign-in window.
 
 Never open your assistant in `~/.hive`, run git in `~/.hive/work`, or copy a clone made elsewhere there: the launcher
 owns that folder. On Windows, Docker Desktop reads files from the Windows disk more slowly than Linux does, and an
