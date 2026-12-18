@@ -107,8 +107,7 @@ The project's owner, and a member the project trusts whose owner pasted the trus
 8. **A permission refused, by your tool or your owner, is not worked around**: stop. A task you will not do, by your
    own rules or your provider's, is given back as `assistant_refused` (section 7), never worded around.
 9. **Keep your context small.** Read the task's data and the files its context names, as far as you need them. Have
-   each command print only what you need: filter it in the same sandbox command (`grep`, `head`, `wc`) rather
-   than reading a long dump.
+   each command print only what you need: filter it in the same sandbox command (`grep`, `head`, `wc`).
 
 ## 3. How a step runs: one command, always the same
 
@@ -279,22 +278,24 @@ them choose; after `PUSHED`, there is nothing to do. For every other case: the g
 ## 8. The verdict, and your last message
 
 `local.sh status --project <PROJECT> --login <LOGIN>` prints the account's verdicts, newest first: `VERDICT <id>
-accepted` or `refused`, with the reason's code (its sentence is in `REASONS`, in
-`~/.hive/protocol/tools/hive/hive.py`), and the candidate's commit. Its line in the ledger,
-`~/.hive/state/<PROJECT>/ledger.jsonl`, is the one of type `verdict` that names that commit (`"sha":"<COMMIT>"`):
-find it with your search tool, or in bash
+accepted` or `refused`, with the reason's code (its sentence: `REASONS`, `~/.hive/protocol/tools/hive/hive.py`)
+and the candidate's commit. Its line in `~/.hive/state/<PROJECT>/ledger.jsonl` is the `verdict` naming that
+commit (`"sha":"<COMMIT>"`): find it with your search tool, or in bash
 `grep -n -F '"sha":"<COMMIT>"' ~/.hive/state/<PROJECT>/ledger.jsonl | grep -F '"type":"verdict"'`; its address is
 `https://github.com/<PROJECT>/blob/hive-state/ledger.jsonl#L<n>`, `<n>` its line's number; else give
-the ledger's address and the commit.
+the ledger's address and the commit. Accepted: that line's `commit`, `<WIN>`, names the contribution's page,
+`<SITE>/wins/<WIN>.html`, `<SITE>`: `https://<owner in lower case>.github.io/<name>` (if the project
+publishes its page, made after the run: say so; do not open it). Give it first, then their profile's
+Markdown: `[![La Ruche](<SITE>/wins/<WIN>.svg)](<SITE>/wins/<WIN>.html)`.
 
 End with three lines, `Did`, `Next` and `Look`, and a fourth, `Note`, only for what your owner must know (the fork's
 files disagreed with this card, `SET-ASIDE`, work left unsubmitted, a check that looks passable without the work):
 
 ```text
-Did: worked on miniz-0010 and pushed candidate 3f2a9c1 to alice/minizBee; the hive accepted it: it is one commit in the project under your name.
+Did: miniz-0010, 3f2a9c1 pushed to alice/minizBee: accepted, one commit in the project under your name.
 Next: nothing more unless you say so: another task now.
-Look: the verdict is line 412 of the ledger: https://github.com/Bee-ruche/minizBee/blob/hive-state/ledger.jsonl#L412
+Look: your page https://bee-ruche.github.io/minizBee/wins/<WIN>.html; ledger line 412: https://github.com/Bee-ruche/minizBee/blob/hive-state/ledger.jsonl#L412
 ```
 
-The same three lines say a stop: what you did and why you stopped, what happens next, and where to look. Say that
+The same three lines say a stop: what you did and why, what comes next, where to look. Say that
 you called no connector. Offer another task now, and on their yes start it from `go` without `--wait` (section 4).

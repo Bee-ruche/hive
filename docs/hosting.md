@@ -1434,7 +1434,7 @@ they obey, the example caller, and the steps that make the page, run with bash.
 
 ## Being listed on the hive's home page
 
-The hive's own home page lists the projects that run it (README.md of `Bee-ruche/hive`, "The hive's home page"). A
+The hive's own home page lists the projects that run it ([listing.md](listing.md), "The hive's home page"). A
 project asks to be listed by a pull request to `Bee-ruche/hive` that adds its repository, as `owner/name`, to
 `hive/projects.json`, and ticks in it that the project keeps the rules of [listing.md](listing.md) (the pull request's
 template carries the box). Before it asks, its lead can see what the listing will find:

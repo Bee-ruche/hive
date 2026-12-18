@@ -86,3 +86,42 @@ none of them. A removed project may ask again, by a pull request that removes it
 says what changed.
 
 The person who decides removals today: the founder.
+
+## The hive's home page
+
+The hive lists the projects that run it on a home page of its own (`tools/hive/home.py`, deployed by
+`.github/workflows/home.yml` to this repository's GitHub Pages, which only a maintainer can enable). A project asks to
+be listed by a pull request that adds its repository to `hive/projects.json`. **Admission is mechanical: no person
+chooses.** At each build, `tools/hive/listing.py` reads public data alone, and the page shows a card for each project
+that passes every check: its name, GitHub's description of it, its kind of judge, its entry line with the warning
+beside it, and its tasks open and done, its members and its last acceptance **as its own state says them** (its feed
+and its ledger, which its architect writes; the hive does not count them again from anything else). Above the cards, a part
+for a person who wants to start a project of their own, developer or not: what the hive does for them, the five steps of
+[architect.md](architect.md) with their times and the share of the way each ends at (the same steps and percentages as the
+architect's progress page, `hive.py doctor --page`), what they need, and the line to give their AI, architect.md's
+own. The checks:
+
+- its repository is public, not archived, under one of the licenses approved by the OSI that the listing names (MIT,
+  Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0, GPL-2.0, GPL-3.0, LGPL-2.1, LGPL-3.0, AGPL-3.0, Unlicense), as
+  GitHub recognises it;
+- the account or organisation that owns it is 90 days old at least (a speed bump, not a proof of identity);
+- its settings load with the hive's own loader, and its judge is of a kind the hive holds;
+- its feed (`feed.json` on its branch `hive-state`) says a run wrote it less than 24 hours ago, and no line of its
+  ledger is dated more than seven hours after it (a run's longest span);
+- its README, what no reader is shown (HTML comments and the like) left out, holds its entry line as a whole line
+  and the hive's warning beside it ([architect.md](architect.md), "A warning beside the line"); how it
+  renders is not checked;
+- its public page answers HTTP 200, at `https://<owner>.github.io/<name>/` (its content is not checked);
+- its settings' `needs` ask a volunteer to hold no particular file: no need of the kind `file` or `document`;
+- it is not named in `hive/delisted.json`.
+
+`python3 tools/hive/listing.py check <owner/name>` (or `check --all`) prints the same checks, one line each, with no
+account. The workflow gives `home.py` its own reading token for GitHub's API alone (a project's page and branches are
+read with none). A project that cannot be checked at a build (GitHub's API, its page or its branches do not
+answer, the build's twelve minutes run out) is left out of that build's page, which says so. The page is built once a
+day and when a maintainer starts it by hand; the daily build deploys only while the repository's variable
+`HOME_PAGES` is `true`. A person (the founder by default) may only remove a listed project afterwards, on a report
+that it breaks the published rules
+(above), by naming it in `hive/delisted.json` with the date and the rule. Being listed
+does not open a project to everyone: its own settings decide which accounts it takes. The page holds nothing of a
+project's files but what its state says, its name and GitHub's description, escaped, and loads nothing.

@@ -3788,7 +3788,7 @@ class TestThePageWorkflow(unittest.TestCase):
         self.assertNotIn("The page (`tools/hive/page.py`) is not part of the run.", hosting)
         self.assertIn('not part of the run: a project that wants it calls its own workflow after the\n  run ("The project\'s page, after each run")', hosting)
         pointer = "\"The project's page, after each run\""
-        for path in ("README.md", "docs/join.md", "examples/README.md"):
+        for path in ("CONTRIBUTING.md", "docs/join.md", "examples/README.md"):
             self.assertIn(pointer.replace('"', ""), (self.ROOT / path).read_text(encoding="utf-8").replace('"', "").replace("\n  ", " "), path)
         not_settings = " ".join(json.loads((self.ROOT / "hive/settings.json").read_text(encoding="utf-8"))["not_settings"])
         self.assertIn(pointer, not_settings)

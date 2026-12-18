@@ -1,8 +1,8 @@
 # A judge by agreement: a proposal
 
-**Status: adopted by the founder on 1 December 2026; its pure core is built, wired to nothing.** The hive holds three
-kinds of judge, all machines; a guardian's ruling can only admit a refused candidate (`docs/protocol.md`, "How a
-candidate is judged and integrated"; `docs/guardians.md`). A fourth kind was the founder's decision
+**Status: adopted by the founder on 1 December 2026; its pure core is built, wired to nothing.** The hive holds four
+kinds of judge, all machines (common, reference, relay and proof); a guardian's ruling can only admit a refused
+candidate (`docs/protocol.md`, "How a candidate is judged and integrated"; `docs/guardians.md`). A further kind was the founder's decision
 (`.claude/skills/bee-architect/`, section 2, "When none fits"). This page sketches that kind. Only the core of "What is
 built" exists: no project can use it, and nothing here changes what the hive does today. Section "How it would sit in
 the hive" lists changes to the protocol, none of them made; they wait for the questions at the end of this page.
@@ -215,7 +215,7 @@ These are changes to the protocol, none of them made:
 
 ## What the founder would decide
 
-1. Whether the hive takes this fourth kind at all, and for which first project. A pilot whose units are short, whose
+1. Whether the hive takes this fifth kind at all, and for which first project. A pilot whose units are short, whose
    gold units the architect can write, and whose answers fit a closed form.
 2. Whether two pushes per unit (seal, then opening) are acceptable for the members' tools, and the wait the opening
    puts on an unattended worker.
