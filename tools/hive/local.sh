@@ -23,7 +23,8 @@
 #
 # Lines: « LOCAL <word> <value> », the tool's own lines passed through (ASKED, PUSHED, RELEASED and WITHDRAWN come
 # from here, once the push has landed, in place of the tool's HANDED-OVER), and errors as « hive: <sentence> » on
-# the standard error with the tool's exit codes: 2 an error, 1 a refusal, 3 a stop.
+# the standard error with the tool's exit codes: 2 an error, 1 a refusal, 3 a stop. What a command in the sandbox prints
+# comes between two fence lines, each of its lines after « | » (fenced_output).
 #
 # Places, all under ~/.hive and built from the arguments alone, each matched by the tool's own patterns first, and
 # each shown to Docker by the very place it resolves to, which must be the place it names (placed: no link on the way):
