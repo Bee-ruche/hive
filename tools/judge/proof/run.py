@@ -164,6 +164,13 @@ def at_its_memory_bound(stderr):
     return bool(counted) and counted.group(1) not in ("-", "0")
 
 
+def ended(ran, said):
+    """A step's ending that is the judge's failure, in words: its code and its last line; for a step ended by a signal
+    (a code past 128), what its control group counted of its memory too (WATCH), for whoever reads the failure."""
+    counted = COUNTED.fullmatch(last_line(ran.stderr or b"")) if ran.returncode > 128 else None
+    return f"exit {ran.returncode}: {said}" + (f" (its memory: oom {counted.group(1)}, oom_kill {counted.group(2)})" if counted else "")
+
+
 def emptied(folder):
     """The first step's folder emptied before it runs once more (what its first run left, no link followed)."""
     for name in os.listdir(folder):
@@ -288,7 +295,7 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
             if ran.returncode != 0 and (written(compiled) > olean_max or over_its_bound(said, compiled, olean_max)):
                 return verdict("limit", "compile", f"its compiled module is over {olean_max} bytes")  # (stopped by the full tmpfs)
             if ran.returncode != 0:
-                return verdict("failed", "compile", f"exit {ran.returncode}: {said}")
+                return verdict("failed", "compile", ended(ran, said))
             names = sorted(os.listdir(compiled))
             if names != [MODULE + ".olean"]:
                 return verdict("failed", "compile", f"the first step left {len(names)} entries, not its one module")
@@ -309,7 +316,7 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
             if ran.returncode == 1 and said.startswith("REFUSED "):
                 return verdict("refused", "verify", said)
             if not (ran.returncode == 0 and said.startswith("ACCEPTED ")):
-                return verdict("failed", "verify", f"exit {ran.returncode}: {said}")
+                return verdict("failed", "verify", ended(ran, said))
             accepted = said
             os.makedirs(settings)
             with open(os.path.join(settings, "nanoda.json"), "w", encoding="utf-8") as f:
@@ -330,7 +337,7 @@ def judged(image, workspace, candidate, statement, modules, seconds, memory, ole
                 return verdict("limit", "kernel", f"its export is over {export_max} bytes")
             if ran.returncode == 0 and CHECKED.search(ran.stdout):
                 return verdict("accepted", "verify", accepted)
-            return verdict("failed", "kernel", f"the second kernel does not agree: exit {ran.returncode}: {last_line(ran.stdout)}")
+            return verdict("failed", "kernel", "the second kernel does not agree: " + ended(ran, last_line(ran.stdout)))
         except MachineFailure as e:
             return verdict("failed", "machine", str(e))
         finally:

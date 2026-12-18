@@ -420,6 +420,11 @@ class TestTheOutcomes(unittest.TestCase):
                     self.assertIn("stopped at its memory bound", report["reason"])
                 self.assertEqual(launched[0][:4], ["sh", "-c", runner.WATCH, "watch"], "the judge's shell, the step's first process")
                 self.assertEqual(launched[0][4:7], ["timeout", "-s", "KILL"])
+        # a step a signal ended, the judge's failure, says what its group counted (a host short of memory: oom_kill alone)
+        code, report = self.answer(launch=ended(137, b"Killed\nBEE-MEMORY oom 0 oom_kill 1\n"))
+        self.assertEqual((code, report["runner"]["reason"]), (2, "exit 137:  (its memory: oom 0, oom_kill 1)"), report)
+        code, report = self.answer(launch=ended(3, b"BEE-MEMORY oom 0 oom_kill 0\n"))
+        self.assertEqual((code, report["runner"]["reason"]), (2, "exit 3: "), report)
 
     def test_a_step_stopped_once_at_its_time_bound_runs_once_more_and_one_step_alone(self):
         """A busy machine can stop an honest step near its time bound once: the step is run once more, and its second run

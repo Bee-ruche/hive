@@ -234,6 +234,7 @@ class TestTheRunner(unittest.TestCase):
             self.assertEqual((got["verdict"], got["step"], got["reason"]), ("limit", "verify", "stopped at its memory bound"), got)
             got = self.judge(self.fake(compile_script=': > "$4"', verify_script="kill -9 $$"), memory="128m")
             self.assertEqual((got["verdict"], got["step"]), ("failed", "verify"), got)
+            self.assertIn("(its memory: oom 0, oom_kill 0)", got["reason"])
         # a stack that overflowed, in Lean's words or Rust's, is a bound too; any other crash, the judge's failure
         for script, word in (('echo "Stack overflow detected. Aborting." >&2; exit 134', "limit"),
                              ("echo \"thread 'main' has overflowed its stack\" >&2; exit 134", "limit"),
