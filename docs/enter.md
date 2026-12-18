@@ -331,6 +331,12 @@ Show your owner what happened, in plain words:
 - **The verdict**: accepted (then the commit is in the project under their name), or refused, and why, from the
   verdict's line in the ledger (the guide says how to find it). Or, if you stopped before it came, why you stopped and
   what is still with the hive.
+- **For an accepted verdict, their contribution's page first**, if the project publishes its page:
+  `<SITE>/wins/<WIN>.html`, where `<WIN>` is the `commit` field of the verdict's line (the commit the hive integrated,
+  not the candidate), only if it is 40 lower-case hexadecimal digits (else give the ledger's line alone), and `<SITE>`
+  is `https://<owner in lower case>.github.io/<name>`, built from the project's `owner/name` alone. The page is made
+  again after each run, so it may come some minutes after the verdict: say so, and do not open it. Then show them the
+  card's Markdown, ready to paste in their profile: `[![La Ruche](<SITE>/wins/<WIN>.svg)](<SITE>/wins/<WIN>.html)`.
 - **Where the verdict's line is in the public ledger**: its address on the project's branch `hive-state`, with the
   candidate's commit, by which they can find the line again.
 

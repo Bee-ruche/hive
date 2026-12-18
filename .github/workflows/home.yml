@@ -1,7 +1,7 @@
 # The hive's own home page (tools/hive/home.py): what the hive is, and a card for each project of hive/projects.json
 # that passes every check of the listing (tools/hive/listing.py), read from public data. Nobody chooses what is listed;
 # a person may only remove a listed project afterwards, on a report under docs/listing.md (hive/delisted.json).
-# README.md, "The hive's home page", says more.
+# docs/listing.md, "The hive's home page", says more.
 #
 # Two jobs, in Bee-ruche/hive alone, from its main branch (a fork's copy, or a start by hand on another branch, does
 # nothing). build reads this repository (contents: read, the

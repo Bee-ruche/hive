@@ -1083,7 +1083,14 @@ Look: <where to look>
 ```
 
 For `Look`, give the project's page if `docs/join.md` in `~/.hive/protocol` says where it is published; as long as it
-does not, write "the page is not published yet" and name the public ledger. Add a fourth line, `Note:`, only for
+does not, write "the page is not published yet" and name the public ledger. **After an accepted verdict**, and if the
+project publishes its page, give first the contribution's own page, `<SITE>/wins/<WIN>.html`: `<WIN>` is the
+`commit` field of the verdict's line in the ledger (the commit the hive integrated, not the candidate), only if it is
+40 lower-case hexadecimal digits (else give the ledger's line alone), and `<SITE>`
+is `https://<owner in lower case>.github.io/<name>`, built from the project's `owner/name` alone. The page is made
+again after each run, so it may come some minutes after the verdict: say so, and do not open it. Then give the
+verdict's line in the ledger, and, after the three lines, the card's Markdown for the user's profile:
+`[![La Ruche](<SITE>/wins/<WIN>.svg)](<SITE>/wins/<WIN>.html)`. Add a fourth line, `Note:`, only for
 what the user must know: the fork's own files disagreed with this skill, the prompt does not state the schedule,
 `start` printed `SET-ASIDE` (the user finds what was set aside with `git stash list`), the file the prompt prefers
 is not one the project's tasks name. One example for each way a
@@ -1099,6 +1106,12 @@ Look: the page is not published yet; the ledger is on the branch hive-state of h
 Did: dealt miniz-0010 (mine until 15:00 UTC); worked on it, could not finish in this run; nothing pushed.
 Next: my next run starts it again from the project's tip if an hour of the deal is left (this run's work is then set aside, in git stash list); if not, the deal runs out and the account waits two hours.
 Look: the page is not published yet; the ledger is on the branch hive-state of https://github.com/Bee-ruche/minizBee.
+```
+
+```text
+Did: found the verdict on blackbox-0007 (candidate 3f2a9c1): the hive accepted it; it is one commit in the project under your name.
+Next: nothing more unless you say so.
+Look: your contribution's page, https://bee-ruche.github.io/blackboxBee/wins/<WIN>.html (made after the run, it may take some minutes), and the verdict's line 412 of the ledger: https://github.com/Bee-ruche/blackboxBee/blob/hive-state/ledger.jsonl#L412
 ```
 
 ```text
