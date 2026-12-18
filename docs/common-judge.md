@@ -461,8 +461,10 @@ plans:
 - the hive's judge code at the run's pin: its judge programs (`tools/judge/`), the hive's own call of the project's
   kind, `judge_process`, and what turns the kind's answer into the hive's codes and figures (`JUDGE_READERS` and the
   kind's `KIND_READERS` in `tools/hive/hive.py`: for the common kind `judge_figures`, `exact_values`, `figure_key`, the
-  constants they read; `number`, `TIP_FAULT` and `REFERENCE_MARGIN` for every kind) (`judge_identity`, the digest an
-  answer about the tip already records);
+  constants they read; `number`, `TIP_FAULT`, `REFERENCE_MARGIN`, `JUDGE_STOP_SECONDS` and `clean_report` for every
+  kind) (`judge_identity`, the digest an answer about the tip already records). What that path names in `hive.py` and
+  leaves out, because it reads no answer, is listed with its reason in `JUDGE_READERS_APART`, and a test holds every
+  name the path reaches to one list or the other;
 - the project's judge settings: the `judge` block of `hive/project.json` on the published branch, `judge.retire`
   aside (below);
 - the judge's files at the tip of the branch the hive writes: every path the project protects (`protected`), the

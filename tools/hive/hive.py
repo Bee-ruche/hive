@@ -9489,11 +9489,24 @@ def judge_identity(registry_root, config):
 # What reads a kind's answer into the hive's codes and figures, beside its call and judge_process (judge_code_digest): the
 # kind's settings made into its call (the_<kind>_judge), the functions that turn its report into figures, and the
 # constants they read. Names of this module, read when the digest is made: functions by their source, constants by value.
-JUDGE_READERS = ("number", "TIP_FAULT", "REFERENCE_MARGIN")
+JUDGE_READERS = ("number", "TIP_FAULT", "REFERENCE_MARGIN", "JUDGE_STOP_SECONDS", "clean_report")
 KIND_READERS = {"common": ("the_common_judge", "judge_figures", "exact_values", "figure_key", "SUSPECT_KINDS", "EXACT_PREFIXES", "PROOF"),
                 "reference": ("the_reference_judge",),
                 "relay": ("the_relay_judge", "RELAY_FIGURES", "TIP_RETRIED_MOST"),
                 "proof": ("the_proof_judge",)}
+# What the kinds' calls, judge_process, the readers above and the judging step's own reading of an answer (judging: ask)
+# name in this file and leave out of the digest, each for its reason: none of them reads a judge's answer. A test holds
+# every name they reach to the readers, the calls, or this list: a reader added later cannot be left out unseen. What
+# reads the figures after the judge's answer is kept (condition_met, goal_met, requirement_met: the project's goals and
+# requirements, the protocol's) is not the judge's, and is not reached from here.
+JUDGE_READERS_APART = {
+    "HiveError": "the hive's own error, raised past the judge: no verdict",
+    "judge_trees": "writes the two trees the judge reads and hands its answer back unread",
+    "with_judge_files": "puts an older judge version's own files in those trees (that version's files are in its own digest)",
+    "tree_of": "a commit's tree, as git has it",
+    "log": "the run's log",
+    "remove_judge_containers": "removes what a judge left running, after its answer",
+}
 
 
 def judge_code_digest(registry_root, config):

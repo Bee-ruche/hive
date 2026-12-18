@@ -19121,7 +19121,8 @@ class TestTheTipAsACandidate(Base):
                                       ("the_reference_judge", hive.the_proof_judge, {"reference"}),
                                       ("the_proof_judge", hive.the_reference_judge, {"proof"}),
                                       ("number", hive.exact_values, set(digests)), ("TIP_FAULT", "base", set(digests)),
-                                      ("REFERENCE_MARGIN", 60, set(digests))):
+                                      ("REFERENCE_MARGIN", 60, set(digests)), ("JUDGE_STOP_SECONDS", 30, set(digests)),
+                                      ("clean_report", hive.clean_detail, set(digests))):
             with self.subTest(reader=name), mock.patch.object(hive, name, stand_in):
                 now = {kind: hive.judge_identity(self.v.registry, {**config, "judge": {**config["judge"], "kind": kind}})[0] for kind in digests}
                 self.assertEqual({kind for kind in digests if now[kind] != digests[kind]}, moved)
@@ -19148,6 +19149,36 @@ class TestTheTipAsACandidate(Base):
         self.assertEqual(self.shown(line), {}, "a newer answer given under another judge sets the older ones aside")
         (self.v.state / hive.TIP_FILE).write_text(json.dumps({"leaf-0002": proven, "leaf-0003": {**newer, "tools": proven["tools"]}}))
         self.assertEqual(self.shown(line), {"leaf-0002": "failing"}, "under the same judge it stands")
+
+    def test_every_name_the_judges_path_reaches_is_a_reader_or_set_apart_for_its_reason(self):
+        """What the kinds' calls, judge_process, the readers and the judging step's own reading of an answer (judging's
+        ask) name in hive.py: each a call, a reader (in the digest) or set apart in JUDGE_READERS_APART, never unseen."""
+        module = ast.parse(Path(hive.__file__).read_text(encoding="utf-8"))
+        defined = {}
+        for node in module.body:
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                defined[node.name] = node
+            elif isinstance(node, ast.Assign):
+                defined.update({t.id: node for t in node.targets if isinstance(t, ast.Name)})
+
+        def named(node):
+            """The names of this module a function reads, its own (arguments, locals, inner functions) aside."""
+            own = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+            own |= {a.arg for n in ast.walk(node) if isinstance(n, (ast.FunctionDef, ast.Lambda)) for a in n.args.args + n.args.kwonlyargs}
+            own |= {n.name for n in ast.walk(node) if isinstance(n, ast.FunctionDef) and n is not node}
+            return ({n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} - own) & set(defined)
+
+        readers = set(hive.JUDGE_READERS).union(*hive.KIND_READERS.values())
+        calls = {call.__name__ for call in (hive.COMMON_CALL, hive.REFERENCE_CALL, hive.RELAY_CALL, hive.PROOF_CALL)} | {"judge_process"}
+        self.assertEqual(readers & set(hive.JUDGE_READERS_APART), set(), "a name is read or set apart, not both")
+        self.assertLessEqual(readers | calls | set(hive.JUDGE_READERS_APART), set(defined), "every name is one of hive.py's")
+        ask = next(n for n in ast.walk(defined["judging"]) if isinstance(n, ast.FunctionDef) and n.name == "ask")
+        entries = [ask] + [defined[name] for name in sorted(calls | readers) if isinstance(defined[name], ast.FunctionDef)]
+        reached = set().union(*(named(node) for node in entries))
+        self.assertEqual(reached - readers - calls - set(hive.JUDGE_READERS_APART), set(),
+                         "a name the judge's path reaches that is neither in its digest nor set apart for its reason")
+        self.assertLessEqual({"clean_report", "JUDGE_STOP_SECONDS", "TIP_FAULT", "judge_figures"}, reached & readers)
+        self.assertEqual({"condition_met", "goal_met", "requirement_met"} & reached, set(), "the project's goals are read after, not here")
 
     def test_what_the_judging_step_says_of_the_tip_is_believed_only_for_the_questions_that_were_due(self):
         """The judging job runs the tip's code: what it hands over about the tip is held, whole or not at all, to what it
