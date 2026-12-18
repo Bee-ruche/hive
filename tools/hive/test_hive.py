@@ -28432,7 +28432,7 @@ class TestTheDoctorAndTheMembers(Base):
         self.rules(hive.REVERT_BRANCH_PROBE)
         self.github["repos/Bee-ruche/toy/rulesets?targets=tag&per_page=100"] = [{"id": 3, "target": "tag", "enforcement": "active"}]
         self.github["repos/Bee-ruche/toy/rulesets/3"] = {"id": 3, "name": "hive: tags", "target": "tag", "enforcement": "active",
-                                                          "conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}}, "rules": [{"type": kind} for kind in ("creation", "update", "deletion", "non_fast_forward")]}
+                                                          "conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}}, "rules": [{"type": kind} for kind in ("creation", "update", "deletion")]}
         # (each ruleset the rules come from, read for its branches: the one on other branches takes ~ALL, and leaves out the hive's own alone)
         left_out = ["refs/heads/stable", "refs/heads/main", "refs/heads/hive-state", "refs/heads/publish/*", "refs/heads/cutter/*", "refs/heads/revert/*",
                     "refs/heads/hive-own/**", "refs/heads/hive-pr/**"]
@@ -38958,7 +38958,7 @@ answer(None, 404)
                          (["refs/heads/hive", "refs/heads/hive-state"], ["non_fast_forward", "deletion"], []))
         tags = rulesets["hive: tags"]
         self.assertEqual((tags["target"], [rule["type"] for rule in tags["rules"]], tags["bypass_actors"]),
-                         ("tag", ["creation", "update", "deletion", "non_fast_forward"], admin), "no tag made, moved or removed but by the admins")
+                         ("tag", ["creation", "update", "deletion"], admin), "no tag made, moved or removed but by the admins")
         published = rulesets["hive: the published branch"]
         self.assertEqual(published["conditions"]["ref_name"]["include"], ["refs/heads/main"])
         self.assertEqual([rule["type"] for rule in published["rules"]], ["deletion", "non_fast_forward", "pull_request"],
@@ -39011,7 +39011,7 @@ answer(None, 404)
         self.assertIn(f"the ruleset \"hive: tags\" ({tags}), as this script set it before (the creation of tags alone), set again with their "
                       "update, deletion and force-push restricted too:", out)
         self.assertNotIn("REPLACED WHOLE", out)
-        self.assertEqual([rule["type"] for rule in self.github()["rulesets"][tags]["rules"]], ["creation", "update", "deletion", "non_fast_forward"])
+        self.assertEqual([rule["type"] for rule in self.github()["rulesets"][tags]["rules"]], ["creation", "update", "deletion"])
         self.assertIn(f"OK ruleset \"hive: tags\" ({tags}) reads back as set", out)
         self.assertIn("An account with the write role passes none of these, but pushes the branches left out, hive and hive-state, and merges "
                       "its own pull requests into main, its workflows included, once their check is green: give that role only to whom you trust "

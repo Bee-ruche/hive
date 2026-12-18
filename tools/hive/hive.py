@@ -14047,7 +14047,7 @@ OTHER_BRANCH_RULES = ("creation", "update", "deletion")  # what the ruleset on e
 # What that ruleset leaves out, besides the published branch, the hive's and hive-state (settings.sh's « hive: other branches »):
 # a ruleset that leaves out any other branch is not the one on every other branch.
 OTHER_BRANCH_LEFT_OUT = ("publish/*", "cutter/*", "revert/*", OWN_PREFIX + "**", GUIDE_PREFIX + "**")
-TAG_RULES = ("creation", "update", "deletion", "non_fast_forward")  # what the ruleset on every tag restricts (settings.sh's « hive: tags »)
+TAG_RULES = ("creation", "update", "deletion")  # what the ruleset on every tag restricts (settings.sh's « hive: tags »)
 WRITTEN_BRANCH_RULES = ("non_fast_forward", "deletion")  # what the rulesets on the hive's branch and hive-state hold
 # The rules the hive's branch and hive-state may hold: any other may refuse the run's own pushes (an update restricted, a
 # merge of the published branch, a commit the run does not sign, a pull request or a check asked for, a file's path or size).

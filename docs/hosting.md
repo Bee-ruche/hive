@@ -803,7 +803,7 @@ only at the head it showed, `--match-head-commit`): their
 creation, update and deletion
 restricted, the Repository admin role in its bypass list; on a personal repository the bypass list takes roles alone,
 so it is that role, not an account); « hive: the hive's branches » (the hive's branch and `hive-state`: no force-push,
-no deletion); « hive: tags » (every tag: creation, update, deletion and force-push restricted, the Repository admin
+no deletion); « hive: tags » (every tag: creation, update and deletion restricted, the Repository admin
 role in its bypass list; a project it set before with the creation alone has the three others added, said before the
 yes, a launch's included); and « hive: the
 published branch » (a pull request to change it, with no approval asked, no deletion, no force-push, no bypass: its
