@@ -154,7 +154,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   the hour, apart from the run: NOTE when it is absent; WRONG when its `COMMIT:` is not the commit the caller pins the run
   at or one that holds no `tools/hive/watchdog.sh`, when the file differs from the hive's example at that commit beyond
   its `COMMIT:` line (its triggers, its steps, a guard, its rights: `issues: write` alone), or when a workflow still calls
-  the signal (two writers of one issue).
+  the signal (two writers of one issue). With `--network`, also WRONG when the repository's issues are off (the watchdog
+  can neither open nor keep its issue) or when GitHub holds its workflow turned off (by hand, or after a long time with
+  no activity), each with the command that mends it; a NOTE when GitHub's answer about that workflow cannot be read.
 - `controller`, the project's standing orders for its controller, `hive/controller.json` ([controller.md](controller.md),
   "The standing orders"): NOTE when it is absent (no controller acts on the project), WRONG when the controller would not
   take it (it would act on nothing), OK with what it lets the controller do alone.
@@ -277,10 +279,22 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `rulesets`, with `--network`: the rules GitHub applies, read from its rules for a branch with no account: on any branch
   the hive does not name, "Restrict creations", "Restrict updates" and "Restrict deletions"; on the hive's branch and
   `hive-state`, no force-push and no deletion, and no rule that refuses the run's own pushes (updates restricted, a pull
-  request or checks asked, linear history, signatures); on tags, "Restrict creations". WRONG for what lacks, with
-  `tools/hive/settings.sh` as its fix ("The repository's settings", below). A NOTE where the published branch restricts
-  updates (every merge then needs a bypass) or asks no pull request, and where the owner's branches `hive-own/...` are
-  restricted. With `--gh`, a NOTE for each ruleset's bypass list, which GitHub shows an admin alone.
+  request or checks asked, linear history, signatures); on the published branch, a pull request asked or its updates
+  restricted; on every tag, "Restrict creations", "Restrict updates", "Restrict deletions" and "Block force pushes". Each
+  ruleset that restricts the other branches is read: one counts where it takes every branch (`~ALL`) and leaves out none
+  but the published branch, the hive's, `hive-state`, `publish/*`, `cutter/*`, `revert/*`, `hive-own/**` and `hive-pr/**`
+  (one on `refs/heads/*` alone misses every name with a `/`); on tags, one on `~ALL` or `refs/tags/**`, with no exclusion.
+  WRONG for what lacks, with `tools/hive/settings.sh` as its fix ("The repository's settings", below; a project it set
+  before it restricted more than the creation of tags runs it again); CANNOT for a ruleset it cannot read, and for more
+  than 20 rulesets on tags. A NOTE where the published branch restricts updates (every merge then needs a bypass), and
+  where the owner's branches `hive-own/...` are restricted. With `--gh`, a NOTE for each ruleset's bypass list, which
+  GitHub shows an admin alone (CANNOT past 20 of them), and WRONG where a guard is held only by rulesets that someone
+  else than the repository's admins (the role Repository admin, an organization's admins) may bypass, or anyone at all
+  on the hive's branch and `hive-state`: a role Write, a team, an app (GitHub Actions' own among them) or a deploy key in
+  a bypass list passes what the rule keeps. With `--gh` too, a NOTE naming the accounts besides the owner that may push
+  to the repository: the write role passes none of these rules, but pushes the branches they leave out, the hive's branch
+  and `hive-state`, and merges its own pull requests into the published branch, its workflows included, once their check
+  is green; give it only to whom you trust as yourself.
 - `actions-permissions`, `workflow-permissions` and `pull-requests`: with `--network --gh`, the caller's own gh signed in
   as an admin of the repository, OK or WRONG with the command that mends each (the doctor reads no token: gh asks with
   its own configuration). Otherwise CANNOT: GitHub shows these settings an admin alone, and without `--gh` the doctor
@@ -376,8 +390,8 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run of the same branch
   waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `bot-push` (what `github-actions[bot]` does that the run never does, as GitHub's activity shows it: on
-  another branch than the hive's and `hive-state`, or on the published one, a push, a force-push, a branch made or a
-  merge; a deletion of the published branch, the hive's or `hive-state`; a merge into the hive's or `hive-state`), `force-push` (a force-push to the published branch, the hive's or `hive-state`): each
+  another branch than the hive's and `hive-state`, or on the published one, a push, a force-push, a branch made, a
+  merge or a deletion; a deletion of the hive's branch or `hive-state`; a merge into the hive's or `hive-state`), `force-push` (a force-push to the published branch, the hive's or `hive-state`): each
   keyed on the activity's id, the branch by its role alone (`published`, `hive-branch`, `hive-state`, `other`), told to
   the person, who reads it on the repository's activity page; `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
   with the workflow's state), `pin` (each pin the caller names: the hive advises against it, `why=hole` from `hive/pins.json` on its
@@ -783,7 +797,9 @@ only at the head it showed, `--match-head-commit`): their
 creation, update and deletion
 restricted, the Repository admin role in its bypass list; on a personal repository the bypass list takes roles alone,
 so it is that role, not an account); « hive: the hive's branches » (the hive's branch and `hive-state`: no force-push,
-no deletion); « hive: tags » (creation restricted, the Repository admin role in its bypass list); and « hive: the
+no deletion); « hive: tags » (every tag: creation, update, deletion and force-push restricted, the Repository admin
+role in its bypass list; a project it set before with the creation alone has the three others added, said before the
+yes, a launch's included); and « hive: the
 published branch » (a pull request to change it, with no approval asked, no deletion, no force-push, no bypass: its
 owner merges their own pull requests plainly, never with `--admin`; and the project's judge check required once that
 check has run on the published branch: until then it says so, and the person runs it again later). It then reads
@@ -825,8 +841,10 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
 - **Settings, Rules, Rulesets.** The job's token may write any branch of the repository; what keeps it to the two the
   hive writes is a rule of the host's, and that rule is what holds if the settings' word were wrong:
   - on every branch but the published one (its own rule, below), the hive's own (`branch`) and `hive-state`: "Restrict
-    creations", "Restrict updates" and "Restrict deletions", with the maintainers in the bypass list (on a personal
-    repository, the role "Repository admin": its bypass list takes roles alone) and GitHub Actions not in it. The
+    creations", "Restrict updates" and "Restrict deletions", with the repository's admins alone in the bypass list (the role
+    "Repository admin": a personal repository's bypass list takes roles alone) and GitHub Actions not in it (`hive.py
+    doctor --network --gh` says WRONG of another role, a team, an app or a deploy key there, and of a ruleset that leaves
+    out other branches than these). The
     branches `hive-own/**` a project's owner pushes as its own bee ([join.md](join.md), "The project's owner, as its own
     bee") are left out too, by pattern: the run reads there only what the owner's account pushed. The branches the hive's tools make on the project and
     delete once merged are left out by pattern, in the ruleset's exclusions: `refs/heads/publish/*` (`publish.sh`, an
@@ -838,12 +856,17 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
     "Restrict deletions" and "Block force pushes";
   - on the hive's own branch and on `hive-state`: "Block force pushes" and "Restrict deletions". The hive's pushes
     only add to them;
-  - on tags: "Restrict creations".
+  - on every tag: "Restrict creations", "Restrict updates", "Restrict deletions" and "Block force pushes", the
+    repository's admins alone in the bypass list: no tag is made, moved or removed but by them.
   (The token cannot change a file under `.github/workflows/`: GitHub refuses that to the token of a workflow.)
   What a job's token could do if it leaked, while its job runs, is therefore what those rules let it: write the
   branch `hive-state` (the project's ledger and feed) and the hive's own branch (where accepted work lands, which
-  the maintainers read before they publish it); nothing else of the repository. The steps that hold a token that
-  writes run no contributor's code, and keep it in the two places git needs it (below).
+  the maintainers read before they publish it); make, move or delete the branches the first rule leaves out
+  (`publish/*`, `cutter/*`, `revert/*`, `hive-own/**` and `hive-pr/**`), whose content reaches the published branch only
+  by a pull request its owner merges at the head they read, and which the run reads as no one's work (a push of the run's
+  account there is a `bot-push` of the watchdog's); and what the contents permission gives beyond branches and tags: a
+  release's notes and files (no tag, which the rule on tags keeps). No other branch, and no tag. The steps that hold a
+  token that writes run no contributor's code, and keep it in the two places git needs it (below).
   The token of the job that asks for the next run writes no branch: if it leaked while that job waits, it could start,
   cancel or re-run the project's workflows, remove their runs, logs and artifacts, disable or enable a workflow (the
   hive's own stop switch: "Stopping the hive", below) and remove the Actions caches, and nothing of the repository's
@@ -1282,8 +1305,8 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
   the last seven days (`repos/<owner/name>/activity`: the force-pushes, the activity of `github-actions[bot]`, the
   account the run pushes as, its branches made, its activity on the published branch; every page of each, the whole
   week, `gh api --paginate`; more than 5000 entries for one question is `CANNOT activity`). What that account does that the run never does (on another branch
-  than the hive's and `hive-state`, or on the published one, a push, a force-push, a branch made or a merge; a deletion
-  of the published branch, the hive's or `hive-state`; a merge into the hive's or `hive-state`) is a line
+  than the hive's and `hive-state`, or on the published one, a push, a force-push, a branch made, a merge or a deletion;
+  a deletion of the hive's branch or `hive-state`; a merge into the hive's or `hive-state`) is a line
   `DUE bot-push key=bot-push:<id>`, a force-push to the
   published branch, the hive's or `hive-state` a line `DUE force-push key=force-push:<id>`, each said at once, with
   the activity's id, the branch by its role (`published`, `hive-branch`, `hive-state`, `other`; never the name GitHub

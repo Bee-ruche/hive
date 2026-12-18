@@ -335,6 +335,12 @@ does so). A cutter that publishes directly needs your account in that rule's byp
 GitHub's site (and that account could then change anything there without a pull request; a later run of `settings.sh`
 takes it out again).
 
+**Who holds the write role.** The rulesets hold an account with the repository's write role as they hold the run's token,
+but for what they leave free: such an account pushes the hive's branch and `hive-state` (the run's own record), and the
+branches left out, and merges its own pull requests into your published branch once their check is green, the judge
+check's own workflow included. Give that role only to whom you trust as yourself; `hive.py doctor --network --gh` names
+every account besides yours that may push.
+
 **Your published branch's protection is your choice.** You alone decide your repository's rules: no one else does,
 the hive included, which reads none of them and asks only that its run may write its two branches. Publishing is
 merging the hive's branch into your published branch, once you have read what the judge accepted (section 9). We
@@ -375,7 +381,8 @@ must be public: it never changes a repository's visibility, and stops on a priva
 public, yours to type), pushes your published branch first and then the two others (never forcing anything), sets the
 repository's settings (`settings.sh`, above), waits for your judge check on the published branch, lifts the pause by
 a pull request of its own that changes that one line and nothing else (merged plainly once its check is green),
-brings the hive's branch forward to it, requires the check, starts the first run, and reads it all back. It prints the
+brings the hive's branch forward to it (left as it is where it holds it already, as once the hive has accepted work;
+a stop, with the mend, where the two have diverged), requires the check, starts the first run, and reads it all back. It prints the
 whole list before it asks; on a failure it stops, says what it did, and a second run does the rest. It takes most often
 under an hour, two at worst: four waits of 30 minutes at most (the check, the pause's pull request, the check once it
 is merged, the first run). Once it has set the settings, your published branch takes pull requests alone: a mend
