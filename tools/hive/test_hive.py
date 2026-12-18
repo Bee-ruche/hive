@@ -20564,6 +20564,83 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("**Whom the age floor holds, said before the opening's « oui ».**", guide)
         self.assertIn("`members.trusted` need not name it", guide)
 
+    def test_what_two_simulated_amateurs_met_on_18_december_is_said_before_it_is_met(self):
+        """Two simulated journeys of 18 December 2026: a judge check's workflow that did not parse, its job named otherwise
+        (read before the launch line, and the launch's own stop at once); set given where digest was needed; the first bee's
+        wait unannounced, and waits with no time to come back; WSL's advice to a person who took her machine for Linux
+        itself; the first measure given on the clone, which has no origin before the launch."""
+        guide, launch, tool = self.flat(".claude/skills/bee-architect/SKILL.md"), self.read("tools/hive/launch.sh"), self.read("tools/hive/controller.sh")
+        for said in ("**The workflows, read as GitHub reads them, before the launch line.**", "|| echo \"$f: DOES NOT READ\"",
+                     "`judge-check.yml`'s job is the one the launch line waits for: `judge` (its key under `jobs:`, or its `name:`), else the line "
+                     "gets `--check <that name>`",
+                     "**`set` or `digest`: one of the two, never one for the other.**", "`set` answers « nothing changes », asks no yes and prints no digest",
+                     "`new digest …` after `set`, `digest …` after `digest`",
+                     "**Before they paste it, the wait said**", "which GitHub starts about every `next_minutes` (read it in `.github/workflows/hive.yml`",
+                     "**Every wait, said.**", "as a time on their own clock (`date +%H:%M` on this machine, never UTC unless theirs is)",
+                     "offer instead to keep watching in this turn", "on Linux itself, on macOS, in Git Bash, not a word of it",
+                     "**On Linux itself or macOS** (no WSL sign"):
+            self.assertIn(said, guide)
+        self.assertLess(guide.index("**The workflows, read as GitHub reads them"), guide.index("Tell them what it will list before its one `yes`"))
+        self.assertIn('[ "$job" != "$check" ] || return 0', launch, "the check's name, as the launch waits for it")
+        self.assertIn("will not come on $2", launch)
+        self.assertIn("nothing changes, and no digest is printed", tool)
+        self.assertIn("controller.sh digest $project)", tool)
+        hive_yml = self.read("examples/project/.github/workflows/hive.yml")
+        self.assertIn("next_minutes", hive_yml, "the figure the guide sends to")
+
+    def test_the_workflows_read_before_the_launch_line_name_each_files_jobs_or_say_it_does_not_read(self):
+        """The guide's loop over `<published>`'s workflows, run on a clone: each file's jobs, by their `name:` or their key,
+        and « DOES NOT READ » for one the parser refuses. Here the parser is a stand-in that reads JSON (YAML's subset), as
+        PyYAML is not on every machine: what is held is the loop's own reading of the clone."""
+        text = self.read(".claude/skills/bee-architect/SKILL.md")
+        loop = re.search(r"   ```bash\n   (if python3 -c 'import yaml' 2>/dev/null; then\n.*?\n   else echo [^\n]*; fi)\n   ```", text, re.S).group(1).replace("\n   ", "\n")
+        loop = loop.replace("python3 -c", f'"{sys.executable}" -c')  # (the Python running these tests: no other is sure to be there)
+        place = Path(tempfile.mkdtemp(prefix="workflows-read-"))
+        self.addCleanup(shutil.rmtree, place, True)
+        (place / "stand-in").mkdir()
+        (place / "stand-in/yaml.py").write_text("import json\ndef safe_load(stream):\n    return json.load(stream)\n")
+        clone = place / "clone"
+        sh("git", "init", "--quiet", "-b", "main", str(clone), cwd=place)
+        (clone / ".github/workflows").mkdir(parents=True)
+        (clone / ".github/workflows/judge-check.yml").write_text('{"on": {"push": {"branches": ["main"]}}, "jobs": {"statements": {"runs-on": "x"}}}\n')
+        (clone / ".github/workflows/hive.yml").write_text('{"jobs": {"hive": {"name": "the run", "uses": "x"}, "next": {}}}\n')
+        (clone / ".github/workflows/page.yml").write_text("jobs:\n  page:\n    run: echo a: b\n")
+        sh("git", "add", "-A", cwd=clone)
+        sh("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "a", cwd=clone)
+        sh("git", "checkout", "--quiet", "-b", "hive", cwd=clone)
+        (clone / ".github/workflows/page.yml").unlink()  # (the published branch's files are read, not the work tree's)
+        ran = subprocess.run([shutil.which("bash"), "-c", loop.replace("<CLONE>", str(clone)).replace("<published>", "main")], capture_output=True, text=True,
+                             timeout=60, env={**os.environ, **QUIET_GIT, "PYTHONPATH": str(place / "stand-in")})
+        self.assertEqual(ran.stdout.splitlines(), [".github/workflows/hive.yml reads; its jobs: the run next",
+                                                   ".github/workflows/judge-check.yml reads; its jobs: statements",
+                                                   ".github/workflows/page.yml: DOES NOT READ"], ran.stderr)
+
+    def test_the_measure_before_the_launch_reads_a_clone_with_no_origin(self):
+        """Simulated trial of 18 December 2026: the first measure, given on the clone, which has no origin before the launch,
+        stopped on refs/remotes/origin/HEAD. Section 5's own block, run on such a clone (checked out on the hive's branch),
+        gives measure a clone whose origin's branches are the clone's and whose default one is the published branch."""
+        text = self.read(".claude/skills/bee-architect/SKILL.md")
+        section = text[text.index("## 5. Measuring"):text.index("## 6. ")]
+        block = re.search(r"```bash\n(\(\nview=.*?\n\))\n```", section, re.S).group(1)
+        self.assertIn("--repo \"$view/clone\" --times 5", block)
+        place = Path(tempfile.mkdtemp(prefix="measure-view-"))
+        self.addCleanup(shutil.rmtree, place, True)
+        clone = place / "clone"
+        sh("git", "init", "--quiet", "-b", "main", str(clone), cwd=place)
+        (clone / "a.txt").write_text("a\n")
+        sh("git", "add", "-A", cwd=clone)
+        sh("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "a", cwd=clone)
+        sh("git", "checkout", "--quiet", "-b", "hive", cwd=clone)
+        self.assertNotEqual(sh("git", "remote", cwd=clone).stdout.strip(), "origin")
+        measure = "python3 -I ~/.hive/architect/tools/hive/hive.py measure --project <PROJECT> --repo \"$view/clone\" --times 5"
+        self.assertIn(measure, block)
+        script = block.replace(measure, f'"{sys.executable}" -c "import sys; sys.path.insert(0, sys.argv[1]); import hive; print(hive.remote_branches(sys.argv[2]))" '
+                               f'"{Path(hive.__file__).resolve().parent}" "$view/clone"').replace("<CLONE>", str(clone)).replace("<published>", "main")
+        ran = subprocess.run([shutil.which("bash"), "-c", script], capture_output=True, text=True, timeout=60, env={**os.environ, **QUIET_GIT})
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        branches, published = ast.literal_eval(ran.stdout.strip())  # (a dict and a name, as remote_branches gives them)
+        self.assertEqual((sorted(branches), published), (["hive", "main"], "main"))
+
 
 class TestTheCuttersGuide(unittest.TestCase):
     def test_the_guide_names_every_reason_the_cut_gives_for_a_task_it_leaves(self):
@@ -37268,6 +37345,16 @@ if args[:2] == ["rm", "-f"]:
     sys.exit(0)
 if args[:1] == ["run"]:
     name = args[args.index("--name") + 1]
+    if "-clear-" in name:  # (the exchange emptied as the containers' user: what it made, which this account may not remove)
+        cleared = [a.split("source=")[1].split(",")[0] for a in args if a.startswith("type=bind,") and ",target=/x/" in a]
+        with open(os.path.join(fake, "cleared"), "a") as f:
+            f.write("\n".join(cleared) + "\n")
+        if not os.environ.get("FAKE_NO_CLEAR"):
+            import shutil
+            for folder in cleared:
+                for entry in os.listdir(folder):
+                    shutil.rmtree(os.path.join(folder, entry)) if os.path.isdir(os.path.join(folder, entry)) else os.remove(os.path.join(folder, entry))
+        sys.exit(0)
     with open(running, "a") as f:
         f.write(name + "\n")
     if os.environ.get("FAKE_BUSY"):  # (the tick's busy mark as each container starts: its owner's two lines, or none)
@@ -37282,6 +37369,10 @@ if args[:1] == ["run"]:
     if unit and os.environ.get("FAKE_BY_TREE"):  # (the unit's answers right only where its file is the accepted one, byte for byte)
         held = open(os.path.join(mounts["/work"], "port/src/rstrip.rs")).read()
         open(os.path.join(fake, "tree-state"), "w").write("right" if held == os.environ["FAKE_BY_TREE"] else "wrong")
+    if not unit and "/keep" in mounts and os.environ.get("FAKE_LEAVES"):  # (a folder of the containers' user's, under /keep)
+        os.makedirs(os.path.join(mounts["/keep"], "expected"), exist_ok=True)
+        for leaf in ("d_s018", "not-this-accounts"):
+            open(os.path.join(mounts["/keep"], "expected", leaf), "w").write("x\n")
     if not unit and "/keep" in mounts and any("/keep/word" in a for a in args) and os.environ.get("FAKE_WORD", "same") != "none":
         said = os.environ.get("FAKE_WORD", "same")
         if os.environ.get("FAKE_BY_TREE") and os.path.exists(os.path.join(fake, "tree-state")):
@@ -37561,6 +37652,50 @@ check_unit() {
                 self.assertEqual(self.run_check(self.accepted, "0" * 40)[:2], (2, "CANNOT same-paths\n"))
                 self.assertEqual(self.docker_calls(), [], "no Docker asked")
                 self.assertEqual(list((self.home / ".hive/controller").iterdir()), [], "no clone made, nothing fetched, no log")
+
+    def test_what_the_containers_user_left_is_removed_by_that_user_and_quietly(self):
+        """Simulated trial of 18 December 2026: the self-test printed hundreds of « Permission denied » and left about 150 MB,
+        the files the trusted container's user had written under /keep, which the person's account may not remove. Here a
+        stand-in rm refuses so whatever holds such a file. The check removes them as that user, in a container of the
+        sandbox's image with no network and no right, run only where its own removal left something; a work folder it
+        still cannot remove is left quietly, and the next check, its image known, removes it."""
+        real = shutil.which("rm")
+        (self.bin / "rm").write_text(f'''#!/bin/bash
+flags=() status=0
+for a in "$@"; do case "$a" in -*) flags+=("$a") ;; esac; done
+for p in "$@"; do
+  case "$p" in -*) continue ;; esac
+  if [ -e "$p" ] && [ -n "$(find "$p" -name not-this-accounts 2>/dev/null | head -n 1)" ]; then
+    echo "rm: cannot remove '$p/x/keep/expected/d_s018': Permission denied" >&2; status=1
+  else {real} "${{flags[@]}}" -- "$p" || status=1; fi
+done
+exit $status
+''')
+        os.chmod(self.bin / "rm", 0o755)
+        work = lambda: [p for p in (self.home / ".hive/controller").iterdir() if ".check-work." in p.name]  # noqa: E731
+        clears = lambda: (self.tmp / "cleared").read_text().split() if (self.tmp / "cleared").exists() else []  # noqa: E731
+        code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_LEAVES": "1", "FAKE_NO_CLEAR": "1"})
+        self.assertEqual((code, word), (0, "PASS ok\n"))
+        self.assertNotIn("Permission denied", err, "quiet, even where it cannot remove them")
+        (left,) = work()
+        self.assertTrue(clears(), "the removal as the containers' user was tried")
+        for run in (c for c in self.docker_calls() if c[:1] == ["run"] and "-clear-" in c[c.index("--name") + 1]):
+            for words in (["--network", "none"], ["--cap-drop", "ALL"], ["--user", "65534:65534"], ["--read-only"]):
+                self.assertTrue(any(run[i:i + len(words)] == words for i in range(len(run))), (words, run))
+            self.assertEqual([a.split(",target=")[1] for a in run if a.startswith("type=bind,")], ["/x/keep"], "what this account could not remove of the exchange, and nothing else")
+        (self.tmp / "cleared").unlink()
+        code, word, err = self.run_check(self.accepted, self.published)
+        self.assertEqual((code, word, "Permission denied" in err), (0, "PASS ok\n", False))
+        self.assertFalse(work(), "the earlier folder removed by the next check")
+        self.assertTrue(any(path.startswith(str(left)) for path in clears()), "as the containers' user, the image known")
+        (self.tmp / "cleared").unlink()
+        code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_LEAVES": "1"})
+        self.assertEqual((code, word, "Permission denied" in err), (0, "PASS ok\n", False))
+        self.assertFalse(work(), "nothing left")
+        self.assertTrue(clears())
+        (self.tmp / "cleared").unlink()
+        self.assertEqual(self.run_check(self.accepted, self.published)[:2], (0, "PASS ok\n"))
+        self.assertFalse(clears(), "no such container where this account's own removal was enough")
 
     def test_sent_term_or_past_its_bound_it_removes_its_containers_at_once(self):
         ran = self.run_check(self.accepted, self.published, more={"FAKE_RUN_SLEEP": "60"}, wait=False)
@@ -38427,6 +38562,10 @@ class TestTheControllerTool(unittest.TestCase):
         code, out, err = self.tool("set", self.P, f"private_check={filled}")
         self.assertEqual(code, 0, (out, err))
         self.assertIn("nothing changes", out, "the same path and the same bytes: no new yes asked")
+        # (simulated trial of 18 December 2026: a set of a key already so, given for its digest, printed none: it names digest)
+        self.assertIn("no digest is printed", out)
+        self.assertIn("(the digest of the config as it is, and the schedule's entry that carries it: controller.sh digest Bee-ruche/toy)", out)
+        self.assertNotRegex(out, r"(?m)^(new )?digest [0-9a-f]{64}$", "no digest of its own")
         filled.write_text(filled.read_text() + "# a line written after the person's yes\n")
         code, out, err = self.tool("digest", self.P)
         self.assertEqual(code, 2, "the check changed since the person read it: no digest")
@@ -39973,6 +40112,13 @@ if bare == repo + "/actions/workflows/hive.yml/dispatches" and method == "POST":
         state["heads"]["hive-state"] = new
         state["next"] += 1
     answer({})
+if bare == repo + "/actions/runs" and "head_sha=" in query:  # (the runs of a commit, as a test lays them out; none laid out: not read)
+    sha = query.partition("head_sha=")[2].partition("&")[0]
+    if sha not in state.get("runs_at", {}):
+        answer(None, 404)
+    answer({"total_count": len(state["runs_at"][sha]), "workflow_runs": state["runs_at"][sha]})
+if bare.startswith(repo + "/actions/runs/") and bare.endswith("/jobs"):
+    answer({"jobs": [{"name": name} for name in state.get("jobs", {}).get(bare.split("/")[-2], [])]})
 if bare == repo + "/actions/workflows/hive.yml/runs":
     for run in state.get("runs", []):  # (a run going ends as the test now says)
         if run["status"] != "completed" and state.get("run_status", "completed") == "completed":
@@ -40003,7 +40149,7 @@ if "push" in args and url:
         state["files"][name] = state["files"][sha] = text
     state["default"] = state.get("default") or name
     if name == "main":
-        state["checks_on"][sha] = [state.get("push_check", "success")]
+        state["checks_on"][sha] = [] if state.get("push_check") == "none" else [state.get("push_check", "success")]
     json.dump(state, open(os.path.join(fake, "github.json"), "w"))
     sys.exit(0)
 os.execv(real, [real] + args)
@@ -40076,9 +40222,9 @@ if bare == repo and method == "GET":''')
             place.write_text(json.dumps(state))
         return json.loads(place.read_text())
 
-    def launch(self, *more, answer="yes\n", tty=True):
+    def launch(self, *more, answer="yes\n", tty=True, wait="3"):
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
-               "REAL_GIT": self.real_git, "HIVE_LAUNCH_PAUSE": "0", "HIVE_LAUNCH_WAIT": "3"}
+               "REAL_GIT": self.real_git, "HIVE_LAUNCH_PAUSE": "0", "HIVE_LAUNCH_WAIT": wait}
         argv = [shutil.which("bash"), str(REGISTRY / "tools/hive/launch.sh"), self.P, "--clone", str(self.clone), *more]
         if tty:
             return on_tty(argv, env, answer)
@@ -40413,6 +40559,49 @@ if bare == repo and method == "GET":''')
         code, out, err = self.launch()
         self.assertEqual(code, 1, (out, err))
         self.assertIn("is pending after 0 minutes: https://github.com/Owner/toyBee/commit/", out)
+
+    def test_a_check_that_will_not_come_stops_the_wait_at_once_and_says_why(self):
+        """Simulated trial of 18 December 2026: the judge check's workflow did not parse and its job had another name; the
+        launch waited its 30 minutes, then said only « none ». Where every run of a push or a pull request at the commit has
+        ended with no job of the check's name, read so twice, the wait stops at once and says why: GitHub could not start
+        a workflow (a run that ended with no job), or the jobs that ran and --check. A run still going, a job of that name,
+        or runs that cannot be read: the wait as before; no run at all: said at its end."""
+        main = sh(self.real_git, "rev-parse", "main", cwd=self.clone).stdout.strip()
+        broken = {"id": 5, "status": "completed", "conclusion": "failure", "event": "push", "path": ".github/workflows/judge-check.yml"}
+        named = {"id": 6, "status": "completed", "conclusion": "success", "event": "push", "path": ".github/workflows/judge-check.yml"}
+        going = {"id": 7, "status": "in_progress", "conclusion": None, "event": "schedule", "path": ".github/workflows/hive.yml"}
+        for runs, jobs, said in (
+                ([broken], {}, "will not come on main (" + main[:12] + "): GitHub could not start the workflow .github/workflows/judge-check.yml "
+                 "(https://github.com/Owner/toyBee/actions/runs/5): no job of it ran, most often a file it cannot read"),
+                ([named, going], {"6": ["statements"]}, "the jobs that ran on it are named \"statements\", none \"judge\": the judge check's job "
+                 "is named judge (its key under jobs: in .github/workflows/judge-check.yml), or this command is given --check <its name>"),
+                ([broken, named], {"6": ["statements", "lint"]}, "most often a file it cannot read (its page says « workflow file issue »: YAML that "
+                 "does not parse, or a key it does not know); your AI mends that file; the jobs that ran on it are named \"statements\", \"lint\""),
+                ([dict(broken, id=8, conclusion="cancelled")], {}, ".github/workflows/judge-check.yml ended cancelled with no job "
+                 "(https://github.com/Owner/toyBee/actions/runs/8)")):
+            with self.subTest(said=said[:40]):
+                state = self.github()
+                state.update(push_check="none", runs_at={main: runs}, jobs=jobs)
+                self.github(state)
+                started = time.monotonic()
+                code, out, err = self.launch(wait="600")
+                self.assertEqual(code, 1, (out, err))
+                self.assertLess(time.monotonic() - started, 120, "at once, not after the longest wait")
+                self.assertIn("WRONG the check \"judge\" " + said if said.startswith("will") else said, out)
+                self.assertIn("WRONG the judge check is not green on main", out)
+                self.assertEqual((self.github()["pulls"], self.github().get("dispatched")), ({}, None), "nothing done after it")
+        for runs, jobs, said in (([dict(named, status="in_progress")], {"6": ["statements"]}, "is none after 0 minutes: https://"),
+                                 ([named], {"6": ["judge"]}, "is none after 0 minutes: https://"),
+                                 ([], {}, "is none after 0 minutes (no workflow ran at that commit: the judge check's workflow runs on each "
+                                  "push to main and each pull request, as its on: says): https://")):
+            with self.subTest(going=said[:40], runs=len(runs)):
+                state = self.github()
+                state.update(runs_at={main: runs}, jobs=jobs)
+                self.github(state)
+                code, out, err = self.launch()
+                self.assertEqual(code, 1, (out, err))
+                self.assertIn(said, out, "the wait as before")
+                self.assertNotIn("will not come", out)
 
     def test_the_pause_is_lifted_only_by_its_own_line(self):
         for file, said in ((self.FILE.replace('"paused": true,\n  "repo"', '"paused": true, "repo"'), "does not hold one line \"paused\": true alone"),):

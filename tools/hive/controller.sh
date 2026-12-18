@@ -213,9 +213,9 @@ case "$command" in
       shown="$(mktemp "$base.check-shown.XXXXXX")" && cp "$value" "$shown" || { rm -f "${shown:-}"; stop "private_check: $value could not be read"; }
       trap 'rm -f "$shown"' EXIT
       # (the same path, its bytes changed since the person's yes: read again, not "nothing changes")
-      [ "$before" != "$after" ] || [ "$(file_sha256 "$shown")" != "$(confirmed_sha)" ] || { echo "$key: already $after, read as it is: nothing changes"; exit 0; }
+      [ "$before" != "$after" ] || [ "$(file_sha256 "$shown")" != "$(confirmed_sha)" ] || { echo "$key: already $after, read as it is: nothing changes, and no digest is printed"; echo "(the digest of the config as it is, and the schedule's entry that carries it: controller.sh digest $project)"; exit 0; }
     else
-      [ "$before" != "$after" ] || { echo "$key: already ${after:-absent}: nothing changes"; exit 0; }
+      [ "$before" != "$after" ] || { echo "$key: already ${after:-absent}: nothing changes, and no digest is printed"; echo "(the digest of the config as it is, and the schedule's entry that carries it: controller.sh digest $project)"; exit 0; }
     fi
     echo "in $conf:"
     echo "  - ${before:-$key (absent)}"

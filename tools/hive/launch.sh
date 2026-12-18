@@ -19,7 +19,8 @@
 #   3. sets the repository's settings: settings.sh, read in this same shell, so that this yes covers it, and it alone
 #      (run by itself, settings.sh always asks its own); it stops rather than replace whole a ruleset that holds what this
 #      list did not show;
-#   4. waits for the judge check on the published branch's newest commit (30 minutes at most): on a failure it stops,
+#   4. waits for the judge check on the published branch's newest commit (30 minutes at most; at once, said why, where every
+#      run of that commit has ended with no job of the check's name, or with no job at all): on a failure it stops,
 #      and nothing below is done;
 #   5. lifts the pause: a pull request of its own, from a branch it makes (hive-pr/unpause, under the guide's own prefix,
 #      which settings.sh leaves out of « hive: other branches »: no push of it goes through the admin's bypass), that
@@ -297,17 +298,65 @@ check_state() {
     --jq '[.check_runs[] | select(.app.slug == "github-actions")] | if length == 0 then "none" elif any(.status != "completed") then "pending" elif all(.conclusion == "success") then "success" else "failure" end')" || said="unread"
   printf '%s' "$said"
 }
-# wait_check SHA WHAT: waits for the check on that commit, WAIT seconds at most by the clock; 0 on success, 1 otherwise (said)
+# never_coming SHA: where the check has not appeared on that commit, why it will not, as GitHub Actions' own runs tell it:
+# words only when every run of a push or a pull request at that commit has ended and none ran a job of the check's name
+# (a run that ended with no job at all: GitHub could not start its workflow, most often a file it cannot read); nothing
+# while such a run is queued or going, when there is none, or when an answer does not read (the wait goes on, as before)
+never_coming() {
+  local runs id status conclusion path jobs job names="" bad="" ended="" words=""
+  runs="$(api --method GET "repos/$project/actions/runs?head_sha=$1&per_page=100" \
+    --jq '.workflow_runs[] | select(.event == "push" or .event == "pull_request") | [.id, .status, (.conclusion // "none"), (.path // "?")] | map(tostring) | join(" ")')" \
+    || return 0
+  [ -n "$runs" ] || return 0
+  while read -r id status conclusion path; do
+    [[ "$id" =~ ^[0-9]{1,20}$ ]] && [ "$status" = completed ] || return 0
+    jobs="$(api --method GET "repos/$project/actions/runs/$id/jobs?per_page=100" --jq '.jobs[].name')" || return 0
+    if [ -z "$jobs" ]; then
+      case "$conclusion" in
+        failure|startup_failure) bad="${bad:+$bad, }$(shown "$path") (https://github.com/$project/actions/runs/$id)" ;;
+        success) ;;
+        *) ended="${ended:+$ended, }$(shown "$path") ended $(shown "$conclusion") with no job (https://github.com/$project/actions/runs/$id)" ;;
+      esac
+      continue
+    fi
+    while IFS= read -r job; do
+      [ "$job" != "$check" ] || return 0   # (it ran: the check's own state says the rest)
+      names="${names:+$names, }\"$(shown "$job")\""
+    done <<< "$jobs"
+  done <<< "$runs"
+  [ -z "$bad" ] || words="GitHub could not start the workflow $bad: no job of it ran, most often a file it cannot read (its page says « workflow file issue »: YAML that does not parse, or a key it does not know); your AI mends that file"
+  [ -z "$ended" ] || words="${words:+$words; }$ended"
+  if [ -n "$names" ]; then
+    words="${words:+$words; }the jobs that ran on it are named $names, none \"$check\": the judge check's job is named $check (its key under jobs: in .github/workflows/judge-check.yml), or this command is given --check <its name>"
+  elif [ -z "$words" ]; then
+    words="no job named \"$check\" ran on it"
+  fi
+  printf '%s' "$words"
+}
+# wait_check SHA WHAT: waits for the check on that commit, WAIT seconds at most by the clock; 0 on success, 1 otherwise
+# (said). A check that will not come (never_coming, read so twice in a row) stops the wait at once, with its reason.
 wait_check() {
-  local deadline state
+  local deadline state why seen="" runs
   deadline=$(( $(now_s) + WAIT ))
   while :; do
     state="$(check_state "$1")"
+    why=""
     case "$state" in
       success) say OK "the check \"$check\" is green on $2 (${1:0:12})"; return 0 ;;
       failure) say WRONG "the check \"$check\" failed on $2 (${1:0:12}): its log is on https://github.com/$project/commit/$1/checks; your AI reads it and mends what is its to mend"; return 1 ;;
+      none) why="$(never_coming "$1")" ;;
     esac
-    [ "$(now_s)" -lt "$deadline" ] || { say WRONG "the check \"$check\" on $2 (${1:0:12}) is $state after $((WAIT / 60)) minutes: https://github.com/$project/commit/$1/checks"; return 1; }
+    if [ -n "$why" ] && [ "$why" = "$seen" ]; then
+      say WRONG "the check \"$check\" will not come on $2 (${1:0:12}): $why"; return 1
+    fi
+    seen="$why"
+    if [ "$(now_s)" -ge "$deadline" ]; then
+      runs=""
+      if [ "$state" = none ] && [ "$(api --method GET "repos/$project/actions/runs?head_sha=$1&per_page=1" --jq .total_count)" = 0 ]; then
+        runs=" (no workflow ran at that commit: the judge check's workflow runs on each push to $published and each pull request, as its on: says)"
+      fi
+      say WRONG "the check \"$check\" on $2 (${1:0:12}) is $state after $((WAIT / 60)) minutes$runs: https://github.com/$project/commit/$1/checks"; return 1
+    fi
     sleep "$PAUSE"
   done
 }
