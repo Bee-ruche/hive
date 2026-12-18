@@ -259,8 +259,10 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   ([join.md](join.md), "The project's owner, as its own bee"): OK when the hive the project pins reads them; a NOTE
   before the pin, when the doctor's own hive reads them; otherwise that account takes no task: WRONG when it is the
   one account listed, a NOTE beside others. On a project open to every account, an OK when the repository's owner is
-  a person and the pin reads both its branches and the trust levels: no age floor holds it, whatever its age, and
-  `members.trusted` need not name it. When no listed account can take a task (each too young, not a person's, or the owner), the `tasks`
+  a person, not banned (by its number or its login, as the run reads `members.banned`), and the pin reads both its
+  branches and the trust levels. Once the doctor says `OK members-owner`, and not before, no age floor holds it,
+  whatever its age, and `members.trusted` need not name it: a hive pinned before that line reads no `hive-own/`
+  branch at all. When no listed account can take a task (each too young, not a person's, or the owner), the `tasks`
   line is WRONG, not « N dealable now ».
 - `members-trusted`, when the file sets `members.trusted` or `members.all_trusted` ([protocol.md](protocol.md), "Three
   levels of trust"): a NOTE that says whom it lifts the guards for, every time, louder for `members.all_trusted` on a

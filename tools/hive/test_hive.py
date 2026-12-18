@@ -28384,6 +28384,7 @@ class TestTheDoctorAndTheMembers(Base):
         person = {"id": 77, "login": "someone", "type": "User"}
         self.assertEqual((reach(None, person)["repo_owner"], reach(None, person)["owner"]), (77, None), "open to anyone: the owner read, listed nowhere")
         self.assertEqual((reach([], person)["repo_owner"], reach([], person)["owner"]), (77, None))
+        self.assertEqual(reach(None, person)["repo_owner_login"], "someone", "its login kept: a banned login is read against it (barred)")
         self.assertEqual((reach([77], person)["repo_owner"], reach([77], person)["owner"]), (77, 77), "listed: also the listed owner")
         self.assertEqual((reach([78], person)["repo_owner"], reach([78], person)["owner"]), (77, None), "not listed: never the listed owner")
         self.assertIsNone(reach(None, {"id": 9, "login": "Bee-ruche", "type": "Organization"})["repo_owner"], "an organization's: no owner's work")
@@ -29782,6 +29783,15 @@ class TestTheDoctorAndTheMembers(Base):
                       "meant for unknown accounts (no age floor,", self.text(lines, "members-owner"))
         self.assertIn("whatever its age: members.trusted need not name it", self.text(lines, "members-owner"))
         self.assertNotIn("user/101", self.asked, "its age is not asked: it does not matter")
+        # Banned, by its number or by its login in any case, as barred() reads the file: no member, nothing promised.
+        for banned in ([101], ["LEAD"], ["lead"]):
+            with self.subTest(banned=banned):
+                self.w.set_config({"protected": ["tests/**", "bee/**"], "members": {**hive.DEFAULTS["members"], "only": None, "banned": banned}})
+                code, lines = self.run_doctor("--network")
+                self.assertEqual(self.word(lines, "members"), "OK", lines)
+                self.assertIn("; 1 banned", self.text(lines, "members"), "the file loads, the ban read")
+                self.assertEqual(self.said(lines, "members-owner"), [], lines)
+        self.members(None)
         self.published_file(self.CALLER, self.caller(ref=self.old_pin))
         code, lines = self.run_doctor("--network")
         self.assertEqual(self.said(lines, "members-owner"), [], "pinned to an older hive: nothing promised")
@@ -37147,7 +37157,8 @@ check_unit() {
         self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT same-paths\n"))
         # Never the settings, the orders or the workflows, which the person's own pull requests change on the published
         # branch: every commit accepted before such a merge would differ there for good.
-        for same in ("bee hive/controller.json", "bee hive/project.json", "bee hive", "bee .github", "bee .github/workflows"):
+        for same in ("bee hive/controller.json", "bee hive/project.json", "bee hive", "bee .github", "bee .github/workflows",
+                     "bee ./hive", "bee hive/", "bee ./.github", "bee ././hive/project.json"):
             with self.subTest(same=same):
                 self.fill(same=same)
                 self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT same-paths\n"))
@@ -37162,6 +37173,16 @@ check_unit() {
         (self.home / ".hive/controller/owner__toy.check-clone").mkdir()
         self.fill()
         self.assertEqual(self.run_check(self.accepted, self.published)[:2], (0, "PASS ok\n"), "an empty folder at the clone's name: made a bare clone")
+
+    def test_the_paths_it_never_holds_are_refused_before_any_network(self):
+        """A path to hold under hive/ or .github, ./ ahead or not, is refused from the file alone: no clone made, nothing
+        fetched, no Docker asked, no log; here with a published commit GitHub would not have (commit-not-fetched once fetched)."""
+        for same in ("bee hive", "bee ./hive", "bee hive/", "bee ./.github/workflows"):
+            with self.subTest(same=same):
+                self.fill(same=same)
+                self.assertEqual(self.run_check(self.accepted, "0" * 40)[:2], (2, "CANNOT same-paths\n"))
+                self.assertEqual(self.docker_calls(), [], "no Docker asked")
+                self.assertEqual(list((self.home / ".hive/controller").iterdir()), [], "no clone made, nothing fetched, no log")
 
     def test_sent_term_or_past_its_bound_it_removes_its_containers_at_once(self):
         ran = self.run_check(self.accepted, self.published, more={"FAKE_RUN_SLEEP": "60"}, wait=False)

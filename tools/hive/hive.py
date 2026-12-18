@@ -13904,10 +13904,12 @@ def doctor_members(out, seen):
             out.say("NOTE", "members-open", "the project is open to every account with values laxer than the open preset's: " + ", ".join(laxer)
                     + ". The bootstrap's LATER lines for --opening open give every value an opening writes (docs/architect.md, \"8. Inviting\")")
     reach = members_reach(seen)
-    if only is None and reach["repo_owner"] is not None and reach["repo_owner"] not in banned \
+    if only is None and reach["repo_owner"] is not None and reach.get("repo_owner_login") is not None \
+            and not barred({"id": reach["repo_owner"], "login": reach["repo_owner_login"]}, seen.config) \
             and own_path_pinned(seen) == "pinned" and trust_pinned(seen) == "pinned":
         # (Open to every account, the repository's owner, a person's account, is a member too: the age floor never holds it,
-        # whatever its age, so that no one names it in members.trusted for fear it would.)
+        # whatever its age, so that no one names it in members.trusted for fear it would. Banned by its number or its
+        # login, as barred reads the file, it is no member: nothing said.)
         out.say("OK", "members-owner", f"the repository's owner (account {reach['repo_owner']}) works from the project's own branches "
                                        f"({OWN_PREFIX}hive/...) with none of the guards meant for unknown accounts (no age floor, wait, day's "
                                        "count or place in the bound on active members), whatever its age: members.trusted need not name it")
@@ -14557,12 +14559,13 @@ def members_reach(seen):
     when there is nothing to ask), "young": [(account, days)], "barred": [(account, why)] (not a person's account, or
     GitHub's answer unread), "owner": the listed account that owns the repository or None, "repo_owner": the account that owns the repository, a
     person's, listed or not (read with --network, also where members.only lists no one: the progress page tells the owner's own
-    work by it), or None, "own_path": own_path_pinned,
+    work by it), or None, "repo_owner_login": that account's login as GitHub gives it (barred reads a banned login), or None,
+    "own_path": own_path_pinned,
     "none_can": why no listed account can take a task, or None (also when that is not known)}."""
     if seen.reach is not None:
         return seen.reach
-    reach = seen.reach = {"asked": 0, "unasked": None, "young": [], "barred": [], "owner": None, "repo_owner": None, "own_path": False,
-                          "none_can": None}
+    reach = seen.reach = {"asked": 0, "unasked": None, "young": [], "barred": [], "owner": None, "repo_owner": None, "repo_owner_login": None,
+                          "own_path": False, "none_can": None}
     if seen.config is None:
         return reach
     members = seen.config["members"]
@@ -14574,6 +14577,7 @@ def members_reach(seen):
             and repository["full_name"].casefold() == seen.config["repo"].casefold() else None
         if isinstance(owner, dict) and owner.get("type") == "User" and type(owner.get("id")) is int:
             reach["repo_owner"] = owner["id"]
+            reach["repo_owner_login"] = owner["login"] if isinstance(owner.get("login"), str) else None
     if not only:
         return reach
     if not seen.network:

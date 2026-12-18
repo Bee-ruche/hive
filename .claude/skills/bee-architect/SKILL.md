@@ -110,7 +110,8 @@ an account younger than its age floor (90 days). In substance:
    hands: one « oui », then their own merge of the pull request you prepare (you never merge it; until they do, the
    step waits for their merge). An open project refuses accounts younger than its age floor (90 days): they tell the
    people they share the line with. The repository's owner, working from its own repository, is never refused so
-   (section 8, "Whom the age floor holds").
+   once the doctor says `OK members-owner` (`hive doctor --network`; a hive pinned before that reads no `hive-own/`
+   branch at all; section 8, "Whom the age floor holds").
 
 A machine with no identity for git (`git config user.name`, `user.email`) makes no commit: the prerequisites' check
 says so, with GitHub's noreply address to give it.
@@ -1173,8 +1174,10 @@ project's `members.min_account_age_days` (90 with the `open` preset) takes no ta
 share it with.
 **Whom the age floor holds, said before the opening's « oui ».** Every account but two kinds. The repository's
 owner, a person's account working from the project's own branches (`hive-own/hive/...`), is never held by it, nor by
-the wait or the day's count, whatever its age: `members.trusted` need not name it (`hive doctor --network` says so,
-`members-owner`), and never tell such an owner they would be refused. The accounts `members.trusted` names, or every
+the wait or the day's count, whatever its age, once the doctor says `OK members-owner` (`hive doctor --network`; a
+hive pinned before that line reads no `hive-own/` branch at all, and a banned owner is no member):
+`members.trusted` need not name it, and never tell such an owner they would be refused. Without that line, promise
+the owner nothing before you have read why. The accounts `members.trusted` names, or every
 member with `members.all_trusted`, are not held either. Anyone else is, the architect included where the project is
 an organization's and their own account works from a fork: read its age before you propose the values
 (`created_at` at `https://api.github.com/users/<login>`), and where it is younger than the floor, say so with the
