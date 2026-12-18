@@ -3183,7 +3183,7 @@ check "the docs: every launcher command they give is one the launcher reads, the
 # assistant to is one the guide holds by that heading (the card is read in place of the long texts).
 card_holds() {
   local card="$ROOT/docs/local.md" guide="$ROOT/.claude/skills/bee-worker/SKILL.md" section
-  [ "$(wc -c < "$card")" -le 24400 ] || { echo "the card is $(wc -c < "$card") bytes: more than 24400"; return 1; }  # (lot D: the owner's path and a home per login said; lot G: the stash and the sandbox's time; lot K: reading the clone, the deadline)
+  [ "$(wc -c < "$card")" -le 24800 ] || { echo "the card is $(wc -c < "$card") bytes: more than 24800"; return 1; }  # (lot D: the owner's path and a home per login said; lot G: the stash and the sandbox's time; lot K: reading the clone, the deadline; lot S: the sandbox's output fenced, its disk bound)
   grep -qxF 'Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.' "$ROOT/docs/join.md" || return 1
   ! grep -q 'on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md' "$ROOT/docs/join.md" || return 1
   tr '\n' ' ' < "$ROOT/docs/enter.md" | tr -s ' ' | grep -qF 'If the line you were given names this text instead (an older Docker line), follow local.md all the same' || return 1
