@@ -140,9 +140,8 @@ when something refuses.
 **Its working folders.** What it writes is in `~/.hive` and in your clone, outside the folder it started in. Where your
 assistant asks you to approve each command that writes outside that folder (Codex CLI does, in its `workspace-write`
 mode: a simulated trial of 18 December 2026 asked seventeen times), start it again, from the same folder, with those
-two added as working folders: `claude --add-dir ~/.hive --add-dir <your clone>` for Claude Code; for Codex CLI, `codex
---add-dir ~/.hive --add-dir <your clone>` where `codex --help` lists that option, else both paths in `writable_roots`
-under `[sandbox_workspace_write]` of `~/.codex/config.toml`. Your AI offers it once your clone's path is known; the
+two added as working folders: `claude --add-dir ~/.hive --add-dir <your clone>` for Claude Code; for another
+assistant, its own option for added working folders, as its help names it. Your AI offers it once your clone's path is known; the
 choice is yours, typed by you. Never a flag that skips your assistant's approvals or its sandbox.
 
 The hive goes into `~/.hive/architect`, a lasting folder of yours (not a session's scratch folder, which a restart

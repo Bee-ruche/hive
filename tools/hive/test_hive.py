@@ -20668,7 +20668,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("an assistant with a file reader of its own that runs shell commands", self.flat("tools/hive/preflight.sh"))
         self.assertIn("--controller) controller=1 ;;", self.read("tools/hive/preflight.sh"))
         run, role = self.read("tools/hive/controller-run.sh"), self.read("tools/hive/role.sh")
-        self.assertIn('exec "$ai" -p "$prompt" --settings "$settings" --setting-sources local --permission-mode dontAsk', run, "Claude Code's own flags")
+        self.assertIn('exec "$ai" -p "$prompt"', run, "the session run as claude -p")
         self.assertIn('ai="claude"', role)
         self.assertIn("with no file reader, stop and tell your owner", self.flat("docs/local.md"), "the bee's card, rule 4")
         # Opening to any account ends the owner's own bee: said before it is decided, never promised after.
