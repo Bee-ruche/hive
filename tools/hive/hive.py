@@ -21127,6 +21127,11 @@ def room_line(room, lag=None):
 
 NEXT_MINUTES_SAID = re.compile(r"[1-9][0-9]{1,2}")  # next_minutes as the example caller writes it: a whole number, unquoted
 WORKFLOW_ON = re.compile(r"""(?:on|"on"|'on')\s*:\s*""")  # a workflow's « on: », alone on its line, at the file's first depth
+RUN_NAMED = ".github/workflows/run.yml@"  # what a workflow that calls the hive's run holds, in whatever form (compared in lower case)
+RUN_REF = re.compile(r"\.github/workflows/run\.yml@([^\s\"'#,}\]]+)", re.I)  # and the ref it calls it at, in whatever form
+CADENCE_LINES_MOST = 20  # the most lines that call the hive's run or its next.yml, in all a project's workflows, run_cadence reads
+CADENCE_SECONDS = 5  # the longest run_cadence spends on them
+CADENCE_BYTES = 4 * WORKFLOW_BYTES  # the most workflows_in reads of a worker's clone, all its files together
 
 
 def run_cadence(files, published):
@@ -21140,12 +21145,34 @@ def run_cadence(files, published):
     « if: ${{ !cancelled() && github.ref == 'refs/heads/<published>' }} », its « needs: » naming that job, given
     actions: write, and next_minutes a whole number from 10 to 180; of several, the shortest. The schedule counts where
     that workflow's « on: » holds « schedule: » with a cron, as the example caller writes it (GitHub starts few of the
-    runs it is asked for: docs/hosting.md, "GitHub starts it when it can"). Nothing here decides anything a run does."""
-    branch, minutes, scheduled = f"refs/heads/{published}", None, False
+    runs it is asked for: docs/hosting.md, "GitHub starts it when it can"). Nothing here decides anything a run does.
+    "calls": whether a workflow names the hive's run at a ref other than the forty zeros, in whatever form, the
+    example's or another this reader does not take apart (a flow mapping, a quoted value): a project whose runs come by
+    a form this reader does not know still calls its run. A workflow that does not name the hive's run (RUN_NAMED) is
+    not read further. None where the reading is cut short by its bounds, which a workflow the example caller's way never
+    reaches: more than CADENCE_LINES_MOST lines that call the run or its next.yml in all, or more than CADENCE_SECONDS
+    (each such line is read with the lines of its job, around it): then how the runs come is not known."""
+    branch, minutes, scheduled, calls, seen = f"refs/heads/{published}", None, False, False, 0
+    deadline = time.monotonic() + CADENCE_SECONDS
     for _, lines in files:
-        runs = {}  # the jobs that call the run on the published branch: name -> the commit they call it at
+        if time.monotonic() > deadline:
+            return None
+        refs = [found.group(1) for line in lines if RUN_NAMED in line.lower() for found in RUN_REF.finditer(line)]
+        if not refs:
+            continue
+        calls = calls or any(ref != NO_COMMIT for ref in refs)
+        called = []  # the lines that call the run or its next.yml: (index, the run's match, next.yml's match)
         for index, line in enumerate(lines):
-            used = CALLER_USES.fullmatch(line)
+            run, ask = CALLER_USES.fullmatch(line), CALLER_NEXT.fullmatch(line)
+            if run or ask:
+                seen += 1
+                if seen > CADENCE_LINES_MOST:
+                    return None
+                called.append((index, run, ask))
+        runs = {}  # the jobs that call the run on the published branch: name -> the commit they call it at
+        for index, used, _ in called:
+            if time.monotonic() > deadline:
+                return None
             if not used or not is_sha(used.group(1)) or used.group(1) == NO_COMMIT:
                 continue
             written, _ = job_keys(lines, index)
@@ -21155,8 +21182,9 @@ def run_cadence(files, published):
         if not runs:
             continue
         scheduled = scheduled or asks_schedule(lines)
-        for index, line in enumerate(lines):
-            used = CALLER_NEXT.fullmatch(line)
+        for index, _, used in called:
+            if time.monotonic() > deadline:
+                return None
             if not used or used.group(1) not in runs.values():
                 continue
             written, _ = job_keys(lines, index)
@@ -21172,14 +21200,14 @@ def run_cadence(files, published):
             if (after_all and after_all.group(1) == branch and any(runs.get(name) == used.group(1) for name in named) and may_start
                     and said and NEXT_MINUTES_SAID.fullmatch(said) and 10 <= int(said) <= 180):
                 minutes = int(said) if minutes is None else min(minutes, int(said))
-    return {"next_minutes": minutes, "schedule": scheduled}
+    return {"next_minutes": minutes, "schedule": scheduled, "calls": calls}
 
 
 def asks_schedule(lines):
     """Whether a workflow's « on: », alone on its line at the file's first depth, asks GitHub's schedule for runs: a
     « schedule: » below it, and a « cron: » below that, in the block form the example caller writes."""
     for index, line in enumerate(lines):
-        if WORKFLOW_ON.fullmatch(without_comment(line)):
+        if line[:1] in ("o", '"', "'") and WORKFLOW_ON.fullmatch(without_comment(line)):
             below = children(lines, index)
             return any(re.match(r"schedule\s*:", item) for item in below) and any(re.search(r"\bcron\s*:", item) for item in below)
     return False
@@ -21190,7 +21218,8 @@ def workflows_in(objects, commit):
     them, read in a worker's clone as bytes this tool hashes (Objects), as settings_in reads the settings: the commit,
     its folders .github and .github/workflows, and the plain files there whose names end in .yml or .yaml, the first
     WORKFLOWS_MOST of them by name, each of WORKFLOW_BYTES at most (a larger one is left out). No such folder: none.
-    Read as text, never run."""
+    None where they hold more than CADENCE_BYTES together: the reading stops there (a file is read whole before it is
+    weighed, so one larger than that is read once, and no other after it). Read as text, never run."""
     folder = commit_header(objects.held("commit", commit))[0]
     for name in WORKFLOWS_FOLDER.encode().split(b"/"):
         entry = folder_listing(objects.held("tree", folder)).get(name)
@@ -21199,9 +21228,12 @@ def workflows_in(objects, commit):
         folder = entry[1]
     listed = [(name, sha) for name, (mode, sha) in sorted(folder_listing(objects.held("tree", folder)).items())
               if mode in (0o100644, 0o100755) and name.endswith((b".yml", b".yaml"))][:WORKFLOWS_MOST]
-    files = []
+    files, read = [], 0
     for name, sha in listed:
         data = objects.held("blob", sha)
+        read += len(data)
+        if read > CADENCE_BYTES:
+            return None
         if len(data) <= WORKFLOW_BYTES:
             files.append((f"{WORKFLOWS_FOLDER}/{name.decode('utf-8', errors='replace')}", data.decode("utf-8", errors="replace").split("\n")))
     return files
@@ -21210,11 +21242,13 @@ def workflows_in(objects, commit):
 def caller_cadence(clone, commit, published):
     """run_cadence of the project's published commit, read in the worker's clone as bytes this tool hashes
     (workflows_in), or None where it cannot be read there (an object the clone lacks, one larger than this tool reads, a
-    folder git would not write): the estimate then gives no time, and the command goes on. An object that is not what
-    its name says stops the command, as everywhere (NotPlain)."""
+    folder git would not write, workflows past the bounds of workflows_in or run_cadence): the estimate then gives no
+    time, and the command goes on. An object that is not what its name says stops the command, as everywhere
+    (NotPlain)."""
     try:
         with Objects(clone) as objects:
-            return run_cadence(workflows_in(objects, commit), published)
+            files = workflows_in(objects, commit)
+            return None if files is None else run_cadence(files, published)
     except NotPlain:
         raise
     except HiveError:
@@ -21230,12 +21264,14 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
     in a project whose caller asks for the next run after each run, the next starts `next_minutes` after the last one
     began, never sooner (or as soon as that one ends, where it ran longer), and the last run wrote its feed after it
     began (as it starts, and again as it ends): unless a run still judges, the next is due by the feed's instant and
-    `next_minutes`, its deals in the state ESTIMATE_RUN_MINUTES later; and a deal a member holds ends at its time, with
-    the project's grace. A run that may be judging (a held deal whose candidate the feed says was seen), a next run
+    `next_minutes`, its deals in the state ESTIMATE_RUN_MINUTES later, and an ask made once it is due reaches the one
+    after it (its plan may have read the asks already); and a deal a member holds ends at its time, with the project's
+    grace. A run that may be judging (a held deal whose candidate the feed says was seen), a next run
     already late, a project whose runs come when GitHub's schedule or a person starts one: no time can be given,
-    « unknown ». « nothing » only where an ask made now cannot be dealt within the bound: no task left of a tier the
-    worker takes (published since the feed included), none free before the first deal held ends, or the next run due
-    too late; « nothing before » names the instant after which an ask may be. Free tasks are those the feed says look
+    « unknown ». So too a next run due past the bound: due by then at the latest, it may start sooner, by how long the
+    last run took, which the feed does not say. « nothing » only where an ask made now cannot be dealt within the
+    bound: no task left of a tier the worker takes (published since the feed included), or none free before the first
+    deal held ends; « nothing before » names that instant. Free tasks are those the feed says look
     free of a tier the worker takes, and those published since the feed, which the next run deals; a probe goes only to
     a member with an acceptance of its own, which this tool cannot tell: a probe that looks free, or a task of the feed
     this tool does not read, makes « unknown » what would be « nothing ». It sees neither the other members' asks, nor
@@ -21286,18 +21322,23 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
     if judging:
         return "unknown", f"{looks}, but a run may be judging candidates: the next starts once it ends, which nobody can foresee"
     due = written + dt.timedelta(minutes=minutes)
-    ready = due + dt.timedelta(minutes=ESTIMATE_RUN_MINUTES)
-    if ready < at:
+    if due + dt.timedelta(minutes=ESTIMATE_RUN_MINUTES) < at:
         return "unknown", (f"{looks}, but the project's next run was due by {iso(due)} and no run has written its feed since {iso(written)}: "
                            "a run may be judging, or its runs have stopped")
+    if at > due:
+        # The run due by then is due now, or under way: its plan may have read the asks already, so an ask made now
+        # reaches the one after it.
+        due += dt.timedelta(minutes=minutes)
+    ready = due + dt.timedelta(minutes=ESTIMATE_RUN_MINUTES)
     if ready <= bound:
         steps = max(1, math.ceil((ready - at).total_seconds() / 60 / ESTIMATE_LOOK_MINUTES))
         return f"likely within {steps * ESTIMATE_LOOK_MINUTES} minutes", (f"{looks}, and the project's runs come about every {minutes} minutes: "
-                                                                       f"the next is due by {iso(due)}; other members may ask too, and the "
-                                                                       "hive deals in its own order")
-    back = ready - dt.timedelta(minutes=within)
-    return f"nothing before {iso(back)}", (f"the project's runs come about every {minutes} minutes, and its next is due by {iso(due)}: its "
-                                          f"deals come past the bound; an ask made after {iso(back)} has them within it")
+                                                                       f"the first an ask made now can reach is due by {iso(due)}; other members "
+                                                                       "may ask too, and the hive deals in its own order")
+    # Due by then at the latest, not due then: the last run wrote its feed again as it ended, and the next one may start
+    # sooner than that, by how long the last one took, which cannot be told here. So never « nothing » on it.
+    return "unknown", (f"{looks}, but the first run an ask made now can reach is due by {iso(due)} (the project's runs come about every "
+                       f"{minutes} minutes), past the bound; it may start sooner, by how long the last run took, which cannot be told here")
 
 
 def feed_family(feed, task_id):

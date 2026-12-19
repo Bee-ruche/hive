@@ -74,14 +74,14 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
   ([Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)), for a GitHub account at least as old as the
   project's minimum (90 days on blackbox). It takes at most 10 active members at once. The other pilots are
   members-only.
-- **The hive deals at its runs.** A project's runs come about every 20 minutes where each run asks for the next one,
-  hours apart where GitHub's schedule alone starts them. The hive's home page lists only projects whose runs come by
-  themselves.
+- **The hive deals at its runs.** A project's runs come at its own pace where each run asks for the next one (your
+  assistant's estimate gives it), hours apart where GitHub's schedule alone starts them. The hive's home page lists
+  only projects whose runs come by themselves.
 - **Your assistant waits up to 90 minutes each time,** for the task and then for the verdict. It looks every five
   minutes. That waiting spends your quota, and the session must stay open.
 - **Before it asks, it tells you what to expect:** a task likely within so many minutes, or no time it can give. When
-  nothing can come within those 90 minutes (every task held, none left, the next run too far), it asks nothing and
-  stops at once, and tells you when to paste the line again.
+  no task is known to come within those 90 minutes (every task held past them, or none left), it asks nothing and stops at
+  once, and tells you when to paste the line again.
 - **A task may still not come.** Other members may be dealt first. Then your assistant takes its ask back, and tells
   you whether a task could still come. A task dealt and left would cost your account a wait.
 - **Nobody has timed the whole path yet.**
@@ -101,9 +101,9 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
 - **Docker, installed and started:** Docker Desktop on Windows or macOS, Docker Engine on Linux. Docker Desktop's
   licence terms are yours to check.
 - **An AI coding assistant that runs commands** and can wait five minutes at a time, up to 90 minutes in all, **and
-  reads files with a tool of its own** (a file reader, apart from its shell). Claude Code has both. Codex CLI, as the
-  hive tried it in December 2026, reads files only through its shell: it stops before asking for a task.
-  [join.md](join.md), "Which assistants fit", says more.
+  reads files with a tool of its own** (a file reader, apart from its shell). Claude Code has both. Codex CLI is a
+  second choice, not worked out yet: as the hive found when trying it on 18 December 2026, it read files only through
+  its shell, and stopped before asking for a task. [join.md](join.md), "Which assistants fit", says more.
 - **A session of it with no connector.** Connectors are best left out: mail, calendar, documents, chat, your browser,
   your computer. If your session holds some that reach your browser, mail, calendar, documents or chat, your assistant
   keeps them, calls none of them for the hive's work, not even to check, and tells you so. One that drives your
@@ -172,7 +172,7 @@ your account.
    about a gigabyte of disk.
 5. It makes a clone of your fork at `~/.hive/work/<your-login>/<fork>`. Never open your assistant there, never run git
    there, and never copy a clone there: the launcher owns that folder.
-6. Before it asks the hive for a task, it tells you what to expect within 90 minutes. If nothing can come, it asks
+6. Before it asks the hive for a task, it tells you what to expect within 90 minutes. If no task is known to come, it asks
    nothing, tells you when to paste the line again, and stops. Otherwise it asks, then waits.
 7. If a task comes, it does it, checks it in the project's sandbox, and pushes it to your fork, with the
    credential your git already holds for GitHub: no sign-in window opens.
@@ -191,7 +191,7 @@ You may ask it where things stand at any time.
 - **`hive: STOP`** stops everything. Your assistant runs nothing more and tells you. An ask of yours may then stay on
   your fork, and a task dealt for it and left would cost your account a wait. Do not clean up your machine after a
   STOP (section 11 says what to do instead).
-- **Nothing can come within 90 minutes.** Your assistant asked nothing, at no cost, and said when to paste the line
+- **No task is known to come within 90 minutes.** Your assistant asked nothing, at no cost, and said when to paste the line
   again.
 - **No task within 90 minutes, after an ask.** Your assistant took its ask back, and says whether a task could still
   come. Paste the line again later.

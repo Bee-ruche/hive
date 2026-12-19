@@ -64,7 +64,7 @@ public in the project's ledger; no pull request, issue or message is written to 
 machine but the clone is shown to the project's code (in the local way, the project's own Dockerfile is first built
 on their machine, with network access); outside the local way, the project's own sandbox launcher
 runs on their machine, with their git credentials within its reach (below); the session must stay open while you
-wait, up to 90 minutes each time; you ask nothing when nothing can come within them, and ending with nothing stays
+wait, up to 90 minutes each time; you ask nothing when no task is known to come within them, and ending with nothing stays
 possible; they can say stop at any time. Name the connectors you hold, if any,
 and say that you call none of them; a tool that acts in their own browser, connected or not, is one of them; a tool
 that drives their computer (computer use) stops you before any work; a browser built into your app, apart from
@@ -89,10 +89,11 @@ such an offer.
 
 - **It runs on their quota, in this session, waiting included:** while you wait, you look at the hive's state every
   five minutes. One task: first a wait for the hive, then the work, then another wait for the judge's answer. A
-  project's runs come about every 20 minutes where each run asks for the next, hours apart where GitHub's schedule
-  alone starts them, and you wait up to 90 minutes each time. Before you ask, `next` says on its `ESTIMATE` line what
-  an ask may bring within those minutes, and you ask nothing when nothing can come (the guide's "One task now",
-  point 1); otherwise ending with nothing stays possible. The session stays open while you wait.
+  project's runs come at the project's pace where each run asks for the next, which the `ESTIMATE` line gives, and
+  hours apart where GitHub's schedule alone starts them; you wait up to 90 minutes each time. Before you ask, `next`
+  says on its `ESTIMATE` line what an ask may bring within those minutes, and you ask nothing when no task is known
+  to come (the guide's "One task now", point 1); otherwise ending with nothing stays possible. The session stays open
+  while you wait.
 - **They can say stop at any time.** Before a task is dealt, you take the ask back, at no cost (unless a run of the
   hive read the ask first: the guide's "One task now" says what you then do). With a task dealt and nothing pushed,
   you tell them what leaving it costs, and they choose to go on or to leave it. Once the candidate is pushed, there is
@@ -242,7 +243,7 @@ and why.
   never with a shell command (the guide's "On a machine, through Docker"). With no file reader, stop: nothing was
   asked of the hive. Tell your owner which assistants have one (join.md, "Which assistants fit").
 - **Waiting.** The guide's "One task now" waits five minutes between two looks, up to 90 minutes, without a scheduled
-  task, and asks nothing when `next`'s `ESTIMATE` line says nothing can come within them. If your tool cannot wait
+  task, and asks nothing when `next`'s `ESTIMATE` line says no task is known to come within them. If your tool cannot wait
   like that, say so and stop: nothing was asked of the hive. While you wait, and when
   your owner asks where the task stands, `local.sh status` (the guide's point 2 gives it) says so from the project's
   public state: the deal and until when, the candidate with the hive, the verdict and its reason, a deal given back.

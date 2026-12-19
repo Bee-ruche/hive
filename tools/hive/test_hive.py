@@ -7661,9 +7661,11 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"may be judging candidates: the next starts once it ends, which nobody can foresee|the project's next run was due by {INSTANT} and no "
     rf"run has written its feed since {INSTANT}: a run may be judging, or its runs have stopped)",
     rf"ESTIMATE likely within [1-9][0-9]* minutes: [1-9][0-9]* task\(s\) of tier [123] or below look free, and the project's runs come about "
-    rf"every [1-9][0-9]* minutes: the next is due by {INSTANT}; other members may ask too, and the hive deals in its own order",
-    rf"ESTIMATE nothing before {INSTANT}: the project's runs come about every [1-9][0-9]* minutes, and its next is due by {INSTANT}: its deals "
-    rf"come past the bound; an ask made after {INSTANT} has them within it",
+    rf"every [1-9][0-9]* minutes: the first an ask made now can reach is due by {INSTANT}; other members may ask too, and the hive deals in "
+    r"its own order",
+    rf"ESTIMATE unknown: [1-9][0-9]* task\(s\) of tier [123] or below look free, but the first run an ask made now can reach is due by {INSTANT} "
+    r"\(the project's runs come about every [1-9][0-9]* minutes\), past the bound; it may start sooner, by how long the last run took, which "
+    r"cannot be told here",
     r"ESTIMATE unknown: the feed lists more tasks than this tool weighs",
     r"ESTIMATE unknown: [1-9][0-9]* probe\(s\) look free, which the hive deals only to a member with an acceptance of its own on the project; "
     r"no other task of tier [123] or below does",
@@ -33272,16 +33274,27 @@ class TestTheEstimate(unittest.TestCase):
         return form, why
 
     def test_free_tasks_and_a_chain_of_runs_give_a_time_rounded_up_to_the_looks(self):
-        """The next run starts next_minutes after the last one began at the latest, and that one wrote the feed after it
-        began: its deals are in the state ESTIMATE_RUN_MINUTES later."""
+        """The next run is due by the feed's instant and next_minutes (the last one wrote the feed after it began): its
+        deals are in the state ESTIMATE_RUN_MINUTES later."""
         feed = self.feed(self.entry("toy-0001", files=["a.c"]), self.entry("toy-0002", tier=2, files=["b.c"]))
         self.assertEqual(self.said(feed), ("likely within 30 minutes", "2 task(s) of tier 3 or below look free, and the project's runs come about "
-                                           "every 20 minutes: the next is due by 2026-11-12T12:15:00Z; other members may ask too, and the hive "
-                                           "deals in its own order"))
-        for written, minutes in (("2026-11-12T11:52:00Z", 30), ("2026-11-12T11:41:00Z", 20), ("2026-11-12T11:25:00Z", 5)):
+                                           "every 20 minutes: the first an ask made now can reach is due by 2026-11-12T12:15:00Z; other members "
+                                           "may ask too, and the hive deals in its own order"))
+        for written, minutes in (("2026-11-12T11:52:00Z", 30), ("2026-11-12T11:41:00Z", 20), ("2026-11-12T11:40:00Z", 15)):
             with self.subTest(written=written):
                 self.assertEqual(self.said({**feed, "generated_at": written})[0], f"likely within {minutes} minutes")
         self.assertTrue(self.said(feed, tier=1)[1].startswith("1 task(s) of tier 1 or below look free,"), "a worker's own tier and below")
+
+    def test_an_ask_made_once_the_next_run_is_due_waits_for_the_one_after(self):
+        """The next run is due by the feed's instant and next_minutes: once that instant is past, the run may be under
+        way, its plan having read the asks already. An ask made then reaches the run after it (review M2: the feed of
+        11:35, twenty-minute runs, at 12:00, was « likely within 10 minutes »)."""
+        feed = self.feed(self.entry("toy-0001"), written="2026-11-12T11:35:00Z")
+        self.assertEqual(self.said(feed), ("likely within 30 minutes", "1 task(s) of tier 3 or below look free, and the project's runs come about "
+                                           "every 20 minutes: the first an ask made now can reach is due by 2026-11-12T12:15:00Z; other members "
+                                           "may ask too, and the hive deals in its own order"))
+        self.assertEqual(self.said({**feed, "generated_at": "2026-11-12T11:25:00Z"})[0], "likely within 20 minutes", "due at 11:45: the one after")
+        self.assertEqual(self.said({**feed, "generated_at": "2026-11-12T11:24:59Z"})[0], "unknown", "past its allowance: late")
 
     def test_no_time_where_none_can_be_worked_out(self):
         feed = self.feed(self.entry("toy-0001"))
@@ -33304,11 +33317,22 @@ class TestTheEstimate(unittest.TestCase):
         many = self.feed(*[self.entry(f"toy-{n:04d}", files=[f"f{n}.c"]) for n in range(1, hive.FEED_TASKS_READ + 2)])
         self.assertEqual(self.said(many), ("unknown", "the feed lists more tasks than this tool weighs"))
 
-    def test_nothing_only_where_no_ask_made_now_can_be_dealt_within_the_bound(self):
-        # The chain's next run comes past the bound: the instant after which an ask has its deals within it.
+    def test_a_next_run_due_past_the_bound_is_unknown_never_nothing(self):
+        """The next run is due by the feed's instant and next_minutes at the latest: the last run wrote its feed again as
+        it ended, and the next may start sooner, by how long the last one took, which the feed does not say (review M3).
+        Due past the bound, it is « unknown », never « nothing » nor « nothing before »."""
         self.assertEqual(self.said(self.feed(self.entry("toy-0001")), cadence={"next_minutes": 180, "schedule": False}),
-                         ("nothing before 2026-11-12T13:40:00Z", "the project's runs come about every 180 minutes, and its next is due by "
-                          "2026-11-12T14:55:00Z: its deals come past the bound; an ask made after 2026-11-12T13:40:00Z has them within it"))
+                         ("unknown", "1 task(s) of tier 3 or below look free, but the first run an ask made now can reach is due by "
+                          "2026-11-12T14:55:00Z (the project's runs come about every 180 minutes), past the bound; it may start sooner, by how "
+                          "long the last run took, which cannot be told here"))
+        for minutes in range(10, 181, 10):
+            for age in range(0, minutes + hive.ESTIMATE_RUN_MINUTES + 1, 5):
+                written = hive.iso(hive.now() - hive.dt.timedelta(minutes=age))
+                with self.subTest(minutes=minutes, age=age):
+                    form = self.said(self.feed(self.entry("toy-0001"), written=written), cadence={"next_minutes": minutes, "schedule": False})[0]
+                    self.assertFalse(form.startswith("nothing"), form)
+
+    def test_nothing_only_where_no_ask_made_now_can_be_dealt_within_the_bound(self):
         # Every task left held, or sharing a file with one held: the first deal held ends with the project's grace.
         held = {"x": {"task": "toy-0001", "at": "2026-11-12T11:00:00Z", "until": "2026-11-12T14:00:00Z", "candidate": False}}
         busy = self.feed(self.entry("toy-0001", "dealt", files=["a.c"]), self.entry("toy-0002", files=["a.c"]), deals=held)
@@ -33363,12 +33387,15 @@ class TestTheEstimate(unittest.TestCase):
         it; a schedule counts only in a workflow that calls the run on the published branch, at a commit."""
         example = self.CALLER.read_text(encoding="utf-8")
         pinned = example.replace("0" * 40, "a" * 40)
-        self.assertEqual(self.cadence(example), {"next_minutes": None, "schedule": False}, "forty zeros name no commit: nothing runs")
-        self.assertEqual(self.cadence(pinned), {"next_minutes": 20, "schedule": True})
-        self.assertEqual(self.cadence(pinned, "stable"), {"next_minutes": None, "schedule": False}, "guarded on another branch than the published one")
+        self.assertEqual(self.cadence(example), {"next_minutes": None, "schedule": False, "calls": False}, "forty zeros name no commit: nothing runs")
+        self.assertEqual(self.cadence(pinned), {"next_minutes": 20, "schedule": True, "calls": True})
+        self.assertEqual(self.cadence(pinned, "stable"), {"next_minutes": None, "schedule": False, "calls": True},
+                         "guarded on another branch than the published one: it calls the run all the same")
         unguarded = pinned.replace("    if: github.ref == 'refs/heads/main'\n", "")
         self.assertNotEqual(unguarded, pinned)
-        self.assertEqual(self.cadence(unguarded, "stable"), {"next_minutes": None, "schedule": True}, "a run with no guard runs on every branch")
+        self.assertEqual(self.cadence(unguarded, "stable"), {"next_minutes": None, "schedule": True, "calls": True}, "a run with no guard runs on every branch")
+        flow = "on: [workflow_dispatch]\njobs:\n  hive: {uses: 'Bee-ruche/hive/.github/workflows/run.yml@" + "a" * 40 + "'}\n"
+        self.assertEqual(self.cadence(flow), {"next_minutes": None, "schedule": False, "calls": True}, "a form this reader does not take apart still calls")
         for why, changed in (
                 ("next.yml at another commit than the run", pinned.replace("next.yml@" + "a" * 40, "next.yml@" + "b" * 40)),
                 ("no actions: write", pinned.replace("      actions: write\n", "      contents: read\n")),
@@ -33381,14 +33408,37 @@ class TestTheEstimate(unittest.TestCase):
                 ("next_minutes an expression", pinned.replace("next_minutes: 20", "next_minutes: ${{ vars.MINUTES }}"))):
             with self.subTest(why):
                 self.assertNotEqual(changed, pinned)
-                self.assertEqual(self.cadence(changed), {"next_minutes": None, "schedule": True})
-        self.assertEqual(self.cadence(pinned.replace("next_minutes: 20", "next_minutes: 180")), {"next_minutes": 180, "schedule": True})
+                self.assertEqual(self.cadence(changed), {"next_minutes": None, "schedule": True, "calls": True})
+        self.assertEqual(self.cadence(pinned.replace("next_minutes: 20", "next_minutes: 180")), {"next_minutes": 180, "schedule": True, "calls": True})
         unscheduled = pinned.replace('  schedule:\n    - cron: "17,37,57 * * * *"\n', "")
         self.assertNotEqual(unscheduled, pinned)
-        self.assertEqual(self.cadence(unscheduled), {"next_minutes": 20, "schedule": False})
+        self.assertEqual(self.cadence(unscheduled), {"next_minutes": 20, "schedule": False, "calls": True})
         watchdog = (REGISTRY / "examples/project/.github/workflows/watchdog.yml").read_text(encoding="utf-8").replace("0" * 40, "a" * 40)
-        self.assertEqual(self.cadence(watchdog), {"next_minutes": None, "schedule": False}, "a schedule of a workflow that calls no run deals nothing")
-        self.assertEqual(hive.run_cadence([], "main"), {"next_minutes": None, "schedule": False})
+        self.assertEqual(self.cadence(watchdog), {"next_minutes": None, "schedule": False, "calls": False},
+                         "a schedule of a workflow that calls no run deals nothing")
+        self.assertEqual(hive.run_cadence([], "main"), {"next_minutes": None, "schedule": False, "calls": False})
+
+    def test_a_hostile_repository_is_read_short_and_fast(self):
+        """Each line that calls the run or its next.yml is read with the lines of its job around it: past
+        CADENCE_LINES_MOST of them in all, or CADENCE_SECONDS, the reading stops, and how the runs come is not known
+        (None: « unknown » for the estimate). A workflow that does not name the hive's run is not read further."""
+        uses = "    uses: Bee-ruche/hive/.github/workflows/run.yml@" + "a" * 40
+        asks = "    uses: Bee-ruche/hive/.github/workflows/next.yml@" + "a" * 40
+        example = (".github/workflows/hive.yml", self.CALLER.read_text(encoding="utf-8").replace("0" * 40, "a" * 40).split("\n"))
+        noise = [(f".github/workflows/ci{n}.yml", ["on: push", "jobs:", "  x:", *[f"    # {'y' * 200}"] * 1000]) for n in range(99)]
+        for why, files, expected in (
+                ("2700 lines that call the run, in each of 100 files", [(f".github/workflows/w{n}.yml", ["jobs:", "  hive:", *[uses] * 2700])
+                                                                        for n in range(100)], None),
+                ("a run's job and 5000 lines that call next.yml", [(".github/workflows/hive.yml", ["jobs:", "  hive:", uses, "  next:", *[asks] * 5000])], None),
+                ("one line that calls the run in each of 30 files", [(f".github/workflows/w{n}.yml", ["jobs:", "  hive:", uses]) for n in range(30)], None),
+                ("99 workflows that name no run, and the example caller", noise + [example], {"next_minutes": 20, "schedule": True, "calls": True})):
+            with self.subTest(why):
+                started = time.monotonic()
+                self.assertEqual(hive.run_cadence(files, "main"), expected)
+                self.assertLess(time.monotonic() - started, 3, "bounded")
+        with mock.patch.object(hive, "CADENCE_SECONDS", -1):
+            self.assertIsNone(hive.run_cadence([example], "main"), "past its time: not known")
+        self.assertEqual(hive.run_cadence([example] * (hive.CADENCE_LINES_MOST // 2), "main")["next_minutes"], 20, "two lines a file, up to the bound")
 
 
 class TestTheEstimateLine(Volunteer):
@@ -33396,11 +33446,13 @@ class TestTheEstimateLine(Volunteer):
     project's caller, read at the commit the project's own address announces, through this tool's own hashing
     (workflows_in); without --within, next says what it always said."""
 
-    def caller(self, text):
-        """A caller on the project's published branch, at a commit of its own (the settings unchanged)."""
-        place = self.w.published / ".github/workflows/hive.yml"
-        place.parent.mkdir(parents=True, exist_ok=True)
-        place.write_text(text, encoding="utf-8")
+    def caller(self, text, **more):
+        """A caller on the project's published branch, and the workflows `more` names (file name: its text), at a commit
+        of their own (the settings unchanged)."""
+        for name, content in {"hive.yml": text, **more}.items():
+            place = self.w.published / ".github/workflows" / name
+            place.parent.mkdir(parents=True, exist_ok=True)
+            place.write_text(content, encoding="utf-8")
         for command in (("add", "-A"), ("commit", "--quiet", "-m", "the caller"),
                         ("push", "--quiet", "origin", f"HEAD:refs/heads/{self.w.published_branch}")):
             leads_git(*command, cwd=self.w.published)
@@ -33421,8 +33473,9 @@ class TestTheEstimateLine(Volunteer):
         self.caller(example.replace("0" * 40, "a" * 40).replace("refs/heads/main", f"refs/heads/{self.w.published_branch}"))
         code, said = self.within()
         self.assertEqual((code, self.spoken(said)[1]), (0, f"ESTIMATE likely within 35 minutes: {every} task(s) of tier 3 or below look free, and "
-                                                           "the project's runs come about every 20 minutes: the next is due by 2026-11-12T12:20:00Z; "
-                                                           "other members may ask too, and the hive deals in its own order"), self.err)
+                                                           "the project's runs come about every 20 minutes: the first an ask made now can reach is "
+                                                           "due by 2026-11-12T12:20:00Z; other members may ask too, and the hive deals in its own "
+                                                           "order"), self.err)
         self.assertTrue(self.within("--tier", "1")[1].splitlines()[1].startswith(f"ESTIMATE likely within 35 minutes: {first} task(s) of tier 1 "))
         self.assertEqual(self.next(), (0, ASK), "and without it, still the same")
         for wrong in (("--tier", "4"), ("--tier", "0")):
@@ -33440,6 +33493,18 @@ class TestTheEstimateLine(Volunteer):
         self.assertIn("but no job of the project's caller asks for its next run", self.within()[1], self.err)
         self.caller(pinned)
         self.assertIn("\nESTIMATE likely within 35 minutes: ", self.within()[1], self.err)
+
+    def test_workflows_heavier_than_the_tool_reads_in_all_give_no_time(self):
+        """The workflows are read up to CADENCE_BYTES together: past it, how the runs come is not known here, and the
+        estimate gives no time (the command goes on)."""
+        self.w.run()
+        example = (REGISTRY / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
+        pinned = example.replace("0" * 40, "a" * 40).replace("refs/heads/main", f"refs/heads/{self.w.published_branch}")
+        bulky = f"# {'x' * 200}\n" * (hive.WORKFLOW_BYTES // 205)  # (each under WORKFLOW_BYTES, together past CADENCE_BYTES)
+        self.caller(pinned, **{f"big{n}.yml": bulky for n in range(hive.CADENCE_BYTES // len(bulky) + 1)})
+        code, said = self.within()
+        self.assertEqual((code, said.splitlines()[1].split(", but ")[1]), (0, "the project's workflows could not be read here: its next run cannot be "
+                                                                              "foreseen"), self.err)
 
 
 class TestTheProofCheck(unittest.TestCase):

@@ -64,7 +64,7 @@ class Project:
         self.raw = {**copy.deepcopy(test_hive.CONFIG), "repo": repository}
         self.lines = ledger_lines()
         self.feed = {"generated_at": "2026-12-02T11:00:00Z"}
-        self.cadence = {"next_minutes": 20, "schedule": True}  # (how its runs come: the example caller's, hive.run_cadence)
+        self.cadence = {"next_minutes": 20, "schedule": True, "calls": True, "whole": True}  # (the example caller's: hive.run_cadence)
         self.unread = None
         self.kind = None
         self.answers = {
@@ -178,8 +178,9 @@ class TestTheChecks(Case):
             ("a judge of no kind the hive holds", {}, lambda p: setattr(p, "kind", "astrology"), ["settings", "needs"]),
             ("settings that do not load", {}, lambda p: setattr(p, "unread", "settings"), ["settings", "alive", "cadence", "needs"]),
             ("a state that cannot be reached", {}, lambda p: setattr(p, "unread", "unreachable"), ["settings", "alive", "cadence", "needs"]),
-            ("runs that come only when a person starts one", {}, lambda p: setattr(p, "cadence", {"next_minutes": None, "schedule": False}),
-             ["cadence"]),
+            ("no workflow that calls the run, and a feed three hours old", {},
+             lambda p: (setattr(p, "cadence", {"next_minutes": None, "schedule": False, "calls": False, "whole": True}),
+                        setattr(p, "feed", {"generated_at": "2026-12-02T09:00:00Z"})), ["cadence"]),
             ("a ledger health cannot read", {}, lambda p: p.lines.append({"type": "deal", "task": "toy-0001"}), ["settings", "needs"]),
             ("absent or private", {repo: (404, b"")}, None, ["repository", "license", *unread]),
             ("moved", {repo: (301, b"")}, None, ["repository", "license", *unread]),
@@ -214,9 +215,9 @@ class TestTheChecks(Case):
 
     def test_only_a_project_whose_runs_come_by_themselves_is_listed(self):
         """A volunteer who asks is dealt at a run: a project is listed while its runs come by themselves. A job of its
-        caller that asks for the next run after each run (next.yml) is enough; a schedule alone counts only where its
-        runs are seen to come (GitHub starts few of them): its feed SCHEDULED_HOURS old at most. A project whose runs
-        come only when a person starts one, or whose workflows could not be read, is not listed."""
+        caller that asks for the next run after each run (next.yml) is enough, and so is a run seen lately (its feed
+        SCHEDULED_HOURS old at most), whatever started it. A project is never dropped for a form the reader does not
+        know: it fails only where every workflow was read, none calls the hive's run, and its feed is older than that."""
         def found(change, reader=None):
             project = Project(Path(self.tmp.name) / "states")
             change(project)
@@ -224,29 +225,43 @@ class TestTheChecks(Case):
             self.assertEqual(result["listed"], not self.failed(result))
             return self.failed(result), {name: said for name, _, said in result["checks"]}["cadence"]
 
-        scheduled = {"next_minutes": None, "schedule": True}
+        def stale(cadence, written="2026-12-02T09:59:59Z"):  # (a feed past SCHEDULED_HOURS, by a second)
+            return lambda p: (setattr(p, "cadence", cadence), setattr(p, "feed", {"generated_at": written}))
+
+        none = {"next_minutes": None, "schedule": False, "calls": False, "whole": True}
         self.assertEqual(found(lambda p: None), ([], "each run asks for the next one, every 20 minutes (next.yml)"))
-        self.assertEqual(found(lambda p: setattr(p, "cadence", {"next_minutes": 180, "schedule": False})),
-                         ([], "each run asks for the next one, every 180 minutes (next.yml)"), "the chain alone, whatever its pace")
-        self.assertEqual(found(lambda p: setattr(p, "cadence", scheduled)),
-                         ([], "a schedule starts its run, and a run wrote its feed 1.0 hours ago (2 at most): no next.yml"))
-        self.assertEqual(found(lambda p: (setattr(p, "cadence", scheduled), setattr(p, "feed", {"generated_at": "2026-12-02T10:00:00Z"})))[0], [],
-                         "two hours to the second")
-        self.assertEqual(found(lambda p: (setattr(p, "cadence", scheduled), setattr(p, "feed", {"generated_at": "2026-12-02T09:59:59Z"}))),
-                         (["cadence"], "no job asks for the next run (next.yml), and the runs its schedule asks for do not come: its feed is "
-                                       "2.0 hours old (2 at most; GitHub starts few of the runs a schedule asks for)"))
-        self.assertEqual(found(lambda p: (setattr(p, "cadence", scheduled), setattr(p, "feed", None))),
-                         (["alive", "cadence"], "no job asks for the next run (next.yml), and its feed says no instant a scheduled run could "
-                                                "be seen by"))
-        self.assertEqual(found(lambda p: setattr(p, "cadence", {"next_minutes": None, "schedule": False})),
-                         (["cadence"], "no job asks for the next run after each run (next.yml), and no schedule starts its run: its runs come "
-                                       "only when a person starts one"))
-        self.assertEqual(found(lambda p: setattr(p, "cadence", None)),
-                         (["cadence"], "how its runs come could not be read from the workflows of its published branch"))
+        self.assertEqual(found(stale({**none, "next_minutes": 180, "calls": True})),
+                         ([], "each run asks for the next one, every 180 minutes (next.yml)"), "the chain alone, whatever its pace and its feed")
+        self.assertEqual(found(lambda p: setattr(p, "cadence", {**none, "schedule": True, "calls": True})),
+                         ([], "a run wrote its feed 1.0 hours ago (2 at most); a schedule starts its run"))
+        self.assertEqual(found(lambda p: setattr(p, "cadence", none)), ([], "a run wrote its feed 1.0 hours ago (2 at most)"),
+                         "runs seen lately, whatever starts them")
+        self.assertEqual(found(stale(none, "2026-12-02T10:00:00Z"))[0], [], "two hours to the second")
+        self.assertEqual(found(stale(none)), (["cadence"], "no workflow of its published branch calls the hive's run, and its feed is 2.0 hours "
+                                                           "old (2 hours at most)"))
+        self.assertEqual(found(lambda p: (setattr(p, "cadence", none), setattr(p, "feed", None))),
+                         (["alive", "cadence"], "no workflow of its published branch calls the hive's run, and its feed names no instant of a "
+                                                "run to believe (2 hours at most)"))
+        # Never dropped for a form the reader does not know: a workflow that calls the run in another form (a schedule the
+        # reader does not see, a dispatcher of the project's own), workflows not read whole, or past the reader's bounds.
+        for why, cadence, said in (
+                ("a call in a form the reader does not take apart", {**none, "calls": True},
+                 "a workflow calls the hive's run, in no form this reader takes for runs that come by themselves (next.yml), and its feed is 2.0 "
+                 "hours old: not held against it"),
+                ("a schedule, with runs not seen lately", {**none, "schedule": True, "calls": True},
+                 "a workflow calls the hive's run, in no form this reader takes for runs that come by themselves (next.yml), and its feed is 2.0 "
+                 "hours old: not held against it"),
+                ("workflow files not read", {**none, "whole": False},
+                 "its workflows could not be read whole, past this reader's bounds, and its feed is 2.0 hours old: not held against it"),
+                ("a reading cut short by its bounds", None,
+                 "its workflows could not be read whole, past this reader's bounds, and its feed is 2.0 hours old: not held against it")):
+            with self.subTest(why):
+                self.assertEqual(found(stale(cadence)), ([], said))
         two = Project(Path(self.tmp.name) / "states")
+        two.feed = {"generated_at": "2026-12-02T09:59:59Z"}
         self.assertEqual(found(lambda p: None, lambda repository: two.read(repository)[:2]),
-                         (["cadence"], "how its runs come could not be read from the workflows of its published branch"),
-                         "a reader that gives no cadence (two values): not read")
+                         ([], "its workflows could not be read whole, past this reader's bounds, and its feed is 2.0 hours old: not held against it"),
+                         "a reader that gives no cadence (two values): not known, not held against it")
 
     def test_a_runs_span_covers_every_job_of_the_run(self):
         run = (ROOT / ".github/workflows/run.yml").read_text(encoding="utf-8")
@@ -842,7 +857,8 @@ class TestTheStateReadFromGit(test_hive.Base):
         self.publish_state(self.w)
         with mock.patch.object(hive, "public_address", return_value=str(self.w.upstream)), \
                 mock.patch.object(hive, "transport", return_value={"GIT_ALLOW_PROTOCOL": "file"}):
-            self.assertEqual(listing.public_state("Bee-ruche/toy")[2], {"next_minutes": None, "schedule": False}, "no caller yet")
+            self.assertEqual(listing.public_state("Bee-ruche/toy")[2], {"next_minutes": None, "schedule": False, "calls": False, "whole": True},
+                             "no caller yet")
             # The example caller, as a project copies it onto its published branch: pinned, guarded on that branch.
             example = (ROOT / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
             caller = self.w.published / ".github/workflows/hive.yml"
@@ -852,7 +868,7 @@ class TestTheStateReadFromGit(test_hive.Base):
                             ("push", "--quiet", "origin", f"HEAD:refs/heads/{self.w.published_branch}")):
                 test_hive.leads_git(*command, cwd=self.w.published)
             read, feed, cadence = listing.public_state("Bee-ruche/toy")
-        self.assertEqual(cadence, {"next_minutes": 20, "schedule": True}, "read from the published commit, as its settings are")
+        self.assertEqual(cadence, {"next_minutes": 20, "schedule": True, "calls": True, "whole": True}, "read from the published commit, as its settings are")
         config, tasks, ledger = read[:3]
         self.assertEqual((config["repo"], config["judge"]["kind"], sorted(tasks)[:2]), ("Bee-ruche/toy", "common", ["toy-0001", "toy-0002"]))
         self.assertEqual([e["result"] for e in ledger.events if e.get("type") == "verdict"], ["accepted"])

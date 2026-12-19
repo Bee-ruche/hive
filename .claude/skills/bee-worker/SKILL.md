@@ -992,9 +992,9 @@ or checks its address. Everything above holds, with these changes, and no others
    `hive next --project <PROJECT> --state ~/.hive/state/<PROJECT> --login <LOGIN> --within 90` (and the `--tier` you
    give `ready`, if any; the local bee's launcher gives `--within` itself): beside `ASK` it prints `ESTIMATE`, what an
    ask made now may bring within those minutes, from the free tasks of your tier in the feed and the project's next
-   run, about every 20 minutes where each run asks for the next. Before you ask, tell the user in one line: likely
+   run, at the project's pace, which the `ESTIMATE` line gives. Before you ask, tell the user in one line: likely
    within N minutes, or that no time can be given (`unknown`: the wait may end with nothing). On `ESTIMATE nothing`
-   (or `nothing before <instant>`), ask nothing: tell the user that nothing can come within the 90 minutes, and when
+   (or `nothing before <instant>`), ask nothing: tell the user that no task is known to come within the 90 minutes, and when
    to paste the line again (the instant, in their own time, or another day), and stop: nothing was asked, and nothing
    costs anything. Otherwise, on `ASK`, ask even though the user's prompt states no schedule, and say nothing of the
    schedule in your final message: you wait for the deal yourself. If your tool cannot wait as point 2 says, do not
@@ -1021,8 +1021,8 @@ or checks its address. Everything above holds, with these changes, and no others
    `THEN` line, are for a worker that runs again. Once `next` no longer says that your candidate is pushed and not
    answered, look for its verdict (below), and stop there, whatever `next` says to do next (`ASK` included).
 4. **The bound.** The hive must run between your ask and the deal, and again between your candidate and its verdict.
-   Where each run asks for the next (`docs/hosting.md`, "The next run, asked for by the run"), one comes about every
-   20 minutes; elsewhere GitHub starts a project's scheduled run when it can ("GitHub starts it when it can"), often
+   Where each run asks for the next (`docs/hosting.md`, "The next run, asked for by the run"), runs come at the
+   project's pace, which the `ESTIMATE` line gives; elsewhere GitHub starts a project's scheduled run when it can ("GitHub starts it when it can"), often
    hours apart, and its lead may start one by hand. Even after a likely `ESTIMATE`, 90 minutes may pass with nothing
    (other members asked first, a run judged long). Then stop and tell the user, rather than wait on in silence:
    - **still waiting for the deal**: take the ask back (`hive ready --project <PROJECT> --login <LOGIN> --withdraw`,
