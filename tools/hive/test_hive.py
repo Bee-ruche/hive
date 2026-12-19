@@ -22924,9 +22924,9 @@ class TestWhatAReleaseCosts(unittest.TestCase):
                 *gave("toy-0010", "23:00:00", "23:59:59", "11")]
         self.assertEqual(self.standing(self.ledger(*week), "00:00:00")[1], self.at("07:59:59"), "the fifth within seven days: eight hours")
         later = self.ledger(*week, *gave("toy-0011", "01:00:00", "02:00:00", "12"))
-        self.assertEqual(self.standing(later, "02:00:01")[1], self.at("07:59:59"),
-                         "a wait, once counted, never changes: the next ending counts two (the first four are more than seven days "
-                         "before it), and its two hours end before the eight the fifth earned")
+        self.assertEqual(self.standing(later, "02:00:01")[1], self.at("18:00:00"),
+                         "past the grace, the next one doubles again, with no window: the sixth since the last acceptance, sixteen hours, "
+                         "though the first four are more than seven days before it")
         cleared = self.ledger(self.deal(1, t, "09:00:00"), self.released(1, t, "09:00:00", "10:00:00"),
                               self.deal(1, u, "10:30:00"), self.end(1, u, "10:30:00", "11:00:00"))
         self.assertEqual(self.standing(cleared, "11:00:01"), (0, None, 1), "an acceptance clears it")
@@ -23066,6 +23066,35 @@ class TestTheGrace(unittest.TestCase):
                          "a judged refusal, a candidate short of its proof and an ending at no cost add nothing: the third, eight hours")
         self.assertEqual(self.hours(["ran_out", "ran_out", None, "ran_out", "ran_out"], self.config(grace=0)), [2, 4, None, 2, 4],
                          "an acceptance starts the count again")
+
+    def kept_to(self, config, gaps, deals=12):
+        """The wait, in hours, each of `deals` deals of one account earned, each left to run out four hours after it was
+        dealt; the next dealt `gaps` hours after the wait ends (0: as soon as the wait is over)."""
+        start = hive.parse_iso(self.at("00:00:00", "01"))
+        events, earned, dealt = [], [], start
+        for number in range(deals):
+            task, ended = f"toy-{number:04d}", dealt + hive.dt.timedelta(hours=4)
+            events += [{"type": "deal", "member_id": 1, "member": "m1", "repo_id": 1001, "task": task, "at": hive.iso(dealt),
+                        "until": hive.iso(dealt + hive.dt.timedelta(hours=3)), "run": f"r{number}"},
+                       {"type": "expired", "member_id": 1, "task": task, "deal": hive.iso(dealt), "at": hive.iso(ended), "fault": False}]
+            wait = self.ledger(*events).standing(1, ended + hive.dt.timedelta(seconds=1), config)[1]
+            earned.append(round((hive.parse_iso(wait) - ended).total_seconds() / 3600))
+            dealt = hive.parse_iso(wait) + hive.dt.timedelta(hours=gaps)
+        return earned
+
+    def test_deals_left_one_after_the_other_climb_to_the_longest_wait_and_stay_while_rare_ones_stay_at_the_first(self):
+        """Whether an ending is within the grace reads the seven days up to it; past the grace, the doubling counts every
+        such ending since the last acceptance, with no window. So an account that keeps leaving its deals climbs to
+        BACKOFF_MAX_HOURS and stays there until an acceptance (a capped wait outlasts the seven days the grace reads: the
+        doubling does not start again from them), and a member whose rare mistakes are more than seven days apart stays at
+        the first wait, however many they are."""
+        self.assertEqual(self.kept_to(self.config(), 0), [2, 2, 2, 4, 8, 16, 32, 64, 128, 168, 168, 168],
+                         "one after the other: past the grace, doubled to the longest wait, and kept there")
+        self.assertEqual(self.kept_to(self.config(grace=0), 0, 10), [2, 4, 8, 16, 32, 64, 128, 168, 168, 168])
+        self.assertEqual(self.kept_to(self.config(), 8 * 24, 8), [2] * 8, "eight days apart: the first wait each time")
+        self.assertEqual(self.kept_to(self.config(grace=0), 8 * 24, 6), [2] * 6, "even with a grace of 0")
+        self.assertEqual(self.hours(["ran_out"] * 4 + [None] + ["ran_out"] * 4, self.config())[-4:], [2, 2, 2, 4],
+                         "an acceptance starts both counts again")
 
     def test_a_copy_on_the_same_task_keeps_no_grace(self):
         self.assertEqual(self.hours(["copied"] * 4, self.config()), [2, 4, 8, 16], "doubled from the second, whatever the grace")

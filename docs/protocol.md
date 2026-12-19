@@ -503,17 +503,18 @@ counts until it is accepted.)
 **The grace** (a count of endings, not the deal's hour of grace, `grace_hours`). A deal given back, a deal left to run
 out and a candidate refused before the judge could examine it (`judge_failed` and `push_refused` among them) are
 endings a member may well make by an honest mistake: a machine that cannot run the sandbox, a path outside the task's
-files, a deal that took longer than it seemed. They are counted together, those since the member's last accepted
-candidate that ended within the seven days up to each, as the ledger dates them: the first `members.grace` of them
-(3 by default, from 0 to 10) cost two hours each, and each later one doubles the wait (four hours, then eight, ...),
-seven days at most. At 0, as at 1, the first costs two hours
-and each later one doubles it. A copy of refused work on the same task (`copied`) is counted with them and has no
-grace: two hours, doubled at each such ending counted before it. Endings more than seven days before one are not
-counted for it, nor anything before the member's last accepted candidate; a wait, once counted, never changes; and an
-acceptance clears every wait, and nothing else does. So an account that takes tasks and leaves them, or sends what is
-refused before the judge, waits longer and longer while such endings pile up within seven days (once the oldest of
-them are more than seven days old, the count is smaller again), and one honest mistake costs no more than a judged
-refusal. The
+files, a deal that took longer than it seemed. They are counted together, since the member's last accepted
+candidate, each at its own instant as the ledger dates it. An ending is **within the grace** while those that ended
+within the seven days up to it are `members.grace` at most (3 by default, from 0 to 10), and none before it since the
+last accepted candidate went past: it costs two hours, as a judged refusal does. From the first ending past the grace
+on, until an accepted candidate, each such ending doubles the wait, counted over every one of them since that
+acceptance, with no window: with the default grace, the fourth costs four hours, the fifth eight, ..., seven days at
+most. At 0, as at 1, the first costs two hours and each later one doubles it. So a member whose rare mistakes are
+more than seven days apart stays at two hours, however many they are, and an account that keeps taking tasks and
+leaving them, or sending what is refused before the judge, climbs to seven days and stays there until an accepted
+candidate. A copy of refused work on the same task (`copied`) is counted with them and has no grace: two hours,
+doubled at each such ending counted before it. Nothing before the member's last accepted candidate is counted; a
+wait, once counted, never changes; and an acceptance clears every wait and both counts, and nothing else does. The
 grace rations no rule but the wait: the judge, the copy rule, the forbidden forms and the sandbox hold every
 candidate from its first try.
 

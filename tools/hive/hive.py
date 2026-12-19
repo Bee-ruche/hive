@@ -272,11 +272,12 @@ VOID_MEMORY_DAYS = 7  # how long a promised push the hive gave up on is still lo
 UNREAD_HOURS = 24  # a deal whose member's fork could not be read for this long after its time is closed, at no cost to the member
 BACKOFF_MAX_HOURS = 7 * 24
 # THE GRACE (Ledger.standing): the endings a member may well have made by an honest mistake (a release, a candidate
-# refused before the judge, a deal left to run out: GRACED) are counted together, since its last acceptance and within
-# the ESCALATION_DAYS up to each of them; the first members.grace of them cost the first wait, each later one doubles it.
+# refused before the judge, a deal left to run out: GRACED) are counted together, since its last acceptance: while those
+# of the ESCALATION_DAYS up to one are members.grace at most, and none went past before, it costs the first wait; past
+# it, until an acceptance, the first wait doubles at each of them since the last acceptance, with no window.
 FLAT_ENDINGS = 3  # members.grace's default: the count of graced endings that still cost the first wait alone
 GRACE_MOST = 10  # the most members.grace may be: ten endings a week at the first wait outlast any honest first stumbles
-ESCALATION_DAYS = 7  # how far back from an ending the graced endings and the copies are counted (Ledger.standing)
+ESCALATION_DAYS = 7  # how far back from an ending the graced endings and the copies are counted for its grace (Ledger.standing)
 # THE TIGHTENING (grace_spans): once, within TIGHTEN_HOURS, TIGHTEN_ACCOUNTS distinct accounts with no acceptance on
 # the project (none the file trusts) each made TIGHTEN_ENDINGS graced endings at least, the grace of every account with
 # no acceptance is 0, until TIGHTEN_DAYS after the last instant it held so. Read from the ledger alone, at each instant.
@@ -2105,19 +2106,21 @@ class Ledger:
             earlier than a deal left to run out would), a candidate refused before the judge could examine it (a
             structural rule, no merge, no change, three failures of its own judge_failed, three pushes the project's
             repository declined push_refused), and a deal that ran out with no candidate. They are counted together,
-            with the copies below, those since the member's last acceptance that ended within the ESCALATION_DAYS up to
-            each (counted at the ending, so that its wait never changes afterwards): the first members.grace of them
-            (FLAT_ENDINGS by default; 0 counts as 1) cost the first wait, as a judged refusal does, and each later one
-            doubles it (4 hours, then 8, ...), BACKOFF_MAX_HOURS at most: an account that takes tasks and leaves them is
-            dealt fewer and fewer. A judged refusal adds nothing to that count: it is ordinary iteration, and costs the
-            first wait alone. Endings older than ESCALATION_DAYS before an ending are not counted, so that the rule never
-            weighs an old ledger's history. While the grace is tightened (grace_spans, read at the ending's own
-            instant), an account with no acceptance on the project dated at or before the ending has a grace of 0; one
-            with an acceptance keeps the project's;
+            with the copies below, since the member's last acceptance, each at the ending itself (so that its wait never
+            changes afterwards). THE GRACE: while those that ended within the ESCALATION_DAYS up to an ending are
+            members.grace at most (FLAT_ENDINGS by default; 0 counts as 1), and none before it since the last
+            acceptance went past that, the ending costs the first wait, as a judged refusal does: a member whose rare
+            mistakes are more than ESCALATION_DAYS apart stays at it. PAST IT: from the first ending that goes past, and
+            for every such ending after it until an acceptance, the first wait doubled at each of them since the last
+            acceptance beyond the grace, with no window (4 hours, then 8, ...), BACKOFF_MAX_HOURS at most: an account
+            that keeps taking tasks and leaving them climbs to the longest wait and stays there. A judged refusal adds
+            nothing to the count: it is ordinary iteration, and costs the first wait alone. While the grace is tightened
+            (grace_spans, read at the ending's own instant), an account with no acceptance on the project dated at or
+            before the ending has a grace of 0; one with an acceptance keeps the project's;
           - a candidate that makes its task's files what another member's refused candidate made them on the same task
-            (COPIED_REASONS) is counted with them and keeps no grace: the first wait, doubled at each ending counted
-            before it; but a copy of work refused on another task of its family (NO_WAIT_REASONS) costs no wait, as a
-            candidate short of its proof alone does.
+            (COPIED_REASONS) is counted with them and keeps no grace (a grace of 1 for it): the first wait, doubled at
+            each ending counted before it; but a copy of work refused on another task of its family (NO_WAIT_REASONS)
+            costs no wait, as a candidate short of its proof alone does.
           What the hive's own side caused (a task closed meanwhile, a candidate it could not answer, a fork it could
           not read) costs nothing. Neither does a probe's answer (probe_answer), which earns nothing either: it is
           left out of the class as those are, and it stays a deal of the day.
@@ -2150,21 +2153,25 @@ class Ledger:
                              else "fault" if e.get("reason") in HIVE_SIDE_REASONS else "copied" if e.get("reason") in COPIED_REASONS
                              else "graced"))
         grace, spans = grace_of(config), self.grace_spans(config)
-        judged, counted_at, waits = None, [], []
+        judged, counted_at, waits, past = None, [], [], False
         for at, kind in ends:
             if kind == "accepted":  # (it clears every wait, and the count starts again)
-                judged, counted_at, waits = None, [], []
+                judged, counted_at, waits, past = None, [], [], False
             elif kind == "judged":  # (a judged refusal: the first wait, never doubled)
                 judged = at
             elif kind in ("graced", "copied"):
-                # Counted once, at the ending itself: the graced endings and the copies of the ESCALATION_DAYS up to it (the
-                # ledger's instants, compared as it writes them), so that the wait it earned never changes afterwards.
+                # Counted once, at the ending itself (the ledger's instants, compared as it writes them), so that the wait it
+                # earned never changes afterwards. Within the grace: the graced endings and the copies of the ESCALATION_DAYS
+                # up to it are `free` at most, and none before it since the last acceptance went past. Past it, from then
+                # on until an acceptance: the first wait doubled at each such ending since the last acceptance, beyond `free`.
                 counted_at.append(at)
                 since = iso(parse_iso(at) - dt.timedelta(days=ESCALATION_DAYS))
-                count = sum(1 for other in counted_at if isinstance(other, str) and other >= since)
+                recent = sum(1 for other in counted_at if isinstance(other, str) and other >= since)
                 newcomer = first is None or first > at
                 free = 1 if kind == "copied" else max(1, 0 if newcomer and tightened(spans, at) else grace)
-                hours = min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(max(0, count - free), 20))
+                past = past or recent > free
+                doubled = max(0, len(counted_at) - free) if past else 0
+                hours = min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(doubled, 20))
                 waits.append(parse_iso(at) + dt.timedelta(hours=hours))
         if judged:
             waits.append(parse_iso(judged) + dt.timedelta(hours=config["backoff_hours"]))
