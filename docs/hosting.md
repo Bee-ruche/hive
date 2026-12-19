@@ -493,7 +493,9 @@ answers as. Its open pull requests are
 asked into any branch: while another of the branch `publish/<sha>` is open (into another branch, at another
 commit, or another account's), nothing is merged or opened (`PERSON … state=foreign`, that pull request named by its number alone): a person
 looks at it, and closes it for the routine to go on. So too with the published branch brought to the hive's: one open
-from the published branch, or from `hive-pr/sync`, that another account opened is `PERSON sync … state=foreign`. A merge
+from the published branch, or from `hive-pr/sync`, that another account opened is `PERSON sync … state=foreign`. Such a
+stop holds, call after call, until that pull request is closed or merged: by the person, or another account with write
+access to the project (its author may close it too); the routine never closes it itself. A merge
 commit's title and message are the script's own, never a pull request's. It prints one line, `<WORD> <publish|sync> name=value…: what next`, and ends with 0
 (`OPENED`, `MERGED`, `DONE`), 10 (`READY`: call again with `--merge`; `PERSON`: why in `state=`), 11 (`WAIT`: checks
 running, mergeability not computed, the window closed) or 2 (`REFUSED`, `CANNOT`). The branches it makes and deletes
