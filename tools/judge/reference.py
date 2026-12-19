@@ -650,6 +650,7 @@ def read_manifest(tip):
 
 def judge(args, work):
     """One judgement, step by step (docs/reference-judge.md). Returns the report's figures; Refusal: code 1; JudgeError: code 2."""
+    container.new_judgement()  # (its host name, the same in every container of it)
     STATE["step"] = 1
     manifest = read_manifest(args.tip)
     SHARED[:] = shared_with_skeleton(manifest)

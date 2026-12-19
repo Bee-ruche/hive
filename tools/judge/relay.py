@@ -628,7 +628,7 @@ class Judgement:
             self.launcher_in(os.path.join(root, "chrono"))
             keep_file(os.path.join(root, "program"), "run", program, executable=True)
             keep_file(os.path.join(root, "in"), name, given)
-            for file, text in container.etc_texts(container.hostname()).items():  # (its own host name: Docker.launch reads it there)
+            for file, text in container.etc_texts().items():  # (the judgement's host name, as Docker.launch gives it)
                 keep_file(os.path.join(root, "etc"), file, text.encode("ascii"))
             container.open_folder(os.path.join(root, "out"))
             container.fixed_times(root)  # (access and modification times; the others are the kernel's, and the gate lets no call read any)
@@ -665,6 +665,7 @@ def seconds_of(*measurements):
 
 def judge(args, work):
     """One judgement, step by step (docs/relay-judge.md). Returns the report's figures; Refusal: code 1; JudgeError: code 2."""
+    container.new_judgement()  # (its host name, the same in every container of it)
     STATE["step"], STATE["tip_retried"] = 1, 0
     manifest = read_manifest(args.tip)
     if any(not isinstance(path, str) or not PATH.fullmatch(path.rstrip("/")) or not under(path.rstrip("/"), manifest["program"])
