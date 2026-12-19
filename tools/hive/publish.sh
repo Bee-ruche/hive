@@ -199,12 +199,13 @@ EOF
   # own events'), the latest of each workflow: never the hive's own runs, which name the published tip too, nor a run
   # another account's pull request started at the same commit. The published branch brought to the hive's asks none
   # (CHECKED 0): its commits already passed the published branch's rules.
-  # Asked by its branch, 100 a page, five pages at most: what others add at the same commit is paged past, never counted
-  # (only its own runs decide).
+  # Asked by its branch and that account (GitHub lists that account's runs alone: no other account's run fills a page),
+  # 100 a page, five pages at most: what else that account has at the same commit is paged past, never counted (only its
+  # own runs decide), and the fifth page full is a person's (checks-many).
   mine="" full=1
   if [ "$checked" != 0 ]; then
     for page in 1 2 3 4 5; do
-      ask got checks "repos/$project/actions/runs?head_sha=$head&event=pull_request&branch=publish/$head&per_page=100&page=$page" \
+      ask got checks "repos/$project/actions/runs?head_sha=$head&event=pull_request&branch=publish/$head&actor=$login&per_page=100&page=$page" \
         "(.workflow_runs | length | tostring), (.workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == \"$lower\" and .head_branch == \"publish/$head\" and ((.actor.login // \"\") | ascii_downcase) == \"$me\" and any(.pull_requests[]?; .number == $pr)) | \"\(.workflow_id) \(.run_number) \(.status) \(.conclusion // \"none\")\")"
       listed="${got%%$'\n'*}"
       [[ "$listed" =~ ^[0-9]{1,3}$ ]] || line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2

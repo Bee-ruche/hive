@@ -16123,7 +16123,7 @@ def due_askable(project):
     name = re.escape(project)
     value = r"[A-Za-z0-9._/%-]+"  # (no count above 255: the tick's bash on Windows takes none; the whole is 2000 at most)
     return re.compile(rf"(?=[\s\S]{{1,2000}}\Z)(?![\s\S]*:(?:owner|repo|branch)(?![A-Za-z0-9_]))repos/{name}/(?:actions/runs/[0-9]{{1,20}}/jobs\?per_page=100|pulls/[0-9]{{1,10}}"
-                      rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&per_page=100&page=[0-9]{{1,2}}"
+                      rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&actor=[A-Za-z0-9-]{{1,39}}&per_page=100&page=[0-9]{{1,2}}"
                       rf"|actions/workflows/[A-Za-z0-9._-]{{1,100}}(?:/runs\?branch={value}&per_page=[0-9]{{1,3}})?"
                       rf"|pulls\?state=open(?:&base={value})?&head=[A-Za-z0-9._/%:-]+&per_page=100"
                       rf"|activity\?(?:activity_type=force_push(?:&ref={value})?|actor=github-actions%5Bbot%5D(?:&activity_type=branch_creation|&ref={value})?)"
@@ -16362,10 +16362,12 @@ def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at,
         return "DUE", "person"
     runs = []
     if checked:
-        listed, full = [], True
-        for page in range(1, DUE_RUN_PAGES + 1):  # (by its branch, 100 a page: what strangers add at the same commit is paged past)
+        # (by its branch and its account, 100 a page: GitHub lists that account's runs alone, no other account's run fills a
+        # page, and what else that account has at the same commit is paged past; no account, no run asked)
+        listed, full = [], isinstance(actor, str) and bool(DUE_LOGIN.match(actor))
+        for page in range(1, DUE_RUN_PAGES + 1) if full else ():
             how, checks = due_api(asked, f"repos/{project}/actions/runs?head_sha={head}&event=pull_request&branch="
-                                         f"{urllib.parse.quote(ref or '', safe='/')}&per_page=100&page={page}", use_gh)
+                                         f"{urllib.parse.quote(ref or '', safe='/')}&actor={actor}&per_page=100&page={page}", use_gh)
             got = checks.get("workflow_runs") if how == "ok" and isinstance(checks, dict) else None
             if not isinstance(got, list) or not all(isinstance(run, dict) for run in got):
                 out.say("CANNOT", "github", [("asked", "checks"), ("pr", pr), ("answer", how)], "its checks could not be read: come back at the next tick")

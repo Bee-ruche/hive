@@ -369,10 +369,11 @@ its head and its base (the published branch into the hive's), so that no pull re
 listed, however many are open; and, for each, its state and its checks: the workflow runs this pull request started on its
 head commit (event `pull_request`, from the project's own repository and branch, naming this pull request, started by
 the account the routine publishes as), asked by
-its branch, 100 a page, five pages at most, the latest of each workflow: never the hive's own runs, which name the
-published branch's tip too, nor a run another account's pull request started at the same commit, which are paged
-past and never counted (the fifth page full, whatever it holds: `state=checks-many`, a person's, as its own runs may
-go on beyond it). A check is proven only
+its branch and that account (GitHub lists that account's runs alone, so no other account's run fills a page), 100 a
+page, five pages at most, the latest of each workflow: never the hive's own runs, which name the
+published branch's tip too, nor a run another account's pull request started at the same commit; what else that
+account has at the same commit is paged past and never counted (the fifth page full, whatever it holds:
+`state=checks-many`, a person's, as its own runs may go on beyond it). A check is proven only
 where the published branch's ruleset requires it: GitHub's « mergeable » holds it there. The published branch brought
 to the hive's asks no check, as its commits already passed the published branch's rules; the workflow's state is
 asked only when the feed looks stale. And six pages of GitHub's activity of the repository over the last seven days
@@ -472,8 +473,9 @@ whose files cannot all be listed (more than 100: a first large publication is a 
 `pull_request`, from the project's own repository and branch `publish/<sha>`, naming this pull request, started by the
 account `gh` answers as, its own; the latest of
 each workflow; never the hive's own runs, which name the published tip too, nor a run another account's pull request started
-at the same commit; asked by its branch, 100 a page, five pages at most, others' runs paged past and never
-counted; the fifth page full, whatever it holds, is `state=checks-many`) is over and none failed, at least one; a check
+at the same commit; asked by its branch and that account, whose runs alone GitHub then lists, 100 a page, five pages
+at most, what else that account has at the same commit paged past and never counted; the fifth page full, whatever it
+holds, is `state=checks-many`) is over and none failed, at least one; a check
 is proven only where the published branch's ruleset requires it; GitHub's « mergeable » then holds the published branch's required checks, where its ruleset
 requires them (section 6 of the architect's guide), as it should. The published branch brought to the hive's asks no
 check: its commits already passed the published branch's rules.

@@ -115,7 +115,7 @@ askable() {  # askable PROJECT PATH: status 0 when PATH is a question due asks o
   [ "${#2}" -le 2000 ] || return 1
   # (gh fills :owner, :repo and :branch, ended by a character that is not a word's, from the folder it runs in: never in a question)
   [[ ! "$2" =~ :(owner|repo|branch)($|[^A-Za-z0-9_]) ]] || return 1
-  [[ "$2" =~ ^repos/$name/(actions/runs/[0-9]{1,20}/jobs\?per_page=100|pulls/[0-9]{1,10}|actions/runs\?head_sha=[0-9a-f]{40}\&event=pull_request\&branch=$value\&per_page=100\&page=[0-9]{1,2}|actions/workflows/[A-Za-z0-9._-]{1,100}(/runs\?branch=$value\&per_page=[0-9]{1,3})?|pulls\?state=open(\&base=$value)?\&head=[A-Za-z0-9._/%:-]+\&per_page=100|activity\?(activity_type=force_push(\&ref=$value)?|actor=github-actions%5Bbot%5D(\&activity_type=branch_creation|\&ref=$value)?)\&time_period=week\&per_page=100)$ ]]
+  [[ "$2" =~ ^repos/$name/(actions/runs/[0-9]{1,20}/jobs\?per_page=100|pulls/[0-9]{1,10}|actions/runs\?head_sha=[0-9a-f]{40}\&event=pull_request\&branch=$value\&actor=[A-Za-z0-9-]{1,39}\&per_page=100\&page=[0-9]{1,2}|actions/workflows/[A-Za-z0-9._-]{1,100}(/runs\?branch=$value\&per_page=[0-9]{1,3})?|pulls\?state=open(\&base=$value)?\&head=[A-Za-z0-9._/%:-]+\&per_page=100|activity\?(activity_type=force_push(\&ref=$value)?|actor=github-actions%5Bbot%5D(\&activity_type=branch_creation|\&ref=$value)?)\&time_period=week\&per_page=100)$ ]]
 }
 
 sha256_of() {  # sha256_of TEXT: its SHA-256 (sha256sum, or shasum on macOS)
