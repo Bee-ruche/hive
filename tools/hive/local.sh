@@ -185,10 +185,15 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
   # With WITHIN_DISK, the name of a function that prints the kibibytes free on the disk the command writes to: killed too
   # once it has taken more than SANDBOX_WRITE_KB of that disk since it started, or left less than SANDBOX_FREE_KB free
   # (looked at every SANDBOX_LOOK seconds, as disk_watch looks at the sandbox's), « <first> <then> » written to DISK_PAST
-  # first (disk_past). A disk whose room cannot be read is not watched.
+  # first (disk_past). A disk whose room cannot be read before the command runs: the command is not run, « unread »
+  # written to DISK_PAST (disk_unread says so), code 125. (Stopped rather than run unwatched: what the command would
+  # write could fill the volunteer's disk, which harms their machine beyond the hive's work; a stop costs one step.)
   local seconds="$1" input="$2" pid dog code guard="" first="" measure="${WITHIN_DISK:-}" WITHIN_DISK="" i=0
   shift 2
-  [ -z "$measure" ] || { first=$("$measure"); [[ $first =~ ^[0-9]+$ ]] || first=""; }
+  if [ -n "$measure" ]; then
+    first=$("$measure")
+    [[ $first =~ ^[0-9]+$ ]] || { printf 'unread\n' > "$DISK_PAST"; return 125; }
+  fi
   ( [ -z "$GIT_MEMORY_KB" ] || ulimit -v "$GIT_MEMORY_KB" 2>/dev/null; exec "$@" ) < "$input" &
   pid=$!
   # The watchdog holds none of the command's outputs (a reader of them would wait for it), and takes its sleep away with
@@ -227,6 +232,10 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
 DISK_PAST=""  # what a disk's watcher of within found (« <first> <then> » past its bound), a file of this run's own: disk_past
 disk_past() {  # DISK_PAST made, or emptied, before a command within watches the disk of
   if [ -z "$DISK_PAST" ]; then DISK_PAST=$(mktemp "$HIVE/.disk.XXXXXX") || die "no room under $HIVE"; else : > "$DISK_PAST" || die "no room under $HIVE"; fi
+}
+disk_unread() {  # <what was not run> <the disk it writes to>: a stop, if within could not read the room free on that disk
+  [ "$(head -c 6 "$DISK_PAST" 2>/dev/null)" != unread ] \
+    || die "the room free on $2 could not be read, so $1 was not run: nothing is run here that its bound on that disk does not hold. Tell the user"
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -822,6 +831,7 @@ store_fetch() {  # <git fetch's words…>: a fetch into the store, git's own lin
   local code
   store_git_within /dev/null fetch "$@" >/dev/null 2>&1
   code=$?
+  disk_unread "the fetch into this launcher's store" "the disk that holds ~/.hive/push"
   [ ! -s "$DISK_PAST" ] \
     || die "a fetch into this launcher's store (~/.hive/push) took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds it, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: nothing was pushed or run. Tell the user: a project that large cannot be worked this way today"
   return "$code"
@@ -846,6 +856,7 @@ IMAGE="hive-tool:$DOCKERFILE_ID"
 BUILD_OUT="" BUILD_KEPT=""  # the build's temporaries, removed as the launcher leaves, whatever happened
 BUILD_ENV=()  # what a build runs with beyond the caller's environment (a project's build: build_settings)
 BUILD_DISK=""  # a project's own build: the function that reads the room free on Docker's disk (docker_free)
+BUILD_AFTER=""  # a project's own build: the function run once it has ended, whatever its end (project_built)
 build_or_say() {  # <log's name> <what is built> <its standard input> <docker build's words…>: the build (BuildKit, its
   # output plain), bounded in time (BUILD_SECONDS: past it, the client is stopped, and BuildKit drops the build with
   # it), its output kept aside, 16 MB at most (a project's own build is the project's text); on a failure, its last 30
@@ -864,8 +875,10 @@ build_or_say() {  # <log's name> <what is built> <its standard input> <docker bu
   GIT_MEMORY_KB="" WITHIN_DISK="$BUILD_DISK" within "$BUILD_SECONDS" "$input" env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} DOCKER_BUILDKIT=1 BUILDKIT_PROGRESS=plain \
     "$DOCKER" build --progress=plain "$@" 2>&1 | head -c 16000000 > "$BUILD_OUT"
   code=${PIPESTATUS[0]}
+  [ -z "$BUILD_AFTER" ] || "$BUILD_AFTER"
   if [ -n "$BUILD_DISK" ] && [ -s "$DISK_PAST" ]; then
     rm -f "$BUILD_OUT"; BUILD_OUT=""
+    disk_unread "Docker's build of $what" "the disk that holds Docker's images"
     die "Docker's build of $what took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds Docker's images, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: nothing was started. Tell the user: a project whose image needs more cannot be worked this way today"
   fi
   if [ "$code" -eq 0 ]; then rm -f "$BUILD_OUT"; BUILD_OUT=""; return 0; fi
@@ -952,6 +965,13 @@ builder_trim() {  # after a project's build: buildx prune --max-used-space (--ke
         --keep-storage "$BUILDER_CACHE" >/dev/null 2>&1 ;;
   esac
   return 0
+}
+project_built() {  # once a project's build has ended, well or not (BUILD_AFTER): its watcher gone, this install's older
+  # images of the project's sandbox removed, the builder's cache trimmed (a build that fails, over and over, leaves its
+  # cache all the same)
+  disk_watcher_down
+  prune_sandbox_images
+  builder_trim
 }
 builder_unbounded() {  # <what buildx inspect said>: true if its driver's options hold no bound at all (none of memory,
   # memory-swap, cpu-period, cpu-quota), as an older launcher made it; bounds of other values are another launcher's
@@ -1066,12 +1086,14 @@ builder_driver() {  # <what buildx inspect said>: a stop if the builder is not o
 # it (Docker's data root, in the virtual machine of Docker Desktop) is read through a container of the tool's image,
 # with no network, which sleeps for the build's bound and a while more (removed once it ends, after the build, and as the
 # launcher leaves): the room free on its own root, which lies on that disk.
-disk_watcher_up() {
+disk_watcher_up() {  # DISK_WATCHER, its name, once Docker said it runs; none else (then Docker's disk cannot be read, and the
+  # build is not run: within): a name Docker refused, another's maybe, is never this run's to remove
+  local name
   sweep_left  # (and those a killed launcher left, its watcher among them)
-  DISK_WATCHER="hive-disk-$$-$RANDOM"
-  docker_said run -d --init --rm --name "$DISK_WATCHER" --label hive.role=disk --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL \
+  name="hive-disk-$$-$RANDOM"
+  docker_said run -d --init --rm --name "$name" --label hive.role=disk --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL \
     --security-opt no-new-privileges --pids-limit 16 --cpus 1 --memory 64m --memory-swap 64m --pull never --network none --user 65534:65534 -w /tmp \
-    "$IMAGE" sleep "$((BUILD_SECONDS + 600))" > /dev/null
+    "$IMAGE" sleep "$((BUILD_SECONDS + 600))" > /dev/null && DISK_WATCHER="$name"
   return 0
 }
 disk_watcher_down() {
@@ -1080,6 +1102,7 @@ disk_watcher_down() {
 }
 docker_free() {  # the kibibytes free on Docker's disk, as the watcher reads it; nothing if it cannot say
   local said
+  [ -n "$DISK_WATCHER" ] || return 0
   said=$(docker_said exec "$DISK_WATCHER" stat -f -c '%a %S' /) || return 0
   [[ $said =~ ^([0-9]{1,12})\ ([0-9]{1,6})$ ]] && printf '%s\n' $(( BASH_REMATCH[1] * BASH_REMATCH[2] / 1024 ))
   return 0
@@ -1498,6 +1521,7 @@ take_state() {
       fi && python3 -I -c "$2"' sh "$PROJECT_URL" "$STATE_ASIDE_PY")
   code=$?
   [ "$code" -ne 0 ] || REFRESHER=""  # (ended well: --rm removed it)
+  disk_unread "the fetch of the project's state" "the disk that holds ~/.hive"
   [ ! -s "$DISK_PAST" ] || die "taking the project's state took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds ~/.hive, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: read nothing of $STATE, and tell the user"
   [ "$code" -eq 0 ] \
     || die "the project's state could not be taken from $PROJECT_URL: run the command again; if it fails again, stop and tell the user (the project's repository may have no branch hive-state yet, or GitHub may not answer)"
@@ -2335,7 +2359,8 @@ sandbox_run() {  # <docker create's words…>: the container SANDBOXING created 
 # it): once the command has taken more than SANDBOX_WRITE_KB of it since it started, or left less than SANDBOX_FREE_KB
 # free, its container is removed by its name, as the watchdog removes it, and one line says so. (A bound between two
 # looks, not a quota: what is written faster than that passes it by as much. Anything else written to that disk
-# meanwhile counts too. A disk whose room cannot be read is not watched.)
+# meanwhile counts too. A disk whose room cannot be read before the command runs: no command is run, as within runs
+# none; one that stops answering meanwhile is no longer watched.)
 SANDBOX_WRITE_KB=8388608   # 8 GiB
 SANDBOX_FREE_KB=1048576    # 1 GiB
 SANDBOX_LOOK=5
@@ -2356,7 +2381,8 @@ disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watche
   local first
   DISK_FILE="$CONTEXT_DIR/disk"
   rm -f "$DISK_FILE"
-  first=$(free_kb "$CLONE")
+  first="${CLONE_FREE_KB:-}"  # (read before the container was made, the run's first look; else now)
+  [[ $first =~ ^[0-9]+$ ]] || first=$(free_kb "$CLONE")
   [[ $first =~ ^[0-9]+$ ]] || return 0
   # (As the watchdog: it holds none of the client's outputs, takes its sleep away with it when it is stopped, outlives a
   # launcher killed with no trap run, and ends with the sandbox's bound.)
@@ -2727,6 +2753,7 @@ case "$COMMAND" in
       --mount "type=bind,source=$(host_path "$CLONING_SOURCE"),target=/work" "$IMAGE" \
       git -c core.hooksPath=/dev/null clone --quiet --no-recurse-submodules --template= "$FORK_URL" /work >/dev/null
     code=$?
+    disk_unread "the clone of the fork" "the disk that holds ~/.hive"
     [ ! -s "$DISK_PAST" ] \
       || die "the clone of the fork took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds ~/.hive, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: the project cannot be worked this way. Tell the user"
     [ "$code" -eq 0 ] \
@@ -2959,15 +2986,13 @@ case "$COMMAND" in
       project_builder
       # (--load: the image goes from the launcher's own builder into Docker's own store, where the sandbox runs it. Its
       # labels name it as this install's, of this project: prune_sandbox_images. Docker's disk is watched as it builds.)
+      # (After the build, whether it ended well or not: a build that fails, again and again, leaves its cache all the same.)
       disk_watcher_up
-      BUILD_DISK=docker_free
+      BUILD_DISK=docker_free BUILD_AFTER=project_built
       build_or_say "build-sandbox-$(lower "$OWNER")__$(lower "$NAME").log" "the project's sandbox's image (bee/sandbox/Dockerfile)" /dev/null \
         --builder "$PROJECT_BUILDER" --load -t "$SANDBOX_IMAGE" --label hive.image=sandbox --label "hive.image.project=$(lower "$OWNER/$NAME")" \
         --label "hive.image.install=$INSTALL_TOKEN" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
-      BUILD_DISK=""
-      disk_watcher_down
-      prune_sandbox_images
-      builder_trim
+      BUILD_DISK="" BUILD_AFTER=""
     fi
     # The image's own settings are the project's text too: a VOLUME it declares (or takes from its base) would have
     # Docker give the container a place of its own to write there, outside every bound of the sandbox, its read-only
@@ -3025,6 +3050,9 @@ case "$COMMAND" in
     install_token
     remove_project_sandboxes
     sandboxing="hive-sandbox-$$-$RANDOM"
+    CLONE_FREE_KB=$(free_kb "$CLONE")  # (read once: the first look of disk_watch)
+    [[ $CLONE_FREE_KB =~ ^[0-9]+$ ]] \
+      || die "the room free on the disk that holds the clone could not be read, so the sandbox's command was not run: nothing is run here that its bound on that disk does not hold. Tell the user"
     # (--entrypoint sh: the image's own ENTRYPOINT, if any, never stands in front of the deadline's shell. Its /tmp holds
     # 1 GiB at most, within its memory.)
     RUN=(create "${LIMITS[@]}" --network none --label hive.role=sandbox --label "hive.project=$OWNER/$NAME" --label "hive.install=$INSTALL_TOKEN" --user "$user" \

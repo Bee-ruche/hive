@@ -145,9 +145,12 @@ cat > "$T/bin/cygpath" <<'STUBS'
 STUBS
 # The room free on a file system as the case says (STUB_DF_FREE: the kibibytes of the first answer, then of every
 # later one, for each place asked about: df-calls.<its cksum>), as GNU stat -f -c '%a %S' says it (blocks free, and
-# their size: 2048 bytes here); else stat itself.
+# their size: 2048 bytes here); none, for a place that begins with STUB_DF_FAIL; else stat itself.
 cat > "$T/bin/stat" <<STUBS
 #!/usr/bin/env bash
+if [ -n "\${STUB_DF_FAIL:-}" ] && [ "\$1 \$2 \$3" = "-f -c %a %S" ]; then
+  case "\$4" in "\$STUB_DF_FAIL"*) echo "stat: cannot read file system information" >&2; exit 1 ;; esac
+fi
 if [ -n "\${STUB_DF_FREE:-}" ] && [ "\$1 \$2 \$3" = "-f -c %a %S" ]; then
   f="\$STUB_DIR/df-calls.\$(printf '%s' "\$4" | cksum | cut -d' ' -f1)"
   n=\$(cat "\$f" 2>/dev/null || echo 0); echo \$((n + 1)) > "\$f"
@@ -269,7 +272,7 @@ case "${1:-}" in
   # (The room free on Docker's disk, read through the watcher of a project's build as STUB_DOCKER_FREE says, as
   # STUB_DF_FREE says it for stat: the kibibytes of the first answer, then of every later one; blocks of 4096 bytes.)
   exec) if [ "${2#hive-disk-}" != "${2:-}" ]; then
-          [ -n "${STUB_DOCKER_FREE:-}" ] || exit 0
+          [ -n "${STUB_DOCKER_FREE:-}" ] || { echo "25000000 4096"; exit 0; }  # (100 GB free, when the case says nothing)
           n=$(cat "$S/docker-df-calls" 2>/dev/null || echo 0); echo $((n + 1)) > "$S/docker-df-calls"
           set -- $STUB_DOCKER_FREE; [ "$n" -eq 0 ] || shift
           echo "$(($1 / 4)) 4096"; exit 0
@@ -476,6 +479,8 @@ case "$role" in
     exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" ;;
   # (The clone: a .git holding its index written where /work is mounted, as a finished clone holds it; or a clone that
   # runs on, STUB_CLONE_SLEEP, its process id said.)
+  # (The watcher of Docker's disk: one Docker will not start, STUB_DISK_RUN_FAIL.)
+  disk) [ -z "${STUB_DISK_RUN_FAIL:-}" ] || { echo "docker: Error response from daemon: Conflict." >&2; exit 125; }; exit 0 ;;
   clone) [ -z "${STUB_CLONE_SLEEP:-}" ] || { echo $$ > "$S/in-clone"; exec sleep "$STUB_CLONE_SLEEP"; }
          work=$(source_of /work); mkdir -p "$work/.git" && echo "ref: refs/heads/main" > "$work/.git/HEAD" && : > "$work/.git/index"; exit 0 ;;
   links)
@@ -3044,6 +3049,30 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_BUILDX_OLD_PRUNE=1 launch "${SANDBOX[@]}"
 check "the project's build: a buildx with no --max-used-space trims the cache with --keep-storage, and the run goes on" eval \
   '[ "$CODE" -eq 0 ] && grep -qx "buildx prune --builder hive-project-builder --force --keep-storage 10g" "$STUB_DIR/calls" && ran sandbox'
+# A build that fails: the builder's cache trimmed all the same. A disk whose room cannot be read before a step that writes
+# to it: the step not run, said (Docker's, its watcher not started, no container of that name removed; the state's,
+# the store's and the clone's, as the system's own stat says nothing).
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_BUILD_FAILS=1 launch "${SANDBOX[@]}"
+check "a project's build that fails: the builder's cache trimmed all the same, after it" eval \
+  'refused 2 "Docker could not build the project'"'"'s sandbox'"'"'s image" && grep -q "^buildx prune " "$STUB_DIR/calls" \
+   && [ "$(grep -n "^buildx prune " "$STUB_DIR/calls" | cut -d: -f1)" -gt "$(grep -n "^build " "$STUB_DIR/calls" | cut -d: -f1)" ]'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_DISK_RUN_FAIL=1 launch "${SANDBOX[@]}"
+check "refused: Docker's disk that cannot be read (its watcher not started): the build not run, said, no container of that name removed" eval \
+  'refused 2 "the room free on the disk that holds Docker'"'"'s images could not be read, so Docker'"'"'s build of the project'"'"'s sandbox'"'"'s image (bee/sandbox/Dockerfile) was not run" \
+   && ! grep -q "^build " "$STUB_DIR/calls" && ! grep -q "^rm -f hive-disk-" "$STUB_DIR/calls" && ! ran sandbox'
+STUB_DF_FAIL="$HOME/.hive" launch refresh --project Bee-ruche/toy
+check "refused: the disk that holds the state cannot be read: nothing taken, said" eval \
+  'refused 2 "the room free on the disk that holds ~/.hive could not be read, so the fetch of the project'"'"'s state was not run" && ! ran refresh'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_DF_FAIL="$HOME/.hive" launch "${SANDBOX[@]}"
+check "refused: the disk that holds the store cannot be read: nothing fetched, nothing run, said" eval \
+  'refused 2 "the room free on the disk that holds ~/.hive/push could not be read, so the fetch into this launcher'"'"'s store was not run" && nothing_ran'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_DF_FAIL="$CLONE" launch "${SANDBOX[@]}"
+check "refused: the clone's disk cannot be read: the sandbox's command not run, no container made, said" eval \
+  'refused 2 "the room free on the disk that holds the clone could not be read, so the sandbox'"'"'s command was not run" && ! ran sandbox'
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 started=$(date +%s)
 STUB_SANDBOX_SLEEP=30 launch "${SANDBOX[@]}"
