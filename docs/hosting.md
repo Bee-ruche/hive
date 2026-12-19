@@ -450,7 +450,8 @@ refuses a commit that branch does not hold. Each call:
 2. with its pull request open, merges it plainly (a merge commit, never a squash: `due` follows acceptances by
    ancestry) at that very commit, only with `--merge`, and only once its checks are all green (at least one, none
    failed), GitHub says it is mergeable, and no run of the caller's workflow plans, records, judges or writes (the
-   window, read again right before the merge; `--workflow` names the caller's file); then deletes `publish/<sha>`;
+   window, read again right before the merge, a run not over after sixteen hours a ghost as for `due`; `--workflow`
+   names the caller's file); then deletes `publish/<sha>`;
 3. once the commit is published, brings the published branch into the hive's by a pull request from the published
    branch itself, opened, then merged as in 2;
 4. says `DONE` once the hive's branch holds the published one.

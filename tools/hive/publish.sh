@@ -149,11 +149,12 @@ ask published_tip branch "repos/$project/branches/$published" .commit.sha
 ask hive_tip branch "repos/$project/branches/$hive" .commit.sha
 [[ "$published_tip" =~ ^[0-9a-f]{40}$ && "$hive_tip" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=branch" "a branch's commit of a shape this script does not read" 2
 
-window() {  # status 0 when no run of the caller's workflow plans, records, judges or writes (a run not over after six
-  # hours is a ghost, a run waiting for its turn has read nothing, a run whose job apply is over writes nothing more)
+window() {  # status 0 when no run of the caller's workflow plans, records, judges or writes (a run not over after sixteen
+  # hours is a ghost, as due counts it: hive.py's DUE_GHOST_HOURS, past its jobs' bounds and a wait behind the run before it;
+  # a run waiting for its turn has read nothing, a run whose job apply is over writes nothing more)
   local runs id status jobs
   ask runs runs "repos/$project/actions/workflows/$workflow/runs?branch=$published&per_page=20" \
-    ".workflow_runs[] | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) < 21600) | \"\(.id) \(.status)\""
+    ".workflow_runs[] | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) < 57600) | \"\(.id) \(.status)\""
   while read -r id status; do
     [ -n "${id:-}" ] || continue
     [[ "$id" =~ ^[1-9][0-9]{0,19}$ ]] || return 1
