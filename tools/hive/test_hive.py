@@ -18569,6 +18569,24 @@ class TestTheWorkersGuide(unittest.TestCase):
         self.assertEqual(sorted({args.command for args in given}), ["next", "ready", "release", "setup", "start", "submit"], "each of the six, at least once")
         self.assertGreaterEqual(len(given), 7)
 
+    def test_a_wait_is_no_question(self):
+        """A simulated trial of 19 December 2026: during a wait the launcher had announced, the bee ended its turn twice to
+        ask its owner whether to keep waiting, and sat idle until they answered. The guide's « One task now » and the
+        card's « Wait », which the trusted card sends to as well, say it plainly: no turn ends during such a wait, and the
+        owner is told at its end."""
+        registry = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])
+        guide = " ".join((registry / ".claude/skills/bee-worker/SKILL.md").read_text(encoding="utf-8").split())
+        card = (registry / "docs/local.md").read_text(encoding="utf-8")
+        one = guide[guide.index("## One task now"):guide.index("## Your final message")]
+        self.assertIn("**A wait is no question: never end your turn while it lasts**, neither to ask the user whether to keep waiting nor to "
+                      "tell them that nothing came yet", one)
+        self.assertIn("tell the user at its end: the deal, the verdict, or point 4's bound", one)
+        wait = " ".join(card[card.index("**Wait:**"):card.index("## 5. The task")].split())
+        self.assertIn("**never end your turn to ask whether to keep waiting: a wait is no question.**", wait)
+        self.assertIn("At most 90 minutes for each wait; tell your owner at its end.", wait)
+        self.assertIn("its sections 3 to 8 whole", " ".join((registry / "docs/trusted.md").read_text(encoding="utf-8").split()),
+                      "the trusted card sends to section 4 whole")
+
 
 class TestEveryRefusalIsTested(unittest.TestCase):
     def test_each_reason_has_a_test(self):
