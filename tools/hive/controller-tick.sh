@@ -388,6 +388,10 @@ private_check() {  # private_check COMMIT PUBLISHED [KEY]: the private check (th
       listed="$(bounded_run 30 docker ps -a -q --filter "label=hive-check-of=${lower/\//__}" < /dev/null 2>/dev/null)"
       # shellcheck disable=SC2086
       [ -z "$listed" ] || bounded_run 60 docker rm -f $listed < /dev/null > /dev/null 2>&1
+      # (and its labelled volumes, a unit's /out in memory, once no container holds them)
+      listed="$(bounded_run 30 docker volume ls -q --filter "label=hive-check-of=${lower/\//__}" < /dev/null 2>/dev/null)"
+      # shellcheck disable=SC2086
+      [ -z "$listed" ] || bounded_run 60 docker volume rm -f $listed < /dev/null > /dev/null 2>&1
     fi
     first="$( { [ -f "$TICK_WORK/check.word" ] && [ ! -L "$TICK_WORK/check.word" ] && head -c 200 "$TICK_WORK/check.word"; } | head -n 1 | tr -d '\r')"
     case "$ended:$first" in

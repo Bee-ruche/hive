@@ -500,7 +500,12 @@ The hive's part is the same for every project:
 - a probe of Docker (`docker info`) before and after each unit: a daemon that drops in between is
   `CANNOT docker-unsteady`, never a FAIL;
 - each container labelled, named, bounded, and removed on TERM or past `UNIT_SECONDS`, together with what an earlier
-  check killed past the tick's time left behind;
+  check killed past the tick's time left behind (its labelled volumes too, and the tick removes them with its containers
+  when the whole check runs out of its time);
+- the unit's `/out`, a volume in Docker's memory, bounded where the unit writes it (`OUT_BYTES_MOST` and a margin for its
+  pages, `OUT_FILES_MOST` and a margin of entries), held by a container of the check's own, which runs nothing of the
+  unit's, until what the unit wrote is copied out (`docker cp`, bounded by the volume's size), then removed: a `/out`
+  fuller than the check takes, or one not copied out whole, is `CANNOT unit-unchecked`, never a FAIL;
 - the log, bounded.
 
 The bootstrap fills the project's part, and the person reads it whole and types their yes to it at their terminal when
@@ -524,7 +529,7 @@ machine that writes both the check and its record.
   - `sandbox_trusted`: the published tip's tree at `/base` (read-only), no unit's code; it makes the cases in `/in`
     and keeps the expected answers in `/keep`, and alone sees the held-out file (`/held-out`);
   - `sandbox`: the commit's tree at `/work` (read-only), the cases at `/in` (read-only), and `/out` to write its answers
-    in; nothing else: no expected answer, no held-out file, no comparison;
+    in (its volume, above); nothing else: no expected answer, no held-out file, no comparison;
   - `sandbox_trusted` again, which compares `/out` (a copy the check made of what the unit left: plain files alone, a
     link or any other kind of file refused, bounded in count and size) with `/keep` and writes its word, `same` or `differs`, to
     `/keep/word`. `verdict` reads it: `same` is 0, `differs` 1, anything else (no word, a container that failed to

@@ -37613,14 +37613,56 @@ if args[:1] == ["info"]:
     open(counted, "w").write(str(n))
     sys.exit(1 if str(n) == os.environ.get("FAKE_INFO_FAILS_AT") else 0)
 running = os.path.join(fake, "running")
+volumes = os.path.join(fake, "volumes")  # (a volume, a folder; its holders, by name)
 def names():
     return open(running).read().split() if os.path.exists(running) else []
-if args[:1] == ["ps"]:  # (every container « running » holds, whatever the filter: one check's at a time here)
-    print("\n".join(names()))
+def holders():
+    held = os.path.join(fake, "holders.json")
+    return json.load(open(held)) if os.path.exists(held) else {}
+if args[:1] == ["ps"]:  # (every container « running » holds: by a name's pattern, those it matches; by a label, all: one check's at a time here)
+    wanted = args[args.index("--filter") + 1] if "--filter" in args else ""
+    import re
+    print("\n".join(n for n in names() if not wanted.startswith("name=") or re.search(wanted[5:], n)))
     sys.exit(0)
-if args[:2] == ["rm", "-f"]:
+if args[:2] == ["rm", "-f"]:  # (the names kept read before the file is written again)
+    kept = [n for n in names() if n not in args[2:]]
     with open(running, "w") as f:
-        f.write("\n".join(n for n in names() if n not in args[2:]))
+        f.write("".join(n + "\n" for n in kept))
+    sys.exit(0)
+if args[:2] == ["volume", "create"]:  # (a volume in memory, as the unit's /out is made: its options kept)
+    with open(os.path.join(fake, "volume-create.log"), "a") as f:
+        f.write(json.dumps(args) + "\n")
+    if os.environ.get("FAKE_VOLUME_FAILS"):
+        sys.exit(1)
+    os.makedirs(os.path.join(volumes, args[-1]))
+    sys.exit(0)
+if args[:2] == ["volume", "ls"]:
+    print("\n".join(sorted(os.listdir(volumes))) if os.path.isdir(volumes) else "")
+    sys.exit(0)
+if args[:2] == ["volume", "rm"]:
+    import shutil
+    for name in args[2:]:
+        if name != "-f":
+            shutil.rmtree(os.path.join(volumes, name), ignore_errors=True)
+    sys.exit(0)
+if args[:1] == ["inspect"]:  # (whether a container runs: the volume's holder; gone at once, or once the unit has run)
+    gone = os.environ.get("FAKE_HOLDER_GONE") == "1" or (os.environ.get("FAKE_HOLDER_GONE") == "after" and os.path.exists(os.path.join(fake, "unit-ran")))
+    print("true" if args[-1] in names() and not gone else "false")
+    sys.exit(0)
+if args[:1] == ["cp"]:  # (what the holder's volume holds, copied as docker cp copies it: a link kept a link)
+    import shutil
+    holder, inside = args[1].split(":", 1)
+    if os.environ.get("FAKE_CP_FAILS") or holder not in holders():
+        sys.exit(1)
+    shutil.copytree(os.path.join(volumes, holders()[holder]), args[2], symlinks=True, dirs_exist_ok=True)
+    sys.exit(0)
+if args[:1] == ["run"] and "-d" in args:  # (the volume's holder: it runs until it is removed)
+    name = args[args.index("--name") + 1]
+    held = holders()
+    held[name] = [a.split("source=")[1].split(",")[0] for a in args if a.startswith("type=volume,")][0]
+    json.dump(held, open(os.path.join(fake, "holders.json"), "w"))
+    with open(running, "a") as f:
+        f.write(name + "\n")
     sys.exit(0)
 if args[:1] == ["run"]:
     name = args[args.index("--name") + 1]
@@ -37642,7 +37684,13 @@ if args[:1] == ["run"]:
             f.write((open(owner).read().replace("\n", "|") if os.path.isfile(owner) else "none") + "\n")
     print("the project's own output, which never reaches the check's")
     mounts = {a.split(",target=")[1].split(",")[0]: a.split("source=")[1].split(",")[0] for a in args if a.startswith("type=bind,")}
+    mounts.update({a.split(",target=")[1].split(",")[0]: os.path.join(volumes, a.split("source=")[1].split(",")[0])
+                   for a in args if a.startswith("type=volume,")})
     unit = "/work" in mounts
+    if unit:
+        open(os.path.join(fake, "unit-ran"), "w").close()
+    if unit and os.environ.get("FAKE_FILL"):  # (the unit fills its /out: more than the check takes)
+        open(os.path.join(mounts["/out"], "huge"), "wb").truncate(int(os.environ["FAKE_FILL"]))
     if unit and os.environ.get("FAKE_PLANT"):  # (the unit's code leaves a link where its answers go: to what it must never read)
         os.symlink("/held-out", os.path.join(mounts["/out"], "answers"))
     if unit and os.environ.get("FAKE_BY_TREE"):  # (the unit's answers right only where its file is the accepted one, byte for byte)
@@ -37658,8 +37706,9 @@ if args[:1] == ["run"]:
             said = "same" if open(os.path.join(fake, "tree-state")).read() == "right" else "differs"
         open(os.path.join(mounts["/keep"], "word"), "w").write(said + "\n")
     time.sleep(int(os.environ.get("FAKE_RUN_SLEEP", "0")))
+    kept = [n for n in names() if n != name]  # (read before the file is written again: the holder of a volume runs on)
     with open(running, "w") as f:
-        f.write("\n".join(n for n in names() if n != name))
+        f.write("".join(n + "\n" for n in kept))
     sys.exit(int(os.environ.get("FAKE_UNIT_CODE", os.environ.get("FAKE_RUN_CODE", "0")) if unit else os.environ.get("FAKE_RUN_CODE", "0")))
 sys.exit(0)
 '''
@@ -37848,13 +37897,13 @@ check_unit() {
         builds = [c for c in calls if c[:1] == ["build"]]
         self.assertEqual(len(builds), 1, "the image built once, from the published branch's sandbox")
         self.assertTrue(builds[0][-1].endswith("/published/bee/sandbox"), builds[0])
-        cases, unit, compare = [c for c in calls if c[:1] == ["run"]]
+        cases, unit, compare = [c for c in calls if c[:1] == ["run"] and "-d" not in c]  # (the /out's holder apart: below)
         for run in (cases, unit, compare):
             for words in (["--network", "none"], ["--cap-drop", "ALL"], ["--user", "65534:65534"], ["--pids-limit", "64"], ["--init"],
                           ["--read-only"], ["--memory", "1g"], ["--memory-swap", "1g"], ["--label", "hive-check-of=owner__toy"]):
                 self.assertIn(" ".join(words), " ".join(run))
             self.assertTrue(run[run.index("--name") + 1].startswith("hive-check-"))
-        targets = lambda run: {a.split(",target=")[1] for a in run if a.startswith("type=bind,")}
+        targets = lambda run: {a.split(",target=")[1] for a in run if a.startswith("type=bind,") or a.startswith("type=volume,")}  # noqa: E731
         self.assertEqual(targets(unit), {"/work,readonly", "/in,readonly", "/out"}, "the unit: its tree, the cases, its answers; nothing else")
         for trusted in (cases, compare):
             self.assertEqual(targets(trusted), {"/base,readonly", "/in", "/keep", "/out,readonly", "/held-out,readonly"},
@@ -37863,6 +37912,44 @@ check_unit() {
         self.assertRegex(unit[-1], r"^[0-9a-f]{64}$", "a seed drawn by the check")
         self.assertFalse(any("GH_TOKEN" in " ".join(c) for c in calls))
         self.assertGreaterEqual(len([c for c in calls if c[:1] == ["info"]]), 2, "Docker probed before and after the unit")
+
+    def test_the_units_out_is_a_volume_in_memory_bounded_where_it_writes(self):
+        """The unit's /out was a folder of this machine's disk, bounded only once the unit had ended. It is a volume in the
+        daemon's memory, bounded in size and entries, labelled, held by a container of the check's own (which runs nothing of
+        the unit's) until what the unit wrote is copied out, then removed with it. A /out fuller than the check takes, one
+        that could not be copied out whole, or none made, is CANNOT, never a FAIL."""
+        code, word, err = self.run_check(self.accepted, self.published)
+        self.assertEqual((code, word), (0, "PASS ok\n"), err)
+        calls = self.docker_calls()
+        (made,) = [c for c in calls if c[:2] == ["volume", "create"]]
+        volume = made[-1]
+        size, entries = 1073741824 + 10000 * 16384 + 1048576, 10000 + 16
+        for words in (["--driver", "local"], ["--opt", "type=tmpfs"], ["--opt", "device=tmpfs"],
+                      ["--opt", f"o=size={size},nr_inodes={entries},uid=65534,gid=65534,mode=0700"], ["--label", "hive-check-of=owner__toy"]):
+            self.assertIn(" ".join(words), " ".join(made))
+        (holder,) = [c for c in calls if c[:1] == ["run"] and "-d" in c]
+        name = holder[holder.index("--name") + 1]
+        for words in (["--network", "none"], ["--cap-drop", "ALL"], ["--user", "65534:65534"], ["--read-only"], ["--label", "hive-check-of=owner__toy"],
+                      [f"type=volume,source={volume},target=/hold,readonly"]):
+            self.assertIn(" ".join(words), " ".join(holder))
+        self.assertEqual(holder[-3:], ["sh", "-c", "read -r held || :"], "it runs nothing of the unit's: it holds the volume")
+        (unit,) = [c for c in calls if c[:1] == ["run"] and "-d" not in c and c[-3] == "unit"]
+        self.assertIn(f"type=volume,source={volume},target=/out", unit)
+        (copied,) = [c for c in calls if c[:1] == ["cp"]]
+        self.assertEqual(copied[1], f"{name}:/hold/.")
+        self.assertLess(calls.index(unit), calls.index(copied))
+        self.assertEqual(os.listdir(self.tmp / "volumes"), [], "the volume removed")
+        self.assertNotIn(name, (self.tmp / "running").read_text().split(), "its holder removed")
+        self.check.write_text(self.check.read_text().replace("OUT_BYTES_MOST=1073741824", "OUT_BYTES_MOST=4096"))
+        for more, why in (({"FAKE_FILL": "8192"}, "a /out fuller than the check takes"), ({"FAKE_HOLDER_GONE": "after"}, "its holder gone before the copy"),
+                          ({"FAKE_CP_FAILS": "1"}, "the copy failed"), ({"FAKE_HOLDER_GONE": "1"}, "no holder: no unit run"),
+                          ({"FAKE_VOLUME_FAILS": "1"}, "no /out made: no unit run")):
+            with self.subTest(why=why):
+                (self.tmp / "unit-ran").unlink(missing_ok=True)
+                code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_WORD": "differs", **more})
+                self.assertEqual((code, word), (2, "CANNOT unit-unchecked\n"), (why, err))
+                self.assertEqual(os.listdir(self.tmp / "volumes"), [], "no volume left")
+                self.assertEqual((self.tmp / "unit-ran").exists(), "no unit run" not in why)
 
     def test_every_changed_path_is_a_units_or_one_it_names(self):
         for name, word in (("hive/tasks.jsonl", None), ("port/src/lib2.rs", None), ("README.md", "unmapped-path"),
