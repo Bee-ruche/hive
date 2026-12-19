@@ -486,8 +486,8 @@ class TestThePage(Case):
 
     def test_two_doors_then_the_projects_then_how_to_start_one(self):
         """What the hive is, then two doors: one for whoever has AI quota to give, to the projects; one for whoever has a
-        project, to « Start your own project ». The projects come first, how a project gets listed folded above their
-        cards; the title and the heading are as they were (the founder decides them)."""
+        project, to « Start your own project ». The projects come first, the banner heading them, how a project gets
+        listed folded above their cards; the title and the heading are as they were (the founder decides them)."""
         text = self.build()[1]
         self.assertIn("<title>La Ruche: the hive</title>", text)
         self.assertEqual(re.findall(r"<h1>(.*?)</h1>", text), ["La Ruche, the hive"])
@@ -496,8 +496,10 @@ class TestThePage(Case):
                            text)
         self.assertEqual(doors, [("I have AI quota to spare", "Work for a project", html.escape(home.COST), "#projects", "See the projects"),
                                  ("I have a project", "Start a project", html.escape(home.START_WHAT[0]), "#start", "Start your own project")])
-        self.assertLess(text.index('<div class="doors">'), text.index('<p class="banner">'))
-        self.assertLess(text.index('<p class="banner">'), text.index('id="projects"'))
+        self.assertLess(text.index('<div class="doors">'), text.index('id="projects"'))
+        self.assertIn(f'<section class="plain" id="projects">\n<h2>Projects</h2>\n<p class="banner">{html.escape(home.BANNER)}</p>\n', text,
+                      "where the doors and the bar lead, the banner first: being listed is not being open to anyone")
+        self.assertLess(text.index('<p class="banner">'), text.index('<article class="card">'))
         self.assertLess(text.index('id="projects"'), text.index('id="start"'))
         listed = text.split('<section class="plain" id="projects">', 1)[1].split("</details>", 1)[0]
         self.assertTrue(listed.endswith(f"<details><summary>{html.escape(home.LISTED)}</summary>\n<p>{html.escape(home.HOW_LISTED)}</p>\n"

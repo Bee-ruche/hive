@@ -253,10 +253,10 @@ def card_html(card, index):
 
 def render(cards, checked, instant, not_open=NOT_OPEN_YET, unchecked=0):
     """index.html, as text: what the hive is; two doors, one for whoever has AI quota to give (to the projects) and
-    one for whoever has a project (to "Start your own project"); the banner; the cards of the projects listed, in the
-    order hive/projects.json names them, with how a project gets listed folded above them; then "Start your own
-    project". `checked`, how many projects asked to be listed; `unchecked`, how many of them could not be checked this
-    time."""
+    one for whoever has a project (to "Start your own project"); the projects, the banner first, then the cards of
+    those listed, in the order hive/projects.json names them, with how a project gets listed folded above them; then
+    "Start your own project". `checked`, how many projects asked to be listed; `unchecked`, how many of them could not
+    be checked this time."""
     parts = ["<!DOCTYPE html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
              f'<meta http-equiv="Content-Security-Policy" content="{e(CSP)}">',
@@ -270,9 +270,9 @@ def render(cards, checked, instant, not_open=NOT_OPEN_YET, unchecked=0):
         parts.append(f'<section class="door"><p class="who">{e(who)}</p><h2>{e(heading)}</h2><p>{e(said)}</p>'
                      f'<p class="go"><a href="{e(place)}">{e(go)}</a></p></section>')
     parts.append("</div>")
-    if not_open:
-        parts.append(f'<p class="banner">{e(BANNER)}</p>')
-    parts += ['<section class="plain" id="projects">', "<h2>Projects</h2>",
+    # The banner heads the projects: whoever reaches them by a door or the bar reads first that being listed is not
+    # being open to anyone.
+    parts += ['<section class="plain" id="projects">', "<h2>Projects</h2>", *([f'<p class="banner">{e(BANNER)}</p>'] if not_open else []),
               f"<p>{len(cards)} of the {checked} projects that asked to be listed pass the checks today.</p>",
               *([f"<p>{e(UNCHECKED.format(count=unchecked))}</p>"] if unchecked else []),
               f"<details><summary>{e(LISTED)}</summary>", f"<p>{e(HOW_LISTED)}</p>", f"<p>{e(JOINING)}</p>", f"<p>{e(FIGURES)}</p>", "</details>"]
