@@ -279,8 +279,9 @@ and the ledger's outcomes: a signal is its member's word, said at no cost beyond
   which two distinct established members at least saw the project ask for something other than the task,
   `off_task_request`: one account's word, which carries no text, raises none, and stays counted in the task's
   `signals`) and `calibration` (`felt` and `effort` by
-  size, and the verdicts by `confidence`); and `signalled`, the tasks C1 closed for the AI cutter from which no task
-  has been cut yet. In `signals`, each account counts once per task and code; `disagreements` counts, per task, the
+  size, and the verdicts by `confidence`); and `signalled`, the stuck tasks most of whose failures are such
+  signalled releases, from which no task has been cut yet: those C1 closed for the AI cutter, and those the cut left
+  open because no refusal the judge gave counts among their failures (`unjudged`). In `signals`, each account counts once per task and code; `disagreements` counts, per task, the
   distinct established members whose check passed where the judge refused (`disagreed_by`, the distinct members on every
   task), and `calibration`, the distinct established members who said each value (by size, and by verdict for
   `confidence`): one member who says the same again and again counts once. An account with no acceptance before it said a code counts in `by` and in nothing else, so throwaway
@@ -425,8 +426,11 @@ within `cutter.changes` lines added or closed:
    (the tally's `judged_failures`: `judge_refused`, `goal_not_met`, `requirement_not_met`, after that member's first
    acceptance). A task stuck by releases and deals left to run out alone (a release is its member's word, and a deal
    run out holds no try the judge measured) is neither closed nor cut again by rule, C1 below included: it is listed for the
-   AI cutter or the architect (`for_the_cutter`, `unjudged`), open and untouched, at every cut while it stays open,
-   and waits (`dealt`) while it is dealt.
+   AI cutter or the architect (`for_the_cutter`, `unjudged`, with `signals`: how many established members said each
+   code on the task), open and untouched, at every cut while it stays open, and waits (`dealt`) while it is dealt.
+   An unattended AI cutter acts on it as on a `signalled` one (the cutter's guide): it closes it and cuts it again
+   smaller, or clearer, or leaves it open and says why in its report; one whose failures are mostly signalled
+   releases is in the tally's `signalled` too, open.
    A task whose goal is « correct », or already at its floor, is closed and left to the AI cutter (`for_the_cutter`);
    so is one whose lower copy the gate would refuse as a new line (`gate`: its words, which the copy keeps, hold a
    link or a control, say), or when no id is left (`ids_exhausted`: the project's ids reached its `-9999`).
@@ -435,7 +439,8 @@ within `cutter.changes` lines added or closed:
    `signalled`, with how many established members said each such code, and never cut again with a lower goal by rule,
    since halving a goal mends no task that is unclear, too large, another's, or that needs something first. Such a
    task has no rule left to cut it: the AI cutter takes it first, in that cycle from `for_the_cutter` and later from
-   the tally's `signalled` (closed by C1, no task cut from it yet), and the page and `health` show it to the architect.
+   the tally's `signalled` (closed by C1, or left open as `unjudged`, no task cut from it yet), and the page and
+   `health` show it to the architect.
    A judge that measures the whole program is not split by function: a smaller part of a file is not a smaller
    task when the figure is the program's. Asking less of the same part is.
 2. **The backlog's tasks are published** as said above, each once its parent is closed or done, its files are on the

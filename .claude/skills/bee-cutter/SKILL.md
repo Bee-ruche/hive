@@ -132,8 +132,9 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   architect). These are yours:
   cut them again ("Writing tasks"); a `signalled` one as its codes say (below, "What members signalled"). **Cut the
   `signalled` ones first**, before any task you write because the project is short: no rule will cut them, and the
-  tally keeps listing them (`signalled`: closed by C1, no task cut from them yet) in later cycles until one of yours
-  names them as its `parent`.
+  tally keeps listing them (`signalled`: closed by C1, or left open because no refusal the judge gave counts among
+  their failures, and no task cut from them yet) in later cycles until one of yours names them as its `parent`;
+  close one left open in the same cycle as you cut from it.
   It also lists, with `released_by_all`, open tasks it did not close: every member active now with an acceptance of
   its own (a live deal, or an acceptance within the project's window), among the accounts the project takes, gave
   each back as out of reach, one of them at least after its first acceptance (departed accounts and accounts with no
@@ -145,9 +146,13 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   than halve a goal on that word. It is listed at every cycle while it stays open.
   It also lists, with `unjudged`, stuck tasks it did not close: three members accepted elsewhere failed on each by
   releases and deals left to run out alone, and the judge refused none of their candidates on it (the tally's
-  `judged_failures` is 0). No rule closes such a task or halves its goal: read each as a task released by all (its
-  releases, signals and figures in the tally) and decide: close it and cut it again ("Writing tasks"), or leave it
-  open and say so in your report. It is listed at every cycle while it stays open and is not dealt.
+  `judged_failures` is 0), with `signals`: how many established members said each code on the task, on any line
+  (`unclear`, `too_large`, `splits`, `cannot_hold`, `goal_beyond`…: why it is stuck). No rule closes such a task or
+  halves its goal, and no person may be watching: it is yours, as a `signalled` one is. Do one of three, as its
+  codes and the tally say ("What members signalled"): close it and cut it again smaller ("Writing tasks"; `too_large`,
+  `splits`, `goal_beyond`); close it and cut it again clearer, the same work said plainly (`unclear`, `cannot_hold`:
+  what does hold); or leave it open, and say in your report what you read that makes it right as it is. It is
+  listed at every cycle while it stays open and is not dealt.
 - `waiting`: tasks it left for later, with the reason (`dealt`, `needs_closed`, `needs`, `parent`, `files`, `not_shown_failing`,
   `shown_passing`, `gate`, `enough_open`, `changes`): what holds a line back of its own first, `enough_open` and
   `changes` only when nothing else does. Nothing to do for them in this run, but `files`,

@@ -7607,9 +7607,11 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
             "alarms": sorted(task_id for task_id, said_by in gathered["alarms"].items() if task_id in left and len(said_by) >= ALARM_MEMBERS),
             "calibration": {code: {key: {value: len(members) for value, members in counts.items()} for key, counts in gathered[code].items()}
                             for code in ("felt", "effort", "confidence")},
-            # The tasks C1 left to the AI cutter and that wait for it: closed, stuck by the counts, most of their failures
-            # signalled, and no task of the file cut from them yet (none names them as its parent).
-            "signalled": sorted(task_id for task_id, row in rows.items() if row["status"] == "closed"
+            # The tasks left to the AI cutter and that wait for it: stuck by the counts, most of their failures signalled,
+            # no task of the file cut from them yet (none names them as its parent), and either closed (by C1) or left
+            # open because no refusal the judge gave counts among their failures (cut: « unjudged »), which no rule closes.
+            "signalled": sorted(task_id for task_id, row in rows.items()
+                                if (row["status"] == "closed" or (row["status"] in ("open", "dealt") and not row["judged_failures"]))
                                 and row["established_failures"] >= STUCK_MEMBERS and 2 * row["signalled_failures"] > row["established_failures"]
                                 and task_id not in {task.get("parent") for task in tasks.values()})}
 
@@ -9695,8 +9697,11 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
     for task_id in counted["stuck"]:
         if task_id not in live and not rows[task_id].get("judged_failures"):
             # Stuck with no candidate the judge examined and refused (releases and deals left to run out alone): the AI
-            # cutter's or the architect's to read, as a task released by all is; no rule closes it or halves its goal.
-            said["for_the_cutter"].append({"id": task_id, "because": "unjudged"})
+            # cutter's or the architect's to act on, with every code the established members said of the task, which
+            # say why it is stuck (an unattended cutter is no person either: its guide says what it does with it); no
+            # rule closes it or halves its goal.
+            said["for_the_cutter"].append({"id": task_id, "because": "unjudged", "signals": {
+                code: counts["by_established"] for code, counts in rows[task_id].get("signals", {}).items() if counts["by_established"]}})
             continue
         if task_id in live or used >= cutter["changes"]:
             said["waiting"].append({"id": task_id, "because": "dealt" if task_id in live else "changes"})
@@ -11262,7 +11267,7 @@ def report_rows(template, summaries):
             ("starving", plain("starving")), ("stuck tasks", counted("stuck")), ("paused", plain("paused")), *by_size, *by_kind,
             ("tasks with an alarm (established members saw the project ask for something other than the task)", counted("alarms")),
             ("tasks accepted with more gain in sight", counted("headroom")),
-            ("tasks closed for the AI cutter by C1, not cut again yet", counted("signalled")),
+            ("tasks left to the AI cutter for what members signalled, not cut again yet", counted("signalled")),
             *[(f"signal {code}, by established accounts", count("signals_established", code))
               for code in ("cannot_hold", "goal_beyond", "outside_files", "unclear", "needs_first", "too_large", "duplicate", "off_task_request", "splits")],
             *[(f"felt {word}, established members who said it, each once per size of task", count("felt", word)) for word in SIGNALS["felt"][2]]]

@@ -18809,12 +18809,12 @@ class TestTheCut(unittest.TestCase):
         for _ in range(2):
             proposal, said = self.cut(stuck=["toy-0004"], judged=0)
             self.assertEqual((proposal, said["closed"], said["added"], said["changes"]), (self.published, [], [], 0), "open and untouched")
-            self.assertEqual((said["for_the_cutter"], said["waiting"]), ([{"id": "toy-0004", "because": "unjudged"}], []))
+            self.assertEqual((said["for_the_cutter"], said["waiting"]), ([{"id": "toy-0004", "because": "unjudged", "signals": {}}], []))
         proposal, said = self.cut(stuck=["toy-0004"], judged=0, live=["toy-0004"])
         self.assertEqual((proposal, said["for_the_cutter"], said["waiting"]), (self.published, [], [{"id": "toy-0004", "because": "dealt"}]))
         counted = {"stuck": ["toy-0004"], "tasks": {task_id: {"established_failures": 3} for task_id in self.published}}
         self.assertEqual(hive.cut(self.config, self.published, {}, counted, set(), set(), self.PATHS)[1]["for_the_cutter"],
-                         [{"id": "toy-0004", "because": "unjudged"}], "a count it is not given is none")
+                         [{"id": "toy-0004", "because": "unjudged", "signals": {}}], "a count it is not given is none")
         proposal, said = self.cut(stuck=["toy-0004"], judged=1)
         self.assertEqual((proposal["toy-0004"]["closed"], [entry["from"] for entry in said["added"]], said["for_the_cutter"]), (True, ["easier"], []))
 
@@ -18851,7 +18851,7 @@ class TestTheCut(unittest.TestCase):
         counted = self.tally(*three)
         self.assertEqual((counted["stuck"], counted["tasks"][t]["established_failures"], counted["tasks"][t]["judged_failures"]), ([t], 3, 0))
         proposal, said = hive.cut(self.config, self.published, {}, counted, set(), {"toy-0002", "toy-0005"}, self.PATHS)
-        self.assertEqual((proposal, said["for_the_cutter"]), (self.published, [{"id": t, "because": "unjudged"}]))
+        self.assertEqual((proposal, said["for_the_cutter"]), (self.published, [{"id": t, "because": "unjudged", "signals": {}}]))
         ran_out = [*three[:-2], self.deal(3, t, "12:00:00"), self.expired(3, t, "12:00:00", "16:00:01")]
         self.assertEqual((self.tally(*ran_out)["stuck"], self.tally(*ran_out)["tasks"][t]["judged_failures"]), ([t], 0), "a deal run out is no refusal either")
         refused = [*three[:-2], self.deal(3, t, "12:00:00"), self.judged(3, t, "12:00:00", "12:30:00", "goal_not_met")]
@@ -32437,6 +32437,35 @@ class TestTheTallyReadsSignals(unittest.TestCase):
         self.assertEqual((proposal[t]["closed"], said["for_the_cutter"], said["added"]),
                          (True, [{"id": t, "because": "signalled", "signals": {"cannot_hold": 2}}], []))
 
+    def test_a_task_stuck_by_signalled_releases_alone_is_left_open_with_its_signals_and_listed_signalled(self):
+        """Stuck by releases alone, the judge having refused nothing on it: the cut neither closes it nor halves its goal
+        (« unjudged »), and its entry carries every code the established members said of the task, which say why it is
+        stuck. Most of its failures signalled, the tally lists it in `signalled` all the same, open: no rule will close
+        it, so it waits for the AI cutter there as one C1 closed does."""
+        t, proven = "toy-0004", self.proven(1, 2, 3)
+        lines = [*proven,
+                 self.deal(1, t, "10:00:00"), self.given_back(1, t, "10:00:00", "10:30:00", ("too_large", None), ("effort", "lt3h")),
+                 self.deal(2, t, "11:00:00"), self.given_back(2, t, "11:00:00", "11:30:00", ("unclear", None)),
+                 self.deal(3, t, "12:00:00"), self.given_back(3, t, "12:00:00", "12:30:00", ("too_large", None))]
+        counted = self.tally(*lines)
+        row = counted["tasks"][t]
+        self.assertEqual((counted["stuck"], row["status"], row["judged_failures"], row["signalled_failures"], counted["signalled"]),
+                         ([t], "open", 0, 3, [t]), "open, and listed for the cutter: no rule will close it")
+        config = hive.config_of({**CONFIG, "cutter": {"floors": {"gain": 0.01}, "open": 3}}, "hive/project.json")
+        published = {task["id"]: dict(task) for task in TASKS}
+        proposal, said = hive.cut(config, published, {}, counted, set(), set(), TestTheCutGate.PATHS)
+        self.assertEqual((proposal, said["closed"], said["added"]), (published, [], []), "untouched")
+        self.assertEqual(said["for_the_cutter"], [{"id": t, "because": "unjudged", "signals": {"effort": 1, "too_large": 2, "unclear": 1}}])
+        cut_from = {**self.TASKS, "toy-0009": {"id": "toy-0009", "title": "Smaller", "files": ["lib.c"], "parent": t}}
+        self.assertEqual(hive.tally(cut_from, [line for line in map(hive.tally_line, lines) if line], hive.parse_iso(self.at("20:00:00")))["signalled"],
+                         [], "a task cut from it holds the work now")
+        mostly_not = [*proven,
+                      self.deal(1, t, "10:00:00"), self.given_back(1, t, "10:00:00", "10:30:00", ("too_large", None)),
+                      self.deal(2, t, "11:00:00"), self.given_back(2, t, "11:00:00", "11:30:00", ("goal_beyond", None)),
+                      self.deal(3, t, "12:00:00"), self.given_back(3, t, "12:00:00", "12:30:00")]
+        counted = self.tally(*mostly_not)
+        self.assertEqual((counted["stuck"], counted["signalled"]), ([t], []), "one signalled release of three is no majority: the cutter's `unjudged` alone")
+
     def test_a_task_of_tier_one_that_established_members_failed_on_is_in_doubt(self):
         """Two established members failed on a task of tier 1, fewer than make it stuck: the tally flags it for the
         cutter (docs/practices.md, P09). Accounts with no acceptance, a task of a higher tier, a probe: no flag."""
@@ -32495,7 +32524,7 @@ class TestTheTallyReadsSignals(unittest.TestCase):
             self.assertIs(type(rows[label](summary)), int, label)
         cells = [hive.report_cell(rows[label](totals)) for label in ("tasks with an alarm (established members saw the project ask for "
                                                                     "something other than the task)", "tasks accepted with more gain in sight",
-                                                                    "tasks closed for the AI cutter by C1, not cut again yet")]
+                                                                    "tasks left to the AI cutter for what members signalled, not cut again yet")]
         self.assertEqual(cells, ["2", "2", "0"], "the totals count them")
         self.assertEqual(hive.report_cell(rows["tasks with an alarm (established members saw the project ask for something other than "
                                                "the task)"](summary)), "1")

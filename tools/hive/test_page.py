@@ -2727,7 +2727,7 @@ class TestAttention(Case):
         files = self.make("--tasks", self.tasks(closed))
         attention = self.summary(files)["attention"]
         self.assertEqual(attention["signalled"], [{"task": "toy-0001", "title": "Make f0 faster"}])
-        self.assertIn("Closed, to be cut again by the cutter", self.harmless(files).said)
+        self.assertIn("To be cut again by the cutter", self.harmless(files).said)
         smaller = {"id": "toy-0006", "title": "Smaller", "files": ["lib.c"], "parent": "toy-0001"}
         files = self.make("--tasks", self.tasks([*closed, smaller]))
         self.assertEqual(self.summary(files)["attention"]["signalled"], [], "cut again: its child holds the work now")
