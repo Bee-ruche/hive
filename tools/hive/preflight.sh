@@ -102,7 +102,7 @@ fi
 if command -v claude > /dev/null 2>&1; then
   version="$(bounded 30 claude --version < /dev/null 2> /dev/null | head -n 1 | tr -d '\r\n' | LC_ALL=C tr -c ' -~' '?' | head -c 80)"
   if [ -n "$version" ]; then
-    say OK "claude (Claude Code) answers here ($version): it has a file reader and runs shell commands, as your AI's session and your bee's (step 3) need, and the controller (step 4) runs it headless (claude -p)"
+    say OK "claude (Claude Code) answers here ($version): it is installed, which is all a version tells (its sign-in is not read here: claude auth status says it); Claude Code has a file reader and runs shell commands, as your AI's session and your bee's (step 3) need, and the controller (step 4) runs it headless (claude -p)"
   else
     say NOTE "claude is on this PATH and did not answer claude --version within 30 seconds: run it yourself, then this again"
   fi

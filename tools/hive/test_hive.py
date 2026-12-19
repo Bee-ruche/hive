@@ -41669,8 +41669,9 @@ class TestThePreflight(unittest.TestCase):
         self.assertIn("OK git pushes to github.com through gh", lines)
         self.assertIn("OK Docker answers without sudo", lines)
         self.assertIn("OK Docker's buildx component answers", lines)
-        self.assertIn("OK claude (Claude Code) answers here (2.1.346 (Claude Code)): it has a file reader and runs shell commands, as your AI's "
-                      "session and your bee's (step 3) need, and the controller (step 4) runs it headless (claude -p)", lines)
+        self.assertIn("OK claude (Claude Code) answers here (2.1.346 (Claude Code)): it is installed, which is all a version tells (its sign-in is "
+                      "not read here: claude auth status says it); Claude Code has a file reader and runs shell commands, as your AI's session and "
+                      "your bee's (step 3) need, and the controller (step 4) runs it headless (claude -p)", lines)
         self.assertEqual(self.run_it(args=("--controller",))[0], 0)
 
     def test_the_assistants_said_plainly_and_claude_needed_for_the_controller(self):
