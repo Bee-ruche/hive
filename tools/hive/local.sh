@@ -2759,7 +2759,13 @@ case "$COMMAND" in
     fork_weight
     [ -z "$FORK_KB" ] || [ "$FORK_KB" -le "$CLONE_KB" ] \
       || die "the fork $LOGIN/$FORK weighs $((FORK_KB / 1024)) MiB as GitHub's API gives its size, more than the $((CLONE_KB / 1048576)) GiB this launcher clones: the project cannot be worked this way. Tell the user"
-    mkdir -p "$cloning" || die "no room under $HIVE"
+    # (The folder claimed by a mkdir of its own, no -p: one that stands there now, made since it was looked for, is not
+    # this run's, and is left as it is.)
+    mkdir -p "$(dirname "$cloning")" || die "no room under $HIVE"
+    if ! mkdir "$cloning" 2>/dev/null; then
+      [ -e "$cloning" ] || [ -L "$cloning" ] || die "no room under $HIVE"
+      die "a clone that did not finish is at $cloning (a clone stopped as it was made): remove $cloning yourself, then paste the line again"
+    fi
     CLONING="$cloning"
     egress_up
     watch_clock_and_owner "$CLONING"  # (with no network, reading an owner and a clock: the places are checked after it)
