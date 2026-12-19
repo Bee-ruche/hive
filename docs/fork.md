@@ -41,7 +41,8 @@ not on your main runs nothing, and neither does a copy whose file still names th
    `uses: you/hive/.github/workflows/run.yml@<commit>` (and `next.yml`, `signal.yml`, `page.yml` the same), the judge
    check's `repository: you/hive` at that commit, the watchdog's `COMMIT:`. The commit must come after step 1: an
    older one names `Bee-ruche/hive` in its address, or in its workflows' check, and refuses to run from your copy.
-   The doctor of your copy holds a project to your copy: a call of another hive's run is WRONG there, both named.
+   The doctor of your copy holds a project to your copy: a call of another hive's run, next run or signal is WRONG
+   there, both named, beside a call of your copy's or not.
 4. **Your home page, if you want one** (optional): `hive/projects.json` and `hive/delisted.json` are your copy's: name
    your own projects there (Bee-ruche's, which call Bee-ruche's run, are not listed on your page). `home.yml` makes the
    page only in the repository `tools/hive/address` names, so your copy makes its own.
@@ -63,8 +64,9 @@ not on your main runs nothing, and neither does a copy whose file still names th
   (`git fetch https://github.com/Bee-ruche/hive main`, then a merge). A merge brings texts that name `Bee-ruche/hive`:
   run the command of step 1 again before you commit it, and keep your own address.
 - **The reviews.** A round of review of Bee-ruche's main covers Bee-ruche's commits, never your copy's own changes.
-- **The listing on Bee-ruche's page.** The hive's home page lists only projects whose workflows call its own run: a
-  project of your copy is not listed there, and the listing says so. Your copy may list it on its own page.
+- **The listing on Bee-ruche's page.** The hive's home page lists only projects whose workflows call its own
+  workflows alone: a project of your copy is not listed there, and the listing says so. Your copy may list it on its
+  own page.
 
 ## Who is responsible
 

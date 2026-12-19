@@ -24403,10 +24403,22 @@ class TestTheDoctor(Base):
         self.healthy()
         self.published_file(self.CALLER, self.caller().replace(f"uses: {hive.HIVE_REPOSITORY}/", "uses: copy-owner/hive-copy/"))
         code, lines = self.doctor()
-        self.assertEqual((code, self.said(lines, "caller")), (1, [("WRONG", f".github/workflows/hive.yml calls the run of copy-owner/hive-copy, another "
-                                                                   f"hive: this doctor is {hive.HIVE_REPOSITORY}'s, and reads a project that runs on it; a "
-                                                                   "project on copy-owner/hive-copy is read by that hive's own doctor (docs/fork.md)")]), lines)
+        self.assertEqual((code, self.said(lines, "caller")), (1, [("WRONG", f".github/workflows/hive.yml calls copy-owner/hive-copy's run.yml, another "
+                                                                   f"hive's: this doctor is {hive.HIVE_REPOSITORY}'s, and reads a project that runs on it "
+                                                                   "alone; a project on copy-owner/hive-copy is read by that hive's own doctor (docs/fork.md)")]), lines)
         self.assertFalse(self.said(lines, "hive-commit"), "no commit to look for")
+        # Beside a call of this hive's run, a job that calls another hive's next run or signal is WRONG all the same: a
+        # project runs on one hive. A call of a workflow of another name, or a commented line, is no hive's.
+        for name in ("next", "signal", "run"):
+            with self.subTest(name=name):
+                self.published_file(self.CALLER, self.caller() + f"  other:\n    needs: hive\n    uses: Copy-Owner/hive-copy/.github/workflows/{name}.yml@{'a' * 40}\n"
+                                    "  page:\n    uses: copy-owner/hive-copy/.github/workflows/build.yml@main\n"
+                                    f"  # uses: copy-owner/hive-copy/.github/workflows/run.yml@{'a' * 40}\n")
+                code, lines = self.doctor()
+                said = self.said(lines, "caller")
+                self.assertEqual((code, sorted(word for word, _ in said)), (1, ["OK", "WRONG"]), lines)
+                self.assertIn(f".github/workflows/hive.yml calls Copy-Owner/hive-copy's {name}.yml, another hive's: this doctor is "
+                              f"{hive.HIVE_REPOSITORY}'s", [text for word, text in said if word == "WRONG"][0])
 
     def test_the_doctor_of_a_copy_of_the_hive_reads_a_project_of_that_copy(self):
         """The doctor of a copy of the hive (its tools/hive/address naming the copy), run as an architect runs it, its own
@@ -24422,9 +24434,9 @@ class TestTheDoctor(Base):
                 lines = ran.stdout.splitlines()
                 self.assertEqual([word for word, _ in self.said(lines, "caller")], words, ran.stdout + ran.stderr)
                 self.assertEqual(bool(self.said(lines, "hive-commit")), words == ["OK"])
-        self.assertEqual(self.text(lines, "caller"), f".github/workflows/hive.yml calls the run of {hive.HIVE_REPOSITORY}, another hive: this doctor is "
-                                                     f"copy-owner/hive-copy's, and reads a project that runs on it; a project on {hive.HIVE_REPOSITORY} is read "
-                                                     "by that hive's own doctor (docs/fork.md)")
+        self.assertEqual(self.text(lines, "caller"), f".github/workflows/hive.yml calls {hive.HIVE_REPOSITORY}'s run.yml, another hive's: this doctor is "
+                                                     f"copy-owner/hive-copy's, and reads a project that runs on it alone; a project on {hive.HIVE_REPOSITORY} "
+                                                     "is read by that hive's own doctor (docs/fork.md)")
 
     def test_the_callers_job_must_carry_the_guard_and_a_guard_this_command_cannot_read_is_said(self):
         """The guard is the « if: » of the job that calls the run, never another job's: none is WRONG (the example and
@@ -36231,12 +36243,13 @@ class TestACopyOfTheHive(unittest.TestCase):
         caller = "jobs:\n  hive:\n    if: github.ref == 'refs/heads/main'\n    uses: {hive}/.github/workflows/run.yml@" + self.SHA + "\n"
         said = self.in_the_copy(f"""
 own, other = {caller.format(hive=self.COPY)!r}, {caller.format(hive=hive.HIVE_REPOSITORY)!r}
+both = own + {"  signal:" + chr(10) + "    uses: " + hive.HIVE_REPOSITORY + "/.github/workflows/signal.yml@" + self.SHA + chr(10)!r}
 print(json.dumps({{"repository": hive.HIVE_REPOSITORY, "entry": listing.ENTRY_LINE, "start": home.START_LINE, "lines": [line for _, line in home.ENTRY_LINES],
     "warning": home.WARNING_LINK, "join": page.DEFAULT_JOIN_URL, "share": hive.share_line(sys.argv[1] + "/../..", "a/b"),
     "trusted": hive.share_line(sys.argv[1] + "/../..", "a/b", "trusted"), "owners": list(listing.HIVE_OWNERS),
     "uses": [bool(hive.CALLER_USES.fullmatch(line)) for line in (own.splitlines()[3], own.splitlines()[3].replace({self.COPY!r}, {self.COPY.upper()!r}), other.splitlines()[3])],
     "cadence": [hive.run_cadence([("hive.yml", text.splitlines())], "main")["calls"] for text in (own, other)],
-    "elsewhere": [hive.run_elsewhere([("hive.yml", text.splitlines())]) for text in (own, other)]}}))
+    "elsewhere": [hive.run_elsewhere([("hive.yml", text.splitlines())]) for text in (own, other, both)]}}))
 """)
         url = f"https://github.com/{self.COPY}"
         self.assertEqual(said["repository"], self.COPY)
@@ -36248,7 +36261,8 @@ print(json.dumps({{"repository": hive.HIVE_REPOSITORY, "entry": listing.ENTRY_LI
         self.assertEqual(said["owners"], ["copy-owner"])
         self.assertEqual(said["uses"], [True, True, False], "its own run, in any case; never the run of the hive it was copied from")
         self.assertEqual(said["cadence"], [True, False])
-        self.assertEqual(said["elsewhere"], [[], [hive.HIVE_REPOSITORY]], "the hive it was copied from is another hive to it")
+        self.assertEqual(said["elsewhere"], [[], [hive.HIVE_REPOSITORY], [hive.HIVE_REPOSITORY]],
+                         "the hive it was copied from is another hive to it, beside a call of its own too")
         for key in ("entry", "start", "share", "trusted", "warning", "join"):
             self.assertNotIn(hive.HIVE_REPOSITORY, said[key], key)
         # The same, here, with the hive's own file: the lines are the texts' own, and the copy is another hive.

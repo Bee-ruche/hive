@@ -11668,8 +11668,10 @@ WORKFLOWS_FOLDER = ".github/workflows"  # where GitHub reads a repository's work
 HIVE_NAMED = f"(?i:{re.escape(HIVE_REPOSITORY)})"  # the hive's own repository in a pattern, as GitHub reads it: in any case
 # The project's call of the hive's run, as the example caller writes it: « uses: <the hive>/.github/workflows/run.yml@<ref> ».
 CALLER_USES = re.compile(r"""\s*uses:\s*["']?""" + HIVE_NAMED + r"""/\.github/workflows/run\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
-# A call of another hive's run (another owner/name, the same shape): the doctor says whose, and that it is not this hive's.
-OTHER_USES = re.compile(r"""\s*uses:\s*["']?([A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100})/\.github/workflows/run\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
+# A call of another hive's run, next run or signal (another owner/name, the same shape): the doctor says whose, and that
+# it is not this hive's, beside a call of this hive's too.
+OTHER_USES = re.compile(r"""\s*uses:\s*["']?([A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100})/\.github/workflows/(run|next|signal)\.yml@([^\s"'#]+)["']?\s*"""
+                        r"""(?:#.*)?""")
 # The guard hosting.md and the example caller give the job: « if: github.ref == 'refs/heads/<published>' », quoted or not.
 CALLER_IF = re.compile(r"""\s*if:\s*(?:["']\s*)?github\.ref\s*==\s*'([^']*)'(?:\s*["'])?\s*(?:#.*)?""")
 # The job that asks for the next run after each run (docs/hosting.md, "The next run, asked for by the run"): its call of
@@ -13886,14 +13888,16 @@ def doctor_caller(out, seen):
     published branch whose job calls the hive's run.yml (HIVE_REPOSITORY's) at a commit's full id, not the forty zeros, and whose
     « if: » names the published branch; and, on a line of its own (concurrency), one run at a time: a concurrency group
     of the workflow's or of that job's, never cancelled in progress (caller_of; docs/hosting.md, "What each job may do", 6).
-    Its triggers and permissions are not checked. A workflow that calls the run of another hive (OTHER_USES) is WRONG,
-    both hives named: this doctor reads a project of its own hive, and another hive's doctor reads the other."""
+    Its triggers and permissions are not checked. A workflow that calls the run, the next run or the signal of another
+    hive (OTHER_USES), beside a call of this hive's or not, is WRONG, both hives named: this doctor reads a project of
+    its own hive alone, and another hive's doctor reads the other."""
     calls, skipped = caller_of(seen.repo, seen.commit)
-    others = sorted({(path, found.group(1)) for path, lines in ([] if calls else workflow_files(seen.repo, seen.commit)[0])
+    others = sorted({(path, found.group(1), found.group(2)) for path, lines in workflow_files(seen.repo, seen.commit)[0]
                      for found in map(OTHER_USES.fullmatch, lines) if found and found.group(1).casefold() != HIVE_REPOSITORY.casefold()})
-    for path, other in others[:CALLERS_SHOWN]:
-        out.say("WRONG", "caller", f"{path} calls the run of {safe_text(other, 140)}, another hive: this doctor is {HIVE_REPOSITORY}'s, and "
-                                   f"reads a project that runs on it; a project on {safe_text(other, 140)} is read by that hive's own doctor (docs/fork.md)")
+    for path, other, name in others[:CALLERS_SHOWN]:
+        out.say("WRONG", "caller", f"{path} calls {safe_text(other, 140)}'s {name}.yml, another hive's: this doctor is {HIVE_REPOSITORY}'s, and "
+                                   f"reads a project that runs on it alone; a project on {safe_text(other, 140)} is read by that hive's own doctor "
+                                   "(docs/fork.md)")
     if not calls and not others:
         out.say("MISSING", "caller", f"no workflow of {seen.published} calls {HIVE_REPOSITORY}'s run.yml: {HOLDS}, 3"
                 + (f" ({skipped} workflow file(s) not read: a link, a folder, or too large)" if skipped else ""))
@@ -21530,23 +21534,25 @@ RUN_NAMED = f"{HIVE_REPOSITORY.lower()}/.github/workflows/run.yml@"  # what a wo
 # and value quoted or not, and the ref it calls it at: read on the line with its comment taken out (without_comment), so
 # that a comment or another key's value that names the run calls nothing.
 RUN_USED = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?""" + re.escape(HIVE_REPOSITORY) + r"""/\.github/workflows/run\.yml@([^\s"'#,{}\[\]]+)""", re.I)
-# The same key that calls the run of any hive, as owner/name (run_elsewhere): another hive's run is named, never followed.
-RUN_ANY = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?([A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100})/\.github/workflows/run\.yml@"""
-                     r"""([^\s"'#,{}\[\]]+)""", re.I)
+# The same key that calls the run, the next run or the signal of any hive, as owner/name (run_elsewhere): another hive's
+# workflow is named, never followed.
+RUN_ANY = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?([A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100})/\.github/workflows/"""
+                     r"""(?:run|next|signal)\.yml@([^\s"'#,{}\[\]]+)""", re.I)
 CADENCE_LINES_MOST = 20  # the most lines that call the hive's run or its next.yml, in all a project's workflows, run_cadence reads
 CADENCE_SECONDS = 5  # the longest run_cadence spends on them
 CADENCE_BYTES = 4 * WORKFLOW_BYTES  # the most workflows_in reads of a worker's clone, all its files together
 
 
 def run_elsewhere(files):
-    """The other hives whose run a workflow calls (files: [(path, its lines)], as run_cadence takes them; read as text,
-    never run): the owner/name of each key « uses: » that calls a run.yml of a repository other than this hive's own
-    (HIVE_REPOSITORY), at a ref other than the forty zeros, as RUN_USED reads this hive's (RUN_ANY), sorted, a few at
-    most; [] for none. The listing names them: a project of another hive is listed on that hive's page."""
+    """The other hives whose workflows a project's workflow calls (files: [(path, its lines)], as run_cadence takes them;
+    read as text, never run): the owner/name of each key « uses: » that calls a run.yml, next.yml or signal.yml of a
+    repository other than this hive's own (HIVE_REPOSITORY), at a ref other than the forty zeros, as RUN_USED reads
+    this hive's (RUN_ANY), beside a call of this hive's or not, sorted, a few at most; [] for none. The listing names
+    them: a project of another hive is listed on that hive's page."""
     found = set()
     for _, lines in files:
         for line in lines:
-            if ".github/workflows/run.yml@" not in line.lower():
+            if ".github/workflows/" not in line.lower():
                 continue
             found |= {used.group(1) for used in RUN_ANY.finditer(without_comment(line))
                       if used.group(1).casefold() != HIVE_REPOSITORY.casefold() and used.group(2) != NO_COMMIT}

@@ -241,15 +241,17 @@ class TestTheChecks(Case):
                          ([], "a run wrote its feed 1.0 hours ago (2 at most); a schedule starts its run"))
         self.assertEqual(found(lambda p: setattr(p, "cadence", none)), ([], "a run wrote its feed 1.0 hours ago (2 at most)"),
                          "runs seen lately, whatever starts them")
-        # A project whose workflows call another hive's run, and none this hive's, is not listed here, whatever its feed or
-        # its chain of runs says: it is listed on the page of the hive it runs on. Beside a call of this hive's, it is named
-        # nowhere: the run this hive's tools read is this hive's.
-        elsewhere = f"a workflow of its published branch calls the run of another hive (copy-owner/hive-copy), none this hive's ({hive.HIVE_REPOSITORY})"
-        for cadence in ({**none, "elsewhere": ["copy-owner/hive-copy"]}, {**none, "next_minutes": 20, "elsewhere": ["copy-owner/hive-copy"]}):
-            failed, said = found(lambda p: setattr(p, "cadence", cadence))
-            self.assertEqual((failed, said.startswith(elsewhere)), (["cadence"], True), said)
-        self.assertEqual(found(lambda p: setattr(p, "cadence", {**none, "next_minutes": 20, "calls": True, "elsewhere": ["copy-owner/hive-copy"]})),
-                         ([], "each run asks for the next one, every 20 minutes (next.yml)"))
+        # A project whose workflows call another hive's run, next run or signal is not listed here, beside a call of this
+        # hive's or not, whatever its feed or its chain of runs says: it is listed on the page of the one hive it runs on.
+        elsewhere = (f"a workflow of its published branch calls a workflow of another hive (copy-owner/hive-copy), not this hive's "
+                     f"({hive.HIVE_REPOSITORY}) alone: a project is listed on the page of the one hive it runs on")
+        for cadence in ({**none, "elsewhere": ["copy-owner/hive-copy"]}, {**none, "next_minutes": 20, "elsewhere": ["copy-owner/hive-copy"]},
+                        {**none, "next_minutes": 20, "calls": True, "elsewhere": ["copy-owner/hive-copy"]},
+                        {**none, "schedule": True, "calls": True, "elsewhere": ["copy-owner/hive-copy"]}):
+            with self.subTest(cadence=cadence):
+                self.assertEqual(found(lambda p: setattr(p, "cadence", cadence)), (["cadence"], elsewhere), "beside a call of this hive's or not")
+        self.assertEqual(found(lambda p: setattr(p, "cadence", {**none, "next_minutes": 20, "calls": True, "elsewhere": []})),
+                         ([], "each run asks for the next one, every 20 minutes (next.yml)"), "none elsewhere")
         self.assertEqual(found(stale(none, "2026-12-02T10:00:00Z"))[0], [], "two hours to the second")
         self.assertEqual(found(stale(none)), (["cadence"], "no workflow of its published branch calls the hive's run, and its feed is 2.0 hours "
                                                            "old (2 hours at most)"))
