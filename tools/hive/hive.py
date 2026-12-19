@@ -15256,13 +15256,15 @@ def doctor_suspects(out, seen):
                                        "\"The suspicious constructs\")")
 
 
-STOPWATCH_UNITS = ("s", "ms", "us", "µs", "ns", "sec", "second", "seconds")  # a metric's unit that is the stopwatch's: a time
+# A metric's unit that is the stopwatch's: a time (micro- with either sign, U+00B5 or U+03BC)
+STOPWATCH_UNITS = ("s", "ms", "us", chr(0xB5) + "s", chr(0x3BC) + "s", "ns", "sec", "second", "seconds")
 
 
 def stopwatch_unit(unit):
-    """True for a metric's unit (the plugin's METRICS) that is a time or a rate per time: s, ms…, or …/s (MB/s)."""
+    """True for a metric's unit (the plugin's METRICS) that is a time, a rate per time or a time per something: one of
+    its parts, split at « / », is a time (STOPWATCH_UNITS): s, MB/s, ns/op, ms/frame."""
     unit = unit.strip().lower() if isinstance(unit, str) else ""
-    return unit in STOPWATCH_UNITS or any(unit.endswith("/" + each) for each in STOPWATCH_UNITS)
+    return any(part.strip() in STOPWATCH_UNITS for part in unit.split("/")) if unit else False
 
 
 def plugin_metrics(data):

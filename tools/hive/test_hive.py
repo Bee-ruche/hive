@@ -24134,8 +24134,10 @@ class TestTheDoctor(Base):
             with self.subTest(timed=extra):
                 _, lines = self.exact_project(timed, {**alone, "and": [{"name": "sure_speed", "min": 1}, extra]}, metrics=metrics, confirm=confirm)
                 self.assertEqual([word for word, _ in self.said(lines, "goals-instructions")], said, lines)
-        self.assertEqual([hive.stopwatch_unit(unit) for unit in ("MB/s", "s", "ms", "ops/s", "KB", "ratio", "frames", "bytes", "B/ms", None)],
-                         [True, True, True, True, False, False, False, False, True, False])
+        units = ("MB/s", "s", "ms", "ops/s", "KB", "ratio", "frames", "bytes", "B/ms", None, "ns/op", "ms/frame", chr(0x3BC) + "s",
+                 chr(0xB5) + "s", "bytes/op", "frames/s", " S ", "")
+        self.assertEqual([hive.stopwatch_unit(unit) for unit in units],
+                         [True, True, True, True, False, False, False, False, True, False, True, True, True, True, False, True, True, False])
 
     def test_an_exact_figure_the_settings_use_is_declared_by_the_plugin_where_the_judge_reads_it(self):
         """The judge reads its plugin at the tip of the branch the hive writes, and the settings and tasks on the branch the
