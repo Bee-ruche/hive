@@ -24396,6 +24396,36 @@ class TestTheDoctor(Base):
                 self.assertEqual((code, self.word(lines, "caller")), (1, said), lines)
                 self.assertFalse(self.said(lines, "hive-commit"), "no commit to look for")
 
+    def test_a_caller_of_another_hive_is_wrong_and_names_both_hives(self):
+        """A project whose caller calls the run of another hive (a copy of this one, docs/fork.md) is no project of this
+        hive's: WRONG, never MISSING, both hives named; that hive's own doctor reads it. Its commit is not looked for
+        on this hive's main."""
+        self.healthy()
+        self.published_file(self.CALLER, self.caller().replace(f"uses: {hive.HIVE_REPOSITORY}/", "uses: copy-owner/hive-copy/"))
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "caller")), (1, [("WRONG", f".github/workflows/hive.yml calls the run of copy-owner/hive-copy, another "
+                                                                   f"hive: this doctor is {hive.HIVE_REPOSITORY}'s, and reads a project that runs on it; a "
+                                                                   "project on copy-owner/hive-copy is read by that hive's own doctor (docs/fork.md)")]), lines)
+        self.assertFalse(self.said(lines, "hive-commit"), "no commit to look for")
+
+    def test_the_doctor_of_a_copy_of_the_hive_reads_a_project_of_that_copy(self):
+        """The doctor of a copy of the hive (its tools/hive/address naming the copy), run as an architect runs it, its own
+        hive.py by its path: the project's caller of the copy's run, in any case, is its caller (OK, and its commit read
+        on the hive's clone); one of the hive it was copied from is another hive's, WRONG, both named."""
+        copy = copy_of_the_hive(Path(self.tmp.name) / "a-copy", "copy-owner/hive-copy")
+        self.healthy()
+        for written, words in (("copy-owner/hive-copy", ["OK"]), ("Copy-Owner/HIVE-copy", ["OK"]), (hive.HIVE_REPOSITORY, ["WRONG"])):
+            with self.subTest(written=written):
+                self.published_file(self.CALLER, self.caller().replace(f"uses: {hive.HIVE_REPOSITORY}/", f"uses: {written}/"))
+                ran = subprocess.run([sys.executable, "-I", str(copy / "tools/hive/hive.py"), "doctor", "--project", "Bee-ruche/toy", "--repo", str(self.clone()),
+                                      "--registry", str(self.registry)], capture_output=True, text=True, timeout=600)
+                lines = ran.stdout.splitlines()
+                self.assertEqual([word for word, _ in self.said(lines, "caller")], words, ran.stdout + ran.stderr)
+                self.assertEqual(bool(self.said(lines, "hive-commit")), words == ["OK"])
+        self.assertEqual(self.text(lines, "caller"), f".github/workflows/hive.yml calls the run of {hive.HIVE_REPOSITORY}, another hive: this doctor is "
+                                                     f"copy-owner/hive-copy's, and reads a project that runs on it; a project on {hive.HIVE_REPOSITORY} is read "
+                                                     "by that hive's own doctor (docs/fork.md)")
+
     def test_the_callers_job_must_carry_the_guard_and_a_guard_this_command_cannot_read_is_said(self):
         """The guard is the « if: » of the job that calls the run, never another job's: none is WRONG (the example and
         hosting.md give one); one written in a form this command does not read is CANNOT, with what it saw; and every
@@ -36085,6 +36115,187 @@ class TestTheSignalWorkflow(unittest.TestCase):
         self.assertIn("due --offline", due[0])
         self.assertNotIn("uses:", text, "no action: git and gh alone")
 
+
+
+def copy_of_the_hive(folder, address):
+    """A copy of the hive's tree, as an architect's own copy holds it (docs/fork.md): its tools, its list of settings, its
+    texts and its workflows, its tools/hive/address naming `address` (a line owner/name). Returns the folder."""
+    shutil.copytree(REGISTRY / "tools/hive", folder / "tools/hive", ignore=shutil.ignore_patterns("__pycache__", "test_*"))
+    shutil.copytree(REGISTRY / ".github/workflows", folder / ".github/workflows")
+    for name in ("hive/settings.json", "hive/pins.json", "docs/join.md"):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REGISTRY / name, folder / name)
+    (folder / "tools/hive/address").write_text(address + "\n")
+    return folder
+
+
+class TestACopyOfTheHive(unittest.TestCase):
+    """A project may run on a copy of the hive (docs/fork.md): the hive's address is written in one file,
+    tools/hive/address, read by hive.hive_address and by the same lines in bash in each script, and every tool names
+    the hive from it; the workflows name none, and check their own repository's main and that its code names that
+    repository. A copy here is the hive's own tree with another address written in that file, its tools run as a person
+    runs them (its own hive.py, by its path): what they build and what they take names the copy, and the hive it was
+    copied from is another hive to them. With the hive's own file, nothing of this changes for its projects."""
+
+    COPY = "copy-owner/hive-copy"
+    SHA = "1" * 40
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="copy-of-the-hive-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.copy = copy_of_the_hive(self.tmp / "copy", self.COPY)
+
+    def in_the_copy(self, code):
+        """What `code` prints as JSON (its last line), run by the copy's own Python modules: their address is the copy's."""
+        ran = subprocess.run([sys.executable, "-I", "-c", "import json, sys; sys.path.insert(0, sys.argv[1]); import hive, listing, home, page\n" + code,
+                              str(self.copy / "tools/hive")], capture_output=True, text=True, timeout=120, cwd=self.tmp)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        return json.loads(ran.stdout.splitlines()[-1])
+
+    def test_the_file_is_one_line_and_hive_py_reads_it_or_stops(self):
+        self.assertEqual(hive.hive_address(), hive.HIVE_REPOSITORY)
+        self.assertEqual((hive.HIVE_ADDRESS, hive.HIVE_DOCS), (f"https://github.com/{hive.HIVE_REPOSITORY}", f"https://github.com/{hive.HIVE_REPOSITORY}/blob/main/"))
+        self.assertEqual(hive.ADDRESS_FILE, REGISTRY / "tools/hive/address")
+        for written, read in ((b"someone/hive\n", "someone/hive"), (b"someone/hive", "someone/hive"), (b"someone/hive\r\n", "someone/hive"),
+                              (b"a/b.c_d-e\n", "a/b.c_d-e"), (b"Some-One/Hive\n", "Some-One/Hive")):
+            (self.tmp / "address").write_bytes(written)
+            self.assertEqual(hive.hive_address(self.tmp / "address"), read, written)
+        for written in (b"", b"\n", b"someone/hive\n\n", b"someone\n", b"someone/hive/x\n", b"-x/hive\n", b"x/..\n", b"x/.\n", b"x/a b\n",
+                        b" someone/hive\n", b"caf\xc3\xa9/x\n", b"someone/hive\x00\n", b"a" * 40 + b"/x\n", b"x/" + b"a" * 101 + b"\n", b"x/y" * 100):
+            with self.subTest(written=written):
+                (self.tmp / "address").write_bytes(written)
+                with self.assertRaises(hive.HiveError):
+                    hive.hive_address(self.tmp / "address")
+        with self.assertRaises(hive.HiveError):
+            hive.hive_address(self.tmp / "none")
+        # A tool whose file is missing stops at once, and says why: no hive is taken for another.
+        (self.copy / "tools/hive/address").unlink()
+        ran = subprocess.run([sys.executable, "-I", str(self.copy / "tools/hive/hive.py"), "--help"], capture_output=True, text=True, timeout=120)
+        self.assertEqual((ran.returncode, ran.stdout), (1, ""))
+        self.assertTrue(ran.stderr.startswith("hive: the hive's address ("), ran.stderr)
+
+    def test_every_script_reads_it_with_the_same_lines_and_as_hive_py_reads_it(self):
+        """hive_address in bash (each script's own copy, between « # BEGIN address » and « # END address »): one text in
+        every script, reading what hive.py reads, refusing what it refuses; and each script that names the hive reads
+        its address with it, beside itself or beside the protocol's tools."""
+        texts = {}
+        for path in sorted((REGISTRY / "tools/hive").glob("*.sh")):
+            text = path.read_text(encoding="utf-8")
+            if "# BEGIN address" in text:
+                texts[path.name] = text.split("# BEGIN address\n", 1)[1].split("# END address\n", 1)[0]
+        self.assertEqual(sorted(texts), ["controller-tick.sh", "cutter.sh", "due-tick.sh", "launch.sh", "local.sh", "role.sh", "settings.sh", "watchdog.sh"])
+        self.assertEqual(len(set(texts.values())), 1, "one text, in each")
+        for name in texts:
+            self.assertRegex((REGISTRY / "tools/hive" / name).read_text(encoding="utf-8"), r"(?m)^ *(HIVE_REPOSITORY|hive_repository)=\"?\$\(hive_address ", name)
+        reader = self.tmp / "reader.sh"
+        reader.write_text(texts["local.sh"])
+        for written in (b"someone/hive\n", b"someone/hive", b"someone/hive\r\n", b"Bee-ruche/hive\n", b"a/b.c_d-e\n", b"", b"\n", b"someone/hive\n\n",
+                        b"someone\n", b"-x/hive\n", b"x/..\n", b"x/a b\n", b" someone/hive\n", b"caf\xc3\xa9/x\n", b"a" * 40 + b"/x\n", b"x/y" * 100):
+            with self.subTest(written=written):
+                (self.tmp / "address").write_bytes(written)
+                ran = subprocess.run([shutil.which("bash"), "-c", '. "$1" && hive_address "$2"', "reader", str(reader), str(self.tmp / "address")],
+                                     capture_output=True, text=True, timeout=60, env={"PATH": "/nonexistent"})  # (bash alone: no program)
+                try:
+                    expected = (0, hive.hive_address(self.tmp / "address") + "\n")
+                except hive.HiveError:
+                    expected = (1, "")
+                self.assertEqual((ran.returncode, ran.stdout), expected, ran.stderr)
+
+    def test_no_tool_and_no_workflow_names_a_hive_but_by_its_address(self):
+        """The hive's name is in its address file alone, among its tools and workflows: every other is built from it
+        (the tests and the texts aside: a copy rewrites those with one command, docs/fork.md). The examples a project
+        copies, and the lines the texts give to paste, name this hive's address."""
+        named = []
+        for path in sorted([*(REGISTRY / "tools").rglob("*.py"), *(REGISTRY / "tools").rglob("*.sh"), *(REGISTRY / ".github/workflows").glob("*.yml")]):
+            if not path.name.startswith("test_") and "bee-ruche/hive" in path.read_text(encoding="utf-8", errors="replace").lower():
+                named.append(str(path.relative_to(REGISTRY)))
+        self.assertEqual(named, [], "named outside tools/hive/address")
+        for path in sorted((REGISTRY / "examples").rglob("*.yml")):
+            for found in re.finditer(r"([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/\.github/workflows/(?:run|next|signal|page)\.yml@", path.read_text(encoding="utf-8")):
+                self.assertEqual(found.group(1), hive.HIVE_REPOSITORY, path)
+        self.assertEqual(sorted({found.group(1) for found in hive.HIVE_TAKEN.finditer((REGISTRY / "docs/join.md").read_text(encoding="utf-8"))
+                                 for found in [re.search(r"https://github\.com/(\S+) afresh", found.group(0))]}), [hive.HIVE_REPOSITORY])
+
+    def test_its_lines_its_link_and_its_readings_name_the_copy(self):
+        """The lines a person pastes (the bee's, the architect's), the warning's link, the share line of the progress
+        page, and the patterns that read a project's calls, made by the copy's own tools: each names the copy. A caller
+        of the copy is its project's; one of the hive it was copied from is another hive's, named as such."""
+        caller = "jobs:\n  hive:\n    if: github.ref == 'refs/heads/main'\n    uses: {hive}/.github/workflows/run.yml@" + self.SHA + "\n"
+        said = self.in_the_copy(f"""
+own, other = {caller.format(hive=self.COPY)!r}, {caller.format(hive=hive.HIVE_REPOSITORY)!r}
+print(json.dumps({{"repository": hive.HIVE_REPOSITORY, "entry": listing.ENTRY_LINE, "start": home.START_LINE, "lines": [line for _, line in home.ENTRY_LINES],
+    "warning": home.WARNING_LINK, "join": page.DEFAULT_JOIN_URL, "share": hive.share_line(sys.argv[1] + "/../..", "a/b"),
+    "trusted": hive.share_line(sys.argv[1] + "/../..", "a/b", "trusted"), "owners": list(listing.HIVE_OWNERS),
+    "uses": [bool(hive.CALLER_USES.fullmatch(line)) for line in (own.splitlines()[3], own.splitlines()[3].replace({self.COPY!r}, {self.COPY.upper()!r}), other.splitlines()[3])],
+    "cadence": [hive.run_cadence([("hive.yml", text.splitlines())], "main")["calls"] for text in (own, other)],
+    "elsewhere": [hive.run_elsewhere([("hive.yml", text.splitlines())]) for text in (own, other)]}}))
+""")
+        url = f"https://github.com/{self.COPY}"
+        self.assertEqual(said["repository"], self.COPY)
+        for key in ("entry", "start", "share", "trusted"):
+            self.assertIn(f" take {url} afresh into ", said[key], key)
+        for line in said["lines"]:
+            self.assertIn(f" take {url} afresh into ", line)
+        self.assertEqual((said["warning"], said["join"]), (f"{url}/blob/main/docs/join.md",) * 2)
+        self.assertEqual(said["owners"], ["copy-owner"])
+        self.assertEqual(said["uses"], [True, True, False], "its own run, in any case; never the run of the hive it was copied from")
+        self.assertEqual(said["cadence"], [True, False])
+        self.assertEqual(said["elsewhere"], [[], [hive.HIVE_REPOSITORY]], "the hive it was copied from is another hive to it")
+        for key in ("entry", "start", "share", "trusted", "warning", "join"):
+            self.assertNotIn(hive.HIVE_REPOSITORY, said[key], key)
+        # The same, here, with the hive's own file: the lines are the texts' own, and the copy is another hive.
+        self.assertEqual(hive.share_line(REGISTRY, "a/b"), (REGISTRY / "docs/join.md").read_text(encoding="utf-8").split(
+            "## On a machine of yours, through Docker\n", 1)[1].split("\n```text\n", 1)[1].split("\n```\n", 1)[0].replace("<owner/project>", "a/b"))
+        self.assertTrue(hive.CALLER_USES.fullmatch(caller.format(hive=hive.HIVE_REPOSITORY).splitlines()[3]))
+        self.assertFalse(hive.CALLER_USES.fullmatch(caller.format(hive=self.COPY).splitlines()[3]))
+        self.assertEqual(hive.run_elsewhere([("hive.yml", caller.format(hive=self.COPY).splitlines())]), [self.COPY])
+
+    def test_its_workflows_run_from_its_own_main_and_its_own_code_alone(self):
+        """The run's first steps, run as the runner runs them, for the copy's repository: its commit is asked of its own
+        main (a commit off it stops the job), and its code goes on only where its address names it (the copy's file at
+        the copy, never at the hive it was copied from; the hive's file at the copy stops it)."""
+        run = TestTheRunWorkflow()
+        run.addCleanup = self.addCleanup
+        self.assertEqual(run.protocol_step(self.COPY, self.SHA, "behind"),
+                         (0, f"repository={self.COPY}\ncommit={self.SHA}\n", f"api repos/{self.COPY}/compare/main...{self.SHA} --jq .status\n"))
+        for answer in ("ahead", "diverged", ""):
+            self.assertEqual(run.protocol_step(self.COPY, self.SHA, answer)[:2], (1, ""), answer)
+        address = (self.copy / "tools/hive/address").read_bytes()
+        self.assertEqual([run.address_step(repository, address) for repository in (self.COPY, hive.HIVE_REPOSITORY)], [0, 1])
+        self.assertEqual(run.address_step(self.COPY, (REGISTRY / "tools/hive/address").read_bytes()), 1, "a copy that kept the hive's name runs nothing")
+        for name in ("run.yml", "next.yml", "signal.yml", "page.yml", "home.yml"):
+            self.assertEqual((self.copy / ".github/workflows" / name).read_bytes(), (REGISTRY / ".github/workflows" / name).read_bytes(),
+                             f"{name}: the same file serves the hive and its copies")
+
+    def test_the_pins_are_read_on_the_hives_own_main_alone(self):
+        """due and the doctor read what the hive advises (hive/pins.json) on its main as its clone here holds it: a clone
+        that takes its main from another hive's repository on GitHub gives no main (due_hive_main), and the doctor says
+        which (on_the_hives_main); one of this hive's address, in any of git's spellings, or a folder of this machine, is
+        read."""
+        clone = self.tmp / "clone"
+        sh("git", "init", "--quiet", "-b", "main", str(clone), cwd=self.tmp)
+        (clone / "hive").mkdir()
+        (clone / "hive/pins.json").write_text(json.dumps({"advised": None, "holes": []}))
+        sh("git", "add", "-A", cwd=clone)
+        sh("git", "commit", "--quiet", "-m", "the hive", cwd=clone)
+        main = sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip()
+        self.assertEqual(hive.due_hive_main(clone), main, "no origin: a clone made here")
+        sh("git", "remote", "add", "origin", "https://github.com/x/y", cwd=clone)
+        for url, other in ((f"https://github.com/{hive.HIVE_REPOSITORY}", None), (f"https://github.com/{hive.HIVE_REPOSITORY}.git", None),
+                           (f"https://github.com/{hive.HIVE_REPOSITORY.upper()}/", None), (f"git@github.com:{hive.HIVE_REPOSITORY}.git", None),
+                           (f"ssh://git@github.com/{hive.HIVE_REPOSITORY}", None), ("/a/folder/of/this/machine", None), (f"file://{clone}", None),
+                           (f"https://github.com/{self.COPY}", self.COPY), (f"https://someone@github.com/{self.COPY}.git", self.COPY),
+                           (f"git@github.com:{self.COPY}", self.COPY), (f"https://github.com/{hive.HIVE_REPOSITORY}-copy", f"{hive.HIVE_REPOSITORY}-copy")):
+            with self.subTest(url=url):
+                sh("git", "remote", "set-url", "origin", url, cwd=clone)
+                self.assertEqual(hive.other_hive_origin(clone), other)
+                self.assertEqual(hive.due_hive_main(clone), None if other else main)
+                word, said = hive.on_the_hives_main(clone, main)
+                if other:
+                    self.assertEqual(word, "CANNOT")
+                    self.assertTrue(said.startswith(f"the hive's clone here takes its main from {other}, another hive than this one ({hive.HIVE_REPOSITORY})"), said)
+                else:
+                    self.assertNotIn("another hive", said)
 
 
 class TestTheCutterSteps(unittest.TestCase):
