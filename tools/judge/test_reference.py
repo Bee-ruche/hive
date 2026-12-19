@@ -620,8 +620,23 @@ class TestTheRustImagesRule(Base):
                    f"m!({trick} include_str);\n"
                    f"m!({trick});\n")
         self.assertIsNotNone(reference.rust_refusal(control), "a raw string after a « $ »: the whole text holds $m! and include_str")
-        for text in ("fn f() { println!(\"Total: $5!\"); }\n", "use std::env;\nfn f() {}\n", "fn f(env: u8) -> u8 { env }\n",
+        for text in ("fn f() { println!(\"Total: $5!\"); }\n", "fn f() -> bool { std::env::var(\"X\").is_ok() }\n", "fn f(env: u8) -> u8 { env }\n",
                      "// the environment of the build\nfn f() {}\n", "fn include(x: u8) -> u8 { x }\n"):
+            with self.subTest(taken=text):
+                self.assertIsNone(reference.rust_refusal(text))
+
+    def test_a_use_names_no_environment_macro(self):
+        """A use statement that names env or option_env, renamed or not, in braces or not, is refused: `use std::env`
+        brings in the env! macro with the module, under any name. A unit that reads the environment when it runs writes the
+        whole path, std::env::var(...), with no use."""
+        for text in ("use std::env as e;\npub const X: &str = e!(\"HOME\");\n", "use std::{env as e2, string::String};\nfn f() { e2!(\"PATH\"); }\n",
+                     "use core::option_env as o;\nfn f() {}\n", "use std::env;\nfn f() {}\n", "use std::env::var;\nfn f() {}\n",
+                     "use std::{ env };\nfn f() {}\n"):
+            with self.subTest(refused=text):
+                self.assertIsNotNone(reference.rust_hit(reference.rust_code(text)), "by the use rule, on code")
+                self.assertTrue(reference.rust_hit(reference.rust_code(text)).startswith("use …"))
+        for text in ("fn f() -> Option<String> { std::env::var(\"X\").ok() }\n", "fn f(env: u8) -> u8 { env }\n",
+                     "use std::environment_x as y;\nfn f() {}\n", "use nd::{nd_print, Nd};\nfn f() {}\n"):
             with self.subTest(taken=text):
                 self.assertIsNone(reference.rust_refusal(text))
 
