@@ -20,7 +20,9 @@
 # A pull request whose files include .github/, hive/project.json or hive/controller.json is never merged here: the person
 # merges it. Nor is one a person closed: no other is opened for the same commit. Nor is anything while another pull request
 # from publish/<sha> is open: a person looks at it (PERSON state=foreign, its number alone). Its checks are the runs the
-# account gh answers as started for it.
+# account gh answers as started for it. The routine's own pull requests are those that account opened: another account's
+# from the published branch into the hive's, or from hive-pr/sync, is a person's too (PERSON sync state=foreign). A merge
+# commit's title and message are this script's own.
 #
 # It needs bash (3.2 or later: Git Bash on Windows, macOS, Linux), and gh signed in as the architect's account (gh reads
 # its own token: this script reads none, prints none, and passes none to anything). It asks GitHub's API alone: no
@@ -242,7 +244,15 @@ LIST
 }
 
 step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine's own pull requests (BRANCH: deleted once merged)
-  local item="$1" pr="$2" head="$3" after="$4" gone="$5" merged
+  local item="$1" pr="$2" head="$3" after="$4" gone="$5" merged title message
+  # (the merge commit's title and message are the script's own, of values it checked: no pull request's text reaches history)
+  if [ "$item" = publish ]; then
+    title="Merge pull request #$pr: publish the hive's branch at ${head:0:12}"
+    message="The hive's branch ($hive) at $head, published after the architect's private check of that commit; merged by tools/hive/publish.sh."
+  else
+    title="Merge pull request #$pr: bring $published into $hive"
+    message="The published branch ($published) at $head, brought into the hive's branch ($hive); merged by tools/hive/publish.sh."
+  fi
   state_of "$pr" "$head" "$( [ "$item" = sync ] && echo 0 || echo 1 )"
   case "$state" in
     ready)
@@ -252,7 +262,7 @@ step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine'
       [ "$item" != publish ] || [ -z "$ORDERS_READ" ] || orders_live "$head"
       # (GitHub's plain refusal (it moved, a rule refused) is CANNOT; no answer is a WAIT: the next call reads the pull request
       # and the branches again, and finds it merged if it was)
-      github merged --method PUT "repos/$project/pulls/$pr/merge" -f merge_method=merge -f "sha=$head" --jq .merged \
+      github merged --method PUT "repos/$project/pulls/$pr/merge" -f merge_method=merge -f "sha=$head" -f "commit_title=$title" -f "commit_message=$message" --jq .merged \
         || unanswered "$item" "pr=$pr commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick"
       [ "$merged" = true ] || line CANNOT "$item" "pr=$pr commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick" 2
       if [ -n "$gone" ]; then github said --method DELETE "repos/$project/git/refs/heads/$gone" || true; fi
@@ -275,16 +285,20 @@ open_pull() {  # open_pull VAR ITEM HEAD_BRANCH BASE HEAD_SHA TITLE BODY: a pull
   printf -v "$1" '%s' "$opened_"
 }
 
-own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <merged_at>" of the project's own pull requests of that head (no fork's)
+# The routine's own pull requests: of the project's own branch (no fork's, whose branch may bear any name), opened by the
+# account gh answers as (its login, in any case of its letters).
+MINE_JQ="((.user.login // \"\") | ascii_downcase) == \"$me\""
+
+own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <merged_at>" of the routine's own pull requests of that head
   ask "$1" pulls "repos/$project/pulls?state=$2&base=$3&head=$owner:$4&per_page=100" \
-    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"$4\"${5:+ and .head.sha == \"$5\"}) | \"\(.number) \(.merged_at // \"\")\""
+    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"$4\"${5:+ and .head.sha == \"$5\"} and $MINE_JQ) | \"\(.number) \(.merged_at // \"\")\""
 }
 
 branch_pulls() {  # branch_pulls VAR HEAD_BRANCH ASKED_BASE BASE [HEAD_SHA]: the open pull requests of the project's own branch
-  # HEAD_BRANCH (no fork's, whose branch may bear any name), asked into ASKED_BASE (into any branch where it is empty), one
-  # line each: "<number> own" for the routine's own (into BASE, at HEAD_SHA where given), "<number> other" for any other
+  # HEAD_BRANCH (no fork's), asked into ASKED_BASE (into any branch where it is empty), one line each: "<number> own" for the
+  # routine's own (into BASE, at HEAD_SHA where given, opened by the account gh answers as), "<number> other" for any other
   ask "$1" pulls "repos/$project/pulls?state=open${3:+&base=$3}&head=$owner:$2&per_page=100" \
-    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"$2\") | \"\(.number) \(if .base.ref == \"$4\"${5:+ and .head.sha == \"$5\"} then \"own\" else \"other\" end)\""
+    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"$2\") | \"\(.number) \(if .base.ref == \"$4\"${5:+ and .head.sha == \"$5\"} and $MINE_JQ then \"own\" else \"other\" end)\""
 }
 
 first_pulls() {  # first_pulls LISTED: of branch_pulls' lines, sets pull (the routine's own) and other (any other), each the first number or ""
@@ -383,19 +397,23 @@ if [ -n "$sha" ]; then
     identical|behind) ;;  # (published already: the step after is to bring the published branch to the hive's)
     *)
       controller_gate "$sha"  # (before opening, and before each merge: what a later check or the reviewer held stops it)
-      # (its open pull requests, asked into any branch: the routine's own goes into the published branch at that commit; any
-      # other of the branch publish/<sha> is a person's to look at, named by its number alone)
-      branch_pulls listed "publish/$sha" "" "$published" "$sha"
-      first_pulls "$listed"
-      [ -z "$other" ] || line PERSON publish "pr=$other commit=$sha state=foreign" "a pull request from publish/$sha other than the routine's own is open: a person looks at it, and closes it for the routine to go on" 10
-      [ -z "$pull" ] || step publish "$pull" "$sha" "published: the next call brings the published branch to the hive's" "publish/$sha"
+      # (its closed pull requests first: a person's close of the routine's own stands, whatever is open from that branch since;
+      # another account's closed one says nothing)
       own_pulls listed closed "$published" "publish/$sha" "$sha"
       while read -r number merged; do
         [ -n "${number:-}" ] || continue
+        [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT github "asked=pulls" "an answer of a shape this script does not read" 2
         [ -n "${merged:-}" ] || line PERSON publish "pr=$number commit=$sha state=closed" "a person closed its pull request: no other is opened for this commit" 10
       done <<EOF
 $listed
 EOF
+      # (its open pull requests, asked into any branch: the routine's own goes into the published branch at that commit,
+      # opened by the account gh answers as; any other of the branch publish/<sha> is a person's to look at, named by its
+      # number alone)
+      branch_pulls listed "publish/$sha" "" "$published" "$sha"
+      first_pulls "$listed"
+      [ -z "$other" ] || line PERSON publish "pr=$other commit=$sha state=foreign" "a pull request from publish/$sha other than the routine's own is open: a person looks at it, and closes it for the routine to go on" 10
+      [ -z "$pull" ] || step publish "$pull" "$sha" "published: the next call brings the published branch to the hive's" "publish/$sha"
       # (no branch is GitHub's 404 alone; no answer is a WAIT)
       if ! github made --method GET "repos/$project/git/ref/heads/publish/$sha" --jq .object.sha; then
         case "$GITHUB_SAID" in *"HTTP 404"*) made="" ;; *) unanswered github "asked=branch" "GitHub's API refused the question (is gh signed in? gh auth status)" ;; esac
@@ -420,22 +438,26 @@ fi
 # The published branch brought into the hive's branch, by a pull request from the published branch itself.
 compare held "$published_tip" "$hive_tip"
 case "$held" in identical|ahead) line DONE sync "commit=$published_tip" "the hive's branch holds the published one: nothing left to do" 0 ;; esac
-own_pulls listed open "$hive" "$published"
-pull="${listed%%$'\n'*}"
-pull="${pull%% *}"
+# (the routine's own, opened by the account gh answers as; another account's from the published branch is a person's to look
+# at, named by its number alone)
+branch_pulls listed "$published" "$hive" "$hive"
+first_pulls "$listed"
+[ -z "$other" ] || line PERSON sync "pr=$other commit=$published_tip state=foreign" "a pull request from $published into $hive that another account opened is open: a person looks at it, and merges it plainly or closes it" 10
 if [ -z "$pull" ]; then
   # (or the architect's guide brings it by a pull request of its own, from hive-pr/sync, a branch it pushed at the published
   # branch's tip: the person merges it, and none is opened beside it. As due reads it: the project's own branch of that
-  # name, its head a commit the published branch holds and the hive's branch lacks; due then says WAIT sync state=person)
+  # name, its head a commit the published branch holds and the hive's branch lacks, opened by the account gh answers as
+  # (due then says WAIT sync state=person); another account's is a person's to look at, named by its number alone)
   ask guided pulls "repos/$project/pulls?state=open&base=$hive&head=$owner:hive-pr/sync&per_page=100" \
-    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"hive-pr/sync\") | \"\(.number) \(.head.sha)\""
-  while read -r number at; do
+    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"hive-pr/sync\") | \"\(.number) \(.head.sha) \(if $MINE_JQ then \"own\" else \"other\" end)\""
+  while read -r number at whose; do
     [ -n "${number:-}" ] || continue
     [[ "$number" =~ ^[1-9][0-9]{0,9}$ && "$at" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=pulls" "an answer of a shape this script does not read" 2
     compare held "$at" "$published_tip"
     case "$held" in identical|ahead) ;; *) continue ;; esac  # (the published branch holds it)
     compare held "$at" "$hive_tip"
     case "$held" in identical|ahead) continue ;; esac  # (the hive's branch lacks it)
+    [ "$whose" = own ] || line PERSON sync "pr=$number commit=$at state=foreign" "a pull request from hive-pr/sync that another account opened brings the published branch to the hive's: a person looks at it, and merges it plainly or closes it" 10
     line WAIT sync "pr=$number commit=$at state=person" "a pull request from hive-pr/sync, the architect's own, brings the published branch to the hive's: the person merges it, and none is opened beside it" 11
   done <<EOF
 $guided

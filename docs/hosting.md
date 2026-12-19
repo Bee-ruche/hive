@@ -349,8 +349,10 @@ python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone
 ```
 
 `--account` names the account the routine publishes as, the one its `gh` answers as (the controller's tick gives its
-config's account): the runs it started are a publication's checks. Without it, each pull request's own author stands
-for it, and `publish.sh`, which asks as that account, holds its own pull requests to it before any merge.
+config's account): the pull requests it opened are the routine's own, another account's of the routine's branches being
+the person's to look at (`state=foreign`), and the runs it started are a publication's checks. Without it, each pull
+request's own author stands for it, and `publish.sh`, which asks as that account, holds its own pull requests to it
+before any merge.
 
 With `--daily` (the controller's tick, once a day: [controller.md](controller.md)), it adds the doctor's MISSING and WRONG
 (`DUE doctor`, its whole reading with `--network`), the day's report (`DUE report`) and, every ten acceptances, a new
@@ -400,7 +402,8 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   `no-check` after an hour, `conflict`, `blocked`, `behind`, `draft`, `checks-many`, `foreign` for another pull request
   of its branch than the routine's own, named by its number), `sync` (the published branch
   holds commits the hive's branch lacks; with `pr=` and `state=` once its pull request is open, as `publish`; a `WAIT sync
-  state=person` where the pull request open is the architect's guide's own, from `hive-pr/sync`, which the person merges),
+  state=person` where the pull request open is the architect's guide's own, from `hive-pr/sync`, which the person merges;
+  `state=foreign` where the one open from the published branch or from `hive-pr/sync` is another account's),
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
   below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned), `stuck` (three
   members with an acceptance failed on it: the tally's `stuck`), `released` (every member active now with an
@@ -481,11 +484,15 @@ requires them (section 6 of the architect's guide), as it should. The published 
 check: its commits already passed the published branch's rules.
 A person who merges one of these pull requests by hand merges it plainly too (a merge commit): a squash or a rebase
 leaves the acceptances due for ever, as `due` follows them by ancestry. A publication a person closed is not opened
-again for the same commit. Only the project's own pull request counts: from its own repository (a fork may name a
-branch `publish/<sha>` too), of that branch, into the published branch and at that commit. Its open pull requests are
-asked into any branch: while another of the branch `publish/<sha>` is open (into another branch, or at another
-commit), nothing is merged or opened (`PERSON … state=foreign`, that pull request named by its number alone): a person
-looks at it, and closes it for the routine to go on. It prints one line, `<WORD> <publish|sync> name=value…: what next`, and ends with 0
+again for the same commit: its closed pull requests are read before its open ones, so that the close stands whatever is
+opened from that branch since. Only the routine's own pull request counts: from the project's own repository (a fork may name a
+branch `publish/<sha>` too), of that branch, into the published branch, at that commit, and opened by the account `gh`
+answers as. Its open pull requests are
+asked into any branch: while another of the branch `publish/<sha>` is open (into another branch, at another
+commit, or another account's), nothing is merged or opened (`PERSON … state=foreign`, that pull request named by its number alone): a person
+looks at it, and closes it for the routine to go on. So too with the published branch brought to the hive's: one open
+from the published branch, or from `hive-pr/sync`, that another account opened is `PERSON sync … state=foreign`. A merge
+commit's title and message are the script's own, never a pull request's. It prints one line, `<WORD> <publish|sync> name=value…: what next`, and ends with 0
 (`OPENED`, `MERGED`, `DONE`), 10 (`READY`: call again with `--merge`; `PERSON`: why in `state=`), 11 (`WAIT`: checks
 running, mergeability not computed, the window closed) or 2 (`REFUSED`, `CANNOT`). The branches it makes and deletes
 need the rulesets to let the architect's account create and delete `publish/*` ([architect.md](architect.md), "Who

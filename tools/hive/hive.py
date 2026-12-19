@@ -16914,21 +16914,24 @@ def due(out, args, project, repo):
 
     def own(pull, base):
         """The head commit of one of the routine's own pull requests to `base`: from the project's own repository, not a
-        fork (whose branch may bear any name)."""
+        fork (whose branch may bear any name), opened by the account the routine publishes as (`account`; without it, by
+        any account GitHub names)."""
         head, into = (pull.get("head") or {}), (pull.get("base") or {})
         repository = (head.get("repo") or {}).get("full_name")
         if not (isinstance(repository, str) and repository.casefold() == project.casefold() and into.get("ref") == base
-                and type(pull.get("number")) is int and pull["number"] > 0 and is_sha(head.get("sha"))):
+                and type(pull.get("number")) is int and pull["number"] > 0 and is_sha(head.get("sha"))
+                and author(pull) is not None and (account is None or author(pull).casefold() == account.casefold())):
             return None
         return head
 
-    def of_branch(pull, head_branch):
-        """Whether a pull request is one of the project's own branch `head_branch` (not a fork's of the same name), with a
-        number due may print."""
+    def of_branch(pull, head_branch, base=None):
+        """Whether a pull request is one of the project's own branch `head_branch` (not a fork's of the same name), into
+        `base` where given, with a number due may print."""
         head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
         repository = head.get("repo").get("full_name") if isinstance(head.get("repo"), dict) else None
+        into = pull.get("base").get("ref") if isinstance(pull.get("base"), dict) else None
         return (isinstance(repository, str) and repository.casefold() == project.casefold() and head.get("ref") == head_branch
-                and type(pull.get("number")) is int and 0 < pull["number"] < 10 ** 10)
+                and (base is None or into == base) and type(pull.get("number")) is int and 0 < pull["number"] < 10 ** 10)
 
     def author(pull):
         """The login of the account that opened a pull request, as GitHub names it, or None."""
@@ -16947,9 +16950,10 @@ def due(out, args, project, repo):
             return None
         return [pull for pull in listed if isinstance(pull, dict)]
 
-    # The account the routine publishes as (--account, the one its gh answers as): the runs it started are a publication's
-    # checks. Without it, each pull request's own author stands for it (publish.sh, which asks as that account, holds its
-    # own pull requests to it before any merge).
+    # The account the routine publishes as (--account, the one its gh answers as): the pull requests it opened are the
+    # routine's own, and the runs it started a publication's checks; another account's pull request of the routine's
+    # branches is the person's to look at (state=foreign). Without it, each pull request's own author stands for it
+    # (publish.sh, which asks as that account, holds its own pull requests to it before any merge).
     account = getattr(args, "account", None)
 
     # Each publication already opened: its pull request's state, or the branch alone.
@@ -16975,8 +16979,9 @@ def due(out, args, project, repo):
                     DUE_PUBLISH_NO if held_back else "its branch has no open pull request: publish.sh --sha opens it", key=f"publish:{sha[:12]}")
             continue
         protected = due_touches(repo, seen.commit, sha)
+        # (its runs, by its author: the account the routine publishes as, which own() held it to, as GitHub spells it)
         state = due_pull_state(out, project, pull["number"], sha, protected is not False, window, asked, args.gh, at, ref=f"publish/{sha}",
-                               actor=account or author(pull))
+                               actor=author(pull))
         if state is None:
             continue
         level, what = state
@@ -16996,23 +17001,33 @@ def due(out, args, project, repo):
 
     # The published branch brought into the hive's branch (a publication's merge, a cut, a change of the settings).
     if seen.commit not in in_hive:
-        pull, pulls = None, (pulls_of(seen.published, branch) if online else [])
+        pull, foreign, pulls = None, None, (pulls_of(seen.published, branch) if online else [])
         for candidate in pulls or []:
             head = own(candidate, branch)
             if head and head.get("ref") == seen.published and head["sha"] in published and head["sha"] not in in_hive:
                 pull = (candidate["number"], head["sha"])
                 break
+            if head is None and of_branch(candidate, seen.published, branch):  # (another account's: the person's to look at)
+                foreign = foreign or candidate["number"]
         # (or by the architect's guide's own pull request, from a branch it pushed at the published branch's tip: its
         # guide's way, which publish.sh does not follow; the person merges it)
         guided = None
-        if pull is None and pulls is not None and online:
+        if pull is None and foreign is None and pulls is not None and online:
             # (a lookup of its own: when it fails, the published branch's own lookup above still says DUE sync)
             for candidate in pulls_of(GUIDE_PREFIX + "sync", branch) or []:
-                head = own(candidate, branch)
-                if head and head.get("ref") == GUIDE_PREFIX + "sync" and head["sha"] in published and head["sha"] not in in_hive:
-                    guided = (candidate["number"], head["sha"])
-                    break
-        if guided is not None:
+                guide_tip = candidate["head"].get("sha") if isinstance(candidate.get("head"), dict) else None
+                if not (of_branch(candidate, GUIDE_PREFIX + "sync", branch) and is_sha(guide_tip) and guide_tip in published and guide_tip not in in_hive):
+                    continue
+                if own(candidate, branch) is None:  # (another account's: the person's to look at)
+                    foreign = foreign or candidate["number"]
+                    continue
+                guided = (candidate["number"], guide_tip)
+                break
+        if foreign is not None:
+            out.say("DUE", "sync", [("pr", foreign), ("commit", seen.commit), ("state", "foreign")], "a pull request from the published branch, "
+                    f"or from {GUIDE_PREFIX}sync, into the hive's that another account opened is open: the person looks at it, and merges it "
+                    "plainly or closes it", key=f"sync:{foreign}:foreign")
+        elif guided is not None:
             out.say("WAIT", "sync", [("pr", guided[0]), ("commit", guided[1]), ("state", "person")], f"a pull request from {GUIDE_PREFIX}sync, "
                     "the architect's own, brings the published branch to the hive's: the person merges it, and nothing is to be run for it")
         elif pull is None and pulls is not None:
