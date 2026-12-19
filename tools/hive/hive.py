@@ -20564,6 +20564,7 @@ def room_line(room, lag=None):
 NEXT_MINUTES_SAID = re.compile(r"[1-9][0-9]{1,2}")  # next_minutes as the example caller writes it: a whole number, unquoted
 WORKFLOW_ON = re.compile(r"""(?:on|"on"|'on')\s*:\s*""")  # a workflow's « on: », alone on its line, at the file's first depth
 RUN_NAMED = ".github/workflows/run.yml@"  # what a workflow that calls the hive's run holds, in whatever form (compared in lower case)
+RUN_REF = re.compile(r"\.github/workflows/run\.yml@([^\s\"'#,}\]]+)", re.I)  # and the ref it calls it at, in whatever form
 CADENCE_LINES_MOST = 20  # the most lines that call the hive's run or its next.yml, in all a project's workflows, run_cadence reads
 CADENCE_SECONDS = 5  # the longest run_cadence spends on them
 CADENCE_BYTES = 4 * WORKFLOW_BYTES  # the most workflows_in reads of a worker's clone, all its files together
@@ -20581,17 +20582,21 @@ def run_cadence(files, published):
     actions: write, and next_minutes a whole number from 10 to 180; of several, the shortest. The schedule counts where
     that workflow's « on: » holds « schedule: » with a cron, as the example caller writes it (GitHub starts few of the
     runs it is asked for: docs/hosting.md, "GitHub starts it when it can"). Nothing here decides anything a run does.
-    A workflow that does not name the hive's run (RUN_NAMED) is not read further. None where the reading is cut short by
-    its bounds, which a workflow the example caller's way never reaches: more than CADENCE_LINES_MOST lines that call the
-    run or its next.yml in all, or more than CADENCE_SECONDS (each such line is read with the lines of its job, around
-    it): then how the runs come is not known."""
-    branch, minutes, scheduled, seen = f"refs/heads/{published}", None, False, 0
+    "calls": whether a workflow names the hive's run at a ref other than the forty zeros, in whatever form, the
+    example's or another this reader does not take apart (a flow mapping, a quoted value): a project whose runs come by
+    a form this reader does not know still calls its run. A workflow that does not name the hive's run (RUN_NAMED) is
+    not read further. None where the reading is cut short by its bounds, which a workflow the example caller's way never
+    reaches: more than CADENCE_LINES_MOST lines that call the run or its next.yml in all, or more than CADENCE_SECONDS
+    (each such line is read with the lines of its job, around it): then how the runs come is not known."""
+    branch, minutes, scheduled, calls, seen = f"refs/heads/{published}", None, False, False, 0
     deadline = time.monotonic() + CADENCE_SECONDS
     for _, lines in files:
         if time.monotonic() > deadline:
             return None
-        if not any(RUN_NAMED in line.lower() for line in lines):
+        refs = [found.group(1) for line in lines if RUN_NAMED in line.lower() for found in RUN_REF.finditer(line)]
+        if not refs:
             continue
+        calls = calls or any(ref != NO_COMMIT for ref in refs)
         called = []  # the lines that call the run or its next.yml: (index, the run's match, next.yml's match)
         for index, line in enumerate(lines):
             run, ask = CALLER_USES.fullmatch(line), CALLER_NEXT.fullmatch(line)
@@ -20631,7 +20636,7 @@ def run_cadence(files, published):
             if (after_all and after_all.group(1) == branch and any(runs.get(name) == used.group(1) for name in named) and may_start
                     and said and NEXT_MINUTES_SAID.fullmatch(said) and 10 <= int(said) <= 180):
                 minutes = int(said) if minutes is None else min(minutes, int(said))
-    return {"next_minutes": minutes, "schedule": scheduled}
+    return {"next_minutes": minutes, "schedule": scheduled, "calls": calls}
 
 
 def asks_schedule(lines):

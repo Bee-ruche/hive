@@ -33,10 +33,12 @@ say: the project's architect writes that state, and the checks believe it as far
   cadence     its runs come by themselves, so that a volunteer who asks is dealt within the wait of « One task now »
               rather than when a person starts a run: on its published branch, a job of its caller asks for the next
               run after each run (the hive's next.yml, as hive.run_cadence reads it: the doctor's line next-run, OK), or
-              a schedule starts its run and a run wrote its feed less than SCHEDULED_HOURS hours ago (GitHub starts few
-              of the runs a schedule asks for: docs/hosting.md, "GitHub starts it when it can"; a schedule counts only
-              where its runs are seen to come). Read from the published commit the state's read fetched, as text,
-              never run.
+              a run wrote its feed less than SCHEDULED_HOURS hours ago (whatever starts its runs: GitHub's schedule,
+              which starts few of the runs it is asked for, docs/hosting.md, "GitHub starts it when it can", or
+              another). A project is never dropped for a form this reader does not know: past those, it fails only
+              where every workflow file was read and none calls the hive's run (hive.run_cadence's « calls »); a
+              workflow that calls it in another form, or workflows past the reader's bounds, pass with a note. Read
+              from the published commit the state's read fetched, as text, never run.
   warning     its README (GitHub's API), once what no reader is shown is taken out (HTML comments, CDATA sections,
               processing instructions, declarations: HIDDEN, each to the end of the file when left open), holds the
               entry line (ENTRY_LINE, with the project's name) as a whole line of its own (between line ends LF, CR LF
@@ -88,8 +90,8 @@ LICENSES = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0
             "LGPL-3.0", "AGPL-3.0", "Unlicense")  # as GitHub's API spells them (license.spdx_id)
 OWNER_DAYS_LEAST = 90
 ALIVE_HOURS = 24
-# How old the feed of a project whose runs come from GitHub's schedule alone (no job asks for the next run) may be for
-# its schedule to count: about the wait of « One task now » (90 minutes), and a run's quiet span.
+# How old the feed of a project where no job asks for the next run (next.yml) may be for its runs to be seen to come:
+# about the wait of « One task now » (90 minutes), and a run's quiet span.
 SCHEDULED_HOURS = 2
 AHEAD = dt.timedelta(minutes=10)  # a feed dated further ahead than this is not believed
 # How far a ledger line may be dated after the feed: a run's longest span, every job of .github/workflows/run.yml at
@@ -181,7 +183,9 @@ def public_state(repository):
             except hive.HiveError:
                 feed = None
             try:  # (in the store, which goes with the folder: read now)
-                cadence = hive.run_cadence(hive.workflow_files(folder, read[3])[0], read[0]["published"])
+                files, unread = hive.workflow_files(folder, read[3])
+                cadence = hive.run_cadence(files, read[0]["published"])
+                cadence = None if cadence is None else {**cadence, "whole": not unread}  # (every workflow file read, or not)
             except hive.HiveError:
                 cadence = None
     finally:
@@ -362,7 +366,8 @@ class Listing:
         """The checks « settings », « alive » and « cadence », from the project's public state; the card's figures, as
         that state says them. Returns {"config"} when the settings loaded, else None. Whatever goes wrong while the state
         is read fails these three checks, and while it is counted the first two. A reader that gives no cadence (two
-        values, not three) fails « cadence »: how the runs come was not read."""
+        values, not three) reads as one cut short: how the runs come is not known, which « cadence » holds against no
+        project."""
         try:
             read, feed, *more = self.read_state(repository)
         except hive.Unread as error:
@@ -417,23 +422,27 @@ class Listing:
         return {"config": config} if results["settings"][0] else None
 
     def cadence(self, cadence, written):
-        """The check « cadence », from how the project's runs come (hive.run_cadence on its published commit, or None
-        where it was not read) and the instant its feed says a run wrote it (or None): (passed, what was found)."""
-        if not isinstance(cadence, dict):
-            return False, "how its runs come could not be read from the workflows of its published branch"
-        minutes = cadence.get("next_minutes")
+        """The check « cadence », from how the project's runs come (hive.run_cadence on its published commit, with
+        « whole »: every workflow file read; or None where it was not read, or the reader's bounds cut it short) and the
+        instant its feed says a run wrote it (or None): (passed, what was found). A project is never dropped for a form
+        this reader does not know: it fails only where every workflow was read, none calls the hive's run, and no run
+        wrote its feed within SCHEDULED_HOURS."""
+        aged = written is not None and written <= self.instant + AHEAD
+        hours = max((self.instant - written).total_seconds() / 3600, 0) if aged else None
+        fresh = aged and self.instant - written <= dt.timedelta(hours=SCHEDULED_HOURS)
+        minutes = cadence.get("next_minutes") if isinstance(cadence, dict) else None
         if type(minutes) is int:
             return True, f"each run asks for the next one, every {minutes} minutes (next.yml)"
-        if not cadence.get("schedule"):
-            return False, ("no job asks for the next run after each run (next.yml), and no schedule starts its run: its runs come only "
-                           "when a person starts one")
-        if written is None or written > self.instant + AHEAD:
-            return False, "no job asks for the next run (next.yml), and its feed says no instant a scheduled run could be seen by"
-        hours = max((self.instant - written).total_seconds() / 3600, 0)
-        if self.instant - written > dt.timedelta(hours=SCHEDULED_HOURS):
-            return False, (f"no job asks for the next run (next.yml), and the runs its schedule asks for do not come: its feed is "
-                           f"{hours:.1f} hours old ({SCHEDULED_HOURS} at most; GitHub starts few of the runs a schedule asks for)")
-        return True, f"a schedule starts its run, and a run wrote its feed {hours:.1f} hours ago ({SCHEDULED_HOURS} at most): no next.yml"
+        if fresh:
+            return True, (f"a run wrote its feed {hours:.1f} hours ago ({SCHEDULED_HOURS} at most)"
+                          + ("; a schedule starts its run" if isinstance(cadence, dict) and cadence.get("schedule") else ""))
+        age = f"its feed is {hours:.1f} hours old" if hours is not None else "its feed names no instant of a run to believe"
+        if not isinstance(cadence, dict) or not cadence.get("whole", True):
+            return True, f"its workflows could not be read whole, past this reader's bounds, and {age}: not held against it"
+        if cadence.get("calls"):
+            return True, (f"a workflow calls the hive's run, in no form this reader takes for runs that come by themselves (next.yml), "
+                          f"and {age}: not held against it")
+        return False, f"no workflow of its published branch calls the hive's run, and {age} ({SCHEDULED_HOURS} hours at most)"
 
     @staticmethod
     def warning(repository, text):

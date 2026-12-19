@@ -32663,12 +32663,15 @@ class TestTheEstimate(unittest.TestCase):
         it; a schedule counts only in a workflow that calls the run on the published branch, at a commit."""
         example = self.CALLER.read_text(encoding="utf-8")
         pinned = example.replace("0" * 40, "a" * 40)
-        self.assertEqual(self.cadence(example), {"next_minutes": None, "schedule": False}, "forty zeros name no commit: nothing runs")
-        self.assertEqual(self.cadence(pinned), {"next_minutes": 20, "schedule": True})
-        self.assertEqual(self.cadence(pinned, "stable"), {"next_minutes": None, "schedule": False}, "guarded on another branch than the published one")
+        self.assertEqual(self.cadence(example), {"next_minutes": None, "schedule": False, "calls": False}, "forty zeros name no commit: nothing runs")
+        self.assertEqual(self.cadence(pinned), {"next_minutes": 20, "schedule": True, "calls": True})
+        self.assertEqual(self.cadence(pinned, "stable"), {"next_minutes": None, "schedule": False, "calls": True},
+                         "guarded on another branch than the published one: it calls the run all the same")
         unguarded = pinned.replace("    if: github.ref == 'refs/heads/main'\n", "")
         self.assertNotEqual(unguarded, pinned)
-        self.assertEqual(self.cadence(unguarded, "stable"), {"next_minutes": None, "schedule": True}, "a run with no guard runs on every branch")
+        self.assertEqual(self.cadence(unguarded, "stable"), {"next_minutes": None, "schedule": True, "calls": True}, "a run with no guard runs on every branch")
+        flow = "on: [workflow_dispatch]\njobs:\n  hive: {uses: 'Bee-ruche/hive/.github/workflows/run.yml@" + "a" * 40 + "'}\n"
+        self.assertEqual(self.cadence(flow), {"next_minutes": None, "schedule": False, "calls": True}, "a form this reader does not take apart still calls")
         for why, changed in (
                 ("next.yml at another commit than the run", pinned.replace("next.yml@" + "a" * 40, "next.yml@" + "b" * 40)),
                 ("no actions: write", pinned.replace("      actions: write\n", "      contents: read\n")),
@@ -32681,14 +32684,15 @@ class TestTheEstimate(unittest.TestCase):
                 ("next_minutes an expression", pinned.replace("next_minutes: 20", "next_minutes: ${{ vars.MINUTES }}"))):
             with self.subTest(why):
                 self.assertNotEqual(changed, pinned)
-                self.assertEqual(self.cadence(changed), {"next_minutes": None, "schedule": True})
-        self.assertEqual(self.cadence(pinned.replace("next_minutes: 20", "next_minutes: 180")), {"next_minutes": 180, "schedule": True})
+                self.assertEqual(self.cadence(changed), {"next_minutes": None, "schedule": True, "calls": True})
+        self.assertEqual(self.cadence(pinned.replace("next_minutes: 20", "next_minutes: 180")), {"next_minutes": 180, "schedule": True, "calls": True})
         unscheduled = pinned.replace('  schedule:\n    - cron: "17,37,57 * * * *"\n', "")
         self.assertNotEqual(unscheduled, pinned)
-        self.assertEqual(self.cadence(unscheduled), {"next_minutes": 20, "schedule": False})
+        self.assertEqual(self.cadence(unscheduled), {"next_minutes": 20, "schedule": False, "calls": True})
         watchdog = (REGISTRY / "examples/project/.github/workflows/watchdog.yml").read_text(encoding="utf-8").replace("0" * 40, "a" * 40)
-        self.assertEqual(self.cadence(watchdog), {"next_minutes": None, "schedule": False}, "a schedule of a workflow that calls no run deals nothing")
-        self.assertEqual(hive.run_cadence([], "main"), {"next_minutes": None, "schedule": False})
+        self.assertEqual(self.cadence(watchdog), {"next_minutes": None, "schedule": False, "calls": False},
+                         "a schedule of a workflow that calls no run deals nothing")
+        self.assertEqual(hive.run_cadence([], "main"), {"next_minutes": None, "schedule": False, "calls": False})
 
     def test_a_hostile_repository_is_read_short_and_fast(self):
         """Each line that calls the run or its next.yml is read with the lines of its job around it: past
@@ -32703,7 +32707,7 @@ class TestTheEstimate(unittest.TestCase):
                                                                         for n in range(100)], None),
                 ("a run's job and 5000 lines that call next.yml", [(".github/workflows/hive.yml", ["jobs:", "  hive:", uses, "  next:", *[asks] * 5000])], None),
                 ("one line that calls the run in each of 30 files", [(f".github/workflows/w{n}.yml", ["jobs:", "  hive:", uses]) for n in range(30)], None),
-                ("99 workflows that name no run, and the example caller", noise + [example], {"next_minutes": 20, "schedule": True})):
+                ("99 workflows that name no run, and the example caller", noise + [example], {"next_minutes": 20, "schedule": True, "calls": True})):
             with self.subTest(why):
                 started = time.monotonic()
                 self.assertEqual(hive.run_cadence(files, "main"), expected)
