@@ -194,7 +194,7 @@ caller="$(gitc cat-file blob "$local_P:.github/workflows/hive.yml" 2>/dev/null)"
 case "$caller" in *@0000000000000000000000000000000000000000*) stop "the caller on $published still names forty zeros: your AI writes the pin (the hive's commit) first" ;; esac
 pin="$(printf '%s\n' "$caller" | grep -i -E "^[[:space:]-]*uses:[[:space:]]*['\"]?${HIVE_REPOSITORY//./\\.}/\.github/workflows/[A-Za-z0-9._-]+@" \
   | sed -E "s/.*@([^[:space:]'\"]*).*/\1/" | LC_ALL=C sort -u)"
-[[ "$pin" =~ ^[0-9a-f]{40}$ ]] || stop "the caller on $published names the hive by other than one commit of forty hexadecimal digits: $(shown "$(printf '%s' "$pin" | tr '\n' ' ')")"
+[[ "$pin" =~ ^[0-9a-f]{40}$ ]] || stop "the caller on $published names the hive by other than one commit of forty hexadecimal digits (the hive is $HIVE_REPOSITORY, whose tools these are; a call of another hive's workflows names none of its commits): $(shown "$(printf '%s' "$pin" | tr '\n' ' ')")"
 # The hive's branch made from the published one; or behind it, as in a clone whose published branch alone was pulled after a
 # mend merged on GitHub (a launch run again): then it is pushed nowhere (read below, once GitHub's is known), and step 6
 # brings GitHub's forward.
