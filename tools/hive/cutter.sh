@@ -29,8 +29,10 @@
 # merge:   one step of that pull request (none open: DONE). Its checks green, mergeable, and no run of the caller's workflow
 #          plans, records, judges or writes: READY, and with --merge the gate held once more, in the tool image, to the
 #          pull request's own commit, which must rest on the published branch's tip alone and change the two files alone;
-#          then the plain merge at that commit (never --admin, never a bypass), and its branch deleted. A cut whose
-#          published commit is no longer the tip, or that the gate now refuses, is closed (cut again).
+#          then the plain merge at that commit (never --admin, never a bypass; its title and message this script's own),
+#          and its branch deleted. A cut whose published commit is no longer the tip, or that the gate now refuses, is
+#          closed (cut again). The cut's pull request is the one the account gh answers as opened (another account's from
+#          its branch: PERSON state=foreign), and its checks the runs that account started.
 #
 # One line on the standard output (but check's and a gate's REFUSED lines, printed before it), and the exit code:
 #   0  READ, PASSED, OPENED, MERGED, DONE;
@@ -445,14 +447,24 @@ branch_name() {
   [[ "$1" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && "$1" != *..* && "$1" != */ && "$1" != *//* ]]
 }
 ask published repository "repos/$project" '"\(.default_branch) \(.permissions.push)"'
-# (the account gh answers as may push to the project: a session that took the machine's other account, its gh config not
-# passed on, wrote nothing as the architect; GitHub says so of the account asking, in the same answer)
 can_push="${published#* }" published="${published%% *}"
+# The account gh answers as: the cut's pull request is the one it opened, and its checks the runs it started. It may push to
+# the project: a session that took the machine's other account, its gh config not passed on, wrote nothing as the architect
+# (GitHub says so of the account asking, in the repository's answer).
+said_user=""
+github login --method GET user --jq .login || { login="" said_user="${GITHUB_SAID:- }"; }
+[[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || login=""
 if [ "$can_push" != true ]; then
-  github login --method GET user --jq .login || login=""
-  [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || login="an account GitHub did not name"
-  line CANNOT "account=$login" "gh answers as $login, which cannot push to $project: every write here would be refused, or made as the wrong account (the config's gh_config_dir; gh auth status)" 2
+  shown="${login:-an account GitHub did not name}"
+  line CANNOT "account=$shown" "gh answers as $shown, which cannot push to $project: every write here would be refused, or made as the wrong account (the config's gh_config_dir; gh auth status)" 2
 fi
+if [ -z "$login" ]; then
+  [ -z "$said_user" ] || { GITHUB_SAID="$said_user"; unanswered "asked=user" "gh does not say which account it is signed in as"; }
+  line CANNOT "asked=user" "gh's login is not of GitHub's shape" 2
+fi
+me="$(printf '%s' "$login" | tr '[:upper:]' '[:lower:]')"  # (as GitHub's answers name it, in any case of its letters)
+# (the routine's own pull request: opened by that account; as jq reads a pull request of GitHub's answers)
+MINE_JQ="((.user.login // \"\") | ascii_downcase) == \"$me\""
 branch_name "$published" || line CANNOT "asked=repository" "the published branch's name is not of a shape this script reads" 2
 ask published_tip branch "repos/$project/branches/$published" .commit.sha
 [[ "$published_tip" =~ ^[0-9a-f]{40}$ ]] || line CANNOT "asked=branch" "a branch's commit of a shape this script does not read" 2
@@ -510,8 +522,6 @@ if [ "$COMMAND" = publish ]; then
     || refused "--message: its title says other counts than the gate's (« $expected »: PASSED $passed_new new, $passed_closed closed, $passed_planned planned in the backlog)"
   commit="${checked#* against }"; commit="${commit:0:40}"
   [ "$commit" = "$published_tip" ] || line WAIT "commit=$commit published=$published_tip state=moved" "the published branch moved since the gate read it: run the cutter again" 11
-  github login --method GET user --jq .login || unanswered "asked=user" "gh does not say which account it is signed in as"
-  [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || line CANNOT "asked=user" "gh's login is not of GitHub's shape" 2
   # The commit, made here with git's plumbing in a bare clone of this script's own: the published commit alone fetched (its
   # tree), the two files' copies written as blobs (no filter: their very bytes), one commit whose one parent is that commit.
   bare="$notes/project.git"
@@ -597,21 +607,32 @@ gone() {  # gone: the cut's branch deleted, or a word that it could not be (a pe
 }
 kept=""
 if [ "$pull" = pending ]; then  # (a call stopped between the push and GitHub's answer: its pull request found by its branch)
+  # (the cut's own: opened by the account gh answers as; another account's open one is a person's to look at, named by its
+  # number alone, and the cut stays pending meanwhile; another account's closed one says nothing)
   ask found pulls "repos/$project/pulls?state=all&base=$published&head=$owner:cutter/$head&per_page=100" \
-    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"cutter/$head\" and .head.sha == \"$head\") | .number"
-  found="${found%%$'\n'*}"
-  if ! [[ "$found" =~ ^[1-9][0-9]{0,9}$ ]]; then
+    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"cutter/$head\" and .head.sha == \"$head\") | \"\(.number) \(if $MINE_JQ then \"own\" else \"other\" end) \(.state)\""
+  own_found="" other_found=""
+  while read -r number whose state_; do
+    [ -n "${number:-}" ] || continue
+    [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT "asked=pulls" "an answer of a shape this script does not read" 2
+    if [ "$whose" = own ]; then [ -n "$own_found" ] || own_found="$number"
+    elif [ "$state_" = open ]; then [ -n "$other_found" ] || other_found="$number"; fi
+  done <<EOF
+$found
+EOF
+  if [ -z "$own_found" ]; then
+    [ -z "$other_found" ] || line PERSON "pr=$other_found commit=$head state=foreign" "a pull request from cutter/$head that another account opened is open: a person looks at it, and closes it for the cut to go on" 10
     forget
     line PERSON "commit=$head state=pending" "its branch cutter/$head was pushed and no pull request opened: delete the branch, or open its pull request" 10
   fi
-  pull="$found"
+  pull="$own_found"
   printf '%s %s\n' "$pull" "$head" > "$pull_file" || line CANNOT "pr=$pull commit=$head" "$pull_file could not be written" 2
 fi
 
 window() {  # status 0 when no run of the caller's workflow plans, records, judges or writes (as tools/hive/publish.sh reads it)
   local runs id status jobs
   ask runs runs "repos/$project/actions/workflows/$workflow/runs?branch=$published&per_page=20" \
-    ".workflow_runs[] | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) < 57600) | \"\(.id) \(.status)\""
+    ".workflow_runs[] | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) <= 57600) | \"\(.id) \(.status)\""
   while read -r id status; do
     [ -n "${id:-}" ] || continue
     [[ "$id" =~ ^[1-9][0-9]{0,19}$ ]] || return 1
@@ -630,8 +651,8 @@ EOF
 }
 
 ask detail pull "repos/$project/pulls/$pull" \
-  "[.state, (.merged | tostring), (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, .head.ref, ((.head.repo.full_name // \"\") | ascii_downcase), .base.ref, (.changed_files | tostring), (if (($now - (.created_at | fromdateiso8601)) > 3600) then \"old\" else \"young\" end)] | @tsv"
-IFS=$'\t' read -r open merged draft mergeable merge_state at ref repo base changed old <<EOF
+  "[.state, (.merged | tostring), (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, .head.ref, ((.head.repo.full_name // \"\") | ascii_downcase), .base.ref, (.changed_files | tostring), (if (($now - (.created_at | fromdateiso8601)) > 3600) then \"old\" else \"young\" end), (if $MINE_JQ then \"own\" else \"other\" end)] | @tsv"
+IFS=$'\t' read -r open merged draft mergeable merge_state at ref repo base changed old whose <<EOF
 $detail
 EOF
 if [ "${open:-}" != open ]; then  # (closed or merged, whatever a person did to it: the next cut is made afresh)
@@ -641,6 +662,8 @@ if [ "${open:-}" != open ]; then  # (closed or merged, whatever a person did to 
 fi
 [ "${at:-}" = "$head" ] && [ "${ref:-}" = "cutter/$head" ] && [ "${repo:-}" = "$lower" ] && [ "${base:-}" = "$published" ] \
   || line PERSON "pr=$pull commit=$head state=moved" "the cut's pull request is no longer the one this script opened: a person merges or closes it" 10
+[ "${whose:-}" = own ] \
+  || line PERSON "pr=$pull commit=$head state=foreign" "the cut's pull request was opened by another account than the one gh answers as: a person looks at it" 10
 [ "$draft" != true ] || line PERSON "pr=$pull commit=$head state=draft" "a person made it a draft" 10
 ask files files "repos/$project/pulls/$pull/files?per_page=100" '.[] | "\(.filename)\t\(.previous_filename // "")"'
 count="$(printf '%s\n' "$files" | grep -c . || true)"
@@ -656,11 +679,12 @@ close_it() {  # close_it STATE HINT: the cut's own pull request closed and its b
 }
 
 # Its checks: the workflow runs this pull request started on its head (from the project's own repository, its branch
-# cutter/<commit>, naming this pull request), the latest of each workflow, as tools/hive/publish.sh reads them.
+# cutter/<commit>, naming this pull request, started by the account gh answers as, whose pull request it is), the latest of
+# each workflow, as tools/hive/publish.sh reads them: asked by that account, whose runs alone GitHub then lists.
 mine="" full=1
 for page in 1 2 3 4 5; do
-  ask got checks "repos/$project/actions/runs?head_sha=$head&event=pull_request&branch=cutter/$head&per_page=100&page=$page" \
-    "(.workflow_runs | length | tostring), (.workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == \"$lower\" and .head_branch == \"cutter/$head\" and any(.pull_requests[]?; .number == $pull)) | \"\(.workflow_id) \(.run_number) \(.status) \(.conclusion // \"none\")\")"
+  ask got checks "repos/$project/actions/runs?head_sha=$head&event=pull_request&branch=cutter/$head&actor=$login&per_page=100&page=$page" \
+    "(.workflow_runs | length | tostring), (.workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == \"$lower\" and .head_branch == \"cutter/$head\" and ((.actor.login // \"\") | ascii_downcase) == \"$me\" and any(.pull_requests[]?; .number == $pull)) | \"\(.workflow_id) \(.run_number) \(.status) \(.conclusion // \"none\")\")"
   listed="${got%%$'\n'*}"
   [[ "$listed" =~ ^[0-9]{1,3}$ ]] || line CANNOT "asked=checks pr=$pull" "an answer of a shape this script does not read" 2
   if [ "$got" != "$listed" ]; then mine="$mine${got#*$'\n'}"$'\n'; fi
@@ -742,7 +766,11 @@ ask still branch "repos/$project/branches/$published" .commit.sha
 # (GitHub's plain refusal (it moved, a rule refused) is CANNOT; no answer is a WAIT: the next call reads the pull request again
 # and finds it merged if it was, then DONE without reading back what GitHub made)
 still_ours
-github merged --method PUT "repos/$project/pulls/$pull/merge" -f merge_method=merge -f "sha=$head" --jq '"\(.merged) \(.sha)"' \
+# (the merge commit's title and message are the script's own, of values it checked: no pull request's text reaches history)
+github merged --method PUT "repos/$project/pulls/$pull/merge" -f merge_method=merge -f "sha=$head" \
+    -f "commit_title=Merge pull request #$pull: the cut of the tasks at ${head:0:12}" \
+    -f "commit_message=The cutter's tasks (hive/tasks.jsonl, hive/backlog.jsonl) at $head, held to the gate once more against $published_tip; merged by tools/hive/cutter.sh." \
+    --jq '"\(.merged) \(.sha)"' \
   || unanswered "pr=$pull commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick"
 [[ "$merged" =~ ^true\ ([0-9a-f]{40})$ ]] || line CANNOT "pr=$pull commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick" 2
 made="${BASH_REMATCH[1]}"

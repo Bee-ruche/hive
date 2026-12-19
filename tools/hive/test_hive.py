@@ -33354,8 +33354,8 @@ class TestTheTallyReadsSignals(unittest.TestCase):
     def test_the_judges_doubt_counts_each_member_once_whether_it_disagreed_or_the_judge_failed_on_its_candidate(self):
         """The forecast's judge_doubt counts distinct established members, on every task, either way (the tally's
         doubted_by): those whose own check passed where the judge refused, and those on whose candidate the judge failed
-        (an « error » line of kind judge). One account counts once, however many tasks and lines; an account with no
-        acceptance before the judge failed on its candidate counts for nothing."""
+        (an « error » line of kind judge). One account counts once, however many tasks and lines; once a member has an
+        acceptance, an account with none before the judge failed on its candidate counts for nothing."""
         def failed(member, task, dealt, clock):  # (a run the judge failed on a candidate of that deal, as the ledger's error line says it)
             return {"type": "error", "kind": "judge", "at": self.at(clock), "run": 1, "task": task, "deal": self.at(dealt), "member_id": member,
                     "repo_id": member + 1000, "sha": "e" * 40}
@@ -33376,6 +33376,31 @@ class TestTheTallyReadsSignals(unittest.TestCase):
         counted = self.tally(*lines)
         self.assertEqual((counted["disagreed_by"], counted["doubted_by"]), (1, 2))
         self.assertIn({"code": "judge_doubt", "count": 2}, foresee(counted), "a second established member")
+
+    def test_a_judge_that_fails_from_the_first_day_raises_the_doubt_on_two_members(self):
+        """Before any acceptance on the project no member is established: a judge that fails from the first day counts the
+        members on whose candidates it failed, each once, where that is on two tasks or more. One account alone, however
+        many tasks, never raises it; two on one task alone do not either. Once a member has an acceptance, the judge's
+        failures on accounts with none count for nothing again."""
+        def failed(member, task, dealt, clock):  # (a run the judge failed on a candidate of that deal, as the ledger's error line says it)
+            return {"type": "error", "kind": "judge", "at": self.at(clock), "run": 1, "task": task, "deal": self.at(dealt), "member_id": member,
+                    "repo_id": member + 1000, "sha": "e" * 40}
+
+        def tried(*attempts):  # (each: member, task, hour: a deal, and the judge failing on its candidate twice)
+            return [line for member, task, hour in attempts for line in (self.deal(member, task, f"{hour}:00:00"),
+                                                                       failed(member, task, f"{hour}:00:00", f"{hour}:20:00"),
+                                                                       failed(member, task, f"{hour}:00:00", f"{hour}:40:00"))]
+        config = hive.config_of({**CONFIG, "cutter": {"open": 4}}, "hive/project.json")
+        for case, lines, doubted in (("one account, three tasks", tried((7, "toy-0001", "10"), (7, "toy-0004", "11"), (7, "toy-0002", "12")), 1),
+                                     ("two accounts, one task each", tried((7, "toy-0001", "10"), (8, "toy-0004", "11")), 2),
+                                     ("two accounts, the same task", tried((7, "toy-0001", "10"), (8, "toy-0001", "11")), 0),
+                                     ("two accounts, two tasks, after an acceptance", [*self.proven(1), *tried((7, "toy-0001", "10"), (8, "toy-0004", "11"))], 0)):
+            with self.subTest(case):
+                counted = self.tally(*lines)
+                self.assertEqual(counted["doubted_by"], doubted)
+                suggestions = hive.forecast(config, {**counted, "active_members": 2}, [line for line in map(hive.tally_line, lines) if line], {},
+                                            hive.parse_iso(self.at("23:00:00")))["suggestions"]
+                self.assertEqual([s for s in suggestions if s["code"] == "judge_doubt"], [{"code": "judge_doubt", "count": 2}] if doubted >= 2 else [])
 
     def test_a_probe_answer_says_its_outlook_and_effort(self):
         t, proven = "toy-0006", self.proven(1)
@@ -34518,6 +34543,12 @@ class TestWhatIsDue(Base):
         said = [(e[0], e[2]["state"]) for e in self.items(self.due("--account", self.LOGIN.upper())[1]) if e[1] == "publish"]
         self.assertEqual(said, [("DUE", "ready")])
         self.assertEqual([path for path in self.asked if "/actions/runs?head_sha=" in path], [checks_path])
+        # (without --account, whose pull request it is due does not know: its hint promises no merge, and says so)
+        hint = lambda lines: next(line.split(": ", 1)[1] for line in lines if line.startswith("DUE publish "))  # noqa: E731
+        ready = "green and mergeable, the window open: publish.sh --sha <commit> --merge merges it"
+        self.assertEqual(hint(self.due()[1]), ready + hive.DUE_NO_ACCOUNT)
+        self.assertIn("its author is not checked here", hive.DUE_NO_ACCOUNT)
+        self.assertEqual(hint(self.due("--account", self.LOGIN)[1]), ready, "with it, the words the controller's fixtures quote")
         # (and its pull requests alone are the routine's own: one another account opened is the person's to look at, by its number)
         self.assertEqual(self.items(self.due("--account", "someone-else")[1], "DUE"),
                          [("DUE", "publish", {"key": "publish:12:foreign", "pr": "12", "commit": commit, "state": "foreign"})])
@@ -34577,6 +34608,10 @@ class TestWhatIsDue(Base):
                 ("a long run, seven hours on, judges still", [self.run_(8, "in_progress", made="2026-11-12T05:00:00Z")],
                  [job("plan", "completed"), job("record", "completed"), job("judge", "in_progress")], False, "judge"),
                 ("a ghost, a day on", [self.run_(8, "in_progress", made="2026-11-11T12:00:00Z")], None, True, None),
+                # (sixteen hours on, to the second, it still counts; a second more, it is a ghost: TestThePublishStep holds the same instants)
+                ("sixteen hours on, to the second, judges still", [self.run_(8, "in_progress", made="2026-11-11T20:00:00Z")],
+                 [job("plan", "completed"), job("record", "completed"), job("judge", "in_progress")], False, "judge"),
+                ("a second past sixteen hours, a ghost", [self.run_(8, "in_progress", made="2026-11-11T19:59:59Z")], None, True, None),
                 ("waiting for its turn", [self.run_(8, "queued")], None, True, None)):
             with self.subTest(case):
                 self.answers[self.RUNS] = ("ok", {"workflow_runs": listed + [self.run_(7, "completed", "success")]})
@@ -34655,6 +34690,10 @@ class TestWhatIsDue(Base):
         self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": "sync:5:ready", "pr": "5", "commit": published, "state": "ready"})])
         self.assertEqual(self.items(self.due("--account", self.LOGIN)[1], "DUE"),
                          [("DUE", "sync", {"key": "sync:5:ready", "pr": "5", "commit": published, "state": "ready"})])
+        # (without --account, whose pull request it is due does not know: its hint promises no merge, and says so)
+        hint = lambda lines: next(line.split(": ", 1)[1] for line in lines if line.startswith("DUE sync "))  # noqa: E731
+        self.assertEqual((hint(self.due()[1]), hint(self.due("--account", self.LOGIN)[1])),
+                         ("publish.sh --merge merges it" + hive.DUE_NO_ACCOUNT, "publish.sh --merge merges it"))
         self.assertEqual(self.items(self.due("--account", "someone-else")[1], "DUE"),
                          [("DUE", "sync", {"key": "sync:5:foreign", "pr": "5", "commit": published, "state": "foreign"})],
                          "another account's: the person looks at it, and the routine opens none beside it")
@@ -35333,7 +35372,8 @@ sys.exit(done.returncode)
     def test_the_gates_lists_of_orders_are_hive_pys(self):
         """ORDERS_JQ in publish.sh holds hive.py's own lists (CONTROLLER_ORDERS, CONTROLLER_ALARM, CONTROLLER_BYTES): one
         changed alone fails here, as the ticks' copies do (M6). So does the window's ghost, in publish.sh and in cutter.sh,
-        which reads the window as publish.sh does: a run not over after due's DUE_GHOST_HOURS."""
+        which reads the window as publish.sh does: a run not over after due's DUE_GHOST_HOURS, which still counts at sixteen
+        hours to the second, as due counts it (a ghost only past them)."""
         text = self.SCRIPT.read_text()
         jq = re.search(r"^ORDERS_JQ='(.*?)'$", text, re.M | re.S).group(1)
         values = json.loads(re.search(r"(\{\"publish\": \[.*?\]\}) as \$v", jq).group(1))
@@ -35342,8 +35382,8 @@ sys.exit(done.returncode)
         self.assertEqual((least, most, size), (hive.CONTROLLER_ALARM[1], hive.CONTROLLER_ALARM[2], hive.CONTROLLER_BYTES))
         for script in (self.SCRIPT, REGISTRY / "tools/hive/cutter.sh"):
             with self.subTest(script=script.name):
-                ghost = re.findall(r"fromdateiso8601\) \| max // 0\)\) < ([0-9]+)\)", script.read_text())
-                self.assertEqual(ghost, [str(hive.DUE_GHOST_HOURS * 3600)], "one window, its ghost due's own")
+                ghost = re.findall(r"fromdateiso8601\) \| max // 0\)\) (<=?) ([0-9]+)\)", script.read_text())
+                self.assertEqual(ghost, [("<=", str(hive.DUE_GHOST_HOURS * 3600))], "one window, its ghost due's own, to the second")
 
     def test_it_opens_the_branch_and_the_pull_request_at_the_commit_given(self):
         code, said, asked = self.publish(self.world(), "--project", self.P, "--sha", self.S)
@@ -35402,8 +35442,13 @@ sys.exit(done.returncode)
         # (a run eight hours on that still judges: within its jobs' bounds and a wait behind the run before it, as due counts it)
         long = {**judging, f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
             {"id": 8, "status": "in_progress", "created_at": "2026-11-12T04:00:00Z", "run_started_at": None}]}}
+        # (sixteen hours on, to the second, it still counts, as for due; a second more, it is a ghost: TestWhatIsDue holds the same instants)
+        edge = {made: {**judging, f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
+            {"id": 8, "status": "in_progress", "created_at": made, "run_started_at": None}]}} for made in ("2026-11-11T20:00:00Z", "2026-11-11T19:59:59Z")}
         for case, more, expected in (("a run judges", judging, (11, "WAIT", "window")), ("a run has written, only asks for the next", written, (0, "MERGED", None)),
                                      ("a ghost, a day on", ghost, (0, "MERGED", None)), ("a long run, eight hours on, judges still", long, (11, "WAIT", "window")),
+                                     ("sixteen hours on, to the second, judges still", edge["2026-11-11T20:00:00Z"], (11, "WAIT", "window")),
+                                     ("a second past sixteen hours, a ghost", edge["2026-11-11T19:59:59Z"], (0, "MERGED", None)),
                                      ("checks running", self.open_pull(checks={"total_count": 1, "workflow_runs": [{**self.own_run(), "status": "queued", "conclusion": None}]}),
                                       (11, "WAIT", "checks")),
                                      ("no check yet", self.open_pull(checks={"total_count": 0, "workflow_runs": []}), (11, "WAIT", "checks")),
@@ -36245,12 +36290,12 @@ sys.exit(int(mode("code", "0")))
         """GitHub's answers about the cut's own pull request 40, open, green and mergeable, resting on the tip."""
         P = self.P
         return {f"GET repos/{P}/pulls/40": {"state": "open", "merged": False, "draft": False, "mergeable": True, "mergeable_state": "clean",
-                                            "head": {"sha": cut, "ref": f"cutter/{cut}", "repo": {"full_name": P}}, "base": {"ref": "stable"},
+                                            "head": {"sha": cut, "ref": f"cutter/{cut}", "repo": {"full_name": P}}, "base": {"ref": "stable"}, "user": {"login": "architect"},
                                             "changed_files": 1, "created_at": "2026-11-12T11:50:00Z"},
                 f"GET repos/{P}/pulls/40/files?per_page=100": [{"filename": "hive/tasks.jsonl"}],
-                f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&per_page=100&page=1": {"workflow_runs": [
+                f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&actor=architect&per_page=100&page=1": {"workflow_runs": [
                     {"head_repository": {"full_name": P}, "head_branch": f"cutter/{cut}", "pull_requests": [{"number": 40}], "workflow_id": 4,
-                     "run_number": 1, "status": "completed", "conclusion": "success"}]},
+                     "run_number": 1, "actor": {"login": "architect"}, "status": "completed", "conclusion": "success"}]},
                 f"GET repos/{P}/commits/{cut}": {"parents": [{"sha": self.tip}]},
                 f"PUT repos/{P}/pulls/40/merge": {"merged": True, "sha": "d" * 40},
                 f"GET repos/{P}/git/commits/{'d' * 40}": {"tree": {"sha": "e" * 40}, "parents": [{"sha": self.tip}, {"sha": cut}]},
@@ -36276,8 +36321,11 @@ sys.exit(int(mode("code", "0")))
         code, said = self.cut("merge", "--project", self.P, "--merge", world=world)
         self.assertEqual((code, said.split(":")[0]), (0, f"MERGED cut pr=40 commit={cut}"))
         self.assertIn(f"HEAD_SHA={cut}", self.docker_runs()[-1], "the gate once more, on the pull request's own commit")
-        self.assertEqual(self.gh_writes()[1:], [("PUT", f"repos/{self.P}/pulls/40/merge", ["merge_method=merge", f"sha={cut}"]),
-                                                ("DELETE", f"repos/{self.P}/git/refs/heads/cutter/{cut}", [])])
+        # (the merge commit's title and message are the script's own: no pull request's text reaches history)
+        self.assertEqual(self.gh_writes()[1:], [("PUT", f"repos/{self.P}/pulls/40/merge", [
+            f"commit_message=The cutter's tasks (hive/tasks.jsonl, hive/backlog.jsonl) at {cut}, held to the gate once more against {self.tip}; "
+            "merged by tools/hive/cutter.sh.", f"commit_title=Merge pull request #40: the cut of the tasks at {cut[:12]}", "merge_method=merge",
+            f"sha={cut}"]), ("DELETE", f"repos/{self.P}/git/refs/heads/cutter/{cut}", [])])
         self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/pull").exists())
 
     def test_the_architects_word_goes_to_the_gate_the_pull_request_and_the_merge(self):
@@ -36323,13 +36371,13 @@ sys.exit(int(mode("code", "0")))
                                   lines=None)
             self.assertEqual((code, said.splitlines()[-1].split(":")[0]), (expected_code, expected), said)
             return [w for w in self.gh_writes() if w[0] != "POST"]
-        going = {f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&per_page=100&page=1": {"workflow_runs": [
+        going = {f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&actor=architect&per_page=100&page=1": {"workflow_runs": [
             {"head_repository": {"full_name": P}, "head_branch": f"cutter/{cut}", "pull_requests": [{"number": 40}], "workflow_id": 4,
-             "run_number": 1, "status": "in_progress", "conclusion": None}]}}
+             "run_number": 1, "actor": {"login": "architect"}, "status": "in_progress", "conclusion": None}]}}
         self.assertEqual(step(11, f"WAIT cut pr=40 commit={cut} state=checks", **going), [])
-        stranger = {f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&per_page=100&page=1": {"workflow_runs": [
+        stranger = {f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&actor=architect&per_page=100&page=1": {"workflow_runs": [
             {"head_repository": {"full_name": "mallory/toy"}, "head_branch": f"cutter/{cut}", "pull_requests": [], "workflow_id": 4,
-             "run_number": 9, "status": "completed", "conclusion": "success"}]}}
+             "run_number": 9, "actor": {"login": "architect"}, "status": "completed", "conclusion": "success"}]}}
         self.assertEqual(step(11, f"WAIT cut pr=40 commit={cut} state=checks", **stranger), [], "a stranger's run at the same commit is no check of it")
         judging = {f"GET repos/{P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
                        {"id": 8, "status": "in_progress", "created_at": "2026-11-12T11:55:00Z", "run_started_at": "2026-11-12T11:55:00Z"}]},
@@ -36354,12 +36402,39 @@ sys.exit(int(mode("code", "0")))
                          [("PATCH", f"repos/{P}/pulls/40", ["state=closed"]), ("DELETE", f"repos/{P}/git/refs/heads/cutter/{cut}", [])])
         self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/pull").exists(), "closed: the next cut is made afresh")
 
+    def test_its_checks_are_its_accounts_runs_and_its_pull_request_that_accounts_own(self):
+        """The cut's checks are the runs the account gh answers as started, asked by that account (GitHub lists its runs
+        alone): another account's run, naming this pull request among others, is never counted. And the cut's pull request
+        is the one that account opened: another account's is a person's to look at (PERSON state=foreign), nothing written."""
+        cut = self.opened()
+        P = self.P
+        runs = f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&actor=architect&per_page=100&page=1"
+        own_run = {"head_repository": {"full_name": P}, "head_branch": f"cutter/{cut}", "pull_requests": [{"number": 40}], "workflow_id": 4,
+                   "run_number": 1, "actor": {"login": "architect"}, "status": "completed", "conclusion": "failure"}
+        another = {**own_run, "actor": {"login": "someone-else"}, "pull_requests": [{"number": 41}, {"number": 40}], "run_number": 2, "conclusion": "success"}
+        pr = self.merged_world(cut)[f"GET repos/{P}/pulls/40"]
+        for case, more, expected in (("a newer green run another account started", {runs: {"workflow_runs": [own_run, another]}},
+                                      (10, f"PERSON cut pr=40 commit={cut} state=check-failed")),
+                                     ("only another account's run", {runs: {"workflow_runs": [another]}}, (11, f"WAIT cut pr=40 commit={cut} state=checks")),
+                                     ("another account's pull request", {f"GET repos/{P}/pulls/40": {**pr, "user": {"login": "someone-else"}}},
+                                      (10, f"PERSON cut pr=40 commit={cut} state=foreign")),
+                                     ("a pull request of an account GitHub does not name", {f"GET repos/{P}/pulls/40": {**pr, "user": None}},
+                                      (10, f"PERSON cut pr=40 commit={cut} state=foreign"))):
+            with self.subTest(case):
+                code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **more))
+                self.assertEqual((code, said.split(":")[0]), expected, said)
+                self.assertEqual([method for method, _, _ in self.gh_writes()], ["POST"], "nothing merged, closed or deleted")
+        self.assertIn(runs[4:], [arg for args in map(json.loads, (self.tmp / "gh.log").read_text().splitlines()) for arg in args], "asked by its account")
+        mine = {runs: {"workflow_runs": [{**own_run, "actor": {"login": "Architect"}, "conclusion": "success"}]}}
+        code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **mine))
+        self.assertEqual((code, said.split(":")[0]), (0, f"MERGED cut pr=40 commit={cut}"), "its own account's run, its name in other letters")
+
     def test_a_cut_whose_published_commit_moved_is_closed_to_be_made_again(self):
         cut = self.opened()
         P = self.P
         code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **{f"GET repos/{P}/branches/stable": {"commit": {"sha": "9" * 40}}}))
         self.assertEqual((code, said.split(":")[0]), (10, f"CLOSED cut pr=40 commit={cut} state=stale"))
-        self.assertNotIn(("PUT", f"repos/{P}/pulls/40/merge", ["merge_method=merge", f"sha={cut}"]), self.gh_writes())
+        self.assertNotIn("PUT", [method for method, _, _ in self.gh_writes()], "nothing merged")
         cut = self.opened()
         (self.tmp / "again").write_text("stale")
         code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut))
@@ -36450,9 +36525,21 @@ sys.exit(int(mode("code", "0")))
         pull.write_text(f"pending {cut}\n")
         P = self.P
         listed = f"GET repos/{P}/pulls?state=all&base=stable&head=Bee-ruche:cutter/{cut}&per_page=100"
-        world = self.merged_world(cut, **{listed: [{"number": 40, "head": {"ref": f"cutter/{cut}", "sha": cut, "repo": {"full_name": P}}}]})
+        own = {"number": 40, "head": {"ref": f"cutter/{cut}", "sha": cut, "repo": {"full_name": P}}, "user": {"login": "architect"}, "state": "open"}
+        other = {**own, "number": 41, "user": {"login": "someone-else"}}
+        world = self.merged_world(cut, **{listed: [own]})
         code, said = self.cut("merge", "--project", P, world=world)
         self.assertEqual((code, said.split(":")[0], pull.read_text()), (10, f"READY cut pr=40 commit={cut}", f"40 {cut}\n"))
+        # (the cut's own pull request is the one the account gh answers as opened: another account's open one is a person's to
+        # look at, by its number, and the cut stays pending meanwhile; another account's closed one says nothing)
+        for listing, expected, kept in (([other, own], f"READY cut pr=40 commit={cut}", f"40 {cut}\n"),
+                                        ([other], f"PERSON cut pr=41 commit={cut} state=foreign", f"pending {cut}\n"),
+                                        ([{**other, "state": "closed"}], f"PERSON cut commit={cut} state=pending", None)):
+            with self.subTest(listing=[(entry["number"], entry["state"]) for entry in listing]):
+                pull.write_text(f"pending {cut}\n")
+                code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{listed: listing}))
+                self.assertEqual((code, said.split(":")[0], pull.read_text() if pull.exists() else None), (10, expected, kept), said)
+        self.assertEqual([method for method, _, _ in self.gh_writes()], ["POST"], "nothing merged, closed or deleted")
         pull.write_text(f"pending {cut}\n")
         code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{listed: []}))
         self.assertEqual((code, said.split(":")[0], pull.exists()), (10, f"PERSON cut commit={cut} state=pending", False))
@@ -36515,9 +36602,9 @@ sys.exit(int(mode("code", "0")))
     def test_only_skipped_checks_are_no_green_and_an_unread_merge_is_still_merged(self):
         cut = self.opened()
         P = self.P
-        skipped = {f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&per_page=100&page=1": {"workflow_runs": [
+        skipped = {f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&actor=architect&per_page=100&page=1": {"workflow_runs": [
             {"head_repository": {"full_name": P}, "head_branch": f"cutter/{cut}", "pull_requests": [{"number": 40}], "workflow_id": w,
-             "run_number": 1, "status": "completed", "conclusion": end} for w, end in ((4, "skipped"), (5, "neutral"))]}}
+             "run_number": 1, "actor": {"login": "architect"}, "status": "completed", "conclusion": end} for w, end in ((4, "skipped"), (5, "neutral"))]}}
         code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **skipped))
         self.assertEqual((code, said.split(":")[0]), (10, f"PERSON cut pr=40 commit={cut} state=no-success"))
         code, said = self.cut("merge", "--project", P, "--merge", world=self.merged_world(cut, **{f"GET repos/{P}/git/commits/{'d' * 40}": {"__fail__": 1}}))

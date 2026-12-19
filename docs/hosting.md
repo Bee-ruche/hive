@@ -364,7 +364,7 @@ python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone
 config's account): the pull requests it opened are the routine's own, another account's of the routine's branches being
 the person's to look at (`state=foreign`), and the runs it started are a publication's checks. Without it, each pull
 request's own author stands for it, and `publish.sh`, which asks as that account, holds its own pull requests to it
-before any merge.
+before any merge: a `ready` line's hint then says that its author is not checked there, and promises no merge.
 
 With `--daily` (the controller's tick, once a day: [controller.md](controller.md)), it adds the doctor's MISSING and WRONG
 (`DUE doctor`, its whole reading with `--network`), the day's report (`DUE report`) and, every ten acceptances, a new
@@ -505,7 +505,11 @@ answers as. Its open pull requests are
 asked into any branch: while another of the branch `publish/<sha>` is open (into another branch, at another
 commit, or another account's), nothing is merged or opened (`PERSON … state=foreign`, that pull request named by its number alone): a person
 looks at it, and closes it for the routine to go on. So too with the published branch brought to the hive's: one open
-from the published branch, or from `hive-pr/sync`, that another account opened is `PERSON sync … state=foreign`. A merge
+from the published branch, or from `hive-pr/sync`, that another account opened is `PERSON sync … state=foreign`. Such a
+stop holds, call after call, until that pull request is closed or merged: by the person, or another account with write
+access to the project (its author may close it too); the routine never closes it itself. Opening such a pull request
+takes, as GitHub's « Creating a pull request » says of a public repository, write access to its head branch, or, for a
+repository an organization owns, membership of that organization. A merge
 commit's title and message are the script's own, never a pull request's. It prints one line, `<WORD> <publish|sync> name=value…: what next`, and ends with 0
 (`OPENED`, `MERGED`, `DONE`), 10 (`READY`: call again with `--merge`; `PERSON`: why in `state=`), 11 (`WAIT`: checks
 running, mergeability not computed, the window closed) or 2 (`REFUSED`, `CANNOT`). The branches it makes and deletes

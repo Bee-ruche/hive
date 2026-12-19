@@ -7691,9 +7691,11 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
     counted = {}  # (each probe's counted answers, as Ledger.done counts them: (their members, the changes they made))
     # The members' signals (signals_of): each account's latest value of each code on each task (`said`), whether each
     # member's latest failure on a task carried a code of SIGNALLED_FAILURES (`marked`), and what the project-wide lists
-    # gather, from established members alone (`gathered`).
+    # gather, from established members alone (`gathered`; but `judge_failed_any`, the tasks on which the judge failed on
+    # each member's candidates, which the judge's doubt reads only while no member has an acceptance).
     marked, said = {}, {}
-    gathered = {"headroom": set(), "disagreements": {}, "alarms": {}, "felt": {}, "effort": {}, "confidence": {}, "judge_failed": set()}
+    gathered = {"headroom": set(), "disagreements": {}, "alarms": {}, "felt": {}, "effort": {}, "confidence": {}, "judge_failed": set(),
+                "judge_failed_any": {}}
 
     def established_at(member, at):
         return member in first and first[member] < at
@@ -7770,8 +7772,10 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
         elif line["type"] == "error":
             kind = line["kind"] or "unknown"
             row["errors"][kind] = row["errors"].get(kind, 0) + 1
-            if kind == "judge" and established_at(line["member_id"], line["at"]):  # (each member once, as the disagreements)
-                gathered["judge_failed"].add(line["member_id"])
+            if kind == "judge":
+                gathered["judge_failed_any"].setdefault(line["member_id"], set()).add(line["task"])
+                if established_at(line["member_id"], line["at"]):  # (each member once, as the disagreements)
+                    gathered["judge_failed"].add(line["member_id"])
         else:
             heard(line, row)
             if line["result"] == "accepted":
@@ -7865,6 +7869,14 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
                              and any(first[member] < gave_up[task_id][member] for member in eligible))
     tier_doubt = sorted(task_id for task_id in left if rows[task_id]["tier"] == 1 and rows[task_id]["kind"] != "probe"
                         and TIER_DOUBT_MEMBERS <= rows[task_id]["established_failures"] < STUCK_MEMBERS)
+    # The judge's doubt (the forecast's judge_doubt): the distinct established members, on every task, either way: their own
+    # check passed where the judge refused, or the judge failed on their candidate. While no member has an acceptance on the
+    # project, no member is established, and a judge that fails from the first day would raise no doubt: then the members on
+    # whose candidates the judge failed count, each once, where that is on two tasks or more (one account alone, however many
+    # tasks, still never raises it).
+    doubted = set().union(*gathered["disagreements"].values()) | gathered["judge_failed"]
+    if not first and len(set().union(*gathered["judge_failed_any"].values())) >= 2:
+        doubted = set(gathered["judge_failed_any"])
     return {"as_of": until, "stuck_members": STUCK_MEMBERS, "tasks": rows, "stuck": stuck, "released_by_all": released_by_all,
             "tier_doubt": tier_doubt, "short_of_members": short, "left": len(left),
             "open": sum(rows[task_id]["status"] == "open" for task_id in left), "dealable": len(dealable), "areas": areas,
@@ -7872,9 +7884,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
             "headroom": sorted(gathered["headroom"]),
             "disagreements": {task_id: len(members) for task_id, members in sorted(gathered["disagreements"].items())},
             "disagreed_by": len(set().union(*gathered["disagreements"].values())),  # (distinct members, on every task)
-            # (distinct established members, on every task, either way: their own check passed where the judge refused, or the
-            # judge failed on their candidate; the forecast's judge_doubt)
-            "doubted_by": len(set().union(*gathered["disagreements"].values()) | gathered["judge_failed"]),
+            "doubted_by": len(doubted),  # (the judge's doubt, above)
             "alarms": sorted(task_id for task_id, said_by in gathered["alarms"].items() if task_id in left and len(said_by) >= ALARM_MEMBERS),
             "calibration": {code: {key: {value: len(members) for value, members in counts.items()} for key, counts in gathered[code].items()}
                             for code in ("felt", "effort", "confidence")},
@@ -9649,7 +9659,7 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "stuck_tasks": ("hive/backlog.jsonl", "stuck tasks: no rule cuts them again but the halving of a floored goal the judge refused a "
                     "candidate on: the AI cutter's, or the architect's"),
     "judge_doubt": ("the judge", "established members' own checks passed where the judge refused, or the judge failed on their "
-                    "candidates: look at the judge"),
+                    "candidates (before any acceptance, on any members', on two tasks or more): look at the judge"),
     "assistant_refusals": ("the tasks' own text", "volunteers' assistants would not do some tasks left (released assistant_refused): see "
                            "which, and whether each says plainly what is asked and why; never word a task to get round an assistant's own "
                            "rules"),
@@ -9818,7 +9828,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
     if stuck:
         suggest("stuck_tasks", stuck)
     # (the established members whose own check passed where the judge refused, or on whose candidate the judge failed, each
-    # counted once, whatever it said or met on how many tasks: one account alone never raises the doubt)
+    # counted once, whatever it said or met on how many tasks: one account alone never raises the doubt; before any
+    # acceptance, the members on whose candidates the judge failed, where that is on two tasks or more: the tally's doubted_by)
     doubt = tallied.get("doubted_by", 0)
     if doubt >= JUDGE_DOUBT:
         suggest("judge_doubt", doubt)
@@ -16867,6 +16878,9 @@ DUE_PUBLISH_NO = ("Not controller.sh release (a held commit's): the orders say p
                   "The way: a pull request that sets publish yes in hive/controller.json, once the check's self-test held, which the person merges")
 DUE_SYNC_NO = (" (the orders say publish no: the controller brings nothing in alone, and the person merges it; or the person sets publish yes, "
                "the architect's guide, section 11, step 4)")
+# The words a ready pull request's hint adds where due was given no --account: whose it is, due does not know, and publish.sh,
+# which asks as the routine's account, merges only that account's own (another's: PERSON state=foreign).
+DUE_NO_ACCOUNT = " if the routine's account opened it (due was given no --account: its author is not checked here)"
 
 
 def due_since(value):
@@ -17761,7 +17775,7 @@ def due(out, args, project, repo):
         if state is None:
             continue
         level, what = state
-        hint = {"ready": "green and mergeable, the window open: publish.sh --sha <commit> --merge merges it",
+        hint = {"ready": "green and mergeable, the window open: publish.sh --sha <commit> --merge merges it" + (DUE_NO_ACCOUNT if account is None else ""),
                 "person": "it changes .github/, hive/project.json or hive/controller.json: the person merges it"}.get(what, "the person looks: publish.sh says the same"
                                                                                                  if level == "DUE" else "come back at the next tick")
         if held_back and level == "DUE" and what != "person":
@@ -17815,8 +17829,8 @@ def due(out, args, project, repo):
             if state is not None:
                 level, what = state
                 out.say(level, "sync", [("pr", pull[0]), ("commit", pull[1]), ("state", what)],
-                        ("publish.sh --merge merges it" if what == "ready" else "the person merges it" if what == "person" else
-                         "the person looks" if level == "DUE" else "come back at the next tick")
+                        ("publish.sh --merge merges it" + (DUE_NO_ACCOUNT if account is None else "") if what == "ready" else
+                         "the person merges it" if what == "person" else "the person looks" if level == "DUE" else "come back at the next tick")
                         + (DUE_SYNC_NO if held_back and level == "DUE" and what != "person" else ""),
                         key=f"sync:{pull[0]}:{what}" if level == "DUE" else None)
 
