@@ -6266,6 +6266,41 @@ class TestDealing(Base):
             self.bob.ready()
             self.assertEqual({task for login, task, _ in self.planned(120) if login == "bob"}, self.OPEN - {"toy-0005"})
 
+    def test_a_task_whose_deals_ended_unanswered_twice_in_a_row_goes_to_others_for_a_while(self):
+        """Runs spent on a deal's candidates without an answer, at no fault the hive could pin on them, end it at no cost
+        (not_answered), and its member may be dealt the task again. Twice in a row on one task, the write step says so
+        once, and the plans keep that task from that member for the longest wait the hive gives (BACKOFF_MAX_HOURS), at
+        no other cost: it is dealt the rest, and another member is dealt that task."""
+        self.w.set_config({"members": {"deals_per_day": 50}})
+        self.answered(self.alice, "toy-0001", "not_answered", at="2026-11-10T10:00:00Z")
+        self.assertEqual(self.w.load()[2].kept_awhile(self.alice.id, hive.now()), {}, "once keeps nothing")
+        dealt = self.w.deal(self.alice, "toy-0001", fresh=True)  # the second deal: its runs without an answer are spent
+        hive.Ledger(self.w.state).append([{"type": "error", "kind": "hive", "unproven": True, "at": NOW, "run": f"test-error-{n}", "task": "toy-0001",
+                                           "deal": dealt, "member_id": self.alice.id, "repo_id": self.alice.id + 1000, "sha": f"{n + 1:040x}"}
+                                          for n in range(hive.UNANSWERED_RUNS)])
+        self.alice.submit("toy-0001")
+        with mock.patch("sys.stderr") as err:
+            self.assertEqual(self.one(self.w.run())["reason"], "not_answered")
+        said = "".join(call.args[0] for call in err.write.call_args_list)
+        self.assertEqual(said.count(hive.UNANSWERED_TWICE.format(task="toy-0001", hours=hive.BACKOFF_MAX_HOURS) + "\n"), 1, said)
+        until = hive.iso(hive.now() + hive.dt.timedelta(hours=hive.BACKOFF_MAX_HOURS))
+        self.assertEqual((self.w.load()[2].kept_awhile(self.alice.id, hive.now()), self.standing(self.alice)[1]), ({"toy-0001": until}, None),
+                         "kept from it for a week, and no wait")
+        self.alice.ready()
+        self.assertEqual({task for _, task, _ in self.planned(40)}, self.OPEN - {"toy-0001"}, "it is dealt the rest")
+        self.gone(self.alice)
+        self.bob.ready()
+        self.assertIn("toy-0001", {task for login, task, _ in self.planned(40) if login == "bob"}, "another member is dealt that task")
+        self.gone(self.bob)
+        with self.at("13:00:00", day="19"):  # its week over
+            self.alice.ready()
+            self.assertIn("toy-0001", {task for _, task, _ in self.planned(40)})
+        # In a row: another ending between the two keeps nothing from it.
+        carol = self.w.fork("carol", 103)
+        for reason in ("not_answered", "goal_not_met", "not_answered"):
+            self.answered(carol, "toy-0002", reason, at="2026-11-11T10:00:00Z")
+        self.assertEqual(self.w.load()[2].kept_awhile(carol.id, hive.now()), {})
+
     def test_a_project_whose_file_names_one_account_alone_may_ask_no_wait_at_all(self):
         """The waits are there for members nobody named, and for members among themselves. A project whose file names
         one account alone may set its wait to nothing (`backoff_hours` 0): a candidate refused then costs no wait and

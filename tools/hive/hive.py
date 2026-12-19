@@ -261,6 +261,10 @@ JUDGE_ATTEMPTS = 3  # a deal whose candidates fail the judge, or the hive's own 
 RUN_KEY = re.compile(r"[0-9a-f]{32}\Z")
 PLAN_MAX_AGE_HOURS = 24  # the write step applies no plan older than this
 UNANSWERED_RUNS = 6  # a deal the hive spent this many runs on without an answer, for no fault it can pin on the candidate: not_answered
+# What the write step says, once, when a deal ends so and the one before it, of the same member on the same task, did too:
+# the task is then kept from that member for BACKOFF_MAX_HOURS (Ledger.kept_awhile), and dealt to others meanwhile.
+UNANSWERED_TWICE = ("task {task}: two deals of the same account on it in a row ended without an answer (not_answered): it goes to "
+                    "other members, and to that account again after {hours} hours")
 VOID_MEMORY_DAYS = 7  # how long a promised push the hive gave up on is still looked for in the project's history
 UNREAD_HOURS = 24  # a deal whose member's fork could not be read for this long after its time is closed, at no cost to the member
 BACKOFF_MAX_HOURS = 7 * 24
@@ -2179,6 +2183,24 @@ class Ledger:
                     and e.get("reason") not in NEAR_REASONS:
                 vain.add(e.get("task"))
         return vain
+
+    def kept_awhile(self, member_id, instant):
+        """The tasks kept from a member for a while (plan): {task: until when}. Those on which its last two deals both
+        ended without an answer (« not_answered »: runs spent on its candidates, at no fault the hive could pin on
+        them), the later less than BACKOFF_MAX_HOURS ago, the longest wait the hive gives. Such an ending costs nothing
+        and keeps no task from anyone; twice in a row on one task, that task goes to others for a while, and the
+        member is dealt the rest, at no other cost (UNANSWERED_TWICE)."""
+        ends = {}
+        for e in self.events:
+            if e.get("member_id") == member_id and isinstance(e.get("task"), str) and e.get("deal") \
+                    and (e.get("type") == "expired" or (e.get("type") == "verdict" and e.get("ruling") is None)):
+                ends.setdefault(e["task"], []).append((e.get("type") == "verdict" and e.get("reason") == "not_answered", e.get("at")))
+        kept = {}
+        for task, ended in ends.items():
+            last = instant_text(ended[-1][1]) if len(ended) >= 2 and ended[-1][0] and ended[-2][0] else None
+            if last is not None and instant < parse_iso(last) + dt.timedelta(hours=BACKOFF_MAX_HOURS):
+                kept[task] = iso(parse_iso(last) + dt.timedelta(hours=BACKOFF_MAX_HOURS))
+        return kept
 
     def marks(self, task, member_id, deal):
         """The runs the hive spent on a deal's candidates without an answer: [(kind, unproven)]. Counted for the deal,
@@ -5093,7 +5115,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
         # 2026); nor one it gave back because its assistant would not do it, nor a probe it let run out (Ledger.kept_from).
         # In the ordinary and the conditional deal alike.
         answered = ledger.kept_from(member_id, tasks)
-        mine = [t for t in dealable if int(tasks[t].get("tier", 1)) <= tier and t not in answered
+        awhile = ledger.kept_awhile(member_id, instant)  # (two of its deals on a task in a row unanswered: others first, for a while)
+        mine = [t for t in dealable if int(tasks[t].get("tier", 1)) <= tier and t not in answered and t not in awhile
                 and (tasks[t].get("kind") != "probe" or member_id in established)]
         if not mine:
             continue
@@ -7051,6 +7074,10 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
     # so that a step that stops leaves both answers or neither.
     answered = {o["sha"] for o in kept if o.get("admit") and o["result"] in ("accepted", "refused", "void")}
     ledger.append(events_of(kept, instant, run, hive) + voids + unused + void_lines(void_rulings, run, instant, answered))
+    for o in kept:  # (said once, by the step that writes the second such ending; the plans keep the task from its member)
+        if o["result"] == "refused" and o.get("reason") == "not_answered" and not o.get("admit") \
+                and o["task"] in ledger.kept_awhile(o["member_id"], instant):
+            log(UNANSWERED_TWICE.format(task=o["task"], hours=BACKOFF_MAX_HOURS))
     # A member whose candidate was answered in this run gets the task the plan had kept for it.
     # The deals the plan found over are written here too, should the recording step not have run: a task is never
     # dealt (below) on the strength of an expiry the ledger does not hold.
