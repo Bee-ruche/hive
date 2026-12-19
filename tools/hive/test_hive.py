@@ -32587,6 +32587,7 @@ class TestWhatIsDue(Base):
     # bash's ERE takes the backslash as itself.
     SIGNAL_SHAPE = r"\A(DUE|HELD|WAIT|NOTE|CANNOT) [a-z][a-z-]{0,23}( [a-z_]{1,24}=[A-Za-z0-9._:+-]{1,200}){0,8}(: [^\\`@#]{0,600})?\Z"
     PROJECT = "Bee-ruche/toy"
+    LOGIN = "toy-architect"  # (the account the routine publishes as: its pull requests' author, its runs' actor)
     RUNS = f"repos/{PROJECT}/actions/workflows/hive.yml/runs?branch=stable&per_page={hive.DUE_RUNS}"
     PULLS = f"repos/{PROJECT}/pulls?state=open&per_page=100&page=1"
 
@@ -32598,9 +32599,11 @@ class TestWhatIsDue(Base):
         self.answers, self.asked = {self.RUNS: ("ok", {"workflow_runs": [self.run_(7, "completed", "success")]}), self.PULLS: ("ok", [])}, []
         self.activity_asked = []
 
-    def own_run(self, commit, pr=12):
-        """What ties a workflow run to the routine's own publication: its repository, its branch and its pull request."""
-        return {"head_repository": {"full_name": self.PROJECT}, "head_branch": f"publish/{commit}", "pull_requests": [{"number": pr}]}
+    def own_run(self, commit, pr=12, actor=None):
+        """What ties a workflow run to the routine's own publication: its repository, its branch, its pull request and the
+        account that started it (its pull request's own, LOGIN)."""
+        return {"head_repository": {"full_name": self.PROJECT}, "head_branch": f"publish/{commit}", "pull_requests": [{"number": pr}],
+                "actor": {"login": actor or self.LOGIN}}
 
     @staticmethod
     def run_(run_id, status, conclusion=None, made="2026-11-12T11:40:00Z"):
@@ -32659,7 +32662,8 @@ class TestWhatIsDue(Base):
 
     def github(self, path, use_gh=False):
         """GitHub stood in for: an answer given for the path, or, for open pull requests asked by head and base (as due asks
-        them), the pull requests of self.PULLS (all those open on GitHub) of that head and that base, as GitHub filters them."""
+        them; by head alone, into any branch), the pull requests of self.PULLS (all those open on GitHub) of that head and
+        that base, as GitHub filters them."""
         self.assertTrue(hive.due_askable(self.PROJECT).match(path), f"a question of due's that --answers would not take: {path}")
         if "/activity?" in path:  # (GitHub's activity, asked on every call that is not offline: kept apart, an empty page unless given)
             self.activity_asked.append(path)
@@ -32667,11 +32671,11 @@ class TestWhatIsDue(Base):
         self.asked.append(path)
         if path in self.answers:
             return self.answers[path]
-        asked = re.fullmatch(rf"repos/{re.escape(self.PROJECT)}/pulls\?state=open&base=([^&]+)&head=([^&:]+):([^&]+)&per_page=100", path)
+        asked = re.fullmatch(rf"repos/{re.escape(self.PROJECT)}/pulls\?state=open(?:&base=([^&]+))?&head=([^&:]+):([^&]+)&per_page=100", path)
         if asked and self.PULLS in self.answers:
             how, listed = self.answers[self.PULLS]
-            base, owner, ref = (urllib.parse.unquote(part) for part in asked.groups())
-            return (how, None) if how != "ok" else ("ok", [pull for pull in listed if (pull.get("base") or {}).get("ref") == base
+            base, owner, ref = (None if part is None else urllib.parse.unquote(part) for part in asked.groups())
+            return (how, None) if how != "ok" else ("ok", [pull for pull in listed if base is None or (pull.get("base") or {}).get("ref") == base
                                                         and (pull.get("head") or {}).get("ref") == ref
                                                         and str(((pull.get("head") or {}).get("repo") or {}).get("full_name", "")).split("/")[0].casefold()
                                                         == owner.casefold()])
@@ -33035,7 +33039,7 @@ class TestWhatIsDue(Base):
         code, lines = self.due()
         self.assertEqual((code, self.items(lines, "DUE")), (hive.DUE_ACT, [("DUE", "publish", {"key": f"publish:{commit[:12]}", "commit": commit,
                                                                                                "state": "no-pr"})]), "a branch, no pull request")
-        pull = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}}
+        pull = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}, "user": {"login": self.LOGIN}}
         detail = {**pull, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean", "created_at": "2026-11-12T11:50:00Z"}
         green = {"total_count": 1, "workflow_runs": [{**self.own_run(commit), "status": "completed", "conclusion": "success"}]}
         self.answers[self.PULLS] = ("ok", [pull])
@@ -33063,7 +33067,16 @@ class TestWhatIsDue(Base):
                 ("a newer green run of another pull request hides nothing", detail, {"total_count": 2, "workflow_runs": [
                     {**self.own_run(commit), "status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 7},
                     {**self.own_run(commit, pr=99), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 9}]}, "DUE",
-                 "check-failed")):
+                 "check-failed"),
+                # (a run another account started, naming this pull request among others, is never counted: the account's own runs alone)
+                ("a newer green run another account started, naming this pull request among others", detail, {"total_count": 2, "workflow_runs": [
+                    {**self.own_run(commit), "status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 7},
+                    {**self.own_run(commit, actor="someone-else"), "pull_requests": [{"number": 99}, {"number": 12}], "status": "completed",
+                     "conclusion": "success", "workflow_id": 4, "run_number": 9}]}, "DUE", "check-failed"),
+                ("only another account's run", detail, {"total_count": 1, "workflow_runs": [
+                    {**self.own_run(commit, actor="someone-else"), "status": "completed", "conclusion": "success"}]}, "WAIT", "checks"),
+                ("a run with no account named", detail, {"total_count": 1, "workflow_runs": [
+                    {**self.own_run(commit), "actor": None, "status": "completed", "conclusion": "success"}]}, "WAIT", "checks")):
             with self.subTest(case):
                 self.answers.update({detail_path: ("ok", given), checks_path: ("ok", checks)})
                 code, lines = self.due()
@@ -33072,21 +33085,35 @@ class TestWhatIsDue(Base):
                                                             "state": state})], lines)
                 self.assertEqual(code, hive.DUE_ACT if level == "DUE" else hive.DUE_WAIT, lines)
                 self.assertFalse(self.items(lines, "CANNOT"))
+        self.assertIn(f"repos/{self.PROJECT}/pulls?state=open&head=Bee-ruche:publish/{commit}&per_page=100", self.asked,
+                      "its open pull requests asked into any branch")
         self.answers.update({detail_path: ("ok", detail), checks_path: ("ok", green)})
-        for case, other in (("from a fork, the same branch's name", {**pull, "head": {**pull["head"], "repo": {"full_name": "mallory/toy"}}}),
-                            ("its head another commit", {**pull, "head": {**pull["head"], "sha": "d" * 40}}),
-                            ("to another branch", {**pull, "base": {"ref": "main"}})):
+        # (the account the routine publishes as, given: its runs are the checks, its name in any case of its letters)
+        for account, state in ((self.LOGIN.upper(), "ready"), ("someone-else", "checks")):
+            with self.subTest(account=account):
+                said = [(e[0], e[2]["state"]) for e in self.items(self.due("--account", account)[1]) if e[1] == "publish"]
+                self.assertEqual(said, [("DUE" if state == "ready" else "WAIT", state)])
+        self.assertEqual(self.due("--account", "not/a login")[0], 2, "an account of another shape: refused")
+        self.answers[self.PULLS] = ("ok", [{**pull, "head": {**pull["head"], "repo": {"full_name": "mallory/toy"}}}])
+        self.assertEqual([(e[1], e[2].get("state")) for e in self.items(self.due()[1], "DUE")], [("publish", "no-pr")],
+                         "a fork's branch of the same name: no pull request of its own")
+        # (another pull request of its branch open, into another branch or at another commit: the person looks at it, named
+        # by its number alone, and nothing is read of the routine's own beside it)
+        for case, listed in (("its head another commit", [{**pull, "head": {**pull["head"], "sha": "d" * 40}}]),
+                             ("to another branch", [{**pull, "base": {"ref": "main"}}]),
+                             ("beside its own", [pull, {**pull, "number": 99, "base": {"ref": "main"}}])):
             with self.subTest(case):
-                self.answers[self.PULLS] = ("ok", [other])
-                self.assertEqual([(e[1], e[2].get("state")) for e in self.items(self.due()[1], "DUE")], [("publish", "no-pr")],
-                                 "not the routine's own pull request")
+                self.answers[self.PULLS] = ("ok", listed)
+                number = str(listed[-1]["number"])
+                self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "publish", {"key": f"publish:{number}:foreign", "pr": number, "commit": commit,
+                                                                                        "state": "foreign"})])
 
     def test_a_publication_that_changes_github_or_the_settings_waits_for_the_person(self):
         self.quiet_project()
         commit = self.accepted_commit(".github/workflows/ci.yml", "on: [push]\n")
         self.state_branch(self.verdict("toy-0005", commit), {"generated_at": NOW})
         self.push_branch(f"publish/{commit}", commit)
-        pull = {"number": 3, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}}
+        pull = {"number": 3, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}, "user": {"login": self.LOGIN}}
         self.answers.update({self.PULLS: ("ok", [pull]), f"repos/{self.PROJECT}/pulls/3": ("ok", {**pull, "state": "open", "draft": False,
                                                                                                     "mergeable": True, "mergeable_state": "clean"})})
         code, lines = self.due()
@@ -33100,7 +33127,7 @@ class TestWhatIsDue(Base):
         commit = self.accepted_commit()
         self.state_branch(self.verdict("toy-0001", commit), {"generated_at": NOW})
         self.push_branch(f"publish/{commit}", commit)
-        pull = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}}
+        pull = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}, "user": {"login": self.LOGIN}}
         self.answers.update({self.PULLS: ("ok", [pull]),
                              f"repos/{self.PROJECT}/pulls/12": ("ok", {**pull, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean"}),
                              f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&branch=publish/{commit}&per_page=100&page=1": ("ok", {"total_count": 1, "workflow_runs": [
@@ -33166,7 +33193,7 @@ class TestWhatIsDue(Base):
         self.assertEqual(self.items(lines, "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})])
         # The architect's guide brings it by a pull request of its own, from hive-pr/sync: the person merges it, and nothing
         # sends the routine to publish.sh, which would open another beside it.
-        guided = {"number": 6, "head": {"ref": "hive-pr/sync", "sha": published, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "main"}}
+        guided = {"number": 6, "head": {"ref": "hive-pr/sync", "sha": published, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "main"}, "user": {"login": self.LOGIN}}
         self.answers[self.PULLS] = ("ok", [guided])
         self.asked = []
         code, lines = self.due()
@@ -33183,7 +33210,7 @@ class TestWhatIsDue(Base):
         self.assertEqual(self.items(lines, "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})], lines)
         self.assertIn(("CANNOT", "github", {"asked": "pulls", "answer": "bound"}), self.items(lines, "CANNOT"))
         del self.answers[guide_pulls]
-        pull = {"number": 5, "head": {"ref": "stable", "sha": published, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "main"}}
+        pull = {"number": 5, "head": {"ref": "stable", "sha": published, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "main"}, "user": {"login": self.LOGIN}}
         self.answers[self.PULLS] = ("ok", [{**pull, "head": {**pull["head"], "ref": "other"}}])
         self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": f"sync:{published[:12]}", "commit": published})],
                          "a pull request of another branch at that commit is not the routine's own")
@@ -33452,21 +33479,21 @@ class TestWhatIsDue(Base):
                          (hive.DUE_ACT, [("DUE", "publish", "open")]), "offline, a publication open stays due until it is published")
 
     def test_a_flood_of_strangers_pull_requests_blinds_nothing(self):
-        """The routine's own pull requests are asked by their head and their base alone: six hundred pull requests of
-        strangers are never read, and the publication's is found."""
+        """The routine's own pull requests are asked by their head alone (the project's own branch publish/<sha>, into any
+        branch): six hundred pull requests of forks are never read, and the publication's is found."""
         self.quiet_project()
         commit = self.accepted_commit()
         self.state_branch(self.verdict("toy-0001", commit), {"generated_at": NOW})
         self.push_branch(f"publish/{commit}", commit)
-        stranger = {"number": 1, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": "mallory/toy"}}, "base": {"ref": "stable"}}
-        own = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}}
+        stranger = {"number": 1, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": "mallory/toy"}}, "base": {"ref": "stable"}, "user": {"login": "mallory"}}
+        own = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}, "user": {"login": self.LOGIN}}
         self.answers[self.PULLS] = ("ok", [stranger] * 600 + [own])
         self.answers.update({f"repos/{self.PROJECT}/pulls/12": ("ok", {**own, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean"}),
                              f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&branch=publish/{commit}&per_page=100&page=1": (
                                  "ok", {"total_count": 1, "workflow_runs": [{**self.own_run(commit), "status": "completed", "conclusion": "success"}]})})
         code, lines = self.due()
-        self.assertEqual([p for p in self.asked if "/pulls?" in p], [f"repos/{self.PROJECT}/pulls?state=open&base=stable&head=Bee-ruche:publish/{commit}"
-                                                                    "&per_page=100"], "one question, by head and base")
+        self.assertEqual([p for p in self.asked if "/pulls?" in p], [f"repos/{self.PROJECT}/pulls?state=open&head=Bee-ruche:publish/{commit}"
+                                                                    "&per_page=100"], "one question, by its head")
         self.assertEqual([(e[1], e[2].get("pr")) for e in self.items(lines) if e[1] == "publish"], [("publish", "12")])
         self.assertNotIn("CANNOT", [e[0] for e in self.items(lines)])
 
@@ -33475,7 +33502,7 @@ class TestWhatIsDue(Base):
         commit = self.accepted_commit()
         self.state_branch(self.verdict("toy-0001", commit), {"generated_at": NOW})
         self.push_branch(f"publish/{commit}", commit)
-        own = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}}
+        own = {"number": 12, "head": {"ref": f"publish/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": "stable"}, "user": {"login": self.LOGIN}}
         self.answers.update({self.PULLS: ("ok", [own]), f"repos/{self.PROJECT}/pulls/12": ("ok", {**own, "state": "open", "draft": False, "mergeable": True,
                                                                                                 "mergeable_state": "clean"})})
         runs = f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&branch=publish/{commit}&per_page=100&page="
@@ -33552,6 +33579,7 @@ class TestThePublishStep(unittest.TestCase):
 
     SCRIPT = REGISTRY / "tools/hive/publish.sh"
     P, S, PT, HT = "Bee-ruche/toy", "3" * 40, "1" * 40, "2" * 40
+    LOGIN = "toy-architect"  # (the account gh answers as: the architect's)
     GH = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys, time
 fake = os.environ["FAKE"]
@@ -33619,13 +33647,15 @@ sys.exit(done.returncode)
 
     def world(self, **more):
         """GitHub's answers for a project whose hive's branch (main, at HT) holds S, not yet published (stable, at PT), with
-        no pull request, no branch publish/S, and a run over: `more` changes or adds answers ({"GET <path>": answer})."""
+        no pull request, no branch publish/S, and a run over, gh answering as the architect's account (LOGIN): `more`
+        changes or adds answers ({"GET <path>": answer})."""
         P, S, PT, HT = self.P, self.S, self.PT, self.HT
-        base = {f"GET repos/{P}": {"default_branch": "stable", "permissions": {"push": True}}, f"GET repos/{P}/contents/hive/project.json?ref=stable": {"branch": "main"},
+        base = {f"GET repos/{P}": {"default_branch": "stable", "permissions": {"push": True}}, "GET user": {"login": self.LOGIN},
+                f"GET repos/{P}/contents/hive/project.json?ref=stable": {"branch": "main"},
                 f"GET repos/{P}/branches/stable": {"commit": {"sha": PT}}, f"GET repos/{P}/branches/main": {"commit": {"sha": HT}},
                 f"GET repos/{P}/compare/{S}...{HT}?per_page=100": {**self.own_run(), "status": "ahead"}, f"GET repos/{P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead"},
                 f"GET repos/{P}/compare/{PT}...{HT}?per_page=100": {**self.own_run(), "status": "diverged"},
-                f"GET repos/{P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
+                f"GET repos/{P}/pulls?state=open&head=Bee-ruche:publish/{S}&per_page=100": [],
                 f"GET repos/{P}/pulls?state=closed&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [],
                 f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:stable&per_page=100": [],
                 f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:hive-pr/sync&per_page=100": [],
@@ -33634,14 +33664,16 @@ sys.exit(done.returncode)
         base.update(more)
         return base
 
-    def own_run(self, number=12):
-        """What ties a workflow run to the publication's own pull request: its repository, its branch and its number."""
+    def own_run(self, number=12, actor=None):
+        """What ties a workflow run to the publication's own pull request: its repository, its branch, its number, and the
+        account that started it (its pull request's own, LOGIN)."""
         return {"head_repository": {"full_name": self.P}, "head_branch": f"publish/{self.S}", "pull_requests": [{"number": number}], "workflow_id": 4,
-                "run_number": 1}
+                "run_number": 1, "actor": {"login": actor or self.LOGIN}}
 
-    def pull(self, number=12, head=None, ref=None, repo=None, merged_at=None):
+    def pull(self, number=12, head=None, ref=None, repo=None, merged_at=None, base="stable", by=None):
         return {"number": number, "merged_at": merged_at, "head": {"ref": ref or f"publish/{self.S}", "sha": head or self.S,
-                                                                   "repo": {"full_name": repo or self.P}}}
+                                                                   "repo": {"full_name": repo or self.P}},
+                "base": {"ref": base}, "user": {"login": by or self.LOGIN}}
 
     def open_pull(self, number=12, head=None, files=("lib.c",), changed=None, mergeable=True, merge="clean", checks=None, created="2026-11-12T11:50:00Z",
                   draft=False):
@@ -33842,7 +33874,7 @@ sys.exit(done.returncode)
                 if expected is None:
                     self.assertEqual(self.writes(asked), [])
         # (the orders read again right before the merge: yes at the gate, no a moment after, and no merge)
-        listed = {f"GET repos/{self.P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [self.pull()]}
+        listed = {f"GET repos/{self.P}/pulls?state=open&head=Bee-ruche:publish/{S}&per_page=100": [self.pull()]}
         path = f"GET repos/{self.P}/contents/hive/controller.json?ref=stable"
         turned = {path: {"__seq__": [self.live({"publish": "yes"})[path], self.live({"publish": "no"})[path]]}}
         got, said, asked = self.publish({**world, **listed, **self.open_pull(), **turned}, "--project", self.P, "--sha", S, "--merge", controller=passed)
@@ -33901,7 +33933,7 @@ sys.exit(done.returncode)
         self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"PERSON publish commit={self.S} state=branch", []))
 
     def test_it_merges_plainly_at_that_commit_with_merge_alone_once_green_mergeable_and_between_runs(self):
-        listed = {f"GET repos/{self.P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{self.S}&per_page=100": [self.pull()]}
+        listed = {f"GET repos/{self.P}/pulls?state=open&head=Bee-ruche:publish/{self.S}&per_page=100": [self.pull()]}
         world = self.world(**listed, **self.open_pull())
         code, said, asked = self.publish(world, "--project", self.P, "--sha", self.S)
         self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"READY publish pr=12 commit={self.S}", []), "no --merge: no merge")
@@ -33939,6 +33971,16 @@ sys.exit(done.returncode)
                                          {**self.own_run(), "status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 1},
                                          {**self.own_run(99), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 2}]}),
                                       (10, "PERSON", "check-failed")),
+                                     # (a run another account started at the same commit and branch, naming this pull request among others, is never
+                                     # counted: the account's own runs alone)
+                                     ("a newer green run another account started", self.open_pull(checks={"total_count": 2, "workflow_runs": [
+                                         {**self.own_run(), "status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 1},
+                                         {**self.own_run(actor="someone-else"), "pull_requests": [{"number": 99}, {"number": 12}], "status": "completed",
+                                          "conclusion": "success", "workflow_id": 4, "run_number": 2}]}), (10, "PERSON", "check-failed")),
+                                     ("only another account's run", self.open_pull(checks={"total_count": 1, "workflow_runs": [
+                                         {**self.own_run(actor="someone-else"), "status": "completed", "conclusion": "success"}]}), (11, "WAIT", "checks")),
+                                     ("its own account's run, its name in other letters", self.open_pull(checks={"total_count": 1, "workflow_runs": [
+                                         {**self.own_run(actor=self.LOGIN.upper()), "status": "completed", "conclusion": "success"}]}), (0, "MERGED", None)),
                                      ("not computed", self.open_pull(mergeable=None, merge="unknown"), (11, "WAIT", "mergeable")),
                                      ("a conflict", self.open_pull(mergeable=False, merge="dirty"), (10, "PERSON", "conflict")),
                                      ("blocked", self.open_pull(merge="blocked"), (10, "PERSON", "blocked")),
@@ -33965,7 +34007,7 @@ sys.exit(done.returncode)
         self.assertEqual(self.publish(refused, "--project", self.P, "--sha", self.S, "--merge")[:2][0], 2, "a merge GitHub refused is said, not believed")
 
     def test_strangers_runs_at_the_same_commit_are_paged_past(self):
-        listed = {f"GET repos/{self.P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{self.S}&per_page=100": [self.pull()]}
+        listed = {f"GET repos/{self.P}/pulls?state=open&head=Bee-ruche:publish/{self.S}&per_page=100": [self.pull()]}
         runs = f"GET repos/{self.P}/actions/runs?head_sha={self.S}&event=pull_request&branch=publish/{self.S}&per_page=100&page="
         stranger = {**self.own_run(), "head_repository": {"full_name": "mallory/toy"}, "pull_requests": [], "status": "completed", "conclusion": "success"}
         mine = {**self.own_run(), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 1}
@@ -33982,14 +34024,25 @@ sys.exit(done.returncode)
                          "its own green run on the fifth page, full: another of its own may lie beyond it, red; a person's")
 
     def test_only_the_projects_own_pull_request_of_that_branch_and_commit_counts(self):
-        for case, other in (("a fork's branch of the same name", self.pull(repo="mallory/toy")), ("another commit", self.pull(head="8" * 40)),
-                            ("another branch", self.pull(ref="publish/other"))):
+        """The routine's own pull request is the project's own branch publish/<sha> into the published branch at that commit,
+        its open ones asked into any branch. Another of that branch open (into another branch, or at another commit) is a
+        person's to look at, named by its number alone: nothing is merged or opened beside it."""
+        for case, other in (("a fork's branch of the same name", self.pull(repo="mallory/toy")), ("another branch", self.pull(ref="publish/other"))):
             with self.subTest(case):
-                world = self.world(**{f"GET repos/{self.P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{self.S}&per_page=100": [other]},
+                world = self.world(**{f"GET repos/{self.P}/pulls?state=open&head=Bee-ruche:publish/{self.S}&per_page=100": [other]},
                                    **self.open_pull())
                 code, said, asked = self.publish(world, "--project", self.P, "--sha", self.S, "--merge")
                 self.assertEqual((code, said.split(" ")[0]), (0, "OPENED"), said)
                 self.assertNotIn("PUT", [m for m, _, _ in self.writes(asked)])
+        for case, listed in (("another commit", [self.pull(number=99, head="8" * 40)]), ("into another branch", [self.pull(number=99, base="main")]),
+                             ("beside its own", [self.pull(), self.pull(number=99, base="main")]),
+                             ("beside its own, listed first", [self.pull(number=99, base="main"), self.pull()])):
+            with self.subTest(case):
+                world = self.world(**{f"GET repos/{self.P}/pulls?state=open&head=Bee-ruche:publish/{self.S}&per_page=100": listed}, **self.open_pull())
+                code, said, asked = self.publish(world, "--project", self.P, "--sha", self.S, "--merge")
+                self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"PERSON publish pr=99 commit={self.S} state=foreign", []), said)
+        self.assertIn(f"repos/{self.P}/pulls?state=open&head=Bee-ruche:publish/{self.S}&per_page=100", [a[a.index("GET") + 1] for a in asked if "GET" in a],
+                      "its open pull requests asked into any branch")
         closed = self.world(**{f"GET repos/{self.P}/pulls?state=closed&base=stable&head=Bee-ruche:publish/{self.S}&per_page=100": [self.pull(number=9)]})
         code, said, asked = self.publish(closed, "--project", self.P, "--sha", self.S)
         self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"PERSON publish pr=9 commit={self.S} state=closed", []),
@@ -34011,7 +34064,7 @@ sys.exit(done.returncode)
         self.assertIn("head=stable", self.writes(asked)[0][2])
         self.assertIn("base=main", self.writes(asked)[0][2])
         syncing = {**published, f"GET repos/{self.P}/pulls?state=open&base=main&head=Bee-ruche:stable&per_page=100": [
-            self.pull(number=5, head=self.PT, ref="stable")], **self.open_pull(number=5, head=self.PT)}
+            self.pull(number=5, head=self.PT, ref="stable", base="main")], **self.open_pull(number=5, head=self.PT)}
         code, said, asked = self.publish(self.world(**syncing), "--project", self.P, "--sha", self.S, "--merge")
         self.assertEqual((code, said.split(":")[0]), (0, f"MERGED sync pr=5 commit={self.PT}"))
         self.assertEqual(self.writes(asked), [("PUT", f"repos/{self.P}/pulls/5/merge", ["merge_method=merge", f"sha={self.PT}"])], "the published "
@@ -34039,16 +34092,16 @@ sys.exit(done.returncode)
         own branch of that name, never a fork's)."""
         P, PT, HT, G = self.P, self.PT, self.HT, "4" * 40
         sync = f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:hive-pr/sync&per_page=100"
-        guided = {sync: [self.pull(number=6, head=PT, ref="hive-pr/sync")], f"GET repos/{P}/compare/{PT}...{PT}?per_page=100": {"status": "identical"}}
+        guided = {sync: [self.pull(number=6, head=PT, ref="hive-pr/sync", base="main")], f"GET repos/{P}/compare/{PT}...{PT}?per_page=100": {"status": "identical"}}
         code, said, asked = self.publish(self.world(**guided), "--project", P)
         self.assertEqual((code, said), (11, f"WAIT sync pr=6 commit={PT} state=person: a pull request from hive-pr/sync, the architect's own, brings "
                                             "the published branch to the hive's: the person merges it, and none is opened beside it"))
         self.assertEqual(self.writes(asked), [], "no second pull request")
-        for case, more in (("a fork's branch of that name", {sync: [self.pull(number=6, head=PT, ref="hive-pr/sync", repo="mallory/toy")]}),
-                           ("another branch", {sync: [self.pull(number=6, head=PT, ref="hive-pr/other")]}),
-                           ("a head the published branch lacks", {sync: [self.pull(number=6, head=G, ref="hive-pr/sync")],
+        for case, more in (("a fork's branch of that name", {sync: [self.pull(number=6, head=PT, ref="hive-pr/sync", repo="mallory/toy", base="main")]}),
+                           ("another branch", {sync: [self.pull(number=6, head=PT, ref="hive-pr/other", base="main")]}),
+                           ("a head the published branch lacks", {sync: [self.pull(number=6, head=G, ref="hive-pr/sync", base="main")],
                                                                   f"GET repos/{P}/compare/{G}...{PT}?per_page=100": {"status": "diverged"}}),
-                           ("a head the hive's branch holds", {sync: [self.pull(number=6, head=G, ref="hive-pr/sync")],
+                           ("a head the hive's branch holds", {sync: [self.pull(number=6, head=G, ref="hive-pr/sync", base="main")],
                                                                f"GET repos/{P}/compare/{G}...{PT}?per_page=100": {"status": "ahead"},
                                                                f"GET repos/{P}/compare/{G}...{HT}?per_page=100": {"status": "ahead"}})):
             with self.subTest(case):
@@ -34090,7 +34143,7 @@ sys.exit(done.returncode)
                 if code == 11:
                     self.assertIn("call again at the next tick", said)
         # (the merge itself: GitHub's refusal is CANNOT; no answer a WAIT, the next call reading the branches again)
-        listed = {f"GET repos/{P}/pulls?state=open&base=stable&head=Bee-ruche:publish/{S}&per_page=100": [self.pull()]}
+        listed = {f"GET repos/{P}/pulls?state=open&head=Bee-ruche:publish/{S}&per_page=100": [self.pull()]}
         for answer, code, word in (({"__error__": "gh: Bad Gateway (HTTP 502)"}, 11, f"WAIT publish pr=12 commit={S} state=unanswered"),
                                    ({"__sleep__": 60}, 11, f"WAIT publish pr=12 commit={S} state=unanswered"),
                                    ({"__error__": "gh: Pull Request is not mergeable (HTTP 405)"}, 2, f"CANNOT publish pr=12 commit={S}"),
@@ -34108,6 +34161,13 @@ sys.exit(done.returncode)
                                         "--project", P, "--sha", S)
         self.assertEqual((got, said.split(":")[0], self.writes(asked)), (11, "WAIT github asked=branch state=unanswered", []),
                          "a branch GitHub did not say it lacks is never made again")
+        # (the account gh answers as, asked at each call: the runs it started are its pull requests' checks)
+        for answer, code, word in (({"__error__": "gh: Server Error (HTTP 502)"}, 11, "WAIT github asked=user state=unanswered"),
+                                   ({"__error__": "gh: Bad credentials (HTTP 401)"}, 2, "CANNOT github asked=user"),
+                                   ({"login": "not a login"}, 2, "CANNOT account")):
+            with self.subTest(user=answer):
+                got, said, asked = self.publish(self.world(**{"GET user": answer}), "--project", P, "--sha", S)
+                self.assertEqual((got, said.split(":")[0], self.writes(asked)), (code, word, []), said)
 
     def test_run_by_the_controllers_session_it_takes_the_sessions_project_alone(self):
         """controller-run.sh exports HIVE_CONTROLLER_PROJECT for its session, whose rules let it neither set nor change it:
@@ -35269,7 +35329,9 @@ print(json.dumps({"asked": path}))
                  *hive.due_activity_questions(P, "stable", "main"), *hive.due_activity_questions(P, "feature/x", "hive"),
                  f"repos/{P}/activity?actor=mallory&time_period=week&per_page=100", f"repos/{P}/activity?time_period=week&per_page=100",
                  f"repos/{P}/activity?activity_type=push&time_period=week&per_page=100",
-                 f"repos/{P}/activity?actor=github-actions%5Bbot%5D&ref=st$able&time_period=week&per_page=100"]
+                 f"repos/{P}/activity?actor=github-actions%5Bbot%5D&ref=st$able&time_period=week&per_page=100",
+                 f"repos/{P}/pulls?state=open&head=Bee-ruche:publish/{'a' * 40}&per_page=100", f"repos/{P}/pulls?state=open&base=&head=Bee-ruche:x&per_page=100",
+                 f"repos/{P}/pulls?state=closed&head=Bee-ruche:publish/{'a' * 40}&per_page=100"]
         for script in (self.SCRIPT, REGISTRY / "tools/hive/controller-tick.sh"):
             function = re.search(r"^askable\(\) \{.*?^\}", script.read_text(), re.M | re.S).group(0)
             for path in paths:
@@ -35493,12 +35555,17 @@ print("{}")
         self.assertRegex(self.file("journal"), r"\A\S+Z code=10 due=1 cannot=0 daily=1\n\Z")
         self.assertEqual(self.file("args"), "--since 7\n")
         self.assertIn("--daily", (self.tmp / "due.log").read_text(), "the day's first tick past daily_hour")
+        self.assertTrue((self.tmp / "due.log").read_text().splitlines()[-1].endswith(" --account architect"),
+                        "due is given the config's account, which gh answers as: the runs it started are its publications' checks")
         self.assertEqual((self.dir / "bee-ruche__toy.seen/conf").read_text(), self.file("conf"), "the session reads the copy the digest holds")
         code, out, err = self.tick()
         self.assertEqual(code, 10, (out, err))
         self.assertEqual((self.tmp / "due.log").read_text().count("--daily"), 1, "once a day")
         self.assertEqual(len(self.file("journal").splitlines()), 2)
         self.assertEqual({entry["args"][3] for entry in map(json.loads, (self.tmp / "gh.log").read_text().splitlines())}, {"user"})
+        code, out, err = self.tick({"FAKE_LOGIN": "Architect"})  # (the config's account in other letters: the same account)
+        self.assertEqual(code, 10, (out, err))
+        self.assertTrue((self.tmp / "due.log").read_text().splitlines()[-1].endswith(" --account Architect"), "the account as GitHub spells it")
 
     def test_a_record_of_the_orders_that_cannot_be_written_takes_nothing_out(self):
         """The #181 read: had .orders-last never been written, every tick would see the same change and wake the same items
