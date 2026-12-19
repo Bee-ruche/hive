@@ -37055,6 +37055,9 @@ denied = [{"tool_name": tool, "tool_use_id": "toolu_0%d" % n, "tool_input": give
           for n, (tool, given) in enumerate(json.loads(os.environ.get("FAKE_DENIED", "[]")))]
 result = {"duration_api_ms": 12, "stop_reason": "end_turn", "permission_denials": denied, "is_error": os.environ.get("FAKE_IS_ERROR") == "1",
           "num_turns": 4, "subtype": "success", "result": os.environ["FAKE_SAID"], "type": "result", "uuid": "0-1"}
+if os.environ.get("FAKE_NO_RESULT"):  # (a session past its turns: no text, its calls refused all the same)
+    del result["result"]
+    result["subtype"] = "error_max_turns"
 spaced = os.environ.get("FAKE_SPACED") == "1"
 print(json.dumps(result, ensure_ascii=False, separators=(", ", ": ") if spaced else (",", ":")))
 sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
@@ -37152,6 +37155,11 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         code, told = self.role("thoughts with no answer", *cut)
         self.assertEqual((code, told), (2, "CANNOT role cutter: its answer is not of its schema"))
         self.assertRegex(errors.read_text(), r"(?m)^\S+Z role cutter CANNOT: its answer is not of its schema$")
+        # (a result that holds no text, a session past its turns: its calls refused told all the same)
+        errors.unlink()
+        code, told = self.role(answer, *cut, more={"FAKE_NO_RESULT": "1", "FAKE_DENIED": denied})
+        self.assertEqual((code, told), (2, "CANNOT role cutter: its answer is not of its schema"))
+        self.assertRegex(errors.read_text(), r"(?m)^\S+Z role cutter: its AI was refused 2 call\(s\) its rights do not allow \(Bash cd read; Bash python3 -I\)")
         # (the reviewer: an answer of cannot made here, without its AI, is a FAILED line too)
         errors.unlink()
         argv = ("reviewer", "--project", self.P, "--commit", self.C)

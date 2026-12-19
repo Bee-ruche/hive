@@ -423,8 +423,8 @@ extra=(--settings "$work/settings.json" --setting-sources local --permission-mod
 [ -z "$model" ] || extra+=(--model "$model")
 # claude_result FILE TEXT: Claude Code's result (claude -p --output-format json: one object of JSON on one line, its keys in any
 # order) read with awk alone, as the person's machine may have neither jq nor Python: the text of its « result » written to
-# TEXT, and on standard output, one a line, json=1 (0: no result object there, FILE taken whole as the text, as a stand-in
-# writes it), is_error=true|false, denials=<how many calls were refused>, and for the first four of them, denied=<the tool>
+# TEXT (empty where the result holds none, as an error's may not), and on standard output, one a line, json=1 (0: no result
+# object there, FILE taken whole as the text, as a stand-in writes it), is_error=true|false, denials=<how many calls were refused>, and for the first four of them, denied=<the tool>
 # <the first word of its command, or the name of its file>, both held to plain letters. Read by its structure alone: every
 # escaped backslash and quote set aside first, a quote left is a string's bound, so that no text of the role's is ever
 # read as a key.
@@ -469,7 +469,7 @@ claude_result() {
           if (key[4] == "command" || key[4] == "file_path" || key[4] == "path" || key[4] == "pattern") what[denials] = p[i]
         }
       }
-      if (kind == "result" && have) {
+      if (kind == "result") {  # (its calls refused read all the same where it holds no text: an error, a session past its turns)
         gsub(/\\n/, "\n", result); gsub(/\\t/, "\t", result); gsub(/\\r/, "", result); gsub(/\\\//, "/", result); gsub(/\\[bf]/, " ", result)
         gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, "?", result); gsub("\002", "\"", result); gsub("\001", "?", result)
         printf "%s\n", result > text
