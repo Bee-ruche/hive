@@ -416,7 +416,7 @@ case "$command" in
     done
     mkdir "$base.set-lock" 2> /dev/null || stop "another set or install of this project goes ($base.set-lock: remove it if none does)"
     new="" shown="" cron_now="" cron_new=""
-    trap 'rm -f "${new:-}" "${shown:-}" "${cron_now:-}" "${cron_new:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
+    trap 'rm -f "${new:-}" "${new:+$new.was}" "${new:+$new.x}" "${shown:-}" "${cron_now:-}" "${cron_new:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
     # (the config as it will be: the bootstrap's file, the changes given, the check named by its whole path)
     new="$(mktemp "$conf.new.XXXXXX")" && tr -d '\r' < "$conf" > "$new" || stop "the new config could not be written"
     for change in ${changes[@]+"${changes[@]}"}; do
@@ -481,7 +481,13 @@ case "$command" in
     put_config "$new" "$shown"
     line="${CRON_LINE/<digest>/$FOUND}"
     said="$(crontab_read "$cron_now")" || stop "the config is written (its digest $FOUND), but crontab -l did not read your crontab ($said): the entry is not written"
-    rm -f "$base.crontab.previous" && (umask 077 && cp "$cron_now" "$base.crontab.previous") 2> /dev/null
+    # (the crontab as it was before the first install, kept to go back to, never written over by a later one; kept, or no
+    # entry written)
+    if [ ! -e "$base.crontab.previous" ] && [ ! -L "$base.crontab.previous" ]; then
+      (umask 077 && cp "$cron_now" "$base.crontab.previous") 2> /dev/null
+    fi
+    [ -f "$base.crontab.previous" ] && [ ! -L "$base.crontab.previous" ] \
+      || stop "the config is written (its digest $FOUND), but your crontab could not be kept aside ($base.crontab.previous): the entry is not written"
     cron_new="$(mktemp "$base.crontab.XXXXXX")" && { grep -a -v -i -F "controller-run.sh $project " "$cron_now"; printf '%s\n' "$line"; } > "$cron_new" \
       && crontab "$cron_new" || stop "the config is written (its digest $FOUND), but crontab did not take the entry: it is not written"
     written="$(crontab -l 2> /dev/null | grep -a -i -F "controller-run.sh $project ")"
@@ -511,7 +517,7 @@ case "$command" in
     if [ -n "$check" ]; then echo "the check:     DONE, $check, as you read it"; else echo "the check:     none named"; fi
     echo "the digest:    $FOUND"
     if [ "$entry_done" = 1 ]; then
-      echo "the entry:     DONE, in your crontab, in place of $(printf '%s' "$earlier" | grep -c .) earlier line(s) of $project (your crontab before: $base.crontab.previous):"
+      echo "the entry:     DONE, in your crontab, in place of $(printf '%s' "$earlier" | grep -c .) earlier line(s) of $project (your crontab before the first install: $base.crontab.previous):"
       echo "               $line"
     else
       echo "the entry:     NOT DONE: your crontab does not hold it as written (crontab -l): $base.crontab.previous holds it as it was"

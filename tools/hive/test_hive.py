@@ -39201,6 +39201,9 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         self.assertEqual(len(self.installed()[0]), 1)
         self.assertIn("the self-test: DONE: PROVEN for these very bytes", out)
         self.assertEqual((self.tmp / "self-tests").read_text().count("--self-test"), 1)
+        self.assertIn("bee-ruche/TOY --digest 00", (self.dir / "bee-ruche__toy.crontab.previous").read_text(), "the crontab before the first install, never written over")
+        self.assertEqual([p.name for p in self.dir.iterdir() if ".conf.new." in p.name or ".crontab." in p.name and not p.name.endswith(".previous")], [],
+                         "none of its files of work left")
         # (the self-test failing, and cron not running: the entry written all the same, said NOT DONE, status 1)
         check.write_text(self.SELF_TEST + "# changed\n")
         code, out, err = self.tool(*argv, more={"FAKE_SELF_TEST_FAILS": "1", "FAKE_CRON_DOWN": "1"})
@@ -39216,6 +39219,14 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         code, out, err = self.tool("install", self.P, more={"WSL_DISTRO_NAME": "Ubuntu"})
         self.assertRegex(self.installed()[0][0], r"^\*/30 \* \* \* \* HIVE_IN_WSL=yes bash ")
         self.assertIn("WSL:           cron ticks only while the distribution is awake", out)
+        # (the crontab as it was could not be kept aside: no entry written, said so)
+        (self.dir / "bee-ruche__toy.crontab.previous").unlink()
+        (self.dir / "bee-ruche__toy.crontab.previous").mkdir()
+        table = (self.tmp / "crontab").read_text()
+        code, out, err = self.tool("install", self.P, "pace_minutes=60")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("but your crontab could not be kept aside", err)
+        self.assertEqual((self.tmp / "crontab").read_text(), table, "no entry written")
 
     def test_install_writes_nothing_without_the_persons_yes_or_where_it_cannot_write_the_entry(self):
         if subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip() not in ("Linux", "Darwin"):

@@ -66,8 +66,9 @@ kept), and the self-test it then runs. On the yes it writes the config (the tick
 then at once the entry with the digest of the files just written, which no one types: the entry and the config cannot
 disagree, and no tick falls between them; then it runs the check's self-test ("Its self-test, and its record", below),
 not again for bytes and commits it already proved, and ends with one summary, each part `DONE` or `NOT DONE` and what to
-do (status 1 when one is not done). Run again, it writes the same entry: never a second one. The crontab as it was is kept
-as `<owner>__<name>.crontab.previous`. A `crontab -l` that fails other than for having no crontab yet is no empty
+do (status 1 when one is not done). Run again, it writes the same entry: never a second one. The crontab as it was before the first install
+is kept as `<owner>__<name>.crontab.previous`, never written over by a later one: where it cannot be kept, no entry is
+written. A `crontab -l` that fails other than for having no crontab yet is no empty
 crontab: install then writes nothing. It refuses before the yes, saying what to do instead, where it cannot write the
 entry: another mode, another system (Windows' Task Scheduler: `set` or `digest` prints its command), a pace cron cannot
 keep evenly, a folder a cron line reads otherwise, no `crontab` command (`sudo apt install cron`). It says whether cron
