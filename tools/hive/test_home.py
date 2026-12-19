@@ -395,7 +395,8 @@ class TestTheChecks(Case):
         self.assertEqual(self.failed(self.check()), ["owner", "settings", "alive", "cadence", "needs"])
 
     def test_the_hives_own_organisation_is_the_owner_of_its_address(self):
-        self.assertEqual(self.hive_owners, ("Bee-ruche",))
+        """The owner of the repository tools/hive/address names (Bee-ruche, of Bee-ruche/hive; a copy's own owner)."""
+        self.assertEqual(self.hive_owners, (hive.HIVE_REPOSITORY.partition("/")[0],))
 
     def test_a_project_named_in_delisted_fails_and_the_file_must_be_the_hives(self):
         self.delisted([{"repository": "bee-ruche/TOY", "date": "2026-12-01", "rule": "rule 3, a volunteer's file"}])
