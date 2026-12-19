@@ -22832,7 +22832,7 @@ class TestReleases(Base):
         self.assertIn(t, hive.tally(tasks, [line for line in map(hive.tally_line, stuck) if line is not None], hive.parse_iso(NOW))["stuck"],
                       "the same three out of reach: stuck")
 
-    def test_a_release_by_a_member_in_a_streak_of_lapses_keeps_the_streak_and_adds_no_doubling(self):
+    def test_a_release_after_lapses_is_counted_with_them(self):
         first = self.w.deal(self.alice, "toy-0001", at="2026-11-12T06:00:00Z")
         hive.Ledger(self.w.state).append([{"type": "expired", "at": "2026-11-12T10:00:00Z", "run": "a" * 32, "task": "toy-0001", "member_id": 101,
                                            "deal": first, "fault": False}])
@@ -22843,9 +22843,11 @@ class TestReleases(Base):
         release(self.alice, "toy-0002", held)
         self.w.run()
         self.assertEqual([e.get("released") for e in self.expiries()], [None, None, "out_of_reach"])
-        self.assertEqual(self.w.feed_file()["wait"][hive.member_mark("alice")], "2026-11-12T15:00:00Z",
-                         "two lapses in a row: four hours from the last; the release keeps that streak and adds no doubling (a third lapse "
-                         "would wait eight hours from now, and the release's own wait ends at 14:00)")
+        self.assertEqual(self.w.feed_file()["wait"][hive.member_mark("alice")], "2026-11-12T14:00:00Z",
+                         "two lapses and the release, counted together: the third, still the first wait, from the release")
+        config, _, ledger = self.w.load()
+        self.assertEqual(ledger.standing(101, hive.now(), {**config, "members": {**config["members"], "grace": 2}})[1], "2026-11-12T16:00:00Z",
+                         "with a grace of two, the release is the one past it: four hours")
 
     def test_a_because_line_on_an_ask_or_a_candidate_means_nothing(self):
         dealt = self.w.deal(self.alice, "toy-0001")
@@ -30092,7 +30094,10 @@ class TestTheDoctorAndTheMembers(Base):
         self.github = {}  # (other answers, by path)
 
     def members(self, only, floor=90):
-        self.w.set_config({"protected": ["tests/**", "bee/**"], "members": {**hive.DEFAULTS["members"], "only": only, "min_account_age_days": floor}})
+        # (every key of the defaults but the grace's two, which the older pins these tests try do not read: the doctor says
+        # WRONG members-grace for a file that gives them there, as a run of such a pin stops on it)
+        older = {key: value for key, value in hive.DEFAULTS["members"].items() if key not in ("grace", "grace_tightening")}
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "members": {**older, "only": only, "min_account_age_days": floor}})
 
     def user(self, account, days, kind="User"):
         self.users[account] = {"id": account, "type": kind, "created_at": hive.iso(hive.now() - hive.dt.timedelta(days=days, hours=1))}
