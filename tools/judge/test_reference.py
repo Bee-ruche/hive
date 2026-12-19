@@ -473,6 +473,29 @@ class TestTheRustImagesRule(Base):
                 with self.assertRaises(reference.RustUnreadable):
                     reference.rust_code(text)
 
+    def test_what_the_whole_text_reading_takes_and_refuses(self):
+        """The second reading, on the file's whole text, takes prose: a macro's fragment there, a « use » in a comment, and
+        common words (path, link, used) in an attribute's string or after a « #[ » that a string holds are no refusal;
+        extern, the built-in file and assembly macros with their « ! », a module from another file and the linker's
+        attribute names are, in a comment or a string as in code."""
+        for text in ("/// helpers: use this to index\nmacro_rules! at { ($v:expr, $i:expr) => { $v[$i] }; }\n",
+                     "// use the width argument\nfn f(x: i32, w: usize) { println!(\"{:>1$}\", x, w); }\n",
+                     "fn f() { let s = \"#[\"; let path = 1; }\n",
+                     "fn t() { assert!(\"x\".contains(\"#[\")); }\nfn g(p: &str) { let path = p; }\n",
+                     "#[should_panic(expected = \"invalid path\")]\nfn f() {}\n", "#[deprecated(note = \"used to link\")]\nfn f() {}\n",
+                     "#[doc = \"the link\"]\nfn f() {}\n", "fn f() { println!(\"Total: $5!\"); }\n",
+                     "// we use a table\nfn f() { let x = 1; }\nmacro_rules! m { ($a:expr) => { $a }; }\n",
+                     "fn f() { let s = \"use\"; let c = \"cost $\"; }\n"):
+            with self.subTest(taken=text):
+                self.assertIsNone(reference.rust_refusal(text))
+        for text in ("// C: extern int x;\nfn f() {}\n", "/* C: extern const char *s */\nfn f() {}\n", "// uses include! of x\nfn f() {}\n",
+                     "/// Mirrors C's #include; see include! docs\nfn f() {}\n", "fn f() { let s = \"mod x;\"; }\n",
+                     "// the asm!(...) of the original\nfn f() {}\n", "/* #[no_mangle] */ fn f() {}\n",
+                     "// use core::arch::asm;\nfn f() {}\n"):
+            with self.subTest(refused=text):
+                self.assertIsNotNone(reference.rust_refusal(text))
+                self.assertIsNone(reference.rust_hit(reference.rust_code(text)), "by the second reading alone")
+
     def test_a_first_line_rustc_would_skip_is_refused(self):
         """A unit's file that starts with « #! » (after a byte order mark or none) is refused unless the next character is
         « [ » (an inner attribute): rustc reads such a first line as a shebang and skips it, which the rule's reading does
@@ -533,7 +556,7 @@ class TestTheRustImagesRule(Base):
             with self.subTest(name):
                 started = time.monotonic()
                 reference.rust_refusal(text)
-                reference.rust_hit(text, unclosed=False)
+                reference.rust_hit(text, whole_text=True)
                 self.assertLess(time.monotonic() - started, 1.0)
         self.assertEqual(reference.rust_hit("#[" * 80000), "an attribute that does not close")
         self.assertIsNotNone(reference.rust_refusal("use asm " * 20000))

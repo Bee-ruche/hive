@@ -88,6 +88,12 @@ RUST_USE = re.compile(r"\buse\b")
 RUST_USE_NAMES = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MACROS) + r")\b|\$")
 RUST_ATTRIBUTE = re.compile(r"#\s*(?:!\s*)?\[")
 RUST_ATTRIBUTE_WORDS = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section|link|used|path)\b|\$")
+# The same, read on a file's whole text (rust_hit's second reading), where comments and literals are words of prose: no
+# macro's fragment (it means something in code alone, which the first reading reads), and inside an attribute only the
+# names that name or place a symbol for the linker, never common words (path, link, used) a string may hold.
+RUST_FORMS_TEXT = re.compile(r"\b(?:" + "|".join(RUST_MACROS) + r")\s*!(?!=)|\bextern\b|\bmod\s+(?:r#)?\w+\s*;")
+RUST_USE_NAMES_TEXT = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MACROS) + r")\b")
+RUST_ATTRIBUTE_WORDS_TEXT = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section)\b")
 RUST_RAW_STRING = re.compile(r'r(#*)"')
 # Rust's Pattern_White_Space, which Python's \s does not wholly hold (U+200E, U+200F): each a plain space where the rule reads.
 RUST_SPACES = {code: " " for code in (*range(0x09, 0x0E), 0x20, 0x85, 0x200E, 0x200F, 0x2028, 0x2029)}
@@ -241,13 +247,16 @@ def raw_start(text, i):
     return RUST_RAW_STRING.match(text, i) is not None
 
 
-def rust_hit(code, unclosed=True):
+def rust_hit(code, whole_text=False):
     """The first of the rule's forms some text holds (RUST_FORMS; a use statement, read to its semicolon, that names a
     built-in macro of RUST_MACROS or holds a fragment; an attribute, its brackets matched in one pass, that holds a word of
-    RUST_ATTRIBUTE_WORDS), said in a few words, or None. Every scan goes once through the text. `unclosed`: an attribute
-    whose brackets do not close is a hit (on code, whose literals and comments are gone); otherwise it is read to the
-    text's end (on the whole text, where a bracket in a literal or a comment may never close)."""
-    found = RUST_FORMS.search(code)
+    RUST_ATTRIBUTE_WORDS), said in a few words, or None. Every scan goes once through the text. On code (whole_text
+    False: literals and comments gone), an attribute whose brackets do not close is a hit. On a file's whole text
+    (whole_text True), the forms of RUST_FORMS_TEXT, RUST_USE_NAMES_TEXT and RUST_ATTRIBUTE_WORDS_TEXT, and an attribute
+    whose brackets do not close (a bracket in a literal or a comment) is read to the text's end."""
+    forms, names, words = (RUST_FORMS_TEXT, RUST_USE_NAMES_TEXT, RUST_ATTRIBUTE_WORDS_TEXT) if whole_text else \
+        (RUST_FORMS, RUST_USE_NAMES, RUST_ATTRIBUTE_WORDS)
+    found = forms.search(code)
     if found:
         return " ".join(found.group(0).split())[:60]
     position = 0
@@ -257,7 +266,7 @@ def rust_hit(code, unclosed=True):
             break
         end = code.find(";", use.end())
         end = len(code) if end < 0 else end
-        name = RUST_USE_NAMES.search(code, use.start(), end)
+        name = names.search(code, use.start(), end)
         if name:
             return "use … " + " ".join(name.group(0).split())[:40]
         position = end + 1
@@ -273,9 +282,9 @@ def rust_hit(code, unclosed=True):
             elif code[i] == "]":
                 depth -= 1
             i += 1
-        if depth and unclosed:
+        if depth and not whole_text:
             return "an attribute that does not close"
-        word = RUST_ATTRIBUTE_WORDS.search(code, attribute.end(), i - 1 if not depth else n)
+        word = words.search(code, attribute.end(), i - 1 if not depth else n)
         if word:
             return f"#[… {word.group(0)} …]"
         position = i
@@ -294,7 +303,7 @@ def rust_refusal(text):
         code = rust_code(text)
     except RustUnreadable as error:
         return str(error)
-    return rust_hit(code) or rust_hit(text.translate(RUST_SPACES), unclosed=False)
+    return rust_hit(code) or rust_hit(text.translate(RUST_SPACES), whole_text=True)
 
 
 @contextlib.contextmanager

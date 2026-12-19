@@ -158,8 +158,12 @@ characters as a plain space: `reference.rust_code`) calls `include!`, `include_s
 `!=` is no call); holds the keyword `extern`, in any form; declares a module read from another file (`mod name;`, in any
 spelling); holds an attribute made from a macro's fragment (`#$name`, `#!$name`); or holds, inside an attribute (`#[…]`
 or `#![…]`, `cfg_attr` included), `no_mangle`, `export_name`, `link_name`, `link_section`, `link`, `used`, `path` or a
-macro's fragment. The same is then read on the file's whole text, its white space made plain, so that a form in a comment
-or a string is refused too; an identifier of one of those names (`fn include`) is not. A file whose code cannot be read
+macro's fragment. A second reading then goes through the file's whole text, its white space made plain, comments and
+strings included, and refuses there too: the word `extern`; `include!`, `include_str!`, `include_bytes!`, `asm!`,
+`global_asm!` or `naked_asm!` (with their `!`); `mod name;`; a `use` naming one of those macros; and `no_mangle`,
+`export_name`, `link_name` or `link_section` inside `#[…]`. So a port that quotes the original's comments rewords them
+where they hold one of those (« external » for `extern`, say). Macro fragments and the words `path`, `link` and `used`
+count in code alone, and an identifier of one of those names (`fn include`) is no refusal. A file whose code cannot be read
 (a literal or a comment that does not close; a character literal with an escape is read to its closing apostrophe, on
 its own line) is refused, and so is a file whose first line starts with `#!` (after a byte order mark or none) and is no
 inner attribute `#![…]` (`#! [` with a space is refused too): rustc would skip that line as a shebang, and a unit
