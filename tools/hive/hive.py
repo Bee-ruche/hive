@@ -280,9 +280,9 @@ JUDGED_REASONS = ("judge_refused", "goal_not_met", "requirement_not_met")  # the
 NEAR_REASONS = ("not_proven",)  # examined, correct, the task's own figure reached: only a proof is missing or short
 MEASURED_REASONS = ("goal_not_met", "requirement_not_met", "not_proven")  # the judge ran, the candidate is correct, a figure is short: the line keeps the figures
 HIVE_SIDE_REASONS = ("not_answered", "task_closed", "judge_retired", "judge_changed")  # the hive's or the project's doing: no cost at all
-# A copy of work the judge refused on another task of the candidate's family (copied_family: the task it was cut from, or
-# one cut from it) is refused at no wait: a member dealt such a task may well make, unaided, the change another member's
-# refused try made there. The same work on the same task (copied) costs what a refusal before the judge costs.
+# A copy of work the judge refused on another task of the candidate's family (copied_family: the tree of `parent` links
+# its task is in, task_family) is refused at no wait: a member dealt such a task may well make, unaided, the change another
+# member's refused try made there. The same work on the same task (copied) costs what a refusal before the judge costs.
 NO_WAIT_REASONS = ("copied_family",)
 # A probe (a task of the kind « probe ») asks one named thing to be tried, without knowing whether it helps: its answer
 # is what the judge measured. A member's candidate for a probe that the judge found correct, within every requirement
@@ -611,8 +611,8 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
               "made them (a probe's answer aside), or what an acceptance the project has reverted since made them, on any task (for any "
               "member, its author included)",
     "copied_family": "the candidate makes the task's files exactly what another member's candidate the judge examined and refused, a "
-                     "probe's answer included, made them on another task of its family (one it was cut from, or one cut from it): "
-                     "refused at no wait",
+                     "probe's answer included, made them on another task of its family (the tasks cut, at any depth, from the same "
+                     "first one: siblings and cousins too): refused at no wait",
     "binary": "a binary file changed",
     "too_many_files": "too many files changed",
     "too_large": "too many changed lines",
@@ -5951,26 +5951,29 @@ def known_work(repo, tip, ledger):
 
 
 def task_family(tasks, task_id, children=None):
-    """The ids of a task's family, as the project's task file links them (`parent`): the task itself, the tasks it was
-    cut from (its parent, that one's, and so on) and the tasks cut from it, at any depth; not its siblings, nor a task
-    that only shares its files. `children`: {task id: the ids of the tasks that name it as their parent}, made once by
-    a caller that asks for many."""
+    """The ids of a task's family, as the project's task file links them (`parent`): the whole tree those links make,
+    its root (the first task up the chain that names no parent of the file's) and every task that descends from it,
+    at any depth. The task's ancestors and descendants, then, and its siblings and cousins too, which may be cut from
+    one closed task on the same files; not a task that only shares its files. A line the file no longer holds links
+    nothing: a task taken out by hand (the cutter's gate never takes a published one out) cuts its family there.
+    `children`: {task id: the ids of the tasks that name it as their parent}, made once by a caller that asks for
+    many."""
     if children is None:
         children = {}
         for other, task in tasks.items():
             if isinstance(task.get("parent"), str):
                 children.setdefault(task["parent"], []).append(other)
-    family, up = {task_id}, task_id
-    while isinstance((tasks.get(up) or {}).get("parent"), str) and tasks[up]["parent"] not in family:
-        up = tasks[up]["parent"]
-        family.add(up)
-    down = [task_id]
+    root, up = task_id, {task_id}  # (up the chain, a cycle stopping it: the file's own check refuses one)
+    while isinstance((tasks.get(root) or {}).get("parent"), str) and tasks[root]["parent"] not in up:
+        root = tasks[root]["parent"]
+        up.add(root)
+    family, down = {root}, [root]
     while down:
         for other in children.get(down.pop(), ()):
             if other not in family:
                 family.add(other)
                 down.append(other)
-    return family
+    return family | {task_id}  # (itself whatever its links say: a cycle, too)
 
 
 def copy_refusal(known, changes, member_id, task_id, family):
@@ -5982,8 +5985,8 @@ def copy_refusal(known, changes, member_id, task_id, family):
         refused on this very task did (that work is public in its author's fork, and not another's to send), a probe's
         answer aside: the same answer twice is one try, counted once (Ledger.done), and refused by nobody.
       « copied_family »: another member's candidate the judge examined and refused, a probe's answer included, made
-        them so on another task of `family` (task_family: the task it was cut from, or one cut from it), at no wait
-        (NO_WAIT_REASONS).
+        them so on another task of `family` (task_family: the tree of `parent` links the task is in, siblings and
+        cousins included), at no wait (NO_WAIT_REASONS).
     Work refused on a task outside the family holds nothing against a candidate: two members may well make the same
     obvious change on tasks that merely share files."""
     refused, reverted = known

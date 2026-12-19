@@ -1320,6 +1320,23 @@ class TestIntegration(Base):
         self.assertEqual((seen["sha"], seen["result"], seen["judged"]), (mine, "accepted", True), "its author's own work, on the lower goal")
         self.assertEqual((self.w.events()[-1]["member"], self.w.events()[-1]["changes"]), ("alice", line["changes"]), "credited to its author")
 
+    def test_refused_work_is_held_on_the_tasks_cut_beside_its_own(self):
+        """A closed task cut again into several on the same files: what the judge refused on one of them is held on its
+        siblings and on what was cut from them in turn (« copied_family », at no wait), as on the task they were cut from."""
+        cut = [{**TASKS[3], "id": task_id, "parent": parent} for task_id, parent in (("toy-0009", "toy-0004"), ("toy-0010", "toy-0004"),
+                                                                                    ("toy-0012", "toy-0010"))]
+        self.w.tasks_file.write_text("".join(json.dumps({**t, "closed": True} if t["id"] == "toy-0004" else t) + "\n" for t in [*TASKS, *cut]))
+        work = LIB + "/* alice's try */\n"
+        self.alice.submit("toy-0009", content=work)
+        self.assertEqual(self.one(self.w.run())["reason"], "goal_not_met")
+        for login, number, task in (("bob", 102, "toy-0010"), ("carol", 103, "toy-0012")):
+            with self.subTest(task=task):
+                self.w.fork(login, number).submit(task, content=work)
+                seen = self.one(self.w.run())
+                self.assertEqual((seen["task"], seen["reason"], seen["judged"]), (task, "copied_family", False))
+                config, _, ledger = self.w.load()
+                self.assertIsNone(ledger.standing(number, hive.now(), config)[1], "at no wait")
+
     def test_the_same_work_on_a_task_of_another_family_is_judged_as_any(self):
         """Work the judge refused on one task holds nothing against the same bytes sent for a task outside its family, one
         that only shares its files: two members may well make the same obvious change. Judged, and accepted here."""
@@ -1334,16 +1351,27 @@ class TestIntegration(Base):
         self.assertEqual((seen["sha"], seen["result"], seen["judged"]), (same, "accepted", True))
         self.assertEqual(self.w.events()[-1]["changes"], self.w.events()[0]["changes"], "the same work")
 
-    def test_a_tasks_family_is_what_it_was_cut_from_and_what_was_cut_from_it(self):
-        tasks = {"a": {}, "b": {"parent": "a"}, "c": {"parent": "b"}, "d": {"parent": "a"}, "e": {"parent": "c"}, "f": {}}
-        self.assertEqual([hive.task_family(tasks, t) for t in ("c", "a", "f", "d")],
-                         [{"a", "b", "c", "e"}, {"a", "b", "c", "d", "e"}, {"f"}, {"a", "d"}], "ancestors and descendants, never a sibling")
-        known = ({"x": [("a", 7, False)], "y": [("b", 7, True), ("b", 9, True)]}, {"z"})
+    def test_a_tasks_family_is_the_whole_tree_its_parent_links_make(self):
+        """A task's family is the tree its `parent` links make: the first task of the chain and every task cut from it, at
+        any depth, siblings and cousins included; never a task outside the tree. A line the file no longer holds links
+        nothing: a task taken out by hand cuts the family there. A cycle (which the file's own check refuses) ends."""
+        tasks = {"a": {}, "b": {"parent": "a"}, "c": {"parent": "b"}, "d": {"parent": "a"}, "e": {"parent": "c"}, "f": {},
+                 "g": {"parent": "d"}}
+        tree = {"a", "b", "c", "d", "e", "g"}
+        self.assertEqual([hive.task_family(tasks, t) for t in ("c", "a", "d", "g", "e", "f")], [tree] * 5 + [{"f"}],
+                         "ancestors, descendants, siblings (b, d) and cousins (c, g), whichever task is asked about")
+        self.assertEqual(hive.task_family({"p": {}, "g": {"parent": "c1"}, "c2": {"parent": "p"}}, "g"), {"c1", "g"},
+                         "c1 taken out of the file: its family ends there")
+        self.assertEqual([hive.task_family({"x": {"parent": "x"}, "y": {"parent": "z"}, "z": {"parent": "y"}}, t) for t in ("x", "y")],
+                         [{"x"}, {"y", "z"}])
+        known = ({"x": [("a", 7, False)], "y": [("b", 7, True), ("b", 9, True)], "w": [("c", 7, False)]}, {"z"})
         self.assertEqual([hive.copy_refusal(known, changes, member, task, hive.task_family(tasks, task)) for changes, member, task in
                           (("x", 8, "a"), ("x", 7, "a"), ("x", 8, "c"), ("x", 8, "f"), ("y", 8, "b"), ("y", 8, "c"), ("y", 9, "c"),
-                           ("y", 7, "c"), ("z", 7, "f"), (None, 8, "a"))],
-                         ["copied", None, "copied_family", None, None, "copied_family", "copied_family", None, "copied", None],
-                         "the same task, its family, nothing else; the same answer twice is no copy on the probe; its author, the first to send it, never")
+                           ("y", 7, "c"), ("z", 7, "f"), (None, 8, "a"), ("y", 8, "d"), ("w", 8, "g"), ("w", 8, "e"))],
+                         ["copied", None, "copied_family", None, None, "copied_family", "copied_family", None, "copied", None,
+                          "copied_family", "copied_family", "copied_family"],
+                         "the same task, its family (a sibling, d of b; cousins, g of c), nothing else; the same answer twice is no copy on "
+                         "the probe; its author, the first to send it, never")
 
     def test_the_same_work_as_a_candidate_refused_before_the_judge_is_no_copy(self):
         """A candidate refused before the judge examined it (here a stray path beside the task's file) was never judged:
