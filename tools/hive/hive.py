@@ -12362,7 +12362,7 @@ PROGRESS_SAY = {
                  "anything that needs my yes.",
         "steps": "The five steps", "step_head": "{step}. {title}", "done_of": "{done} of {total} done",
         "timeline_done": "done", "timeline_current": "in progress, {done} of {total}", "timeline_later": "later",
-        "to_check": "and 1 for you to check",
+        "timeline_ahead": "later, done already", "to_check": "and 1 for you to check",
         "ready_of": ", {ready} ready on your machine", "unchecked": ", and 1 for you to check", "takes": "Takes {time}.",
         "step_done": "Done.", "step_now": "Now: {label}.", "step_later": "Comes after step {before}.",
         "step_ready": "Ready on your machine: the launch publishes it.",
@@ -12420,7 +12420,7 @@ PROGRESS_SAY = {
                  "demande mon accord.",
         "steps": "Les cinq étapes", "step_head": "{step}. {title}", "done_of": "Fait : {done} sur {total}",
         "timeline_done": "fait", "timeline_current": "en cours, {done} sur {total}", "timeline_later": "ensuite",
-        "to_check": "et 1 à vérifier vous-même",
+        "timeline_ahead": "ensuite, déjà fait", "to_check": "et 1 à vérifier vous-même",
         "ready_of": ", {ready} prêt(s) sur votre machine", "unchecked": ", et 1 à vérifier vous-même", "takes": "Durée : {time}.",
         "step_done": "Fait.", "step_now": "Maintenant : {label}.", "step_later": "Vient après l'étape {before}.",
         "step_ready": "Prêt sur votre machine : le lancement le publiera.",
@@ -12805,8 +12805,10 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
           for index, (counted_done, counted) in enumerate(counts)]
     timeline = [f'<ol class="stepper" aria-label="{e(say["steps"])}">']
     for (title, _), state, (counted_done, counted) in zip(steps, at, counts):
+        # (a step after the person's whose points are all done says so: its block below reads 100 %)
+        said = say["timeline_ahead"] if state == "later" and 0 < counted == counted_done else say["timeline_" + state]
         timeline.append(f'<li class="{state}"' + (' aria-current="step"' if state == "current" else "") + f">{e(title_of(title))}"
-                        f'<span class="at">{e(say["timeline_" + state].format(done=counted_done, total=counted))}</span></li>')
+                        f'<span class="at">{e(said.format(done=counted_done, total=counted))}</span></li>')
     timeline.append("</ol>")
     parts = ["<!DOCTYPE html>", f'<html lang="{lang}">', "<head>", '<meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',

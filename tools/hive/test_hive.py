@@ -29861,9 +29861,13 @@ class TestTheDoctorAndTheMembers(Base):
                 now = self.now(text)
                 self.assertIn(f'<code id="next-line">{html.escape(hive.share_line(REGISTRY, "Bee-ruche/toy", "trusted"), quote=True)}</code>', now)
                 self.assertIn(html.escape(hive.PROGRESS_SAY[lang]["bee"], quote=True), now)
-                # (the controller's points are done ahead of its turn: the row says « later », as the figure counts it)
-                self.assertIn(f'<li class="later">{hive.PROGRESS_STEP_SAID["The controller"][lang][0]}<span class="at">'
-                              f'{hive.PROGRESS_SAY[lang]["timeline_later"]}</span></li>', text)
+                # (the controller's points are done ahead of its turn: the row says « later », as the figure counts it, and
+                # that they are done already, as the step's block says 100 %; the opening, not done, « later » alone)
+                named = {title: html.escape(hive.PROGRESS_STEP_SAID[title][lang][0], quote=True) for title in ("The controller", "Opening")}
+                self.assertIn(f'<li class="later">{named["The controller"]}<span class="at">{html.escape(hive.PROGRESS_SAY[lang]["timeline_ahead"])}</span></li>',
+                              text)
+                self.assertIn(f'<li class="later">{named["Opening"]}<span class="at">{html.escape(hive.PROGRESS_SAY[lang]["timeline_later"])}</span></li>', text)
+                self.assertIn(f'<summary><h2>4. {named["The controller"]}</h2> <span class="pct">100 %</span></summary>', text)
                 self.assertIn('<li class="current" aria-current="step">', text)
             seen.registry = None
             self.assertNotIn("next-line", self.now(hive.progress_page(out, seen, instant=hive.parse_iso(NOW))), "no hive tree: no line, the AI asked")
