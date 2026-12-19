@@ -751,31 +751,132 @@ def git_verb(args):
 # be set): the call fails as one whose git failed does, a HiveError that names it (git_verb) and the error's type.
 LAUNCH_FAILURES = (OSError, ValueError, subprocess.SubprocessError)
 
+# A slow GitHub. The reads of a remote that a step needs (git ls-remote and git fetch, of the project's repository and
+# of the hive's: git(network=True)) are asked again when git does not answer in time or fails on the network
+# (asked_again); a push that does not answer, or fails so, is tried again only once the branch it writes, read again,
+# is found where it was (push_settled). Each try again is a line of the log that names the call and the try.
+NETWORK_TRIES = 3  # how many times such a call is tried, at most
+NETWORK_PAUSES = (10, 20)  # the seconds before its second try, and before its third
+# What the tries after a first, their pauses and a push's readings again add to one command, all together, at most: so
+# each job of a run keeps its bound (run.yml's timeout-minutes; within the plan's, its command's deadline, PLAN_SECONDS).
+# A try is begun only when what is left holds its pause and NETWORK_TRY_LEAST seconds for it (its call's own time, if
+# shorter), and it has its call's own time or what is left, whichever is less (retry_time).
+NETWORK_RETRY_SECONDS = 300
+NETWORK_TRY_LEAST = 60
+NETWORK_RETRY_LEFT = NETWORK_RETRY_SECONDS  # what is left of it in this command (a process runs one command)
+BRANCH_LIST_SECONDS = 60  # what one listing of a branch of the project's may take (ref_tip)
+# git's words, and curl's beneath them, for a failure of the network: a connection that could not be made, was cut or
+# timed out, a TLS exchange that broke, an answer « 5xx » or « 429 » (a server busy, or asked too often). Taken so only
+# where no answer is said beside them (NETWORK_ANSWER, NO_REPOSITORY): no such repository, an authentication refused, a
+# branch that is not there, a push declined is an answer, and is never asked again (network_failure).
+NETWORK_FAILURE = re.compile(
+    r"The requested URL returned error: (?:5[0-9][0-9]|429)\b|RPC failed; (?:HTTP (?:5[0-9][0-9]|429)\b|curl [0-9]+)"
+    r"|Could not resolve (?:host|proxy)|Failed to connect to |Couldn't connect to server|Connection refused|Connection timed out"
+    r"|Operation timed out|Resolving timed out|Connection reset by peer|Recv failure|Send failure|Failure when receiving data"
+    r"|Failed sending data|Empty reply from server|Server returned nothing|transfer closed with|bytes of body are still expected"
+    r"|was not closed cleanly|HTTP/2 stream [0-9]+ was reset|Error in the HTTP2 framing layer|SSL connection timeout"
+    r"|gnutls_handshake\(\) failed|GnuTLS recv error|(?:OpenSSL|LibreSSL) SSL_(?:read|write|connect)|SSL_ERROR_SYSCALL"
+    r"|the remote end hung up unexpectedly|early EOF|unexpected disconnect while reading sideband packet")
+NETWORK_ANSWER = re.compile(
+    r"Authentication failed|could not read (?:Username|Password)|terminal prompts disabled|Invalid username|Permission to \S+ denied"
+    r"|denied to |Access denied|not granted|The requested URL returned error: (?!429)4[0-9][0-9]|RPC failed; HTTP (?!429)4[0-9][0-9]"
+    r"|couldn't find remote ref|Remote branch \S+ not found|does not match any|not our ref|\[(?:remote )?rejected\]")
 
-def git(repo, *args, stdin=None, check=True, timeout=300, env=None, isolated=True, attributes=True):
+
+def network_failure(said):
+    """True if what git wrote on its standard error says that the network failed (NETWORK_FAILURE), and no answer
+    beside it (NETWORK_ANSWER, NO_REPOSITORY): such a call may be tried again. Any other failure is an answer."""
+    return isinstance(said, str) and NETWORK_FAILURE.search(said) is not None and NETWORK_ANSWER.search(said) is None \
+        and NO_REPOSITORY.search(said) is None
+
+
+def network_pause(seconds):
+    """The pause before a call of git's is tried again (the tests replace it)."""
+    time.sleep(seconds)
+
+
+def retry_time(seconds, pause=0):
+    """The time a try after a first has, of a call whose own time is `seconds`, once its pause is taken: the call's
+    own, or what is left of the command's time for retries (NETWORK_RETRY_LEFT), whichever is less; None when that is
+    less than NETWORK_TRY_LEAST (or the call's own time, if shorter), and the try is not begun. The pause and that
+    time are counted at once, whatever the try then takes."""
+    global NETWORK_RETRY_LEFT
+    given = min(seconds, NETWORK_RETRY_LEFT - pause)
+    if given < min(seconds, NETWORK_TRY_LEAST):
+        return None
+    NETWORK_RETRY_LEFT -= pause + given
+    return given
+
+
+def unanswered(error):
+    """True for a HiveError of git()'s whose git did not answer in time (not one that could not start)."""
+    return isinstance(error.__cause__, subprocess.TimeoutExpired)
+
+
+def asked_again(args, run, own):
+    """A read of a remote (run(seconds): git's finished command, or HiveError when it does not answer within `seconds`
+    or cannot start; `own` its own time), tried again while it does not answer in time or fails on the network:
+    NETWORK_TRIES times in all, NETWORK_PAUSES apart, while the command's time for retries holds the next try
+    (retry_time). It ends as its last try ended, with what git answered or with that try's error."""
+    given = own
+    for tries in range(1, NETWORK_TRIES + 1):
+        try:
+            result, late = run(given), None
+        except HiveError as error:
+            if not unanswered(error):
+                raise
+            result, late = None, error
+        if late is None and (result.returncode == 0 or not network_failure(result.stderr)):
+            return result
+        then = retry_time(own, NETWORK_PAUSES[tries - 1]) if tries < NETWORK_TRIES else None
+        if then is None:
+            break
+        log(f"git {git_verb(args)}: " + (f"no answer within {given} s" if late else f"failed on the network (exit code {result.returncode})")
+            + f"; asked again in {NETWORK_PAUSES[tries - 1]} s (try {tries + 1} of {NETWORK_TRIES})")
+        network_pause(NETWORK_PAUSES[tries - 1])
+        given = then
+    if late is not None:
+        raise late
+    return result
+
+
+def git(repo, *args, stdin=None, check=True, timeout=300, env=None, isolated=True, attributes=True, network=False):
     """Runs git on a repository, never through a shell, with hooks off; isolated from the machine's configuration
     (the hive's side) unless the caller is the volunteer's own clone. attributes=False: the command reads no
     .gitattributes at all, neither a work tree's nor a commit's (the empty tree is its attribute source), so that what
     a tree says never changes how the hive merges, counts lines or finds binary files. attributes=<a tree's id>: the
     command follows that tree's .gitattributes files and no other (stored_otherwise). Needs git 2.40. A git that cannot
-    start raises HiveError (LAUNCH_FAILURES), as one that does not end in time does."""
+    start raises HiveError (LAUNCH_FAILURES), as one that does not end in time does. network=True: a read of a remote
+    a step needs, asked again when git does not answer in time or fails on the network (asked_again). What git() hands
+    back says whether git failed on the network (network_failure, read before VOLUNTEER_SIDE keeps git's words)."""
     environment = isolated_environment() if isolated else dict(os.environ)
     environment.update(env or {})
-    try:
-        source = () if attributes is True else (f"--attr-source={EMPTY_TREE if attributes is False else need_sha(attributes)}",)
-        result = subprocess.run(["git", *GIT_BASE, *source, "-C", str(repo), *args], input=stdin, capture_output=True, text=True,
-                                timeout=timeout, env=environment, errors="replace", preexec_fn=bounded)
-    except subprocess.TimeoutExpired as e:
-        raise HiveError(f"git {args[0]}: timeout after {timeout} s") from e
-    except LAUNCH_FAILURES as e:
-        raise HiveError(f"git {git_verb(args)}: {type(e).__name__}") from e
+    source = () if attributes is True else (f"--attr-source={EMPTY_TREE if attributes is False else need_sha(attributes)}",)
+
+    def run(seconds):
+        try:
+            return subprocess.run(["git", *GIT_BASE, *source, "-C", str(repo), *args], input=stdin, capture_output=True, text=True,
+                                  timeout=seconds, env=environment, errors="replace", preexec_fn=bounded)
+        except subprocess.TimeoutExpired as e:
+            raise HiveError(f"git {args[0]}: timeout after {seconds} s") from e
+        except LAUNCH_FAILURES as e:
+            raise HiveError(f"git {git_verb(args)}: {type(e).__name__}") from e
+
+    result = asked_again(args, run, timeout) if network else run(timeout)
+    result.network_failure = result.returncode != 0 and network_failure(result.stderr)
     if VOLUNTEER_SIDE:
         result.stderr = ""
-        if check and result.returncode != 0:
-            raise HiveError(f"git {args[0]} failed ({result.returncode})")
     if check and result.returncode != 0:
-        raise HiveError(f"git {args[0]} failed ({result.returncode}): {safe_text(result.stderr.strip(), 300)}")
+        raise git_failed(args, result)
     return result
+
+
+def git_failed(args, result):
+    """The error of a git that ended badly, as git() raises it (check): git's own words with it, but on the volunteer's
+    side (VOLUNTEER_SIDE), where they are not repeated."""
+    if VOLUNTEER_SIDE:
+        return HiveError(f"git {args[0]} failed ({result.returncode})")
+    return HiveError(f"git {args[0]} failed ({result.returncode}): {safe_text(result.stderr.strip(), 300)}")
 
 
 def git_capped(repo, *args, limit, timeout=300, env=None):
@@ -6466,6 +6567,59 @@ def push_said(repo, pushed):
     return said + ([f"and {more} line(s) more, left out"] if more else [])
 
 
+def ref_tip(repo, remote, ref, seconds=BRANCH_LIST_SECONDS, env=None, isolated=True):
+    """The commit a branch of a remote is at, as the remote lists it now (git ls-remote, a read asked again as any of
+    the network): its id; "" when the remote lists no such branch; None when it could not be read."""
+    try:
+        listed = git(repo, "ls-remote", remote, ref, check=False, timeout=seconds, env=env, isolated=isolated, network=True)
+    except HiveError:
+        return None
+    tips = [line.split("\t")[0] for line in listed.stdout.splitlines() if line.split("\t")[1:] == [ref]]
+    if listed.returncode != 0 or len(tips) > 1 or not all(map(is_sha, tips)):
+        return None
+    return tips[0] if tips else ""
+
+
+def push_settled(push, tip_now, ends, own):
+    """A push of one branch that is never repeated blind. push(seconds) runs it once: git's finished push (check=False),
+    or HiveError when it does not answer within `seconds` (its own time is `own`). When it does not answer in time, or
+    fails on the network (network_failure), the branch is read again (tip_now(seconds): ref_tip, a read that is itself
+    asked again), and held to ends(), (the commit the push moves the branch from, the commit it moves it to): at the
+    second, the push landed, and a finished push with exit code 0 stands for it; still at the first, it is pushed again,
+    as it was (its lease, its checks), NETWORK_TRIES times in all, NETWORK_PAUSES apart, within the command's time for
+    retries (retry_time). Anything else (the branch elsewhere, or not read) is what the push ended on, as it would have
+    ended without this: its error raised again, or its finished git returned."""
+    given = own
+    for tries in range(1, NETWORK_TRIES + 1):
+        try:
+            pushed, late = push(given), None
+        except HiveError as error:
+            if not unanswered(error):
+                raise
+            pushed, late = None, error
+        if late is None and (pushed.returncode == 0 or not getattr(pushed, "network_failure", False)):
+            return pushed
+        why = f"no answer within {given} s" if late else f"failed on the network (exit code {pushed.returncode})"
+        reading = retry_time(BRANCH_LIST_SECONDS)
+        now = tip_now(reading) if reading is not None else None
+        if now is None:
+            break
+        before, after = ends()
+        if now == after:
+            log(f"git push: {why}, and the branch, read again, holds the commit it pushed: it landed")
+            return subprocess.CompletedProcess(pushed.args if pushed is not None else ["git", "push"], 0, "", "")
+        then = retry_time(own, NETWORK_PAUSES[tries - 1]) if now == before and tries < NETWORK_TRIES else None
+        if then is None:
+            break
+        log(f"git push: {why}, and the branch, read again, is where it was: pushed again in {NETWORK_PAUSES[tries - 1]} s "
+            f"(try {tries + 1} of {NETWORK_TRIES})")
+        network_pause(NETWORK_PAUSES[tries - 1])
+        given = then
+    if late is not None:
+        raise late
+    return pushed
+
+
 def guarded_push(repo, remote, branch, expected, new, allow_local=False, isolated=True):
     """Moves the project's branch from the tip that was judged to the new commit, and only that: the new commit must
     descend from the expected tip (checked here, so that the lease below can never rewrite history), and the branch
@@ -6477,7 +6631,9 @@ def guarded_push(repo, remote, branch, expected, new, allow_local=False, isolate
     Returns True when the push landed, False when the project's repository itself declined this commit (a rule
     or a hook on what may be pushed); raises HiveError for anything else (the branch moved, a lock, the network).
     When it did not land, the log says why, in git's own words, one line for each (push_said): a branch that moved
-    meanwhile is told from a rule of the repository.
+    meanwhile is told from a rule of the repository. A push that does not answer in time, or fails on the network, is
+    settled by reading the branch again (push_settled): found at the new commit, it landed; still at the judged tip,
+    it is pushed again, with the same lease.
 
     A decline is the commit's only while the branch is still at the expected tip. A rule of GitHub's declined once,
     on a real run, a push that only added to the branch, as « GH013 … Cannot force-push »; the likely cause is that
@@ -6489,9 +6645,10 @@ def guarded_push(repo, remote, branch, expected, new, allow_local=False, isolate
     need_sha(expected), need_sha(new)
     if git(repo, "merge-base", "--is-ancestor", expected, new, check=False).returncode != 0:
         raise HiveError("the commit to push does not descend from the judged tip: nothing is pushed")
-    pushed = git(repo, "push", "--porcelain", f"--force-with-lease=refs/heads/{branch}:{expected}", remote,
-                 f"{new}:refs/heads/{branch}", check=False, timeout=180, env={**transport(allow_local), "GIT_TERMINAL_PROMPT": "0"},
-                 isolated=isolated)
+    quiet = {**transport(allow_local), "GIT_TERMINAL_PROMPT": "0"}
+    pushed = push_settled(lambda seconds: git(repo, "push", "--porcelain", f"--force-with-lease=refs/heads/{branch}:{expected}", remote,
+                                              f"{new}:refs/heads/{branch}", check=False, timeout=seconds, env=quiet, isolated=isolated),
+                          lambda seconds: ref_tip(repo, remote, f"refs/heads/{branch}", seconds, quiet, isolated), lambda: (expected, new), 180)
     if pushed.returncode == 0:
         return True
     said = push_said(repo, pushed)
@@ -6500,7 +6657,7 @@ def guarded_push(repo, remote, branch, expected, new, allow_local=False, isolate
     if any(line.startswith("!") and "[remote rejected]" in line and "declined" in line for line in pushed.stdout.splitlines()):
         ref = f"refs/heads/{branch}"
         listed = git(repo, "ls-remote", remote, ref, check=False, timeout=60, env={**transport(allow_local), "GIT_TERMINAL_PROMPT": "0"},
-                     isolated=isolated)
+                     isolated=isolated, network=True)
         tips = [line.split("\t")[0] for line in listed.stdout.splitlines() if line.split("\t")[1:] == [ref]]
         if listed.returncode != 0 or tips != [expected]:
             raise HiveError("the project's repository declined the push, and its branch is no longer at the judged tip (the "
@@ -6801,7 +6958,7 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
     # the judging step dated them: the same commits.
     tip, instant = plan_["tip"], now()
     current = git(repo, "ls-remote", remote, f"refs/heads/{config['branch']}", timeout=60,
-                  env=transport(allow_local)).stdout.split("\t")[0].strip()
+                  env=transport(allow_local), network=True).stdout.split("\t")[0].strip()
     if current != tip:
         # Nothing of this plan is applied. The promises of earlier runs are still looked at, against the tip as it is
         # now (if this clone has it): a project whose branch moves at every run must not keep them open for ever.
@@ -7932,14 +8089,14 @@ def published_tip(repo, remote, allow_local=False):
     is at, as the project's own repository says now (`remote`: the project's address, origin in a clone of it). The
     commit is fetched into the clone if the clone lacks it. Each step of a run asks for itself: the plan step reads
     the project's settings at that commit, and the steps that write hold that it is still the one (pinned_settings)."""
-    listed = git(repo, "ls-remote", "--symref", remote, "HEAD", timeout=60, env=transport(allow_local))
+    listed = git(repo, "ls-remote", "--symref", remote, "HEAD", timeout=60, env=transport(allow_local), network=True)
     found = default_branch(listed.stdout)
     if found is None:
         raise HiveError("the project's repository does not say which branch it publishes (its default branch): nothing is done")
     branch, commit = found
     if git(repo, "cat-file", "-e", f"{commit}^{{commit}}", check=False).returncode != 0:
         git(repo, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", remote, f"refs/heads/{branch}", timeout=600,
-            env=transport(allow_local))
+            env=transport(allow_local), network=True)
         if git(repo, "cat-file", "-e", f"{commit}^{{commit}}", check=False).returncode != 0:
             raise HiveError("the commit the project's published branch is at could not be fetched: nothing is done")
     return branch, commit
@@ -8240,7 +8397,8 @@ def save_state(state_root, project, instant):
     """Commits the project's state (the files the hive writes there: STATE_FILES, and no other) in the state's folder,
     a work tree of the branch hive-state of the project's own repository, and pushes that branch: the hive's memory.
     The push only adds to the branch (no force), and goes to that branch and to no other, whichever branch the
-    folder's work tree is on: a folder that is not on hive-state is not saved at all."""
+    folder's work tree is on: a folder that is not on hive-state is not saved at all. A push that does not answer in
+    time, or fails on the network, is settled by reading the branch again (push_settled)."""
     if git(state_root, "symbolic-ref", "--quiet", "HEAD", check=False).stdout.strip() != f"refs/heads/{STATE_BRANCH}":
         raise HiveError(f"the state's folder is not a work tree of the branch {STATE_BRANCH}: nothing is saved")
     names = [name for name in STATE_FILES if os.path.isfile(os.path.join(state_root, name))]
@@ -8253,10 +8411,17 @@ def save_state(state_root, project, instant):
                 "GIT_COMMITTER_EMAIL": ROBOT[1]}
     git(state_root, "commit", "--quiet", "-m", f"hive: {project} {iso(instant)}", "--", *names, env=identity)
     pushed = ("push", "--quiet", "origin", f"HEAD:refs/heads/{STATE_BRANCH}")
+
+    def push():  # (one push of the branch, settled as push_settled settles one: from the commit HEAD rests on, to HEAD)
+        return push_settled(lambda seconds: git(state_root, *pushed, check=False, timeout=seconds),
+                            lambda seconds: ref_tip(state_root, "origin", f"refs/heads/{STATE_BRANCH}", seconds),
+                            lambda: (git(state_root, "rev-parse", "--verify", "--quiet", "HEAD^", check=False).stdout.strip() or None,
+                                     git(state_root, "rev-parse", "HEAD").stdout.strip()), 180)
+
     for again in range(STATE_PUSHES):
         if again:
             time.sleep(min(2 ** (again - 1), 30))
-        if git(state_root, *pushed, check=False, timeout=180).returncode == 0:
+        if push().returncode == 0:
             return
         # Something else saved to the branch meanwhile (a file of a maintainer's beside the hive's): take it, and push
         # again. What it saved in a file this run writes too is no file of anyone else's: git then stops on it, and
@@ -8266,7 +8431,9 @@ def save_state(state_root, project, instant):
         if git(state_root, "rev-parse", "HEAD").stdout.strip() == mine:
             # Nothing had moved there: the refusal is not another writer's doing, and pushing again and again changes
             # nothing. Once more, and git's own words if it is refused.
-            git(state_root, *pushed, timeout=180)
+            done = push()
+            if done.returncode != 0:
+                raise git_failed(pushed, done)
             return
     raise HiveError(f"the branch {STATE_BRANCH} moved before each of this run's {STATE_PUSHES} pushes: the state of {project} is "
                     "committed here and not saved there. Something else saves to that branch at the same moment, far more often "
@@ -8911,7 +9078,7 @@ def state_copied(repo, folder, allow_local=False):
     behind: a deal made since would be missed by the gate. Of that branch, its latest commit alone is fetched, within a
     bound in bytes (fetch_bounded). False when the project has no such branch yet."""
     ref = f"refs/heads/{STATE_BRANCH}"
-    listed = git(repo, "ls-remote", "origin", ref, timeout=60, env=transport(allow_local))
+    listed = git(repo, "ls-remote", "origin", ref, timeout=60, env=transport(allow_local), network=True)
     tips = [line.split("\t")[0] for line in listed.stdout.splitlines() if line.split("\t")[1:] == [ref]]
     if not tips:
         return False
@@ -9113,13 +9280,13 @@ def work_tip(repo, config, allow_local=False):
     starts), as the project's repository says now, fetched into the clone if the clone lacks it. The files a task
     names are the files of that commit, and the cutter reads the project's code there (outline)."""
     branch = config["branch"]
-    listed = git(repo, "ls-remote", "origin", f"refs/heads/{branch}", timeout=60, env=transport(allow_local))
+    listed = git(repo, "ls-remote", "origin", f"refs/heads/{branch}", timeout=60, env=transport(allow_local), network=True)
     tips = [line.split("\t")[0] for line in listed.stdout.splitlines() if line.split("\t")[1:] == [f"refs/heads/{branch}"]]
     if len(tips) != 1 or not is_sha(tips[0]):
         raise HiveError("the project's repository does not list the branch the hive writes: nothing is done")
     if git(repo, "cat-file", "-e", f"{tips[0]}^{{commit}}", check=False).returncode != 0:
         git(repo, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin", f"refs/heads/{branch}", timeout=600,
-            env=transport(allow_local))
+            env=transport(allow_local), network=True)
         if git(repo, "cat-file", "-e", f"{tips[0]}^{{commit}}", check=False).returncode != 0:
             raise HiveError("the commit the branch the hive writes is at could not be fetched: nothing is done")
     return tips[0]
@@ -10002,7 +10169,8 @@ def fetch_pin(pins, commit, current, address=HIVE_ADDRESS, allow_local=False):
     if not store.is_dir():
         Path(pins).mkdir(parents=True, exist_ok=True)
         git(Path(pins), "init", "--quiet", "--bare", "--template=", str(store))
-    git(store, "fetch", "--quiet", "--no-tags", address, "+refs/heads/main:refs/heads/main", timeout=600, env=transport(allow_local))
+    git(store, "fetch", "--quiet", "--no-tags", address, "+refs/heads/main:refs/heads/main", timeout=600, env=transport(allow_local),
+        network=True)
     for later in ("refs/heads/main", need_sha(current)):
         if git(store, "merge-base", "--is-ancestor", commit, later, check=False).returncode != 0:
             raise HiveError(f"pin {commit[:12]}: not on the hive's main before the run's own pin: its judge is not run")

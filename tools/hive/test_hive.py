@@ -3137,6 +3137,196 @@ class TestFirstReview(Base):
         self.assertEqual((len(pushes), waits), (2, []))
 
 
+class TestASlowGitHub(Base):
+    """A slow GitHub: a read of a remote that a step needs (git ls-remote, git fetch) and that does not answer in time,
+    or fails on the network, is asked again, three times at most, 10 then 20 seconds apart, within the command's time
+    for retries; an answer (no such repository, a refused authentication, a missing branch) never is. A push is never
+    repeated blind: the branch is read again, and the push landed if it holds the pushed commit, is tried again if the
+    branch is where it was, and ends as it ended otherwise. Each try again is one line of the log. (No test sleeps: the
+    pauses are network_pause's, replaced here.)"""
+
+    def setUp(self):
+        super().setUp()
+        self.pauses, self.said = [], []
+        for patch in (mock.patch.object(hive, "network_pause", side_effect=self.pauses.append),
+                      mock.patch.object(hive, "NETWORK_RETRY_LEFT", hive.NETWORK_RETRY_SECONDS),
+                      mock.patch.object(hive, "log", side_effect=self.said.append)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def scripted(self, verb, outcomes):
+        """subprocess.run as it is, but for the git commands `verb` of the hive's own: each answered, in turn, by the
+        next of `outcomes` (then by git itself): « late » (no answer in time), « landed-late » (git runs, and its answer
+        is lost), a function of the command (run before git), or (exit code, what git says). Returns (the patch, the
+        time each such command was given)."""
+        real, given = subprocess.run, []
+
+        def run(command, **options):
+            if isinstance(command, list) and command[:1] == ["git"] and hive.git_verb(command[1:]) == verb:
+                given.append(options.get("timeout"))
+                outcome = outcomes.pop(0) if outcomes else None
+                if callable(outcome):
+                    outcome(command)
+                    outcome = "late"
+                if outcome == "landed-late":
+                    real(command, **options)
+                if outcome in ("late", "landed-late"):
+                    raise subprocess.TimeoutExpired(command, options["timeout"])
+                if outcome is not None:
+                    return subprocess.CompletedProcess(command, outcome[0], "", outcome[1])
+            return real(command, **options)
+        return mock.patch.object(hive.subprocess, "run", side_effect=run), given
+
+    def listing(self, **options):
+        return hive.git(self.w.writer, "ls-remote", "origin", "refs/heads/main", timeout=60, env=hive.transport(True), **options)
+
+    def test_a_read_that_does_not_answer_in_time_is_asked_again(self):
+        patch, given = self.scripted("ls-remote", ["late"])
+        with patch:
+            self.assertEqual(self.listing(network=True).stdout.split("\t")[0], self.w.tip())
+        self.assertEqual((given, self.pauses), ([60, 60], [10]))
+        self.assertEqual(self.said, ["git ls-remote: no answer within 60 s; asked again in 10 s (try 2 of 3)"])
+        reset = "fatal: unable to access 'https://github.com/o/p/': Recv failure: Connection reset by peer\n"
+        hive.NETWORK_RETRY_LEFT = hive.NETWORK_RETRY_SECONDS
+        patch, given = self.scripted("fetch", [(128, reset)])
+        with patch:
+            hive.git(self.w.writer, "fetch", "--quiet", "origin", "refs/heads/main", timeout=600, env=hive.transport(True), network=True)
+        self.assertEqual((given, self.pauses), ([600, 290], [10, 10]), "a try again has its call's time, or what the command has left")
+        self.assertEqual(self.said[1:], ["git fetch: failed on the network (exit code 128); asked again in 10 s (try 2 of 3)"])
+
+    def test_three_reads_that_do_not_answer_end_on_the_error_a_single_one_did(self):
+        patch, given = self.scripted("ls-remote", ["late"] * 3)
+        with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit ls-remote: timeout after 60 s\Z"):
+            self.listing(network=True)
+        self.assertEqual((given, self.pauses, len(self.said)), ([60, 60, 60], [10, 20], 2))
+        self.assertEqual(hive.NETWORK_RETRY_LEFT, hive.NETWORK_RETRY_SECONDS - 150, "two tries and their pauses counted")
+        hive.NETWORK_RETRY_LEFT = 100
+        patch, given = self.scripted("ls-remote", ["late"] * 3)
+        with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit ls-remote: timeout after 60 s\Z"):
+            self.listing(network=True)
+        self.assertEqual((given, self.pauses), ([60, 60], [10, 20, 10]), "what the command had left held one try more, not two")
+        busy = "error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502\nfatal: expected flush after ref listing\n"
+        hive.NETWORK_RETRY_LEFT = hive.NETWORK_RETRY_SECONDS
+        patch, given = self.scripted("fetch", [(128, busy)] * 3)
+        with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit fetch failed \(128\): error: RPC failed; HTTP 502"):
+            hive.git(self.w.writer, "fetch", "--quiet", "origin", "refs/heads/main", timeout=600, env=hive.transport(True), network=True)
+        self.assertEqual(given, [600, 290], "a try of ten minutes again takes the whole of what is left: no third")
+        patch, given = self.scripted("ls-remote", ["late"])
+        with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit ls-remote: timeout after 60 s\Z"):
+            self.listing()
+        self.assertEqual(given, [60], "a read no step asks to be asked again is not")
+
+    def test_an_answer_is_never_asked_again(self):
+        for said in ("remote: Repository not found.\nfatal: repository 'https://github.com/o/p/' not found\n",
+                     "fatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
+                     "remote: Permission to o/p.git denied to someone.\nfatal: unable to access 'https://github.com/o/p/': The requested "
+                     "URL returned error: 403\n",
+                     "fatal: couldn't find remote ref refs/heads/gone\n",
+                     "error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413\nsend-pack: unexpected disconnect while "
+                     "reading sideband packet\nfatal: the remote end hung up unexpectedly\n",
+                     "fatal: unable to access 'https://github.com/o/p/'\n"):
+            with self.subTest(said.splitlines()[-1]):
+                patch, given = self.scripted("ls-remote", [(128, said)])
+                with patch:
+                    listed = self.listing(network=True, check=False)
+                self.assertEqual((listed.returncode, listed.stderr, given, listed.network_failure), (128, said, [60], False))
+                patch, _ = self.scripted("ls-remote", [(128, said)])
+                with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit ls-remote failed \(128\): "):
+                    self.listing(network=True)
+        self.assertEqual((self.pauses, self.said), ([], []))
+        for failure in ("fatal: unable to access 'https://github.com/o/p/': Could not resolve host: github.com",
+                        "fatal: unable to access 'https://github.com/o/p/': Failed to connect to github.com port 443 after 21 ms: "
+                        "Couldn't connect to server",
+                        "fatal: unable to access 'https://github.com/o/p/': gnutls_handshake() failed: The TLS connection was "
+                        "non-properly terminated.",
+                        "fatal: unable to access 'https://github.com/o/p/': GnuTLS recv error (-110): The TLS connection was "
+                        "non-properly terminated.",
+                        "fatal: unable to access 'https://github.com/o/p/': OpenSSL SSL_read: SSL_ERROR_SYSCALL, errno 0",
+                        "fatal: unable to access 'https://github.com/o/p/': The requested URL returned error: 503",
+                        "fatal: unable to access 'https://github.com/o/p/': The requested URL returned error: 429",
+                        "error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)",
+                        "error: RPC failed; curl 18 transfer closed with outstanding read data remaining\nfatal: early EOF",
+                        "fatal: unable to access 'https://github.com/o/p/': Operation timed out after 300000 milliseconds with 0 "
+                        "out of 0 bytes received"):
+            self.assertTrue(hive.network_failure(failure), failure)
+
+    def test_what_a_quiet_command_keeps_to_itself_still_says_the_network_failed(self):
+        patch, _ = self.scripted("push", [(128, "fatal: unable to access 'https://github.com/o/p/': Empty reply from server\n")])
+        with patch, mock.patch.object(hive, "VOLUNTEER_SIDE", True):
+            pushed = hive.git(self.w.writer, "push", "origin", "HEAD:refs/heads/elsewhere", check=False, env=hive.transport(True))
+        self.assertEqual((pushed.returncode, pushed.stderr, pushed.network_failure), (128, "", True))
+
+    def test_the_write_steps_first_listing_is_asked_again(self):
+        """The run this lot answers: the write step's listing of the project's branch did not answer in time, once."""
+        self.alice.submit("toy-0001")
+        _, verdicts, _ = self.w.sweep()
+        patch, given = self.scripted("ls-remote", ["late"])
+        with patch:
+            outcomes, tip = self.w.apply(verdicts)
+        self.assertEqual((self.one(outcomes)["result"], self.w.tip(), given[:2], self.pauses), ("accepted", tip, [60, 60], [10]))
+        self.assertIn("git ls-remote: no answer within 60 s; asked again in 10 s (try 2 of 3)", self.said)
+
+    def judged(self):
+        """A candidate the judging step judged: (the tip it was judged on, the commit the write step pushes)."""
+        self.alice.submit("toy-0001")
+        tip, _, outcomes = self.w.sweep()
+        return tip, self.one(outcomes)["commit"]
+
+    def test_a_push_that_did_not_answer_and_landed_is_a_push_that_landed(self):
+        tip, new = self.judged()
+        patch, given = self.scripted("push", ["landed-late"])
+        with patch:
+            self.assertIs(hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True), True)
+        self.assertEqual((self.w.tip(), given, self.pauses), (new, [180], []), "pushed once")
+        self.assertEqual(self.said, ["git push: no answer within 180 s, and the branch, read again, holds the commit it pushed: it landed"])
+
+    def test_a_push_that_did_not_answer_and_did_not_land_is_pushed_again(self):
+        tip, new = self.judged()
+        patch, given = self.scripted("push", ["late"])
+        with patch:
+            self.assertIs(hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True), True)
+        self.assertEqual((self.w.tip(), given, self.pauses), (new, [180, 180], [10]), "the second push has the same lease and time")
+        self.assertEqual(self.said, ["git push: no answer within 180 s, and the branch, read again, is where it was: pushed again in 10 s "
+                                     "(try 2 of 3)"])
+        self.assertEqual(hive.NETWORK_RETRY_LEFT, hive.NETWORK_RETRY_SECONDS - 60 - 190, "the reading, the pause and the second push counted")
+        # Three in all, while the command has the time: past the third, the push ends as one alone did.
+        later = sh("git", "commit-tree", f"{new}^{{tree}}", "-p", new, "-m", "one more", cwd=self.w.bench).stdout.strip()
+        failed = (128, "fatal: unable to access 'https://github.com/o/p/': The requested URL returned error: 500\n")
+        hive.NETWORK_RETRY_LEFT, self.said[:] = 10 ** 6, []
+        patch, given = self.scripted("push", ["late", failed, "late"])
+        with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit push: timeout after 180 s\Z"):
+            hive.guarded_push(self.w.bench, "origin", "main", new, later, allow_local=True)
+        self.assertEqual((self.w.tip(), given, self.pauses[1:]), (new, [180] * 3, [10, 20]))
+        self.assertEqual(self.said[1], "git push: failed on the network (exit code 128), and the branch, read again, is where it was: pushed "
+                                       "again in 20 s (try 3 of 3)")
+        # What the command has left holds the reading after a first push, and no second push.
+        hive.NETWORK_RETRY_LEFT = 120
+        patch, given = self.scripted("push", ["late"])
+        with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit push: timeout after 180 s\Z"):
+            hive.guarded_push(self.w.bench, "origin", "main", new, later, allow_local=True)
+        self.assertEqual((given, hive.NETWORK_RETRY_LEFT, self.w.tip()), ([180], 60, new))
+
+    def test_a_push_whose_branch_moved_elsewhere_ends_as_it_ended(self):
+        tip, new = self.judged()
+        other = sh("git", "commit-tree", f"{tip}^{{tree}}", "-p", tip, "-m", "another writer", cwd=self.w.upstream).stdout.strip()
+        patch, given = self.scripted("push", [lambda command: sh("git", "update-ref", "refs/heads/main", other, cwd=self.w.upstream)])
+        with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit push: timeout after 180 s\Z"):
+            hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True)
+        self.assertEqual((self.w.tip(), given, self.pauses, self.said), (other, [180], [], []), "pushed once, the branch as the other writer left it")
+
+    def test_a_state_whose_push_did_not_answer_is_found_saved_or_pushed_again(self):
+        for outcome, pushes in (("landed-late", 1), ("late", 2)):
+            with self.subTest(outcome):
+                origin, state = TestFirstReview.a_project_with_a_state(self, Path(tempfile.mkdtemp(prefix="slow-state-", dir=self.w.root)))
+                (state / "ledger.jsonl").write_text("{}\n")
+                patch, given = self.scripted("push", [outcome])
+                with patch, mock.patch.dict(os.environ, {"GIT_ALLOW_PROTOCOL": "file"}), mock.patch.object(hive, "NETWORK_RETRY_LEFT", 300):
+                    hive.save_state(state, "toy", hive.now())
+                self.assertEqual(len(given), pushes)
+                self.assertEqual(sh("git", "rev-parse", hive.STATE_BRANCH, cwd=origin).stdout.strip(),
+                                 sh("git", "rev-parse", "HEAD", cwd=state).stdout.strip(), "saved")
+
+
 class TestPromise(Base):
     """The hive promises before it pushes (an « intent » in its own ledger): a run that pushed and could not record
     loses nothing, and nothing but the hive's own promise is believed, never a field of a commit."""
