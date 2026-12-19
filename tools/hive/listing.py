@@ -30,6 +30,13 @@ say: the project's architect writes that state, and the checks believe it as far
               happens. Within a run, the apply job saves the ledger's lines, dated when it starts, before it writes the
               feed again (and a run that stops on a moved tip saves them and leaves the record job's feed to the next
               run): until then the feed is the record job's, older than those lines by at most the run's span.
+  cadence     its runs come by themselves, so that a volunteer who asks is dealt within the wait of « One task now »
+              rather than when a person starts a run: on its published branch, a job of its caller asks for the next
+              run after each run (the hive's next.yml, as hive.run_cadence reads it: the doctor's line next-run, OK), or
+              a schedule starts its run and a run wrote its feed less than SCHEDULED_HOURS hours ago (GitHub starts few
+              of the runs a schedule asks for: docs/hosting.md, "GitHub starts it when it can"; a schedule counts only
+              where its runs are seen to come). Read from the published commit the state's read fetched, as text,
+              never run.
   warning     its README (GitHub's API), once what no reader is shown is taken out (HTML comments, CDATA sections,
               processing instructions, declarations: HIDDEN, each to the end of the file when left open), holds the
               entry line (ENTRY_LINE, with the project's name) as a whole line of its own (between line ends LF, CR LF
@@ -54,8 +61,9 @@ broke a rule.
 What crosses the network goes through two functions, each replaced in the tests: fetch() for GitHub's API, a README
 and a page (https alone, a total deadline per request, a bounded read, no redirection followed, and a token, when the
 caller gives one, sent to GitHub's API alone), and public_state() for the project's two public branches (the hive's own
-read_public_state, with no account, as « health » reads them). Nothing is written anywhere but a temporary folder,
-removed. Every value read is printed only through hive.safe_text.
+read_public_state, with no account, as « health » reads them, and how its runs come, read from the same published
+commit). Nothing is written anywhere but a temporary folder, removed. Every value read is printed only through
+hive.safe_text.
 
 Standard library only.
 """
@@ -80,6 +88,9 @@ LICENSES = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0
             "LGPL-3.0", "AGPL-3.0", "Unlicense")  # as GitHub's API spells them (license.spdx_id)
 OWNER_DAYS_LEAST = 90
 ALIVE_HOURS = 24
+# How old the feed of a project whose runs come from GitHub's schedule alone (no job asks for the next run) may be for
+# its schedule to count: about the wait of « One task now » (90 minutes), and a run's quiet span.
+SCHEDULED_HOURS = 2
 AHEAD = dt.timedelta(minutes=10)  # a feed dated further ahead than this is not believed
 # How far a ledger line may be dated after the feed: a run's longest span, every job of .github/workflows/run.yml at
 # its timeout one after the other (test_home.py holds it to that file). Within a run, the record job writes the feed,
@@ -106,7 +117,7 @@ USER_AGENT = "bee-ruche-hive-listing"
 # (GitHub's installation tokens, the Actions token among them, are stateless since 2026: about 520 characters)
 TOKEN = re.compile(r"[A-Za-z0-9_.-]{1,4096}\Z")
 UNANSWERED = (403, 429)  # GitHub's API says it will not answer now (its limit)
-CHECKS = ("repository", "license", "owner", "settings", "alive", "warning", "page", "needs", "delisted")
+CHECKS = ("repository", "license", "owner", "settings", "alive", "cadence", "warning", "page", "needs", "delisted")
 CHEAP = ("repository", "license", "owner")  # what must pass before the costly read of the state
 DESCRIPTION_MOST = 1000  # what is kept of the API's description before home.py bounds it again
 LATE = "not checked in time"
@@ -154,9 +165,10 @@ def fetch(url, accept="application/vnd.github+json", token=None):
 
 def public_state(repository):
     """What « health » reads of a project, read as it reads it (hive.read_public_state, in a temporary folder, with
-    no account: hive.anonymous), and the bytes of feed.json on the same commit of its branch hive-state (None when it
-    holds none or it cannot be read): (the tuple read_public_state gives, feed). Raises hive.Unread, or anything else
-    that went wrong; this process's environment is put back as it was whatever happens."""
+    no account: hive.anonymous), the bytes of feed.json on the same commit of its branch hive-state (None when it
+    holds none or it cannot be read), and how its runs come, from the workflow files of the published commit read
+    there (hive.run_cadence; None when they cannot be read): (the tuple read_public_state gives, feed, cadence). Raises
+    hive.Unread, or anything else that went wrong; this process's environment is put back as it was whatever happens."""
     saved = dict(os.environ)
     try:
         with tempfile.TemporaryDirectory(prefix="hive-listing-") as scratch:
@@ -168,10 +180,14 @@ def public_state(repository):
                 feed = hive.blob_at(folder, read[4], "feed.json", most=hive.STATE_BYTES)
             except hive.HiveError:
                 feed = None
+            try:  # (in the store, which goes with the folder: read now)
+                cadence = hive.run_cadence(hive.workflow_files(folder, read[3])[0], read[0]["published"])
+            except hive.HiveError:
+                cadence = None
     finally:
         os.environ.clear()
         os.environ.update(saved)
-    return read, feed
+    return read, feed, cadence
 
 
 def read_delisted(registry):
@@ -218,6 +234,12 @@ def instant_of(value):
         return hive.parse_iso(value)
     except ValueError:
         return None
+
+
+def written_of(feed):
+    """The instant a project's feed (its bytes, as public_state gives them, or None) says a run wrote it, or None."""
+    data = json_of(feed, hive.STATE_BYTES) if isinstance(feed, bytes) else None  # (the state's own bound: public_state)
+    return instant_of(data.get("generated_at")) if isinstance(data, dict) else None
 
 
 def said(value, limit=80):
@@ -307,7 +329,7 @@ class Listing:
             state = self.state_of(repository, results, card)
         else:
             state = None
-            results["settings"] = results["alive"] = (False, "not read: the repository, its license or its owner failed")
+            results["settings"] = results["alive"] = results["cadence"] = (False, "not read: the repository, its license or its owner failed")
 
         status, body = self.api(f"repos/{repository}/readme", "application/vnd.github.raw")
         if status == 200 and len(body) <= HTTP_BYTES:
@@ -337,20 +359,22 @@ class Listing:
         return {"repository": repository, "checks": checks, "listed": listed, "card": card if listed else None}
 
     def state_of(self, repository, results, card):
-        """The checks « settings » and « alive », from the project's public state; the card's figures, as that state
-        says them. Returns {"config"} when the settings loaded, else None. Whatever goes wrong while the state is read
-        or counted fails these two checks."""
+        """The checks « settings », « alive » and « cadence », from the project's public state; the card's figures, as
+        that state says them. Returns {"config"} when the settings loaded, else None. Whatever goes wrong while the state
+        is read fails these three checks, and while it is counted the first two. A reader that gives no cadence (two
+        values, not three) fails « cadence »: how the runs come was not read."""
         try:
-            read, feed = self.read_state(repository)
+            read, feed, *more = self.read_state(repository)
         except hive.Unread as error:
             if error.because in UNREACHED:  # (its branches did not answer: git's or GitHub's outage, no rule broken)
                 self.unreached += 1
             results["settings"] = (False, f"its public state could not be read ({error.because})")
-            results["alive"] = (False, "its public state could not be read")
+            results["alive"] = results["cadence"] = (False, "its public state could not be read")
             return None
         except Exception as error:  # noqa: BLE001 (a git that failed, a folder that could not be made, anything)
-            results["settings"] = results["alive"] = (False, f"its public state could not be read ({type(error).__name__})")
+            results["settings"] = results["alive"] = results["cadence"] = (False, f"its public state could not be read ({type(error).__name__})")
             return None
+        results["cadence"] = self.cadence(more[0] if more else None, written_of(feed))
         try:
             return self.counted(repository, read, feed, results, card)
         except Exception as error:  # noqa: BLE001 (a state the hive's own counting could not take)
@@ -376,8 +400,7 @@ class Listing:
             card.update(kind=kind, open=summary["tasks"]["open"] + summary["tasks"]["dealt"], done=summary["tasks"]["done"],
                         members=len({e.get("member_id") for e in accepted if type(e.get("member_id")) is int}),
                         last=hive.iso(max(instants)) if instants else None)
-        data = json_of(feed, hive.STATE_BYTES) if isinstance(feed, bytes) else None  # (the state's own bound: public_state)
-        written = instant_of(data.get("generated_at")) if isinstance(data, dict) else None
+        written = written_of(feed)
         lines = [i for i in (instant_of(e.get("at")) for e in ledger.events if isinstance(e, dict)) if i is not None]
         newest = max(lines) if lines else None
         if written is None:
@@ -392,6 +415,25 @@ class Listing:
             results["alive"] = (hours <= ALIVE_HOURS, f"its feed says a run wrote it at {hive.iso(written)}, {max(hours, 0):.1f} hours ago "
                                                       f"({ALIVE_HOURS} at most)")
         return {"config": config} if results["settings"][0] else None
+
+    def cadence(self, cadence, written):
+        """The check « cadence », from how the project's runs come (hive.run_cadence on its published commit, or None
+        where it was not read) and the instant its feed says a run wrote it (or None): (passed, what was found)."""
+        if not isinstance(cadence, dict):
+            return False, "how its runs come could not be read from the workflows of its published branch"
+        minutes = cadence.get("next_minutes")
+        if type(minutes) is int:
+            return True, f"each run asks for the next one, every {minutes} minutes (next.yml)"
+        if not cadence.get("schedule"):
+            return False, ("no job asks for the next run after each run (next.yml), and no schedule starts its run: its runs come only "
+                           "when a person starts one")
+        if written is None or written > self.instant + AHEAD:
+            return False, "no job asks for the next run (next.yml), and its feed says no instant a scheduled run could be seen by"
+        hours = max((self.instant - written).total_seconds() / 3600, 0)
+        if self.instant - written > dt.timedelta(hours=SCHEDULED_HOURS):
+            return False, (f"no job asks for the next run (next.yml), and the runs its schedule asks for do not come: its feed is "
+                           f"{hours:.1f} hours old ({SCHEDULED_HOURS} at most; GitHub starts few of the runs a schedule asks for)")
+        return True, f"a schedule starts its run, and a run wrote its feed {hours:.1f} hours ago ({SCHEDULED_HOURS} at most): no next.yml"
 
     @staticmethod
     def warning(repository, text):

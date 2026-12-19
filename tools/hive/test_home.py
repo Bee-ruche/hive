@@ -64,6 +64,7 @@ class Project:
         self.raw = {**copy.deepcopy(test_hive.CONFIG), "repo": repository}
         self.lines = ledger_lines()
         self.feed = {"generated_at": "2026-12-02T11:00:00Z"}
+        self.cadence = {"next_minutes": 20, "schedule": True}  # (how its runs come: the example caller's, hive.run_cadence)
         self.unread = None
         self.kind = None
         self.answers = {
@@ -87,7 +88,7 @@ class Project:
         state.mkdir(parents=True)
         (state / "ledger.jsonl").write_text("".join(json.dumps(line) + "\n" for line in self.lines))
         feed = None if self.feed is None else json.dumps(self.feed).encode()
-        return (config, tasks, hive.Ledger(state), "a" * 40, "b" * 40, None, None, None), feed
+        return (config, tasks, hive.Ledger(state), "a" * 40, "b" * 40, None, None, None), feed, self.cadence
 
     def fetch(self, url, accept="application/vnd.github+json", token=None):
         self.asked = getattr(self, "asked", []) + [(url, accept)]
@@ -144,7 +145,7 @@ class TestTheChecks(Case):
         file_need = {"kind": "file", "name": "data.bin", "why": "the data the tests read", "url": "https://files.toy.org/data.bin",
                      "sha256": "a" * 64, "bytes": 100, "licence": "CC-BY-4.0"}
         document_need = {**file_need, "kind": "document", "name": "spec.pdf"}
-        unread = ["settings", "alive", "needs"]  # (the state is not read once a cheap check failed)
+        unread = ["settings", "alive", "cadence", "needs"]  # (the state is not read once a cheap check failed)
         cases = [
             ("private", {repo: (200, {**good, "private": True})}, None, ["repository", *unread]),
             ("archived", {repo: (200, {**good, "archived": True})}, None, ["repository", *unread]),
@@ -175,8 +176,10 @@ class TestTheChecks(Case):
             ("a need of the kind file", {}, lambda p: p.raw.update(needs=[file_need]), ["needs"]),
             ("a need of the kind document", {}, lambda p: p.raw.update(needs=[document_need]), ["needs"]),
             ("a judge of no kind the hive holds", {}, lambda p: setattr(p, "kind", "astrology"), ["settings", "needs"]),
-            ("settings that do not load", {}, lambda p: setattr(p, "unread", "settings"), ["settings", "alive", "needs"]),
-            ("a state that cannot be reached", {}, lambda p: setattr(p, "unread", "unreachable"), ["settings", "alive", "needs"]),
+            ("settings that do not load", {}, lambda p: setattr(p, "unread", "settings"), ["settings", "alive", "cadence", "needs"]),
+            ("a state that cannot be reached", {}, lambda p: setattr(p, "unread", "unreachable"), ["settings", "alive", "cadence", "needs"]),
+            ("runs that come only when a person starts one", {}, lambda p: setattr(p, "cadence", {"next_minutes": None, "schedule": False}),
+             ["cadence"]),
             ("a ledger health cannot read", {}, lambda p: p.lines.append({"type": "deal", "task": "toy-0001"}), ["settings", "needs"]),
             ("absent or private", {repo: (404, b"")}, None, ["repository", "license", *unread]),
             ("moved", {repo: (301, b"")}, None, ["repository", "license", *unread]),
@@ -208,6 +211,42 @@ class TestTheChecks(Case):
                 if not passed:
                     self.assertEqual(alive[1], "its feed (2026-11-30T20:59:59Z) is older than the newest line of its ledger "
                                                "(2026-12-01T04:00:00Z) by more than a run's span (7 hours)")
+
+    def test_only_a_project_whose_runs_come_by_themselves_is_listed(self):
+        """A volunteer who asks is dealt at a run: a project is listed while its runs come by themselves. A job of its
+        caller that asks for the next run after each run (next.yml) is enough; a schedule alone counts only where its
+        runs are seen to come (GitHub starts few of them): its feed SCHEDULED_HOURS old at most. A project whose runs
+        come only when a person starts one, or whose workflows could not be read, is not listed."""
+        def found(change, reader=None):
+            project = Project(Path(self.tmp.name) / "states")
+            change(project)
+            result = listing.Listing(self.registry, NOW, project.fetch, reader or project.read).check(REPO)
+            self.assertEqual(result["listed"], not self.failed(result))
+            return self.failed(result), {name: said for name, _, said in result["checks"]}["cadence"]
+
+        scheduled = {"next_minutes": None, "schedule": True}
+        self.assertEqual(found(lambda p: None), ([], "each run asks for the next one, every 20 minutes (next.yml)"))
+        self.assertEqual(found(lambda p: setattr(p, "cadence", {"next_minutes": 180, "schedule": False})),
+                         ([], "each run asks for the next one, every 180 minutes (next.yml)"), "the chain alone, whatever its pace")
+        self.assertEqual(found(lambda p: setattr(p, "cadence", scheduled)),
+                         ([], "a schedule starts its run, and a run wrote its feed 1.0 hours ago (2 at most): no next.yml"))
+        self.assertEqual(found(lambda p: (setattr(p, "cadence", scheduled), setattr(p, "feed", {"generated_at": "2026-12-02T10:00:00Z"})))[0], [],
+                         "two hours to the second")
+        self.assertEqual(found(lambda p: (setattr(p, "cadence", scheduled), setattr(p, "feed", {"generated_at": "2026-12-02T09:59:59Z"}))),
+                         (["cadence"], "no job asks for the next run (next.yml), and the runs its schedule asks for do not come: its feed is "
+                                       "2.0 hours old (2 at most; GitHub starts few of the runs a schedule asks for)"))
+        self.assertEqual(found(lambda p: (setattr(p, "cadence", scheduled), setattr(p, "feed", None))),
+                         (["alive", "cadence"], "no job asks for the next run (next.yml), and its feed says no instant a scheduled run could "
+                                                "be seen by"))
+        self.assertEqual(found(lambda p: setattr(p, "cadence", {"next_minutes": None, "schedule": False})),
+                         (["cadence"], "no job asks for the next run after each run (next.yml), and no schedule starts its run: its runs come "
+                                       "only when a person starts one"))
+        self.assertEqual(found(lambda p: setattr(p, "cadence", None)),
+                         (["cadence"], "how its runs come could not be read from the workflows of its published branch"))
+        two = Project(Path(self.tmp.name) / "states")
+        self.assertEqual(found(lambda p: None, lambda repository: two.read(repository)[:2]),
+                         (["cadence"], "how its runs come could not be read from the workflows of its published branch"),
+                         "a reader that gives no cadence (two values): not read")
 
     def test_a_runs_span_covers_every_job_of_the_run(self):
         run = (ROOT / ".github/workflows/run.yml").read_text(encoding="utf-8")
@@ -360,14 +399,14 @@ class TestTheChecks(Case):
         for why, change, failing, unreached in (
                 ("a page that does not answer", lambda p: p.answers.update({page: (None, b"")}), ["page"], 1),
                 ("a page that fails on GitHub's side", lambda p: p.answers.update({page: (503, b"")}), ["page"], 1),
-                ("branches unreachable", lambda p: setattr(p, "unread", "unreachable"), ["settings", "alive", "needs"], 1),
-                ("branches not fetched", lambda p: setattr(p, "unread", "unfetched"), ["settings", "alive", "needs"], 1),
+                ("branches unreachable", lambda p: setattr(p, "unread", "unreachable"), ["settings", "alive", "cadence", "needs"], 1),
+                ("branches not fetched", lambda p: setattr(p, "unread", "unfetched"), ["settings", "alive", "cadence", "needs"], 1),
                 ("both", lambda p: (p.answers.update({page: (502, b"")}), setattr(p, "unread", "unreachable")),
-                 ["settings", "alive", "page", "needs"], 2),
+                 ["settings", "alive", "cadence", "page", "needs"], 2),
                 ("no page", lambda p: p.answers.update({page: (404, b"")}), ["page"], 0),
-                ("settings that do not load", lambda p: setattr(p, "unread", "settings"), ["settings", "alive", "needs"], 0),
-                ("no branch hive-state", lambda p: setattr(p, "unread", "no_state"), ["settings", "alive", "needs"], 0),
-                ("branches too heavy", lambda p: setattr(p, "unread", "heavy"), ["settings", "alive", "needs"], 0)):
+                ("settings that do not load", lambda p: setattr(p, "unread", "settings"), ["settings", "alive", "cadence", "needs"], 0),
+                ("no branch hive-state", lambda p: setattr(p, "unread", "no_state"), ["settings", "alive", "cadence", "needs"], 0),
+                ("branches too heavy", lambda p: setattr(p, "unread", "heavy"), ["settings", "alive", "cadence", "needs"], 0)):
             with self.subTest(why):
                 project = Project(Path(self.tmp.name) / "states")
                 change(project)
@@ -754,7 +793,8 @@ class TestTheHomeWorkflow(unittest.TestCase):
 
 class TestTheStateReadFromGit(test_hive.Base):
     """listing.public_state reads a project's two public branches as « health » does (hive.read_public_state, no
-    account), and its feed from the same commit of hive-state: here from a repository of this machine."""
+    account), its feed from the same commit of hive-state, and how its runs come from the workflows of the published
+    commit (hive.run_cadence): here from a repository of this machine."""
 
     publish_state = test_hive.TestTheHealthCommand.publish_state
 
@@ -764,7 +804,17 @@ class TestTheStateReadFromGit(test_hive.Base):
         self.publish_state(self.w)
         with mock.patch.object(hive, "public_address", return_value=str(self.w.upstream)), \
                 mock.patch.object(hive, "transport", return_value={"GIT_ALLOW_PROTOCOL": "file"}):
-            read, feed = listing.public_state("Bee-ruche/toy")
+            self.assertEqual(listing.public_state("Bee-ruche/toy")[2], {"next_minutes": None, "schedule": False}, "no caller yet")
+            # The example caller, as a project copies it onto its published branch: pinned, guarded on that branch.
+            example = (ROOT / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
+            caller = self.w.published / ".github/workflows/hive.yml"
+            caller.parent.mkdir(parents=True, exist_ok=True)
+            caller.write_text(example.replace("0" * 40, "a" * 40).replace("refs/heads/main", f"refs/heads/{self.w.published_branch}"))
+            for command in (("add", "-A"), ("commit", "--quiet", "-m", "the caller"),
+                            ("push", "--quiet", "origin", f"HEAD:refs/heads/{self.w.published_branch}")):
+                test_hive.leads_git(*command, cwd=self.w.published)
+            read, feed, cadence = listing.public_state("Bee-ruche/toy")
+        self.assertEqual(cadence, {"next_minutes": 20, "schedule": True}, "read from the published commit, as its settings are")
         config, tasks, ledger = read[:3]
         self.assertEqual((config["repo"], config["judge"]["kind"], sorted(tasks)[:2]), ("Bee-ruche/toy", "common", ["toy-0001", "toy-0002"]))
         self.assertEqual([e["result"] for e in ledger.events if e.get("type") == "verdict"], ["accepted"])
@@ -775,7 +825,7 @@ class TestTheStateReadFromGit(test_hive.Base):
         registry = Path(self.tmp.name) / "registry"
         (registry / "hive").mkdir(parents=True)
         (registry / listing.DELISTED_FILE).write_text('{"projects": []}')
-        checker = listing.Listing(registry, hive.parse_iso(test_hive.NOW), project.fetch, lambda _: (read, feed))
+        checker = listing.Listing(registry, hive.parse_iso(test_hive.NOW), project.fetch, lambda _: (read, feed, cadence))
         result = checker.check("Bee-ruche/toy")
         self.assertEqual(result["checks"][listing.CHECKS.index("alive")][1:], (True, "its feed says a run wrote it at 2026-11-12T12:00:00Z, "
                                                                                    "0.0 hours ago (24 at most)"))
