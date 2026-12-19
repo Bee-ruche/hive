@@ -23357,6 +23357,32 @@ class TestTheDoctor(Base):
         self.assertEqual([text.split(" ")[0] for word, text in self.said(self.doctor()[1], "caller")],
                          [".github/workflows/hive.yml", ".github/workflows/second.yml"], "each caller has its line")
 
+    def test_the_workflows_folder_holds_workflow_files_alone(self):
+        """launch.sh stops before its yes on an entry of .github/workflows/ that is not named as a workflow's file (a simulated
+        trial of 18 December 2026: the hive's LICENSE copied there by the architect's AI). The doctor holds each entry to the
+        same shape, so that the rehearsal, which runs it, says so first: WRONG, the entries named made plain, five at most."""
+        self.healthy()
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "workflows")), (0, [("OK", "2 entries of .github/workflows/ on stable, each named as a workflow's file")]), lines)
+        launch = (REGISTRY / "tools/hive/launch.sh").read_text(encoding="utf-8")
+        self.assertIn(r'[[ "$flow" =~ ^\.github/workflows/[A-Za-z0-9._-]{1,100}\.ya?ml$ ]] || stop "a workflow' + "'" + 's name of another shape', launch)
+        self.assertEqual(hive.WORKFLOW_ENTRY.pattern, r"\.github/workflows/[A-Za-z0-9._-]{1,100}\.ya?ml", "launch.sh's own shape")
+        self.published_file(".github/workflows/LICENSE", "MIT License\n")
+        code, lines = self.doctor()
+        self.assertEqual(code, 1, lines)
+        self.assertEqual(self.said(lines, "workflows"), [("WRONG", "1 entry of .github/workflows/ on stable that is no workflow's file (a name of "
+                                                                    "letters, digits, '.', '_' and '-' that ends in .yml or .yaml): .github/workflows/LICENSE. "
+                                                                    "launch.sh stops on it before its yes: move it out of .github/workflows/ (the project's "
+                                                                    "licence is its own, one file at its root; no copy of the hive's LICENSE goes into the "
+                                                                    "project: .claude/skills/bee-architect/, section 1)")])
+        for path in ("README.md", "sub/x.yml", "a b.yml", "café.yml", "x.json", "y.yml.bak"):
+            self.published_file(f".github/workflows/{path}", "x\n")
+        code, lines = self.doctor()
+        said = self.text(lines, "workflows")
+        self.assertIn("7 entries of .github/workflows/ on stable that are no workflow's file", said)
+        self.assertIn(": .github/workflows/LICENSE, .github/workflows/README.md, .github/workflows/a b.yml, .github/workflows/caf?.yml, "
+                      ".github/workflows/sub, and 2 more. launch.sh stops on them", said, "listed in git's order, a name made plain, a folder by its name")
+
     def test_one_run_at_a_time_the_callers_concurrency(self):
         """Nothing in the run keeps two runs apart but the caller's concurrency group, never cancelled in progress
         (hosting.md, "What each job may do", 6): the workflow's own, or the calling job's. None, or one that cancels a run in

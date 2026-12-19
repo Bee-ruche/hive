@@ -12979,7 +12979,7 @@ def doctor(args, repository, repo, listed, out=None, kept=None):
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("judges", doctor_judges), ("tasks", doctor_tasks),
                         ("goals-require", doctor_goals),
-                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
+                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("workflows", doctor_workflows), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("tool-files", doctor_tool_files), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians),
                         ("rulesets-branches", doctor_rulesets)):
@@ -13317,6 +13317,37 @@ def doctor_caller(out, seen):
     doctor_next(out, seen, calls)
     doctor_signal(out, seen, calls)
     doctor_watchdog(out, seen, calls)
+
+
+# The shape launch.sh holds each entry of .github/workflows/ on the published branch to, before its yes (« a workflow's name
+# of another shape »): a workflow file's name, which GitHub reads as one. The doctor holds the same (doctor_workflows).
+WORKFLOW_ENTRY = re.compile(r"\.github/workflows/[A-Za-z0-9._-]{1,100}\.ya?ml")
+WORKFLOW_ENTRIES_SHOWN = 5  # the entries of another shape a WRONG line names (each a name of the project's, made plain)
+
+
+def doctor_workflows(out, seen):
+    """Each entry of .github/workflows/ on the published branch, held to the shape launch.sh holds it to before its yes
+    (WORKFLOW_ENTRY): anything else there (a licence's text, a note, a folder) stops the launch, and the rehearsal, which
+    runs this doctor, says it first. WRONG, with the entries named (a name is the project's text: made plain, bounded,
+    WORKFLOW_ENTRIES_SHOWN at most) and where such a file goes instead; OK with how many there are; nothing where the
+    branch has no such folder (the caller's line says that)."""
+    listed = git_raw(seen.repo, "--literal-pathspecs", "ls-tree", "-z", "--name-only", need_sha(seen.commit), "--", WORKFLOWS_FOLDER + "/")
+    if listed.returncode != 0:
+        out.say("CANNOT", "workflows", f"the entries of {WORKFLOWS_FOLDER}/ on {seen.published} could not be listed")
+        return
+    paths = [name.decode("utf-8", errors="replace") for name in listed.stdout.split(b"\0") if name]
+    other = [path for path in paths if not WORKFLOW_ENTRY.fullmatch(path)]
+    if other:
+        named = ", ".join(path[:100] for path in other[:WORKFLOW_ENTRIES_SHOWN]) \
+            + (f", and {len(other) - WORKFLOW_ENTRIES_SHOWN} more" if len(other) > WORKFLOW_ENTRIES_SHOWN else "")
+        out.say("WRONG", "workflows", f"{len(other)} entr{'y' if len(other) == 1 else 'ies'} of {WORKFLOWS_FOLDER}/ on {seen.published} that "
+                f"{'is' if len(other) == 1 else 'are'} no workflow's file (a name of letters, digits, '.', '_' and '-' that ends in .yml or .yaml): "
+                f"{named}. launch.sh stops on {'it' if len(other) == 1 else 'them'} before its yes: move {'it' if len(other) == 1 else 'them'} out "
+                f"of {WORKFLOWS_FOLDER}/ (the project's licence is its own, one file at its root; no copy of the hive's LICENSE goes into the "
+                "project: .claude/skills/bee-architect/, section 1)")
+    elif paths:
+        out.say("OK", "workflows", f"{len(paths)} entr{'y' if len(paths) == 1 else 'ies'} of {WORKFLOWS_FOLDER}/ on {seen.published}, each named "
+                                   "as a workflow's file")
 
 
 WATCHDOG_FILE = ".github/workflows/watchdog.yml"
