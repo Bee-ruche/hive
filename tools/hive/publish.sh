@@ -13,7 +13,8 @@
 #      window, read again right before the merge), then deletes the branch; else it says what it waits for, or why a
 #      person looks;
 #   3. the commit published: the published branch brought into the hive's, by a pull request from the published branch
-#      itself, opened, then merged as in 2 (with --merge);
+#      itself, opened, then merged as in 2 (with --merge; where the controller runs the project here, only while its
+#      orders, read live right before the merge, say publish yes and paused no);
 #   4. both done: DONE.
 # --own: the publication's pull request says the architect is also the member whose work it publishes (the owner as its
 # own bee).
@@ -258,8 +259,11 @@ step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine'
     ready)
       [ "$merge" = 1 ] || line READY "$item" "pr=$pr commit=$head" "green, mergeable, the window open: call again with --merge to merge it" 10
       window || line WAIT "$item" "pr=$pr commit=$head state=window" "a run began: call again at the next tick" 11  # (read again right before the merge)
-      # (the orders too, read live once more right before the merge: a merge of publish no a moment ago stops it)
-      [ "$item" != publish ] || [ -z "$ORDERS_READ" ] || orders_live "$head"
+      # (the orders too, read live once more right before the merge: a merge of publish no a moment ago stops it; and, where
+      # the controller runs the project here, read for the published branch brought to the hive's, which under publish no or
+      # paused yes the person merges)
+      if [ "$item" = publish ]; then [ -z "$ORDERS_READ" ] || orders_live publish "$head"
+      elif [ -n "${HOME:-}" ] && [ -f "$CONTROLLER_BASE.conf" ]; then orders_live sync "$head"; fi
       # (GitHub's plain refusal (it moved, a rule refused) is CANNOT; no answer is a WAIT: the next call reads the pull request
       # and the branches again, and finds it merged if it was)
       github merged --method PUT "repos/$project/pulls/$pr/merge" -f merge_method=merge -f "sha=$head" -f "commit_title=$title" -f "commit_message=$message" --jq .merged \
@@ -321,29 +325,33 @@ EOF
 # No such file (GitHub's 404 on its own error stream): no orders, so no tick acts and no session runs, and the call is
 # the architect's own, unless this machine shows that a controller read orders here before (.orders-last, .seen/orders):
 # then the orders went missing, and nothing is published. As good as the gh this script finds on its PATH.
-ORDERS_READ="" ORDERS_NONE=""
-orders_live() {  # orders_live COMMIT: returns when the orders let a publication go on (or there are none, as above); else ends
-  local said_ base_="${HOME:-}/.hive/controller/${lower/\//__}"
+# Where the controller runs the project here (its config, CONTROLLER_BASE.conf), the published branch brought into the
+# hive's is merged under the same orders, read live by step right before its merge: under publish no, or paused yes, the
+# person merges it (due says so of its sync item, DUE_SYNC_NO).
+ORDERS_READ="" ORDERS_NONE="" CONTROLLER_BASE="${HOME:-}/.hive/controller/${lower/\//__}"
+orders_live() {  # orders_live ITEM COMMIT: returns when the orders let the step go on (or there are none, as above); else ends
+  local said_ base_="$CONTROLLER_BASE"
   # (its output and its error stream apart (github): a notice gh writes on its error stream never reads as the orders, and
   # a 404 is read on the error stream alone)
   if ! github said_ --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq "$ORDERS_JQ"; then
     case "$GITHUB_SAID" in
       *"HTTP 404"*)
         if [ -e "$base_.orders-last" ] || [ -L "$base_.orders-last" ] || [ -e "$base_.seen/orders" ] || [ -L "$base_.seen/orders" ]; then
-          line REFUSED publish "commit=$1 state=orders-missing" "hive/controller.json is not on $published, though this machine's controller read orders before: nothing is published until the person's orders are back" 2
+          line REFUSED "$1" "commit=$2 state=orders-missing" "hive/controller.json is not on $published, though this machine's controller read orders before: nothing is published or merged until the person's orders are back" 2
         fi
         ORDERS_NONE=1; return 0 ;;
-      *) line WAIT publish "commit=$1 state=orders-unread" "GitHub did not give the orders (hive/controller.json on $published) now: nothing published; call again later" 11 ;;
+      *) line WAIT "$1" "commit=$2 state=orders-unread" "GitHub did not give the orders (hive/controller.json on $published) now: nothing published or merged; call again later" 11 ;;
     esac
   fi
   case "$said_" in  # (the whole output, exactly: one line of two words, or no orders)
     "yes no") ORDERS_READ=1 ;;
     "no no"|"no yes")
-      line REFUSED publish "commit=$1 state=orders-no" "Not controller.sh release, which is for a commit a check failed or the reviewer held, which the person read: the orders say publish no, so the controller checks and publishes nothing alone, whatever passed before. The way to publish: once the check's self-test held, a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges (the architect's guide, section 11, step 4)" 2 ;;
+      [ "$1" != sync ] || line REFUSED sync "commit=$2 state=orders-no" "the orders say publish no: the controller brings nothing into the hive's branch alone, and the person merges this pull request (or sets publish yes: the architect's guide, section 11, step 4)" 2
+      line REFUSED publish "commit=$2 state=orders-no" "Not controller.sh release, which is for a commit a check failed or the reviewer held, which the person read: the orders say publish no, so the controller checks and publishes nothing alone, whatever passed before. The way to publish: once the check's self-test held, a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges (the architect's guide, section 11, step 4)" 2 ;;
     "yes yes")
-      line REFUSED publish "commit=$1 state=paused" "the orders say paused yes: nothing is published until a merged change of hive/controller.json says no" 2 ;;
+      line REFUSED "$1" "commit=$2 state=paused" "the orders say paused yes: nothing is published or merged until a merged change of hive/controller.json says no" 2 ;;
     *)
-      line REFUSED publish "commit=$1 state=orders-invalid" "hive/controller.json on $published does not read as the controller's orders (its tick says CANNOT orders; hive.py doctor's line controller says why): nothing is published" 2 ;;
+      line REFUSED "$1" "commit=$2 state=orders-invalid" "hive/controller.json on $published does not read as the controller's orders (its tick says CANNOT orders; hive.py doctor's line controller says why): nothing is published or merged" 2 ;;
   esac
 }
 
@@ -364,7 +372,7 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
     case "$GITHUB_SAID" in *"HTTP 404"*) return 0 ;; esac
     unanswered publish "commit=$1 state=controller-unread" "GitHub did not say whether the project has a controller (hive/controller.json): try again"
   fi
-  orders_live "$1"  # (the orders first: read live, at this call)
+  orders_live publish "$1"  # (the orders first: read live, at this call)
   [ -z "$ORDERS_NONE" ] || return 0  # (no orders on the published branch, and none read here before: the architect's own call)
   said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
   [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)

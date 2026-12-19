@@ -464,7 +464,9 @@ refuses a commit that branch does not hold. Each call:
    window, read again right before the merge, a run not over after sixteen hours a ghost as for `due`; `--workflow`
    names the caller's file); then deletes `publish/<sha>`;
 3. once the commit is published, brings the published branch into the hive's by a pull request from the published
-   branch itself, opened, then merged as in 2;
+   branch itself, opened, then merged as in 2 (where the controller runs the project on this machine, only while its
+   orders, read live right before the merge, say `publish` yes and `paused` no: [controller.md](controller.md), "The
+   publication gate");
 4. says `DONE` once the hive's branch holds the published one.
 
 `--own` adds to the publication's pull request that the architect is also the member whose work it publishes (the

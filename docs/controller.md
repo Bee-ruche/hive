@@ -679,7 +679,9 @@ publications from the next call on; `paused` yes: `REFUSED state=paused`; a file
 `REFUSED state=orders-invalid`; GitHub not answering: `WAIT state=orders-unread`, exit 11, call again later; no
 `hive/controller.json` there yet, so no tick acts and no session runs: the call is the architect's own, as with no config
 here, unless this machine's controller read orders before (`.orders-last`, `.seen/orders`): then `REFUSED
-state=orders-missing`). The gate is as good as the `gh` on the caller's PATH, which answers for GitHub: it guards against
+state=orders-missing`). The published branch brought into the hive's is merged under the same orders, read live right
+before its merge (`REFUSED sync … state=orders-no`, `state=paused`, `state=orders-invalid`, `state=orders-missing`;
+`WAIT sync … state=orders-unread`): under `publish` no the person merges it, as `due`'s `sync` item says. The gate is as good as the `gh` on the caller's PATH, which answers for GitHub: it guards against
 error and against text that steers a session, not against a program of the machine that stands in for `gh` (the same
 session could call `gh` itself), and only for a commit whose private check the tick passed against the published tip (`.checked/`)
 and that the reviewer passed (`.reviewed/<commit>`, written by `role.sh`), and none whose range holds a commit a check

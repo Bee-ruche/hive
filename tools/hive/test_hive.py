@@ -34144,6 +34144,42 @@ sys.exit(done.returncode)
         self.assertEqual(self.publish(self.world(**done), "--project", self.P, "--sha", self.S)[:2], (0, f"DONE sync commit={self.PT}: the hive's branch "
                                                                                                           "holds the published one: nothing left to do"))
 
+    def test_where_the_controller_runs_the_published_branch_is_brought_in_only_under_its_orders(self):
+        """Where the controller runs the project on this machine (its config there), the published branch brought into the
+        hive's is merged only while the orders, read live right before the merge, say publish yes and paused no: under
+        publish no the person merges it, as due's sync item says (DUE_SYNC_NO); paused yes, orders the controller does not
+        take whole, or orders gone missing, merge nothing; GitHub not answering is a wait. Its opening and its READY read
+        none; with no config here, the call is the architect's own."""
+        PT = self.PT
+        published = {f"GET repos/{self.P}/compare/{PT}...{self.S}?per_page=100": {**self.own_run(), "status": "behind"}}
+        syncing = {**published, f"GET repos/{self.P}/pulls?state=open&base=main&head=Bee-ruche:stable&per_page=100": [
+            self.pull(number=5, head=PT, ref="stable", base="main")], **self.open_pull(number=5, head=PT)}
+        conf = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n"}
+        path = f"GET repos/{self.P}/contents/hive/controller.json?ref=stable"
+        for answer, code, expected in ((self.live({"publish": "no"}), 2, f"REFUSED sync commit={PT} state=orders-no"),
+                                       (self.live({"publish": "no", "paused": "yes"}), 2, f"REFUSED sync commit={PT} state=orders-no"),
+                                       (self.live({"publish": "yes", "paused": "yes"}), 2, f"REFUSED sync commit={PT} state=paused"),
+                                       (self.live({"publish": "maybe"}), 2, f"REFUSED sync commit={PT} state=orders-invalid"),
+                                       ({path: {"__error__": "gh: Server Error (HTTP 502)"}}, 11, f"WAIT sync commit={PT} state=orders-unread"),
+                                       (self.live({"publish": "yes", "paused": "no"}), 0, f"MERGED sync pr=5 commit={PT}"),
+                                       ({}, 0, f"MERGED sync pr=5 commit={PT}")):
+            with self.subTest(answer=answer):
+                got, said, asked = self.publish(self.world(**syncing, **answer), "--project", self.P, "--merge", controller=conf)
+                self.assertEqual((got, said.split(":")[0]), (code, expected), said)
+                self.assertEqual([m for m, _, _ in self.writes(asked)], ["PUT"] if code == 0 else [], "a merge only where the orders let it")
+                if "orders-no" in expected:
+                    self.assertIn("the person merges this pull request", said)
+        missing = {**conf, "bee-ruche__toy.orders-last": "publish=yes\n"}
+        got, said, asked = self.publish(self.world(**syncing), "--project", self.P, "--merge", controller=missing)
+        self.assertEqual((got, said.split(":")[0], self.writes(asked)), (2, f"REFUSED sync commit={PT} state=orders-missing", []),
+                         "orders this machine's controller read before, gone missing: nothing merged")
+        held = self.live({"publish": "no"})
+        self.assertEqual(self.publish(self.world(**syncing, **held), "--project", self.P, controller=conf)[:2][0], 10, "READY: nothing merged, no orders read")
+        opening = self.publish(self.world(**published, **held), "--project", self.P, controller=conf)
+        self.assertEqual((opening[0], opening[1].split(":")[0]), (0, f"OPENED sync pr=40 commit={PT}"), "the person merges what is opened")
+        self.assertEqual(self.publish(self.world(**syncing, **held), "--project", self.P, "--merge")[1].split(":")[0], f"MERGED sync pr=5 commit={PT}",
+                         "no config here: the architect's own call")
+
     def test_the_architects_own_sync_pull_request_is_waited_for_never_doubled(self):
         """The architect's guide may bring the published branch to the hive's by a pull request of its own, from hive-pr/sync
         at the published tip, which the person merges: publish.sh then opens no second one beside it, and says WAIT sync
