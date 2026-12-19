@@ -3215,17 +3215,17 @@ class TestASlowGitHub(Base):
     def scripted(self, verb, outcomes):
         """subprocess.run as it is, but for the git commands `verb` of the hive's own: each answered, in turn, by the
         next of `outcomes` (then by git itself): « late » (no answer in time), « landed-late » (git runs, and its answer
-        is lost), a function of the command (run before git), or (exit code, what git says). Returns (the patch, the
-        time each such command was given)."""
-        real, given = subprocess.run, []
+        is lost), (exit code, what git says[, what it prints]), or a function given one that runs git, which returns one
+        of those. Returns (the patch, the time each such command was given); self.commands holds the commands."""
+        real, given, self.commands = subprocess.run, [], []
 
         def run(command, **options):
             if isinstance(command, list) and command[:1] == ["git"] and hive.git_verb(command[1:]) == verb:
                 given.append(options.get("timeout"))
+                self.commands.append(command)
                 outcome = outcomes.pop(0) if outcomes else None
                 if callable(outcome):
-                    outcome(command)
-                    outcome = "late"
+                    outcome = outcome(lambda: real(command, **options))
                 if outcome == "landed-late":
                     real(command, **options)
                 if outcome in ("late", "landed-late"):
@@ -3359,6 +3359,9 @@ class TestASlowGitHub(Base):
         with patch:
             self.assertIs(hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True), True)
         self.assertEqual((self.w.tip(), given, self.pauses), (new, [180, 180], [10]), "the second push has the same lease and time")
+        pushes = [command[command.index("push"):] for command in self.commands]
+        self.assertEqual(pushes, [["push", "--porcelain", f"--force-with-lease=refs/heads/main:{tip}", "origin", f"{new}:refs/heads/main"]] * 2,
+                         "the same push, word for word: its lease on the judged tip")
         self.assertEqual(self.said, ["git push: no answer within 180 s, and the branch, read again, is where it was: pushed again in 10 s "
                                      "(try 2 of 3)"])
         self.assertEqual(hive.NETWORK_RETRY_LEFT, hive.NETWORK_RETRY_SECONDS - 60 - 190, "the reading, the pause and the second push counted")
@@ -3382,10 +3385,33 @@ class TestASlowGitHub(Base):
     def test_a_push_whose_branch_moved_elsewhere_ends_as_it_ended(self):
         tip, new = self.judged()
         other = sh("git", "commit-tree", f"{tip}^{{tree}}", "-p", tip, "-m", "another writer", cwd=self.w.upstream).stdout.strip()
-        patch, given = self.scripted("push", [lambda command: sh("git", "update-ref", "refs/heads/main", other, cwd=self.w.upstream)])
+
+        def moved_meanwhile(_):  # another writer moves the branch, and the push does not answer
+            sh("git", "update-ref", "refs/heads/main", other, cwd=self.w.upstream)
+            return "late"
+
+        patch, given = self.scripted("push", [moved_meanwhile])
         with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit push: timeout after 180 s\Z"):
             hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True)
         self.assertEqual((self.w.tip(), given, self.pauses, self.said), (other, [180], [], []), "pushed once, the branch as the other writer left it")
+
+    def test_a_push_that_landed_and_that_another_writer_built_on_is_left_unsure(self):
+        """The push landed, and another writer moved the branch on from the pushed commit before it was read again: the
+        branch holds neither commit, and the push ends as it ended. The hive cannot tell from one reading: its promise
+        stays open, and the next run finds the commit in the branch's history."""
+        tip, new = self.judged()
+        on_top = []
+
+        def landed_then_built_on(ran):
+            ran()
+            on_top.append(sh("git", "commit-tree", f"{new}^{{tree}}", "-p", new, "-m", "on top", cwd=self.w.upstream).stdout.strip())
+            sh("git", "update-ref", "refs/heads/main", on_top[0], cwd=self.w.upstream)
+            return "late"
+
+        patch, given = self.scripted("push", [landed_then_built_on])
+        with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit push: timeout after 180 s\Z"):
+            hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True)
+        self.assertEqual((self.w.tip(), given, self.pauses, self.said), (on_top[0], [180], [], []), "pushed once, and not said landed")
 
     def test_a_state_whose_push_did_not_answer_is_found_saved_or_pushed_again(self):
         for outcome, pushes in (("landed-late", 1), ("late", 2)):
