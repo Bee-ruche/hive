@@ -594,8 +594,9 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "mode_change": "a file's mode changed",
     "protected_path": "a changed path is protected (CI, judge, agent instructions)",
     "path_outside_task": "a changed path is outside the task's files",
-    "copied": "the candidate makes the task's files exactly what another member's candidate the judge examined and refused on this task made them, "
-              "or what an acceptance the project has reverted since made them (for any member, its author included)",
+    "copied": "the candidate makes the task's files exactly what another member's candidate the judge examined and refused made them, "
+              "on whatever task (a probe's answer aside), or what an acceptance the project has reverted since made them (for any "
+              "member, its author included)",
     "binary": "a binary file changed",
     "too_many_files": "too many files changed",
     "too_large": "too many changed lines",
@@ -5658,7 +5659,7 @@ def reverted_changes(repo, tip, ledger):
     since: an accepted commit C of the ledger, in the tip's history, followed there by a commit whose tree is C's first
     parent's (the controller's revert.sh makes exactly that, and a revert merged by a merge commit, a squash or a rebase
     still holds it). Read by shape, never by a commit's message. Such work is refused as « copied » for every member,
-    its author included (process): what the project took back is not to be sent again. A ledger that names no
+    its author included, on any task (known_work, is_copy): what the project took back is not to be sent again. A ledger that names no
     acceptance with its changes, or a history git cannot list, gives none; a git that does not answer in time gives none
     too, said in the log (NOTE), and the run goes on."""
     try:
@@ -5698,6 +5699,34 @@ def reverted_of(repo, tip, ledger):
                 found.add(changes)
                 break
     return found
+
+
+def known_work(repo, tip, ledger):
+    """The work the hive holds against a candidate that brings it again (process refuses it as « copied »: is_copy),
+    read once for a run, on the tip it starts from, by what the work made of its task's files (changes_of, as the
+    lines keep it), whatever the task: (refused, reverted).
+    `refused`: {changes: the members whose candidate it was} of the candidates the judge itself examined and refused
+    (judged, for a reason of JUDGED_REASONS or NEAR_REASONS). A candidate refused before the judge (a stray path, a
+    tip that moved) or on the hive's side (judge_retired, judge_changed) was never examined, and is not here. Nor is a
+    probe's answer (probe_answer): members who each try what a probe names in the fewest changes may well make the
+    same bytes, and an answer earns nothing. A line written before this rule keeps no changes, and matches nothing.
+    `reverted`: the changes of the acceptances the branch the hive writes has reverted since (reverted_changes)."""
+    refused = {}
+    for e in ledger.events:
+        if e.get("type") == "verdict" and e.get("result") == "refused" and e.get("ruling") is None and isinstance(e.get("changes"), str) \
+                and e.get("judged") is True and e.get("reason") in JUDGED_REASONS + NEAR_REASONS and probe_answer(e) is None:
+            refused.setdefault(e["changes"], set()).add(e.get("member_id"))
+    return refused, reverted_changes(repo, tip, ledger)
+
+
+def is_copy(known, changes, member_id):
+    """True when a member's candidate that makes its task's files `changes` (changes_of; None: nothing to compare) is
+    refused as « copied » (known_work), on whatever task it is for: another member's candidate the judge examined and
+    refused made the same of them (that work is public in its author's fork, and stays its author's, who may send it
+    again); or an acceptance the project has reverted since did, for every member, its author included (what the
+    project took back is not sent again)."""
+    refused, reverted = known
+    return changes is not None and (changes in reverted or any(other != member_id for other in refused.get(changes, ())))
 
 
 def derive(repo, tip, entry, task, config, instant):
@@ -5848,20 +5877,10 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
     budget = config["limits"]["judgements_per_sweep"]
     outcomes, done, judged, halt, broken = [], set(ledger.done()), 0, False, False
     answered = ledger.ruled()
-    # What the candidates the judge examined and refused made of their task's files, as their lines keep it (changes_of):
-    # {(task, changes): the members whose candidate it was}: a copy refused as such is none of them (its author's work stays
-    # its author's). Only a refusal the judge itself gave (judged, for a reason of JUDGED_REASONS or NEAR_REASONS) counts:
-    # a candidate refused before the judge (a stray path, a tip that moved) or on the hive's side (judge_retired,
-    # judge_changed) was never examined, and nobody's identical candidate is a copy of it. A line written before this
-    # rule keeps none, and matches nothing.
-    refused = {}
-    for e in ledger.events:
-        if e.get("type") == "verdict" and e.get("result") == "refused" and e.get("ruling") is None and isinstance(e.get("changes"), str) \
-                and e.get("judged") is True and e.get("reason") in JUDGED_REASONS + NEAR_REASONS and isinstance(e.get("task"), str):
-            refused.setdefault((e.get("task"), e["changes"]), set()).add(e.get("member_id"))
-    # What the branch the hive writes took back since it was accepted (reverted_changes): refused as « copied » on any
-    # task, for every member, its author included. Read once, on the tip the run starts from, as both steps read it.
-    reverted = reverted_changes(repo, tip, ledger) if queue else set()
+    # The work a candidate may not bring again, on whatever task (known_work, is_copy): what candidates the judge
+    # examined and refused made of their task's files, and what the branch the hive writes took back since it was
+    # accepted. Read once, on the tip the run starts from, as both steps read it.
+    known = known_work(repo, tip, ledger) if queue else ({}, set())
     for entry in queue:
         member_id, admit = entry["member_id"], entry.get("admit")
         outcome = {"sha": entry["sha"], "login": entry["login"], "member_id": member_id, "repo_id": entry["repo_id"],
@@ -5902,12 +5921,11 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
             if halt or broken or judged >= budget:
                 continue  # not tried in this run; oldest deal first: it is first at the next
             if not admit:
-                # What it makes of the task's files (changes_of), kept on its line; and refused when it is what another
-                # member's candidate the judge examined and refused on the same task made of them: that work is public,
-                # and its author's.
+                # What it makes of the task's files (changes_of), kept on its line; and refused when that is work the
+                # hive holds against it, on whatever task (is_copy): another member's that the judge examined and
+                # refused, public and its author's, or an acceptance the project took back.
                 outcome["changes"] = changes_of(repo, tip, entry["sha"], task, config["limits"])
-                if outcome["changes"] is not None and (outcome["changes"] in reverted
-                                                       or any(other != member_id for other in refused.get((entry["task"], outcome["changes"]), ()))):
+                if is_copy(known, outcome["changes"], member_id):
                     raise Refusal("copied")
             tree, figures, commit = derive(repo, tip, entry, task, config, instant)
             outcome.update(merged_tree=tree, commit=commit, figures=figures)
