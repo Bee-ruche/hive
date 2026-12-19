@@ -5907,7 +5907,9 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
     the hive could not derive it while it derives the project's own tip, the project declined it right after
     another push landed. Six runs without an answer otherwise (the judging stopped while on it, the project declines
     every push), and the deal is closed at no cost to its member. When the hive cannot even derive the project's own
-    tip, its machine is down: nobody is marked, and nothing more is tried in the run.
+    tip, its machine is down: nobody is marked, and nothing more is tried in the run. Whatever else is raised while a
+    candidate is processed (no failure of git's on it) is a fault of the hive's own: an error that counts against
+    nobody, said on the log by its kind and the hive's own lines.
 
     A COMMIT A GUARDIAN ADMITTED (an entry with « admit ») goes through all of it as any candidate does, on the tip as
     it stands when its turn comes: the limits, the merge, the structure's rules, the judge, the project's
@@ -6033,17 +6035,25 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
                 outcome["judged"] = False  # (by a judge its member did not work under: counted with the hive's side, never as a refusal the judge examined)
         except AssertionError:
             raise  # (an invariant of the hive's own that does not hold: never a candidate's doing, and never quiet)
-        except Exception as error:  # noqa: BLE001 (whatever else fails on one candidate is a failure to derive it: the others go on)
-            log(f"{entry['sha'][:12]}: {error if isinstance(error, HiveError) else type(error).__name__}")
+        except HiveError as error:  # (git's failures on the candidate, a git that cannot start among them: LAUNCH_FAILURES)
+            log(f"{entry['sha'][:12]}: {error}")
             # A failure to derive is the candidate's doing only if the hive's machine works: it is asked to derive the
             # project's own tip. If it cannot, nobody is marked for the breakdown and nothing more is tried.
-            if isinstance(error, HiveError) and "timeout" in str(error):
+            if "timeout" in str(error):
                 outcome.update(result="error", kind="hive", unproven=True)  # a slow machine proves nothing about a candidate
             elif derives(repo, tip, config):
                 outcome.update(result="error", kind="hive")
             else:
                 log("the hive cannot derive the project's own tip: its machine is down, nothing more is tried in this run")
                 broken = True
+        except Exception as error:  # noqa: BLE001 (a fault of the hive's own: the others go on, and it costs this one nothing)
+            # Whatever else is raised (a bare timeout included) is no failure a candidate can bring about: no mark that
+            # counts against it (unproven), and the log names the error's kind and the hive's own lines, never its words.
+            lines = ", ".join(f"line {frame.lineno} ({frame.name})" for frame in traceback.extract_tb(error.__traceback__)
+                              if frame.filename == __file__)
+            log(f"{entry['sha'][:12]}: an error of the hive's own ({type(error).__name__}, at {lines or 'no line of hive.py'}): it counts "
+                "against nobody")
+            outcome.update(result="error", kind="hive", unproven=True, judged=False)
     return outcomes, tip
 
 
