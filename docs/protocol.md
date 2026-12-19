@@ -33,7 +33,8 @@ calls the hive's run from there ([hosting.md](hosting.md)); in this text, « the
 
 Because workers trigger nothing in the hive (no workflow, no API write), there is no approval click for
 newcomers, no flood of pull requests, and no path from a contribution to a secret. Because a task has one holder,
-there is no race to win, nothing to gain by copying someone's public work, and no work done twice.
+there is no race to win and no work done twice; and a candidate the judge examined and refused, public in its
+author's fork, is not another member's to send, on any task (`copied`, "What the hive checks before judging").
 
 ## What a worker pushes
 
