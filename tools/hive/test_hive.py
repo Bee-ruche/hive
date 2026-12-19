@@ -35444,6 +35444,23 @@ print("{}")
         log = self.tmp / "docker.log"
         return [json.loads(line) for line in log.read_text().splitlines() if json.loads(line)[:1] == [word]] if log.exists() else []
 
+    def test_words_of_the_check_kept_under_another_digest_are_forgotten_before_the_session(self):
+        """publish.sh reads .checked for a pass: one kept under another config or another check is no word of this one, and is
+        forgotten by the tick before any session it wakes runs, whatever is due (here no acceptance: the private check does
+        not run); one kept under this digest stays."""
+        kept = self.dir / "bee-ruche__toy.checked"
+        kept.mkdir()
+        (kept / "digest").write_text("0" * 64 + "\n")
+        (kept / f"{'c' * 40}-{'1' * 12}").write_text("pass ok\n")
+        code, out, err = self.tick()
+        self.assertEqual(code, 10, (out, err))
+        self.assertFalse(kept.exists(), "a pass of another digest, forgotten")
+        kept.mkdir()
+        (kept / "digest").write_text(self.digest() + "\n")
+        (kept / f"{'c' * 40}-{'1' * 12}").write_text("pass ok\n")
+        self.tick()
+        self.assertEqual((kept / f"{'c' * 40}-{'1' * 12}").read_text(), "pass ok\n", "a word of this digest, kept")
+
     def test_a_tick_runs_due_at_the_advised_commit_and_leaves_its_heartbeat_and_journal(self):
         code, out, err = self.tick()
         self.assertEqual(code, 10, (out, err))
@@ -38677,6 +38694,10 @@ EOF
 
     def test_set_changes_one_key_and_the_old_entry_is_refused_until_the_new_one(self):
         old = self.digest()
+        kept = self.dir / "bee-ruche__toy.checked"  # (a pass the check gave under the config as it was)
+        kept.mkdir()
+        (kept / "digest").write_text(old + "\n")
+        (kept / f"{'c' * 40}-{'1' * 12}").write_text("pass ok\n")
         code, out, err = self.tool("set", self.P, "pace_minutes=30")
         self.assertEqual(code, 0, (out, err))
         self.assertIn("  - pace_minutes=20\n  + pace_minutes=30\n", out)
@@ -38684,6 +38705,7 @@ EOF
         self.assertNotEqual(new, old)
         self.assertIn(f"--digest {new}", out)
         self.assertIn("pace_minutes=30\n", self.file("conf"))
+        self.assertFalse(kept.exists(), "the check's words kept under the config as it was, forgotten with it, before publish.sh reads them")
         code, out, err = self.run_tick(self.P, "--digest", old)
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "the scheduled entry with the old digest is refused, never repaired")
         code, out, err = self.run_tick(self.P, "--digest", new)

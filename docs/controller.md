@@ -483,7 +483,8 @@ hour alone, then the check runs again; a `cannot` the session told the person of
 again all the same once its hour is over, or at once against another published tip, and a word that is then a pass
 or a fail names the item `DUE` again in that very tick and wakes the session (and its commit's other item, an
 acceptance's or a publication's, at the next tick); one told item so at most in a tick),
-all of it forgotten when the digest changes. (So an item told after a `cannot` and before a change of the config or
+all of it forgotten when the digest changes (by the first tick of another digest, before any session it wakes runs
+`publish.sh`, and by `controller.sh set` and `install` as they write a new config). (So an item told after a `cannot` and before a change of the config or
 the check stays `HELD`: `controller.sh retry <owner/name> <key>` wakes it.) No session runs the check or relays its
 word: a session reads the `NOTE check` line of the `.out`.
 

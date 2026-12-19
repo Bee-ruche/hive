@@ -281,6 +281,11 @@ put_config() {
     stop "the tick's rules refuse it (its line above): the config is as it was"
   fi
   rm -f "$base.check-confirmed.previous"
+  # (the private check's words kept under another digest are no words of this config's: forgotten now, before publish.sh
+  # reads them, as the next tick would)
+  if { [ -e "$base.checked" ] || [ -L "$base.checked" ]; } && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" != "$FOUND" ]; then
+    rm -rf "$base.checked"
+  fi
 }
 
 # crontab_read FILE: this account's crontab, as crontab -l prints it, into FILE: none at all (« no crontab for … ») is an
