@@ -39,8 +39,9 @@ not on your main runs nothing, and neither does a copy whose file still names th
    check's `repository: you/hive` at that commit, the watchdog's `COMMIT:`. The commit must come after step 1: an
    older one names `Bee-ruche/hive` in its address, or in its workflows' check, and refuses to run from your copy.
    The doctor of your copy holds a project to your copy: a call of another hive's run is WRONG there, both named.
-4. **Your home page, if you want one** (optional): `hive/projects.json` and `hive/delisted.json` are your copy's.
-   `home.yml` makes the page only in the repository `tools/hive/address` names, so your copy makes its own.
+4. **Your home page, if you want one** (optional): `hive/projects.json` and `hive/delisted.json` are your copy's: name
+   your own projects there (Bee-ruche's, which call Bee-ruche's run, are not listed on your page). `home.yml` makes the
+   page only in the repository `tools/hive/address` names, so your copy makes its own.
 
 ## What stays
 
