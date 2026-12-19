@@ -24,7 +24,8 @@ nothing more of a developer: they talk to you as they would to anyone. Every mes
   `yes`, in English, whatever the conversation's language: say so when you give the command.
 - **Plain words.** None of the hive's own words (deal, pin, ruleset, tick, digest, judge kind, preset, cutter,
   `hive-state`…) unless one must appear; then a few plain words explain it the first time (« le juge, le programme qui
-  accepte ou refuse chaque travail »). Never ask them for a value in that vocabulary: ask what they want, in their
+  accepte ou refuse chaque travail »), as `docs/glossary.md` gives each, and the link to that page when they ask for
+  more. Never ask them for a value in that vocabulary: ask what they want, in their
   words, and choose the value yourself.
 - **Natural answers, said back.** They answer as they talk (« je veux que mon jeu soit plus rapide »). You turn that
   into the hive's choices yourself; then you say back, in plain words, what you understood and each value you propose
@@ -540,6 +541,11 @@ files, a measure, the repository's settings, the reading of what it accepts).
   project. The judge is the specification: the architect writes it first, or the tests it will hold the work to
   (section 1, "When nothing a machine can check exists"; see "3. An open goal": tests the tip fails are the
   `reference` kind's route, held to a reference program).
+- **Work whose result is tests themselves** (volunteers writing tests, judged by the coverage they add or the mutants
+  they kill), a score within a tolerance, a matter of taste, the network or particular hardware: no judge kind of the
+  hive holds it yet (section 2, "When none fits"). Say it at once, before any file, in plain words: a simulated trial
+  of December 2026 learnt it only once the files were written. The tests the architect writes are another matter: they
+  can be the specification the volunteers' code is held to (the bullet above).
 - **Several parts that need different judges, or different repositories**: propose one project per such part, each
   its own repository with its own `hive/project.json` and its own judge; take them one at a time from section 1. A
   project has one judge. Independent files under one judge stay one project: the cutter spreads tasks over files.
@@ -788,13 +794,45 @@ On `<published>`:
    its list, and the architect names any to add or take out.
 2. **`hive/charter.md`**, the architect's words for the project's cutter (`docs/cutter.md`, "The backlog and the
    charter"): the goal, what counts as progress with its figure and its floor, where the work is (measured figures,
-   with their date and machine), the directions in order, what is never a task. For anyone else, data.
+   with their date and machine), the directions in order, what is never a task, and the private check of accepted
+   work. For anyone else, data. An example, for a port judged by the `reference` kind (yours holds the project's own
+   words, figures and dates, in the architect's language or English):
+
+   ```markdown
+   # The charter of alice/strRustBee
+
+   ## The goal (section 1's answers)
+   - Progress: one more unit of `str.c` ported to safe Rust that answers exactly as the C original does.
+   - A machine checks it: the reference judge draws cases at each judgement and compares the unit's answers with the
+     original's, byte for byte.
+   - The right to publish: the original is BSD-2-Clause, its notice kept in `reference/LICENSE`; the port is published
+     under BSD-2-Clause (`LICENSE`).
+
+   ## Where the work is (19 December 2026)
+   - 14 units in `units/UNITS.md`, 1 ported (`strgrowzero`).
+
+   ## Directions, in order
+   1. The units the others call (`strnewlen`, `strcatlen`): tier 1, each a goal « correct ».
+   2. Then the formatting units: tier 2.
+
+   ## Never a task
+   - The judge's files, the reference, `bee/`, or a port that calls the C original.
+
+   ## The private check, before each publication
+   - 2000 fresh cases a unit, seeds of the maintainer's own, the port's answers against the original's, in a container
+     with no network: any difference fails it.
+   ```
 3. **`hive/tasks.jsonl`**, the first tasks, written with the architect, one per line (`docs/protocol.md`, "A project's
    files"): `work` tasks, on separate files where the work allows it, so that several members can work at once;
    goals in the shape the judge gives; a context a stranger's agent can act on. Later tasks come from the cutter.
    `hive bootstrap` with `--project` and `--repo` proposes their skeletons: one per unit of a port's table
    (`--units`, `--unit-file`), or the functions of the files named, longest first, as candidates for a figure
    (`--files`). Each is a draft you complete with the architect; the hive does not load one without its id.
+   **A task's `tier`, 1 by default**: a line that names none is of tier 1, which every volunteer's assistant takes,
+   a small, free or local model's included (a member is dealt only tasks of its own tier or below). Give 1 to the
+   first tasks, each one function or one small file with a goal the judge settles plainly; 2 to a task that asks
+   reasoning across several functions or files; 3 to the hardest. Keep a few of tier 1 open: with none left, a
+   volunteer whose assistant takes tier 1 alone is dealt nothing (`docs/cutter.md`, "The forecast", `easy_tasks`).
 4. **`hive/backlog.jsonl`**, if the architect plans beyond the first tasks: lines of the tasks file, with `needs`.
 5. **`.github/workflows/hive.yml`**, copied from `examples/project/.github/workflows/hive.yml`, both its `if` lines
    set to `<published>`, and **its forty zeros kept for now**, in both its `uses` lines: nothing runs until a commit is

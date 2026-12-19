@@ -20721,6 +20721,45 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "never a sync before the changes it brings have landed", "Read the doctor's `pin` line before you propose the opening"):
             self.assertIn(said, guide)
 
+    def test_the_architects_page_says_early_whether_the_hive_fits_and_keeps_the_detail_apart(self):
+        """An audit of the architect's pages (main at a59b9e4), and a trial whose architect wanted volunteers to write tests
+        (coverage, mutants) and found late that no judge kind fits: four questions on whether the hive fits, said before
+        anything else, what the hive cannot judge yet among them; the bootstrap's manual out of section 1; the regular
+        work grouped by when it comes; the glossary linked, with the words an architect meets; a default tier and an
+        example charter in the guide."""
+        raw, guide = self.read("docs/architect.md"), self.flat(".claude/skills/bee-architect/SKILL.md")
+        architect = " ".join(raw.split())
+        self.assertIn("**Does the hive fit your project? Four questions, before anything else:**", architect)
+        self.assertIn("work whose result is tests themselves (the coverage they add, the mutants they kill)", architect)
+        self.assertIn("**Work whose result is tests themselves** (volunteers writing tests, judged by the coverage they add or the mutants they "
+                      "kill)", guide)
+        self.assertIn("Each `TASK` line is a draft with no id yet, and the hive loads no task without one", architect)
+        self.assertNotIn("The JSON of a line holds no id", architect)
+        # (the bootstrap's manual near the end, its name kept for the pages that name it; a pointer in section 1)
+        self.assertNotIn("\n### The bootstrap\n", raw)
+        self.assertLess(raw.index("\n## 10. An existing project\n"), raw.index("\n## The bootstrap\n"))
+        self.assertLess(raw.index("\n## The bootstrap\n"), raw.index("\n## On Windows or macOS\n"))
+        one = raw[raw.index("\n## 1. Can a machine judge your progress?\n"):raw.index("\n## 2. A judge\n")]
+        self.assertIn("**The bootstrap.**", one)
+        self.assertIn('(`docs/architect.md`, "The bootstrap")', guide)
+        regular = raw[raw.index("\n## 9. Your regular work\n"):raw.index("\n### Your controller\n")]
+        for said in ("**After each acceptance:**", "**When the doctor, the feed, the cutter or the forecast raise something:**",
+                     "**Before the backlog runs dry:**", "**Now and then, when you choose:**"):
+            self.assertIn(said, regular)
+        # (the glossary, linked, with the words an architect meets)
+        self.assertIn("[glossary.md](glossary.md)", raw)
+        self.assertIn("as `docs/glossary.md` gives each", guide)
+        glossary = self.flat("docs/glossary.md")
+        for said in ("**The doctor's words**", "**The forty zeros**", "**Ruleset**", "**Bypass**", "**`merge.sh`**"):
+            self.assertIn(said, glossary)
+        for word in ("OK", "NOTE", "MISSING", "WRONG", "CANNOT", "DECIDE"):
+            self.assertIn(f"`{word}`", glossary[glossary.index("**The doctor's words**"):glossary.index("**The forty zeros**")])
+        # (a default tier, the code's own, and an example charter)
+        self.assertIn("**A task's `tier`, 1 by default**: a line that names none is of tier 1", guide)
+        self.assertIn('int(tasks[t].get("tier", 1)) <= tier', Path(hive.__file__).read_text(encoding="utf-8"), "a task names no tier: 1")
+        self.assertIn("a task is of tier 1 unless it says otherwise", self.flat("docs/cutter.md"))
+        self.assertIn("   ```markdown\n   # The charter of alice/strRustBee\n", self.read(".claude/skills/bee-architect/SKILL.md"))
+
     def test_the_workflows_read_before_the_launch_line_name_each_files_jobs_or_say_it_does_not_read(self):
         """The guide's loop over `<published>`'s workflows, run on a clone: each file's jobs, by their `name:` or their key,
         and « DOES NOT READ » for one the parser refuses. Here the parser is a stand-in that reads JSON (YAML's subset), as
