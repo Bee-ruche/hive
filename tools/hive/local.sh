@@ -1432,7 +1432,7 @@ egress_up() {
   sweep_left
   GATE_UP=1
   "$DOCKER" run -d --init --rm --name "$EGRESS" --label hive.role=egress --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
-    --cpus 1 --memory 256m --pull never --user 65534:65534 --network bridge -w /tmp "${PROTOCOL_MOUNT[@]}" \
+    --cpus 1 --memory 256m --memory-swap 256m --pull never --user 65534:65534 --network bridge -w /tmp "${PROTOCOL_MOUNT[@]}" \
     "$IMAGE" python3 -I /hive/protocol/tools/hive/egress.py --listen 0.0.0.0 --port "$EGRESS_PORT" >/dev/null 2>&1 \
     && "$DOCKER" network connect "$INNER" "$EGRESS" >/dev/null 2>&1 || die "Docker could not start the hive's gate ($EGRESS)"
   [ -z "$("$DOCKER" port "$EGRESS" 2>/dev/null)" ] || die "the hive's gate has a port published on this machine: nothing is run through it"

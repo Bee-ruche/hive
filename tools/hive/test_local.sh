@@ -771,7 +771,7 @@ check "next: every container the run started runs under an init" eval \
 check "next: every container the run started takes its image from this machine alone (--pull never)" eval \
   '[ "$(grep -c "^run " "$STUB_DIR/calls")" -ge 4 ] && ! grep "^run " "$STUB_DIR/calls" | grep -qv -- " --pull never "'
 check "next: the gate runs under an init, removed once it ends, read-only, unprivileged, its processes bounded, on the default bridge" \
-  grep -q "^run -d --init --rm --name hive-egress-[0-9]*-[0-9]* --label hive.role=egress --label hive.install=[0-9a-f]\{32\} --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --cpus 1 --memory 256m --pull never --user 65534:65534 --network bridge " "$STUB_DIR/calls"
+  grep -q "^run -d --init --rm --name hive-egress-[0-9]*-[0-9]* --label hive.role=egress --label hive.install=[0-9a-f]\{32\} --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --cpus 1 --memory 256m --memory-swap 256m --pull never --user 65534:65534 --network bridge " "$STUB_DIR/calls"
 # The project's needs: fetched by needs-fetch in a container of their own before the tool, when the user accepted them.
 check "next given the digest: needs-fetch first, then the tool" eval \
   'grep -n "^run " "$STUB_DIR/calls" | grep -m1 "hive.role=needs-fetch" | cut -d: -f1 > "$T/fetch-at" && grep -n "^run " "$STUB_DIR/calls" | grep -m1 "hive.role=tool" | cut -d: -f1 > "$T/tool-at" \
