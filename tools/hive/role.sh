@@ -324,7 +324,7 @@ git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive < /dev/null &&
       # signal.yml, page.yml) and any other the « uses: » lines of its published branch name, each a file's name, twenty at
       # most; never the hive's own (its tests, its home page), which no project runs: a simulated trial of 19 December 2026
       # read a change of the hive's tests.yml as workflow-changed)
-      named="$(plain --git-dir="$clone" grep -h -o -i -E 'bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}' refs/heads/published \
+      named="$(plain --git-dir="$clone" grep -h -o -i -E "(^|[^A-Za-z0-9_.-])${HIVE_REPOSITORY//./\\.}/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}" refs/heads/published \
         -- .github/workflows 2> /dev/null | sed 's|^.*/workflows/||; s|@.*$||' | grep -E '^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}\.ya?ml$' | sort -u | head -n 21)"
       # (past twenty, said, never dropped: a workflow left out of the diff would go unread)
       [ "$(printf '%s' "$named" | grep -c .)" -le 20 ] \

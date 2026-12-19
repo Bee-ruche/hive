@@ -40194,6 +40194,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
             (hive_dir / folder).mkdir(parents=True)
         shutil.copy(REGISTRY / "tools/hive/role.sh", hive_dir / "tools/hive/role.sh")
         shutil.copy(REGISTRY / "tools/hive/bounded.sh", hive_dir / "tools/hive/bounded.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", hive_dir / "tools/hive/address")
         (hive_dir / "docs/roles/pin-reader.md").write_text("the pin reader's guide\n")
         workflows = hive_dir / ".github/workflows"
         for name in ("run.yml", "next.yml", "hive.yml", "tests.yml", "home.yml"):
