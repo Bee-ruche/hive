@@ -144,10 +144,12 @@ if [ -z "${HIVE_ROLE_PROJECT:-}" ]; then
   [ -n "${HOME:-}" ] && [ -d "$HOME" ] || refused "HOME is not a folder: cutter.sh cannot tell whether the controller's cutter role runs"
   mark="$HOME/.hive/cutter/$(printf '%s' "$project" | tr 'A-Z' 'a-z' | sed 's#/#__#')/role-running"
   if [ -e "$mark" ] || [ -L "$mark" ]; then
-    running=""
-    [ -f "$mark" ] && [ ! -L "$mark" ] && IFS= read -r running < "$mark"
+    running="" where=""
+    [ -f "$mark" ] && [ ! -L "$mark" ] && { IFS= read -r running; IFS= read -r where; } < "$mark"
+    # (its process gone said by this machine alone, of a mark of this machine's and this bash's: elsewhere its age alone)
     if [ -f "$mark" ] && [ ! -L "$mark" ] && { [ -n "$(find "$mark" -maxdepth 0 -mmin +"$ROLE_MARK_MINUTES" 2> /dev/null)" ] \
-         || { [[ "$running" =~ ^[0-9]{1,10}$ ]] && [[ "$(LC_ALL=C kill -0 "$running" 2>&1)" == *"No such process"* ]]; }; }; then
+         || { [[ "$running" =~ ^[0-9]{1,10}$ ]] && [ "$where" = "where=$(uname -n 2> /dev/null) $BASH" ] \
+              && [[ "$(LC_ALL=C kill -0 "$running" 2>&1)" == *"No such process"* ]]; }; }; then
       rm -f "$mark"
     else
       [[ "$running" =~ ^[0-9]{1,10}$ ]] || refused "the controller's cutter role's mark ($mark) does not read: remove it once no role runs, then run this again"

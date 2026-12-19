@@ -37352,7 +37352,13 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         # (a mark of a role stopped before it took it away: its process gone, or older than a role lasts, whatever process
         # its id now names (taken again after a restart): taken away, and the call goes on)
         old = time.time() - 50 * 60
-        for held, age in (("999999999\n", None), (f"{os.getpid()}\n", old), ("not a number\n", old)):
+        where = f"where={subprocess.run(['uname', '-n'], capture_output=True, text=True).stdout.strip()} {shutil.which('bash')}"
+        # (a process this machine says is gone is read so only of a mark of this machine's and this bash's: another's, fresh, holds)
+        (work.parent / "role-running").write_text("999999999\nwhere=another-machine /bin/bash\n")
+        self.assertIn("the controller's cutter role runs now for this project (process 999999999)",
+                      run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl")).stdout)
+        for held, age in ((f"999999999\n{where}\n", None), (f"{os.getpid()}\n{where}\n", old), ("999999999\nwhere=another-machine /bin/bash\n", old),
+                          ("not a number\n", old)):
             with self.subTest(held=held, age=age):
                 mark = work.parent / "role-running"
                 mark.write_text(held)

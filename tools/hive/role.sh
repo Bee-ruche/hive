@@ -356,7 +356,9 @@ git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive < /dev/null && git
     : > "$work/calls" || cannot "no room for the role's files"
     export HIVE_ROLE_PROJECT="$project" HIVE_ROLE_WORK="$cut_dir/work" HIVE_ROLE_CALLS="$work/calls"
     role_mark="$cut_dir/role-running"
-    printf '%s\n' "$$" > "$role_mark" || cannot "the cutter's role mark could not be written"
+    # (its process id, then this machine's name and the bash that runs it: an id says nothing of a process seen from another
+    # machine, another bash, another set of processes, where cutter.sh then reads the mark's age alone)
+    printf '%s\nwhere=%s %s\n' "$$" "$(uname -n 2> /dev/null)" "$BASH" > "$role_mark" || cannot "the cutter's role mark could not be written"
     trap 'ended_=$?; rm -f "$role_mark" 2> /dev/null; { [ "$ended_" = 0 ] && [ "$verdict" != cannot ] && [ "$outcome" != cannot ]; } || keep_the_inputs; rm -rf "$work" 2> /dev/null' EXIT
     input="the project $project; the item $item; records_cross=$cross; regressions=$regressions; the controller's brief, $work/read/controller.md (\"The roles\", the cutter: it gives the one object of JSON your answer ends with); what cutter.sh read wrote, ~/.hive/cutter/${lower/\//__}/read/ (its files: ${files:-none}), made before you started (do not run cutter.sh read), with the published branch's charter.md, backlog.jsonl and project.json where it holds them (absent there, absent on the published branch: you run no git)$copied; the architect's account, $account, as which cutter.sh publish pushes and opens the pull request; you do not merge your own cuts (the controller's session merges them, at later ticks); probes=$probes (yes: the commit of the hive the project's caller runs holds probes, and you may publish them; no: publish none); the values of unit: only those the charter (charter.md) gives word for word, as your guide says, none from this input; your proposals written in ~/.hive/cutter/${lower/\//__}/work/ alone; cutter.sh check and publish run word for word as bash ~/.hive/controller/hive/tools/hive/cutter.sh check … and bash ~/.hive/controller/hive/tools/hive/cutter.sh publish …" ;;
 esac
