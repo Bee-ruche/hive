@@ -16102,6 +16102,9 @@ DUE_PUBLISH_NO = ("Not controller.sh release (a held commit's): the orders say p
                   "The way: a pull request that sets publish yes in hive/controller.json, once the check's self-test held, which the person merges")
 DUE_SYNC_NO = (" (the orders say publish no: the controller brings nothing in alone, and the person merges it; or the person sets publish yes, "
                "the architect's guide, section 11, step 4)")
+# The words a ready pull request's hint adds where due was given no --account: whose it is, due does not know, and publish.sh,
+# which asks as the routine's account, merges only that account's own (another's: PERSON state=foreign).
+DUE_NO_ACCOUNT = " if the routine's account opened it (due was given no --account: its author is not checked here)"
 
 
 def due_since(value):
@@ -16996,7 +16999,7 @@ def due(out, args, project, repo):
         if state is None:
             continue
         level, what = state
-        hint = {"ready": "green and mergeable, the window open: publish.sh --sha <commit> --merge merges it",
+        hint = {"ready": "green and mergeable, the window open: publish.sh --sha <commit> --merge merges it" + (DUE_NO_ACCOUNT if account is None else ""),
                 "person": "it changes .github/, hive/project.json or hive/controller.json: the person merges it"}.get(what, "the person looks: publish.sh says the same"
                                                                                                  if level == "DUE" else "come back at the next tick")
         if held_back and level == "DUE" and what != "person":
@@ -17050,8 +17053,8 @@ def due(out, args, project, repo):
             if state is not None:
                 level, what = state
                 out.say(level, "sync", [("pr", pull[0]), ("commit", pull[1]), ("state", what)],
-                        ("publish.sh --merge merges it" if what == "ready" else "the person merges it" if what == "person" else
-                         "the person looks" if level == "DUE" else "come back at the next tick")
+                        ("publish.sh --merge merges it" + (DUE_NO_ACCOUNT if account is None else "") if what == "ready" else
+                         "the person merges it" if what == "person" else "the person looks" if level == "DUE" else "come back at the next tick")
                         + (DUE_SYNC_NO if held_back and level == "DUE" and what != "person" else ""),
                         key=f"sync:{pull[0]}:{what}" if level == "DUE" else None)
 

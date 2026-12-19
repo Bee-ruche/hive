@@ -33119,6 +33119,12 @@ class TestWhatIsDue(Base):
         said = [(e[0], e[2]["state"]) for e in self.items(self.due("--account", self.LOGIN.upper())[1]) if e[1] == "publish"]
         self.assertEqual(said, [("DUE", "ready")])
         self.assertEqual([path for path in self.asked if "/actions/runs?head_sha=" in path], [checks_path])
+        # (without --account, whose pull request it is due does not know: its hint promises no merge, and says so)
+        hint = lambda lines: next(line.split(": ", 1)[1] for line in lines if line.startswith("DUE publish "))  # noqa: E731
+        ready = "green and mergeable, the window open: publish.sh --sha <commit> --merge merges it"
+        self.assertEqual(hint(self.due()[1]), ready + hive.DUE_NO_ACCOUNT)
+        self.assertIn("its author is not checked here", hive.DUE_NO_ACCOUNT)
+        self.assertEqual(hint(self.due("--account", self.LOGIN)[1]), ready, "with it, the words the controller's fixtures quote")
         # (and its pull requests alone are the routine's own: one another account opened is the person's to look at, by its number)
         self.assertEqual(self.items(self.due("--account", "someone-else")[1], "DUE"),
                          [("DUE", "publish", {"key": "publish:12:foreign", "pr": "12", "commit": commit, "state": "foreign"})])
@@ -33256,6 +33262,10 @@ class TestWhatIsDue(Base):
         self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "sync", {"key": "sync:5:ready", "pr": "5", "commit": published, "state": "ready"})])
         self.assertEqual(self.items(self.due("--account", self.LOGIN)[1], "DUE"),
                          [("DUE", "sync", {"key": "sync:5:ready", "pr": "5", "commit": published, "state": "ready"})])
+        # (without --account, whose pull request it is due does not know: its hint promises no merge, and says so)
+        hint = lambda lines: next(line.split(": ", 1)[1] for line in lines if line.startswith("DUE sync "))  # noqa: E731
+        self.assertEqual((hint(self.due()[1]), hint(self.due("--account", self.LOGIN)[1])),
+                         ("publish.sh --merge merges it" + hive.DUE_NO_ACCOUNT, "publish.sh --merge merges it"))
         self.assertEqual(self.items(self.due("--account", "someone-else")[1], "DUE"),
                          [("DUE", "sync", {"key": "sync:5:foreign", "pr": "5", "commit": published, "state": "foreign"})],
                          "another account's: the person looks at it, and the routine opens none beside it")

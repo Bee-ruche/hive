@@ -352,7 +352,7 @@ python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone
 config's account): the pull requests it opened are the routine's own, another account's of the routine's branches being
 the person's to look at (`state=foreign`), and the runs it started are a publication's checks. Without it, each pull
 request's own author stands for it, and `publish.sh`, which asks as that account, holds its own pull requests to it
-before any merge.
+before any merge: a `ready` line's hint then says that its author is not checked there, and promises no merge.
 
 With `--daily` (the controller's tick, once a day: [controller.md](controller.md)), it adds the doctor's MISSING and WRONG
 (`DUE doctor`, its whole reading with `--network`), the day's report (`DUE report`) and, every ten acceptances, a new
