@@ -37412,6 +37412,14 @@ class TestTheStandingOrders(unittest.TestCase):
         self.assertEqual(re.findall(r'--method PUT "repos/\$project/pulls/\$([a-z]+)/merge" -f "sha=\$([a-z_]+)"', launch), [("number", "pr_head")])
         self.assertIn('unpause_reads "$pr_head" || halt', launch)
         self.assertIn("/dev/tty", launch)
+        # (merge.sh is the person's own too, in their terminal after their typed yes, each pull request at the head it showed
+        # them; gh pr merge, which no other script runs; no rule of the controller's session names it)
+        by_gh = sorted(path.name for path in (REGISTRY / "tools/hive").glob("*.sh") if re.search(r'"\$gh" pr merge\b', path.read_text()))
+        self.assertEqual(by_gh, ["merge.sh"])
+        merge = (REGISTRY / "tools/hive/merge.sh").read_text()
+        self.assertEqual(len(re.findall(r'"\$gh" pr merge "\$number" --repo "\$project" --merge --match-head-commit "\$head"', merge)), 2)
+        self.assertIn("{ exec 3<> /dev/tty; }", merge)
+        self.assertNotIn("merge.sh", (REGISTRY / "tools/hive/controller-settings.json").read_text())
         repo = Path(tempfile.mkdtemp(prefix="touches-"))
         self.addCleanup(shutil.rmtree, repo, True)
         sh("git", "init", "--quiet", "-b", "main", str(repo), cwd=repo)
@@ -41535,6 +41543,245 @@ class TestThePreflight(unittest.TestCase):
 
 STATUS_NO_WORKFLOW = TestThePreflight.STATUS.replace(", 'workflow'", "")
 STATUS_FAILED = "github.com\n  X Failed to log in to github.com account octo-cat (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n"
+
+
+@unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
+class TestTheMergeScript(unittest.TestCase):
+    """tools/hive/merge.sh (docs/architect.md, "Merging what your AI prepares"): the person's merge of their project's pull
+    requests with one yes typed at their terminal, each at the head it showed, in the order given, plainly, and the next
+    only once the one before it is merged; a head that moved, or a pull request that cannot be merged as it is, stops it.
+    GitHub is a stand-in that keeps the pull requests in a file, answers gh's questions as GitHub's API does (--jq handed
+    to jq) and its gh pr merge as GraphQL's expected head does, and logs each call."""
+
+    P = "Owner/toyBee"
+    A, B, C = "a" * 40, "b" * 40, "c" * 40
+    GH = r'''#!/usr/bin/env python3
+import hashlib, json, os, subprocess, sys
+fake = os.environ["FAKE"]
+place = os.path.join(fake, "github.json")
+state = json.load(open(place))
+args = sys.argv[1:]
+with open(os.path.join(fake, "gh.log"), "a") as log:
+    log.write(json.dumps(args) + "\n")
+CONTROLS = ("reads", "moves_at_read", "moves_at_merge", "refuse", "lags")
+
+def save():
+    with open(place, "w") as f:
+        json.dump(state, f)
+
+def answer(data, jq):
+    save()
+    text = json.dumps(data)
+    if jq is None:
+        print(text)
+        sys.exit(0)
+    done = subprocess.run(["jq", "-r", jq], input=text, capture_output=True, text=True)
+    sys.stderr.write(done.stderr)
+    sys.stdout.write(done.stdout)
+    sys.exit(done.returncode)
+
+if args[:3] == ["api", "--hostname", "github.com"]:
+    rest = args[3:]
+    if len(rest) != 3 or rest[1] != "--jq":
+        sys.exit(5)
+    path, jq = rest[0], rest[2]
+    if path == "user":
+        if not state.get("login"):
+            sys.stderr.write("gh: Bad credentials (HTTP 401)\n")
+            sys.exit(1)
+        answer({"login": state["login"], "id": 7}, jq)
+    prefix = "repos/" + state["repo"] + "/pulls/"
+    if path.startswith(prefix) and path[len(prefix):] in state["pulls"]:
+        pull = state["pulls"][path[len(prefix):]]
+        pull["reads"] = pull.get("reads", 0) + 1
+        moves = pull.get("moves_at_read")
+        if moves and pull["reads"] >= moves[0]:
+            pull["head"]["sha"] = moves[1]
+        if pull.get("lags") and pull["merged"]:  # (a merge GitHub shows a moment later)
+            pull["lags"] -= 1
+            answer({**{key: value for key, value in pull.items() if key not in CONTROLS}, "merged": False, "state": "open"}, jq)
+        answer({key: value for key, value in pull.items() if key not in CONTROLS}, jq)
+    sys.stderr.write("gh: Not Found (HTTP 404)\n")
+    sys.exit(1)
+if args[:2] == ["pr", "merge"] and len(args) >= 3 and args[2] in state["pulls"]:
+    number, rest = args[2], args[3:]
+    pull = state["pulls"][number]
+    if rest[:4] != ["--repo", state["repo"], "--merge", "--match-head-commit"] or len(rest) < 5 or rest[5:] not in ([], ["--delete-branch"]):
+        sys.stderr.write("unexpected arguments\n")
+        sys.exit(9)
+    if pull.get("refuse"):
+        sys.stderr.write(f"X Pull request #{number} is not mergeable: the base branch policy prohibits the merge.\n")
+        sys.exit(1)
+    if pull.get("moves_at_merge"):
+        pull["head"]["sha"] = pull.pop("moves_at_merge")
+    if rest[4] != pull["head"]["sha"] or pull["state"] != "open":
+        save()
+        sys.stderr.write("GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n")
+        sys.exit(1)
+    pull.update(merged=True, state="closed", mergeable_state="unknown",
+                merge_commit_sha=hashlib.sha1(("merge " + number + rest[4]).encode()).hexdigest())
+    if "--delete-branch" in rest:
+        state["deleted"].append(pull["head"]["ref"])
+    save()
+    print(f"Merged pull request #{number}")
+    sys.exit(0)
+sys.exit(4)
+'''
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="merge-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        (self.bin / "gh").write_text(self.GH)
+        os.chmod(self.bin / "gh", 0o755)
+        self.github({"repo": self.P, "login": "octo-cat", "deleted": [], "pulls": {
+            "12": self.pull(12, self.A, "hive-pr/opening", "main", "Open the project to any account"),
+            "13": self.pull(13, self.B, "hive-pr/sync", "hive", "Bring main into hive")}})
+
+    def pull(self, number, head, ref, base, title, **more):
+        return {"number": number, "state": "open", "draft": False, "merged": False, "title": title,
+                "head": {"sha": head, "ref": ref, "repo": {"full_name": self.P}}, "base": {"ref": base}, "commits": 1, "changed_files": 1,
+                "mergeable_state": "clean", "merge_commit_sha": "d" * 40, **more}
+
+    def github(self, state=None):
+        place = self.tmp / "github.json"
+        if state is not None:
+            place.write_text(json.dumps(state))
+        return json.loads(place.read_text())
+
+    def change(self, number, **fields):
+        state = self.github()
+        state["pulls"][str(number)].update(fields)
+        self.github(state)
+
+    def merge(self, *argv, answer="yes\n", tty=True):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.tmp), "FAKE": str(self.tmp), "HIVE_MERGE_PAUSE": "0"}
+        argv = [shutil.which("bash"), str(REGISTRY / "tools/hive/merge.sh"), *argv]
+        if tty:
+            return on_tty(argv, env, answer)
+        ran = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        return ran.returncode, ran.stdout, ran.stderr
+
+    def merges(self):
+        logged = (self.tmp / "gh.log").read_text().splitlines() if (self.tmp / "gh.log").exists() else []
+        return [json.loads(line) for line in logged if json.loads(line)[:2] == ["pr", "merge"]]
+
+    def test_without_a_terminal_or_a_yes_nothing_is_merged(self):
+        code, out, err = self.merge(self.P, "12", "13", tty=False)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("asks the person's own yes, typed at their terminal, and there is none here", err)
+        self.assertIn(f"  1. pull request 12: « Open the project to any account »\n     from hive-pr/opening into main: 1 commit(s), 1 file(s); its "
+                      f"checks passed, mergeable\n     its head: {self.A} (its branch hive-pr/opening deleted once merged)\n", out,
+                      "what it would merge is shown first, each head whole")
+        for answer in ("no\n", "y\n", "YES\n", "\n", "yes please\n"):
+            with self.subTest(answer=answer):
+                code, out, err = self.merge(self.P, "12", answer=answer)
+                self.assertEqual((code, err.strip()), (2, "merge.sh: not confirmed: nothing merged"), out)
+        self.assertEqual(self.merges(), [], "nothing merged")
+        self.assertFalse(self.github()["pulls"]["12"]["merged"])
+
+    def test_one_yes_merges_each_at_the_head_it_showed_in_the_order_given(self):
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("On Owner/toyBee, with the gh of this terminal (signed in as octo-cat), in this order:", out)
+        self.assertIn(f"     its head: {self.B} (its branch hive-pr/sync deleted once merged)", out)
+        self.assertEqual(self.merges(), [["pr", "merge", "12", "--repo", self.P, "--merge", "--match-head-commit", self.A, "--delete-branch"],
+                                         ["pr", "merge", "13", "--repo", self.P, "--merge", "--match-head-commit", self.B, "--delete-branch"]])
+        state = self.github()
+        self.assertEqual((state["pulls"]["12"]["merged"], state["pulls"]["13"]["merged"], state["deleted"]), (True, True, ["hive-pr/opening", "hive-pr/sync"]))
+        self.assertIn(f"MERGED pull request 12 at {self.A}, its merge commit ", out)
+        self.assertTrue(out.rstrip().endswith("Done: 2 pull request(s) merged (12, 13)."), out)
+
+    def test_a_head_that_moved_merges_nothing_after_it(self):
+        # (moved after it was shown, before the yes: nothing merged at all)
+        self.change(13, moves_at_read=[2, self.C])
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn(f"the head of pull request 13 moved since it was shown (now {self.C}): nothing was merged", err)
+        self.assertEqual(self.merges(), [], "the heads are read again before any merge")
+        # (moved at the very merge of the second: GitHub refuses it at its expected head, and the first stays merged)
+        self.setUp()
+        self.change(13, moves_at_merge=self.C)
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("pull request 13 was not merged (gh ended with 1; GitHub's words: GraphQL: Head branch was modified.", err)
+        self.assertIn("merged before this stop: 12; run the same line again once it is mended", err)
+        self.assertEqual([call[2] for call in self.merges()], ["12", "13"])
+        self.assertEqual(self.merges()[1][7], self.B, "the head it showed, never the one it found")
+        self.assertFalse(self.github()["pulls"]["13"]["merged"])
+        # (GitHub refusing the first: the second is not tried)
+        self.setUp()
+        self.change(12, refuse=True)
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("pull request 12 was not merged (gh ended with 1; GitHub's words: X Pull request #12 is not mergeable", err)
+        self.assertEqual([call[2] for call in self.merges()], ["12"], "nothing after it")
+
+    def test_what_cannot_be_merged_as_it_is_stops_it_before_the_question(self):
+        for case, change, said in (
+                ("closed", {"state": "closed"}, "it is closed, and was not merged"),
+                ("a draft", {"draft": True}, "it is a draft, which GitHub merges not"),
+                ("in conflict", {"mergeable_state": "dirty"}, "it is in conflict with hive"),
+                ("a fork's", {"head": {"sha": self.B, "ref": "hive-pr/sync", "repo": {"full_name": "stranger/toyBee"}}},
+                 "its head is a branch of another repository (stranger/toyBee), not of Owner/toyBee"),
+                ("a fork gone", {"head": {"sha": self.B, "ref": "main", "repo": None}}, "its head is a branch of another repository (-)")):
+            with self.subTest(case):
+                self.setUp()
+                self.change(13, **change)
+                code, out, err = self.merge(self.P, "12", "13", tty=False)
+                self.assertEqual((code, err.strip()), (2, "merge.sh: 1 pull request(s) cannot be merged as they are (above): nothing was merged"), out)
+                self.assertIn(f"     NOT MERGEABLE AS IT IS: {said}", out)
+                self.assertNotIn("Type yes", out + err)
+                self.assertEqual(self.merges(), [])
+        for argv, said in (((self.P,), "merge.sh <owner/name> <pull request>"), ((self.P, "12", "12"), "pull request 12 is named twice"),
+                           ((self.P, "#12"), "a pull request is named by its number alone: #12"), ((self.P, "012"), "by its number alone: 012"),
+                           (("Owner/toyBee.git", "12"), "the project as owner/name"), ((self.P, *[str(n) for n in range(1, 12)]), "ten pull requests at most"),
+                           ((self.P, "14"), "pull request 14 could not be read on GitHub: gh: Not Found (HTTP 404)")):
+            with self.subTest(argv=argv):
+                code, out, err = self.merge(*argv, tty=False)
+                self.assertEqual(code, 2, (out, err))
+                self.assertIn(said, err)
+        state = self.github()
+        state["login"] = ""
+        self.github(state)
+        code, out, err = self.merge(self.P, "12", tty=False)
+        self.assertEqual(code, 2)
+        self.assertIn("gh answers as no account here (gh auth status says why): gh: Bad credentials (HTTP 401)", err)
+        self.assertEqual(self.merges(), [])
+
+    def test_what_is_merged_already_is_passed_over_and_the_same_line_does_the_rest(self):
+        self.change(12, merged=True, state="closed")
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("  1. pull request 12: « Open the project to any account »\n     merged already: passed over\n", out)
+        self.assertEqual([call[2] for call in self.merges()], ["13"])
+        code, out, err = self.merge(self.P, "12", "13", tty=False)
+        self.assertEqual((code, out.splitlines()[-1]), (0, "Nothing to merge: each is merged already."), "no question when nothing is left")
+        # (a merge GitHub shows a moment later is read again, and counted once it shows)
+        self.setUp()
+        self.change(12, lags=2)
+        code, out, err = self.merge(self.P, "12")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn(f"MERGED pull request 12 at {self.A}", out)
+
+    def test_only_its_own_branches_under_hive_pr_are_deleted(self):
+        """publish.sh's own pull request bringing the published branch into the hive's has the published branch as its head:
+        merged, never deleted (a trial's merge of such a pull request said « Deleted remote branch main »)."""
+        self.change(13, head={"sha": self.B, "ref": "main", "repo": {"full_name": "owner/TOYBEE"}}, title="Bring main into hive (publish.sh)")
+        code, out, err = self.merge(self.P, "13")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn(f"     its head: {self.B}\n", out)
+        self.assertEqual(self.merges(), [["pr", "merge", "13", "--repo", self.P, "--merge", "--match-head-commit", self.B]])
+        self.assertEqual(self.github()["deleted"], [])
+
+    def test_a_title_is_shown_as_data(self):
+        title = "Open\x1b[2Jthe\nproject‮to all​" + "x" * 200
+        self.change(12, title=title)
+        code, out, err = self.merge(self.P, "12", tty=False)
+        line = next(line for line in out.splitlines() if line.startswith("  1. pull request 12: "))
+        self.assertEqual(line, "  1. pull request 12: « Open?[2Jthe?project?to all?" + "x" * 93 + " »", "its first 120 characters")
+        self.assertNotIn("\x1b", out + err)
 
 
 # The suite split for CI (.github/workflows/tests.yml runs HIVE_TEST_SHARD=i/n, one job each, side by side): every class
