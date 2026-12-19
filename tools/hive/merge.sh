@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The person's merge of their project's pull requests, at the heads shown to them, with one typed yes
-# (.claude/skills/bee-architect/SKILL.md, "The branches you push for your pull requests"; docs/architect.md, "Merging what
-# your AI prepares"):
+# (docs/architect.md, "Merging what your AI prepares";
+# .claude/skills/bee-architect/SKILL.md, "The person's merges: merge.sh, one typed yes"):
 #
 #   merge.sh <owner/name> <pull request> [<pull request>...]      (ten at most, in the order they are to be merged)
 #

@@ -99,7 +99,7 @@ fi
 # The assistants. The bee's session (step 3) needs one with a file reader of its own (it opens a file by its path, with no
 # shell command: docs/local.md, rule 4) that runs shell commands; the controller (step 4) runs Claude Code itself, headless.
 if command -v claude > /dev/null 2>&1; then
-  version="$(bounded 30 claude --version < /dev/null 2> /dev/null | head -n 1 | LC_ALL=C tr -c ' -~' '?' | head -c 80)"
+  version="$(bounded 30 claude --version < /dev/null 2> /dev/null | head -n 1 | tr -d '\r\n' | LC_ALL=C tr -c ' -~' '?' | head -c 80)"
   if [ -n "$version" ]; then
     say OK "claude (Claude Code) answers here ($version): it has a file reader and runs shell commands, as your bee's session (step 3) needs, and the controller (step 4) runs it headless (claude -p)"
   else

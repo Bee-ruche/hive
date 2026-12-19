@@ -20480,14 +20480,30 @@ class TestTheArchitectsGuide(unittest.TestCase):
         for said in ("Every pull request you open, whatever it changes", "the tasks or the backlog, a revert",
                      "**Never open a pull request whose head is `<published>` or `<branch>` itself**",
                      "push `hive-pr/sync` at `<published>`'s tip and open the pull request from it",
-                     "their command is the one below without `--delete-branch`", "`--delete-branch` for a `hive-pr/…` head alone",
+                     "they merge it as below, alone in its line, and `merge.sh` deletes no head but a `hive-pr/…` one",
+                     "`--delete-branch` for a `hive-pr/…` head alone",
                      "The doctor reads the rulesets with `--network` alone: run it so before your first such push of a session, a project "
-                     "resumed included", "**Two to merge in an order**", "the merges chained with `&&` in that order, each with its own head",
-                     "Windows PowerShell 5.1 does not read `&&`", "by a pull request on `<published>` from `hive-pr/backlog`",
-                     "(`hive-pr/sync`, never `<published>` itself as the head"):
+                     "resumed included", "**Two or more to merge in an order**", "their numbers in that order in one line",
+                     "by a pull request on `<published>` from `hive-pr/backlog`", "(`hive-pr/sync`, never `<published>` itself as the head"):
             self.assertIn(said, guide)
         self.assertIn("land them by a pull request from a branch `hive-pr/backlog` (never `<published>` or the hive's branch as its head)",
                       self.flat("docs/architect.md"))
+        # (Simulated trial of 18 December 2026: seven heads of forty digits copied by hand, one command cut at the screen's edge.
+        # The person's merges are merge.sh lines, for their own terminal: it shows each head and asks their typed yes.)
+        line = "bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n> [<m> …]"
+        self.assertIn(f"```bash\n{line}\n```", self.read(".claude/skills/bee-architect/SKILL.md"))
+        for said in ("**The person's merges: `merge.sh`, one typed yes.**", "it asks their yes typed there: never with `!`",
+                     "The person copies no commit's id", "a head that moved since you showed its diff is shown again before any merge",
+                     "command that asks a typed yes (`launch.sh`, `settings.sh`, `controller.sh set`, `merge.sh`) is never given with `!`",
+                     "give the person its merge, for their own terminal (`bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n>`",
+                     "give the architect the one line that merges it, for their own terminal, `bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n>`"):
+            self.assertIn(said, guide)
+        self.assertNotIn("! gh pr merge", guide, "no merge of the person's typed with ! in the session")
+        self.assertNotIn("(`gh auth setup-git`, a merge)", guide)
+        architect = self.flat("docs/architect.md")
+        self.assertIn("### Merging what your AI prepares", self.read("docs/architect.md"))
+        self.assertIn("bash ~/.hive/architect/tools/hive/merge.sh <owner/project> <number> [<number> …]", architect)
+        self.assertIn('docs/architect.md, "Merging what your AI prepares"', " ".join(self.read("tools/hive/merge.sh").split()))
         self.assertIn("hive-pr/sync made at $published's tip, never from $published itself", self.read("tools/hive/launch.sh"))
         self.assertIn("open_pull number sync \"$published\" \"$hive\"", self.read("tools/hive/publish.sh"),
                       "publish.sh's own pull request from the published branch, the one the guide names")
@@ -20605,8 +20621,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("a package added to the recipe's own `apt-get update && apt-get install -y --no-install-recommends …` step (`gcc libc6-dev` "
                       "for C;", guide)
         self.assertIn("never `hive/…` or `.github`, which the check refuses, `CANNOT same-paths`", guide)
-        self.assertIn("**Whom the age floor holds, said before the opening's « oui ».**", guide)
-        self.assertIn("`members.trusted` need not name it", guide)
+        self.assertIn("**Whom the age floor holds, and the owner's own bee, said before the opening's « oui ».**", guide)
+        self.assertIn("is held by no floor, wait or day's count while `members.only` lists the members and names it", guide)
 
     def test_what_two_simulated_amateurs_met_on_18_december_is_said_before_it_is_met(self):
         """Two simulated journeys of 18 December 2026: a judge check's workflow that did not parse, its job named otherwise
@@ -20631,6 +20647,78 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("controller.sh digest $project)", tool)
         hive_yml = self.read("examples/project/.github/workflows/hive.yml")
         self.assertIn("next_minutes", hive_yml, "the figure the guide sends to")
+
+    def test_what_a_trial_with_codex_as_the_architects_ai_met_is_said_at_step_1(self):
+        """A simulated trial of 18 December 2026, Codex CLI as the architect's AI (sds): its bee stopped for want of a file
+        reader, the controller ran Claude Code's claude -p unsaid, the owner learnt at the opening that their own bee would
+        end, the hive's LICENSE landed in .github/workflows/ and stopped the launch, waits came unannounced, seventeen
+        approval prompts, a models list of the architect's model alone, and a pin and a sync more to merge by hand. Each is
+        said at step 1, or where it comes, and each figure the guide gives is the code's."""
+        guide, architect = self.flat(".claude/skills/bee-architect/SKILL.md"), self.flat("docs/architect.md")
+        # Which assistants fit: a file reader and shell commands; the controller runs Claude Code itself.
+        for said in ("**Announced at step 1: which assistants fit.**", "a file reader of its own, a tool that opens a file by its full path with no "
+                     "shell command, that also runs shell commands", "**The controller (step 4) runs Claude Code itself**",
+                     "its session and its roles are `claude -p`, with Claude Code's own permission flags",
+                     "their bee's session and the controller need Claude Code", "never use an assistant you find on the machine without saying so",
+                     "Four things are said in it whatever its length", "with `--controller`, once the person means to run the controller, a missing "
+                     "`claude` is MISSING", "`bash ~/.hive/architect/tools/hive/preflight.sh --controller` says MISSING where `claude` is not here"):
+            self.assertIn(said, guide)
+        self.assertIn("**Which assistants fit.**", architect)
+        self.assertIn("an assistant with a file reader of its own that runs shell commands", self.flat("tools/hive/preflight.sh"))
+        self.assertIn("--controller) controller=1 ;;", self.read("tools/hive/preflight.sh"))
+        run, role = self.read("tools/hive/controller-run.sh"), self.read("tools/hive/role.sh")
+        self.assertIn('exec "$ai" -p "$prompt" --settings "$settings" --setting-sources local --permission-mode dontAsk', run, "Claude Code's own flags")
+        self.assertIn('ai="claude"', role)
+        self.assertIn("with no file reader, stop and tell your owner", self.flat("docs/local.md"), "the bee's card, rule 4")
+        # Opening to any account ends the owner's own bee: said before it is decided, never promised after.
+        for said in ("**Announced at step 1: opening ends the owner's own bee.**", "Never promise the owner's bee for after an opening to any account",
+                     "a project opened to any account reads no work of its owner's own bee (invited people keep it)",
+                     "**opened to any account, a project reads no work of its owner's own bee**",
+                     "Opened to any account** (`members.only` null), the project reads none of those branches"):
+            self.assertIn(said, guide)
+        self.assertNotIn("is never refused so once the doctor says `OK members-owner`", guide)
+        self.assertIn("**So the owner's account stops working as the project's bee once the project opens to any account**", self.flat("docs/protocol.md"))
+        self.assertIn("**Only while your project lists its members.**", self.flat("docs/join.md"))
+        self.assertIn("**Opening to any account ends your own bee**", architect)
+        self.assertIn('if config["members"]["only"]:', Path(hive.__file__).read_text(encoding="utf-8"), "the run reads hive-own/ only so")
+        # The project's licence, asked; the hive's never copied; .github/workflows/ for workflows alone.
+        for said in ("**Asked at step 1: the project's licence.**", "**never copy it into the project**",
+                     "ask **under which licence the project is published**", "`.github/workflows/` holds workflow files alone"):
+            self.assertIn(said, guide)
+        self.assertNotIn("which binds no project beyond the copies it makes of the hive's files", guide, "the sentence that led to the copy")
+        self.assertIn("**under which licence do you publish it?**", architect)
+        self.assertTrue(hive.WORKFLOW_ENTRY.fullmatch(".github/workflows/hive.yml") and not hive.WORKFLOW_ENTRY.fullmatch(".github/workflows/LICENSE"))
+        # The waits, each figure the code's own.
+        launch, example = self.read("tools/hive/launch.sh"), self.read("examples/project/.github/workflows/hive.yml")
+        self.assertIn('PAUSE="${HIVE_LAUNCH_PAUSE:-20}" WAIT="${HIVE_LAUNCH_WAIT:-1800}"', launch)
+        self.assertIn("four waits of 30 minutes at most (the judge check on `<published>`, the pause's pull request, the check once it is merged, the "
+                      "first run), each read every 20 seconds", guide)
+        self.assertIn("next_minutes: 20", example)
+        self.assertIn('- cron: "17,37,57 * * * *"', example)
+        self.assertIn("(the caller's `hive.yml`: 20 in the example), and otherwise at the minutes of its `cron:` line (17, 37 and 57 in the example)", guide)
+        self.assertIn("up to 90 minutes each time", self.flat("docs/local.md"))
+        self.assertIn("if [ -n \"$GO_WAIT\" ]; then sleep 300; fi", self.read("tools/hive/local.sh"), "the bee's look, every five minutes")
+        self.assertIn("each of the bee's two waits 90 minutes at most in its own session, which looks every five minutes by itself", guide)
+        self.assertRegex(self.read("tools/hive/controller-run.sh"), r"(?m)^SESSION_SECONDS=2700 ")
+        self.assertIn("A session the tick wakes lasts 45 minutes at most", guide)
+        self.assertIn("half-way between the project's runs", self.flat("tools/hive/controller.sh"))
+        for said in ("**How long each wait lasts: the code's own cadences.**", "at minutes `controller.sh set` chose between the project's runs",
+                     "two or three ticks from the acceptance to its publication (40 to 60 minutes at a pace of 20)",
+                     "« les 40 à 60 prochaines minutes ne vous demandent rien »"):
+            self.assertIn(said, guide)
+        self.assertIn("### How long each wait lasts", self.read("docs/architect.md"))
+        # Working folders, offered; the session still starts outside the clone.
+        for said in ("**Working folders, offered at step 1.**", "`claude --add-dir ~/.hive --add-dir <CLONE>`",
+                     "never a flag or a setting that skips the tool's approvals or its sandbox", "**The session starts outside the clone**"):
+            self.assertIn(said, guide)
+        self.assertIn("**Its working folders.**", architect)
+        # models: the common assistants', from the hive's own example list, not the architect's alone.
+        self.assertIn("**`models`, by default the common assistants' and not only yours**", guide)
+        self.assertIn("claude-opus-5-5", json.loads(self.read("examples/project/hive/project.json"))["models"])
+        # Pins and syncs, announced where they come and grouped in one line.
+        for said in ("**Pins and syncs, announced and grouped.**", "Never one pull request for two decisions",
+                     "never a sync before the changes it brings have landed", "Read the doctor's `pin` line before you propose the opening"):
+            self.assertIn(said, guide)
 
     def test_the_workflows_read_before_the_launch_line_name_each_files_jobs_or_say_it_does_not_read(self):
         """The guide's loop over `<published>`'s workflows, run on a clone: each file's jobs, by their `name:` or their key,
