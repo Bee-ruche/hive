@@ -511,7 +511,9 @@ and each later one doubles it. A copy of refused work on the same task (`copied`
 grace: two hours, doubled at each such ending counted before it. Endings more than seven days before one are not
 counted for it, nor anything before the member's last accepted candidate; a wait, once counted, never changes; and an
 acceptance clears every wait, and nothing else does. So an account that takes tasks and leaves them, or sends what is
-refused before the judge, waits longer and longer, and one honest mistake costs no more than a judged refusal. The
+refused before the judge, waits longer and longer while such endings pile up within seven days (once the oldest of
+them are more than seven days old, the count is smaller again), and one honest mistake costs no more than a judged
+refusal. The
 grace rations no rule but the wait: the judge, the copy rule, the forbidden forms and the sandbox hold every
 candidate from its first try.
 
@@ -522,8 +524,9 @@ held; an account with an acceptance keeps the project's grace. It is read from t
 instant and from the lines dated at or before it: every step that reads the ledger agrees, an older ledger reads the
 same, and no file keeps it. The tally gives it (`grace_tightened`: since when, until when), `hive.py due` says it once
 (`grace`, keyed on the instant it began), the doctor gives a NOTE while it holds (`members-grace`), and the project's
-page a sentence that names no account. A project turns it off with `members.grace_tightening: false`; both keys need
-a pin that reads them (the doctor's `members-grace` says WRONG otherwise).
+page a sentence that names no account. A project turns it off with `members.grace_tightening: false`, and one whose
+grace is 0 or 1 has nothing to tighten; both keys need a pin that reads them (the doctor's `members-grace` says WRONG
+otherwise).
 
 So an account holds at most one task at a time, chosen by the hive, and one that takes tasks and leaves them is
 dealt fewer and fewer.
@@ -1486,7 +1489,9 @@ cannot measure on the judge's data.
   `per_guardian` and `active_days`: the most active members the project takes, and how many one guardian covers,
   each a whole number of 1 or more, and for how many days after an accepted candidate a member stays active, 30
   unless the file says otherwise; a file with neither `most_active` nor `per_guardian` sets no bound, one with both
-  takes the smaller, and one that sets `per_guardian` without naming a guardian does not load), how long a deal lasts
+  takes the smaller, and one that sets `per_guardian` without naming a guardian does not load; `grace`, how many
+  deals given back, run out or refused before the judge cost the first wait alone, 3 unless the file says otherwise,
+  and `grace_tightening`, true unless the file says false: "How tasks are dealt"), how long a deal lasts
   (`deal_hours`, `grace_hours`) and the first wait (`backoff_hours`: an hour at least, or none at all, `0`, for a
   project whose file names one account alone: a file that names a second one with that setting does not load),
   the models it keeps statistics for, the

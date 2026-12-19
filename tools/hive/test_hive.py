@@ -7964,12 +7964,12 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"WITHDRAWN",
     rf"RELEASED {COMMIT}",
     r"THEN: stop here\. The hive ends the deal at its next run \(about an hour\), then deals you nothing for [0-9]+ hour\(s\) at least "
-    r"\(more after over 3 releases, refusals before the judge or deals run out in 7 days, since your last acceptance: hive\.py next says until when\), as after a "
+    r"\(more past your grace of releases, refusals before the judge and deals run out in 7 days since your last acceptance: hive\.py next says until when\), as after a "
     r"refused candidate\. Once that wait is over, the next run of this worker asks again \(next says ASK\)",
     r"THEN: stop here, and ask for no task: this machine cannot run the project's sandbox\. The hive ends the deal at its next run \(about "
     r"an hour\)\. Tell the user, and ask again only from a machine that runs it",
     r"THEN: stop here, and tell the user which task your assistant would not do\. The hive ends the deal at its next run \(about an hour\), then "
-    r"deals you nothing for [0-9]+ hour\(s\) at least \(more after over 3 releases, refusals before the judge or deals run out in 7 days, since your last "
+    r"deals you nothing for [0-9]+ hour\(s\) at least \(more past your grace of releases, refusals before the judge and deals run out in 7 days since your last "
     r"acceptance: hive\.py next says until when\); this makes no task stuck\. Once that wait is over, the next run of this worker asks again "
     r"\(next says ASK\): another task may suit your assistant",
     r"REFUSED \([a-z_]+\): [ -~]+ \{.*\}",
@@ -23173,6 +23173,8 @@ class TestTheGraceTightening(unittest.TestCase):
         self.assertEqual(self.wait(ledger, 25, "11:30:01", "19"), self.at("13:30:00", "19"), "after its end, the grace again: two hours")
         off = {**self.CONFIG, "members": {"grace_tightening": False}}
         self.assertEqual((ledger.grace_spans(off), hive.grace_tightened(lines, hive.parse_iso(self.at("11:00:00")), off)), ([], None))
+        self.assertEqual([bool(ledger.grace_spans({**self.CONFIG, "members": {"grace": grace}})) for grace in (0, 1, 2, 10)], [False, False, True, True],
+                         "a grace of 0 or 1 has nothing to tighten: nothing is said of it")
         self.assertEqual([hive.tally(self.TASKS, lines, hive.parse_iso(self.at("11:00:00")), config=config)["grace_tightened"]
                           for config in (self.CONFIG, off, None)],
                          [{"since": self.at("10:30:00"), "until": self.at("10:30:00", "19")}, None, None],
@@ -23334,7 +23336,7 @@ class TestGivingADealBack(Volunteer):
         given = self.fork_branch("hive/release/toy-0001")
         self.assertEqual((code, self.spoken(text)), (0, [f"RELEASED {given}",
                          "THEN: stop here. The hive ends the deal at its next run (about an hour), then deals you nothing for 2 hour(s) at least "
-                         "(more after over 3 releases, refusals before the judge or deals run out in 7 days, since your last acceptance: hive.py next says until when), "
+                         "(more past your grace of releases, refusals before the judge and deals run out in 7 days since your last acceptance: hive.py next says until when), "
                          "as after a refused candidate. Once that wait is over, the next run of this worker asks again (next says ASK)"]), self.err)
         raw = sh("git", "cat-file", "commit", given, cwd=self.alice.bare).stdout
         self.assertNotIn("\nparent ", raw)
@@ -23388,7 +23390,7 @@ class TestGivingADealBack(Volunteer):
         code, text = self.release("toy-0001", dealt, "assistant_refused")
         self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here, and tell the user which task your assistant would not do. The hive "
                                                             "ends the deal at its next run (about an hour), then deals you nothing for 2 hour(s) at least (more "
-                                                            "after over 3 releases, refusals before the judge or deals run out in 7 days, since your last acceptance: "
+                                                            "past your grace of releases, refusals before the judge and deals run out in 7 days since your last acceptance: "
                                                             "hive.py next says until when); "
                                                             "this makes no task stuck. Once that wait is over, the next run of this worker "
                                                             "asks again (next says ASK): another task may suit your assistant"), self.err)

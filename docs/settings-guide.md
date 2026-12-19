@@ -180,7 +180,7 @@ merges; the controller's config is on the architect's machine, changed with `con
 - **Where it is explained:** [protocol.md](protocol.md), "How tasks are dealt" (what ends a deal, and what it costs its member).
 
 ### `members.grace_tightening`
-- **What it does:** `true`: once, within 24 hours, three accounts with no acceptance on the project (none the file trusts) each ended two deals in one of the ways `members.grace` counts, the grace of every account with no acceptance is `0` for seven days from the last instant that held; accounts with an acceptance keep the project's grace. It is read from the ledger alone, at each ending's own instant: `hive.py due` says it once (`grace`), the doctor gives a NOTE (`members-grace`) and the project's page a sentence while it holds.
+- **What it does:** `true`: once, within 24 hours, three accounts with no acceptance on the project (none the file trusts) each ended two deals in one of the ways `members.grace` counts, the grace of every account with no acceptance is `0` for seven days from the last instant that held; accounts with an acceptance keep the project's grace. It is read from the ledger alone, at each ending's own instant: `hive.py due` says it once (`grace`), the doctor gives a NOTE (`members-grace`) and the project's page a sentence while it holds. A project whose `members.grace` is 0 or 1 has nothing to tighten.
 - **Default:** `true`. No preset sets it.
 - **How the bootstrap chooses it:** no rule: the architect's choice.
 - **When to change it:** Set it to `false` for a project whose newcomers arrive in groups that stumble together (a class, a workshop), where the architect watches them; keep `true` on a project open to any account.

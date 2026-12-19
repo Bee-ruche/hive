@@ -6116,11 +6116,12 @@ def grace_of(config):
 
 def tightening_settings(config):
     """What the tightening of the grace reads of a project's settings (grace_spans): (whether it is on,
-    members.grace_tightening; whether the file trusts every member, members.all_trusted; the accounts it trusts by
-    number, members.trusted). A configuration made otherwise than by the loader has the defaults."""
+    members.grace_tightening, and has a grace to tighten, members.grace above 1; whether the file trusts every member,
+    members.all_trusted; the accounts it trusts by number, members.trusted). A configuration made otherwise than by the
+    loader has the defaults."""
     members = config.get("members") if isinstance(config, dict) else None
     members = members if isinstance(members, dict) else {}
-    return (members.get("grace_tightening", True) is True, members.get("all_trusted") is True,
+    return (members.get("grace_tightening", True) is True and grace_of(config) > 1, members.get("all_trusted") is True,
             tuple(sorted({account for account in members.get("trusted") or () if type(account) is int})))
 
 
@@ -6152,8 +6153,8 @@ def grace_spans(lines, config):
     until TIGHTEN_DAYS after it. Spans that meet are one: from the
     first such instant to TIGHTEN_DAYS after the last. Whether it holds at an instant reads only the lines dated at or
     before it: the same on any ledger that holds them, an older one included, at every step that reads the ledger, and
-    kept in no file. No span at all for a project that turns it off (members.grace_tightening false), or that trusts
-    every member (no wait holds any of them)."""
+    kept in no file. No span at all for a project that turns it off (members.grace_tightening false), whose grace is 0
+    or 1 already (nothing to tighten), or that trusts every member (no wait holds any of them)."""
     on, everyone, trusted = tightening_settings(config)
     if not on or everyone:
         return []
@@ -23109,8 +23110,8 @@ def cmd_release(args):
         print(f"RELEASED {commit}")
     trusted = worker_trust(config, getattr(args, "account", None))[0] != "unknown"  # (no wait: unguarded)
     waits = "and deals you again at its next run (the project trusts you: no wait)" if trusted else (
-        f"then deals you nothing for {config['backoff_hours']} hour(s) at least (more after over {max(1, grace_of(config))} releases, refusals "
-        f"before the judge or deals run out in {ESCALATION_DAYS} days, since your last acceptance: hive.py next says until when)")
+        f"then deals you nothing for {config['backoff_hours']} hour(s) at least (more past your grace of releases, refusals before the judge "
+        f"and deals run out in {ESCALATION_DAYS} days since your last acceptance: hive.py next says until when)")
     if args.because == "cannot_run":
         print("THEN: stop here, and ask for no task: this machine cannot run the project's sandbox. The hive ends the deal at its next "
               "run (about an hour). Tell the user, and ask again only from a machine that runs it")
