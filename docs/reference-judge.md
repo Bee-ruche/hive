@@ -182,6 +182,12 @@ text, and it has 60 seconds on the judge's host for a candidate's files (`refere
 past them, the candidate is refused. The other images have no such rule: their units are in the reference's
 language, and what a project shares there (drivers, headers) is the project's to mean.
 
+**For the architect who writes the skeleton: its macros.** The rule reads a unit's files, never the skeleton, and a unit
+may call the skeleton's macros. So a skeleton's macros never place a caller's tokens where a macro name or a `!` goes,
+and never re-emit them as items or statements (`$($t)*`, or a `$name:ident` followed by `!`): a unit could then put a
+refused call together through them. A skeleton macro that only forwards to a fixed macro, as tcpdump's `nd_print!` does
+into `format_args!`, the caller's tokens staying its arguments, is fine.
+
 ## What the project's programs are given
 
 | Program | Container sees | Asked |
