@@ -95,7 +95,9 @@ Have each of these before any step. The sections below say each in full.
   What happens to those you keep, and why one that drives your computer stops it: "On a machine of yours, through
   Docker", step 4.
 - **An empty folder to open your assistant in**, such as `hive-desk` in your home folder, on your own machine.
-- **About a gigabyte of disk**, and several minutes, for the first build through Docker.
+- **About a gigabyte of disk**, and several minutes, for the first build through Docker. A project's own build may
+  take up to 8 GiB of the disk that holds Docker's images, and must leave 1 GiB free there: the launcher stops it
+  past either.
 - **Time:** the session stays open while your assistant waits, up to 90 minutes each time.
 - **Your plan's usage settings checked** ("What it costs you and what it cannot touch").
 
@@ -242,7 +244,8 @@ git pushes as: it reads the credential your git already holds for github.com and
 machine and never in a container. Your assistant tells you which account that is. Then it checks the machine with
 the launcher (`local.sh check`) and makes the clone of your fork
 (`local.sh clone`, at `~/.hive/work/<your-login>/<fork>`). From then on, every command of the hive runs through
-the launcher. The first run builds two images (several minutes, about a gigabyte of disk), the project's with
+the launcher. The first run builds two images (several minutes, about a gigabyte of disk; a project's own build is
+stopped past 8 GiB of Docker's disk, or with less than 1 GiB left free there), the project's with
 network access. The pushes sign in with
 the credential your git already holds (with none, the launcher stops first, and your assistant helps you connect your
 account): they open no sign-in window.

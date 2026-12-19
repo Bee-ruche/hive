@@ -177,8 +177,13 @@ sha256() {  # of a file, or of the standard input with no file
 }
 
 within() {  # <seconds> <input file> <command…>: the command, its memory bounded where the system allows, killed past its time
-  local seconds="$1" input="$2" pid dog code
+  # With WITHIN_DISK, the name of a function that prints the kibibytes free on the disk the command writes to: killed too
+  # once it has taken more than SANDBOX_WRITE_KB of that disk since it started, or left less than SANDBOX_FREE_KB free
+  # (looked at every SANDBOX_LOOK seconds, as disk_watch looks at the sandbox's), « <first> <then> » written to DISK_PAST
+  # first (disk_past). A disk whose room cannot be read is not watched.
+  local seconds="$1" input="$2" pid dog code guard="" first="" measure="${WITHIN_DISK:-}" WITHIN_DISK="" i=0
   shift 2
+  [ -z "$measure" ] || { first=$("$measure"); [[ $first =~ ^[0-9]+$ ]] || first=""; }
   ( [ -z "$GIT_MEMORY_KB" ] || ulimit -v "$GIT_MEMORY_KB" 2>/dev/null; exec "$@" ) < "$input" &
   pid=$!
   # The watchdog holds none of the command's outputs (a reader of them would wait for it), and takes its sleep away with
@@ -186,11 +191,37 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
   ( sleeping=""; trap '[ -z "$sleeping" ] || kill "$sleeping" 2>/dev/null; exit 0' TERM
     sleep "$seconds" & sleeping=$!; wait "$sleeping"; kill "$pid" 2>/dev/null ) < /dev/null > /dev/null 2>&1 &
   dog=$!
+  # (The disk's watcher, as the watchdog; stopped as stop_disk_watch stops the sandbox's: a look at the disk takes its
+  # stop once it ends, so past STOP_SECONDS it is killed outright. Left by a launcher killed with no trap run, it ends
+  # with the command, or with its time.)
+  if [ -n "$first" ]; then
+    ( sleeping=""; trap '[ -z "$sleeping" ] || kill "$sleeping" 2>/dev/null; exit 0' TERM
+      began=$SECONDS
+      while kill -0 "$pid" 2>/dev/null && [ $((SECONDS - began)) -lt "$seconds" ]; do
+        sleep "$SANDBOX_LOOK" & sleeping=$!; wait "$sleeping"; sleeping=""
+        now=$("$measure")
+        [[ $now =~ ^[0-9]+$ ]] || continue
+        if [ $((first - now)) -gt "$SANDBOX_WRITE_KB" ] || [ "$now" -lt "$SANDBOX_FREE_KB" ]; then
+          printf '%s %s\n' "$first" "$now" > "$DISK_PAST"; kill "$pid" 2>/dev/null; exit 0
+        fi
+      done ) < /dev/null > /dev/null 2>&1 &
+    guard=$!
+  fi
   wait "$pid"
   code=$?
   kill "$dog" 2>/dev/null
   wait "$dog" 2>/dev/null
+  if [ -n "$guard" ]; then
+    kill "$guard" 2>/dev/null
+    while kill -0 "$guard" 2>/dev/null && [ "$i" -lt $((STOP_SECONDS * 10)) ]; do sleep 0.1; i=$((i + 1)); done
+    kill -9 "$guard" 2>/dev/null
+    wait "$guard" 2>/dev/null
+  fi
   return "$code"
+}
+DISK_PAST=""  # what a disk's watcher of within found (« <first> <then> » past its bound), a file of this run's own: disk_past
+disk_past() {  # DISK_PAST made, or emptied, before a command within watches the disk of
+  if [ -z "$DISK_PAST" ]; then DISK_PAST=$(mktemp "$HIVE/.disk.XXXXXX") || die "no room under $HIVE"; else : > "$DISK_PAST" || die "no room under $HIVE"; fi
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -565,6 +596,7 @@ PUSHED_NOW="" GATE_UP="" EMPTY_ON_EXIT="" COPY="" LOCKED="" FETCHER="" SANDBOXIN
 SAME="" ASIDE_LINES="" PUT_BACK_PENDING="" LEAVE_MODE=tip KEPT="" STAGE="" RECORD_COPY="" TIP=""
 SANDBOX_DISK="" DISK_FILE="" OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE="" CODE_FILE="" CUT_FILE=""  # (the sandbox's output and disk: close_output, disk_watch)
 BUILDER_LOCKED=""  # (the lock all projects share over their builder: builder_lock)
+DISK_WATCHER=""  # (the container Docker's disk is read through while a project's image is built: docker_free)
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
 leave() {
   # The tip's files named as an agent's instructions, put back for a command that then ended before they were set aside
@@ -609,7 +641,8 @@ leave() {
   [ -z "$SAID" ] || rm -f "$SAID"
   [ -z "$LOCKED" ] || rm -rf "$LOCK"
   [ -z "$BUILDER_LOCKED" ] || rm -rf "$BUILDER_LOCK"
-  rm -f ${BUILD_FILE:+"$BUILD_FILE"} ${BUILD_OUT:+"$BUILD_OUT"} ${BUILD_KEPT:+"$BUILD_KEPT"}
+  rm -f ${BUILD_FILE:+"$BUILD_FILE"} ${BUILD_OUT:+"$BUILD_OUT"} ${BUILD_KEPT:+"$BUILD_KEPT"} ${DISK_PAST:+"$DISK_PAST"}
+  [ -z "$DISK_WATCHER" ] || "$DOCKER" rm -f "$DISK_WATCHER" >/dev/null 2>&1
   rm -rf ${LOGIN_ASK:+"$LOGIN_ASK"} ${LOGIN_ANSWER:+"$LOGIN_ANSWER"}
 }
 trap leave EXIT
@@ -632,7 +665,7 @@ esac
 # login nor repository is, so that a project's own lock, whatever its name, is never one of them; never a link; a
 # launcher running now has younger ones).
 find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.*' -o -name '.links.*' -o -name '.aside.*' -o -name '.same.*' \
-  -o -name '.out.*' -o -name '.needs.*' -o -name '.kept.*' -o -name '.record.*' -o -name '.token.*' \) -mtime +0 -exec rm -f {} + 2>/dev/null
+  -o -name '.out.*' -o -name '.needs.*' -o -name '.kept.*' -o -name '.record.*' -o -name '.token.*' -o -name '.disk.*' \) -mtime +0 -exec rm -f {} + 2>/dev/null
 find "$HIVE_REAL/push" -mindepth 1 -maxdepth 1 -type d \( -name '.copy.*' -o -name '.context.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 1 -maxdepth 2 -type d -name '+*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/docker-config" ] || find "$HIVE_REAL/docker-config" -maxdepth 1 -type f -name '.config.*' -mtime +0 -exec rm -f {} + 2>/dev/null
@@ -784,20 +817,29 @@ DOCKERFILE_ID=$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(h
 IMAGE="hive-tool:$DOCKERFILE_ID"
 BUILD_OUT="" BUILD_KEPT=""  # the build's temporaries, removed as the launcher leaves, whatever happened
 BUILD_ENV=()  # what a build runs with beyond the caller's environment (a project's build: build_settings)
+BUILD_DISK=""  # a project's own build: the function that reads the room free on Docker's disk (docker_free)
 build_or_say() {  # <log's name> <what is built> <its standard input> <docker build's words…>: the build (BuildKit, its
   # output plain), bounded in time (BUILD_SECONDS: past it, the client is stopped, and BuildKit drops the build with
   # it), its output kept aside, 16 MB at most (a project's own build is the project's text); on a failure, its last 30
   # lines, 4000 bytes at most and of printable ASCII alone (tabs and line ends kept, no escape, no bidi mark), in
   # ~/.hive/<log's name>, put in place by a rename (a link planted there is replaced, never written through), and one
   # line that says where they are, never a guess.
+  # A project's own build (BUILD_DISK) is bounded on the disk that holds Docker's images too, as a command in the sandbox
+  # is on the clone's: past SANDBOX_WRITE_KB taken of it, or below SANDBOX_FREE_KB left free (within), the client is
+  # stopped, BuildKit drops the build with it, and one line says so.
   local name="$1" what="$2" input="$3" code unanswered
   shift 3
   rm -f "$HIVE/$name"  # (an earlier build's log is never taken for this one's)
   BUILD_OUT=$(mktemp "$HIVE/.build.XXXXXX") || die "no room under $HIVE"
+  [ -z "$BUILD_DISK" ] || disk_past
   # (Not bounded in memory: docker's client may reserve more address space than git does.)
-  GIT_MEMORY_KB="" within "$BUILD_SECONDS" "$input" env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} DOCKER_BUILDKIT=1 BUILDKIT_PROGRESS=plain \
+  GIT_MEMORY_KB="" WITHIN_DISK="$BUILD_DISK" within "$BUILD_SECONDS" "$input" env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} DOCKER_BUILDKIT=1 BUILDKIT_PROGRESS=plain \
     "$DOCKER" build --progress=plain "$@" 2>&1 | head -c 16000000 > "$BUILD_OUT"
   code=${PIPESTATUS[0]}
+  if [ -n "$BUILD_DISK" ] && [ -s "$DISK_PAST" ]; then
+    rm -f "$BUILD_OUT"; BUILD_OUT=""
+    die "Docker's build of $what took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds Docker's images, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: nothing was started. Tell the user: a project whose image needs more cannot be worked this way today"
+  fi
   if [ "$code" -eq 0 ]; then rm -f "$BUILD_OUT"; BUILD_OUT=""; return 0; fi
   BUILD_KEPT=$(mktemp "$HIVE/.build.XXXXXX") \
     && tail -n 30 "$BUILD_OUT" | LC_ALL=C tr -cd '\11\12\40-\176' | tail -c 4000 > "$BUILD_KEPT" \
@@ -976,6 +1018,44 @@ project_builder() {  # after build_settings: the builder a project's own image i
 builder_driver() {  # <what buildx inspect said>: a stop if the builder is not one of a container of its own
   printf '%s\n' "$1" | tr -d '\r' | grep -q '^Driver:[[:space:]]*docker-container[[:space:]]*$' \
     || die "the builder $PROJECT_BUILDER in this launcher's settings of Docker is not one of a container of its own (docker-container): nothing is built through it. Tell the user (docker buildx rm $PROJECT_BUILDER, with DOCKER_CONFIG set to ~/.hive/docker-config, removes it)"
+}
+# While a project's image is built, the disk that holds Docker's images, the builder's cache and the image loaded from
+# it (Docker's data root, in the virtual machine of Docker Desktop) is read through a container of the tool's image,
+# with no network, which sleeps for the build's bound and a while more (removed once it ends, after the build, and as the
+# launcher leaves): the room free on its own root, which lies on that disk.
+disk_watcher_up() {
+  install_token
+  DISK_WATCHER="hive-disk-$$-$RANDOM"
+  docker_said run -d --init --rm --name "$DISK_WATCHER" --label hive.role=disk --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --pids-limit 16 --cpus 1 --memory 64m --memory-swap 64m --pull never --network none --user 65534:65534 -w /tmp \
+    "$IMAGE" sleep "$((BUILD_SECONDS + 600))" > /dev/null
+  return 0
+}
+disk_watcher_down() {
+  [ -z "$DISK_WATCHER" ] || docker_said rm -f "$DISK_WATCHER" > /dev/null
+  DISK_WATCHER=""
+}
+docker_free() {  # the kibibytes free on Docker's disk, as the watcher reads it; nothing if it cannot say
+  local said
+  said=$(docker_said exec "$DISK_WATCHER" stat -f -c '%a %S' /) || return 0
+  [[ $said =~ ^([0-9]{1,12})\ ([0-9]{1,6})$ ]] && printf '%s\n' $(( BASH_REMATCH[1] * BASH_REMATCH[2] / 1024 ))
+  return 0
+}
+# A project's image is built with three labels: hive.image=sandbox, hive.image.project=<owner/name> (in lower case) and
+# hive.image.install=<this launcher's token> (install_token), which no project's text knows. Each build leaves the image
+# it replaces under no name: after it, this install's older images of the project's sandbox, so labelled, are removed
+# (never another image, never the one just built; one a container still uses stays, as Docker keeps it). An image an
+# older launcher built carries no such label, and stays.
+prune_sandbox_images() {
+  local current ids id
+  current=$(docker_said image inspect --format '{{.Id}}' "$SANDBOX_IMAGE") && [[ $current =~ ^sha256:[0-9a-f]{64}$ ]] || return 0
+  ids=$(docker_said images -q --no-trunc --filter label=hive.image=sandbox --filter "label=hive.image.project=$(lower "$OWNER/$NAME")" \
+    --filter "label=hive.image.install=$INSTALL_TOKEN") || return 0
+  for id in $ids; do
+    [[ $id =~ ^sha256:[0-9a-f]{64}$ ]] && [ "$id" != "$current" ] || continue
+    docker_said rmi "$id" > /dev/null
+  done
+  return 0
 }
 # A FROM, a COPY --from or a mount's from= the launcher builds: a registry's image named by its digest, never a tag
 # alone (whose bytes the registry may change), a variable or an image of this machine's.
@@ -2739,9 +2819,16 @@ case "$COMMAND" in
       dockerfile_held "$CONTEXT_DIR/bee/sandbox/Dockerfile"
       build_settings
       project_builder
-      # (--load: the image goes from the launcher's own builder into Docker's own store, where the sandbox runs it.)
+      # (--load: the image goes from the launcher's own builder into Docker's own store, where the sandbox runs it. Its
+      # labels name it as this install's, of this project: prune_sandbox_images. Docker's disk is watched as it builds.)
+      disk_watcher_up
+      BUILD_DISK=docker_free
       build_or_say "build-sandbox-$(lower "$OWNER")__$(lower "$NAME").log" "the project's sandbox's image (bee/sandbox/Dockerfile)" /dev/null \
-        --builder "$PROJECT_BUILDER" --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
+        --builder "$PROJECT_BUILDER" --load -t "$SANDBOX_IMAGE" --label hive.image=sandbox --label "hive.image.project=$(lower "$OWNER/$NAME")" \
+        --label "hive.image.install=$INSTALL_TOKEN" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
+      BUILD_DISK=""
+      disk_watcher_down
+      prune_sandbox_images
     fi
     watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
     # The tip's files set aside stay aside: each is shown to the command read-only at its path, from where it was set

@@ -105,7 +105,8 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
   your assistant from it (open a terminal there, or choose that folder in your assistant's app). Your assistant loads
   the agent files of the folder it starts in before your line. Never your home folder itself, `~/.hive`, or a folder
   in it.
-- **About a gigabyte of disk, and several minutes,** for the first build.
+- **About a gigabyte of disk, and several minutes,** for the first build. A project's own build is stopped past 8 GiB
+  of Docker's disk, or with less than 1 GiB left free there.
 - **Paid overage checked** (section 2).
 
 ## 5. Your route
@@ -156,7 +157,8 @@ your account.
 2. It takes the hive's protocol into `~/.hive/protocol` (`~` is your home folder; on Windows, your user folder) and
    checks your machine through Docker.
 3. It tells you which GitHub account your git pushes as. If that account is not yours, it stops.
-4. The first time, Docker builds two images: several minutes, about a gigabyte of disk.
+4. The first time, Docker builds two images: several minutes, about a gigabyte of disk (a project's own build is
+   stopped past 8 GiB of Docker's disk, or with less than 1 GiB left free there).
 5. It makes a clone of your fork at `~/.hive/work/<your-login>/<fork>`. Never open your assistant there, never run git
    there, and never copy a clone there: the launcher owns that folder.
 6. It asks the hive for a task, then waits.

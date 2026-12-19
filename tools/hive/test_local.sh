@@ -161,7 +161,12 @@ stub_container() {  # <name or id>: the name of a container STUB_SANDBOX_LOOP pl
 case "${1:-}" in
   info) [ -z "${STUB_DOWN:-}" ] || exit 1; echo "${STUB_OSTYPE:-linux}"; exit 0 ;;
   version) [ -z "${STUB_SERVER_DOWN:-}" ] || exit 1; echo 27.3.1; exit 0 ;;
-  image) [ -f "$S/built" ]; exit $? ;;
+  # (An image there once a build ended well; its id as STUB_IMAGE_ID says, none if unset. The images of a filter's labels:
+  # STUB_IMAGES.)
+  image) [ -f "$S/built" ] || exit 1
+         case "$*" in *"{{.Id}}"*) [ -z "${STUB_IMAGE_ID:-}" ] || echo "$STUB_IMAGE_ID" ;; esac
+         exit 0 ;;
+  images) [ -z "${STUB_IMAGES:-}" ] || printf '%s\n' $STUB_IMAGES; exit 0 ;;
   build)
     [ "${*: -1}" != - ] || cat > /dev/null
     # (What the build runs with: Docker's settings and daemon, as each build is given them, the last one's kept.)
@@ -241,7 +246,15 @@ case "${1:-}" in
         [ -z "$ok" ] || cat "$S/id.$c"
       done
       exit 0 ;;
-  exec) [ -z "${STUB_GATE_DOWN:-}" ]; exit $? ;;
+  # (The room free on Docker's disk, read through the watcher of a project's build as STUB_DOCKER_FREE says, as
+  # STUB_DF_FREE says it for stat: the kibibytes of the first answer, then of every later one; blocks of 4096 bytes.)
+  exec) if [ "${2#hive-disk-}" != "${2:-}" ]; then
+          [ -n "${STUB_DOCKER_FREE:-}" ] || exit 0
+          n=$(cat "$S/docker-df-calls" 2>/dev/null || echo 0); echo $((n + 1)) > "$S/docker-df-calls"
+          set -- $STUB_DOCKER_FREE; [ "$n" -eq 0 ] || shift
+          echo "$(($1 / 4)) 4096"; exit 0
+        fi
+        [ -z "${STUB_GATE_DOWN:-}" ]; exit $? ;;
   port) printf '%s' "${STUB_PORT:-}"; exit 0 ;;
   inspect)
     case "$*" in
@@ -2805,6 +2818,39 @@ STUB_BUILD_SLEEP=30 launch "${SANDBOX[@]}"
 took=$(( $(date +%s) - started ))
 check "refused: a project's build past its bound, stopped (the tests' copy: 3 s)" eval \
   '[ "$took" -lt 15 ] && refused 2 "Docker could not build the project'"'"'s sandbox'"'"'s image" && ! ran sandbox'
+# The disk that holds Docker's images, read while a project's image is built through a container of the tool's image of
+# its own (no network, gone after the build), every 5 seconds (a copy whose build's bound is 60 s): past what the build
+# may take of it (8 GiB) or below what it must leave free (1 GiB), the build stopped, and one line says so.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "the project's build: Docker's disk read through a container of the tool's image with no network, removed after the build; the image labelled as this install's, of this project" eval \
+  '[ "$CODE" -eq 0 ] && grep -q "^run -d --init --rm --name hive-disk-[0-9]*-[0-9]* --label hive.role=disk --label hive.install=[0-9a-f]\{32\} --read-only .* --memory 64m --memory-swap 64m --pull never --network none --user 65534:65534 -w /tmp hive-tool:[0-9a-f]* sleep 603$" "$STUB_DIR/calls" \
+   && grep -q "^build --progress=plain --builder hive-project-builder --load -t hive-sandbox:$TAG --label hive.image=sandbox --label hive.image.project=bee-ruche/toy --label hive.image.install=$(cat "$HOME/.hive/install-token") " "$STUB_DIR/calls" \
+   && [ "$(grep -n "^rm -f hive-disk-" "$STUB_DIR/calls" | cut -d: -f1)" -gt "$(grep -n "^build " "$STUB_DIR/calls" | cut -d: -f1)" ] \
+   && [ "$(grep -n "^rm -f hive-disk-" "$STUB_DIR/calls" | cut -d: -f1)" -lt "$(grep -n "^create " "$STUB_DIR/calls" | cut -d: -f1)" ]'
+sed 's|^BUILD_SECONDS=3 |BUILD_SECONDS=60|' "$LAUNCHER" > "$T/local-build-disk.sh"
+for free in "100000000 90000000" "1500000 1000000"; do
+  echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+  rm -f "$STUB_DIR/docker-df-calls"; saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-build-disk.sh"; started=$(date +%s)
+  STUB_DOCKER_FREE="$free" STUB_BUILD_SLEEP=40 launch "${SANDBOX[@]}"
+  LAUNCHER="$saved_launcher"; took=$(( $(date +%s) - started ))
+  check "refused: a project's build past what it may take of Docker's disk, or what it must leave free there ($free KiB): stopped, said, nothing started" eval \
+    '[ "$took" -lt 25 ] && refused 2 "Docker'"'"'s build of the project'"'"'s sandbox'"'"'s image (bee/sandbox/Dockerfile) took more than 8 GiB of the disk that holds Docker'"'"'s images, or left it less than 1 GiB free (looked at every 5 seconds), and was stopped: nothing was started" \
+     && ! ran sandbox && grep -q "^rm -f hive-disk-" "$STUB_DIR/calls" && [ "$(cat "$STUB_DIR/docker-df-calls")" -ge 2 ]'
+done
+rm -f "$STUB_DIR/docker-df-calls"
+# After the build, this install's older images of the project's sandbox (found by their labels) removed, never the one
+# just built; nothing removed when the image just built cannot be read.
+IMG_A="sha256:$(printf 'a%.0s' $(seq 64))" IMG_B="sha256:$(printf 'b%.0s' $(seq 64))" IMG_C="sha256:$(printf 'c%.0s' $(seq 64))"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_IMAGE_ID="$IMG_A" STUB_IMAGES="$IMG_B $IMG_A $IMG_C" launch "${SANDBOX[@]}"
+check "the project's build: this install's older images of its sandbox removed by their labels, never the one just built" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "rmi $IMG_B" "$STUB_DIR/calls" && grep -qx "rmi $IMG_C" "$STUB_DIR/calls" && ! grep -q "^rmi $IMG_A" "$STUB_DIR/calls" \
+   && grep -qx "images -q --no-trunc --filter label=hive.image=sandbox --filter label=hive.image.project=bee-ruche/toy --filter label=hive.image.install=$(cat "$HOME/.hive/install-token")" "$STUB_DIR/calls" \
+   && [ "$(grep -n "^rmi " "$STUB_DIR/calls" | head -n 1 | cut -d: -f1)" -lt "$(grep -n "^create " "$STUB_DIR/calls" | cut -d: -f1)" ]'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_IMAGES="$IMG_B $IMG_A" launch "${SANDBOX[@]}"
+check "the project's build: no image removed when the one just built cannot be read" eval '[ "$CODE" -eq 0 ] && ! grep -q "^rmi \|^images " "$STUB_DIR/calls"'
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 started=$(date +%s)
 STUB_SANDBOX_SLEEP=30 launch "${SANDBOX[@]}"
@@ -3239,7 +3285,7 @@ check "the docs: every launcher command they give is one the launcher reads, the
 # assistant to is one the guide holds by that heading (the card is read in place of the long texts).
 card_holds() {
   local card="$ROOT/docs/local.md" guide="$ROOT/.claude/skills/bee-worker/SKILL.md" section
-  [ "$(wc -c < "$card")" -le 24800 ] || { echo "the card is $(wc -c < "$card") bytes: more than 24800"; return 1; }  # (lot D: the owner's path and a home per login said; lot G: the stash and the sandbox's time; lot K: reading the clone, the deadline; lot S: the sandbox's output fenced, its disk bound)
+  [ "$(wc -c < "$card")" -le 24900 ] || { echo "the card is $(wc -c < "$card") bytes: more than 24900"; return 1; }  # (lot D: the owner's path and a home per login said; lot G: the stash and the sandbox's time; lot K: reading the clone, the deadline; lot S: the sandbox's output fenced, its disk bound; lot J: the build's disk bound)
   grep -qxF 'Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.' "$ROOT/docs/join.md" || return 1
   ! grep -q 'on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md' "$ROOT/docs/join.md" || return 1
   tr '\n' ' ' < "$ROOT/docs/enter.md" | tr -s ' ' | grep -qF 'If the line you were given names this text instead (an older Docker line), follow local.md all the same' || return 1
