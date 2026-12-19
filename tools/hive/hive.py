@@ -275,9 +275,9 @@ BACKOFF_MAX_HOURS = 7 * 24
 # refused before the judge, a deal left to run out: GRACED) are counted together, since its last acceptance and within
 # the ESCALATION_DAYS up to each of them; the first members.grace of them cost the first wait, each later one doubles it.
 FLAT_ENDINGS = 3  # members.grace's default: the count of graced endings that still cost the first wait alone
-GRACE_MOST = 10  # the most members.grace may be: past it, an account could hold ten tasks in vain a week at the first wait
+GRACE_MOST = 10  # the most members.grace may be: ten endings a week at the first wait outlast any honest first stumbles
 ESCALATION_DAYS = 7  # how far back from an ending the graced endings and the copies are counted (Ledger.standing)
-# THE TIGHTENING (grace_tightened): while, within TIGHTEN_HOURS, TIGHTEN_ACCOUNTS distinct accounts with no acceptance on
+# THE TIGHTENING (grace_spans): once, within TIGHTEN_HOURS, TIGHTEN_ACCOUNTS distinct accounts with no acceptance on
 # the project (none the file trusts) each made TIGHTEN_ENDINGS graced endings at least, the grace of every account with
 # no acceptance is 0, until TIGHTEN_DAYS after the last instant it held so. Read from the ledger alone, at each instant.
 # TIGHTEN_HOURS: a day, the span of members.deals_per_day; a newcomer's honest first mistakes are one or two, after which

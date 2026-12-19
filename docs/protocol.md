@@ -503,10 +503,10 @@ counts until it is accepted.)
 **The grace** (a count of endings, not the deal's hour of grace, `grace_hours`). A deal given back, a deal left to run
 out and a candidate refused before the judge could examine it (`judge_failed` and `push_refused` among them) are
 endings a member may well make by an honest mistake: a machine that cannot run the sandbox, a path outside the task's
-files, a deal that took longer than it seemed. They are counted
-together, those since the member's last accepted candidate that ended within the seven days up to each, as the
-ledger dates them: the first `members.grace` of them (3 by default, from 0 to 10) cost two hours each, and each
-later one doubles the wait (four hours, then eight, ...), seven days at most. At 0, as at 1, the first costs two hours
+files, a deal that took longer than it seemed. They are counted together, those since the member's last accepted
+candidate that ended within the seven days up to each, as the ledger dates them: the first `members.grace` of them
+(3 by default, from 0 to 10) cost two hours each, and each later one doubles the wait (four hours, then eight, ...),
+seven days at most. At 0, as at 1, the first costs two hours
 and each later one doubles it. A copy of refused work on the same task (`copied`) is counted with them and has no
 grace: two hours, doubled at each such ending counted before it. Endings more than seven days before one are not
 counted for it, nor anything before the member's last accepted candidate; a wait, once counted, never changes; and an

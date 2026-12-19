@@ -552,8 +552,9 @@ class TestTargetedSchedules(unittest.TestCase):
 
     def test_accounts_that_take_tasks_and_leave_them_hold_little_and_stop_nobody(self):
         """Three accounts ask at every run and never do anything; one honest worker does what `hive next` says. Each
-        idle account holds one task at a time, for four hours, then waits two hours, four, eight: the honest worker
-        gets a task at every run and all its work is integrated."""
+        idle account holds one task at a time, for four hours, then waits two hours; once the three have each left two,
+        within a day, the grace of accounts with no acceptance is tightened (grace_spans) and the waits double: four,
+        then eight. The honest worker gets a task at every run and all its work is integrated."""
         s = Sim(self.tmp.name)
         idle, victim, pushed, done = [s.w.fork(f"idle{i}", 601 + i) for i in range(3)], s.w.fork("victim", 101), [], set()
         for hour in range(12, 30):
@@ -573,6 +574,7 @@ class TestTargetedSchedules(unittest.TestCase):
         deals = {login: [e["at"][8:13] for e in events if e["type"] == "deal" and e["member"] == login] for login in ("idle0", "idle1", "idle2")}
         for login, given in deals.items():
             self.assertLessEqual(len(given), 3, f"{login} was dealt at {given}: two hours of wait, then four, then eight")
+        self.assertTrue(s.w.load()[2].grace_spans(s.w.load()[0]), "three accounts with no acceptance, two deals left each: the grace tightened")
         accepted = s.accepted()
         self.assertEqual([sha for sha in pushed[:-1] if sha not in accepted], [], "every candidate but the last one pushed is integrated")
         self.assertGreaterEqual(len(accepted), POOL - 3, f"the pool is done but what the idle accounts hold: {len(accepted)} of {POOL}")
