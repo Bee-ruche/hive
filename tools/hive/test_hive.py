@@ -41429,6 +41429,7 @@ sys.exit(0)
                            (b"RUN <<'EOF\\'\necho hi\nEOF\\\nFROM ubuntu:24.04\n", "FROM ubuntu:24.04"),
                            (b"RUN <<#EOF\necho \\\n#EOF\nFR\\\nOM ubuntu:24.04\n", "a heredoc whose delimiter (#EOF)"),
                            (b"RUN <<EOF\nFROM x@sha256:" + b"c" * 64 + b" AS ghost\nEOF\nFROM ghost\n", "FROM ghost"),
+                           (b"RUN <<EOF\nFROM scratch AS ubuntu\nEOF\nFROM ubuntu\n", "FROM ubuntu,"),
                            (b"RUN echo \\\n  FROM ubuntu:24.04\n", "FROM ubuntu:24.04")):
             with self.subTest(text):
                 self.assertIn(said, " ".join(rehearse.dockerfile_lines(pinned + text)))

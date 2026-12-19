@@ -2929,6 +2929,7 @@ DF_CASES=(
   "refused|FROM scratch\nRUN <<#EOF\necho \\\\\n#EOF\nFR\\\\\nOM r.example/evil:1\n|opens a heredoc whose delimiter (#EOF) is not a plain word"
   "refused|FROM scratch\nRUN echo \\\\\n  FROM r.example/evil:1\n|builds FROM r.example/evil:1, which is neither scratch"
   "refused|FROM scratch\nRUN <<EOF\nFROM r.example/x@sha256:$H64 AS ghost\nEOF\nFROM ghost\n|builds FROM ghost, which is neither scratch"
+  "refused|FROM scratch\nRUN <<EOF\nFROM scratch AS ubuntu\nEOF\nFROM ubuntu\n|builds FROM ubuntu, which is neither scratch"
   "built|FROM --platform=linux/amd64 \\\\\n  r.example/x@sha256:$H64 AS b\nFROM b\nRUN <<-'EOT' sh\n\techo FROM b \\\\\n\tEOT\nFROM b AS c\nCOPY --from=c /a /a\nRUN echo done \\\\\\\\\n"
   "built|FROM r.example/x@sha256:$H64\nRUN echo \$((1 << 4)) && cat <<\"EOF\" > /x\nhi\nEOF\n"
 )
