@@ -36152,6 +36152,13 @@ class TestACopyOfTheHive(unittest.TestCase):
         self.assertEqual(ran.returncode, 0, ran.stderr)
         return json.loads(ran.stdout.splitlines()[-1])
 
+    def test_this_hives_file_names_bee_ruche_hive(self):
+        """This repository is Bee-ruche/hive: its file names it, written here as a literal, so that no change of the file
+        alone passes the tests. A copy's rewrite (docs/fork.md, step 1) changes this line with the file, to the copy's own
+        name."""
+        self.assertEqual((REGISTRY / "tools/hive/address").read_bytes(), b"Bee-ruche/hive\n")
+        self.assertEqual(hive.HIVE_REPOSITORY, "Bee-ruche/hive")
+
     def test_the_file_is_one_line_and_hive_py_reads_it_or_stops(self):
         self.assertEqual(hive.hive_address(), hive.HIVE_REPOSITORY)
         self.assertEqual((hive.HIVE_ADDRESS, hive.HIVE_DOCS), (f"https://github.com/{hive.HIVE_REPOSITORY}", f"https://github.com/{hive.HIVE_REPOSITORY}/blob/main/"))
