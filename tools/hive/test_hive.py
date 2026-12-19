@@ -38804,10 +38804,16 @@ class TestTheControllerTool(unittest.TestCase):
 cat <<'EOF'
 Usage: claude [options] [command] [prompt]
   --allowedTools, --allowed-tools <tools...>
+  --model <model>                       Model for the current session.
+  --output-format <format>              Output format (only works with --print)
   --permission-mode <mode>              Permission mode to use for the session
                                         (choices: "acceptEdits", "bypassPermissions", "default",
                                         "dontAsk", "plan")
   -p, --print                           Print response and exit (useful for
+  --setting-sources <sources>           Comma-separated list of setting sources
+  --settings <file-or-json>             Settings file or JSON string to load
+  --strict-mcp-config                   Only use MCP servers from --mcp-config,
+  --tools <tools...>                    Built-in tools to make available
 EOF
 """
 
@@ -39235,9 +39241,11 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         before = self.file("conf")
         (self.bin / "codex").write_text("#!/bin/sh\nprintf '%s\\n' 'Usage: codex [OPTIONS] [PROMPT]' '  -p, --profile <CONFIG_PROFILE>'\n")
         (self.bin / "slow-ai").write_text("#!/bin/sh\nsleep 60\n")
-        for name in ("codex", "slow-ai"):
+        # (a Claude Code whose help names one flag the controller passes no more: refused, that flag named)
+        (self.bin / "older-claude").write_text("".join(line for line in self.CLAUDE_HELP.splitlines(keepends=True) if "--setting-sources" not in line))
+        for name in ("codex", "slow-ai", "older-claude"):
             os.chmod(self.bin / name, 0o755)
-        for value, said in (("codex", "names no --print, --permission-mode, dontAsk, --allowedTools"), ("sh", "does not run as the controller calls it"),
+        for value, said in (("older-claude", "names no --setting-sources;"), ("codex", "names no --print, --settings, --setting-sources, --permission-mode, dontAsk, --strict-mcp-config, --tools, --allowedTools, --output-format, --model"), ("sh", "does not run as the controller calls it"),
                             ("slow-ai", "gave no answer to --help within 20 seconds")):
             with self.subTest(ai=value):
                 started = time.monotonic()

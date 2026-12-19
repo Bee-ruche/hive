@@ -63,11 +63,19 @@ base="$dir/${lower/\//__}"
 conf="$base.conf"
 
 # ai_runs AI MODE: whether the headless AI a config names (AI, or claude where it names none) runs as the controller's
-# session and its roles call it: Claude Code's print mode, « <ai> -p <prompt> » with --permission-mode dontAsk and
-# --allowedTools (docs/controller.md, "The schedule" and "The roles"). Asked of its --help alone, with no input and 20
-# seconds at most: no model is called, no sign-in needed. Only where one must run here: the os-scheduler mode, or an ai the
-# config names. Status 0; else one plain sentence on standard output, and status 1. (A simulated trial of 18 December
-# 2026: an architect who worked with another assistant had the controller's roles run by Claude Code, which no text said.)
+# session and its roles call it: Claude Code's print mode, « <ai> -p <prompt> » and its flags (docs/controller.md, "The
+# schedule" and "The roles"). Asked of its --help alone, with no input and 20 seconds at most: no model is called, no
+# sign-in needed. Only where one must run here: the os-scheduler mode, or an ai the config names. Status 0; else one plain
+# sentence on standard output, and status 1. (A simulated trial of 18 December 2026: an architect who worked with another
+# assistant had the controller's roles run by Claude Code, which no text said.)
+# The flags its --help must name are every one the controller passes, role.sh and controller-run.sh alike, each needed:
+# --print, the headless mode the prompt is given to; --settings and --setting-sources, its rights the hive's alone (no
+# user's or project's settings); --permission-mode and its dontAsk, every call outside its rules refused, never asked;
+# --strict-mcp-config, no MCP server; --tools, its built-in tools named; --allowedTools (or --allowed-tools), its rules;
+# --output-format, a role's result as JSON (its text, its error, the calls refused); --model, the config's models. Claude
+# Code's --help names all of them (2.1.346); its docs say --help may leave a flag out: a version whose help names one no
+# more is refused, that flag named, rather than run with a flag it may refuse in the middle of a session.
+AI_FLAGS="--print --settings --setting-sources --permission-mode dontAsk --strict-mcp-config --tools --allowedTools --output-format --model"
 ai_runs() {
   local named="$1" mode="$2" found said code word missing="" helped="" needs
   [ -n "$named" ] || [ "$mode" = os-scheduler ] || return 0
@@ -80,8 +88,12 @@ ai_runs() {
   esac
   said="$(mktemp "$base.ai-help.XXXXXX" 2> /dev/null)" || { echo "the AI's help could not be read (no room in $dir)"; return 1; }
   bounded_group 20 "$found" --help < /dev/null > "$said" 2>&1; code=$?
-  for word in --print --permission-mode dontAsk; do grep -a -q -F -e "$word" "$said" || missing="$missing${missing:+, }$word"; done
-  grep -a -q -F -e --allowedTools "$said" || grep -a -q -F -e --allowed-tools "$said" || missing="$missing${missing:+, }--allowedTools"
+  for word in $AI_FLAGS; do
+    case "$word" in
+      --allowedTools) grep -a -q -F -e --allowedTools "$said" || grep -a -q -F -e --allowed-tools "$said" ;;
+      *) grep -a -q -F -e "$word" "$said" ;;
+    esac || missing="$missing${missing:+, }$word"
+  done
   helped="$(head -c 4096 "$said" | head -n 1 | tr -d '\r\n' | tr -c '\40-\176' '?' | cut -c1-120)"
   rm -f "$said"
   [ "$code" != 124 ] || { echo "the AI the config names, $found, gave no answer to --help within 20 seconds: $needs"; return 1; }
