@@ -39266,6 +39266,40 @@ esac
         self.tick("Bee-ruche/toy", more={"HIVE_TICK_CPUS": "3", "HIVE_TICK_MEMORY": "3g"})
         self.assertIn("--cpus 3 --memory 3g", (self.tmp / "docker.log").read_text().splitlines()[-1])
 
+    def test_one_tick_of_a_project_at_a_time(self):
+        """Two ticks of one project would race on its .out, .answers and .args: a tick holds the project's mark from before it
+        reads .args until it writes it again, and lets it go as it ends; another finds it and only waits (11), reading and
+        writing nothing. A mark whose process this machine says is gone, past its time, or with no owner a minute old, is
+        taken over."""
+        code, out, err, log = self.tick("Bee-ruche/toy")
+        self.assertEqual(code, 10, (out, err))
+        busy = self.home / ".hive/due/Bee-ruche__toy.busy"
+        self.assertFalse(busy.exists(), "let go as the tick ends")
+        where = f"where={subprocess.run(['uname', '-n'], capture_output=True, text=True).stdout.strip()} {shutil.which('bash')}"
+        args, lines, runs = self.notes("args"), self.notes("out"), log.count("run ")
+        busy.mkdir()
+        (busy / "owner").write_text(f"{os.getpid()}\n{where}\nuntil={int(time.time()) + 3600}\n")
+        code, out, err, log = self.tick("Bee-ruche/toy", next_line="NEXT --since 9")
+        self.assertEqual(code, 11, (out, err))
+        self.assertIn("another tick of Bee-ruche/toy goes", out)
+        self.assertEqual((self.notes("args"), self.notes("out"), log.count("run ")), (args, lines, runs), "nothing read or written, no container")
+        self.assertTrue(busy.is_dir(), "another tick's mark is never taken away")
+        (busy / "owner").write_text(f"{os.getpid()}\nwhere=another-machine /bin/bash\nuntil={int(time.time()) + 3600}\n")
+        self.assertEqual(self.tick("Bee-ruche/toy")[0], 11, "a process of another machine's: nothing said of it here")
+        for owner, age in ((f"999999999\n{where}\nuntil={int(time.time()) + 3600}\n", None),
+                           (f"{os.getpid()}\n{where}\nuntil={int(time.time()) - 1}\n", None), (None, 120)):
+            with self.subTest(owner=owner, age=age):
+                shutil.rmtree(busy, ignore_errors=True)
+                busy.mkdir()
+                if owner:
+                    (busy / "owner").write_text(owner)
+                if age:
+                    os.utime(busy, (time.time() - age, time.time() - age))
+                code, out, err, log = self.tick("Bee-ruche/toy", next_line="NEXT --since 9")
+                self.assertEqual(code, 10, (out, err))
+                self.assertEqual(self.notes("args"), "--since 9\n")
+                self.assertFalse(busy.exists())
+
     def test_a_container_past_its_time_is_killed(self):
         code, out, err, log = self.tick("Bee-ruche/toy", "--timeout", "2", more={"FAKE_SLEEP": "30"})
         self.assertEqual(code, 4, (out, err))
