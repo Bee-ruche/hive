@@ -23151,6 +23151,8 @@ class TestTheGrace(unittest.TestCase):
                          "twenty-nine days later: still past it, the fifth and the sixth since the last acceptance")
         self.assertEqual(self.spaced([*burst, 3 + 31 * 24, 4 + 31 * 24, 5 + 31 * 24, 6 + 31 * 24]), [2, 2, 2, 4, 2, 2, 2, 4],
                          "thirty-one quiet days: within the grace again, counted from one")
+        self.assertEqual(self.spaced([*burst, 3 + 30 * 24, 3 + 60 * 24, 3 + 90 * 24]), [2, 2, 2, 4, 2, 2, 2],
+                         "thirty days to the second are enough: a mistake a month stays at the first wait")
         self.assertEqual(self.spaced([*burst, 100, 300, 500, 700, 900]), [2, 2, 2, 4, 8, 16, 32, 64, 128],
                          "an ending every eight days or so keeps it past the grace: the doubling goes on")
 

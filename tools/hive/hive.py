@@ -278,7 +278,7 @@ BACKOFF_MAX_HOURS = 7 * 24
 FLAT_ENDINGS = 3  # members.grace's default: the count of graced endings that still cost the first wait alone
 GRACE_MOST = 10  # the most members.grace may be: ten endings a week at the first wait outlast any honest first stumbles
 ESCALATION_DAYS = 7  # how far back from an ending the graced endings and the copies are counted for its grace (Ledger.standing)
-# PAST_DAYS: with no graced ending for this long, a member past its grace is within it again, and both counts start
+# PAST_DAYS: with no graced ending for this long or more, a member past its grace is within it again, and both counts start
 # afresh. Thirty: more than four of BACKOFF_MAX_HOURS' longest waits, so an account that keeps leaving its deals, which
 # ends one at the latest a few hours after each such wait, never lapses; while an old burst of honest mistakes is let go
 # after a month with nothing held in vain (members.active_days' own default, the month a project counts a member by).
@@ -2185,7 +2185,7 @@ class Ledger:
                 # up to it are `free` at most, and none before it since the last acceptance went past. Past it, from then
                 # on until an acceptance: the first wait doubled at each such ending since the last acceptance, beyond `free`.
                 # PAST_DAYS with no such ending before this one: both counts start again (the waits earned stand).
-                if counted_at and parse_iso(at) - parse_iso(counted_at[-1]) > dt.timedelta(days=PAST_DAYS):
+                if counted_at and parse_iso(at) - parse_iso(counted_at[-1]) >= dt.timedelta(days=PAST_DAYS):
                     counted_at, past = [], False
                 counted_at.append(at)
                 since = iso(parse_iso(at) - dt.timedelta(days=ESCALATION_DAYS))

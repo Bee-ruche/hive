@@ -512,7 +512,7 @@ acceptance, with no window: with the default grace, the fourth costs four hours,
 most. At 0, as at 1, an ending costs two hours unless another ended within the seven days before it, or one went past
 before: then it doubles. So a member whose rare mistakes are more than seven days apart stays at two hours, however
 many they are, and an account that keeps taking tasks and leaving them, or sending what is refused before the judge,
-climbs to seven days and stays there until an accepted candidate. Thirty days with no such ending let it go: the next
+climbs to seven days and stays there until an accepted candidate. Thirty days or more with no such ending let it go: the next
 one counts from one again, within the grace, as after an acceptance (the waits already earned stand); an account at
 the longest wait ends its next deal within hours of the wait's end, and never lapses so. Two refusals before the judge have a
 grace of one, whatever the project's: a copy of refused work on the same task (`copied`), and three failures of the
