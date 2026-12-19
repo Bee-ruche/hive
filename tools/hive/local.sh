@@ -1421,10 +1421,15 @@ watch_clock_and_owner() {  # $1: the folder the tool works in, resolved
 # alone (egress.py). Started for each command, waited for, and removed at its end.
 
 SWEPT=""
+alive() {  # <process number>: true if a process of that number runs, whoever's (kill -0 answers for this account's own
+  # alone: of another account's, it says « not permitted », and ps -p sees it)
+  kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1
+}
 sweep_left() {  # the containers a launcher of this install left running as it was killed with no trap run (its process is
   # gone), removed, once a run: its gate, its clone's, its state's and its watcher of Docker's disk, each held to its
   # labels (its role, this install's token) and its name, hive-<role>-<pid>-<n>; one whose launcher still runs, this
-  # project's or another's, is left; Docker that does not answer here leaves them all to the next run
+  # project's or another's, this account's or another's (alive), is left; Docker that does not answer here leaves them
+  # all to the next run
   local role ids id name pid
   install_token
   [ -z "$SWEPT" ] || return 0
@@ -1437,7 +1442,7 @@ sweep_left() {  # the containers a launcher of this install left running as it w
       name=$(docker_said inspect --type container --format '{{.Name}}' "$id") || continue
       [[ $name =~ ^/hive-$role-([0-9]+)-[0-9]+$ ]] || continue
       pid="${BASH_REMATCH[1]}"
-      [ "$pid" != "$$" ] && ! kill -0 "$pid" 2>/dev/null || continue
+      [ "$pid" != "$$" ] && ! alive "$pid" || continue
       docker_said rm -f "$id" >/dev/null
     done
   done
