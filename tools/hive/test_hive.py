@@ -3173,7 +3173,7 @@ class TestASlowGitHub(Base):
                 if outcome in ("late", "landed-late"):
                     raise subprocess.TimeoutExpired(command, options["timeout"])
                 if outcome is not None:
-                    return subprocess.CompletedProcess(command, outcome[0], "", outcome[1])
+                    return subprocess.CompletedProcess(command, outcome[0], outcome[2] if len(outcome) > 2 else "", outcome[1])
             return real(command, **options)
         return mock.patch.object(hive.subprocess, "run", side_effect=run), given
 
@@ -3249,6 +3249,16 @@ class TestASlowGitHub(Base):
                         "fatal: unable to access 'https://github.com/o/p/': Operation timed out after 300000 milliseconds with 0 "
                         "out of 0 bytes received"):
             self.assertTrue(hive.network_failure(failure), failure)
+        # git's own lines alone are read: what the repository says (« remote: ») may quote a path, and a push's own
+        # status that names a ref refused is an answer, whatever else is said.
+        quoted = "remote: error: GH013: Repository rule violations found\nremote: - src/early EOF/SSL_ERROR_SYSCALL.c\n" \
+                 "error: failed to push some refs to 'https://github.com/o/p'\n"
+        self.assertEqual([hive.network_failure(quoted), hive.network_failure("fatal: early EOF\n", f"!\t{'a' * 40}:refs/heads/main\t"
+                                                                             "[remote rejected] (pre-receive hook declined)\n")], [False, False])
+        patch, _ = self.scripted("push", [(1, quoted, f"!\t{'a' * 40}:refs/heads/main\t[remote rejected] (pre-receive hook declined)\nDone\n")])
+        with patch:
+            declined = hive.git(self.w.writer, "push", "--porcelain", "origin", "HEAD:refs/heads/elsewhere", check=False, env=hive.transport(True))
+        self.assertIs(declined.network_failure, False)
 
     def test_what_a_quiet_command_keeps_to_itself_still_says_the_network_failed(self):
         patch, _ = self.scripted("push", [(128, "fatal: unable to access 'https://github.com/o/p/': Empty reply from server\n")])
@@ -3256,15 +3266,20 @@ class TestASlowGitHub(Base):
             pushed = hive.git(self.w.writer, "push", "origin", "HEAD:refs/heads/elsewhere", check=False, env=hive.transport(True))
         self.assertEqual((pushed.returncode, pushed.stderr, pushed.network_failure), (128, "", True))
 
-    def test_the_write_steps_first_listing_is_asked_again(self):
-        """The run this lot answers: the write step's listing of the project's branch did not answer in time, once."""
+    def test_the_write_steps_listings_are_asked_again(self):
+        """The run this lot answers: a listing of the write step's (the published branch's, then the hive's branch's) did
+        not answer in time, once, and the step ended on it."""
         self.alice.submit("toy-0001")
         _, verdicts, _ = self.w.sweep()
         patch, given = self.scripted("ls-remote", ["late"])
         with patch:
+            self.assertEqual(hive.published_tip(self.w.writer, "origin", allow_local=True)[0], self.w.published_branch)
+        self.assertEqual((given, self.pauses), ([60, 60], [10]))
+        patch, given = self.scripted("ls-remote", ["late"])
+        with patch:
             outcomes, tip = self.w.apply(verdicts)
-        self.assertEqual((self.one(outcomes)["result"], self.w.tip(), given[:2], self.pauses), ("accepted", tip, [60, 60], [10]))
-        self.assertIn("git ls-remote: no answer within 60 s; asked again in 10 s (try 2 of 3)", self.said)
+        self.assertEqual((self.one(outcomes)["result"], self.w.tip(), given[:2], self.pauses), ("accepted", tip, [60, 60], [10, 10]))
+        self.assertEqual(self.said.count("git ls-remote: no answer within 60 s; asked again in 10 s (try 2 of 3)"), 2)
 
     def judged(self):
         """A candidate the judging step judged: (the tip it was judged on, the commit the write step pushes)."""

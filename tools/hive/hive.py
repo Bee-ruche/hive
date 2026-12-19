@@ -783,11 +783,15 @@ NETWORK_ANSWER = re.compile(
     r"|couldn't find remote ref|Remote branch \S+ not found|does not match any|not our ref|\[(?:remote )?rejected\]")
 
 
-def network_failure(said):
-    """True if what git wrote on its standard error says that the network failed (NETWORK_FAILURE), and no answer
-    beside it (NETWORK_ANSWER, NO_REPOSITORY): such a call may be tried again. Any other failure is an answer."""
-    return isinstance(said, str) and NETWORK_FAILURE.search(said) is not None and NETWORK_ANSWER.search(said) is None \
-        and NO_REPOSITORY.search(said) is None
+def network_failure(said, pushed=""):
+    """True if git's own lines of what it wrote on its standard error (« fatal: », « error: »; never a remote's
+    « remote: » lines, which may quote anything) say that the network failed (NETWORK_FAILURE), and none of them an
+    answer (NETWORK_ANSWER, NO_REPOSITORY); nor may a push's own status (`pushed`, git push --porcelain's standard
+    output) name a ref refused. Such a call may be tried again; any other failure is an answer."""
+    if not isinstance(said, str) or any(line.startswith("!\t") for line in (pushed if isinstance(pushed, str) else "").splitlines()):
+        return False
+    own = "\n".join(line for line in said.splitlines() if line.startswith(("fatal:", "error:")))
+    return NETWORK_FAILURE.search(own) is not None and NETWORK_ANSWER.search(own) is None and NO_REPOSITORY.search(own) is None
 
 
 def network_pause(seconds):
@@ -863,7 +867,7 @@ def git(repo, *args, stdin=None, check=True, timeout=300, env=None, isolated=Tru
             raise HiveError(f"git {git_verb(args)}: {type(e).__name__}") from e
 
     result = asked_again(args, run, timeout) if network else run(timeout)
-    result.network_failure = result.returncode != 0 and network_failure(result.stderr)
+    result.network_failure = result.returncode != 0 and network_failure(result.stderr, result.stdout)
     if VOLUNTEER_SIDE:
         result.stderr = ""
     if check and result.returncode != 0:
