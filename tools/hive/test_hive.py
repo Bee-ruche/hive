@@ -4338,8 +4338,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
     """What the runs remember of the forks between them (the state's forks.json): a fork found heavy, or with too many
     new branches, is not fetched again until its branches change or its time comes; a fork found costly too often is
     read last, whatever it pushes; a fetch that failed is the fork's doing only in a run where another fetch ended
-    well, and one that ran out of time is never held against anybody; the forks are read in tiers, each within its
-    share of the time, two forks of an account at most; the accounts asked about in a run are bounded, and asked only
+    well, and one that ran out of time only once it did so SLOW_RUNS runs in a row, in such a run; the forks are read
+    in tiers, each within its share of the time, two forks of an account at most; the accounts asked about in a run are bounded, and asked only
     for a fork with a new tip; the state's memory is bounded and survives a list cut short; the project's own history
     is walked once; and the plan keeps to one deadline."""
 
@@ -4466,8 +4466,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         self.assertEqual((line["task"], line["member_id"], line["fault"]), ("toy-0001", 101, True), "a day on: freed, at no cost")
 
     def test_a_fetch_that_runs_out_of_time_is_its_own_verdict_and_is_given_more_time(self):
-        """A fetch that does not end within its time may be a large push, or a slow GitHub: never held against anybody
-        (not read, at no cost), and fetched again at the next run with twice the time, FETCH_SECONDS at most, whatever
+        """A fetch that does not end within its time may be a large push, or a slow GitHub: not held against anybody at
+        once (not read, at no cost), and fetched again at the next run with twice the time, FETCH_SECONDS at most, whatever
         the fork pushed meanwhile; a fork that holds a live deal has FETCH_SECONDS at once. It counts toward being read
         last only once the fetch had the whole of FETCH_SECONDS to itself (whatever its listing took), and in a run where
         another fork's fetch ended well."""
@@ -4500,6 +4500,73 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                           hive.fetch_seconds({"why": "heavy", "times": 5}, 3), hive.fetch_seconds(None, 0)], [30, 60, 90, 30, 90])
         with mock.patch.object(hive, "FETCH_SECONDS", 0):  # (git's own fetch, stopped by its time: « slow », never « failed »)
             self.assertEqual(hive.fetch_bounded(self.w.harvest, str(self.alice.bare), ["+refs/heads/main:refs/hive/in/9/0"], 8 << 20, True), "slow")
+
+    def test_a_fork_found_slow_runs_in_a_row_counts_as_read_where_another_fetch_ends_well(self):
+        """A fork whose fetch runs out of its time SLOW_RUNS runs in a row, whatever it pushed meanwhile, the last with
+        the whole of FETCH_SECONDS, counts as read in a run where another fork's fetch ended well, holding nothing at
+        that run: it stays « slow », and is fetched again at the next run. Before that, or in a run where no other fetch
+        ended well, it is not read, at no cost."""
+        self.alice.submit("toy-0001")
+        bob, state, seconds, made = self.w.fork("bob", 102), hive.empty_forks(), [], [0]
+
+        def bob_pushes():  # (a commit the hive's clone lacks: his fetch ends well)
+            made[0] += 1
+            bob.write("src/b.c", f"int b{made[0]};\n").commit().marker("toy-0002", deal=False).push()
+
+        self.assertEqual(hive.SLOW_RUNS, 3)
+        with self.failing(self.alice, verdict="slow", seconds=seconds):
+            for times in (1, 2, 3):
+                bob_pushes()
+                self.assertEqual(self.discovered(state, first={101: 0})[1], {101: times == 3, 102: True},
+                                 f"found slow {times} run(s) in a row, while bob's fetch ended well")
+                self.assertEqual((state["costly"]["1101"]["why"], state["costly"]["1101"]["times"]), ("slow", times))
+                self.alice.fresh(f"more{times}").write("src/m.c", f"int m{times};\n").commit().push(f"more{times}")  # (whatever it pushes)
+            self.assertEqual(self.discovered(state, first={101: 0})[1], {101: False, 102: True}, "a fourth, while no other fetch ended well: not read")
+            alone = {**hive.empty_forks(), "costly": {"1101": {**state["costly"]["1101"], "times": 7}}}
+            self.assertEqual(self.discovered(alone, first={101: 0})[1], {101: False, 102: True}, "however many runs found it so")
+            bob_pushes()
+            self.assertEqual(self.discovered(state, first={101: 0})[1], {101: True, 102: True})
+        self.assertEqual((seconds, state["costly"]["1101"]["why"]), ([hive.FETCH_SECONDS] * 6, "slow"), "each with the whole of FETCH_SECONDS: a deal's fork")
+
+    def test_a_deal_whose_fork_runs_out_of_time_while_another_fetch_ends_well_expires_at_the_slow_runs_th_run(self):
+        """The deal holder's fork runs out of its time at every run, while another fork's fetch ends well in the same
+        runs: it counts as read at the SLOW_RUNS-th, and the deal, past its time and grace, expires as for any fork read,
+        at its member's cost."""
+        self.w.deal(self.alice, "toy-0001")  # dealt at 11:00, for three hours, and one of grace
+        self.alice.fresh("noise").write("noise.txt", "0\n").commit("noise").push("noise")
+        bob = self.w.fork("bob", 102)
+        expired = lambda: [e for e in self.w.load()[2].events if e["type"] == "expired"]  # noqa: E731
+        with self.failing(self.alice, verdict="slow"):
+            for number, stamp in enumerate(("2026-11-12T15:30:00Z", "2026-11-12T16:30:00Z", "2026-11-12T17:30:00Z")):
+                self.assertEqual(expired(), [], "the fork was not read yet: nothing is decided")
+                bob.write("src/b.c", f"int b{number};\n").commit().marker("toy-0002", deal=False).push()  # (his fetch ends well)
+                with mock.patch.dict(os.environ, {"HIVE_NOW": stamp}):
+                    self.w.plan()
+                    self.w.record()
+        (line,) = expired()
+        self.assertEqual((line["task"], line["member_id"], line["fault"], line["at"]), ("toy-0001", 101, False, "2026-11-12T17:30:00Z"))
+        config, _, ledger = self.w.load()
+        self.assertEqual(ledger.standing(101, hive.parse_iso("2026-11-12T17:30:00Z"), config)[1], "2026-11-12T19:30:00Z",
+                         "the wait after a deal left to run out")
+
+    def test_a_deal_whose_fork_runs_out_of_time_while_no_other_fetch_ends_well_costs_its_member_nothing(self):
+        """Its fork runs out of its time at every run, and no other fetch ends well: however many runs in a row, it is not
+        read, nothing is decided, and a day on the deal is freed at no cost, as for any fork that could not be read."""
+        self.w.deal(self.alice, "toy-0001")
+        self.alice.fresh("noise").write("noise.txt", "0\n").commit("noise").push("noise")
+        self.w.fork("bob", 102)  # (a fork with nothing new: nothing of it is fetched)
+        expired = lambda: [e for e in self.w.load()[2].events if e["type"] == "expired"]  # noqa: E731
+        with self.failing(self.alice, verdict="slow"):
+            for stamp in ("2026-11-12T15:30:00Z", "2026-11-12T16:30:00Z", "2026-11-12T17:30:00Z", "2026-11-12T18:30:00Z"):
+                with mock.patch.dict(os.environ, {"HIVE_NOW": stamp}):
+                    self.w.plan()
+                    self.w.record()
+                self.assertEqual(expired(), [], "the fork was not read: nothing is decided")
+            with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-13T15:30:30Z"}):
+                self.w.plan()
+                self.w.record()
+        (line,) = expired()
+        self.assertEqual((line["task"], line["member_id"], line["fault"]), ("toy-0001", 101, True), "a day on: freed, at no cost")
 
     def test_the_forks_are_read_in_tiers_each_within_its_share_and_two_forks_of_an_account_at_most(self):
         """Whatever the drawn order: first the forks of accounts that hold a live deal or duty, then the active ones,

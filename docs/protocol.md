@@ -215,14 +215,20 @@ either.
 **What a fork's owner can bring about is never « could not be read »**. A fork counts as read once the hive has
 listed its branches and its fetch ended well (a branch that moved since the listing is read at the next run), or was
 stopped by the bound above, or failed while the fork's branches changed under it, or failed on branches that stood
-still in a run where another fork's fetch ended well: the forks of one project live together on GitHub's side, and
-the hive's machine and network served that other fork, so what failed is the one fork. Such a fork holds nothing for
-the hive at that run. It counts as not read, at no cost to its member, when the hive could not list it, or when its
-fetch failed on branches that stood still in a run where no other fetch ended well (all failed, or none was needed),
-however many runs found it so before: then GitHub, the network or the hive's machine may be the cause. **A fetch that
-does not end within its time** is a verdict of its own: a large push, or a slow GitHub, which the hive cannot tell
-apart. It is never held against the fork's member (not read, at no cost), and the fork is fetched again at the next
-run with twice the time, up to 90 seconds for the fetch alone, whatever it pushed meanwhile.
+still, or ran out of its time three runs in a row (below), in a run where another fork's fetch ended well: the forks
+of one project live together on GitHub's side, and the hive's machine and network served that other fork, so what
+failed is the one fork. Such a fork holds nothing for the hive at that run. It counts as not read, at no cost to its
+member, when the hive could not list it, or when its fetch failed on branches that stood still in a run where no
+other fetch ended well (all failed, or none was needed), however many runs found it so before: then GitHub, the
+network or the hive's machine may be the cause. **A fetch that does not end within its time** is a verdict of its
+own: a large push, or a slow GitHub, which the hive cannot tell apart. It is not held against the fork's member at
+once (not read, at no cost), and the fork is fetched again at the next run with twice the time, up to 90 seconds
+for the fetch alone, whatever it pushed meanwhile. A fork found so three runs in a row, whatever it pushed
+meanwhile, the last with the whole of those 90 seconds, counts as read in a run where another fork's fetch ended
+well, and holds nothing for the hive at that run: the hive fetched it again at each run, the last time with the
+whole of those 90 seconds, while it served the other forks, so what is slow is what the fork holds, and a deal
+whose time is up then expires as it does for any fork read ("How tasks are dealt"). In a run where no other fetch
+ended well it is not read, at no cost, however many runs found it so.
 
 **The runs remember the forks found costly**, in the state's `forks.json`. A fork found heavy, with more new branches
 than the hive reads, or whose new tips could not be read within their 60 seconds, is remembered with a digest of its
