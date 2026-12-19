@@ -110,6 +110,8 @@ own. The checks:
 - its settings load with the hive's own loader, and its judge is of a kind the hive holds;
 - its feed (`feed.json` on its branch `hive-state`) says a run wrote it less than 24 hours ago, and no line of its
   ledger is dated more than seven hours after it (a run's longest span);
+- its workflows call this hive's run: a project whose workflows call the run of another hive, a copy of this one
+  ([fork.md](fork.md)), and none of this hive's, is listed on that hive's own page, not here;
 - its README, what no reader is shown (HTML comments and the like) left out, holds its entry line as a whole line
   and the hive's warning beside it ([architect.md](architect.md), "A warning beside the line"); how it
   renders is not checked;

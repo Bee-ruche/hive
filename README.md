@@ -189,6 +189,7 @@ The full path is in [docs/architect.md](docs/architect.md).
 | --- | --- |
 | Your first task, step by step | [docs/start.md](docs/start.md), then [docs/join.md](docs/join.md) |
 | To put your project in the hive | [docs/architect.md](docs/architect.md), then [docs/settings-guide.md](docs/settings-guide.md) |
+| To run your project on your own copy of the hive | [docs/fork.md](docs/fork.md) |
 | How it works | [docs/protocol.md](docs/protocol.md), "The idea in six lines" |
 | What a project holds and runs | [docs/hosting.md](docs/hosting.md) |
 | The hive's words | [docs/glossary.md](docs/glossary.md) |

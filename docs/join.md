@@ -135,6 +135,12 @@ exactly `https://github.com/Bee-ruche/hive`, or copy it from here instead. That 
 your assistant check the address first and stop on any other, which catches a mistake, but a line rewritten to
 another repository leads to that repository's texts, not to the hive's.
 
+**A project may run on a copy of the hive.** An architect may run a project on a copy of this repository of their own
+([fork.md](fork.md)), and its line then names that copy's address in place of `https://github.com/Bee-ruche/hive`.
+Before you paste a line, check that the address in it is one you trust: `Bee-ruche/hive`, or a copy the project itself
+names. That copy's code runs on your machine and holds the sandbox the project's code runs in, and its judge decides
+what is integrated.
+
 This page holds three lines: one for a session that runs the hive's tool itself ("One task now, with your
 assistant"), one for a machine with Docker ("On a machine of yours, through Docker"), and one for a member the project
 trusts ("The trusted line"). Paste the one for your route.
