@@ -496,6 +496,22 @@ class TestTheRustImagesRule(Base):
                 signal.alarm(left)
                 self.assertGreaterEqual(left, 28, "the outer clock still runs")
             self.assertIs(signal.getsignal(signal.SIGALRM), kept)
+            # Its alarm firing as the body ends (here, the cancel itself interrupted): the handler and the outer alarm are
+            # given back all the same.
+            signal.alarm(100)
+            real = signal.alarm
+
+            def late(seconds):
+                if seconds == 0 and late.first:
+                    late.first = False
+                    raise reference.Refusal("the clock fired as the body ended")
+                return real(seconds)
+            late.first = True
+            with mock.patch.object(reference.signal, "alarm", side_effect=late), self.assertRaises(reference.Refusal):
+                with reference.candidate_clock(5, "the check"):
+                    pass
+            self.assertIs(signal.getsignal(signal.SIGALRM), kept)
+            self.assertGreaterEqual(signal.alarm(0), 98)
         finally:
             signal.alarm(0)
             signal.signal(signal.SIGALRM, found)
@@ -522,6 +538,35 @@ class TestTheRustImagesRule(Base):
             with self.subTest(refused=text):
                 self.assertIsNotNone(reference.rust_refusal(text))
                 self.assertIsNone(reference.rust_hit(reference.rust_code(text)), "by the second reading alone")
+
+    def test_an_identifier_holds_a_prefix_and_code_is_ascii(self):
+        """A raw string's « r » after a character that continues an identifier is no raw string's, as rustc reads it: any
+        character outside ASCII that is not white space counts (combining marks, U+00B7, U+203F…), not only letters and
+        digits. And code outside comments and literals is ASCII: a unit whose code holds another character is refused,
+        while a comment or a string may hold any."""
+        trick = "a" + chr(0x0301) + "r\"\\\" \""
+        hidden = ("macro_rules! m {\n"
+                  f"  ({trick} $m:ident) => {{ pub fn leak() -> &'static str {{ $m!(\"/etc/hostname\") }} }};\n"
+                  f"  ({trick}) => {{}};\n"
+                  "}\n"
+                  f"m!({trick} include_str);\n"
+                  f"m!({trick});\n")
+        self.assertEqual(reference.rust_refusal(hidden), "a character outside ASCII in its code (outside comments and literals)")
+        self.assertIsNotNone(reference.rust_refusal(hidden.replace(chr(0x0301), "")))
+        for mark in (0x0301, 0x00B7, 0x203F, 0x0300, 0x0903):
+            with self.subTest(mark=hex(mark)):
+                text = "a" + chr(mark) + "r\"\\\" \" $m!(1) a" + chr(mark) + "r\"\\\" \"\n"
+                self.assertIsNotNone(reference.rust_refusal(text))
+                self.assertFalse(reference.raw_start("a" + chr(mark) + "r\"x\"", 2), "the « r » continues an identifier")
+                self.assertFalse(reference.raw_start("a" + chr(mark) + "br\"x\"", 3))
+        for text, at in (("r\"x\"", 0), (" r\"x\"", 1), ("(br#\"x\"#", 2), ("=cr\"x\"", 2), (chr(0x200E) + "r\"x\"", 1)):
+            with self.subTest(raw=text):
+                self.assertTrue(reference.raw_start(text, at))
+        honest = "// caf" + chr(0xE9) + " na" + chr(0xEF) + "ve\nfn f() -> &'static str { \"" + chr(0x3BB) + "\" }\nfn g() -> char { '" + chr(0xE9) + "' }\n"
+        self.assertIsNone(reference.rust_refusal(honest))
+        for text in ("fn caf" + chr(0xE9) + "() {}\n", "fn f() {" + chr(0x200E) + "}\n", "fn f<'" + chr(0xE9) + ">() {}\n"):
+            with self.subTest(code=text):
+                self.assertEqual(reference.rust_refusal(text), "a character outside ASCII in its code (outside comments and literals)")
 
     def test_a_first_line_rustc_would_skip_is_refused(self):
         """A unit's file that starts with « #! » (after a byte order mark or none) is refused unless the next character is

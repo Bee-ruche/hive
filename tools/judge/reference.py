@@ -187,8 +187,11 @@ def rust_code(text):
     string and character literal by an empty one ("" or ' '), so that what a rule reads is code: a word in a comment or a
     literal is none; then each of Rust's white-space characters a plain space (RUST_SPACES). A lifetime or a label (an
     apostrophe with no closing one after its one character) stays as it is. A character literal with an escape is read
-    to its closing apostrophe, on its own line; a literal or a comment that does not close is RustUnreadable."""
-    out, i, n = [], 0, len(text)
+    to its closing apostrophe, on its own line; a literal or a comment that does not close is RustUnreadable, and so is
+    code (outside comments and literals) that holds a character outside ASCII: a port's code is ASCII. A byte order mark
+    that opens the file is no part of it, as for rustc."""
+    out, n = [], len(text)
+    i = 1 if text.startswith(chr(0xFEFF)) else 0
     while i < n:
         c = text[i]
         if text.startswith("//", i):
@@ -235,16 +238,26 @@ def rust_code(text):
         else:
             out.append(c)
             i += 1
-    return "".join(out).translate(RUST_SPACES)
+    code = "".join(out)
+    if not code.isascii():
+        raise RustUnreadable("a character outside ASCII in its code (outside comments and literals)")
+    return code.translate(RUST_SPACES)
+
+
+def identifier_part(c):
+    """True for a character that may continue an identifier as rustc reads one: a letter, a digit, « _ », and any other
+    character outside ASCII that is not one of Rust's white space (each of Unicode's XID_Continue, combining marks and
+    connectors included, is one; any other makes rustc stop on the file anyway)."""
+    return c.isalnum() or c == "_" or (not c.isascii() and ord(c) not in RUST_SPACES)
 
 
 def raw_start(text, i):
     """True where a raw string starts at text[i] (its « r », alone or after « b » or « c »: r"…", br#"…"#), never inside
-    an identifier, nor a raw identifier (r#name)."""
+    an identifier (identifier_part), nor a raw identifier (r#name)."""
     before = i - 1
     if before >= 0 and text[before] in "bc":
         before -= 1
-    if before >= 0 and (text[before].isalnum() or text[before] == "_"):
+    if before >= 0 and identifier_part(text[before]):
         return False
     return RUST_RAW_STRING.match(text, i) is not None
 
@@ -320,10 +333,12 @@ def candidate_clock(seconds, what):
     try:
         yield
     finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous)
-        if left:
-            signal.alarm(max(1, math.ceil(left - (time.monotonic() - started))))
+        try:
+            signal.alarm(0)  # (cancelled first: should it fire as the body ends, what follows is given back all the same)
+        finally:
+            signal.signal(signal.SIGALRM, previous)
+            if left:
+                signal.alarm(max(1, math.ceil(left - (time.monotonic() - started))))
 
 
 def units_own_rust(folder, files):

@@ -165,7 +165,8 @@ strings included, and refuses there too: the word `extern`; `include!`, `include
 where they hold one of those (« external » for `extern`, say). Macro fragments and the words `path`, `link` and `used`
 count in code alone, and an identifier of one of those names (`fn include`) is no refusal. A file whose code cannot be read
 (a literal or a comment that does not close; a character literal with an escape is read to its closing apostrophe, on
-its own line) is refused, and so is a file whose first line starts with `#!` (after a byte order mark or none) and is no
+its own line) is refused, as is a file whose code, outside comments and literals, holds a character outside ASCII (a
+port's identifiers are ASCII; its comments and strings may hold any), and so is a file whose first line starts with `#!` (after a byte order mark or none) and is no
 inner attribute `#![…]` (`#! [` with a space is refused too): rustc would skip that line as a shebang, and a unit
 needs none. A port is the unit's own Rust, never assembly, bytes read at compile time, a symbol named or
 placed for the linker, or foreign code it links to, whatever the project's own build refuses on top. The rule reads a

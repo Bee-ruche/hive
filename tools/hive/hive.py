@@ -13367,7 +13367,7 @@ def doctor(args, repository, repo, listed, out=None, kept=None):
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("judges", doctor_judges), ("tasks", doctor_tasks),
                         ("goals-require", doctor_goals), ("goals-suspects", doctor_suspects),
-                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("workflows", doctor_workflows), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
+                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("workflows", doctor_workflows), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-instructions", doctor_instruction_goals), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("tool-files", doctor_tool_files), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians),
                         ("rulesets-branches", doctor_rulesets)):
@@ -15195,7 +15195,6 @@ def doctor_judge(out, seen):
             seen.exact = declared if isinstance(declared, (set, frozenset)) else None
             doctor_exact(out, seen, data, judge_module(seen.registry, "stats").sign_threshold)
             doctor_sources(out, seen, data)
-        doctor_instruction_goals(out, seen, data)  # (the plugin's METRICS say which figures are the stopwatch's)
         # (the common judge's own time held as the other kinds' worst case is: settings that load give it the least already)
         if given_seconds - REFERENCE_MARGIN < JUDGE_SECONDS_LEAST:
             out.say("WRONG", "judge", f"judge.timeout_seconds is {given_seconds} s, and the judge is given it less the hive's {REFERENCE_MARGIN} s "
@@ -15640,13 +15639,15 @@ def doctor_suspects(out, seen):
                                        "\"The suspicious constructs\")")
 
 
-STOPWATCH_UNITS = ("s", "ms", "us", "µs", "ns", "sec", "second", "seconds")  # a metric's unit that is the stopwatch's: a time
+# A metric's unit that is the stopwatch's: a time (micro- with either sign, U+00B5 or U+03BC)
+STOPWATCH_UNITS = ("s", "ms", "us", chr(0xB5) + "s", chr(0x3BC) + "s", "ns", "sec", "second", "seconds")
 
 
 def stopwatch_unit(unit):
-    """True for a metric's unit (the plugin's METRICS) that is a time or a rate per time: s, ms…, or …/s (MB/s)."""
+    """True for a metric's unit (the plugin's METRICS) that is a time, a rate per time or a time per something: one of
+    its parts, split at « / », is a time (STOPWATCH_UNITS): s, MB/s, ns/op, ms/frame."""
     unit = unit.strip().lower() if isinstance(unit, str) else ""
-    return unit in STOPWATCH_UNITS or any(unit.endswith("/" + each) for each in STOPWATCH_UNITS)
+    return any(part.strip() in STOPWATCH_UNITS for part in unit.split("/")) if unit else False
 
 
 def plugin_metrics(data):
@@ -15660,17 +15661,25 @@ def plugin_metrics(data):
     return [tuple(m) for m in metrics[1]]
 
 
-def doctor_instruction_goals(out, seen, data=None):
+def doctor_instruction_goals(out, seen):
     """A common project's goals still to do that ask a gain in instructions (a gain_instructions… condition with a min
     above 0) and, in the same goal, no gain of the stopwatch's with a min above 0: a NOTE each (docs/common-judge.md, "The
     counted inputs' length is drawn": an instruction count is never a proof on its own, and such a goal should also ask
     the stopwatch's gain). The stopwatch's figures are gain_<metric> of the plugin's METRICS whose unit is a time or a rate
-    per time (stopwatch_unit: MB/s, s…), read from the plugin's bytes (`data`, plugin_metrics); where the doctor cannot
-    read METRICS so, any gain_ but an instruction count's stands for one. A NOTE, not WRONG: goals written before that
-    advice (the example project's among them) ask the stopwatch's proof alone beside the count. Nothing for another kind,
-    or a project whose goals ask no gain in instructions."""
+    per time (stopwatch_unit: MB/s, s…), read from the plugin's bytes at the tip of the branch the hive writes, where the
+    judge reads it (plugin_metrics); where the doctor cannot read METRICS so (no such tip yet, a plugin it cannot read),
+    any gain_ but an instruction count's stands for one. A check of its own, after the judge's: whatever stops it is its
+    own line (guarded). A NOTE, not WRONG: goals written before that advice (the example project's among them) ask the
+    stopwatch's proof alone beside the count. Nothing for another kind, or a project whose goals ask no gain in
+    instructions."""
     if seen.config is None or seen.tasks is None or seen.config["judge"]["kind"] != "common":
         return
+    data = None
+    if is_sha(seen.tip):
+        try:
+            data = blob_at(seen.repo, seen.tip, judge_module(seen.registry, JUDGE_MODULES["common"]).PLUGIN_PATH.replace(os.sep, "/"))
+        except (HiveError, ImportError, SyntaxError, OSError):
+            data = None
     metrics = plugin_metrics(data)
     timed = None if metrics is None else {"gain_" + figure_key(name) for name, _, unit in metrics if stopwatch_unit(unit)}
 
