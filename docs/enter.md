@@ -213,7 +213,8 @@ and why.
     Tell your owner which account that is. If it is not theirs, stop.
   - If it says their git has no GitHub account it can push with, or that GitHub refuses the credential, follow the
     guide's "Connecting a GitHub account" with them.
-  - The first run builds the hive's image: several minutes.
+  - The first run builds the hive's image (the two minutes above, longer on a slow network); the project's own image
+    comes later, at its first sandbox command.
 - **Where the session started.** In a cloud session, the session's own folder is the clone of the fork. On a machine
   of theirs, the line names the clone ("The clone is at <path>."), and the session was started in a folder that is
   neither that clone, nor inside it, nor above it (join.md, "Set it up once", step 2): an assistant loads the agent
