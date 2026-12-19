@@ -17155,7 +17155,7 @@ class TestTheBootstrap(unittest.TestCase):
                 (top, "never read `settings.sh` or `launch.sh` into a shell (`.` or `source`)"), (top, "never set `launch_yes`"),
                 (top, "`sudo …` and `settings.sh` are never given as `! <command>`"),
                 (top, "**Announced at step 1: the bee's session.**"),
-                (top, "A command that asks a typed yes (`launch.sh`, `settings.sh`, `controller.sh set`) is never given with `!`"),
+                (top, "A command that asks a typed yes (`launch.sh`, `settings.sh`, `controller.sh set`, `merge.sh`) is never given with `!`"),
                 (top, "given right after a proposal that named its values: a yes given earlier, or to another question, covers nothing new"),
                 (top, "Some choices are never read from an earlier answer, however broad (« fais tout », « ouvre-le à qui tu veux »): opening or "
                       "inviting, and whom; the trust given to the members (`members.all_trusted`); the models; and the controller's orders, above "
@@ -17168,7 +17168,7 @@ class TestTheBootstrap(unittest.TestCase):
                       "floor), the trust given to them (`members.all_trusted`), and the models"),
                 (top, "a « oui » to it covers that choice only where the proposal named it, with its value, in plain words; a value it did "
                       "not name is never covered, and needs its own question"),
-                (top, "or, for a command that asks nothing as it runs (`gh auth setup-git`, a merge), « ici, précédé de ! ». A login (`gh auth login`, which "
+                (top, "or, for a command that asks nothing as it runs (`gh auth setup-git`), « ici, précédé de ! ». A login (`gh auth login`, which "
                       "asks questions and shows a code for the browser; the AI's own) goes in a terminal of theirs"),
                 (agent, "(the pin), `hive/project.json` or `hive/controller.json` is merged by the person"),
                 (six, "Do not run it, nor apply any setting yourself, with `gh` or otherwise, even where your tools could"),

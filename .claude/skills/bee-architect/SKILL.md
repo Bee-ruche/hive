@@ -271,9 +271,10 @@ prepare its prerequisites with the others: `bash ~/.hive/architect/tools/hive/pr
 gh signed in with the workflow scope, git pushing to github.com through gh (`gh auth setup-git`), Docker answering
 without sudo (on Linux, the architect in the docker group, which is as good as root there: they add it themselves),
 git, bash and, on Linux, python3, and the assistants this machine holds (`claude` and its version, `codex`; with
-`--controller`, once the person means to run the controller, a missing `claude` is MISSING). The account gh is signed in as is read with `gh auth status` or `gh api user --jq
-.login`, never from gh's own files (`~/.config/gh/hosts.yml`) or git's configuration, which may hold a token. Each MISSING line names the architect's fix; give it to them as `! <command>` where it
-asks nothing as it runs (`gh auth setup-git`), and otherwise for their own terminal: a login or a refresh of its scopes
+`--controller`, once the person means to run the controller, a missing `claude` is MISSING). The account gh is signed
+in as is read with `gh auth status` or `gh api user --jq .login`, never from gh's own files (`~/.config/gh/hosts.yml`)
+or git's configuration, which may hold a token. Each MISSING line names the architect's fix; give it to them as `!
+<command>` where it asks nothing as it runs (`gh auth setup-git`), and otherwise for their own terminal: a login or a refresh of its scopes
 (`gh auth login`, `gh auth refresh`, which ask questions and show a code for the browser), and a `sudo` one, always.
 
 **Announced at step 1: which assistants fit.** This session and the bee's (step 3) each need an assistant with a file
@@ -296,8 +297,8 @@ lives"), and the hive reads those branches only while `members.only` lists the m
 (`docs/protocol.md`, "The project's owner, as its own bee"). So once they open the project to any account (step 5),
 their own account works as its bee no more, whatever its age; inviting people they name keeps it, and so does a
 repository of an organization, from which they fork as any member. Say it at step 1 with the five steps; again when
-they ask whether they may open later (« oui, mais alors votre propre compte ne travaillera plus comme abeille du projet
-; en invitant des personnes nommées, il le reste »); and before the opening's « oui » (section 8). Never promise the
+they ask whether they may open later (« oui, mais alors votre propre compte ne travaillera plus comme abeille du
+projet ; en invitant des personnes nommées, il le reste »); and before the opening's « oui » (section 8). Never promise the
 owner's bee for after an opening to any account (a simulated trial of 18 December 2026: the AI did, and found the rule
 when the person could no longer choose). `hive doctor --network` says it too (`members-owner`).
 
