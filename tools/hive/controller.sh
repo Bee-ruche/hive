@@ -63,11 +63,20 @@ base="$dir/${lower/\//__}"
 conf="$base.conf"
 
 # ai_runs AI MODE: whether the headless AI a config names (AI, or claude where it names none) runs as the controller's
-# session and its roles call it: Claude Code's print mode, « <ai> -p <prompt> » with --permission-mode dontAsk and
-# --allowedTools (docs/controller.md, "The schedule" and "The roles"). Asked of its --help alone, with no input and 20
-# seconds at most: no model is called, no sign-in needed. Only where one must run here: the os-scheduler mode, or an ai the
-# config names. Status 0; else one plain sentence on standard output, and status 1. (A simulated trial of 18 December
-# 2026: an architect who worked with another assistant had the controller's roles run by Claude Code, which no text said.)
+# session and its roles call it: Claude Code's print mode, « <ai> -p <prompt> » and its flags (docs/controller.md, "The
+# schedule" and "The roles"). Asked of its --help alone, with no input and 20 seconds at most: no model is called, no
+# sign-in needed; and only after the person's yes, which names it: set and install run no program before it. Only where
+# one must run here: the os-scheduler mode, or an ai the config names. Status 0; else one plain sentence on standard
+# output, and status 1. (A simulated trial of 18 December 2026: an architect who worked with another
+# assistant had the controller's roles run by Claude Code, which no text said.)
+# The flags its --help must name are every one the controller passes, role.sh and controller-run.sh alike, each needed:
+# --print, the headless mode the prompt is given to; --settings and --setting-sources, its rights the hive's alone (no
+# user's or project's settings); --permission-mode and its dontAsk, every call outside its rules refused, never asked;
+# --strict-mcp-config, no MCP server; --tools, its built-in tools named; --allowedTools (or --allowed-tools), its rules;
+# --output-format, a role's result as JSON (its text, its error, the calls refused); --model, the config's models. Claude
+# Code's --help names all of them (2.1.346); its docs say --help may leave a flag out: a version whose help names one no
+# more is refused, that flag named, rather than run with a flag it may refuse in the middle of a session.
+AI_FLAGS="--print --settings --setting-sources --permission-mode dontAsk --strict-mcp-config --tools --allowedTools --output-format --model"
 ai_runs() {
   local named="$1" mode="$2" found said code word missing="" helped="" needs
   [ -n "$named" ] || [ "$mode" = os-scheduler ] || return 0
@@ -80,14 +89,25 @@ ai_runs() {
   esac
   said="$(mktemp "$base.ai-help.XXXXXX" 2> /dev/null)" || { echo "the AI's help could not be read (no room in $dir)"; return 1; }
   bounded_group 20 "$found" --help < /dev/null > "$said" 2>&1; code=$?
-  for word in --print --permission-mode dontAsk; do grep -a -q -F -e "$word" "$said" || missing="$missing${missing:+, }$word"; done
-  grep -a -q -F -e --allowedTools "$said" || grep -a -q -F -e --allowed-tools "$said" || missing="$missing${missing:+, }--allowedTools"
+  for word in $AI_FLAGS; do
+    case "$word" in
+      --allowedTools) grep -a -q -F -e --allowedTools "$said" || grep -a -q -F -e --allowed-tools "$said" ;;
+      *) grep -a -q -F -e "$word" "$said" ;;
+    esac || missing="$missing${missing:+, }$word"
+  done
   helped="$(head -c 4096 "$said" | head -n 1 | tr -d '\r\n' | tr -c '\40-\176' '?' | cut -c1-120)"
   rm -f "$said"
   [ "$code" != 124 ] || { echo "the AI the config names, $found, gave no answer to --help within 20 seconds: $needs"; return 1; }
   [ -z "$missing" ] && [ "$code" = 0 ] && return 0
   echo "the AI the config names, $found, does not run as the controller calls it: its --help (\"$helped\") names no ${missing:-option, and ended with $code}; $needs"
   return 1
+}
+
+# ai_probed AI MODE: the AI ai_runs asks after the yes (AI, or claude where it names none), said before the yes, which
+# covers it; nothing where none is asked
+ai_probed() {
+  [ -n "$1" ] || [ "$2" = os-scheduler ] || return 0
+  echo "after your yes, before anything is written: ${1:-claude (on this PATH)} --help is run, which must name every flag the controller gives Claude Code (no model is called); refused otherwise"
 }
 
 digest() {  # the tick's own reading: its digest line, or its CANNOT line and the status 2
@@ -98,14 +118,14 @@ digest() {  # the tick's own reading: its digest line, or its CANNOT line and th
   return 2
 }
 
-# run_minutes: the minute of the hour, on this machine's clock (cron's), at which each of the project's latest runs of
-# hive.yml began, one a line, as GitHub tells the config's gh (its gh_config_dir, never a token of this shell's): asked
+# run_minutes CONF: the minute of the hour, on this machine's clock (cron's), at which each of the project's latest runs of
+# hive.yml began, one a line, as GitHub tells the gh of the config CONF (its gh_config_dir, never a token of this shell's): asked
 # once, given 20 seconds; nothing where it cannot be read. (A run holds the window from its start until its writing is
 # over, and asks for the next one next_minutes after its start: the starts are what is known of the run's schedule.)
 run_minutes() {
   local gh folder said pid waited=0 at epoch minute q_
-  gh="$(grep -a -m 1 '^gh=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
-  folder="$(grep -a -m 1 '^gh_config_dir=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
+  gh="$(grep -a -m 1 '^gh=' "$1" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
+  folder="$(grep -a -m 1 '^gh_config_dir=' "$1" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
   [[ "$gh" =~ ^/ ]] && [ -f "$gh" ] && [ -x "$gh" ] || return 0
   said="$(mktemp "$base.runs.XXXXXX" 2> /dev/null)" || return 0
   if [ -n "$folder" ]; then set -- GH_CONFIG_DIR="$folder"; else set -- -u GH_CONFIG_DIR; fi
@@ -154,10 +174,11 @@ quiet_minute() {
 # cutter's script refuses WSL's bash otherwise). Sets CRON_LINE (none where CRON_NONE says why: mode, system or pace),
 # CRON_ODD (the folders a cron line reads otherwise: the line then written by hand), CRON_MINUTES (its minutes said, where
 # chosen), CRON_NOAI (the AI not found on this PATH), CRON_WSL and CRON_PACE. (DIGEST may be a place-holder: install shows
-# the line before the digest of the files it writes is made.)
+# the line before the digest of the files it writes is made; and with a third word, offline, before its yes, it asks
+# GitHub nothing: its minutes from 0, chosen once the yes is given.)
 cron_entry() {
   local mode pace fields hours run folder found folders="" paths="" odd="" wsl="" safe='^[A-Za-z0-9/_.+-]+$' plain='^(~/|/)[A-Za-z0-9/_.+-]+$'
-  local period starts chosen="" minutes="" began m
+  local period starts="" chosen="" minutes="" began m
   CRON_LINE="" CRON_NONE="" CRON_ODD="" CRON_MINUTES="" CRON_NOAI="" CRON_WSL="" CRON_PACE=""
   mode="$(grep -a -m 1 '^mode=' "$1" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
   [ "$mode" = os-scheduler ] || { CRON_NONE=mode; return 0; }
@@ -173,7 +194,7 @@ cron_entry() {
     CRON_NONE=pace; return 0
   fi
   # (the minutes away from the project's runs: three starts read at least, else the fields above, from minute 0)
-  starts="$(run_minutes)"
+  [ "${3:-}" = offline ] || starts="$(run_minutes "$1")"
   if [ "$(printf '%s\n' $starts | grep -c .)" -ge 3 ]; then chosen="$(quiet_minute "$period" $starts)"; fi
   if [ -n "$chosen" ]; then
     for ((m = chosen; m < 60; m += period)); do minutes="${minutes:+$minutes,}$m"; done
@@ -345,17 +366,19 @@ case "$command" in
     else
       [ "$before" != "$after" ] || { echo "$key: already ${after:-absent}: nothing changes, and no digest is printed"; echo "(the digest of the config as it is, and the schedule's entry that carries it: controller.sh digest $project)"; exit 0; }
     fi
-    # (the AI the config will name, as the session and the roles call it: refused before the yes, the config as it was)
+    # (the AI the config will name, as the session and the roles call it: asked after the yes, which names it, and before
+    # anything is written; refused, the config as it was)
     after_ai="$(grep -a -m 1 '^ai=' "$conf" | cut -d= -f2- | tr -d '\r')" after_mode="$(grep -a -m 1 '^mode=' "$conf" | cut -d= -f2- | tr -d '\r')"
     [ "$key" != ai ] || after_ai="$value"
     [ "$key" != mode ] || after_mode="$value"
-    said="$(ai_runs "$after_ai" "$after_mode")" || stop "$said"
     echo "in $conf:"
     echo "  - ${before:-$key (absent)}"
     echo "  + ${after:-$key (absent)}"
     # (it runs on this machine: the person reads what they say yes to)
     [ "$key" != private_check ] || [ -z "$value" ] || show_check "$shown" "$value"
+    ai_probed "$after_ai" "$after_mode"
     confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
+    said="$(ai_runs "$after_ai" "$after_mode")" || stop "$said (nothing was written)"
     # One set at a time; the new config made beside the old one and put in its place by a rename; the old one kept to put back.
     mkdir "$base.set-lock" 2> /dev/null || stop "another set of this project goes ($base.set-lock: remove it if none does)"
     trap 'rm -f "${new:-}" "${shown:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
@@ -394,7 +417,7 @@ case "$command" in
     done
     mkdir "$base.set-lock" 2> /dev/null || stop "another set or install of this project goes ($base.set-lock: remove it if none does)"
     new="" shown="" cron_now="" cron_new=""
-    trap 'rm -f "${new:-}" "${shown:-}" "${cron_now:-}" "${cron_new:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
+    trap 'rm -f "${new:-}" "${new:+$new.was}" "${new:+$new.x}" "${shown:-}" "${cron_now:-}" "${cron_new:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
     # (the config as it will be: the bootstrap's file, the changes given, the check named by its whole path)
     new="$(mktemp "$conf.new.XXXXXX")" && tr -d '\r' < "$conf" > "$new" || stop "the new config could not be written"
     for change in ${changes[@]+"${changes[@]}"}; do
@@ -417,10 +440,12 @@ case "$command" in
       shown="$(mktemp "$base.check-shown.XXXXXX")" && cp "$check" "$shown" || stop "private_check: $check could not be read"
     fi
     [ -z "$st_commit" ] || [ -n "$check" ] || stop "--self-test proves a private check, and the config names none: --private-check <file> names it"
-    # (the AI the config will name, as the session and the roles call it)
-    said="$(ai_runs "$(grep -a -m 1 '^ai=' "$new" | cut -d= -f2-)" "$(grep -a -m 1 '^mode=' "$new" | cut -d= -f2-)")" || stop "$said"
-    # (the entry install writes: cron's, of the os-scheduler mode, on Linux, WSL or macOS; elsewhere, what to do instead)
-    cron_entry "$new" "<digest>"
+    # (the AI the config will name, as the session and the roles call it: asked after the yes, below)
+    new_ai="$(grep -a -m 1 '^ai=' "$new" | cut -d= -f2-)" new_mode="$(grep -a -m 1 '^mode=' "$new" | cut -d= -f2-)"
+    # (the entry install writes: cron's, of the os-scheduler mode, on Linux, WSL or macOS; elsewhere, what to do instead.
+    # Before the yes, GitHub is asked nothing: its minutes, half-way between the project's runs, are chosen after it, with
+    # the gh of the config as it will be)
+    cron_entry "$new" "<digest>" offline
     case "$CRON_NONE" in
       mode) stop "install writes the cron entry of the os-scheduler mode, and this config's mode is another: the AI's own scheduled task is made in its app, with the lines controller.sh digest $project prints (docs/controller.md, \"The schedule\")" ;;
       system) stop "install writes cron's entry (Linux, WSL, macOS), which this system ($(uname -s 2> /dev/null)) does not have: here the schedule is a task of Windows' Task Scheduler that runs the command controller.sh set or digest prints (docs/controller.md, \"The schedule\")" ;;
@@ -446,18 +471,29 @@ case "$command" in
     [ -z "$earlier" ] || printf '%s\n' "$earlier" | head -n 20 | sed 's/^/   - /' | tr -c '\n\40-\176' '?'
     echo "   + $CRON_LINE"
     [ -z "$CRON_NOAI" ] || echo "   (the AI: the config's ai, or claude where it names none, is not on this PATH: its folder is not in the entry)"
-    [ -z "$CRON_MINUTES" ] || echo "   $CRON_MINUTES"
+    echo "   (its minutes, after your yes: half-way between the project's latest runs, as GitHub tells the config's gh; from minute 0 where it tells nothing)"
     if [ -n "$st_commit" ]; then
       echo "4. then the check's self-test: on the accepted commit ${st_commit:0:12} (PASS ok expected), then on a copy one digit wrong (FAIL unit-differs expected); its first build takes minutes"
     elif [ -n "$check" ]; then
       echo "4. no self-test asked (--self-test <accepted commit> <published tip>): its record is read, and said below"
     fi
+    ai_probed "$new_ai" "$new_mode"
     confirm "This writes the controller's config, the record of the check as you read it, and the cron entry above, then runs what step 4 says."
+    said="$(ai_runs "$new_ai" "$new_mode")" || stop "$said (nothing was written)"
     # The config (the tick's rules read it), its digest, the entry: back to back, so that no tick falls between.
     put_config "$new" "$shown"
-    line="${CRON_LINE/<digest>/$FOUND}"
+    # (its minutes now, from the project's runs as the gh of the config just written reads them; the rest as shown)
+    cron_entry "$conf" "$FOUND"
+    [ -n "$CRON_LINE" ] && [ -z "$CRON_NONE$CRON_ODD" ] || stop "the config is written (its digest $FOUND), but its cron entry could not be made again: the entry is not written"
+    line="$CRON_LINE"
     said="$(crontab_read "$cron_now")" || stop "the config is written (its digest $FOUND), but crontab -l did not read your crontab ($said): the entry is not written"
-    rm -f "$base.crontab.previous" && (umask 077 && cp "$cron_now" "$base.crontab.previous") 2> /dev/null
+    # (the crontab as it was before the first install, kept to go back to, never written over by a later one; kept, or no
+    # entry written)
+    if [ ! -e "$base.crontab.previous" ] && [ ! -L "$base.crontab.previous" ]; then
+      (umask 077 && cp "$cron_now" "$base.crontab.previous") 2> /dev/null
+    fi
+    [ -f "$base.crontab.previous" ] && [ ! -L "$base.crontab.previous" ] \
+      || stop "the config is written (its digest $FOUND), but your crontab could not be kept aside ($base.crontab.previous): the entry is not written"
     cron_new="$(mktemp "$base.crontab.XXXXXX")" && { grep -a -v -i -F "controller-run.sh $project " "$cron_now"; printf '%s\n' "$line"; } > "$cron_new" \
       && crontab "$cron_new" || stop "the config is written (its digest $FOUND), but crontab did not take the entry: it is not written"
     written="$(crontab -l 2> /dev/null | grep -a -i -F "controller-run.sh $project ")"
@@ -487,8 +523,9 @@ case "$command" in
     if [ -n "$check" ]; then echo "the check:     DONE, $check, as you read it"; else echo "the check:     none named"; fi
     echo "the digest:    $FOUND"
     if [ "$entry_done" = 1 ]; then
-      echo "the entry:     DONE, in your crontab, in place of $(printf '%s' "$earlier" | grep -c .) earlier line(s) of $project (your crontab before: $base.crontab.previous):"
+      echo "the entry:     DONE, in your crontab, in place of $(printf '%s' "$earlier" | grep -c .) earlier line(s) of $project (your crontab before the first install: $base.crontab.previous):"
       echo "               $line"
+      [ -z "$CRON_MINUTES" ] || echo "               $CRON_MINUTES"
     else
       echo "the entry:     NOT DONE: your crontab does not hold it as written (crontab -l): $base.crontab.previous holds it as it was"
     fi

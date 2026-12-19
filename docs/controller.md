@@ -35,7 +35,7 @@ pattern and refuses a key it does not know, one said twice, or one missing.
 | `pace_minutes` | the schedule's pace, 5 to 1440 (below) |
 | `mode` | `os-scheduler` (the OS runs the tick, a headless AI wakes on 10) or `ai-scheduler` (the AI's own scheduler runs it) |
 | `model_routine`, `model_cutter`, `model_reviewer` | optional: the models of the session and of its roles |
-| `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another. It is Claude Code, whatever AI the person works with: they run it as `<ai> -p <prompt>` with Claude Code's `--permission-mode dontAsk` and `--allowedTools`, and `controller.sh set` refuses, before its yes, an AI whose `--help` names none of them (asked of its help alone: no model called), in the `os-scheduler` mode or wherever the config names one |
+| `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another. It is Claude Code, whatever AI the person works with: they run it as `<ai> -p <prompt>` with Claude Code's flags, and `controller.sh set` refuses an AI whose `--help` does not name every flag the controller passes (`--print`, `--settings`, `--setting-sources`, `--permission-mode` and its `dontAsk`, `--strict-mcp-config`, `--tools`, `--allowedTools`, `--output-format`, `--model`; asked of its help alone: no model called), in the `os-scheduler` mode or wherever the config names one |
 | `hive_clone` | no longer read, and refused: the hive's clone is always `~/.hive/controller/hive`, the one the session's rules, its prompt, `role.sh` and `controller.sh` name (a clone elsewhere split them from the tick's); a folder there that the tick did not make is never reset (`CANNOT hive`) |
 | `tick_timeout` | the tick's time, 10 to 3600 seconds: past it the container is killed (exit 4) |
 | `private_check` | optional: the whole path of the project's private-check command |
@@ -58,15 +58,18 @@ controller with one command, in their own terminal, and one typed yes:
 bash ~/.hive/controller/hive/tools/hive/controller.sh install <owner/name> --private-check <its whole path> --self-test <accepted commit> <published tip>
 ```
 
-It shows first, and writes nothing before the yes: the config as it will be (the bootstrap's file, with any `<key>=<value>`
+It shows first, and writes nothing and runs no program before the yes (the AI's `--help`, asked to see that it runs as the
+controller calls it, is run after it, before anything is written): the config as it will be (the bootstrap's file, with any `<key>=<value>`
 given after the project, as `set` takes them, and the check `--private-check` names), the project's part of the private
 check, which runs on their machine, the cron entry it puts in place of the project's earlier one (the person's other lines
-kept), and the self-test it then runs. On the yes it writes the config (the tick's own rules reading it, as for `set`),
+kept), and the self-test it then runs; GitHub is asked nothing before the yes (the entry's minutes, half-way between the
+project's runs, are asked after it, with the gh of the config as it is written). On the yes it writes the config (the tick's own rules reading it, as for `set`),
 then at once the entry with the digest of the files just written, which no one types: the entry and the config cannot
 disagree, and no tick falls between them; then it runs the check's self-test ("Its self-test, and its record", below),
 not again for bytes and commits it already proved, and ends with one summary, each part `DONE` or `NOT DONE` and what to
-do (status 1 when one is not done). Run again, it writes the same entry: never a second one. The crontab as it was is kept
-as `<owner>__<name>.crontab.previous`. A `crontab -l` that fails other than for having no crontab yet is no empty
+do (status 1 when one is not done). Run again, it writes the same entry: never a second one. The crontab as it was before the first install
+is kept as `<owner>__<name>.crontab.previous`, never written over by a later one: where it cannot be kept, no entry is
+written. A `crontab -l` that fails other than for having no crontab yet is no empty
 crontab: install then writes nothing. It refuses before the yes, saying what to do instead, where it cannot write the
 entry: another mode, another system (Windows' Task Scheduler: `set` or `digest` prints its command), a pace cron cannot
 keep evenly, a folder a cron line reads otherwise, no `crontab` command (`sudo apt install cron`). It says whether cron
@@ -504,8 +507,10 @@ The hive's part is the same for every project:
   when the whole check runs out of its time);
 - the unit's `/out`, a volume in Docker's memory, bounded where the unit writes it (`OUT_BYTES_MOST` and a margin for its
   pages, `OUT_FILES_MOST` and a margin of entries), held by a container of the check's own, which runs nothing of the
-  unit's, until what the unit wrote is copied out (`docker cp`, bounded by the volume's size), then removed: a `/out`
-  fuller than the check takes, or one not copied out whole, is `CANNOT unit-unchecked`, never a FAIL;
+  unit's, until what the unit wrote is copied out by `docker cp`, then removed. `docker cp`'s own stream of it is counted
+  first, and kept nowhere: past `OUT_STREAM_MOST` nothing of it is written on the machine (a file with holes fills no page
+  of the volume, and `docker cp` writes every byte it claims). A `/out` fuller than the check takes, or one not copied
+  out whole, is `CANNOT unit-unchecked`, never a FAIL;
 - the log, bounded.
 
 The bootstrap fills the project's part, and the person reads it whole and types their yes to it at their terminal when

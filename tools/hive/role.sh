@@ -356,7 +356,9 @@ git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive < /dev/null && git
     : > "$work/calls" || cannot "no room for the role's files"
     export HIVE_ROLE_PROJECT="$project" HIVE_ROLE_WORK="$cut_dir/work" HIVE_ROLE_CALLS="$work/calls"
     role_mark="$cut_dir/role-running"
-    printf '%s\n' "$$" > "$role_mark" || cannot "the cutter's role mark could not be written"
+    # (its process id, then this machine's name and the bash that runs it: an id says nothing of a process seen from another
+    # machine, another bash, another set of processes, where cutter.sh then reads the mark's age alone)
+    printf '%s\nwhere=%s %s\n' "$$" "$(uname -n 2> /dev/null)" "$BASH" > "$role_mark" || cannot "the cutter's role mark could not be written"
     trap 'ended_=$?; rm -f "$role_mark" 2> /dev/null; { [ "$ended_" = 0 ] && [ "$verdict" != cannot ] && [ "$outcome" != cannot ]; } || keep_the_inputs; rm -rf "$work" 2> /dev/null' EXIT
     input="the project $project; the item $item; records_cross=$cross; regressions=$regressions; the controller's brief, $work/read/controller.md (\"The roles\", the cutter: it gives the one object of JSON your answer ends with); what cutter.sh read wrote, ~/.hive/cutter/${lower/\//__}/read/ (its files: ${files:-none}), made before you started (do not run cutter.sh read), with the published branch's charter.md, backlog.jsonl and project.json where it holds them (absent there, absent on the published branch: you run no git)$copied; the architect's account, $account, as which cutter.sh publish pushes and opens the pull request; you do not merge your own cuts (the controller's session merges them, at later ticks); probes=$probes (yes: the commit of the hive the project's caller runs holds probes, and you may publish them; no: publish none); the values of unit: only those the charter (charter.md) gives word for word, as your guide says, none from this input; your proposals written in ~/.hive/cutter/${lower/\//__}/work/ alone; cutter.sh check and publish run word for word as bash ~/.hive/controller/hive/tools/hive/cutter.sh check … and bash ~/.hive/controller/hive/tools/hive/cutter.sh publish …" ;;
 esac
@@ -423,8 +425,8 @@ extra=(--settings "$work/settings.json" --setting-sources local --permission-mod
 [ -z "$model" ] || extra+=(--model "$model")
 # claude_result FILE TEXT: Claude Code's result (claude -p --output-format json: one object of JSON on one line, its keys in any
 # order) read with awk alone, as the person's machine may have neither jq nor Python: the text of its « result » written to
-# TEXT, and on standard output, one a line, json=1 (0: no result object there, FILE taken whole as the text, as a stand-in
-# writes it), is_error=true|false, denials=<how many calls were refused>, and for the first four of them, denied=<the tool>
+# TEXT (empty where the result holds none, as an error's may not), and on standard output, one a line, json=1 (0: no result
+# object there, FILE taken whole as the text, as a stand-in writes it), is_error=true|false, denials=<how many calls were refused>, and for the first four of them, denied=<the tool>
 # <the first word of its command, or the name of its file>, both held to plain letters. Read by its structure alone: every
 # escaped backslash and quote set aside first, a quote left is a string's bound, so that no text of the role's is ever
 # read as a key.
@@ -469,7 +471,7 @@ claude_result() {
           if (key[4] == "command" || key[4] == "file_path" || key[4] == "path" || key[4] == "pattern") what[denials] = p[i]
         }
       }
-      if (kind == "result" && have) {
+      if (kind == "result") {  # (its calls refused read all the same where it holds no text: an error, a session past its turns)
         gsub(/\\n/, "\n", result); gsub(/\\t/, "\t", result); gsub(/\\r/, "", result); gsub(/\\\//, "/", result); gsub(/\\[bf]/, " ", result)
         gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, "?", result); gsub("\002", "\"", result); gsub("\001", "?", result)
         printf "%s\n", result > text
@@ -520,7 +522,9 @@ if [ "$ran" != 0 ] || [ "$is_error" = true ]; then
   # letters and digits, are cut: scrub)
   ends() { [ -f "$1" ] || return 0; if [ "$(wc -c < "$1" | tr -d ' ')" -gt "$2" ]; then "$3" -c "$2" "$1" | sed "$4"; else cat "$1"; fi; }
   { printf '%s role %s: its AI ended in error; what it said last:\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$role"
-    { ends "$work/err" 2000 head '$d'; echo; ends "$work/said.text" 600 tail 1d; } | scrub | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300
+    # (each of its lines set off, « | » before it: none of them is ever taken for a line of role.sh's own, which the journal
+    # and controller.sh show read)
+    { ends "$work/err" 2000 head '$d'; echo; ends "$work/said.text" 600 tail 1d; } | scrub | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300 | sed 's/^/   | /'
   } > "$work/role-error"
   keep_for_the_person "$work/role-error"
   cannot "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"
