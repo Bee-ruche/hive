@@ -14046,8 +14046,8 @@ def doctor_members(out, seen):
 
 # What the run holds of the owner's own branches (discover, own_branches_listed, OWN_UNREAD; docs/protocol.md, "The project's
 # owner, as its own bee"), said by the doctor before an opening (on the listed owner's line) and after it (doctor_open_owner).
-OWN_WHILE_LISTED = (f"that holds while members.only lists the members and names it: a project opened to any account (members.only null) "
-                    f"reads none of its branches {OWN_PREFIX}..., and its owner then works as its bee no more")
+OWN_WHILE_LISTED = (f"while members.only names it: opened to any account (members.only null), the project reads no {OWN_PREFIX}... branch, "
+                    "and its owner works as its bee no more")
 
 
 def doctor_open_owner(out, seen, reach):
@@ -14058,7 +14058,7 @@ def doctor_open_owner(out, seen, reach):
     which no run reads now (counted, never named: their names are whatever was pushed there)."""
     owner = reach["repo_owner"] if reach["repo_owner"] is not None and reach.get("repo_owner_login") is not None \
         and not barred({"id": reach["repo_owner"], "login": reach["repo_owner_login"]}, seen.config) else None
-    left = sum(1 for name in seen.branches if name.startswith(OWN_PREFIX))
+    left = sum(1 for name in (seen.branches or {}) if name.startswith(OWN_PREFIX))
     if owner is None and not left:
         return
     out.say("NOTE", "members-owner", "the project is open to any account (members.only null), and the hive reads its owner's branches "

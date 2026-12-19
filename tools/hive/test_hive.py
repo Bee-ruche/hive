@@ -30013,9 +30013,10 @@ class TestTheDoctorAndTheMembers(Base):
         code, lines = self.run_doctor("--network")
         self.assertEqual((code, self.word(lines, "members-owner"), self.word(lines, "tasks")), (0, "OK", "OK"), lines)
         self.assertIn("the hive the project pins reads its work from the project's own branches (hive-own/hive/...)", self.text(lines, "members-owner"))
-        self.assertIn("; that holds while members.only lists the members and names it: a project opened to any account (members.only null) reads "
-                      "none of its branches hive-own/..., and its owner then works as its bee no more", self.text(lines, "members-owner"),
-                      "said before an opening: the architect decides it knowing so (a simulated trial of 18 December 2026 learnt it after)")
+        self.assertTrue(self.text(lines, "members-owner").endswith(
+            "; while members.only names it: opened to any account (members.only null), the project reads no hive-own/... branch, and its owner "
+            "works as its bee no more"), "said whole before an opening: the architect decides it knowing so (a simulated trial of 18 December "
+                                         "2026 learnt it after)")
         # Before the pin, with this doctor's own hive reading them: a note.
         self.published_file(self.CALLER, self.caller(ref="0" * 40))
         code, lines = self.run_doctor("--network")
