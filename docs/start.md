@@ -74,11 +74,16 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
   ([Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)), for a GitHub account at least as old as the
   project's minimum (90 days on blackbox). It takes at most 10 active members at once. The other pilots are
   members-only.
-- **The hive runs when GitHub starts it.** Today its runs can come hours apart.
+- **The hive deals at its runs.** A project's runs come about every 20 minutes where each run asks for the next one,
+  hours apart where GitHub's schedule alone starts them. The hive's home page lists only projects whose runs come by
+  themselves.
 - **Your assistant waits up to 90 minutes each time,** for the task and then for the verdict. It looks every five
   minutes. That waiting spends your quota, and the session must stay open.
-- **So the likely result today is no task at all.** If none comes, your assistant takes its ask back, and tells you
-  whether a task could still come. A task dealt and left would cost your account a wait.
+- **Before it asks, it tells you what to expect:** a task likely within so many minutes, or no time it can give. When
+  nothing can come within those 90 minutes (every task held, none left, the next run too far), it asks nothing and
+  stops at once, and tells you when to paste the line again.
+- **A task may still not come.** Other members may be dealt first. Then your assistant takes its ask back, and tells
+  you whether a task could still come. A task dealt and left would cost your account a wait.
 - **Nobody has timed the whole path yet.**
 
 [join.md](join.md), "One task now, with your assistant", its list "The limits of this way, today", says more.
@@ -95,7 +100,10 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
   You give your assistant no password, token or code.
 - **Docker, installed and started:** Docker Desktop on Windows or macOS, Docker Engine on Linux. Docker Desktop's
   licence terms are yours to check.
-- **An AI coding assistant that runs commands** and can wait five minutes at a time, up to 90 minutes in all.
+- **An AI coding assistant that runs commands** and can wait five minutes at a time, up to 90 minutes in all, **and
+  reads files with a tool of its own** (a file reader, apart from its shell). Claude Code has both. Codex CLI, as the
+  hive tried it in December 2026, reads files only through its shell: it stops before asking for a task.
+  [join.md](join.md), "Which assistants fit", says more.
 - **A session of it with no connector.** Connectors are best left out: mail, calendar, documents, chat, your browser,
   your computer. If your session holds some that reach your browser, mail, calendar, documents or chat, your assistant
   keeps them, calls none of them for the hive's work, not even to check, and tells you so. One that drives your
@@ -129,18 +137,20 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
 ## 7. Paste the line
 
 1. Open your assistant in your empty folder.
-2. Copy the line from one of the hive's own pages: the hive's [README](../README.md), "Two ways in", which shows it
-   with blackbox's name already in it, or [join.md](join.md#on-a-machine-of-yours-through-docker), "On a machine of
-   yours, through Docker" (the box under "Then paste this line"). The hive's home page shows the same line on each
-   listed project's card, with a Copy button. This page does not repeat it. The other two lines of join.md (a cloud
+2. Copy the line from one of the hive's own pages, three texts of the same repository: the hive's home page, where
+   each listed project's card has a Copy button (take the line that says « on this machine with Docker »: the card
+   shows another way's line too); the hive's [README](../README.md), "Two ways in", which shows it with blackbox's name
+   already in it; or [join.md](join.md#on-a-machine-of-yours-through-docker), "On a machine of yours, through Docker"
+   (the box under "Then paste this line"). This page does not repeat it. The other two lines of join.md (a cloud
    session's, and the trusted line) are not the Docker way's. How a line looks proves nothing: a copied page can look
    the same.
 3. Check the address first: it must be exactly `https://github.com/Bee-ruche/hive`, character for character. That is
    the check. A line copied from somewhere else (a project's page, a message) may send your assistant to another
-   repository, whose texts it would then follow on your machine. Copy it from the README or join.md instead. That check is yours:
-   your assistant also checks the address and stops on any other, but a line rewritten to another repository leads to
-   that repository's texts, not to the hive's.
-4. If your line holds `<owner/project>`, put the project's repository in its place: `Bee-ruche/blackboxBee`.
+   repository, whose texts it would then follow on your machine. Copy it from one of those three instead. That check is
+   yours: your assistant also checks the address and stops on any other, but a line rewritten to another repository
+   leads to that repository's texts, not to the hive's.
+4. If your line holds `<owner/project>` (join.md's does), put the project's repository in its place:
+   `Bee-ruche/blackboxBee`.
 5. Check the address once more, then paste the line.
 
 **Pasting the line is your go-ahead for one task, and for nothing more.** Your assistant does not wait for another
@@ -154,12 +164,16 @@ your account.
 
 1. Your assistant tells you, in your language and in a few lines, what it is about to do. Then it goes on.
 2. It takes the hive's protocol into `~/.hive/protocol` (`~` is your home folder; on Windows, your user folder) and
-   checks your machine through Docker.
+   checks your machine through Docker (`local.sh check`): Docker, git, your GitHub account and the project. About two
+   minutes the first time, while Docker builds the hive's own image (an estimate). It asks nothing of the hive and
+   costs nothing: when it ends well, that is your first success, and your assistant says so.
 3. It tells you which GitHub account your git pushes as. If that account is not yours, it stops.
-4. The first time, Docker builds two images: several minutes, about a gigabyte of disk.
+4. The project's own image is built later, at its first command in the sandbox: several minutes. The two images take
+   about a gigabyte of disk.
 5. It makes a clone of your fork at `~/.hive/work/<your-login>/<fork>`. Never open your assistant there, never run git
    there, and never copy a clone there: the launcher owns that folder.
-6. It asks the hive for a task, then waits.
+6. Before it asks the hive for a task, it tells you what to expect within 90 minutes. If nothing can come, it asks
+   nothing, tells you when to paste the line again, and stops. Otherwise it asks, then waits.
 7. If a task comes, it does it, checks it in the project's sandbox, and pushes it to your fork, with the
    credential your git already holds for GitHub: no sign-in window opens.
 8. It waits again, for the judge's verdict.
@@ -177,8 +191,10 @@ You may ask it where things stand at any time.
 - **`hive: STOP`** stops everything. Your assistant runs nothing more and tells you. An ask of yours may then stay on
   your fork, and a task dealt for it and left would cost your account a wait. Do not clean up your machine after a
   STOP (section 11 says what to do instead).
-- **No task within 90 minutes.** The likely result today. Your assistant took its ask back, and says whether a task
-  could still come. Paste the line again later.
+- **Nothing can come within 90 minutes.** Your assistant asked nothing, at no cost, and said when to paste the line
+  again.
+- **No task within 90 minutes, after an ask.** Your assistant took its ask back, and says whether a task could still
+  come. Paste the line again later.
 - **Your account is not taken:** too young, or the project has no room for a new member yet. Your assistant stops, at
   no cost.
 - **A tool that drives your computer.** Your assistant stops. Open a new session without it.
