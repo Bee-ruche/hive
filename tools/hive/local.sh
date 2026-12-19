@@ -84,6 +84,8 @@ CPUS=2
 MEMORY=2g
 GIT_MEMORY_KB=4194304       # what this machine's git may take when it unpacks a hand-over (ulimit -v, where the system honours it)
 GIT_SECONDS=600             # how long this machine's git may take to fetch or to unpack, at most
+CLONE_SECONDS=1800          # how long the clone of the fork may take, at most
+CLONE_KB=2097152            # how large a fork the launcher clones, at most, as GitHub's API weighs it (2 GiB, its history packed)
 INNER="hive-inner"          # the network with no route out, on which the tool's containers sit
 EGRESS_PORT=3128
 CLOCK_SKEW=60               # seconds between this machine's clock and Docker's, at most
@@ -597,6 +599,7 @@ SAME="" ASIDE_LINES="" PUT_BACK_PENDING="" LEAVE_MODE=tip KEPT="" STAGE="" RECOR
 SANDBOX_DISK="" DISK_FILE="" OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE="" CODE_FILE="" CUT_FILE=""  # (the sandbox's output and disk: close_output, disk_watch)
 BUILDER_LOCKED=""  # (the lock all projects share over their builder: builder_lock)
 DISK_WATCHER=""  # (the container Docker's disk is read through while a project's image is built: docker_free)
+WEIGHT_ANSWER=""  # (fork_weight's temporary, removed whatever happens)
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
 leave() {
   # The tip's files named as an agent's instructions, put back for a command that then ended before they were set aside
@@ -641,7 +644,7 @@ leave() {
   [ -z "$SAID" ] || rm -f "$SAID"
   [ -z "$LOCKED" ] || rm -rf "$LOCK"
   [ -z "$BUILDER_LOCKED" ] || rm -rf "$BUILDER_LOCK"
-  rm -f ${BUILD_FILE:+"$BUILD_FILE"} ${BUILD_OUT:+"$BUILD_OUT"} ${BUILD_KEPT:+"$BUILD_KEPT"} ${DISK_PAST:+"$DISK_PAST"}
+  rm -f ${BUILD_FILE:+"$BUILD_FILE"} ${BUILD_OUT:+"$BUILD_OUT"} ${BUILD_KEPT:+"$BUILD_KEPT"} ${DISK_PAST:+"$DISK_PAST"} ${WEIGHT_ANSWER:+"$WEIGHT_ANSWER"}
   [ -z "$DISK_WATCHER" ] || "$DOCKER" rm -f "$DISK_WATCHER" >/dev/null 2>&1
   rm -rf ${LOGIN_ASK:+"$LOGIN_ASK"} ${LOGIN_ANSWER:+"$LOGIN_ANSWER"}
 }
@@ -665,7 +668,7 @@ esac
 # login nor repository is, so that a project's own lock, whatever its name, is never one of them; never a link; a
 # launcher running now has younger ones).
 find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.*' -o -name '.links.*' -o -name '.aside.*' -o -name '.same.*' \
-  -o -name '.out.*' -o -name '.needs.*' -o -name '.kept.*' -o -name '.record.*' -o -name '.token.*' -o -name '.disk.*' \) -mtime +0 -exec rm -f {} + 2>/dev/null
+  -o -name '.out.*' -o -name '.needs.*' -o -name '.kept.*' -o -name '.record.*' -o -name '.token.*' -o -name '.disk.*' -o -name '.weight.*' \) -mtime +0 -exec rm -f {} + 2>/dev/null
 find "$HIVE_REAL/push" -mindepth 1 -maxdepth 1 -type d \( -name '.copy.*' -o -name '.context.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 1 -maxdepth 2 -type d -name '+*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/docker-config" ] || find "$HIVE_REAL/docker-config" -maxdepth 1 -type f -name '.config.*' -mtime +0 -exec rm -f {} + 2>/dev/null
@@ -792,11 +795,24 @@ store_git() {  # this launcher's own store, reading none of this machine's setti
   GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(host_path "$STORE")" -c core.hooksPath=/dev/null -c core.fsmonitor=false \
     -c protocol.ext.allow=never -c protocol.file.allow="$FILE_PROTOCOL" -c transfer.fsckObjects=true -c core.autocrlf=false "$@"
 }
-store_git_within() {  # <input file> <git's words…>: the same, bounded (within)
-  local input="$1"
+store_git_within() {  # <input file> <git's words…>: the same, bounded (within); a fetch, on the disk that holds the store
+  # too (within, store_free): store_fetch
+  local input="$1" disk=""
   shift
-  within "$GIT_SECONDS" "$input" env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(host_path "$STORE")" -c core.hooksPath=/dev/null \
+  [ "${1:-}" != fetch ] || { disk=store_free; disk_past; }
+  WITHIN_DISK="$disk" within "$GIT_SECONDS" "$input" env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(host_path "$STORE")" -c core.hooksPath=/dev/null \
     -c core.fsmonitor=false -c protocol.ext.allow=never -c protocol.file.allow="$FILE_PROTOCOL" -c transfer.fsckObjects=true -c core.autocrlf=false "$@"
+}
+store_free() { free_kb "$HIVE/push"; }  # (the room free on the disk that holds the launcher's stores)
+store_fetch() {  # <git fetch's words…>: a fetch into the store, git's own lines dropped, bounded in time and on the disk
+  # that holds the store (store_git_within): past what it may take of that disk, or below what it must leave free there,
+  # it is stopped, and one line says so; else git's code
+  local code
+  store_git_within /dev/null fetch "$@" >/dev/null 2>&1
+  code=$?
+  [ ! -s "$DISK_PAST" ] \
+    || die "a fetch into this launcher's store (~/.hive/push) took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds it, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: nothing was pushed or run. Tell the user: a project that large cannot be worked this way today"
+  return "$code"
 }
 
 ostype=$("$DOCKER" info --format '{{.OSType}}' 2>/dev/null) || die "Docker does not answer: start Docker (Docker Desktop on Windows and macOS), then run the command again"
@@ -1233,7 +1249,7 @@ hive_pin() {  # HIVE_PIN: the commit of the hive a proof project's run uses, fet
   HIVE_PIN="$pins"
   local STORE="$HIVE_STORE"
   ensure_store
-  hive_git_within /dev/null fetch --quiet --no-tags "$GITHUB/Bee-ruche/hive" "+refs/heads/main:refs/hive/main" "$HIVE_PIN" >/dev/null 2>&1 \
+  store_fetch --quiet --no-tags "$GITHUB/Bee-ruche/hive" "+refs/heads/main:refs/hive/main" "$HIVE_PIN" \
     && hive_git cat-file -e "$HIVE_PIN^{commit}" 2>/dev/null \
     || die "the hive's commit the project's run uses ($HIVE_PIN), or the hive's main, could not be fetched from $GITHUB/Bee-ruche/hive: run the command again"
   hive_git merge-base --is-ancestor "$HIVE_PIN" refs/hive/main 2>/dev/null \
@@ -1425,23 +1441,55 @@ while waiting:
                 waiting.append(item.path)
 print(removed)'
 take_state() {
-  local said
+  local said code
   mkdir -p "$STATE" || die "no room under $HIVE"
   egress_up
   watch_clock_and_owner "$STATE"  # (with no network, reading an owner and a clock: the places are checked after it)
   STATE_SOURCE=$(below_hive "$STATE" "the state's folder") || exit 2
-  said=$("$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=refresh --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
+  # (Bounded in time, GIT_SECONDS, and on the disk that holds the state, as a command in the sandbox is on the clone's:
+  # within, state_free. Past either, the container's client is stopped, which stops its git.)
+  disk_past
+  said=$(WITHIN_DISK=state_free GIT_MEMORY_KB="" within "$GIT_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=refresh \
+    --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
     --mount "type=bind,source=$(host_path "$STATE_SOURCE"),target=/hive/state" "${PROTOCOL_MOUNT[@]}" "$IMAGE" sh -c '
       if [ -d /hive/state/.git ]; then
         git -C /hive/state fetch --quiet --depth 1 "$1" hive-state && git -C /hive/state -c core.symlinks=false reset --quiet --hard FETCH_HEAD \
           && git -C /hive/state clean -ffdx --quiet
       else
         git -c core.symlinks=false clone --quiet --depth 1 --branch hive-state "$1" /hive/state
-      fi && python3 -I -c "$2"' sh "$PROJECT_URL" "$STATE_ASIDE_PY") \
+      fi && python3 -I -c "$2"' sh "$PROJECT_URL" "$STATE_ASIDE_PY")
+  code=$?
+  [ ! -s "$DISK_PAST" ] || die "taking the project's state took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds ~/.hive, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: read nothing of $STATE, and tell the user"
+  [ "$code" -eq 0 ] \
     || die "the project's state could not be taken from $PROJECT_URL: run the command again; if it fails again, stop and tell the user (the project's repository may have no branch hive-state yet, or GitHub may not answer)"
   said="${said//$'\r'/}"
   [[ $said =~ ^[0-9]+$ ]] || die "the project's state was taken, and what of it is named as an agent's instructions could not be counted: read nothing of $STATE, and run the command again"
   [ "$said" -eq 0 ] || say "LOCAL state-set-aside $said file(s) or folder(s) of the project's state named as an agent's instructions or settings, removed from its copy at ~/.hive/state/$OWNER/$NAME (never read; the next refresh removes them again)"
+}
+state_free() { free_kb "$STATE"; }  # (the room free on the disk that holds the state)
+clone_free() { free_kb "$HIVE/work"; }  # (the room free on the disk that holds the clones)
+fork_weight() {  # FORK_KB: the fork's size as GitHub's API gives it (its history packed, in kibibytes), asked with no token,
+  # as found_login asks (https only, no redirect, none of the caller's proxies), or through gh, signed in, where git's
+  # credential was not GitHub's; the largest « size » the answer names (a fork's names its parent's too); a stop if
+  # GitHub does not say
+  local curl gh code size=""
+  if curl=$(command -v curl 2>/dev/null) && [ "${curl#/}" != "$curl" ]; then
+    WEIGHT_ANSWER=$(mktemp "$HIVE/.weight.XXXXXX") || die "no room under $HIVE"
+    code=$(printf 'header = "User-Agent: bee-hive-local"\nheader = "Accept: application/vnd.github+json"\nurl = "https://api.github.com/repos/%s/%s"\n' "$LOGIN" "$FORK" \
+      | "${NET_OWN[@]}" "$curl" -q -sS --noproxy '*' --proto =https --max-redirs 0 --connect-timeout 10 --max-time 20 --max-filesize 1048576 \
+        -o "$(host_path "$WEIGHT_ANSWER")" -w '%{http_code}' --config - 2>/dev/null)
+    case "$code" in
+      200) size=$(head -c 1048576 "$WEIGHT_ANSWER" | tr -d '\r\n' | grep -o '"size" *: *[0-9]\{1,12\}' | sed 's/[^0-9]//g' | sort -n | tail -n 1) ;;
+      404) die "the fork $LOGIN/$FORK is not on GitHub (api.github.com does not know it): check that the fork exists under your account, then run the command again" ;;
+    esac
+    rm -f "$WEIGHT_ANSWER"; WEIGHT_ANSWER=""
+  fi
+  if [ -z "$size" ] && [ "$LOGIN_VIA" = gh ] && gh=$(command -v gh 2>/dev/null) && [ "${gh#/}" != "$gh" ]; then
+    size=$(GIT_MEMORY_KB="" within 30 /dev/null "${NET_OWN[@]}" "$gh" api --hostname github.com "repos/$LOGIN/$FORK" --jq .size 2>/dev/null | tr -d '\r')
+  fi
+  [[ $size =~ ^[0-9]{1,12}$ ]] \
+    || die "GitHub's API did not say how large the fork $LOGIN/$FORK is (api.github.com/repos/$LOGIN/$FORK), which the clone is held to: run the command again later; if it fails again, tell the user"
+  FORK_KB=$((10#$size))
 }
 
 TOOL_ENV=(-e HOME=/tmp/home -e LANG=C.UTF-8 -e TZ=UTC -e "https_proxy=http://$EGRESS:$EGRESS_PORT")
@@ -1552,8 +1600,8 @@ ensure_store() {  # this launcher's bare store, made once with no template (no h
 shares_history() {  # the fork and the project have a commit in common: asked once for each fork's address, before its first push
   # (Both are read anonymously, as the hive reads them: a project and its forks are public repositories.)
   [ "$(cat "$STORE/hive-fork" 2>/dev/null)" = "$FORK_URL" ] && return 0
-  store_git_within /dev/null fetch --quiet --no-tags "$PROJECT_URL" "+HEAD:refs/shared/project" >/dev/null 2>&1 \
-    && store_git_within /dev/null fetch --quiet --no-tags "$FORK_URL" "+HEAD:refs/shared/fork" >/dev/null 2>&1 \
+  store_fetch --quiet --no-tags "$PROJECT_URL" "+HEAD:refs/shared/project" \
+    && store_fetch --quiet --no-tags "$FORK_URL" "+HEAD:refs/shared/fork" \
     || refuse_hand_over "the fork or the project could not be fetched to see that the fork is the project's"
   store_git merge-base refs/shared/project refs/shared/fork >/dev/null 2>&1 \
     || refuse_hand_over "the fork $LOGIN/$FORK holds nothing of the project's history: the worker pushes to a fork of the project only"
@@ -1640,7 +1688,7 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
   else
     if [ "$WANT_ACTION" = submit ]; then
       # The base is the project's: on its branch, at most PROJECT_COMMITS back from its tip, fetched anonymously.
-      store_git_within /dev/null fetch --quiet --no-tags "$PROJECT_URL" "+refs/heads/$H_PROJECT_BRANCH:refs/project/$H_PROJECT_BRANCH" >/dev/null 2>&1 \
+      store_fetch --quiet --no-tags "$PROJECT_URL" "+refs/heads/$H_PROJECT_BRANCH:refs/project/$H_PROJECT_BRANCH" \
         || refuse_hand_over "the project's branch could not be fetched"
       store_git rev-list --max-count="$PROJECT_COMMITS" "refs/project/$H_PROJECT_BRANCH" | grep -qx "$H_BASE" \
         || refuse_hand_over "the candidate does not rest on a commit of the project's branch"
@@ -2597,14 +2645,25 @@ case "$COMMAND" in
     ;;
   clone)
     if [ -e "$CLONE" ] && [ -n "$(ls -A "$CLONE" 2>/dev/null)" ]; then die "$CLONE already holds files: the clone is made once, into an empty folder"; fi
+    # The fork's size first, as GitHub's API gives it: one past CLONE_KB is not cloned. Then the clone, bounded in time
+    # (CLONE_SECONDS) and on the disk that holds it, as a command in the sandbox is on the clone's (within, clone_free):
+    # past either, the container's client is stopped, which stops its git.
+    fork_weight
+    [ "$FORK_KB" -le "$CLONE_KB" ] \
+      || die "the fork $LOGIN/$FORK weighs $((FORK_KB / 1024)) MiB as GitHub's API gives its size, more than the $((CLONE_KB / 1048576)) GiB this launcher clones: the project cannot be worked this way. Tell the user"
     mkdir -p "$CLONE" || die "no room under $HIVE"
     egress_up
     watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
     CLONE_SOURCE=$(below_hive "$CLONE" "the clone's folder") || exit 2
-    "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=clone --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
-      --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work" "$IMAGE" \
-      git -c core.hooksPath=/dev/null clone --quiet --no-recurse-submodules --template= "$FORK_URL" /work >/dev/null \
-      || die "the fork could not be cloned from $FORK_URL: check that the fork exists under your account, then run the command again"
+    disk_past
+    WITHIN_DISK=clone_free GIT_MEMORY_KB="" within "$CLONE_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=clone \
+      --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work" "$IMAGE" \
+      git -c core.hooksPath=/dev/null clone --quiet --no-recurse-submodules --template= "$FORK_URL" /work >/dev/null
+    code=$?
+    [ ! -s "$DISK_PAST" ] \
+      || die "the clone of the fork took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds ~/.hive, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: the project cannot be worked this way. Tell the user"
+    [ "$code" -eq 0 ] \
+      || die "the fork could not be cloned from $FORK_URL (within $((CLONE_SECONDS / 60)) minutes at most): check that the fork exists under your account, then run the command again"
     say "LOCAL clone $CLONE"
     ;;
   needs)
@@ -2784,7 +2843,7 @@ case "$COMMAND" in
       SANDBOXED=(sh -c "$checking")
     fi
     ensure_store
-    store_git_within /dev/null fetch --quiet --no-tags "$PROJECT_URL" "$TIP" >/dev/null 2>&1 && store_git cat-file -e "$TIP^{commit}" 2>/dev/null \
+    store_fetch --quiet --no-tags "$PROJECT_URL" "$TIP" && store_git cat-file -e "$TIP^{commit}" 2>/dev/null \
       || die "the project's commit the last start was on could not be fetched from $PROJECT_URL: run the command again"
     # A start that left the tip's files named as an agent's instructions in the clone (ASIDE_OFF): for the command in the
     # sandbox they are set aside as for anyone, shown to it read-only from there, and put back once it has ended and

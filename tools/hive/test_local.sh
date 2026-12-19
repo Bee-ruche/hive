@@ -47,6 +47,16 @@ config=$(cat)
 [ -z "${STUB_API_SLOW:-}" ] || { echo $$ > "$STUB_DIR/in-curl"; exec sleep 30; }
 out=""
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
+# (A repository's size, asked of api.github.com/repos/<owner>/<name> with no token: STUB_REPO_KB, its parent's
+# STUB_PARENT_KB; STUB_REPO_CODE: another answer, with no size.)
+if printf '%s\n' "$config" | grep -q '^url = "https://api.github.com/repos/'; then
+  printf '%s\n' "$config" | sed -n 's/^url = "\(.*\)"$/\1/p' >> "$STUB_DIR/curl-repos"
+  ! printf '%s\n' "$config" | grep -qi '^header = "Authorization' || echo "$0" >> "$STUB_DIR/repo-token"
+  if [ -n "${STUB_REPO_CODE:-}" ]; then printf '{"message": "Not Found"}' > "$out"; printf '%s' "$STUB_REPO_CODE"; exit 0; fi
+  printf '{\n  "id": 2002,\n  "full_name": "alice/toy",\n  "size": %s,\n  "parent": {\n    "full_name": "Bee-ruche/toy",\n    "size": %s\n  }\n}\n' \
+    "${STUB_REPO_KB:-1234}" "${STUB_PARENT_KB:-1200}" > "$out"
+  printf 200; exit 0
+fi
 printf '%s\n' "$config" | sed -n 's/^header = "Authorization: token \(.*\)"$/\1/p' > "$STUB_DIR/curl-token"
 printf '%s\n' "$config" | grep -qx 'url = "https://api.github.com/user"' || { printf 000; exit 3; }
 [ -z "${STUB_API_DOWN:-}" ] || { printf 000; exit 7; }
@@ -63,6 +73,7 @@ printf '%s\n' "$*" >> "$STUB_DIR/gh-args"
 env | grep -E '^(HTTPS?_PROXY|https?_proxy|ALL_PROXY|all_proxy|NO_PROXY|no_proxy|CURL_CA_BUNDLE|CURL_HOME|SSL_CERT_FILE|SSL_CERT_DIR|SSLKEYLOGFILE|OPENSSL_CONF|GH_DEBUG|DEBUG)=' >> "$STUB_DIR/net-env"
 env | grep -v "^STUB_" | grep -q "gho_\|github_pat_" && echo "$0" >> "$STUB_DIR/env-token"
 [ "$*" = "api --hostname github.com user --jq .login" ] && [ -n "${STUB_GH_LOGIN:-}" ] && { echo "$STUB_GH_LOGIN"; exit 0; }
+[ "$*" = "api --hostname github.com repos/alice/toy --jq .size" ] && [ -n "${STUB_GH_LOGIN:-}" ] && { echo "${STUB_GH_KB:-77}"; exit 0; }
 exit 1
 STUB
 chmod +x "$T/bin/gh"
@@ -113,8 +124,9 @@ SLOT="$HOME/.hive/outbox/Bee-ruche/toy"
 mkdir -p "$T/gitbin"
 cat > "$T/gitbin/git" <<GIT
 #!/usr/bin/env bash
-# The tests' git: what this machine's git is asked, logged, then git itself.
+# The tests' git: what this machine's git is asked, logged, then git itself (a fetch that runs on, STUB_GIT_FETCH_SLEEP).
 printf '%s\n' "\$*" >> "$T/git.log"
+case " \$* " in *" fetch "*) [ -z "\${STUB_GIT_FETCH_SLEEP:-}" ] || exec sleep "\$STUB_GIT_FETCH_SLEEP" ;; esac
 exec $(command -v git) "\$@"
 GIT
 chmod +x "$T/gitbin/git"
@@ -132,11 +144,13 @@ cat > "$T/bin/cygpath" <<'STUBS'
 [ "$1" = -m ] && { [ -z "${STUB_CYGPATH_MARK:-}" ] || printf 'W:'; printf '%s' "$2"; }
 STUBS
 # The room free on a file system as the case says (STUB_DF_FREE: the kibibytes of the first answer, then of every
-# later one), as GNU stat -f -c '%a %S' says it (blocks free, and their size: 2048 bytes here); else stat itself.
+# later one, for each place asked about: df-calls.<its cksum>), as GNU stat -f -c '%a %S' says it (blocks free, and
+# their size: 2048 bytes here); else stat itself.
 cat > "$T/bin/stat" <<STUBS
 #!/usr/bin/env bash
 if [ -n "\${STUB_DF_FREE:-}" ] && [ "\$1 \$2 \$3" = "-f -c %a %S" ]; then
-  n=\$(cat "\$STUB_DIR/df-calls" 2>/dev/null || echo 0); echo \$((n + 1)) > "\$STUB_DIR/df-calls"
+  f="\$STUB_DIR/df-calls.\$(printf '%s' "\$4" | cksum | cut -d' ' -f1)"
+  n=\$(cat "\$f" 2>/dev/null || echo 0); echo \$((n + 1)) > "\$f"
   set -- \$STUB_DF_FREE; [ "\$n" -eq 0 ] || shift
   echo "\$((\$1 / 2)) 2048"
 else exec $(command -v stat) "\$@"; fi
@@ -451,11 +465,14 @@ case "$role" in
     # launcher's own script (local.sh STATE_ASIDE_PY, the command's sixth word), run here by this machine's python3 on
     # the places mounted. STUB_REFRESH_SAYS: what the container says in its place.
     [ "$1 $2 $4" = "sh -c sh" ] && [ $# -eq 6 ] || { echo "stub docker: the refresh is not the launcher's" >&2; exit 125; }
+    [ -z "${STUB_REFRESH_SLEEP:-}" ] || exec sleep "$STUB_REFRESH_SLEEP"  # (a fetch that runs on)
     [ -z "${STUB_REFRESH_SAYS:-}" ] || { echo "$STUB_REFRESH_SAYS"; exit 0; }
     state=$(source_of /hive/state) protocol=$(source_of /hive/protocol/tools/hive)
     [ -n "$state" ] && [ -n "$protocol" ] || { echo "stub docker: the refresh has no state or no protocol's tools" >&2; exit 125; }
     script="${6//\"\/hive\/state\"/\"$state\"}"
     exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" ;;
+  # (The clone: nothing written, but a clone that runs on, STUB_CLONE_SLEEP.)
+  clone) [ -z "${STUB_CLONE_SLEEP:-}" ] || exec sleep "$STUB_CLONE_SLEEP"; exit 0 ;;
   links)
     # The tool's image lists the clone: the launcher's own script (local.sh LINKS_PY, the command's fourth word), run
     # here by this machine's python3 on the place mounted at /work.
@@ -2217,11 +2234,52 @@ check "refused: check, the tip's names" eval '[ "$CODE" -eq 2 ] && case "$ERR" i
 launch clone --project Bee-ruche/toy --login alice
 check "refused: clone into a folder that holds files" eval 'refused 2 "$CLONE already holds files" && ! ran clone'
 mv "$CLONE" "$T/clone-aside"
+rm -f "$STUB_DIR/curl-repos" "$STUB_DIR/repo-token"
 launch clone --project Bee-ruche/toy --login alice
 check "clone: made by the tool's container, from the fork's address" eval '[ "$CODE" -eq 0 ] && grep -qx "git -c core.hooksPath=/dev/null clone --quiet --no-recurse-submodules --template= file://$T/github/alice/toy /work" "$STUB_DIR/args.clone"'
+check "clone: the fork's size asked of GitHub's API first, with no token" eval \
+  '[ "$(cat "$STUB_DIR/curl-repos")" = "https://api.github.com/repos/alice/toy" ] && [ ! -e "$STUB_DIR/repo-token" ] \
+   && [ -z "$(ls -A "$HOME/.hive" | grep "^\.weight\.")" ]'
+# The fork's size: past 2 GiB as GitHub's API gives it (its own, or its parent's, the largest), not cloned; a fork the API
+# does not know, or an API that does not say, nothing cloned either; through gh, signed in, where git's credential is not
+# GitHub's.
+for case in "STUB_REPO_KB=2097153|the fork alice/toy weighs 2048 MiB as GitHub's API gives its size, more than the 2 GiB this launcher clones" \
+            "STUB_PARENT_KB=3000000|the fork alice/toy weighs 2929 MiB as GitHub's API gives its size" \
+            "STUB_REPO_CODE=404|the fork alice/toy is not on GitHub (api.github.com does not know it)" \
+            "STUB_REPO_CODE=403|GitHub's API did not say how large the fork alice/toy is"; do
+  rm -rf "$CLONE"
+  name="${case%%=*}" rest="${case#*=}"
+  export "$name=${rest%%|*}"
+  launch clone --project Bee-ruche/toy --login alice
+  unset "$name"
+  check "refused: the fork's size ($name=${rest%%|*}), nothing cloned" eval 'refused 2 "${rest#*|}" && ! ran clone && [ ! -e "$CLONE" ]'
+done
+rm -rf "$CLONE"
+: > "$STUB_DIR/gh-args"
+STUB_NO_CREDENTIAL=1 STUB_GH_LOGIN=alice STUB_REPO_CODE=403 launch clone --project Bee-ruche/toy --login alice
+check "clone: the fork's size asked through gh, signed in, where git's credential is not GitHub's" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "api --hostname github.com repos/alice/toy --jq .size" "$STUB_DIR/gh-args" && ran clone'
+# The clone bounded on the disk that holds ~/.hive (8 GiB taken, 1 GiB left free, looked at every 5 seconds) and in time
+# (a copy whose bound is 3 s): past either, its client stopped, and one line says so.
+rm -rf "$CLONE" "$STUB_DIR"/df-calls.*; started=$(date +%s)
+STUB_DF_FREE="100000000 90000000" STUB_CLONE_SLEEP=40 launch clone --project Bee-ruche/toy --login alice
+took=$(( $(date +%s) - started ))
+check "refused: a clone past what it may take of the disk that holds ~/.hive, stopped and said" eval \
+  '[ "$took" -lt 25 ] && refused 2 "the clone of the fork took more than 8 GiB of the disk that holds ~/.hive, or left it less than 1 GiB free (looked at every 5 seconds), and was stopped"'
+sed 's|^CLONE_SECONDS=1800 |CLONE_SECONDS=3    |' "$LAUNCHER" > "$T/local-clone.sh"
+rm -rf "$CLONE" "$STUB_DIR"/df-calls.*; saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-clone.sh"; started=$(date +%s)
+STUB_CLONE_SLEEP=40 launch clone --project Bee-ruche/toy --login alice
+LAUNCHER="$saved_launcher"; took=$(( $(date +%s) - started ))
+check "refused: a clone past its time (the tests' copy: 3 s), stopped" eval '[ "$took" -lt 15 ] && refused 2 "the fork could not be cloned from"'
 rm -rf "$CLONE" && mv "$T/clone-aside" "$CLONE"
 launch refresh --project Bee-ruche/toy
 check "refresh: the state, read-write for this command alone" eval '[ "$CODE" -eq 0 ] && grep -qx "type=bind,source=$HOME/.hive/state/Bee-ruche/toy,target=/hive/state" "$STUB_DIR/mounts.refresh"'
+# Taking the state, bounded on the disk that holds ~/.hive as the clone is: past it, stopped, and one line says so.
+rm -f "$STUB_DIR"/df-calls.*; started=$(date +%s)
+STUB_DF_FREE="100000000 90000000" STUB_REFRESH_SLEEP=40 launch refresh --project Bee-ruche/toy
+took=$(( $(date +%s) - started )); rm -f "$STUB_DIR"/df-calls.*
+check "refused: taking the state past what it may take of the disk that holds ~/.hive, stopped and said" eval \
+  '[ "$took" -lt 25 ] && refused 2 "taking the project'"'"'s state took more than 8 GiB of the disk that holds ~/.hive, or left it less than 1 GiB free (looked at every 5 seconds), and was stopped"'
 # The state's files named as an agent's instructions or settings, at any depth (its .git apart), removed from its work
 # tree once it is taken, and said; the state's own files kept.
 STATE_DIR="$HOME/.hive/state/Bee-ruche/toy"
@@ -2561,6 +2619,13 @@ check "a project's own build that prints apt's 503: the build's own line (an out
 echo "STARTED hive/work/toy-0001 at 1111111111111111111111111111111111111111" > "$HOME/.hive/started/Bee-ruche/toy"
 launch "${SANDBOX[@]}"
 check "refused: a start on a commit the project does not hold" eval 'refused 2 "the project'"'"'s commit the last start was on could not be fetched" && nothing_ran'
+# A fetch into the launcher's store, bounded on the disk that holds it as the clone is: past it, stopped, one line, nothing run.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+rm -f "$STUB_DIR"/df-calls.*; started=$(date +%s)
+STUB_DF_FREE="100000000 90000000" STUB_GIT_FETCH_SLEEP=40 launch "${SANDBOX[@]}"
+took=$(( $(date +%s) - started )); rm -f "$STUB_DIR"/df-calls.*
+check "refused: a fetch into the launcher's store past what it may take of its disk, stopped and said, nothing run" eval \
+  '[ "$took" -lt 25 ] && refused 2 "a fetch into this launcher'"'"'s store (~/.hive/push) took more than 8 GiB of the disk that holds it, or left it less than 1 GiB free (looked at every 5 seconds), and was stopped: nothing was pushed or run" && nothing_ran'
 echo "STARTED somewhere" > "$HOME/.hive/started/Bee-ruche/toy"
 launch "${SANDBOX[@]}"
 check "refused: a record of start this launcher does not write" eval 'refused 2 "the record of the last start is not one this launcher writes" && nothing_ran'
@@ -2917,7 +2982,7 @@ sed 's|^SANDBOX_SECONDS=3 |SANDBOX_SECONDS=60|' "$LAUNCHER" > "$T/local-disk.sh"
 disk_case() {  # <name> <the first answer's kibibytes free, then the later ones'>
   local saved="$LAUNCHER" began
   echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
-  rm -f "$STUB_DIR/df-calls"; LAUNCHER="$T/local-disk.sh"; began=$(date +%s)
+  rm -f "$STUB_DIR"/df-calls.*; LAUNCHER="$T/local-disk.sh"; began=$(date +%s)
   STUB_DF_FREE="$2" STUB_SANDBOX_SLEEP=40 launch "${SANDBOX[@]}"
   LAUNCHER="$saved"
   check "sandbox: $1: the command stopped, its container removed by its name, said after the fence" eval \
@@ -2925,20 +2990,20 @@ disk_case() {  # <name> <the first answer's kibibytes free, then the later ones'
      && [ "$(printf "%s\n" "$OUT" | grep -n "^LOCAL sandbox-disk: the command took more than 8 GiB of the disk that holds the clone, or left it less than 1 GiB free (looked at every 5 seconds)" | cut -d: -f1)" \
           -gt "$(printf "%s\n" "$OUT" | grep -n -x "=== END OF OUTPUT ===" | cut -d: -f1)" ] && [ ! -e "$PUT_BACK_MARK" ]'
   [ ! -s "$STUB_DIR/in-sandbox" ] || kill -9 "$(cat "$STUB_DIR/in-sandbox")" 2>/dev/null
-  rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$STUB_DIR/df-calls"
+  rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$STUB_DIR"/df-calls.*
 }
 disk_case "more than 8 GiB of the clone's disk taken" "100000000 90000000"
 disk_case "less than 1 GiB left free on the clone's disk" "1500000 1000000"
 # A command that took the disk and ended before the next look (its output held open past it): no container left to
 # remove, but the line said all the same, and the run failed.
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
-rm -f "$STUB_DIR/df-calls"; saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-disk.sh"
+rm -f "$STUB_DIR"/df-calls.*; saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-disk.sh"
 STUB_DF_FREE="100000000 90000000" STUB_SANDBOX_HELD=12 STUB_SANDBOX_CODE=0 launch "${SANDBOX[@]}"
 LAUNCHER="$saved_launcher"
 check "sandbox: a command that took the disk and ended before the look: said after the fence, its code 0 made 1" eval \
   '[ "$CODE" -eq 1 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-disk: the command took more than 8 GiB .* (looked at every 5 seconds); it had ended by itself\. " \
    && [ ! -e "$PUT_BACK_MARK" ]'
-rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$STUB_DIR/df-calls"
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$STUB_DIR"/df-calls.*
 # The deadline in the container, run for real by this machine's sh (dash where it is /bin/sh), its kill of every
 # process of the user stood in for by a kill of the command alone (here it would end the tests themselves).
 deadline_run() {  # <seconds> <command…>: the launcher's script under sh, kill -9 -1 played; prints the code and the time
