@@ -73,6 +73,7 @@ test_judge_json_says_the_environment_error; with Docker, test_machine_failure, t
 judge-v5: one plugin contract, in English (bee/judge/project.py); the toy project's base is tools/judge/toy/.
 """
 
+import argparse
 import collections
 import concurrent.futures
 import contextlib
@@ -1570,7 +1571,7 @@ class TestCountStops(unittest.TestCase):
                                   {"type": "source", "detail": "valgrind_preamble: a word"}, {"type": "bytes", "detail": "rdtsc: 2 occurrence(s)"}])
         with open(judge.__file__, encoding="utf-8") as f:
             text = f.read()
-        self.assertIn("        if plugin.INSTRUCTIONS and not args.no_instructions:\n            refuse_count_stops(suspects)\n", text)
+        self.assertIn("        if counts_instructions(plugin, args):\n            refuse_count_stops(suspects)\n", text)
 
 
 class TestDrawnPrefix(unittest.TestCase):
@@ -1584,6 +1585,20 @@ class TestDrawnPrefix(unittest.TestCase):
         self.assertEqual(drawn, [judge.drawn_prefix(seed, 131072) for seed in seeds], "the same seed, the same length")
         self.assertEqual([judge.drawn_prefix(seeds[0], most) for most in (0, -1, 1)], [0, 0, 1], "0: nothing counted, as before")
         self.assertIn(judge.drawn_prefix(seeds[0], 2), (1, 2))
+
+    def test_a_prefix_of_0_counts_nothing(self):
+        """--instructions-prefix 0: no count is taken (counts_instructions), and perturb cuts a prefix of 0 to nothing
+        (never « no cut »)."""
+        class Plugin:
+            INSTRUCTIONS = ("compression",)
+
+        def args(prefix, off=False):
+            return argparse.Namespace(instructions_prefix=prefix, no_instructions=off)
+        self.assertEqual([judge.counts_instructions(Plugin, args(p)) for p in (131072, 1, 0)], [True, True, False])
+        self.assertFalse(judge.counts_instructions(Plugin, args(131072, True)))
+        self.assertFalse(judge.counts_instructions(type("None_", (), {"INSTRUCTIONS": ()}), args(131072)))
+        self.assertEqual(inputs.perturb(random.Random(1), [("k000", bytes(1000))], 0), [("k000", b"")])
+        self.assertEqual(len(inputs.perturb(random.Random(1), [("k000", bytes(1000))])[0][1]), 1000, "no prefix: the whole file")
 
     def test_the_counted_scenarios_do_not_depend_on_the_draw(self):
         """Which verification inputs run again under the counter, and which counted scenarios get none, are read on the

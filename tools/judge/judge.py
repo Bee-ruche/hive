@@ -796,6 +796,12 @@ def fetch_history(tooling, text, token=None, budget=600):
 
 # ------------------------------------------------------------------ program
 
+def counts_instructions(plugin, args):
+    """Whether this judgement counts instructions: the plugin names scenarios to count (INSTRUCTIONS), and neither
+    --no-instructions nor an --instructions-prefix of 0 (nothing to count) says otherwise."""
+    return bool(plugin.INSTRUCTIONS) and not args.no_instructions and args.instructions_prefix > 0
+
+
 def light_inputs(by_side, scenarios, instructions, most):
     """(light, without_apart): for each side an instruction-count scenario measures, its verification inputs no longer than
     `most` (--instructions-prefix, never the prefix drawn: drawn_prefix), which run again under the counter; and the
@@ -858,6 +864,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.repetitions < 1 or args.warmup < 0:
         parser.error("--repetitions: at least 1; --warmup: at least 0")
+    if args.instructions_prefix < 0:
+        parser.error("--instructions-prefix: 0 (nothing counted) or more")
     if args.budget is not None and args.budget < 1:
         parser.error("--budget: at least 1 second")
     if args.history and not args.history_only:
@@ -935,7 +943,7 @@ def judged(args, parser, beginning):
             suspects.append({"type": "architecture", "detail": f"{architecture}: the objects' instructions not analyzed "
                                                                "(analysis.py covers only x86-64)"})
         refuse_never_allowed(suspects)
-        if plugin.INSTRUCTIONS and not args.no_instructions:
+        if counts_instructions(plugin, args):
             refuse_count_stops(suspects)
         by_type = dict(sorted(collections.Counter(s["type"] for s in suspects).items()))
         suspects.sort(key=lambda s: SEVERITY.index(s["type"]) if s["type"] in SEVERITY else len(SEVERITY))
@@ -1056,7 +1064,7 @@ def judged(args, parser, beginning):
             report["measurements"]["B"][name] = metric["B"]["median"]
 
         # 3. Instruction count: Valgrind in the container, the whole process, its summary read by chrono.
-        if not args.no_instructions and plugin.INSTRUCTIONS:
+        if counts_instructions(plugin, args):
             inputs, _ = rename(rng, plugin.instructions(rng, corpus, prefix))
             folders = prepare(workdir, "instructions", inputs, sides)
             plans = {side: [(s, VALGRIND + [container.HARNESS, s, "/inputs", "/outputs"])
@@ -1100,7 +1108,7 @@ def judged(args, parser, beginning):
 
         verification = {"outputs_compared": compared, "inputs_apart": inputs_apart, "instructions_without_apart": without_apart,
                         "fixed_without_measurement": without_measurement,
-                        "instructions_prefix": prefix if plugin.INSTRUCTIONS and not args.no_instructions else None}
+                        "instructions_prefix": prefix if counts_instructions(plugin, args) else None}
         verification.update(getattr(plugin, "VERIFICATION", {}))
         report["judge"] = {
             "version": JUDGE_VERSION,

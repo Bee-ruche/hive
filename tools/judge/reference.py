@@ -72,15 +72,18 @@ STATE = {}               # what the report says of a judgement that stops: the s
 SHARED = []              # the manifest's reference paths a candidate's build also gets (shared_with_skeleton), said after the outcome
 # What a unit's file in the « rust » image may not hold, read on its code alone (rust_code: comments and literals left out):
 # what brings in code, bytes or a symbol that is not the port's own Rust. Built-in macros that read a file at compile time
-# or give assembly, called by name, through a macro's fragment or imported under another name; a foreign function, ABI or
-# crate; a module read from another file; and, inside an attribute (#[...] or #![...], cfg_attr included), what names or
+# or give assembly, called by name, through a macro's fragment or imported under another name; the keyword extern, in
+# any form; a module read from another file; an attribute made from a macro's fragment; and, inside an attribute (#[...] or #![...], cfg_attr included), what names or
 # places a symbol for the linker, links a library or reads a module from another path, or a macro's fragment.
 RUST_MACROS = ("include", "include_str", "include_bytes", "asm", "global_asm", "naked_asm")
-RUST_FORMS = re.compile(r"\b(?:" + "|".join(RUST_MACROS) + r")\s*!"
-                        r"|\$\s*\w+\s*!"
+RUST_FORMS = re.compile(r"\b(?:" + "|".join(RUST_MACROS) + r")\s*!(?!=)"
+                        r"|\$\s*\w+\s*!(?!=)"
                         r"|\buse\b[^;]*\b(?:" + "|".join(RUST_MACROS) + r")\b[^;]*;"
-                        r"|\bextern\s*(?:\"|\{|crate\b|fn\b)"
+                        r"|\bextern\b"
+                        r"|#\s*!?\s*\$"
                         r"|\bmod\s+(?:r#)?\$?\s*\w+\s*;")
+# Rust's Pattern_White_Space, which Python's \s does not wholly hold (U+200E, U+200F): each a plain space in rust_code.
+RUST_SPACES = {code: " " for code in (*range(0x09, 0x0E), 0x20, 0x85, 0x200E, 0x200F, 0x2028, 0x2029)}
 RUST_ATTRIBUTE_WORDS = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section|link|used|path)\b|\$")
 UNIT_LANGUAGES = {"rust": (".rs",)}  # the image's units' language: a reference path shared with the skeleton holds no such file
 
@@ -200,7 +203,7 @@ def rust_code(text):
         else:
             out.append(c)
             i += 1
-    return "".join(out)
+    return "".join(out).translate(RUST_SPACES)
 
 
 def raw_start(text, i):

@@ -152,10 +152,11 @@ outcome (`reference.shared_with_skeleton`), so that the project's architect conf
 **The `rust` image's own rule.** In a project of the `rust` image, no file in the units' own language (`.rs`) is both under a
 skeleton path and under a reference path: the judge refuses to judge with one (a failure to judge, the project's to mend: `reference.shared_sources`), and
 `hive.py doctor` says WRONG on `judge`. And each `.rs` file of a candidate's unit is refused (`reference.units_own_rust`)
-when its code (read with its comments and its string and character literals left out: `reference.rust_code`)
-calls `include!`, `include_str!`, `include_bytes!`, `asm!`, `global_asm!` or `naked_asm!`, imports one of them with
-`use`, or calls a macro through a macro's fragment (`$name!`); holds `extern "…"`, `extern {`, `extern fn` or `extern
-crate`; declares a module read from another file (`mod name;`, in any spelling); or holds, inside an attribute (`#[…]`
+when its code (read with its comments and its string and character literals left out, and each of Rust's white-space
+characters as a plain space: `reference.rust_code`) calls `include!`, `include_str!`, `include_bytes!`, `asm!`,
+`global_asm!` or `naked_asm!`, imports one of them with `use`, or calls a macro through a macro's fragment (`$name!`;
+`!=` is no call); holds the keyword `extern`, in any form; declares a module read from another file (`mod name;`, in any
+spelling); holds an attribute made from a macro's fragment (`#$name`, `#!$name`); or holds, inside an attribute (`#[…]`
 or `#![…]`, `cfg_attr` included), `no_mangle`, `export_name`, `link_name`, `link_section`, `link`, `used`, `path` or a
 macro's fragment. A word in a comment or a string, or an identifier of that name (`fn include`), is no refusal: a port
 is the unit's own Rust, never assembly, bytes read at compile time, a symbol named or placed for the linker, or foreign

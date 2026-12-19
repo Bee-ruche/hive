@@ -123,7 +123,7 @@ gives) are failures to judge, never a refusal.
 **The counted inputs' length is drawn.** The prefix the plugin's `instructions(rng, corpus, prefix)` is given is drawn
 for each judgement from the judge's seed, between half of `--instructions-prefix` (131,072 bytes by default) and all of
 it (`judge.drawn_prefix`; `judge.json` says it, `judge.verification.instructions_prefix`); `--instructions-prefix 0`
-still gives the plugin 0, as before. Which verification inputs run again under the counter, and so which counted scenarios get none,
+counts nothing, as `--no-instructions` (`judge.counts_instructions`; `inputs.perturb` cuts a prefix of 0 to nothing). Which verification inputs run again under the counter, and so which counted scenarios get none,
 is read on `--instructions-prefix` itself (`judge.light_inputs`): the same at every judgement of the same candidate.
 An instruction count is never a proof on its own (`sure_` is the stopwatch's alone): a goal that counts instructions
 also asks a stopwatch gain beside it, in the same goal's `and` (`gain_<timed metric>` with its own `min`, beside its

@@ -448,7 +448,24 @@ class TestTheRustImagesRule(Base):
             with self.subTest(text=text):
                 self.assertIsNotNone(reference.rust_refusal(text))
         self.assertEqual(reference.rust_code("a /* b /* c */ d */ e // f\ng \"h\\\"i\" r##\"j\"#k\"## 'l' '\\n' 'm"),
-                         "a   e  \ng \"\" \"\" ' ' ' ' 'm")
+                         "a   e   g \"\" \"\" ' ' ' ' 'm", "Rust's white space, the line's end included, a plain space")
+
+    def test_forms_through_fragments_and_rusts_own_white_space(self):
+        """extern in any form, an attribute made from a fragment, and each form with a white space Rust takes and Python's
+        \\s does not (U+200E, U+200F, U+2028...): refused. A comparison is no macro call."""
+        for text in ("macro_rules! m { ($a:tt) => { extern $a { fn f(); } } }\nm!(\"C\");", "macro_rules! m { ($a:meta) => { #$a fn f() {} } }",
+                     "#!$a", "# $a", "pub extern\tfn f() {}"):
+            with self.subTest(text=text):
+                self.assertIsNotNone(reference.rust_refusal(text))
+        for space in (0x200E, 0x200F, 0x2028, 0x2029, 0x85, 0x0B, 0x0C):
+            for text in ("mod" + chr(space) + "other;", "mod other" + chr(space) + ";", "extern" + chr(space) + "\"C\" { fn f(); }",
+                         "include" + chr(space) + "!(\"x\");", "#" + chr(space) + "[no_mangle] fn f() {}"):
+                with self.subTest(space=hex(space), text=text):
+                    self.assertIsNotNone(reference.rust_refusal(text))
+        for text in ("fn f(a: i32, b: i32) -> bool { a != b }", "macro_rules! m { ($a:expr, $b:expr) => { $a != $b } }",
+                     "fn g(include: u8, x: u8) -> bool { include != x }", "fn h(asm: u8) -> bool { asm!= 1 }"):
+            with self.subTest(text=text):
+                self.assertIsNone(reference.rust_refusal(text))
 
     def test_a_candidates_unit_is_held_to_it(self):
         folder = self.root / "unit"

@@ -81,7 +81,7 @@ def perturb(rng, files, prefix=None, spliced=False):
     pool = [d for _, d in files if d]
     result = []
     for name, d in files:
-        b = bytearray(d[:prefix] if prefix else d)
+        b = bytearray(d if prefix is None else d[:max(0, prefix)])
         if spliced and len(b) >= WINDOW_LEAST:
             length, b = len(b), bytearray()
             while len(b) < length:
