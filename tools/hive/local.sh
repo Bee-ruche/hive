@@ -86,6 +86,9 @@ GIT_MEMORY_KB=4194304       # what this machine's git may take when it unpacks a
 GIT_SECONDS=600             # how long this machine's git may take to fetch or to unpack, at most
 CLONE_SECONDS=1800          # how long the clone of the fork may take, at most
 CLONE_KB=2097152            # how large a fork the launcher clones, at most, as GitHub's API weighs it (2 GiB, its history packed)
+CONTEXT_FILES=1000          # how many files a project's bee/sandbox may hold, at most (its image's context)
+CONTEXT_BYTES=67108864      # what they may weigh together, at most (64 MiB)
+STAGED_BYTES=67108864       # what the copies staged for one command in the sandbox may weigh together, at most (staged_copy)
 INNER="hive-inner"          # the network with no route out, on which the tool's containers sit
 EGRESS_PORT=3128
 CLOCK_SKEW=60               # seconds between this machine's clock and Docker's, at most
@@ -183,10 +186,15 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
   # With WITHIN_DISK, the name of a function that prints the kibibytes free on the disk the command writes to: killed too
   # once it has taken more than SANDBOX_WRITE_KB of that disk since it started, or left less than SANDBOX_FREE_KB free
   # (looked at every SANDBOX_LOOK seconds, as disk_watch looks at the sandbox's), « <first> <then> » written to DISK_PAST
-  # first (disk_past). A disk whose room cannot be read is not watched.
-  local seconds="$1" input="$2" pid dog code guard="" first="" measure="${WITHIN_DISK:-}" WITHIN_DISK="" i=0
+  # first (disk_past). A disk whose room cannot be read before the command runs: the command is not run, « unread »
+  # written to DISK_PAST (disk_unread says so), code 125. (Stopped rather than run unwatched: what the command would
+  # write could fill the volunteer's disk, which harms their machine beyond the hive's work; a stop costs one step.)
+  local seconds="$1" input="$2" pid dog code guard="" first="" measure="${WITHIN_DISK:-}" WITHIN_DISK="" i=0 mark=""
   shift 2
-  [ -z "$measure" ] || { first=$("$measure"); [[ $first =~ ^[0-9]+$ ]] || first=""; }
+  if [ -n "$measure" ]; then
+    first=$("$measure")
+    [[ $first =~ ^[0-9]+$ ]] || { printf 'unread\n' > "$DISK_PAST"; return 125; }
+  fi
   ( [ -z "$GIT_MEMORY_KB" ] || ulimit -v "$GIT_MEMORY_KB" 2>/dev/null; exec "$@" ) < "$input" &
   pid=$!
   # The watchdog holds none of the command's outputs (a reader of them would wait for it), and takes its sleep away with
@@ -210,6 +218,10 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
       done ) < /dev/null > /dev/null 2>&1 &
     guard=$!
   fi
+  # (Named in this run's folder while the command runs, so that a stop that comes meanwhile stops the command, its
+  # watchdog and its disk's watcher as the launcher leaves, while their numbers are still its own children's: never
+  # later, by a watchdog that outlived it and could find that number another program's. within_stop)
+  if [ -n "${WITHIN_RUN:-}" ] && printf '%s %s %s\n' "$pid" "$dog" "${guard:-0}" > "$WITHIN_RUN/$dog" 2>/dev/null; then mark="$WITHIN_RUN/$dog"; fi
   wait "$pid"
   code=$?
   kill "$dog" 2>/dev/null
@@ -220,11 +232,26 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
     kill -9 "$guard" 2>/dev/null
     wait "$guard" 2>/dev/null
   fi
+  [ -z "$mark" ] || rm -f "$mark"
   return "$code"
+}
+WITHIN_RUN=""  # this run's folder of the commands within runs (~/.hive/.within.XXXXXX, made once ~/.hive is there)
+within_stop() {  # as the launcher leaves: each command within still runs, its watchdog and its disk's watcher stopped
+  local mark pid dog guard p
+  [ -n "$WITHIN_RUN" ] && [ -d "$WITHIN_RUN" ] || return 0
+  for mark in "$WITHIN_RUN"/*; do
+    [ -f "$mark" ] && read -r pid dog guard < "$mark" 2>/dev/null || continue
+    for p in "$dog" "$guard" "$pid"; do [[ $p =~ ^[1-9][0-9]{0,9}$ ]] && kill "$p" 2>/dev/null; done
+  done
+  rm -rf "$WITHIN_RUN"; WITHIN_RUN=""
 }
 DISK_PAST=""  # what a disk's watcher of within found (« <first> <then> » past its bound), a file of this run's own: disk_past
 disk_past() {  # DISK_PAST made, or emptied, before a command within watches the disk of
   if [ -z "$DISK_PAST" ]; then DISK_PAST=$(mktemp "$HIVE/.disk.XXXXXX") || die "no room under $HIVE"; else : > "$DISK_PAST" || die "no room under $HIVE"; fi
+}
+disk_unread() {  # <what was not run> <the disk it writes to>: a stop, if within could not read the room free on that disk
+  [ "$(head -c 6 "$DISK_PAST" 2>/dev/null)" != unread ] \
+    || die "the room free on $2 could not be read, so $1 was not run: nothing is run here that its bound on that disk does not hold. Tell the user"
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -605,7 +632,7 @@ SANDBOX_DISK="" DISK_FILE="" OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE="" CODE_
 BUILDER_LOCKED=""  # (the lock all projects share over their builder: builder_lock)
 DISK_WATCHER=""  # (the container Docker's disk is read through while a project's image is built: docker_free)
 WEIGHT_ANSWER=""  # (fork_weight's temporary, removed whatever happens)
-CLONER="" CLONING=""  # (the clone's container, and the folder it clones into: local.sh clone)
+CLONER="" CLONING="" REFRESHER=""  # (the clone's container, the folder it clones into: local.sh clone; the state's container: take_state)
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
 leave() {
   # The tip's files named as an agent's instructions, put back for a command that then ended before they were set aside
@@ -618,6 +645,7 @@ leave() {
   # (Its watchdog first, so that nothing of this run is left sleeping; its client, if it still waits, once it is gone.)
   # (The fence of its output closed then, its client ended if it still waits, before any line of the launcher's.)
   local unremoved="" listed
+  within_stop  # (first: what a stop interrupted under within, stopped while its numbers are this run's children's)
   [ -z "$SANDBOX_DOG" ] || stop_sandbox_dog
   [ -z "$SANDBOX_DISK" ] || stop_disk_watch
   if [ -n "$SANDBOXING" ]; then
@@ -646,6 +674,7 @@ leave() {
   [ -z "$EMPTY_ON_EXIT" ] || empty_slot
   [ -z "$GATE_UP" ] || "$DOCKER" rm -f "$EGRESS" >/dev/null 2>&1
   [ -z "$FETCHER" ] || "$DOCKER" rm -f "$FETCHER" >/dev/null 2>&1
+  [ -z "$REFRESHER" ] || "$DOCKER" rm -f "$REFRESHER" >/dev/null 2>&1
   # (A clone stopped as it was made: its container removed, then the folder it cloned into, once Docker lists that
   # container no more; one Docker does not say is gone leaves the folder, which the next clone names.)
   if [ -n "$CLONER" ]; then
@@ -685,9 +714,11 @@ find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.
 find "$HIVE_REAL/push" -mindepth 1 -maxdepth 1 -type d \( -name '.copy.*' -o -name '.context.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 1 -maxdepth 2 -type d -name '+*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/docker-config" ] || find "$HIVE_REAL/docker-config" -maxdepth 1 -type f -name '.config.*' -mtime +0 -exec rm -f {} + 2>/dev/null
+find "$HIVE_REAL" -maxdepth 1 -type d -name '.within.*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 # (And found_login's, in the temporary folder: GitHub's answer about the account, older than a day; another account's
 # there, if any, stays, as rm leaves it.)
 find "${TMPDIR:-/tmp}/" -maxdepth 1 \( \( -type d -name 'hive-ask.*' \) -o \( -type f -name 'hive-user.*' \) \) -mtime +0 -exec rm -rf {} + 2>/dev/null
+WITHIN_RUN=$(mktemp -d "$HIVE/.within.XXXXXX" 2>/dev/null) || WITHIN_RUN=""  # (within, within_stop)
 true
 
 placed() {  # <place> <the place it must resolve to> <what it is>: prints the place resolved (no link on the way, nor at its end)
@@ -823,6 +854,7 @@ store_fetch() {  # <git fetch's words…>: a fetch into the store, git's own lin
   local code
   store_git_within /dev/null fetch "$@" >/dev/null 2>&1
   code=$?
+  disk_unread "the fetch into this launcher's store" "the disk that holds ~/.hive/push"
   [ ! -s "$DISK_PAST" ] \
     || die "a fetch into this launcher's store (~/.hive/push) took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds it, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: nothing was pushed or run. Tell the user: a project that large cannot be worked this way today"
   return "$code"
@@ -847,6 +879,7 @@ IMAGE="hive-tool:$DOCKERFILE_ID"
 BUILD_OUT="" BUILD_KEPT=""  # the build's temporaries, removed as the launcher leaves, whatever happened
 BUILD_ENV=()  # what a build runs with beyond the caller's environment (a project's build: build_settings)
 BUILD_DISK=""  # a project's own build: the function that reads the room free on Docker's disk (docker_free)
+BUILD_AFTER=""  # a project's own build: the function run once it has ended, whatever its end (project_built)
 build_or_say() {  # <log's name> <what is built> <its standard input> <docker build's words…>: the build (BuildKit, its
   # output plain), bounded in time (BUILD_SECONDS: past it, the client is stopped, and BuildKit drops the build with
   # it), its output kept aside, 16 MB at most (a project's own build is the project's text); on a failure, its last 30
@@ -865,8 +898,10 @@ build_or_say() {  # <log's name> <what is built> <its standard input> <docker bu
   GIT_MEMORY_KB="" WITHIN_DISK="$BUILD_DISK" within "$BUILD_SECONDS" "$input" env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} DOCKER_BUILDKIT=1 BUILDKIT_PROGRESS=plain \
     "$DOCKER" build --progress=plain "$@" 2>&1 | head -c 16000000 > "$BUILD_OUT"
   code=${PIPESTATUS[0]}
+  [ -z "$BUILD_AFTER" ] || "$BUILD_AFTER"
   if [ -n "$BUILD_DISK" ] && [ -s "$DISK_PAST" ]; then
     rm -f "$BUILD_OUT"; BUILD_OUT=""
+    disk_unread "Docker's build of $what" "the disk that holds Docker's images"
     die "Docker's build of $what took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds Docker's images, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: nothing was started. Tell the user: a project whose image needs more cannot be worked this way today"
   fi
   if [ "$code" -eq 0 ]; then rm -f "$BUILD_OUT"; BUILD_OUT=""; return 0; fi
@@ -953,6 +988,13 @@ builder_trim() {  # after a project's build: buildx prune --max-used-space (--ke
         --keep-storage "$BUILDER_CACHE" >/dev/null 2>&1 ;;
   esac
   return 0
+}
+project_built() {  # once a project's build has ended, well or not (BUILD_AFTER): its watcher gone, this install's older
+  # images of the project's sandbox removed, the builder's cache trimmed (a build that fails, over and over, leaves its
+  # cache all the same)
+  disk_watcher_down
+  prune_sandbox_images
+  builder_trim
 }
 builder_unbounded() {  # <what buildx inspect said>: true if its driver's options hold no bound at all (none of memory,
   # memory-swap, cpu-period, cpu-quota), as an older launcher made it; bounds of other values are another launcher's
@@ -1067,12 +1109,14 @@ builder_driver() {  # <what buildx inspect said>: a stop if the builder is not o
 # it (Docker's data root, in the virtual machine of Docker Desktop) is read through a container of the tool's image,
 # with no network, which sleeps for the build's bound and a while more (removed once it ends, after the build, and as the
 # launcher leaves): the room free on its own root, which lies on that disk.
-disk_watcher_up() {
-  install_token
-  DISK_WATCHER="hive-disk-$$-$RANDOM"
-  docker_said run -d --init --rm --name "$DISK_WATCHER" --label hive.role=disk --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL \
+disk_watcher_up() {  # DISK_WATCHER, its name, once Docker said it runs; none else (then Docker's disk cannot be read, and the
+  # build is not run: within): a name Docker refused, another's maybe, is never this run's to remove
+  local name
+  sweep_left  # (and those a killed launcher left, its watcher among them)
+  name="hive-disk-$$-$RANDOM"
+  docker_said run -d --init --rm --name "$name" --label hive.role=disk --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL \
     --security-opt no-new-privileges --pids-limit 16 --cpus 1 --memory 64m --memory-swap 64m --pull never --network none --user 65534:65534 -w /tmp \
-    "$IMAGE" sleep "$((BUILD_SECONDS + 600))" > /dev/null
+    "$IMAGE" sleep "$((BUILD_SECONDS + 600))" > /dev/null && DISK_WATCHER="$name"
   return 0
 }
 disk_watcher_down() {
@@ -1081,6 +1125,7 @@ disk_watcher_down() {
 }
 docker_free() {  # the kibibytes free on Docker's disk, as the watcher reads it; nothing if it cannot say
   local said
+  [ -n "$DISK_WATCHER" ] || return 0
   said=$(docker_said exec "$DISK_WATCHER" stat -f -c '%a %S' /) || return 0
   [[ $said =~ ^([0-9]{1,12})\ ([0-9]{1,6})$ ]] && printf '%s\n' $(( BASH_REMATCH[1] * BASH_REMATCH[2] / 1024 ))
   return 0
@@ -1379,20 +1424,26 @@ watch_clock_and_owner() {  # $1: the folder the tool works in, resolved
 # The gate: hive-inner has no route out; this run's gate, on it and on the default bridge, tunnels to github.com:443
 # alone (egress.py). Started for each command, waited for, and removed at its end.
 
-sweep_gates() {  # the gates a launcher of this install left running as it was killed with no trap run (its process is
-  # gone), removed: each held to its labels and its name, hive-egress-<pid>-<n>; a gate whose launcher still runs, this
+SWEPT=""
+sweep_left() {  # the containers a launcher of this install left running as it was killed with no trap run (its process is
+  # gone), removed, once a run: its gate, its clone's, its state's and its watcher of Docker's disk, each held to its
+  # labels (its role, this install's token) and its name, hive-<role>-<pid>-<n>; one whose launcher still runs, this
   # project's or another's, is left; Docker that does not answer here leaves them all to the next run
-  local ids id name pid
+  local role ids id name pid
   install_token
-  ids=$(docker_said ps -aq --no-trunc --filter "name=^/hive-egress-[0-9]+-[0-9]+\$" --filter "label=hive.role=egress" \
-    --filter "label=hive.install=$INSTALL_TOKEN") || return 0
-  for id in $ids; do
-    [[ $id =~ ^[0-9a-f]{64}$ ]] || continue
-    name=$(docker_said inspect --type container --format '{{.Name}}' "$id") || continue
-    [[ $name =~ ^/hive-egress-([0-9]+)-[0-9]+$ ]] || continue
-    pid="${BASH_REMATCH[1]}"
-    [ "$pid" != "$$" ] && ! kill -0 "$pid" 2>/dev/null || continue
-    docker_said rm -f "$id" >/dev/null
+  [ -z "$SWEPT" ] || return 0
+  SWEPT=1
+  for role in egress clone refresh disk; do
+    ids=$(docker_said ps -aq --no-trunc --filter "name=^/hive-$role-[0-9]+-[0-9]+\$" --filter "label=hive.role=$role" \
+      --filter "label=hive.install=$INSTALL_TOKEN") || return 0
+    for id in $ids; do
+      [[ $id =~ ^[0-9a-f]{64}$ ]] || continue
+      name=$(docker_said inspect --type container --format '{{.Name}}' "$id") || continue
+      [[ $name =~ ^/hive-$role-([0-9]+)-[0-9]+$ ]] || continue
+      pid="${BASH_REMATCH[1]}"
+      [ "$pid" != "$$" ] && ! kill -0 "$pid" 2>/dev/null || continue
+      docker_said rm -f "$id" >/dev/null
+    done
   done
 }
 egress_up() {
@@ -1401,10 +1452,10 @@ egress_up() {
   fi
   [ "$("$DOCKER" network inspect -f '{{.Internal}}' "$INNER" 2>/dev/null)" = true ] \
     || die "the network $INNER has a route out: remove it (docker network rm $INNER) and run the command again"
-  sweep_gates
+  sweep_left
   GATE_UP=1
   "$DOCKER" run -d --init --rm --name "$EGRESS" --label hive.role=egress --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
-    --cpus 1 --memory 256m --pull never --user 65534:65534 --network bridge -w /tmp "${PROTOCOL_MOUNT[@]}" \
+    --cpus 1 --memory 256m --memory-swap 256m --pull never --user 65534:65534 --network bridge -w /tmp "${PROTOCOL_MOUNT[@]}" \
     "$IMAGE" python3 -I /hive/protocol/tools/hive/egress.py --listen 0.0.0.0 --port "$EGRESS_PORT" >/dev/null 2>&1 \
     && "$DOCKER" network connect "$INNER" "$EGRESS" >/dev/null 2>&1 || die "Docker could not start the hive's gate ($EGRESS)"
   [ -z "$("$DOCKER" port "$EGRESS" 2>/dev/null)" ] || die "the hive's gate has a port published on this machine: nothing is run through it"
@@ -1476,10 +1527,14 @@ take_state() {
   watch_clock_and_owner "$STATE"  # (with no network, reading an owner and a clock: the places are checked after it)
   STATE_SOURCE=$(below_hive "$STATE" "the state's folder") || exit 2
   # (Bounded in time, GIT_SECONDS, and on the disk that holds the state, as a command in the sandbox is on the clone's:
-  # within, state_free. Past either, the container's client is stopped, which stops its git.)
+  # within, state_free. Past either, the container's client is stopped, which stops its git. The container has a name of
+  # this run's own and this install's label: removed by its name as the launcher leaves, and swept by the next run if
+  # its launcher was killed with no trap run, sweep_left.)
   disk_past
-  said=$(WITHIN_DISK=state_free GIT_MEMORY_KB="" within "$GIT_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=refresh \
-    --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
+  install_token
+  REFRESHER="hive-refresh-$$-$RANDOM"
+  said=$(WITHIN_DISK=state_free GIT_MEMORY_KB="" within "$GIT_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$REFRESHER" --network "$INNER" \
+    --label hive.role=refresh --label "hive.install=$INSTALL_TOKEN" --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
     --mount "type=bind,source=$(host_path "$STATE_SOURCE"),target=/hive/state" "${PROTOCOL_MOUNT[@]}" "$IMAGE" sh -c '
       if [ -d /hive/state/.git ]; then
         git -C /hive/state fetch --quiet --depth 1 "$1" hive-state && git -C /hive/state -c core.symlinks=false reset --quiet --hard FETCH_HEAD \
@@ -1488,6 +1543,8 @@ take_state() {
         git -c core.symlinks=false clone --quiet --depth 1 --branch hive-state "$1" /hive/state
       fi && python3 -I -c "$2"' sh "$PROJECT_URL" "$STATE_ASIDE_PY")
   code=$?
+  [ "$code" -ne 0 ] || REFRESHER=""  # (ended well: --rm removed it)
+  disk_unread "the fetch of the project's state" "the disk that holds ~/.hive"
   [ ! -s "$DISK_PAST" ] || die "taking the project's state took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds ~/.hive, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: read nothing of $STATE, and tell the user"
   [ "$code" -eq 0 ] \
     || die "the project's state could not be taken from $PROJECT_URL: run the command again; if it fails again, stop and tell the user (the project's repository may have no branch hive-state yet, or GitHub may not answer)"
@@ -1497,16 +1554,35 @@ take_state() {
 }
 state_free() { free_kb "$STATE"; }  # (the room free on the disk that holds the state)
 clone_free() { free_kb "$HIVE/work"; }  # (the room free on the disk that holds the clones)
-fork_weight() {  # FORK_KB: the fork's size as GitHub's API gives it (its history packed, in kibibytes), asked with no token,
-  # as found_login asks (https only, no redirect, none of the caller's proxies), or through gh, signed in, where git's
-  # credential was not GitHub's; the largest « size » the answer names (a fork's names its parent's too); a stop if
-  # GitHub does not say
-  local curl gh code size=""
+git_token() {  # the token this machine's git holds for github.com, read as found_login reads it (asking nothing: no
+  # terminal, no askpass, no window), on the standard output, never in an argument nor a file; nothing if none
+  local askdir said
+  { builtin set +x +v +a; } 2>/dev/null
+  askdir=$(mktemp -d "${TMPDIR:-/tmp}/hive-ask.XXXXXX") || return 0
+  printf 'protocol=https\nhost=github.com\n\n' > "$askdir/ask"
+  said=$(cd "$askdir" && GIT_MEMORY_KB="" within 30 "$askdir/ask" env GIT_CEILING_DIRECTORIES="$askdir" GIT_TERMINAL_PROMPT=0 \
+    GCM_INTERACTIVE=never SSH_ASKPASS= "$GIT" -c core.askPass= -c credential.interactive=never credential fill 2>/dev/null)
+  rm -rf "$askdir"
+  printf '%s\n' "$said" | sed -n 's/^password=//p' | tr -d '\r' | head -n 1
+}
+fork_weight() {  # FORK_KB: the fork's size as GitHub's API gives it (its history packed, in kibibytes), the largest « size »
+  # the answer names (a fork's names its parent's too). A first look, which GitHub updates within the hour (a fresh push
+  # reads small): the clone's own bounds are its time and the disk (within). Asked as found_login asks (https only, no
+  # redirect, none of the caller's proxies), with the token git holds for github.com where found_login took git's
+  # (in curl's settings on its standard input), or through gh, signed in. A fork the API does not know: a stop. No
+  # answer (a limit of the API's reached, a fork renamed, GitHub down): FORK_KB empty, and one line says the clone goes on.
+  local curl gh code size="" token=""
+  FORK_KB=""
   if curl=$(command -v curl 2>/dev/null) && [ "${curl#/}" != "$curl" ]; then
+    [ "$LOGIN_VIA" != git ] || token=$(git_token)
+    [[ $token =~ ^[A-Za-z0-9_]{20,255}$ ]] || token=""
     WEIGHT_ANSWER=$(mktemp "$HIVE/.weight.XXXXXX") || die "no room under $HIVE"
-    code=$(printf 'header = "User-Agent: bee-hive-local"\nheader = "Accept: application/vnd.github+json"\nurl = "https://api.github.com/repos/%s/%s"\n' "$LOGIN" "$FORK" \
+    code=$({ printf 'header = "User-Agent: bee-hive-local"\nheader = "Accept: application/vnd.github+json"\n'
+             [ -z "$token" ] || printf 'header = "Authorization: token %s"\n' "$token"
+             printf 'url = "https://api.github.com/repos/%s/%s"\n' "$LOGIN" "$FORK"; } \
       | "${NET_OWN[@]}" "$curl" -q -sS --noproxy '*' --proto =https --max-redirs 0 --connect-timeout 10 --max-time 20 --max-filesize 1048576 \
         -o "$(host_path "$WEIGHT_ANSWER")" -w '%{http_code}' --config - 2>/dev/null)
+    token=""
     case "$code" in
       200) size=$(head -c 1048576 "$WEIGHT_ANSWER" | tr -d '\r\n' | grep -o '"size" *: *[0-9]\{1,12\}' | sed 's/[^0-9]//g' | sort -n | tail -n 1) ;;
       404) die "the fork $LOGIN/$FORK is not on GitHub (api.github.com does not know it): check that the fork exists under your account, then run the command again" ;;
@@ -1516,9 +1592,8 @@ fork_weight() {  # FORK_KB: the fork's size as GitHub's API gives it (its histor
   if [ -z "$size" ] && [ "$LOGIN_VIA" = gh ] && gh=$(command -v gh 2>/dev/null) && [ "${gh#/}" != "$gh" ]; then
     size=$(GIT_MEMORY_KB="" within 30 /dev/null "${NET_OWN[@]}" "$gh" api --hostname github.com "repos/$LOGIN/$FORK" --jq .size 2>/dev/null | tr -d '\r')
   fi
-  [[ $size =~ ^[0-9]{1,12}$ ]] \
-    || die "GitHub's API did not say how large the fork $LOGIN/$FORK is (api.github.com/repos/$LOGIN/$FORK), which the clone is held to: run the command again later; if it fails again, tell the user"
-  FORK_KB=$((10#$size))
+  if [[ $size =~ ^[0-9]{1,12}$ ]]; then FORK_KB=$((10#$size)); return 0; fi
+  say "LOCAL clone-size-unread: GitHub's API did not say how large the fork $LOGIN/$FORK is (a limit of its answers reached, the fork renamed, or GitHub not answering): the clone goes on, held by its own bounds, $((CLONE_SECONDS / 60)) minutes and the disk that holds ~/.hive"
 }
 
 TOOL_ENV=(-e HOME=/tmp/home -e LANG=C.UTF-8 -e TZ=UTC -e "https_proxy=http://$EGRESS:$EGRESS_PORT")
@@ -2325,7 +2400,8 @@ sandbox_run() {  # <docker create's words…>: the container SANDBOXING created 
 # it): once the command has taken more than SANDBOX_WRITE_KB of it since it started, or left less than SANDBOX_FREE_KB
 # free, its container is removed by its name, as the watchdog removes it, and one line says so. (A bound between two
 # looks, not a quota: what is written faster than that passes it by as much. Anything else written to that disk
-# meanwhile counts too. A disk whose room cannot be read is not watched.)
+# meanwhile counts too. A disk whose room cannot be read before the command runs: no command is run, as within runs
+# none; one that stops answering meanwhile is no longer watched.)
 SANDBOX_WRITE_KB=8388608   # 8 GiB
 SANDBOX_FREE_KB=1048576    # 1 GiB
 SANDBOX_LOOK=5
@@ -2346,7 +2422,8 @@ disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watche
   local first
   DISK_FILE="$CONTEXT_DIR/disk"
   rm -f "$DISK_FILE"
-  first=$(free_kb "$CLONE")
+  first="${CLONE_FREE_KB:-}"  # (read before the container was made, the run's first look; else now)
+  [[ $first =~ ^[0-9]+$ ]] || first=$(free_kb "$CLONE")
   [[ $first =~ ^[0-9]+$ ]] || return 0
   # (As the watchdog: it holds none of the client's outputs, takes its sleep away with it when it is stopped, outlives a
   # launcher killed with no trap run, and ends with the sandbox's bound.)
@@ -2495,25 +2572,31 @@ remove_placeholders() {  # the empty placeholders of a run, removed (one that ho
   [ -z "$STAGE" ] || rm -rf "$STAGE"
   STAGE=""
 }
-staged_copy() {  # <path>: a copy of what the tip's link at <path> leads to in the tip, below STAGE, printed; 1 if none
-  local path="$1" said sha kind
+staged_copy() {  # <path> <bytes left>: a copy of what the tip's link at <path> leads to in the tip, below STAGE, if it
+  # weighs <bytes left> at most, as git gives its blobs' sizes before anything is written (many links of the tip may lead
+  # to one large tree, and hive.py bounds none of the tip's blobs: the tip is the project's commit); « <bytes> <copy> »
+  # printed; 1 if none
+  local path="$1" left="$2" said sha kind size listing
   said=$(printf '%s\n' "$TIP:$path" | store_git cat-file --batch-check --follow-symlinks 2>/dev/null)
-  sha=${said%% *} kind=$(printf '%s' "$said" | cut -d' ' -f2)
+  sha=${said%% *} kind=$(printf '%s' "$said" | cut -d' ' -f2) size=$(printf '%s' "$said" | cut -d' ' -f3)
   (LC_ALL=C; [[ $sha =~ $SHA_RE ]]) || return 1
-  mkparent "$STAGE/$path" || return 1
   case "$kind" in
-    blob) store_git cat-file blob "$sha" > "$STAGE/$path" 2>/dev/null || return 1 ;;
+    blob) [[ $size =~ ^[0-9]{1,15}$ ]] && [ "$size" -le "$left" ] || return 1
+          mkparent "$STAGE/$path" && store_git cat-file blob "$sha" > "$STAGE/$path" 2>/dev/null || return 1 ;;
     tree)
       # (Plain files alone: a link in it would be written by some tar, Git Bash's, as a copy of what it leads to here.)
-      [ -z "$(store_git ls-tree -r "$sha" 2>/dev/null | grep -Ev '^$|^100(644|755) blob ')" ] || return 1
-      mkdir -p "$STAGE/$path" && store_git archive --format=tar "$sha" 2>/dev/null | tar -x -C "$STAGE/$path" 2>/dev/null || return 1 ;;
+      listing=$(store_git ls-tree -r -l "$sha" 2>/dev/null) || return 1
+      [ -z "$(printf '%s\n' "$listing" | grep -Ev '^$|^100(644|755) blob ')" ] || return 1
+      size=$(printf '%s\n' "$listing" | LC_ALL=C awk -v most="$left" 'NF { s += $4 } END { if (s <= most) printf "%.0f\n", s }')
+      [[ $size =~ ^[0-9]+$ ]] || return 1
+      mkparent "$STAGE/$path" && mkdir -p "$STAGE/$path" && store_git archive --format=tar "$sha" 2>/dev/null | tar -x -C "$STAGE/$path" 2>/dev/null || return 1 ;;
     *) return 1 ;;
   esac
-  printf '%s' "$STAGE/$path"
+  printf '%s %s' "$size" "$STAGE/$path"
 }
 sandbox_view() {  # SHOWN_PATHS, SHOWN_WORDS and SHOWN_SOURCES: those a mount may show (sandbox_shown makes their
   # placeholders, within the command line's bound); NOT_SHOWN: the others. Every entry whose file is there stays recorded.
-  local path rel from source host word dir MADE="" stamp="$$-$RANDOM" moved=0
+  local path rel from source host word dir MADE="" stamp="$$-$RANDOM" moved=0 staged=0 copied
   while [ -e "$HIVE/$ASIDE_FILES/$stamp" ] || [ -L "$HIVE/$ASIDE_FILES/$stamp" ]; do stamp="$$-$RANDOM"; done  # (a folder of its own)
   [ -f "$ASIDE_RECORD" ] && [ ! -L "$ASIDE_RECORD" ] || return 0
   STAGE="$HIVE/staged/$OWNER/$NAME"
@@ -2550,7 +2633,9 @@ sandbox_view() {  # SHOWN_PATHS, SHOWN_WORDS and SHOWN_SOURCES: those a mount ma
     esac
     case "$rel" in
       "$ASIDE_FILES/"*)
-        if [ -L "$from" ]; then source=$(staged_copy "$path") || source=""
+        # (A link's copy, within what all the copies of this run may weigh together: past it, not shown.)
+        if [ -L "$from" ]; then
+          if copied=$(staged_copy "$path" "$((STAGED_BYTES - staged))"); then staged=$((staged + ${copied%% *})) source="${copied#* }"; else source=""; fi
         elif [ -f "$from" ] || [ -d "$from" ]; then source="$from"; fi
         if [ -n "$source" ]; then
           source=$(below_hive "$source" "a file set aside") || exit 2
@@ -2686,17 +2771,24 @@ case "$COMMAND" in
       die "$CLONE already holds files: the clone is made once, into an empty folder"
     fi
     cloning="$(dirname "$CLONE")/+$FORK.cloning"
+    sweep_left  # (a clone's container a killed launcher left goes first: nothing writes in that folder once it is named)
     if [ -e "$cloning" ] || [ -L "$cloning" ]; then
       { [ -d "$cloning" ] && [ ! -L "$cloning" ] && rmdir "$cloning" 2>/dev/null; } \
         || die "a clone that did not finish is at $cloning (a clone stopped as it was made): remove $cloning yourself, then paste the line again"
     fi
-    # The fork's size first, as GitHub's API gives it: one past CLONE_KB is not cloned. Then the clone, bounded in time
-    # (CLONE_SECONDS) and on the disk that holds it, as a command in the sandbox is on the clone's (within, clone_free):
-    # past either, the container's client is stopped, which stops its git.
+    # The fork's size first, as GitHub's API gives it: one past CLONE_KB is not cloned (a first look: fork_weight). Then
+    # the clone, bounded in time (CLONE_SECONDS) and on the disk that holds it, as a command in the sandbox is on the
+    # clone's (within, clone_free): past either, the container's client is stopped, which stops its git.
     fork_weight
-    [ "$FORK_KB" -le "$CLONE_KB" ] \
+    [ -z "$FORK_KB" ] || [ "$FORK_KB" -le "$CLONE_KB" ] \
       || die "the fork $LOGIN/$FORK weighs $((FORK_KB / 1024)) MiB as GitHub's API gives its size, more than the $((CLONE_KB / 1048576)) GiB this launcher clones: the project cannot be worked this way. Tell the user"
-    mkdir -p "$cloning" || die "no room under $HIVE"
+    # (The folder claimed by a mkdir of its own, no -p: one that stands there now, made since it was looked for, is not
+    # this run's, and is left as it is.)
+    mkdir -p "$(dirname "$cloning")" || die "no room under $HIVE"
+    if ! mkdir "$cloning" 2>/dev/null; then
+      [ -e "$cloning" ] || [ -L "$cloning" ] || die "no room under $HIVE"
+      die "a clone that did not finish is at $cloning (a clone stopped as it was made): remove $cloning yourself, then paste the line again"
+    fi
     CLONING="$cloning"
     egress_up
     watch_clock_and_owner "$CLONING"  # (with no network, reading an owner and a clock: the places are checked after it)
@@ -2704,9 +2796,11 @@ case "$COMMAND" in
     CLONER="hive-clone-$$-$RANDOM"
     disk_past
     WITHIN_DISK=clone_free GIT_MEMORY_KB="" within "$CLONE_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$CLONER" --network "$INNER" --label hive.role=clone \
-      --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp --mount "type=bind,source=$(host_path "$CLONING_SOURCE"),target=/work" "$IMAGE" \
+      --label "hive.install=$INSTALL_TOKEN" --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
+      --mount "type=bind,source=$(host_path "$CLONING_SOURCE"),target=/work" "$IMAGE" \
       git -c core.hooksPath=/dev/null clone --quiet --no-recurse-submodules --template= "$FORK_URL" /work >/dev/null
     code=$?
+    disk_unread "the clone of the fork" "the disk that holds ~/.hive"
     [ ! -s "$DISK_PAST" ] \
       || die "the clone of the fork took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds ~/.hive, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: the project cannot be worked this way. Tell the user"
     [ "$code" -eq 0 ] \
@@ -2923,9 +3017,13 @@ case "$COMMAND" in
       # Every entry of bee/sandbox a plain file, before anything of it is written here: some tar (Git Bash's) writes a
       # link as a copy of what it leads to on this machine, a file of the user's among them, into the context that a
       # build with network then reads; a submodule names another repository. (git quotes an odd name: no line is forged.)
-      modes=$(store_git_within /dev/null ls-tree -r "$TIP" -- bee/sandbox 2>/dev/null) || die "the project's bee/sandbox could not be listed: run the command again"
+      # And all of them together held to CONTEXT_FILES files and CONTEXT_BYTES bytes, as git lists their sizes (ls-tree
+      # -l): a few bytes of a pack can unfold into gigabytes, which tar would write here before Docker sees any of it.
+      modes=$(store_git_within /dev/null ls-tree -r -l "$TIP" -- bee/sandbox 2>/dev/null) || die "the project's bee/sandbox could not be listed: run the command again"
       [ -z "$(printf '%s\n' "$modes" | grep -Ev '^$|^100(644|755) blob ')" ] \
         || die "the project's bee/sandbox holds an entry that is no plain file (a link or a submodule): its sandbox's image is not built here"
+      printf '%s\n' "$modes" | LC_ALL=C awk -v files="$CONTEXT_FILES" -v most="$CONTEXT_BYTES" 'NF { n++; s += $4 } END { exit !(n <= files && s <= most) }' \
+        || die "the project's bee/sandbox holds more than $CONTEXT_FILES files, or more than $CONTEXT_BYTES bytes: its sandbox's image is not built here. Tell the user"
       store_git_within /dev/null archive --format=tar "$TIP" bee/sandbox 2>/dev/null | tar -x -C "$CONTEXT_DIR" 2>/dev/null
       [ -f "$CONTEXT_DIR/bee/sandbox/Dockerfile" ] || die "the project's commit holds no bee/sandbox/Dockerfile: it has no sandbox's image for this machine"
       # Its tag: a digest of the project's name, in lower case as GitHub reads it (owner and name joined by a « - » would
@@ -2937,20 +3035,18 @@ case "$COMMAND" in
       project_builder
       # (--load: the image goes from the launcher's own builder into Docker's own store, where the sandbox runs it. Its
       # labels name it as this install's, of this project: prune_sandbox_images. Docker's disk is watched as it builds.)
+      # (After the build, whether it ended well or not: a build that fails, again and again, leaves its cache all the same.)
       disk_watcher_up
-      BUILD_DISK=docker_free
+      BUILD_DISK=docker_free BUILD_AFTER=project_built
       build_or_say "build-sandbox-$(lower "$OWNER")__$(lower "$NAME").log" "the project's sandbox's image (bee/sandbox/Dockerfile)" /dev/null \
         --builder "$PROJECT_BUILDER" --load -t "$SANDBOX_IMAGE" --label hive.image=sandbox --label "hive.image.project=$(lower "$OWNER/$NAME")" \
         --label "hive.image.install=$INSTALL_TOKEN" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
-      BUILD_DISK=""
-      disk_watcher_down
-      prune_sandbox_images
-      builder_trim
+      BUILD_DISK="" BUILD_AFTER=""
     fi
     # The image's own settings are the project's text too: a VOLUME it declares (or takes from its base) would have
     # Docker give the container a place of its own to write there, outside every bound of the sandbox, its read-only
-    # root's included. An image that declares any runs no command here. (Its ENTRYPOINT is set aside at the run: sh is
-    # the container's first program, and runs the launcher's deadline.)
+    # root's included. An image that declares any runs no command here. (Its ENTRYPOINT and its HEALTHCHECK are set aside
+    # at the run: /bin/sh is the container's first program, and runs the launcher's deadline.)
     volumes=$(docker_said image inspect --format '{{json .Config.Volumes}}' "$SANDBOX_IMAGE") \
       || die "Docker did not say what the sandbox's image ($SANDBOX_IMAGE) declares: nothing was run. Run the command again; if it fails again, tell the user"
     case "$volumes" in
@@ -3003,10 +3099,15 @@ case "$COMMAND" in
     install_token
     remove_project_sandboxes
     sandboxing="hive-sandbox-$$-$RANDOM"
-    # (--entrypoint sh: the image's own ENTRYPOINT, if any, never stands in front of the deadline's shell. Its /tmp holds
-    # 1 GiB at most, within its memory.)
+    CLONE_FREE_KB=$(free_kb "$CLONE")  # (read once: the first look of disk_watch)
+    [[ $CLONE_FREE_KB =~ ^[0-9]+$ ]] \
+      || die "the room free on the disk that holds the clone could not be read, so the sandbox's command was not run: nothing is run here that its bound on that disk does not hold. Tell the user"
+    # (--entrypoint /bin/sh: the image's own ENTRYPOINT, if any, never stands in front of the deadline's shell, nor a
+    # command its PATH names sh; --no-healthcheck: no HEALTHCHECK of the image's runs beside it, out of its reach. That sh
+    # is still the image's, as all the command runs is: the deadline in the container is a bound at best, and the one
+    # that holds is the launcher's, by the container's name. Its /tmp holds 1 GiB at most, within its memory.)
     RUN=(create "${LIMITS[@]}" --network none --label hive.role=sandbox --label "hive.project=$OWNER/$NAME" --label "hive.install=$INSTALL_TOKEN" --user "$user" \
-      --name "$sandboxing" --entrypoint sh -e HOME=/tmp/home -e LANG=C.UTF-8 \
+      --name "$sandboxing" --entrypoint /bin/sh --no-healthcheck -e HOME=/tmp/home -e LANG=C.UTF-8 \
       --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work "${MOUNTS[@]}" ${PROOF_MOUNT[@]+"${PROOF_MOUNT[@]}"})
     SANDBOXED=(-c "$SANDBOX_DEADLINE" hive-deadline "$SANDBOX_SECONDS" "${SANDBOXED[@]}")
     # (Before a placeholder is made or the command runs, the mark that a command in the sandbox may have left the clone

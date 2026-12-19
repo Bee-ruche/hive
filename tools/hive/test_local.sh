@@ -47,11 +47,11 @@ config=$(cat)
 [ -z "${STUB_API_SLOW:-}" ] || { echo $$ > "$STUB_DIR/in-curl"; exec sleep 30; }
 out=""
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
-# (A repository's size, asked of api.github.com/repos/<owner>/<name> with no token: STUB_REPO_KB, its parent's
-# STUB_PARENT_KB; STUB_REPO_CODE: another answer, with no size.)
+# (A repository's size, asked of api.github.com/repos/<owner>/<name>, the token sent kept in repo-token: STUB_REPO_KB,
+# its parent's STUB_PARENT_KB; STUB_REPO_CODE: another answer, with no size.)
 if printf '%s\n' "$config" | grep -q '^url = "https://api.github.com/repos/'; then
   printf '%s\n' "$config" | sed -n 's/^url = "\(.*\)"$/\1/p' >> "$STUB_DIR/curl-repos"
-  ! printf '%s\n' "$config" | grep -qi '^header = "Authorization' || echo "$0" >> "$STUB_DIR/repo-token"
+  printf '%s\n' "$config" | sed -n 's/^header = "Authorization: token \(.*\)"$/\1/p' > "$STUB_DIR/repo-token"
   if [ -n "${STUB_REPO_CODE:-}" ]; then printf '{"message": "Not Found"}' > "$out"; printf '%s' "$STUB_REPO_CODE"; exit 0; fi
   printf '{\n  "id": 2002,\n  "full_name": "alice/toy",\n  "size": %s,\n  "parent": {\n    "full_name": "Bee-ruche/toy",\n    "size": %s\n  }\n}\n' \
     "${STUB_REPO_KB:-1234}" "${STUB_PARENT_KB:-1200}" > "$out"
@@ -145,9 +145,12 @@ cat > "$T/bin/cygpath" <<'STUBS'
 STUBS
 # The room free on a file system as the case says (STUB_DF_FREE: the kibibytes of the first answer, then of every
 # later one, for each place asked about: df-calls.<its cksum>), as GNU stat -f -c '%a %S' says it (blocks free, and
-# their size: 2048 bytes here); else stat itself.
+# their size: 2048 bytes here); none, for a place that begins with STUB_DF_FAIL; else stat itself.
 cat > "$T/bin/stat" <<STUBS
 #!/usr/bin/env bash
+if [ -n "\${STUB_DF_FAIL:-}" ] && [ "\$1 \$2 \$3" = "-f -c %a %S" ]; then
+  case "\$4" in "\$STUB_DF_FAIL"*) echo "stat: cannot read file system information" >&2; exit 1 ;; esac
+fi
 if [ -n "\${STUB_DF_FREE:-}" ] && [ "\$1 \$2 \$3" = "-f -c %a %S" ]; then
   f="\$STUB_DIR/df-calls.\$(printf '%s' "\$4" | cksum | cut -d' ' -f1)"
   n=\$(cat "\$f" 2>/dev/null || echo 0); echo \$((n + 1)) > "\$f"
@@ -269,7 +272,7 @@ case "${1:-}" in
   # (The room free on Docker's disk, read through the watcher of a project's build as STUB_DOCKER_FREE says, as
   # STUB_DF_FREE says it for stat: the kibibytes of the first answer, then of every later one; blocks of 4096 bytes.)
   exec) if [ "${2#hive-disk-}" != "${2:-}" ]; then
-          [ -n "${STUB_DOCKER_FREE:-}" ] || exit 0
+          [ -n "${STUB_DOCKER_FREE:-}" ] || { echo "25000000 4096"; exit 0; }  # (100 GB free, when the case says nothing)
           n=$(cat "$S/docker-df-calls" 2>/dev/null || echo 0); echo $((n + 1)) > "$S/docker-df-calls"
           set -- $STUB_DOCKER_FREE; [ "$n" -eq 0 ] || shift
           echo "$(($1 / 4)) 4096"; exit 0
@@ -335,7 +338,7 @@ esac
 role="" project="" cname="" entrypoint="" labels=() ; : > "$S/mounts"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --rm|-d|--read-only|--init) shift ;;
+    --rm|-d|--read-only|--init|--no-healthcheck) shift ;;
     --label) labels+=("$2"); case "$2" in hive.role=*) role="${2#hive.role=}" ;; hive.project=*) project="${2#hive.project=}" ;; esac; shift 2 ;;
     --name) cname="$2"; shift 2 ;;
     --entrypoint) entrypoint="$2"; shift 2 ;;
@@ -356,9 +359,9 @@ case " ${full[*]} " in *" --user 65534:65534 "*)
     fi
   done < "$S/mounts" ;;
 esac
-# (The sandbox's command under its deadline, the launcher's own shell script, sh the container's entrypoint: kept, and
+# (The sandbox's command under its deadline, the launcher's own shell script, /bin/sh its entrypoint: kept, and
 # the command played as given.)
-if [ "$role" = sandbox ] && [ "$entrypoint" = sh ] && [ $# -ge 4 ] && [ "$1 $3" = "-c hive-deadline" ]; then
+if [ "$role" = sandbox ] && [ "$entrypoint" = /bin/sh ] && [ $# -ge 4 ] && [ "$1 $3" = "-c hive-deadline" ]; then
   printf '%s' "$2" > "$S/deadline-script.sandbox"; printf '%s\n' "$4" > "$S/deadline.sandbox"; shift 4
 fi
 source_of() { sed -n "s|^type=bind,source=\([^,]*\),target=$1\(,readonly\)\{0,1\}\$|\1|p" "$S/mounts" | head -1; }
@@ -476,6 +479,8 @@ case "$role" in
     exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" ;;
   # (The clone: a .git holding its index written where /work is mounted, as a finished clone holds it; or a clone that
   # runs on, STUB_CLONE_SLEEP, its process id said.)
+  # (The watcher of Docker's disk: one Docker will not start, STUB_DISK_RUN_FAIL.)
+  disk) [ -z "${STUB_DISK_RUN_FAIL:-}" ] || { echo "docker: Error response from daemon: Conflict." >&2; exit 125; }; exit 0 ;;
   clone) [ -z "${STUB_CLONE_SLEEP:-}" ] || { echo $$ > "$S/in-clone"; exec sleep "$STUB_CLONE_SLEEP"; }
          work=$(source_of /work); mkdir -p "$work/.git" && echo "ref: refs/heads/main" > "$work/.git/HEAD" && : > "$work/.git/index"; exit 0 ;;
   links)
@@ -766,7 +771,7 @@ check "next: every container the run started runs under an init" eval \
 check "next: every container the run started takes its image from this machine alone (--pull never)" eval \
   '[ "$(grep -c "^run " "$STUB_DIR/calls")" -ge 4 ] && ! grep "^run " "$STUB_DIR/calls" | grep -qv -- " --pull never "'
 check "next: the gate runs under an init, removed once it ends, read-only, unprivileged, its processes bounded, on the default bridge" \
-  grep -q "^run -d --init --rm --name hive-egress-[0-9]*-[0-9]* --label hive.role=egress --label hive.install=[0-9a-f]\{32\} --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --cpus 1 --memory 256m --pull never --user 65534:65534 --network bridge " "$STUB_DIR/calls"
+  grep -q "^run -d --init --rm --name hive-egress-[0-9]*-[0-9]* --label hive.role=egress --label hive.install=[0-9a-f]\{32\} --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --cpus 1 --memory 256m --memory-swap 256m --pull never --user 65534:65534 --network bridge " "$STUB_DIR/calls"
 # The project's needs: fetched by needs-fetch in a container of their own before the tool, when the user accepted them.
 check "next given the digest: needs-fetch first, then the tool" eval \
   'grep -n "^run " "$STUB_DIR/calls" | grep -m1 "hive.role=needs-fetch" | cut -d: -f1 > "$T/fetch-at" && grep -n "^run " "$STUB_DIR/calls" | grep -m1 "hive.role=tool" | cut -d: -f1 > "$T/tool-at" \
@@ -1648,6 +1653,18 @@ check "sandbox: those shown had their placeholders while the command ran; every 
 check "sandbox: an older launcher's aside in the clone moved out of it first, then shown by a mount" eval \
   '[ ! -e "$CLONE/old/CLAUDE.md.set-aside.3" ] && [ ! -e "$CLONE/old/CLAUDE.md" ] && [ "$(cat "$(aside_file old/CLAUDE.md)")" = older ] \
    && grep -qx "type=bind,\"source=$(aside_file old/CLAUDE.md)\",\"target=/work/old/CLAUDE.md\",readonly" "$STUB_DIR/mounts.sandbox"'
+# The copies staged for one command, held together to their bound as git gives their blobs' sizes, before any is written
+# (a copy whose bound is 5 bytes): the links whose copy would pass it not shown, nothing of them staged, and said.
+sed 's|^STAGED_BYTES=67108864 |STAGED_BYTES=5        |' "$LAUNCHER" > "$T/local-staged.sh"
+saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-staged.sh"
+chmod a-w "$CLONE/ro"
+STUB_SANDBOX_LIST=1 STUB_SANDBOX_STAGED="$HOME/.hive/staged/Bee-ruche/toy" launch sandbox --project Bee-ruche/toy --login alice -- make
+chmod u+w "$CLONE/ro"
+LAUNCHER="$saved_launcher"
+check "sandbox: links whose copies pass what this run's copies may weigh together: not shown, nothing of them staged, said" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(not_shown_count)" = 8 ] && ! grep -qF "target=/work/AGENTS.md" "$STUB_DIR/mounts.sandbox" \
+   && ! grep -qF "target=/work/sub/.cursor" "$STUB_DIR/mounts.sandbox" && [ ! -e "$STUB_DIR/staged.seen/AGENTS.md" ] \
+   && [ ! -e "$STUB_DIR/staged.seen/sub/.cursor" ] && [ "$(aside_entries)" -eq 10 ] && no_leftovers'
 # The next start puts every one of them back (the tip's work tree), the line's end at a folder's end included, and sets
 # them aside after it.
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $ODD_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
@@ -1703,7 +1720,7 @@ STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy
 check "go: check, refresh, setup and next, in that order, their lines passed through, check's login given to the rest" eval \
   '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL login alice" && printf "%s\n" "$OUT" | grep -qx "LOCAL state $HOME/.hive/state/Bee-ruche/toy" \
    && [ "$(printf "%s\n" "$OUT" | grep -cx "WAIT until later")" -eq 2 ] && ! ran clone \
-   && [ "$(grep -o "hive.role=[a-z]*" "$STUB_DIR/calls" | grep -v "egress\|dns\|probe" | tr "\n" " ")" = "hive.role=names hive.role=refresh hive.role=tool hive.role=tool " ] \
+   && [ "$(grep "^run \|^create " "$STUB_DIR/calls" | grep -o "hive.role=[a-z]*" | grep -v "egress\|dns\|probe" | tr "\n" " ")" = "hive.role=names hive.role=refresh hive.role=tool hive.role=tool " ] \
    && grep -A1 -x -- --login "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx alice && grep -qx next "$STUB_DIR/argv.tool"'
 STUB_TOOL_OUT="$(said "a stop")" STUB_TOOL_CODE=3 launch go --project Bee-ruche/toy --login alice
 check "go: a command that does not end well ends it, with its code (setup's stop: next never runs)" eval \
@@ -2210,7 +2227,7 @@ check "sandbox, a proof project: the proof judge's image built from the hive at 
   '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/built.Dockerfile")" = "FROM the-proof-judge" ] && printf "%s\n" "$OUT" | grep -qx "LOCAL proof-checker $PIN" \
    && grep -q "^build --progress=plain --builder default --load -t hive-proof-checker:$PIN " "$STUB_DIR/calls" \
    && grep -qx "$CHECK_MOUNT" "$STUB_DIR/mounts.sandbox" && [ "$(cat "$STUB_DIR/proof-check.seen")" = "echo the pinned check" ] \
-   && grep -q "^create .* --network none --label hive.role=sandbox .* --entrypoint sh .* hive-proof-checker:$PIN -c .* hive-deadline 3 sh -c sh /hive/proof-check.sh add_comm\$" "$STUB_DIR/calls" \
+   && grep -q "^create .* --network none --label hive.role=sandbox .* --entrypoint /bin/sh --no-healthcheck .* hive-proof-checker:$PIN -c .* hive-deadline 3 sh -c sh /hive/proof-check.sh add_comm\$" "$STUB_DIR/calls" \
    && grep -qx "type=bind,source=$CLONE/bee,target=/work/bee,readonly" "$STUB_DIR/mounts.sandbox"'
 check "sandbox, a proof project: its context the checker's five files alone, the rest of the hive's commit left out" eval \
   '! grep -rqs "not the checker" "$HOME/.hive/push"'
@@ -2267,12 +2284,13 @@ mv "$CLONE" "$T/clone-aside"
 rm -f "$STUB_DIR/curl-repos" "$STUB_DIR/repo-token"
 launch clone --project Bee-ruche/toy --login alice
 check "clone: made by the tool's container, from the fork's address" eval '[ "$CODE" -eq 0 ] && grep -qx "git -c core.hooksPath=/dev/null clone --quiet --no-recurse-submodules --template= file://$T/github/alice/toy /work" "$STUB_DIR/args.clone"'
-check "clone: the fork's size asked of GitHub's API first, with no token" eval \
-  '[ "$(cat "$STUB_DIR/curl-repos")" = "https://api.github.com/repos/alice/toy" ] && [ ! -e "$STUB_DIR/repo-token" ] \
-   && [ -z "$(ls -A "$HOME/.hive" | grep "^\.weight\.")" ]'
+check "clone: the fork's size asked of GitHub's API first, with the token git holds, in curl's settings alone" eval \
+  '[ "$(cat "$STUB_DIR/curl-repos")" = "https://api.github.com/repos/alice/toy" ] && [ "$(cat "$STUB_DIR/repo-token")" = "$TOKEN" ] \
+   && ! grep -q "$TOKEN" "$STUB_DIR/curl-args" "$STUB_DIR/calls" && [ -z "$(ls -A "$HOME/.hive" | grep "^\.weight\.")" ] \
+   && ! printf "%s\n" "$OUT" | grep -q "^LOCAL clone-size-unread"'
 check "clone: made in a folder of its own beside the clone's place, by a container of its own name, then renamed into place" eval \
   'grep -qx "type=bind,source=$HOME/.hive/work/alice/+toy.cloning,target=/work" "$STUB_DIR/mounts.clone" && [ -f "$CLONE/.git/index" ] \
-   && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && grep -q "^run .* --name hive-clone-[0-9]*-[0-9]* --network hive-inner --label hive.role=clone " "$STUB_DIR/calls" \
+   && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && grep -q "^run .* --name hive-clone-[0-9]*-[0-9]* --network hive-inner --label hive.role=clone --label hive.install=[0-9a-f]\{32\} " "$STUB_DIR/calls" \
    && grep -q "^rm -f hive-clone-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && printf "%s\n" "$OUT" | grep -qx "LOCAL clone $CLONE"'
 # A half-made folder, beside the clone's place (a clone stopped as it was made, its launcher killed with no trap run) or
 # at it (an older launcher's clone stopped in place, with no index): never used, never removed by the launcher; one line
@@ -2304,17 +2322,21 @@ clone_pid=$!
 for i in $(seq 150); do [ -s "$STUB_DIR/in-clone" ] && break; sleep 0.2; done
 [ ! -s "$STUB_DIR/in-clone" ] || kill -TERM "$clone_pid"
 for i in $(seq 50); do kill -0 "$clone_pid" 2>/dev/null || break; sleep 0.2; done
+# (The clone's client, and the watchdog of within that bounded it, a « sleep 1800 », stopped as the launcher left.)
+clone_gone=""; [ ! -s "$STUB_DIR/in-clone" ] || ! gone "$(cat "$STUB_DIR/in-clone")" || clone_gone=1
+dog_left=""; for p in /proc/[0-9]*; do [ "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)" != "sleep 1800 " ] || dog_left=1; done
 [ ! -s "$STUB_DIR/in-clone" ] || kill -9 "$(cat "$STUB_DIR/in-clone")" 2>/dev/null
 wait "$clone_pid"
 check "the launcher stopped while it clones: the clone's container removed by its name, then the folder it cloned into" eval \
   '[ -s "$STUB_DIR/in-clone" ] && grep -q "^rm -f hive-clone-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && [ ! -e "$CLONE" ]'
+check "the launcher stopped while it clones: the command under within, and its watchdog, stopped as it leaves, nothing left sleeping" eval \
+  '[ -n "$clone_gone" ] && [ -z "$dog_left" ]'
 # The fork's size: past 2 GiB as GitHub's API gives it (its own, or its parent's, the largest), not cloned; a fork the API
-# does not know, or an API that does not say, nothing cloned either; through gh, signed in, where git's credential is not
-# GitHub's.
+# does not know, nothing cloned either; an API that gives no size (a limit reached, a fork renamed, GitHub down): said in
+# one line, and the clone goes on, held by its own bounds; through gh, signed in, where git's credential is not GitHub's.
 for case in "STUB_REPO_KB=2097153|the fork alice/toy weighs 2048 MiB as GitHub's API gives its size, more than the 2 GiB this launcher clones" \
             "STUB_PARENT_KB=3000000|the fork alice/toy weighs 2929 MiB as GitHub's API gives its size" \
-            "STUB_REPO_CODE=404|the fork alice/toy is not on GitHub (api.github.com does not know it)" \
-            "STUB_REPO_CODE=403|GitHub's API did not say how large the fork alice/toy is"; do
+            "STUB_REPO_CODE=404|the fork alice/toy is not on GitHub (api.github.com does not know it)"; do
   rm -rf "$CLONE"
   name="${case%%=*}" rest="${case#*=}"
   export "$name=${rest%%|*}"
@@ -2322,11 +2344,19 @@ for case in "STUB_REPO_KB=2097153|the fork alice/toy weighs 2048 MiB as GitHub's
   unset "$name"
   check "refused: the fork's size ($name=${rest%%|*}), nothing cloned" eval 'refused 2 "${rest#*|}" && ! ran clone && [ ! -e "$CLONE" ]'
 done
+for answer in 403 429 301 502 000; do
+  rm -rf "$CLONE"
+  STUB_REPO_CODE=$answer launch clone --project Bee-ruche/toy --login alice
+  check "clone: GitHub's API answering $answer, no size: said in one line, and the clone made, held by its own bounds" eval \
+    '[ "$CODE" -eq 0 ] && [ -z "$ERR" ] && ran clone && [ -f "$CLONE/.git/index" ] \
+     && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL clone-size-unread: GitHub.s API did not say how large the fork alice/toy is (a limit of its answers reached, the fork renamed, or GitHub not answering): the clone goes on, held by its own bounds, 30 minutes and the disk that holds ~/.hive$")" -eq 1 ]'
+done
 rm -rf "$CLONE"
 : > "$STUB_DIR/gh-args"
 STUB_NO_CREDENTIAL=1 STUB_GH_LOGIN=alice STUB_REPO_CODE=403 launch clone --project Bee-ruche/toy --login alice
 check "clone: the fork's size asked through gh, signed in, where git's credential is not GitHub's" eval \
-  '[ "$CODE" -eq 0 ] && grep -qx "api --hostname github.com repos/alice/toy --jq .size" "$STUB_DIR/gh-args" && ran clone'
+  '[ "$CODE" -eq 0 ] && grep -qx "api --hostname github.com repos/alice/toy --jq .size" "$STUB_DIR/gh-args" && ran clone \
+   && [ ! -s "$STUB_DIR/repo-token" ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL clone-size-unread"'
 # The clone bounded on the disk that holds ~/.hive (8 GiB taken, 1 GiB left free, looked at every 5 seconds) and in time
 # (a copy whose bound is 3 s): past either, its client stopped, and one line says so.
 rm -rf "$CLONE" "$STUB_DIR"/df-calls.*; started=$(date +%s)
@@ -2341,13 +2371,16 @@ LAUNCHER="$saved_launcher"; took=$(( $(date +%s) - started ))
 check "refused: a clone past its time (the tests' copy: 3 s), stopped" eval '[ "$took" -lt 15 ] && refused 2 "the fork could not be cloned from"'
 rm -rf "$CLONE" && mv "$T/clone-aside" "$CLONE"
 launch refresh --project Bee-ruche/toy
-check "refresh: the state, read-write for this command alone" eval '[ "$CODE" -eq 0 ] && grep -qx "type=bind,source=$HOME/.hive/state/Bee-ruche/toy,target=/hive/state" "$STUB_DIR/mounts.refresh"'
+check "refresh: the state, read-write for this command alone, by a container of a name of its own and this install's label" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "type=bind,source=$HOME/.hive/state/Bee-ruche/toy,target=/hive/state" "$STUB_DIR/mounts.refresh" \
+   && grep -q "^run .* --name hive-refresh-[0-9]*-[0-9]* --network hive-inner --label hive.role=refresh --label hive.install=[0-9a-f]\{32\} " "$STUB_DIR/calls"'
 # Taking the state, bounded on the disk that holds ~/.hive as the clone is: past it, stopped, and one line says so.
 rm -f "$STUB_DIR"/df-calls.*; started=$(date +%s)
 STUB_DF_FREE="100000000 90000000" STUB_REFRESH_SLEEP=40 launch refresh --project Bee-ruche/toy
 took=$(( $(date +%s) - started )); rm -f "$STUB_DIR"/df-calls.*
-check "refused: taking the state past what it may take of the disk that holds ~/.hive, stopped and said" eval \
-  '[ "$took" -lt 25 ] && refused 2 "taking the project'"'"'s state took more than 8 GiB of the disk that holds ~/.hive, or left it less than 1 GiB free (looked at every 5 seconds), and was stopped"'
+check "refused: taking the state past what it may take of the disk that holds ~/.hive, stopped and said, its container removed by its name" eval \
+  '[ "$took" -lt 25 ] && refused 2 "taking the project'"'"'s state took more than 8 GiB of the disk that holds ~/.hive, or left it less than 1 GiB free (looked at every 5 seconds), and was stopped" \
+   && grep -q "^rm -f hive-refresh-[0-9]*-[0-9]*\$" "$STUB_DIR/calls"'
 # The state's files named as an agent's instructions or settings, at any depth (its .git apart), removed from its work
 # tree once it is taken, and said; the state's own files kept.
 STATE_DIR="$HOME/.hive/state/Bee-ruche/toy"
@@ -2562,20 +2595,27 @@ rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
 # The gates a killed launcher of this install left running: removed by the next run that starts its own, a gate whose
 # launcher still runs left; and the temporaries a killed launcher left, older than a day, removed, a younger one kept.
 TOKEN_NOW=$(cat "$HOME/.hive/install-token")
-for c in "hive-egress-999999-1" "hive-egress-$$-2"; do
+for c in "hive-egress-999999-1" "hive-egress-$$-2" "hive-clone-999999-1" "hive-refresh-999999-1" "hive-disk-999999-1" "hive-clone-$$-2" \
+    "hive-clone-999999-3:egress" "hive-disk-999999-4:disk:another"; do
+  role="${c#*:}" role="${role%%:*}" token="$TOKEN_NOW"
+  case "$c" in *:*:*) token="${c##*:}" ;; *:*) ;; *) role="${c#hive-}" role="${role%%-*}" ;; esac
+  c="${c%%:*}"
   echo created > "$STUB_DIR/container.$c"; printf '%s' "$c" | sha256sum | cut -c1-64 > "$STUB_DIR/id.$c"
-  printf '%s\n' hive.role=egress "hive.install=$TOKEN_NOW" > "$STUB_DIR/labels.$c"
+  printf '%s\n' "hive.role=$role" "hive.install=$token" > "$STUB_DIR/labels.$c"
 done
-mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted"
+mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1"
 touch "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/.out.young1"
 touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" \
-  "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted"
+  "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1"
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 DEAD_GATE=$(printf '%s' hive-egress-999999-1 | sha256sum | cut -c1-64)
 check "a gate a killed launcher left removed, one whose launcher runs left" eval \
   '[ "$CODE" -eq 0 ] && grep -qx "rm -f $DEAD_GATE" "$STUB_DIR/calls" && [ ! -e "$STUB_DIR/container.hive-egress-999999-1" ] && [ -e "$STUB_DIR/container.hive-egress-$$-2" ]'
+check "a clone's, a state's and a disk watcher's container a killed launcher left removed; one whose launcher runs, one of another role, one of another install left" eval \
+  '[ ! -e "$STUB_DIR/container.hive-clone-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-refresh-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-disk-999999-1" ] \
+   && [ -e "$STUB_DIR/container.hive-clone-$$-2" ] && [ -e "$STUB_DIR/container.hive-clone-999999-3" ] && [ -e "$STUB_DIR/container.hive-disk-999999-4" ]'
 check "a killed launcher's temporaries older than a day removed, a younger one kept, and the lock of a project whose name begins with a dot kept" eval \
-  '[ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
+  '[ ! -e "$HOME/.hive/.within.old1" ] && [ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
    && [ ! -e "$HOME/.hive/locks/Bee-ruche/+toy.old1" ] && [ ! -e "$HOME/.hive/locks/+builder.old1" ] && [ -e "$HOME/.hive/.out.young1" ] \
    && [ -d "$HOME/.hive/locks/Bee-ruche/.dotted" ]'
 rmdir "$HOME/.hive/locks/Bee-ruche/.dotted"
@@ -2774,11 +2814,11 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 launch "${SANDBOX[@]}"
 TAG=$(printf '%s' "bee-ruche/toy" | sha256sum | cut -c1-16)
 check "sandbox: a container of its own name, its image tagged by a digest of the project's name" eval \
-  '[ "$CODE" -eq 0 ] && grep -q "^create .* --label hive.role=sandbox --label hive.project=Bee-ruche/toy --label hive.install=[0-9a-f]* --user [0-9:]* --name hive-sandbox-[0-9]*-[0-9]* --entrypoint sh .* hive-sandbox:$TAG -c .* hive-deadline 3 make check\$" "$STUB_DIR/calls" \
+  '[ "$CODE" -eq 0 ] && grep -q "^create .* --label hive.role=sandbox --label hive.project=Bee-ruche/toy --label hive.install=[0-9a-f]* --user [0-9:]* --name hive-sandbox-[0-9]*-[0-9]* --entrypoint /bin/sh --no-healthcheck .* hive-sandbox:$TAG -c .* hive-deadline 3 make check\$" "$STUB_DIR/calls" \
    && grep -q "^build --progress=plain --builder hive-project-builder --load -t hive-sandbox:$TAG " "$STUB_DIR/calls" && ! grep -q "^rm -f hive-sandbox-" "$STUB_DIR/calls"'
-# The image's own settings: sh is the container's entrypoint (the image's ENTRYPOINT never stands in front of the
-# deadline's shell, above), and an image that declares a volume, where Docker would give the command a place to write
-# outside every bound of the sandbox, runs no command; one that declares none ({}) runs.
+# The image's own settings: /bin/sh is the container's entrypoint and no HEALTHCHECK runs (the image's ENTRYPOINT never
+# stands in front of the deadline's shell, above), and an image that declares a volume, where Docker would give the
+# command a place to write outside every bound of the sandbox, runs no command; one that declares none ({}) runs.
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_VOLUMES='{"/data":{}}' launch "${SANDBOX[@]}"
 check "refused: a sandbox's image that declares a volume, before any container of the sandbox" eval \
@@ -2962,6 +3002,31 @@ for i in $(for i in "${!DF_CASES[@]}"; do echo "$RANDOM $i"; done | sort -n | cu
       'refused 2 "the project'"'"'s bee/sandbox/Dockerfile $said" && ! grep -q "^build \|^buildx [^v]" "$STUB_DIR/calls" && ! ran sandbox'
   fi
 done
+# The project's bee/sandbox held to its count of files and its weight, as git lists its blobs' sizes, before tar writes
+# any of it (a copy whose bounds are 3 files and 300 bytes; the Dockerfile weighs 102): past either, nothing written.
+sed -e 's|^CONTEXT_FILES=1000 |CONTEXT_FILES=3    |' -e 's|^CONTEXT_BYTES=67108864 |CONTEXT_BYTES=300      |' "$LAUNCHER" > "$T/local-context.sh"
+context_at() {  # <name:bytes…>: a commit of the project's whose bee/sandbox holds its Dockerfile and those files of zeros, STARTED on it
+  local f at
+  git -C "$MAKER" checkout -q --detach "$BASE"
+  for f in "$@"; do head -c "${f#*:}" /dev/zero > "$MAKER/bee/sandbox/${f%%:*}"; done
+  git -C "$MAKER" add -A && git -C "$MAKER" commit -q -m "a sandbox's files"
+  at=$(git -C "$MAKER" rev-parse HEAD)
+  git -C "$MAKER" push -q -f "$T/github/Bee-ruche/toy" "HEAD:refs/heads/context"
+  echo "STARTED hive/work/toy-0001 at $at" > "$HOME/.hive/started/Bee-ruche/toy"
+  git -C "$MAKER" checkout -q --detach "$BASE"
+}
+saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-context.sh"
+for files in "zeros:199" "a:1 b:1 c:1"; do
+  context_at $files
+  rm -f "$STUB_DIR/built.Dockerfile"
+  launch "${SANDBOX[@]}"
+  check "refused: a project's bee/sandbox past its bound ($files), before tar writes any of it" eval \
+    'refused 2 "the project'"'"'s bee/sandbox holds more than 3 files, or more than 300 bytes" && ! grep -q "^build \|^buildx [^v]" "$STUB_DIR/calls" && ! ran sandbox'
+done
+context_at "zeros:198" "b:0"
+launch "${SANDBOX[@]}"
+check "a project's bee/sandbox within its bound (3 files, 300 bytes): built" eval '[ "$CODE" -eq 0 ] && [ -f "$STUB_DIR/built.Dockerfile" ] && ran sandbox'
+LAUNCHER="$saved_launcher"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 started=$(date +%s)
 STUB_BUILD_SLEEP=30 launch "${SANDBOX[@]}"
@@ -3011,6 +3076,30 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_BUILDX_OLD_PRUNE=1 launch "${SANDBOX[@]}"
 check "the project's build: a buildx with no --max-used-space trims the cache with --keep-storage, and the run goes on" eval \
   '[ "$CODE" -eq 0 ] && grep -qx "buildx prune --builder hive-project-builder --force --keep-storage 10g" "$STUB_DIR/calls" && ran sandbox'
+# A build that fails: the builder's cache trimmed all the same. A disk whose room cannot be read before a step that writes
+# to it: the step not run, said (Docker's, its watcher not started, no container of that name removed; the state's,
+# the store's and the clone's, as the system's own stat says nothing).
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_BUILD_FAILS=1 launch "${SANDBOX[@]}"
+check "a project's build that fails: the builder's cache trimmed all the same, after it" eval \
+  'refused 2 "Docker could not build the project'"'"'s sandbox'"'"'s image" && grep -q "^buildx prune " "$STUB_DIR/calls" \
+   && [ "$(grep -n "^buildx prune " "$STUB_DIR/calls" | cut -d: -f1)" -gt "$(grep -n "^build " "$STUB_DIR/calls" | cut -d: -f1)" ]'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_DISK_RUN_FAIL=1 launch "${SANDBOX[@]}"
+check "refused: Docker's disk that cannot be read (its watcher not started): the build not run, said, no container of that name removed" eval \
+  'refused 2 "the room free on the disk that holds Docker'"'"'s images could not be read, so Docker'"'"'s build of the project'"'"'s sandbox'"'"'s image (bee/sandbox/Dockerfile) was not run" \
+   && ! grep -q "^build " "$STUB_DIR/calls" && ! grep -q "^rm -f hive-disk-" "$STUB_DIR/calls" && ! ran sandbox'
+STUB_DF_FAIL="$HOME/.hive" launch refresh --project Bee-ruche/toy
+check "refused: the disk that holds the state cannot be read: nothing taken, said" eval \
+  'refused 2 "the room free on the disk that holds ~/.hive could not be read, so the fetch of the project'"'"'s state was not run" && ! ran refresh'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_DF_FAIL="$HOME/.hive" launch "${SANDBOX[@]}"
+check "refused: the disk that holds the store cannot be read: nothing fetched, nothing run, said" eval \
+  'refused 2 "the room free on the disk that holds ~/.hive/push could not be read, so the fetch into this launcher'"'"'s store was not run" && nothing_ran'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_DF_FAIL="$CLONE" launch "${SANDBOX[@]}"
+check "refused: the clone's disk cannot be read: the sandbox's command not run, no container made, said" eval \
+  'refused 2 "the room free on the disk that holds the clone could not be read, so the sandbox'"'"'s command was not run" && ! ran sandbox'
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 started=$(date +%s)
 STUB_SANDBOX_SLEEP=30 launch "${SANDBOX[@]}"
