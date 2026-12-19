@@ -733,7 +733,8 @@ doubles, counted since your last accepted task, up to seven days, and stays doub
 them end deals so on the same day). A deal left to run out by itself (the project's hive
 does not read a deal given back yet, or a probe back, a branch of the fork was in the way, or the deal's time and grace were up before you could give it back) holds the account
 until its end and its grace, and costs as a deal given back. A copy of another member's refused work on the same
-task has no such count: two hours, doubled at each of those endings counted before it. A candidate the judge
+task, and a deal whose candidates failed the judge three times, have a grace of one: two hours, doubled from the
+second of those endings in seven days. Thirty days with none of them start the count again. A candidate the judge
 examines and refuses costs two hours, each time, never doubled, and costs the hive a judgement: there is never a reason
 to push something you do not believe in (a probe's correct try is the exception that is not one: you believe in it
 as a try, and that is what the probe asks). A candidate you do believe in, and that the judge refuses, is an

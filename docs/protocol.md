@@ -475,7 +475,7 @@ What ends a deal, and what it costs its member:
 | the judge examined its candidate and refused it (`judge_refused`, `goal_not_met`, `requirement_not_met`) | a wait of two hours, each time, never doubled: a refusal there is ordinary iteration, on tasks that ask for a measured gain, and it adds nothing to the count of the grace (below) |
 | its task is a probe, and the judge found its candidate correct, within every figure the project requires, and short of the probe's goal (`goal_not_met`): the probe's answer ("How a candidate is judged and integrated") | **no wait**, and no credit either: the class is left as it was, and the deal counts in the day's limit |
 | the judge examined its candidate, found it correct, nothing degraded and the figure the task asks for reached, and only the proof of it is missing or did not come out beyond the measure's noise (`not_proven`) | **no wait**: the hive does not charge a member for what its own stopwatch could not tell. It cost the hive a judgement all the same, and it is a deal that did not end in an acceptance: it counts in the day's limit and in the member's class |
-| its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | two hours within the member's grace, doubled past it (below, "The grace"), seven days at most |
+| its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | two hours within the member's grace, doubled past it (below, "The grace"), seven days at most; `judge_failed`, which spent the judge's time, has a grace of one whatever the project's |
 | its candidate makes its task's files what another member's refused candidate made them on the same task (`copied`, "What the hive checks before judging") | counted with the endings of the grace, and no grace of its own: two hours, doubled at each such ending counted before it, seven days at most |
 | its candidate makes its task's files what another member's refused candidate made them on another task of its family (`copied_family`, "What the hive checks before judging") | **no wait**: a member dealt another task of the same family may well make, unaided, the change a refused try made there; the deal still counts in the day's limit, and the task is one the member held in vain |
 | its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | two hours within the member's grace, as when the judge refused a candidate, doubled past it (below, "The grace"), seven days at most. After a release `cannot_run` the worker asks for no task by itself (`CANNOT-ASK`); a member that asks all the same is counted as any. The deal ends hours before one left to run out, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach (a probe too, when its member cannot try it at all) or because the assistant would not do it, it is never dealt to that member again |
@@ -509,21 +509,31 @@ within the seven days up to it are `members.grace` at most (3 by default, from 0
 last accepted candidate went past: it costs two hours, as a judged refusal does. From the first ending past the grace
 on, until an accepted candidate, each such ending doubles the wait, counted over every one of them since that
 acceptance, with no window: with the default grace, the fourth costs four hours, the fifth eight, ..., seven days at
-most. At 0, as at 1, the first costs two hours and each later one doubles it. So a member whose rare mistakes are
-more than seven days apart stays at two hours, however many they are, and an account that keeps taking tasks and
-leaving them, or sending what is refused before the judge, climbs to seven days and stays there until an accepted
-candidate. A copy of refused work on the same task (`copied`) is counted with them and has no grace: two hours,
-doubled at each such ending counted before it. Nothing before the member's last accepted candidate is counted; a
-wait, once counted, never changes; and an acceptance clears every wait and both counts, and nothing else does. The
-grace rations no rule but the wait: the judge, the copy rule, the forbidden forms and the sandbox hold every
-candidate from its first try.
+most. At 0, as at 1, an ending costs two hours unless another ended within the seven days before it, or one went past
+before: then it doubles. So a member whose rare mistakes are more than seven days apart stays at two hours, however
+many they are, and an account that keeps taking tasks and leaving them, or sending what is refused before the judge,
+climbs to seven days and stays there until an accepted candidate. Thirty days with no such ending let it go: the next
+one counts from one again, within the grace, as after an acceptance (the waits already earned stand); an account at
+the longest wait ends its next deal within hours of the wait's end, and never lapses so. Two refusals before the judge have a
+grace of one, whatever the project's: a copy of refused work on the same task (`copied`), and three failures of the
+judge on a deal's candidates (`judge_failed`), which spent up to three judgements of the project's time; each is
+counted with the others, costs two hours, and doubles from the second such ending within the seven days (or once one
+went past). Nothing before the member's last accepted candidate is counted; a wait, once counted, never changes; and
+an acceptance clears every wait and both counts, whatever its line (one that names no deal too), and nothing else
+does. A member's wait reads its endings in the ledger's order: an acceptance a guardian's ruling brought counts where
+it was written. The rule reads the ledger as it is: from the pin that brings it, the endings already in a project's
+ledger count as new ones do (thirty quiet days let them go, as above). The grace rations no rule but
+the wait: the judge, the copy rule, the forbidden forms and the sandbox hold every candidate from its first try.
 
 **The grace tightened.** When, within 24 hours, three accounts or more with no acceptance on the project, none of them
-one the file trusts, each ended two such deals (a release, a deal left to run out, a refusal before the judge), the
-grace of every account with no acceptance is 0, from that instant until seven days after the last instant this
-held; an account with an acceptance keeps the project's grace. It is read from the ledger alone, at each ending's own
-instant and from the lines dated at or before it: every step that reads the ledger agrees, an older ledger reads the
-same, and no file keeps it. The tally gives it (`grace_tightened`: since when, until when), `hive.py due` says it once
+one the file trusts nor the project's owner working as its own bee, each ended two such deals (a release, a deal left
+to run out, a refusal before the judge), the grace of every account with no acceptance is 0, from that instant until
+seven days after the last instant this held. It covers accounts with no acceptance, and them alone: an account with
+an acceptance on the project, however old, keeps the project's grace, as the protocol's trust in an account starts
+at work the judge accepted; the day's limit still bounds each account, and its own endings past its grace still double its
+wait. It is read from the ledger alone, at each ending's own instant and from the lines dated at or before it,
+in any order of the lines: every step that reads the ledger agrees, an older ledger reads the same, and no file keeps
+it. The tally gives it (`grace_tightened`: since when, until when), `hive.py due` says it once
 (`grace`, keyed on the instant it began), the doctor gives a NOTE while it holds (`members-grace`), and the project's
 page a sentence that names no account. A project turns it off with `members.grace_tightening: false`, and one whose
 grace is 0 or 1 has nothing to tighten; both keys need a pin that reads them (the doctor's `members-grace` says WRONG
