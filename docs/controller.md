@@ -58,7 +58,8 @@ controller with one command, in their own terminal, and one typed yes:
 bash ~/.hive/controller/hive/tools/hive/controller.sh install <owner/name> --private-check <its whole path> --self-test <accepted commit> <published tip>
 ```
 
-It shows first, and writes nothing before the yes: the config as it will be (the bootstrap's file, with any `<key>=<value>`
+It shows first, and writes nothing and runs no program before the yes (the AI's `--help`, asked to see that it runs as the
+controller calls it, is run after it, before anything is written): the config as it will be (the bootstrap's file, with any `<key>=<value>`
 given after the project, as `set` takes them, and the check `--private-check` names), the project's part of the private
 check, which runs on their machine, the cron entry it puts in place of the project's earlier one (the person's other lines
 kept), and the self-test it then runs. On the yes it writes the config (the tick's own rules reading it, as for `set`),

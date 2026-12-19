@@ -65,8 +65,9 @@ conf="$base.conf"
 # ai_runs AI MODE: whether the headless AI a config names (AI, or claude where it names none) runs as the controller's
 # session and its roles call it: Claude Code's print mode, « <ai> -p <prompt> » and its flags (docs/controller.md, "The
 # schedule" and "The roles"). Asked of its --help alone, with no input and 20 seconds at most: no model is called, no
-# sign-in needed. Only where one must run here: the os-scheduler mode, or an ai the config names. Status 0; else one plain
-# sentence on standard output, and status 1. (A simulated trial of 18 December 2026: an architect who worked with another
+# sign-in needed; and only after the person's yes, which names it: set and install run no program before it. Only where
+# one must run here: the os-scheduler mode, or an ai the config names. Status 0; else one plain sentence on standard
+# output, and status 1. (A simulated trial of 18 December 2026: an architect who worked with another
 # assistant had the controller's roles run by Claude Code, which no text said.)
 # The flags its --help must name are every one the controller passes, role.sh and controller-run.sh alike, each needed:
 # --print, the headless mode the prompt is given to; --settings and --setting-sources, its rights the hive's alone (no
@@ -100,6 +101,13 @@ ai_runs() {
   [ -z "$missing" ] && [ "$code" = 0 ] && return 0
   echo "the AI the config names, $found, does not run as the controller calls it: its --help (\"$helped\") names no ${missing:-option, and ended with $code}; $needs"
   return 1
+}
+
+# ai_probed AI MODE: the AI ai_runs asks after the yes (AI, or claude where it names none), said before the yes, which
+# covers it; nothing where none is asked
+ai_probed() {
+  [ -n "$1" ] || [ "$2" = os-scheduler ] || return 0
+  echo "after your yes, before anything is written: ${1:-claude (on this PATH)} --help is run, which must name every flag the controller gives Claude Code (no model is called); refused otherwise"
 }
 
 digest() {  # the tick's own reading: its digest line, or its CANNOT line and the status 2
@@ -357,17 +365,19 @@ case "$command" in
     else
       [ "$before" != "$after" ] || { echo "$key: already ${after:-absent}: nothing changes, and no digest is printed"; echo "(the digest of the config as it is, and the schedule's entry that carries it: controller.sh digest $project)"; exit 0; }
     fi
-    # (the AI the config will name, as the session and the roles call it: refused before the yes, the config as it was)
+    # (the AI the config will name, as the session and the roles call it: asked after the yes, which names it, and before
+    # anything is written; refused, the config as it was)
     after_ai="$(grep -a -m 1 '^ai=' "$conf" | cut -d= -f2- | tr -d '\r')" after_mode="$(grep -a -m 1 '^mode=' "$conf" | cut -d= -f2- | tr -d '\r')"
     [ "$key" != ai ] || after_ai="$value"
     [ "$key" != mode ] || after_mode="$value"
-    said="$(ai_runs "$after_ai" "$after_mode")" || stop "$said"
     echo "in $conf:"
     echo "  - ${before:-$key (absent)}"
     echo "  + ${after:-$key (absent)}"
     # (it runs on this machine: the person reads what they say yes to)
     [ "$key" != private_check ] || [ -z "$value" ] || show_check "$shown" "$value"
+    ai_probed "$after_ai" "$after_mode"
     confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
+    said="$(ai_runs "$after_ai" "$after_mode")" || stop "$said (nothing was written)"
     # One set at a time; the new config made beside the old one and put in its place by a rename; the old one kept to put back.
     mkdir "$base.set-lock" 2> /dev/null || stop "another set of this project goes ($base.set-lock: remove it if none does)"
     trap 'rm -f "${new:-}" "${shown:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
@@ -429,8 +439,8 @@ case "$command" in
       shown="$(mktemp "$base.check-shown.XXXXXX")" && cp "$check" "$shown" || stop "private_check: $check could not be read"
     fi
     [ -z "$st_commit" ] || [ -n "$check" ] || stop "--self-test proves a private check, and the config names none: --private-check <file> names it"
-    # (the AI the config will name, as the session and the roles call it)
-    said="$(ai_runs "$(grep -a -m 1 '^ai=' "$new" | cut -d= -f2-)" "$(grep -a -m 1 '^mode=' "$new" | cut -d= -f2-)")" || stop "$said"
+    # (the AI the config will name, as the session and the roles call it: asked after the yes, below)
+    new_ai="$(grep -a -m 1 '^ai=' "$new" | cut -d= -f2-)" new_mode="$(grep -a -m 1 '^mode=' "$new" | cut -d= -f2-)"
     # (the entry install writes: cron's, of the os-scheduler mode, on Linux, WSL or macOS; elsewhere, what to do instead)
     cron_entry "$new" "<digest>"
     case "$CRON_NONE" in
@@ -464,7 +474,9 @@ case "$command" in
     elif [ -n "$check" ]; then
       echo "4. no self-test asked (--self-test <accepted commit> <published tip>): its record is read, and said below"
     fi
+    ai_probed "$new_ai" "$new_mode"
     confirm "This writes the controller's config, the record of the check as you read it, and the cron entry above, then runs what step 4 says."
+    said="$(ai_runs "$new_ai" "$new_mode")" || stop "$said (nothing was written)"
     # The config (the tick's rules read it), its digest, the entry: back to back, so that no tick falls between.
     put_config "$new" "$shown"
     line="${CRON_LINE/<digest>/$FOUND}"
