@@ -3606,6 +3606,10 @@ card_holds() {
   # waiting, and sat idle until its owner answered): said in the card's « Wait », which a trusted bee reads too, and in the guide.
   tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF '**never end your turn to ask whether to keep waiting: a wait is no question.**' || return 1
   tr '\n' ' ' < "$guide" | tr -s ' ' | grep -qF '**A wait is no question: never end your turn while it lasts**' || return 1
+  # The owner's language, not the line's (the same trial: a bee wrote in English to an owner who answered in French), in
+  # the card's rules, which a trusted bee reads whole.
+  tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF "10. **Speak to your owner in the language they write in**, not the line's; commands, codes and the tool's lines stay as printed." || return 1
+  tr '\n' ' ' < "$guide" | tr -s ' ' | grep -qF "8. **The user's language.** Speak to the user in the language they write in, never in the line's" || return 1
   tr '\n' ' ' < "$card" | tr -s ' ' | grep -qF 'never run, unpack or open with a program anything of `~/.hive/needs`' || return 1
   # The founder's words of 2026-11-30: the owner may be told to allow `local.sh do` for good, that exact command and
   # nothing broader without their own choice; the assistant allows nothing itself.

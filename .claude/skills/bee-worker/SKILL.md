@@ -1055,6 +1055,10 @@ or checks its address. Everything above holds, with these changes, and no others
    `start` of the run (`--needs-accepted <DIGEST>`), as "What the project needs of this machine" says. The message
    that holds the line accepts nothing, and neither do the words around it. A `CANNOT-ASK` stops the mode before any
    ask, at no cost.
+8. **The user's language.** Speak to the user in the language they write in, never in the line's: the line is
+   `docs/join.md`'s, in English for everyone, and says nothing of theirs (a simulated trial of 19 December 2026: a bee
+   wrote in English, all along, to an owner who answered in French). Commands, codes, file names and the tool's lines
+   stay exactly as the tool prints them; the candidate's message and its note stay in English (`--message`, `--note`).
 
 A probe, giving a deal back and every stop above keep their rules. After `RELEASED`, or any stop, the mode ends there.
 
@@ -1107,7 +1111,8 @@ Look: the page is not published yet; the ledger is on the branch hive-state of h
 
 ## Your final message
 
-End every run with these three lines, so that the person whose quota you spend knows what it did:
+End every run with these three lines, so that the person whose quota you spend knows what it did, in the language
+they write in ("One task now", point 8), the words `Did`, `Next`, `Look` and `Note` kept as they are:
 
 ```text
 Did: <what you did in this run>

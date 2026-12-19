@@ -18587,6 +18587,27 @@ class TestTheWorkersGuide(unittest.TestCase):
         self.assertIn("its sections 3 to 8 whole", " ".join((registry / "docs/trusted.md").read_text(encoding="utf-8").split()),
                       "the trusted card sends to section 4 whole")
 
+    def test_the_bee_speaks_its_owners_language_and_keeps_the_tools_words(self):
+        """The same trial: the bee wrote in English, all along, to an owner who answered in French; the line, its only
+        input at first, is join.md's English, the same for everyone. The guide and the card's rules, which the trusted card
+        sends to whole, say to speak in the language the person writes in, never the line's; commands, codes and the
+        tool's lines as the tool prints them; the public message in English as before."""
+        registry = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])
+        guide = " ".join((registry / ".claude/skills/bee-worker/SKILL.md").read_text(encoding="utf-8").split())
+        card = " ".join((registry / "docs/local.md").read_text(encoding="utf-8").split())
+        one = guide[guide.index("## One task now"):guide.index("## Your final message")]
+        self.assertIn("8. **The user's language.** Speak to the user in the language they write in, never in the line's", one)
+        self.assertIn("Commands, codes, file names and the tool's lines stay exactly as the tool prints them; the candidate's message and its "
+                      "note stay in English (`--message`, `--note`)", one)
+        self.assertIn("in the language they write in (\"One task now\", point 8), the words `Did`, `Next`, `Look` and `Note` kept as they are",
+                      guide[guide.index("## Your final message"):])
+        rules = card[card.index("## 2. Rules, from start to end"):card.index("## 3. How a step runs")]
+        self.assertIn("10. **Speak to your owner in the language they write in**, not the line's; commands, codes and the tool's lines stay "
+                      "as printed.", rules)
+        self.assertIn("one line in English of what you changed", card, "the candidate's message, public, stays English")
+        self.assertIn("its section 2 whole", " ".join((registry / "docs/trusted.md").read_text(encoding="utf-8").split()),
+                      "the trusted card sends to the rules whole")
+
 
 class TestEveryRefusalIsTested(unittest.TestCase):
     def test_each_reason_has_a_test(self):
