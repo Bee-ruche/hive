@@ -1846,8 +1846,10 @@ install it.
    read 105 lines of shell could not judge them):
    - **what the hive's part does, the same for every project** (`docs/controller.md`, "The private check, run by the
      tick"; `install` shows only the part written for them where the rest is the hive's skeleton byte for byte, and
-     the whole file otherwise): on an accepted commit, before any publication, it builds the project's sandbox image
-     from `<published>`'s files alone, runs the commit's code in a container with no network, no token and no
+     the whole file otherwise): on an accepted commit, before any publication, it fetches the project from GitHub with
+     no account, and builds the project's sandbox image from the project's own Dockerfile as `<published>` holds it,
+     once per version of it: that build runs the Dockerfile's steps on their machine with network, the one step of the
+     project's own that has any; then it runs the commit's code in a container with no network, no token and no
      capability, its tree read-only, and compares its answers in a container apart, which alone sees the expected
      answers and the held-out file; it pushes nothing and writes nothing on GitHub, the tick runs it with none of the
      controller's credentials, and its word is one line, `PASS`, `FAIL` or `CANNOT`;

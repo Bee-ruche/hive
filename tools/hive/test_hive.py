@@ -21832,6 +21832,13 @@ class TestTheArchitectsGuide(unittest.TestCase):
         # no push and no gh in it, only comments saying « never pushed »)
         self.assertIn('--network none --cap-drop ALL --security-opt no-new-privileges --user 65534:65534', " ".join(skeleton.split()))
         self.assertIn('target=/work,readonly', skeleton)
+        # (the sandbox's image, built from the published branch's own Dockerfile with network, the one step that has any:
+        # said in the plain words, as the skeleton does it)
+        self.assertIn('aside 0 docker build --quiet --tag "$image" "$(host_path "$PUBLISHED_TREE/$SANDBOX_DIR")"', skeleton)
+        self.assertIn("(the one step with network: the architect's own Dockerfile, never a volunteer's)", " ".join(skeleton.split()).replace("# ", ""))
+        for said in ("it fetches the project from GitHub with no account, and builds the project's sandbox image from the project's own "
+                     "Dockerfile as `<published>` holds it", "that build runs the Dockerfile's steps on their machine with network"):
+            self.assertIn(said, four)
         self.assertIsNone(re.search(r"(?m)^[^#\n]*\bpush\b", skeleton), "the skeleton pushes nothing")
         self.assertIsNone(re.search(r"(?m)^[^#\n]*\bgh\s", skeleton), "the skeleton runs no gh")
         # (what install shows and what its yes covers, as its own words say)
