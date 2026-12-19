@@ -2773,6 +2773,16 @@ DF_CASES=(
   "refused|# a comment\n\n{\"syntax\": \"example/front\"}\n|begins with « { »"
   "refused|FROM scratch\nRUN <<EOF\nFROM r.example/evil:1\nEOF\n|builds FROM r.example/evil:1, which is neither scratch"
   "refused|FROM scratch\nONBUILD COPY --from=r.example/evil:1 /a /b\n|copies or mounts from r.example/evil:1"
+  # Lines joined as BuildKit joins them: a line ending in two backslashes is complete, the next one read on its own; a
+  # heredoc's delimiter a plain word (one with a backslash, or one that reads as a comment, refused); a stage named in a
+  # heredoc's body is none; a line whose first word is FROM held on its own, wherever it lies.
+  "refused|FROM scratch\nRUN echo hi \\\\\\\\\nFROM r.example/evil:1\n|builds FROM r.example/evil:1, which is neither scratch"
+  "refused|FROM scratch\nRUN <<'EOF\\\\'\necho hi\nEOF\\\\\nFROM r.example/evil:1\n|opens a heredoc whose delimiter ('EOF\\') is not a plain word"
+  "refused|FROM scratch\nRUN <<#EOF\necho \\\\\n#EOF\nFR\\\\\nOM r.example/evil:1\n|opens a heredoc whose delimiter (#EOF) is not a plain word"
+  "refused|FROM scratch\nRUN echo \\\\\n  FROM r.example/evil:1\n|builds FROM r.example/evil:1, which is neither scratch"
+  "refused|FROM scratch\nRUN <<EOF\nFROM r.example/x@sha256:$H64 AS ghost\nEOF\nFROM ghost\n|builds FROM ghost, which is neither scratch"
+  "built|FROM --platform=linux/amd64 \\\\\n  r.example/x@sha256:$H64 AS b\nFROM b\nRUN <<-'EOT' sh\n\techo FROM b \\\\\n\tEOT\nFROM b AS c\nCOPY --from=c /a /a\nRUN echo done \\\\\\\\\n"
+  "built|FROM r.example/x@sha256:$H64\nRUN echo \$((1 << 4)) && cat <<\"EOF\" > /x\nhi\nEOF\n"
 )
 for i in $(for i in "${!DF_CASES[@]}"; do echo "$RANDOM $i"; done | sort -n | cut -d' ' -f2); do
   entry="${DF_CASES[$i]}"

@@ -992,11 +992,18 @@ dockerfile_held() {  # <Dockerfile>: the project's own recipe, read before it is
   # it names a frontend of its own (« # syntax= »: the frontend reads the rest, whatever this reading says), changes the
   # escape character (« # escape= »: this reading joins lines on a backslash), mounts a cache (RUN --mount=type=cache:
   # the builder's cache is shared by every project's build), or takes an image that is not scratch, an earlier stage,
-  # or a registry's pinned by its digest (FROM, COPY --from, a mount's from=). Lines are joined as BuildKit joins them
-  # (a backslash at a line's end, the comments and empty lines within skipped), and the instructions are read in any
-  # case. A line of a heredoc is read as an instruction too: this refuses more, never less.
-  local file="$1" line logical="" going="" words word instruction image i value part parts
-  local continued='^(.*)\\[[:space:]]*$' directive='^[[:space:]]*(#|//)[[:space:]]*(syntax|escape)[[:space:]]*='
+  # or a registry's pinned by its digest (FROM, COPY --from, a mount's from=). Lines are joined as BuildKit joins them:
+  # a line whose last backslash (blanks after it) follows no backslash, or stands alone, goes on with the next, the
+  # comments and empty lines within skipped; a line ending in two backslashes is complete. The instructions are read in
+  # any case. A line of a heredoc's body is read as an instruction too (this refuses more), but a stage it names is
+  # none, as BuildKit reads no instruction there; a heredoc's delimiter is a plain word (letters, digits and . _ -,
+  # between quotes or not), so that the line that ends its body ends every line joined here too, as BuildKit ends it.
+  # And every line whose first word is FROM is held to the rule on its own, wherever it lies (one that begins an
+  # instruction, as that instruction).
+  local file="$1" line logical="" going="" words word instruction image i value part parts entry kind
+  local continued='^(.*[^\\])\\[[:blank:]]*$' alone='^\\[[:blank:]]*$' directive='^[[:space:]]*(#|//)[[:space:]]*(syntax|escape)[[:space:]]*='
+  local fromline='^[[:blank:]]*[Ff][Rr][Oo][Mm]([[:blank:]]|\\|$)' opened='^[0-9]*<<(-?)([^<]*)$' plain='^[A-Za-z0-9_.-]+$'
+  local bodies="" here="" began="" token name raw tab=$'\t'
   local size
   size=$(wc -c < "$file" | tr -d ' ')
   [ "$size" -le 1048576 ] || die "the project's bee/sandbox/Dockerfile holds more than a megabyte: its sandbox's image is not built here"
@@ -1012,6 +1019,8 @@ dockerfile_held() {  # <Dockerfile>: the project's own recipe, read before it is
   [ "$(LC_ALL=C sed '/^[[:space:]]*#/d' "$file" | LC_ALL=C tr -d '\000-\177' | wc -c | tr -d ' ')" -eq 0 ] \
     || die "the project's bee/sandbox/Dockerfile holds a character beyond ASCII outside a comment line: its sandbox's image is not built here. Tell the user"
   DOCKERFILE_STAGES=" "
+  # (Each line read, its kind first: L an instruction, B one that begins in a heredoc's body, P a line whose first word
+  # is FROM within another, held on its own.)
   local lines=()
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%$'\r'}"
@@ -1021,25 +1030,61 @@ dockerfile_held() {  # <Dockerfile>: the project's own recipe, read before it is
       die "the project's bee/sandbox/Dockerfile has a « # syntax= » or « # escape= » line (a frontend of its own, or another escape character): its sandbox's image is not built here. Tell the user"
     fi
     shopt -u nocasematch
+    # (A heredoc's body, until the line that is its delimiter, tabs first dropped for « <<- », as BuildKit ends it.)
+    here=""
+    if [ -n "$bodies" ]; then
+      here=1 token="${bodies%% *}"
+      name="${token#?}" raw="$line"
+      if [ "${token:0:1}" = t ]; then raw=${line%%[!$tab]*}; raw="${line#"$raw"}"; fi
+      [ "$raw" != "$name" ] || bodies="${bodies#* }"
+    fi
+    if [ -n "$going" ] && [[ $line =~ $fromline ]]; then lines+=("P$line"); fi
     if [ -n "$going" ] && [[ $line =~ ^[[:space:]]*(#.*)?$ ]]; then continue; fi
     if [ -z "$going" ] && [[ $line =~ ^[[:space:]]*# ]]; then continue; fi
+    [ -n "$going" ] || began="$here"
     if [[ $line =~ $continued ]]; then
       logical="$logical${BASH_REMATCH[1]}" going=1
       continue
+    elif [[ $line =~ $alone ]]; then
+      going=1
+      continue
     fi
-    lines+=("$logical$line")
+    logical="$logical$line"
+    if [ -n "$began" ]; then
+      lines+=("B$logical")
+    else
+      lines+=("L$logical")
+      # The heredocs it opens, as BuildKit finds them (a word « <<name », « <<-name », a file descriptor's number first
+      # or not), their bodies next, in their order.
+      set -f
+      read -r -a words <<< "$logical"
+      set +f
+      for word in ${words[@]+"${words[@]}"}; do
+        [[ $word =~ $opened ]] && [ -n "${BASH_REMATCH[2]}" ] || continue
+        token="${BASH_REMATCH[1]}" raw="${BASH_REMATCH[2]}" name="${BASH_REMATCH[2]}"
+        case "$raw" in \'?*\'|\"?*\") name="${raw:1:$((${#raw} - 2))}" ;; esac
+        [[ $name =~ $plain ]] \
+          || die "the project's bee/sandbox/Dockerfile opens a heredoc whose delimiter ($(shown "$raw")) is not a plain word (letters, digits and . _ -, between quotes or not): its sandbox's image is not built here. Tell the user"
+        if [ -n "$token" ]; then bodies="${bodies}t$name "; else bodies="${bodies}n$name "; fi
+      done
+    fi
     logical="" going=""
   done < "$file"
-  [ -z "$going" ] || lines+=("$logical")
+  if [ -n "$going" ]; then
+    if [ -n "$began" ]; then lines+=("B$logical"); else lines+=("L$logical"); fi
+  fi
   # (BuildKit reads a file that is JSON, « { » after blanks, as such, and its « syntax » names a frontend: the first line
   # that is neither blank nor a comment is held to begin otherwise.)
-  for logical in ${lines[@]+"${lines[@]}"}; do
+  for entry in ${lines[@]+"${lines[@]}"}; do
+    [ "${entry:0:1}" != P ] || continue
+    logical="${entry:1}"
     [[ $logical =~ ^[[:space:]]*$ ]] && continue
     [[ $logical =~ ^[[:space:]]*\{ ]] \
       && die "the project's bee/sandbox/Dockerfile begins with « { » (a JSON form, which may name a frontend of its own): its sandbox's image is not built here. Tell the user"
     break
   done
-  for logical in ${lines[@]+"${lines[@]}"}; do
+  for entry in ${lines[@]+"${lines[@]}"}; do
+    kind="${entry:0:1}" logical="${entry:1}"
     # BuildKit takes quotes and backslashes out of an option's word (--mount=type=ca"che"): they are taken out of the
     # line before it is read here, which refuses more, never less.
     logical="${logical//[\"\'\\]/}"
@@ -1061,7 +1106,8 @@ dockerfile_held() {  # <Dockerfile>: the project's own recipe, read before it is
         image="${words[$i]:-}"
         from_held "$image" \
           || die "the project's bee/sandbox/Dockerfile builds FROM $(shown "$image"), which is neither scratch, nor an earlier stage, nor a registry's image pinned by its digest (name@sha256:<64 hex>): its sandbox's image is not built here. Tell the user"
-        if [ "$(lower "${words[$((i + 1))]:-}")" = as ] && [ -n "${words[$((i + 2))]:-}" ]; then
+        # (A stage is named by an instruction alone: never by a line of a heredoc's body, nor within another.)
+        if [ "$kind" = L ] && [ "$(lower "${words[$((i + 1))]:-}")" = as ] && [ -n "${words[$((i + 2))]:-}" ]; then
           DOCKERFILE_STAGES="$DOCKERFILE_STAGES$(lower "${words[$((i + 2))]}") "
         fi ;;
       *)

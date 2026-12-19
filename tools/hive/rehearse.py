@@ -761,7 +761,9 @@ def dockerfile_lines(data):
     beyond ASCII but in a comment line), no « # syntax= » or « # escape= » line, no JSON form, no cache mounted (read once
     quotes and backslashes are taken out: BuildKit takes them out of an option's word), no mount named through a
     variable, and every image it takes (FROM, --from= and a mount's from= on any instruction) scratch, an earlier stage
-    or one pinned by its digest. Lines are joined as BuildKit joins them. [what], in the launcher's order."""
+    or one pinned by its digest. Lines are joined as BuildKit joins them (a line ending in two backslashes is complete);
+    a line of a heredoc's body is read as an instruction too, but names no stage; a heredoc's delimiter is a plain word;
+    and every line whose first word is FROM is held on its own. [what], in the launcher's order."""
     found = []
     if data.startswith(b"\xef\xbb\xbf"):
         found.append("it begins with a byte order mark")
@@ -773,31 +775,54 @@ def dockerfile_lines(data):
     raw = text.split("\n")
     if raw and raw[-1] == "":
         raw.pop()  # (read -r takes a last line without its end, never an empty one after the last end)
-    lines, logical, going = [], "", False
+    # (Each line read, with its kind: L an instruction, B one that begins in a heredoc's body, P a line whose first word
+    # is FROM within another, held on its own.)
+    lines, logical, going, bodies, began = [], "", False, [], False
     for line in raw:
         line = line[:-1] if line.endswith("\r") else line
         if re.match(SPACE + r"*(#|//)" + SPACE + r"*(syntax|escape)" + SPACE + r"*=", line, re.I):
             found.append("a « # syntax= » or « # escape= » line (a frontend of its own, or another escape character)")
+        here = bool(bodies)
+        if bodies and (line.lstrip("\t") if bodies[0][0] else line) == bodies[0][1]:
+            bodies.pop(0)  # (the line that is the body's delimiter, tabs first dropped for « <<- », as BuildKit ends it)
+        if going and re.match(r"[ \t]*from([ \t\\]|\Z)", line, re.I):
+            lines.append(("P", line))
         if going and re.fullmatch(SPACE + r"*(#.*)?", line, re.S):
             continue
         if not going and re.match(SPACE + r"*#", line):
             continue
-        continued = re.fullmatch(r"(.*)\\" + SPACE + "*", line, re.S)
-        if continued:
-            logical, going = logical + continued.group(1), True
+        if not going:
+            began = here
+        continued = re.fullmatch(r"(.*[^\\])\\[ \t]*", line, re.S)
+        if continued or re.fullmatch(r"\\[ \t]*", line):
+            logical, going = logical + (continued.group(1) if continued else ""), True
             continue
-        lines.append(logical + line)
+        logical += line
+        lines.append(("B" if began else "L", logical))
+        if not began:
+            for word in re.split(r"[ \t\n]+", logical):
+                opened = re.fullmatch(r"[0-9]*<<(-?)([^<]*)", word)
+                if not opened or not opened.group(2):
+                    continue
+                name = opened.group(2)
+                if len(name) >= 3 and name[0] == name[-1] and name[0] in "'\"":
+                    name = name[1:-1]
+                if re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+                    bodies.append((bool(opened.group(1)), name))
+                else:
+                    found.append(f"a heredoc whose delimiter ({shown(opened.group(2), 80)}) is not a plain word (letters, digits and . _ -, "
+                                 "between quotes or not)")
         logical, going = "", False
     if going:
-        lines.append(logical)
-    first = next((line for line in lines if not re.fullmatch(SPACE + "*", line)), "")
+        lines.append(("B" if began else "L", logical))
+    first = next((line for kind, line in lines if kind != "P" and not re.fullmatch(SPACE + "*", line)), "")
     if re.match(SPACE + r"*\{", first):
         found.append("it begins with « { » (a JSON form, which may name a frontend of its own)")
     stages = set()
 
     def held(image):
         return image.lower() == "scratch" or image.lower() in stages or PINNED.fullmatch(image) is not None
-    for line in lines:
+    for kind, line in lines:
         line = re.sub(r"[\"'\\]", "", line)
         if "type=cache" in line.lower() or re.search(r"--mount=[^ \t\n\r\x0b\x0c]*\$", line, re.I):
             found.append("a cache mounted (RUN --mount=type=cache, a cache shared by every project's build), or a mount named through a variable")
@@ -812,7 +837,7 @@ def dockerfile_lines(data):
             if not held(image):
                 found.append(f"FROM {shown(image, 80)}, neither scratch, nor an earlier stage, nor an image pinned by its digest "
                              "(name@sha256:<64 hexadecimal digits>)")
-            if i + 2 < len(words) and words[i + 1].lower() == "as" and words[i + 2]:
+            if kind == "L" and i + 2 < len(words) and words[i + 1].lower() == "as" and words[i + 2]:
                 stages.add(words[i + 2].lower())
             continue
         for word in words:

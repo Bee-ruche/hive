@@ -41422,6 +41422,19 @@ sys.exit(0)
                 self.assertIn(said, " ".join(rehearse.dockerfile_lines(pinned + text)))
         self.assertIn("a JSON form", " ".join(rehearse.dockerfile_lines(b"\n  {\"a\": 1}\n")))
         self.assertEqual(rehearse.dockerfile_lines(pinned + b"# caf\xc3\xa9\nCOPY --from=0 /a /a\nRUN true\r\n"), [], "a comment beyond ASCII, a stage by its number, CR LF")
+        # Lines joined as BuildKit joins them: a line ending in two backslashes is complete; a heredoc's delimiter is a
+        # plain word; a stage named in a heredoc's body is none; a line whose first word is FROM is held on its own.
+        for text, said in ((b"RUN echo hi \\\\\nFROM ubuntu:24.04\n", "FROM ubuntu:24.04"),
+                           (b"RUN <<'EOF\\'\necho hi\nEOF\\\nFROM ubuntu:24.04\n", "a heredoc whose delimiter ('EOF\\') is not a plain word"),
+                           (b"RUN <<'EOF\\'\necho hi\nEOF\\\nFROM ubuntu:24.04\n", "FROM ubuntu:24.04"),
+                           (b"RUN <<#EOF\necho \\\n#EOF\nFR\\\nOM ubuntu:24.04\n", "a heredoc whose delimiter (#EOF)"),
+                           (b"RUN <<EOF\nFROM x@sha256:" + b"c" * 64 + b" AS ghost\nEOF\nFROM ghost\n", "FROM ghost"),
+                           (b"RUN echo \\\n  FROM ubuntu:24.04\n", "FROM ubuntu:24.04")):
+            with self.subTest(text):
+                self.assertIn(said, " ".join(rehearse.dockerfile_lines(pinned + text)))
+        self.assertEqual(rehearse.dockerfile_lines(b"FROM --platform=linux/amd64 \\\n  x@sha256:" + b"c" * 64 + b" AS b\nFROM b\n"
+                                                   b"RUN <<-'EOT' sh\n\techo FROM b \\\n\tEOT\nFROM b AS c\nCOPY --from=c /a /a\nRUN echo done \\\\\n"), [],
+                         "a FROM over two lines, a heredoc of « <<- » ended after tabs, a stage named after it, two backslashes last")
 
 
 class TestThePreflight(unittest.TestCase):
