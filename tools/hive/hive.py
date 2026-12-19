@@ -762,10 +762,14 @@ LAUNCH_FAILURES = (OSError, ValueError, subprocess.SubprocessError)
 NETWORK_TRIES = 3  # how many times such a call is tried, at most
 NETWORK_PAUSES = (10, 20)  # the seconds before its second try, and before its third
 # What the tries after a first, their pauses and a push's readings again add to one command, all together, at most: so
-# each job of a run keeps its bound (run.yml's timeout-minutes; within the plan's, its command's deadline, PLAN_SECONDS).
-# A try is begun only when what is left holds its pause and NETWORK_TRY_LEAST seconds for it (its call's own time, if
-# shorter), and it has its call's own time or what is left, whichever is less (retry_time).
+# each job of a run keeps its bound (run.yml's timeout-minutes). A try is begun only when what is left holds its pause
+# and NETWORK_TRY_LEAST seconds for it (its call's own time, if shorter), and it has its call's own time or what is
+# left, whichever is less (retry_time). 300 s where the job has room: the plan's fall within its command's deadline
+# (PLAN_SECONDS, from before its first listing: 60 + 600 + 300 s of 1320), the image step's within the judging job's
+# half hour of set-up, apply's within its 30 minutes. The record job has 10 minutes: the workflow's compare asked three
+# times (210 s at most), the first listing (60 s), the state's push (180 s) and RECORD_RETRY_SECONDS (120 s): 570 s.
 NETWORK_RETRY_SECONDS = 300
+RECORD_RETRY_SECONDS = 120
 NETWORK_TRY_LEAST = 60
 NETWORK_RETRY_LEFT = NETWORK_RETRY_SECONDS  # what is left of it in this command (a process runs one command)
 BRANCH_LIST_SECONDS = 60  # what one listing of a branch of the project's may take (ref_tip)
@@ -801,6 +805,13 @@ def network_failure(said, pushed=""):
 def network_pause(seconds):
     """The pause before a call of git's is tried again (the tests replace it)."""
     time.sleep(seconds)
+
+
+def network_retry_seconds(seconds):
+    """What this command's tries again may add to it, where its job has less room than NETWORK_RETRY_SECONDS
+    (cmd_record): never more than what is left of it already."""
+    global NETWORK_RETRY_LEFT
+    NETWORK_RETRY_LEFT = min(NETWORK_RETRY_LEFT, seconds)
 
 
 def retry_time(seconds, pause=0):
@@ -5961,7 +5972,9 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
     the hive could not derive it while it derives the project's own tip, the project declined it right after
     another push landed. Six runs without an answer otherwise (the judging stopped while on it, the project declines
     every push), and the deal is closed at no cost to its member. When the hive cannot even derive the project's own
-    tip, its machine is down: nobody is marked, and nothing more is tried in the run.
+    tip, its machine is down: nobody is marked, and nothing more is tried in the run. Whatever else is raised while a
+    candidate is processed (no failure of git's on it) is a fault of the hive's own: an error that counts against
+    nobody, said on the log by its kind and the hive's own lines.
 
     A COMMIT A GUARDIAN ADMITTED (an entry with « admit ») goes through all of it as any candidate does, on the tip as
     it stands when its turn comes: the limits, the merge, the structure's rules, the judge, the project's
@@ -6091,17 +6104,25 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
                 outcome["judged"] = False  # (by a judge its member did not work under: counted with the hive's side, never as a refusal the judge examined)
         except AssertionError:
             raise  # (an invariant of the hive's own that does not hold: never a candidate's doing, and never quiet)
-        except Exception as error:  # noqa: BLE001 (whatever else fails on one candidate is a failure to derive it: the others go on)
-            log(f"{entry['sha'][:12]}: {error if isinstance(error, HiveError) else type(error).__name__}")
+        except HiveError as error:  # (git's failures on the candidate, a git that cannot start among them: LAUNCH_FAILURES)
+            log(f"{entry['sha'][:12]}: {error}")
             # A failure to derive is the candidate's doing only if the hive's machine works: it is asked to derive the
             # project's own tip. If it cannot, nobody is marked for the breakdown and nothing more is tried.
-            if isinstance(error, HiveError) and "timeout" in str(error):
+            if "timeout" in str(error):
                 outcome.update(result="error", kind="hive", unproven=True)  # a slow machine proves nothing about a candidate
             elif derives(repo, tip, config):
                 outcome.update(result="error", kind="hive")
             else:
                 log("the hive cannot derive the project's own tip: its machine is down, nothing more is tried in this run")
                 broken = True
+        except Exception as error:  # noqa: BLE001 (a fault of the hive's own: the others go on, and it costs this one nothing)
+            # Whatever else is raised (a bare timeout included) is no failure a candidate can bring about: no mark that
+            # counts against it (unproven), and the log names the error's kind and the hive's own lines, never its words.
+            lines = ", ".join(f"line {frame.lineno} ({frame.name})" for frame in traceback.extract_tb(error.__traceback__)
+                              if frame.filename == __file__)
+            log(f"{entry['sha'][:12]}: an error of the hive's own ({type(error).__name__}, at {lines or 'no line of hive.py'}): it counts "
+                "against nobody")
+            outcome.update(result="error", kind="hive", unproven=True, judged=False)
     return outcomes, tip
 
 
@@ -8314,6 +8335,7 @@ def cmd_record(args):
     """Step 2, the right to write the state only: nobody's code, no fork. Writes the plan's deals and publishes the
     feed, on the project's settings as the plan read them, and only while the project's published branch is still at
     the commit the plan read them at (pinned_settings)."""
+    network_retry_seconds(RECORD_RETRY_SECONDS)  # (its job's ten minutes: NETWORK_RETRY_SECONDS)
     repository = repository_of(args)
     made = published_plan(args)
     config, tasks = pinned_settings(args.repo, "origin", made, repository)

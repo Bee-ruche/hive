@@ -949,6 +949,64 @@ class TestIntegration(Base):
             self.w.run()
         self.assertEqual(self.w.events(), [])
 
+    def test_an_error_of_the_hives_own_on_a_candidate_counts_against_nobody(self):
+        """Only what a candidate can bring about counts against it: a refusal, a git that fails or cannot start on it.
+        Anything else raised while it is processed (here after the judge's answer, and a bare timeout) is a fault of the
+        hive's own: an error that counts against nobody (unproven), however many runs meet it, as if the judge had said
+        nothing; the other candidates go on. The log says the error's kind and the hive's own lines, never its words."""
+        bob = self.w.fork("bob", 102)
+        odd = self.alice.submit("toy-0001", content=LIB + "/* odd */\n")
+        fine = bob.write("src/b.c", "int b;\n").commit().marker("toy-0002").push()
+        real = hive.goal_met
+
+        def broken(task, report):  # (after the judge's answer, which the outcome then holds)
+            if task["id"] == "toy-0001":
+                raise KeyError("SECRET-WORDS of a candidate's")
+            return real(task, report)
+
+        with mock.patch.object(hive, "goal_met", side_effect=broken), mock.patch("sys.stderr") as err:
+            seen = []
+            for _ in range(hive.JUDGE_ATTEMPTS + 1):
+                outcomes = {o["sha"]: o for o in self.w.run()}
+                self.assertEqual({key: outcomes[odd].get(key) for key in ("result", "kind", "unproven", "judged")},
+                                 {"result": "error", "kind": "hive", "unproven": True, "judged": False})
+                seen.append(outcomes[fine]["result"] if fine in outcomes else None)
+        self.assertEqual(seen, ["accepted", None, None, None], "the other candidate is integrated at the first of these runs")
+        said = "".join(call.args[0] for call in err.write.call_args_list)
+        self.assertRegex(said, rf"{odd[:12]}: an error of the hive's own \(KeyError, at line [0-9]+ \(process\)\): it counts against nobody\n")
+        self.assertNotIn("SECRET-WORDS", said)
+        self.assertEqual({(e["type"], e["kind"], e.get("unproven")) for e in self.w.events() if e["sha"] == odd}, {("error", "hive", True)},
+                         "four runs, and no refusal")
+        for late in (subprocess.TimeoutExpired(["git"], 60), TimeoutError("timed out")):
+            with self.subTest(type(late).__name__):
+                world = World(tempfile.mkdtemp(dir=self.tmp.name))
+                candidate = world.fork("alice", 101).submit("toy-0001")
+                with mock.patch.object(hive, "changes_of", side_effect=late):
+                    outcome = self.one(world.run())
+                self.assertEqual((outcome["sha"], outcome["result"], outcome.get("unproven")), (candidate, "error", True))
+
+    def test_a_check_of_the_machine_that_breaks_otherwise_than_git_stops_the_step(self):
+        """A git that fails on a candidate sends the hive to derive the project's own tip (derives), which tells the
+        candidate's doing from the machine's. What breaks there but a failure of git's stops the step, where a person sees
+        it: no candidate is marked on a check that did not end."""
+        odd = self.alice.submit("toy-0001")
+        real_merge, real_squash = hive.merge_tree, hive.squash_commit
+
+        def merge(repo, tip, candidate, limits):
+            if candidate == odd:
+                raise hive.HiveError("git merge-tree failed")
+            return real_merge(repo, tip, candidate, limits)
+
+        def squash(repo, tree, tip, task, *rest, **named):
+            if task["id"] == "probe-0000":  # (the check's own commit)
+                raise RuntimeError("a check of the machine that breaks")
+            return real_squash(repo, tree, tip, task, *rest, **named)
+
+        with mock.patch.object(hive, "merge_tree", side_effect=merge), mock.patch.object(hive, "squash_commit", side_effect=squash), \
+                self.assertRaisesRegex(RuntimeError, "a check of the machine that breaks"):
+            self.w.run()
+        self.assertEqual(self.w.events(), [])
+
     def test_a_task_the_judge_keeps_refusing_gets_a_higher_hint(self):
         """The task's tier is the project's own; its hint, for people, rises by one for every three different members refused, among those the judge has accepted something from: one
         account sending junk, or three accounts that never did anything, do not push a task out of lighter models' reach."""
@@ -3194,17 +3252,17 @@ class TestASlowGitHub(Base):
     def scripted(self, verb, outcomes):
         """subprocess.run as it is, but for the git commands `verb` of the hive's own: each answered, in turn, by the
         next of `outcomes` (then by git itself): « late » (no answer in time), « landed-late » (git runs, and its answer
-        is lost), a function of the command (run before git), or (exit code, what git says). Returns (the patch, the
-        time each such command was given)."""
-        real, given = subprocess.run, []
+        is lost), (exit code, what git says[, what it prints]), or a function given one that runs git, which returns one
+        of those. Returns (the patch, the time each such command was given); self.commands holds the commands."""
+        real, given, self.commands = subprocess.run, [], []
 
         def run(command, **options):
             if isinstance(command, list) and command[:1] == ["git"] and hive.git_verb(command[1:]) == verb:
                 given.append(options.get("timeout"))
+                self.commands.append(command)
                 outcome = outcomes.pop(0) if outcomes else None
                 if callable(outcome):
-                    outcome(command)
-                    outcome = "late"
+                    outcome = outcome(lambda: real(command, **options))
                 if outcome == "landed-late":
                     real(command, **options)
                 if outcome in ("late", "landed-late"):
@@ -3338,6 +3396,9 @@ class TestASlowGitHub(Base):
         with patch:
             self.assertIs(hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True), True)
         self.assertEqual((self.w.tip(), given, self.pauses), (new, [180, 180], [10]), "the second push has the same lease and time")
+        pushes = [command[command.index("push"):] for command in self.commands]
+        self.assertEqual(pushes, [["push", "--porcelain", f"--force-with-lease=refs/heads/main:{tip}", "origin", f"{new}:refs/heads/main"]] * 2,
+                         "the same push, word for word: its lease on the judged tip")
         self.assertEqual(self.said, ["git push: no answer within 180 s, and the branch, read again, is where it was: pushed again in 10 s "
                                      "(try 2 of 3)"])
         self.assertEqual(hive.NETWORK_RETRY_LEFT, hive.NETWORK_RETRY_SECONDS - 60 - 190, "the reading, the pause and the second push counted")
@@ -3361,10 +3422,33 @@ class TestASlowGitHub(Base):
     def test_a_push_whose_branch_moved_elsewhere_ends_as_it_ended(self):
         tip, new = self.judged()
         other = sh("git", "commit-tree", f"{tip}^{{tree}}", "-p", tip, "-m", "another writer", cwd=self.w.upstream).stdout.strip()
-        patch, given = self.scripted("push", [lambda command: sh("git", "update-ref", "refs/heads/main", other, cwd=self.w.upstream)])
+
+        def moved_meanwhile(_):  # another writer moves the branch, and the push does not answer
+            sh("git", "update-ref", "refs/heads/main", other, cwd=self.w.upstream)
+            return "late"
+
+        patch, given = self.scripted("push", [moved_meanwhile])
         with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit push: timeout after 180 s\Z"):
             hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True)
         self.assertEqual((self.w.tip(), given, self.pauses, self.said), (other, [180], [], []), "pushed once, the branch as the other writer left it")
+
+    def test_a_push_that_landed_and_that_another_writer_built_on_is_left_unsure(self):
+        """The push landed, and another writer moved the branch on from the pushed commit before it was read again: the
+        branch holds neither commit, and the push ends as it ended. The hive cannot tell from one reading: its promise
+        stays open, and the next run finds the commit in the branch's history."""
+        tip, new = self.judged()
+        on_top = []
+
+        def landed_then_built_on(ran):
+            ran()
+            on_top.append(sh("git", "commit-tree", f"{new}^{{tree}}", "-p", new, "-m", "on top", cwd=self.w.upstream).stdout.strip())
+            sh("git", "update-ref", "refs/heads/main", on_top[0], cwd=self.w.upstream)
+            return "late"
+
+        patch, given = self.scripted("push", [landed_then_built_on])
+        with patch, self.assertRaisesRegex(hive.HiveError, r"\Agit push: timeout after 180 s\Z"):
+            hive.guarded_push(self.w.bench, "origin", "main", tip, new, allow_local=True)
+        self.assertEqual((self.w.tip(), given, self.pauses, self.said), (on_top[0], [180], [], []), "pushed once, and not said landed")
 
     def test_a_state_whose_push_did_not_answer_is_found_saved_or_pushed_again(self):
         for outcome, pushes in (("landed-late", 1), ("late", 2)):
@@ -3377,6 +3461,25 @@ class TestASlowGitHub(Base):
                 self.assertEqual(len(given), pushes)
                 self.assertEqual(sh("git", "rev-parse", hive.STATE_BRANCH, cwd=origin).stdout.strip(),
                                  sh("git", "rev-parse", "HEAD", cwd=state).stdout.strip(), "saved")
+
+    def test_the_record_steps_time_for_tries_again_is_the_smaller_one(self):
+        """The record job has 10 minutes (run.yml): the workflow's compare asked three times (210 s at most), the first
+        listing (60 s), the state's push (180 s) and the record command's time for tries again hold within them. The
+        commands whose jobs have room keep the larger time (NETWORK_RETRY_SECONDS)."""
+        workflow = (REGISTRY / ".github/workflows/run.yml").read_text(encoding="utf-8")
+        minutes = int(re.search(r"^  record:\n(?:    .*\n)*?    timeout-minutes: ([0-9]+)$", workflow, re.M).group(1))
+        self.assertLess(hive.RECORD_RETRY_SECONDS, hive.NETWORK_RETRY_SECONDS)
+        self.assertLessEqual(3 * 60 + 30 + 60 + 180 + hive.RECORD_RETRY_SECONDS, minutes * 60)
+        seen = []
+
+        def pinned(*_, **__):  # (the record command's first read of the network: what its tries again have left then)
+            seen.append(hive.NETWORK_RETRY_LEFT)
+            raise hive.HiveError("seen")
+
+        with mock.patch.object(hive, "published_plan", return_value={}), mock.patch.object(hive, "pinned_settings", side_effect=pinned), \
+                self.assertRaisesRegex(hive.HiveError, r"\Aseen\Z"):
+            hive.cmd_record(argparse.Namespace(project="Bee-ruche/toy", repo=str(self.w.writer)))
+        self.assertEqual(seen, [hive.RECORD_RETRY_SECONDS])
 
 
 class TestPromise(Base):
