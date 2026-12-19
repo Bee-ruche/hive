@@ -24134,6 +24134,11 @@ class TestTheDoctor(Base):
             with self.subTest(timed=extra):
                 _, lines = self.exact_project(timed, {**alone, "and": [{"name": "sure_speed", "min": 1}, extra]}, metrics=metrics, confirm=confirm)
                 self.assertEqual([word for word, _ in self.said(lines, "goals-instructions")], said, lines)
+        # A check of its own, after the judge's: what stops it is its own line, and the judge's lines stand.
+        with mock.patch.object(hive, "plugin_metrics", side_effect=ValueError("unreadable")):
+            _, lines = self.exact_project(timed, alone, metrics=metrics, confirm=confirm)
+        self.assertEqual(self.said(lines, "goals-instructions"), [("WRONG", "this check stopped on what it read: ValueError: unreadable")], lines)
+        self.assertIn("OK", [word for word, _ in self.said(lines, "judge")], lines)
         units = ("MB/s", "s", "ms", "ops/s", "KB", "ratio", "frames", "bytes", "B/ms", None, "ns/op", "ms/frame", chr(0x3BC) + "s",
                  chr(0xB5) + "s", "bytes/op", "frames/s", " S ", "")
         self.assertEqual([hive.stopwatch_unit(unit) for unit in units],
