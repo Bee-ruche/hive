@@ -129,7 +129,8 @@ is read on `--instructions-prefix` itself (`judge.light_inputs`): the same at ev
 An instruction count is never a proof on its own (`sure_` is the stopwatch's alone): a goal that counts instructions
 should also ask a stopwatch gain beside it, in the same goal's `and` (`gain_<timed metric>` with a `min` above 0, beside
 its `sure_<timed metric>`); `hive.py doctor` says it in a NOTE (`goals-instructions`) for a goal still to do that does
-not.
+not. A timed metric is one of the plugin's `METRICS` whose unit is a time or a rate per time (`s`, `ms`, `MB/s`…), as the
+doctor reads them in the plugin; where it cannot read them, any other `gain_` stands for one.
 
 **Functions never allowed.** `analysis.NEVER_ALLOWED` names the functions that serve to deceive the measurement, not to
 compute: the clock (`clock_gettime`, `time`, `clock`, `timespec_get`, `ftime`…), other processes and programs (every
