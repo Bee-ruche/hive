@@ -42360,14 +42360,16 @@ class TestTheWatchdogWorkflow(unittest.TestCase):
     project's own workflow, on a schedule of its own each hour and apart from the run. Its token writes issues and reads
     contents, nothing else; it reaches one step alone, which runs nothing but tools/hive/watchdog.sh; the steps before it
     take the hive at a commit of its main and the project with no account, and due runs offline with python3 -I; no
-    value is written into a script. The file is held by its SHA-256: whoever changes a line changes this test in the same
-    commit."""
+    value is written into a script. The file is held by its SHA-256, the hive's address in it written « <the hive> » (a
+    copy of the hive writes its own there, docs/fork.md): whoever changes a line changes this test in the same commit."""
 
     PATH = REGISTRY / "examples/project/.github/workflows/watchdog.yml"
-    SHA256 = "969c833ad37bd9b196b7ac4f5c32339535a788d2f2f54c507ba5d1d71eacf94a"
+    SHA256 = "2f05fb7563788088c47debccf7b2fa4e65c525da408f7d857b29a61137658fb1"
 
     def test_the_file_is_this_one(self):
-        self.assertEqual(hashlib.sha256(self.PATH.read_bytes()).hexdigest(), self.SHA256)
+        text = self.PATH.read_bytes()
+        self.assertEqual(text.count(hive.HIVE_REPOSITORY.encode()), 6, "the hive's address, where the example names it")
+        self.assertEqual(hashlib.sha256(text.replace(hive.HIVE_REPOSITORY.encode(), b"<the hive>")).hexdigest(), self.SHA256)
 
     def test_its_guard_still_refuses_the_forty_zeros_once_every_forty_zeros_are_the_pin(self):
         """The file holds the forty zeros once, on its COMMIT: line: its guard names none. A copy whose every forty zeros

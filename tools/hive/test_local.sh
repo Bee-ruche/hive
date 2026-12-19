@@ -3566,7 +3566,10 @@ check "the docs: every launcher command they give is one the launcher reads, the
 # assistant to is one the guide holds by that heading (the card is read in place of the long texts).
 card_holds() {
   local card="$ROOT/docs/local.md" guide="$ROOT/.claude/skills/bee-worker/SKILL.md" section
-  [ "$(wc -c < "$card")" -le 25800 ] || { echo "the card is $(wc -c < "$card") bytes: more than 25800"; return 1; }  # (lot D: the owner's path and a home per login said; lot G: the stash and the sandbox's time; lot K: reading the clone, the deadline; lot S: the sandbox's output fenced, its disk bound; lot G1: the check first, the estimate before the ask, the file reader; lot J1: the build's disk bound)
+  # (its three addresses of the hive counted as fourteen bytes each, Bee-ruche/hive's: a copy's name may be longer, docs/fork.md)
+  local bytes; bytes=$(( $(sed "s|$HIVE_REPOSITORY||g" "$card" | wc -c) + 3 * 14 ))
+  [ "$(grep -o "$HIVE_REPOSITORY" "$card" | wc -l)" -eq 3 ] || { echo "the card names the hive other than three times"; return 1; }
+  [ "$bytes" -le 25800 ] || { echo "the card is $bytes bytes: more than 25800"; return 1; }  # (lot D: the owner's path and a home per login said; lot G: the stash and the sandbox's time; lot K: reading the clone, the deadline; lot S: the sandbox's output fenced, its disk bound; lot G1: the check first, the estimate before the ask, the file reader; lot J1: the build's disk bound)
   grep -qxF 'Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.' "$ROOT/docs/join.md" || return 1
   ! grep -q 'on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md' "$ROOT/docs/join.md" || return 1
   tr '\n' ' ' < "$ROOT/docs/enter.md" | tr -s ' ' | grep -qF 'If the line you were given names this text instead (an older Docker line), follow local.md all the same' || return 1
