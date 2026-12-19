@@ -55,7 +55,8 @@ hive_address() {  # hive_address FILE: the hive's own repository, owner/name, re
   # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)
   local LC_ALL=C text_=""
   [ -f "$1" ] && [ -r "$1" ] || return 1
-  IFS= read -r -d '' -n 257 text_ < "$1"
+  # (read whole, to its end: a read that stops before it, on a NUL or past 256 bytes, is a file of another shape)
+  ! IFS= read -r -d '' -n 257 text_ < "$1" || return 1
   text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
   [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
     || return 1

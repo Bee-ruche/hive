@@ -36197,7 +36197,8 @@ class TestACopyOfTheHive(unittest.TestCase):
         reader = self.tmp / "reader.sh"
         reader.write_text(texts["local.sh"])
         for written in (b"someone/hive\n", b"someone/hive", b"someone/hive\r\n", b"Bee-ruche/hive\n", b"a/b.c_d-e\n", b"", b"\n", b"someone/hive\n\n",
-                        b"someone\n", b"-x/hive\n", b"x/..\n", b"x/a b\n", b" someone/hive\n", b"caf\xc3\xa9/x\n", b"a" * 40 + b"/x\n", b"x/y" * 100):
+                        b"someone\n", b"-x/hive\n", b"x/..\n", b"x/a b\n", b" someone/hive\n", b"caf\xc3\xa9/x\n", b"a" * 40 + b"/x\n", b"x/y" * 100,
+                        b"someone/hive\x00garbage\n", b"someone/hive\x00", b"someone/hive\n\x00", b"\x00someone/hive\n"):
             with self.subTest(written=written):
                 (self.tmp / "address").write_bytes(written)
                 ran = subprocess.run([shutil.which("bash"), "-c", '. "$1" && hive_address "$2"', "reader", str(reader), str(self.tmp / "address")],
