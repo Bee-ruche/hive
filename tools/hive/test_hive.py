@@ -3399,6 +3399,25 @@ class TestASlowGitHub(Base):
                 self.assertEqual(sh("git", "rev-parse", hive.STATE_BRANCH, cwd=origin).stdout.strip(),
                                  sh("git", "rev-parse", "HEAD", cwd=state).stdout.strip(), "saved")
 
+    def test_the_record_steps_time_for_tries_again_is_the_smaller_one(self):
+        """The record job has 10 minutes (run.yml): the workflow's compare asked three times (210 s at most), the first
+        listing (60 s), the state's push (180 s) and the record command's time for tries again hold within them. The
+        commands whose jobs have room keep the larger time (NETWORK_RETRY_SECONDS)."""
+        workflow = (REGISTRY / ".github/workflows/run.yml").read_text(encoding="utf-8")
+        minutes = int(re.search(r"^  record:\n(?:    .*\n)*?    timeout-minutes: ([0-9]+)$", workflow, re.M).group(1))
+        self.assertLess(hive.RECORD_RETRY_SECONDS, hive.NETWORK_RETRY_SECONDS)
+        self.assertLessEqual(3 * 60 + 30 + 60 + 180 + hive.RECORD_RETRY_SECONDS, minutes * 60)
+        seen = []
+
+        def pinned(*_, **__):  # (the record command's first read of the network: what its tries again have left then)
+            seen.append(hive.NETWORK_RETRY_LEFT)
+            raise hive.HiveError("seen")
+
+        with mock.patch.object(hive, "published_plan", return_value={}), mock.patch.object(hive, "pinned_settings", side_effect=pinned), \
+                self.assertRaisesRegex(hive.HiveError, r"\Aseen\Z"):
+            hive.cmd_record(argparse.Namespace(project="Bee-ruche/toy", repo=str(self.w.writer)))
+        self.assertEqual(seen, [hive.RECORD_RETRY_SECONDS])
+
 
 class TestPromise(Base):
     """The hive promises before it pushes (an « intent » in its own ledger): a run that pushed and could not record

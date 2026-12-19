@@ -758,10 +758,14 @@ LAUNCH_FAILURES = (OSError, ValueError, subprocess.SubprocessError)
 NETWORK_TRIES = 3  # how many times such a call is tried, at most
 NETWORK_PAUSES = (10, 20)  # the seconds before its second try, and before its third
 # What the tries after a first, their pauses and a push's readings again add to one command, all together, at most: so
-# each job of a run keeps its bound (run.yml's timeout-minutes; within the plan's, its command's deadline, PLAN_SECONDS).
-# A try is begun only when what is left holds its pause and NETWORK_TRY_LEAST seconds for it (its call's own time, if
-# shorter), and it has its call's own time or what is left, whichever is less (retry_time).
+# each job of a run keeps its bound (run.yml's timeout-minutes). A try is begun only when what is left holds its pause
+# and NETWORK_TRY_LEAST seconds for it (its call's own time, if shorter), and it has its call's own time or what is
+# left, whichever is less (retry_time). 300 s where the job has room: the plan's fall within its command's deadline
+# (PLAN_SECONDS, from before its first listing: 60 + 600 + 300 s of 1320), the image step's within the judging job's
+# half hour of set-up, apply's within its 30 minutes. The record job has 10 minutes: the workflow's compare asked three
+# times (210 s at most), the first listing (60 s), the state's push (180 s) and RECORD_RETRY_SECONDS (120 s): 570 s.
 NETWORK_RETRY_SECONDS = 300
+RECORD_RETRY_SECONDS = 120
 NETWORK_TRY_LEAST = 60
 NETWORK_RETRY_LEFT = NETWORK_RETRY_SECONDS  # what is left of it in this command (a process runs one command)
 BRANCH_LIST_SECONDS = 60  # what one listing of a branch of the project's may take (ref_tip)
@@ -797,6 +801,13 @@ def network_failure(said, pushed=""):
 def network_pause(seconds):
     """The pause before a call of git's is tried again (the tests replace it)."""
     time.sleep(seconds)
+
+
+def network_retry_seconds(seconds):
+    """What this command's tries again may add to it, where its job has less room than NETWORK_RETRY_SECONDS
+    (cmd_record): never more than what is left of it already."""
+    global NETWORK_RETRY_LEFT
+    NETWORK_RETRY_LEFT = min(NETWORK_RETRY_LEFT, seconds)
 
 
 def retry_time(seconds, pause=0):
@@ -8266,6 +8277,7 @@ def cmd_record(args):
     """Step 2, the right to write the state only: nobody's code, no fork. Writes the plan's deals and publishes the
     feed, on the project's settings as the plan read them, and only while the project's published branch is still at
     the commit the plan read them at (pinned_settings)."""
+    network_retry_seconds(RECORD_RETRY_SECONDS)  # (its job's ten minutes: NETWORK_RETRY_SECONDS)
     repository = repository_of(args)
     made = published_plan(args)
     config, tasks = pinned_settings(args.repo, "origin", made, repository)
