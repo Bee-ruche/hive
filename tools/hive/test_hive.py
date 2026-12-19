@@ -1353,15 +1353,20 @@ class TestIntegration(Base):
 
     def test_a_tasks_family_is_the_whole_tree_its_parent_links_make(self):
         """A task's family is the tree its `parent` links make: the first task of the chain and every task cut from it, at
-        any depth, siblings and cousins included; never a task outside the tree. A line the file no longer holds links
-        nothing: a task taken out by hand cuts the family there. A cycle (which the file's own check refuses) ends."""
+        any depth, siblings and cousins included; never a task outside the tree. A task taken out of the file by hand is
+        still the root of the tasks that name it as their parent, which stay one family, its id and the work refused on it
+        included; only the chain above it is cut off. A cycle (which the file's own check refuses) ends."""
         tasks = {"a": {}, "b": {"parent": "a"}, "c": {"parent": "b"}, "d": {"parent": "a"}, "e": {"parent": "c"}, "f": {},
                  "g": {"parent": "d"}}
         tree = {"a", "b", "c", "d", "e", "g"}
         self.assertEqual([hive.task_family(tasks, t) for t in ("c", "a", "d", "g", "e", "f")], [tree] * 5 + [{"f"}],
                          "ancestors, descendants, siblings (b, d) and cousins (c, g), whichever task is asked about")
-        self.assertEqual(hive.task_family({"p": {}, "g": {"parent": "c1"}, "c2": {"parent": "p"}}, "g"), {"c1", "g"},
-                         "c1 taken out of the file: its family ends there")
+        gone = {"p": {}, "g": {"parent": "c1"}, "h": {"parent": "c1"}, "c2": {"parent": "p"}}  # (c1, cut from p, taken out of the file)
+        self.assertEqual([hive.task_family(gone, t) for t in ("g", "h", "p", "c2")], [{"c1", "g", "h"}] * 2 + [{"p", "c2"}] * 2,
+                         "c1's two children stay one family, c1's id with them; only the chain above c1 (p, c2) is cut off")
+        held = ({"under_c1": [("c1", 7, False)], "on_g": [("g", 7, False)], "on_p": [("p", 7, False)]}, set())
+        self.assertEqual([hive.copy_refusal(held, changes, 8, "h", hive.task_family(gone, "h")) for changes in ("under_c1", "on_g", "on_p")],
+                         ["copied_family", "copied_family", None], "work refused under c1 or on its other child is held on h; above c1, not")
         self.assertEqual([hive.task_family({"x": {"parent": "x"}, "y": {"parent": "z"}, "z": {"parent": "y"}}, t) for t in ("x", "y")],
                          [{"x"}, {"y", "z"}])
         known = ({"x": [("a", 7, False)], "y": [("b", 7, True), ("b", 9, True)], "w": [("c", 7, False)]}, {"z"})

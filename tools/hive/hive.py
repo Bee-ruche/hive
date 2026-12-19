@@ -5952,10 +5952,12 @@ def known_work(repo, tip, ledger):
 
 def task_family(tasks, task_id, children=None):
     """The ids of a task's family, as the project's task file links them (`parent`): the whole tree those links make,
-    its root (the first task up the chain that names no parent of the file's) and every task that descends from it,
-    at any depth. The task's ancestors and descendants, then, and its siblings and cousins too, which may be cut from
-    one closed task on the same files; not a task that only shares its files. A line the file no longer holds links
-    nothing: a task taken out by hand (the cutter's gate never takes a published one out) cuts its family there.
+    its root (the last id up the chain: a task that names no parent, or the id of one the file no longer holds) and
+    every task that descends from it, at any depth. The task's ancestors and descendants, then, and its siblings and
+    cousins too, which may be cut from one closed task on the same files; not a task that only shares its files. A
+    task taken out of the file by hand (the cutter's gate never takes a published one out) is still the root of the
+    tasks that name it as their parent, which stay one family, its id and the work refused on it included; only the
+    part of the chain above it, whose link its line held, is cut off.
     `children`: {task id: the ids of the tasks that name it as their parent}, made once by a caller that asks for
     many."""
     if children is None:
