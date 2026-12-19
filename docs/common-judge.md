@@ -41,7 +41,10 @@ of that path is a real folder or file, never a link. A full, commented model, th
 `tools/judge/toy/bee/judge/project.py`. The PR's tree must hold, at every file the judge takes from the base and runs, the
 base's own: the plugin, its `BUILD` script and its `TOOLING` folders (`judges_files_untouched`; its headers are
 its own to change, the harness being compiled with the base's); a PR that changes or removes one is refused (only a tree of
-its sources alone, `judge.sources_alone`, as the meta-tests give, may hold none of them), whatever the project protects, since the project integrates the PR's whole tree and the next
+its sources alone, `judge.sources_alone`, as the meta-tests give, may hold none of them; `outside_untouched` refuses such
+a tree wherever the base holds any other file, so a base that held nothing but the judge's files and its sources would
+let a candidate of its sources alone leave the judge's files out of the tree it integrates: every real project holds
+more, its `hive/` files at least), whatever the project protects, since the project integrates the PR's whole tree and the next
 judgement would run them unjudged, the plugin in the judge's own process. The whole of `bee/` is compared, and there the
 PR's tree may hold no compiled Python (a `__pycache__` folder, a `.pyc` file: Python can load one in place of its source);
 the plugin itself runs compiled from the bytes of `project.py` the judge fingerprints, never from a compiled file beside it.
