@@ -29399,9 +29399,15 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertIn('<p class="figure">80 %</p>', text, "four steps whole, at the fifth (13 of 14 points): four fifths")
         self.assertIn('<progress class="sr" value="80" max="100">80 %</progress>', text)
         self.assertIn("<p>Points done: 13 of 14.</p>", text)
-        self.assertIn('<summary><h2>1. Does it fit?</h2> <span class="pct">100 %</span></summary>\n<div class="in">\n'
+        self.assertIn('<summary><h2>1. Does it fit?</h2> <span class="pct">100 %</span> <span class="state">and 1 for you to check</span></summary>\n'
+                      '<div class="in">\n'
                       f'<progress class="sr" value="1" max="1">100 %</progress>{hive.progress_svg(1, 0, 1)}<p class="soft">1 of 1 done, and 1 for you to check</p>', text,
-                      "the prerequisites, which the doctor does not read, said beside the bar")
+                      "the prerequisites, which the doctor does not read, said beside the bar, and in the summary: the step folded still says it")
+        # A summary laid out as a row loses the browser's mark: the page draws its own, which says whether the step is open.
+        self.assertIn('details.step>summary::before{content:"▸";', hive.SOBER_CSS)
+        self.assertIn('details.step[open]>summary::before{content:"▾"}', hive.SOBER_CSS)
+        self.assertIn("details.step>summary::-webkit-details-marker{display:none}", hive.SOBER_CSS, "and never two marks")
+        self.assertIn("list-style:none}", re.search(r"details\.step>summary\{[^}]*\}", hive.SOBER_CSS).group(0))
         self.assertIn('<summary><h2>3. The files and the first run</h2> <span class="pct">100 %</span></summary>\n<div class="in">\n'
                       f'<progress class="sr" value="7" max="7">100 %</progress>{hive.progress_svg(7, 0, 7)}<p class="soft">7 of 7 done</p>', text)
         self.assertIn('<summary><h2>5. Opening</h2> <span class="pct">0 %</span></summary>\n<div class="in">\n'
@@ -29839,6 +29845,7 @@ class TestTheDoctorAndTheMembers(Base):
         french = hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang="fr")
         for said in ("Ce que vous faites maintenant", "<p><strong>Étape 2 sur 5 : Le juge.</strong></p>", "Les cinq étapes", "Durée : 1 à 3 heures",
                      '<li class="done">Est-ce que ça convient ?<span class="at">fait</span></li>',
+                     '<span class="pct">100 %</span> <span class="state">et 1 à vérifier vous-même</span></summary>',
                      '<li class="current" aria-current="step">Le juge<span class="at">en cours, 1 sur 3</span></li>',
                      '<li class="later">Le contrôleur<span class="at">ensuite</span></li>',
                      '<code id="next-sentence">Où en est l&#x27;étape 2 de la ruche (Le juge) ? Dites-moi la suite, et attendez ma réponse '
