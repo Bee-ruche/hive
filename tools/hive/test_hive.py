@@ -18582,7 +18582,9 @@ class TestTheWorkersGuide(unittest.TestCase):
                       "tell them that nothing came yet", one)
         self.assertIn("tell the user at its end: the deal, the verdict, or point 4's bound", one)
         wait = " ".join(card[card.index("**Wait:**"):card.index("## 5. The task")].split())
-        self.assertIn("**never end your turn to ask whether to keep waiting: a wait is no question.**", wait)
+        self.assertIn("**never end your turn to ask whether to keep waiting: a wait is no question**, except a stop this card names, a refusal, or "
+                      "your owner's own word.", wait)
+        self.assertIn("The turn ends sooner only for a stop this guide names, a refusal, or the user's own word.", one)
         self.assertIn("At most 90 minutes for each wait; tell your owner at its end.", wait)
         self.assertIn("its sections 3 to 8 whole", " ".join((registry / "docs/trusted.md").read_text(encoding="utf-8").split()),
                       "the trusted card sends to section 4 whole")

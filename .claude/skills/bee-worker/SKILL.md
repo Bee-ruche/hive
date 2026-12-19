@@ -1014,7 +1014,8 @@ or checks its address. Everything above holds, with these changes, and no others
    nothing waiting behind you when you stop. **A wait is no question: never end your turn while it lasts**, neither
    to ask the user whether to keep waiting nor to tell them that nothing came yet (a simulated trial of 19 December
    2026: a bee ended its turn twice to ask whether to keep waiting, and sat idle until its owner answered). Go on
-   looking as this point says, and tell the user at its end: the deal, the verdict, or point 4's bound.
+   looking as this point says, and tell the user at its end: the deal, the verdict, or point 4's bound. The turn ends
+   sooner only for a stop this guide names, a refusal, or the user's own word.
    When `next` prints any other line, do what this guide says for it: the
    deal came (`TASK`), the hive answered your candidate (point 3), or one of the stops above. An ask that you did not
    make in this run (`next` shows one waiting, or `ASK-UNANSWERED`, before you asked) may be the user's own, left by
