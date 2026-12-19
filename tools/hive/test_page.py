@@ -2830,6 +2830,40 @@ class TestAttention(Case):
         self.assertNotIn("login", json.dumps(attention), "no member is named")
         self.assertNotIn("telepathy", seen.said, "a code not the hive's own is nothing")
 
+    def test_the_tightening_of_the_grace_in_one_fixed_sentence_that_names_no_account(self):
+        """Told the project's file (--project), the page says while the grace of accounts with no acceptance is tightened
+        (the tally's grace_tightened), first in the block and on its folded line, in one fixed sentence with its end and no
+        account; the file turning it off, or not given, the page says nothing of it."""
+        newcomers = []
+        for member in (21, 22, 23):  # (three accounts with no acceptance, each two deals left: the third's second at 09:30)
+            for n, clock in enumerate(("08:30:00", "09:30:00")):
+                dealt = f"2026-11-12T0{8 + n}:00:00Z"
+                newcomers += [{"type": "deal", "at": dealt, "until": dealt, "task": "toy-0002", "member": f"login{member}", "member_id": member,
+                               "repo_id": member + 1000, "run": f"g{member}{n}"},
+                              {"type": "expired", "at": f"2026-11-12T{clock}Z", "task": "toy-0002", "deal": dealt, "member_id": member,
+                               "fault": False, "run": f"h{member}{n}"}]
+        self.ledger(self.lines()[:6] + newcomers)
+        self.put("feed.json", {"project": "toy", "tasks": [{"id": t["id"], "title": t["title"], "status": "open"} for t in self.TASKS]})
+        settings = self.root / "project.json"
+        settings.write_text(json.dumps(test_hive.CONFIG))
+        files = self.make("--tasks", self.tasks(self.TASKS), "--project", str(settings))
+        seen = self.harmless(files)
+        attention = self.summary(files)["attention"]
+        self.assertEqual(attention["grace_tightened"], {"since": "2026-11-12T09:30:00Z", "until": "2026-11-19T09:30:00Z"})
+        self.assertIn("Grace withdrawn from newcomers: within 24 hours, 3 accounts or more with no contribution accepted on the project each ended "
+                      "2 deals without one (given back, left to run out or refused before the judge), so until 2026-11-19T09:30:00Z the wait of "
+                      "every account with no accepted contribution doubles with each such deal after its first; accounts with one keep the "
+                      "project's grace.", seen.said)
+        self.assertTrue(self.hint(files).startswith("grace withdrawn from newcomers"), self.hint(files))
+        block = files["index.html"].split('<details id="attention">', 1)[1].split("</details>", 1)[0]
+        self.assertFalse(re.search(r"login2[123]|\b2[123]\b", block), "no account is named")
+        self.assertNotIn("login2", json.dumps(attention))
+        settings.write_text(json.dumps({**test_hive.CONFIG, "members": {"grace_tightening": False}}))
+        for options in (("--project", str(settings)), ()):
+            with self.subTest(options=options):
+                files = self.make("--tasks", self.tasks(self.TASKS), *options)
+                self.assertEqual((self.summary(files)["attention"]["grace_tightened"], "grace withdrawn" in files["index.html"]), (None, False))
+
     def test_a_task_closed_for_the_cutter_by_c1_is_shown_until_it_is_cut_again(self):
         lines = self.lines()
         for position in (-1, -3):  # two of the three failures on toy-0001: releases saying the task stood in the way

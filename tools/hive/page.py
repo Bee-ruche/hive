@@ -1544,7 +1544,7 @@ def attention_block(attention):
     without an answer, by kind."""
     block = []
     if attention.get("grace_tightened"):  # (one fixed sentence, and its end: no account is named)
-        block.append(el("p", [el("strong", "Newcomers' grace withdrawn: "),
+        block.append(el("p", [el("strong", "Grace withdrawn from newcomers: "),
                               f"within {hive.TIGHTEN_HOURS} hours, {hive.TIGHTEN_ACCOUNTS} accounts or more with no contribution accepted on the "
                               f"project each ended {hive.TIGHTEN_ENDINGS} deals without one (given back, left to run out or refused before the "
                               "judge), so until " + attention["grace_tightened"]["until"] + " the wait of every account with no accepted "
@@ -1712,7 +1712,7 @@ def attention_hint(attention):
         return len(attention.get(key) or ()) + attention.get(f"{key}_left_out", 0)
     runs = sum(error["count"] for error in attention["errors"])
     said = ["nothing left to do"] if attention["starving"] else []
-    said += ["newcomers' grace withdrawn"] if attention.get("grace_tightened") else []
+    said += ["grace withdrawn from newcomers"] if attention.get("grace_tightened") else []
     said += [words for number, words in ((count("alarms"), plural(count("alarms"), "off-task request")),
                                          (count("signalled"), f"{count('signalled'):,} to cut again"),
                                          (count("stuck"), plural(count("stuck"), "stuck task")),

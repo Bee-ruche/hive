@@ -14751,9 +14751,9 @@ def doctor_grace(out, seen):
     held = pinned_holds(seen, GRACE_MARKER) if keys else "pinned"
     if held in ("older", None):
         out.say("WRONG" if held == "older" else "CANNOT", "members-grace",
-                ("the hive this project pins" if held == "older" else "the doctor cannot tell whether the hive this project pins")
-                + f" reads {' and '.join(keys)}: a run of an older hive stops on the settings (a key it does not know). Pin a hive that "
-                "reads them first, then set them")
+                ("the hive this project pins does not read " if held == "older" else "the doctor cannot tell whether the hive this project pins reads ")
+                + f"{' and '.join(keys)}: a run of an older hive stops on the settings (a key it does not know). Pin a hive that reads them "
+                "first, then set them")
     if seen.ledger is None or seen.unreadable:
         return
     lines = [line for line in map(tally_line, seen.ledger.events) if line is not None]
