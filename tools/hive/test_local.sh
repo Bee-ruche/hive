@@ -118,7 +118,7 @@ EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 
 CLONE="$HOME/.hive/work/alice/toy"
 mkdir -p "$CLONE" "$HOME/.hive/state/Bee-ruche/toy"
-git -C "$CLONE" init -q
+git -C "$CLONE" init -q && git -C "$CLONE" read-tree --empty  # (a finished clone holds its index)
 git -C "$HOME/.hive/state/Bee-ruche/toy" init -q
 SLOT="$HOME/.hive/outbox/Bee-ruche/toy"
 mkdir -p "$T/gitbin"
@@ -471,8 +471,10 @@ case "$role" in
     [ -n "$state" ] && [ -n "$protocol" ] || { echo "stub docker: the refresh has no state or no protocol's tools" >&2; exit 125; }
     script="${6//\"\/hive\/state\"/\"$state\"}"
     exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" ;;
-  # (The clone: nothing written, but a clone that runs on, STUB_CLONE_SLEEP.)
-  clone) [ -z "${STUB_CLONE_SLEEP:-}" ] || exec sleep "$STUB_CLONE_SLEEP"; exit 0 ;;
+  # (The clone: a .git holding its index written where /work is mounted, as a finished clone holds it; or a clone that
+  # runs on, STUB_CLONE_SLEEP, its process id said.)
+  clone) [ -z "${STUB_CLONE_SLEEP:-}" ] || { echo $$ > "$S/in-clone"; exec sleep "$STUB_CLONE_SLEEP"; }
+         work=$(source_of /work); mkdir -p "$work/.git" && echo "ref: refs/heads/main" > "$work/.git/HEAD" && : > "$work/.git/index"; exit 0 ;;
   links)
     # The tool's image lists the clone: the launcher's own script (local.sh LINKS_PY, the command's fourth word), run
     # here by this machine's python3 on the place mounted at /work.
@@ -1711,9 +1713,17 @@ STUB_NAMES_REFUSE=1 launch go --project Bee-ruche/toy --login alice
 check "go: check's stop ends it, with its code, before refresh" eval '[ "$CODE" -eq 2 ] && ! ran refresh && ! ran tool'
 mv "$CLONE/.git" "$CLONE/.git.away"
 launch go --project Bee-ruche/toy --login alice
-check "go: no clone's .git, the clone is made (here refused: the folder holds files), and nothing after it" eval \
-  'refused 2 "$CLONE already holds files" && ! ran refresh && ! ran tool'
+check "go: no clone's .git, the clone is made (here refused: the folder holds files, said plainly), and nothing after it" eval \
+  'refused 2 "$CLONE already holds files, but no finished clone (a clone stopped as it was made, or files put there): remove $CLONE yourself, then paste the line again" \
+   && ! ran refresh && ! ran tool'
 mv "$CLONE/.git.away" "$CLONE/.git"
+# A clone stopped as it was made by an older launcher, in place: its .git without the index git writes last. go takes it
+# for no clone, and the clone's line says plainly what to do.
+mv "$CLONE/.git/index" "$T/index.away"
+launch go --project Bee-ruche/toy --login alice
+check "go: a clone with no index (stopped as it was made): the clone runs, says so plainly, and nothing after it" eval \
+  'refused 2 "$CLONE already holds files, but no finished clone" && ! ran clone && ! ran refresh && ! ran tool'
+mv "$T/index.away" "$CLONE/.git/index"
 
 # do: the command line of one step from hive-do.txt in the session's folder, run as given; the file holds the
 # launcher's words alone (no quote, nothing a shell reads), one line, and do takes no word of its own.
@@ -2240,6 +2250,44 @@ check "clone: made by the tool's container, from the fork's address" eval '[ "$C
 check "clone: the fork's size asked of GitHub's API first, with no token" eval \
   '[ "$(cat "$STUB_DIR/curl-repos")" = "https://api.github.com/repos/alice/toy" ] && [ ! -e "$STUB_DIR/repo-token" ] \
    && [ -z "$(ls -A "$HOME/.hive" | grep "^\.weight\.")" ]'
+check "clone: made in a folder of its own beside the clone's place, by a container of its own name, then renamed into place" eval \
+  'grep -qx "type=bind,source=$HOME/.hive/work/alice/+toy.cloning,target=/work" "$STUB_DIR/mounts.clone" && [ -f "$CLONE/.git/index" ] \
+   && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && grep -q "^run .* --name hive-clone-[0-9]*-[0-9]* --network hive-inner --label hive.role=clone " "$STUB_DIR/calls" \
+   && grep -q "^rm -f hive-clone-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && printf "%s\n" "$OUT" | grep -qx "LOCAL clone $CLONE"'
+# A half-made folder, beside the clone's place (a clone stopped as it was made, its launcher killed with no trap run) or
+# at it (an older launcher's clone stopped in place, with no index): never used, never removed by the launcher; one line
+# says plainly that the user removes it. An empty folder left beside: taken away, and the clone made.
+rm -rf "$CLONE"; mkdir -p "$HOME/.hive/work/alice/+toy.cloning/.git" && echo x > "$HOME/.hive/work/alice/+toy.cloning/.git/HEAD"
+launch clone --project Bee-ruche/toy --login alice
+check "refused: a clone that did not finish beside the clone's place, said plainly, left as it is" eval \
+  'refused 2 "a clone that did not finish is at $HOME/.hive/work/alice/+toy.cloning (a clone stopped as it was made): remove $HOME/.hive/work/alice/+toy.cloning yourself, then paste the line again" \
+   && ! ran clone && [ -f "$HOME/.hive/work/alice/+toy.cloning/.git/HEAD" ] && [ ! -e "$CLONE" ]'
+rm -rf "$HOME/.hive/work/alice/+toy.cloning" && mkdir -p "$HOME/.hive/work/alice/+toy.cloning"
+launch clone --project Bee-ruche/toy --login alice
+check "an empty folder left beside the clone's place: taken away, and the clone made" eval \
+  '[ "$CODE" -eq 0 ] && [ -f "$CLONE/.git/index" ] && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ]'
+rm -rf "$CLONE" && mkdir -p "$CLONE/.git" && echo x > "$CLONE/.git/HEAD"
+launch clone --project Bee-ruche/toy --login alice
+check "refused: the clone's place holding a clone with no index, said plainly, left as it is" eval \
+  'refused 2 "$CLONE already holds files, but no finished clone (a clone stopped as it was made, or files put there): remove $CLONE yourself, then paste the line again" \
+   && ! ran clone && [ -f "$CLONE/.git/HEAD" ]'
+rm -rf "$CLONE" && mkdir -p "$T/clone-elsewhere" && ln -s "$T/clone-elsewhere" "$CLONE"
+launch clone --project Bee-ruche/toy --login alice
+check "refused: the clone's place a link, nothing cloned through it" eval \
+  'refused 2 "the clone'"'"'s place ($CLONE) is a link" && ! ran clone && [ -z "$(ls -A "$T/clone-elsewhere")" ]'
+rm -f "$CLONE"
+# The launcher stopped while it clones (TERM, as an assistant's tool ends a command): the clone's container removed by
+# its name as it leaves, then the folder it cloned into; nothing at the clone's place.
+rm -rf "$CLONE" "$STUB_DIR/in-clone"; : > "$STUB_DIR/calls"
+(cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_CLONE_SLEEP=40 bash "$LAUNCHER" clone --project Bee-ruche/toy --login alice < /dev/null > /dev/null 2>&1) &
+clone_pid=$!
+for i in $(seq 150); do [ -s "$STUB_DIR/in-clone" ] && break; sleep 0.2; done
+[ ! -s "$STUB_DIR/in-clone" ] || kill -TERM "$clone_pid"
+for i in $(seq 50); do kill -0 "$clone_pid" 2>/dev/null || break; sleep 0.2; done
+[ ! -s "$STUB_DIR/in-clone" ] || kill -9 "$(cat "$STUB_DIR/in-clone")" 2>/dev/null
+wait "$clone_pid"
+check "the launcher stopped while it clones: the clone's container removed by its name, then the folder it cloned into" eval \
+  '[ -s "$STUB_DIR/in-clone" ] && grep -q "^rm -f hive-clone-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && [ ! -e "$CLONE" ]'
 # The fork's size: past 2 GiB as GitHub's API gives it (its own, or its parent's, the largest), not cloned; a fork the API
 # does not know, or an API that does not say, nothing cloned either; through gh, signed in, where git's credential is not
 # GitHub's.

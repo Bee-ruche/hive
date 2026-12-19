@@ -370,10 +370,10 @@ fi
   || die "--trusted: the project the user's own line names, owner/name, exactly as --project gives it ($PROJECT)"
 
 # go: a task's first commands in one, for an assistant that asks its owner before each command (the worker's guide,
-# "On a machine, through Docker"): check, then the clone made if there is none, refresh, setup and next, each run as
-# this launcher runs it alone, its lines passed through, the login check's own LOCAL login line gives. It stops at
-# the first that does not end well, with that command's code. It pushes nothing: ready, start, submit, release and
-# duty stay commands of their own. --needs-accepted, given, goes to next alone.
+# "On a machine, through Docker"): check, then the clone made if there is no finished one (its index: local.sh clone),
+# refresh, setup and next, each run as this launcher runs it alone, its lines passed through, the login check's own
+# LOCAL login line gives. It stops at the first that does not end well, with that command's code. It pushes nothing:
+# ready, start, submit, release and duty stay commands of their own. --needs-accepted, given, goes to next alone.
 if [ "$COMMAND" = go ]; then
   # The digest is held to its shape before anything runs (next would refuse it, but only after the clone and setup).
   if [ -n "$NEEDS_ACCEPTED" ] && ! [[ $NEEDS_ACCEPTED =~ ^[0-9a-f]{64}$ ]]; then die "--needs-accepted: the digest of the project's needs the user accepted, as local.sh needs printed it"; fi
@@ -399,7 +399,7 @@ if [ "$COMMAND" = go ]; then
   { [ -n "$clone" ] && [[ $login =~ $LOGIN_RE ]]; } || die "check did not say whose the clone is and where: run local.sh check alone"
   who=(--project "$PROJECT" --login "$login")
   [ -z "$FORK" ] || who+=(--fork "$FORK")
-  if [ ! -d "$clone/.git" ]; then "${self[@]}" clone "${who[@]}" || exit $?; fi
+  if [ ! -f "$clone/.git/index" ]; then "${self[@]}" clone "${who[@]}" || exit $?; fi
   "${self[@]}" refresh --project "$PROJECT" || exit $?
   # setup's NOTE (the fork holds an agent's settings at its root) is a stop the guide gives: next does not follow it.
   said=$("${self[@]}" hive setup "${who[@]}")
@@ -600,6 +600,7 @@ SANDBOX_DISK="" DISK_FILE="" OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE="" CODE_
 BUILDER_LOCKED=""  # (the lock all projects share over their builder: builder_lock)
 DISK_WATCHER=""  # (the container Docker's disk is read through while a project's image is built: docker_free)
 WEIGHT_ANSWER=""  # (fork_weight's temporary, removed whatever happens)
+CLONER="" CLONING=""  # (the clone's container, and the folder it clones into: local.sh clone)
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
 leave() {
   # The tip's files named as an agent's instructions, put back for a command that then ended before they were set aside
@@ -611,7 +612,7 @@ leave() {
   # clone once it is listed; if it will not go, the clone is not listed, the mark stays, and one line says so.
   # (Its watchdog first, so that nothing of this run is left sleeping; its client, if it still waits, once it is gone.)
   # (The fence of its output closed then, its client ended if it still waits, before any line of the launcher's.)
-  local unremoved=""
+  local unremoved="" listed
   [ -z "$SANDBOX_DOG" ] || stop_sandbox_dog
   [ -z "$SANDBOX_DISK" ] || stop_disk_watch
   if [ -n "$SANDBOXING" ]; then
@@ -640,6 +641,13 @@ leave() {
   [ -z "$EMPTY_ON_EXIT" ] || empty_slot
   [ -z "$GATE_UP" ] || "$DOCKER" rm -f "$EGRESS" >/dev/null 2>&1
   [ -z "$FETCHER" ] || "$DOCKER" rm -f "$FETCHER" >/dev/null 2>&1
+  # (A clone stopped as it was made: its container removed, then the folder it cloned into, once Docker lists that
+  # container no more; one Docker does not say is gone leaves the folder, which the next clone names.)
+  if [ -n "$CLONER" ]; then
+    "$DOCKER" rm -f "$CLONER" >/dev/null 2>&1
+    listed=$(docker_said ps -aq --no-trunc --filter "name=^/$CLONER\$") && [ -z "$listed" ] || CLONING=""
+  fi
+  [ -z "$CLONING" ] || rm -rf "$CLONING"
   [ -z "$LISTED" ] || rm -f "$LISTED" "$LISTED.tip"
   [ -z "$SAID" ] || rm -f "$SAID"
   [ -z "$LOCKED" ] || rm -rf "$LOCK"
@@ -2644,26 +2652,52 @@ case "$COMMAND" in
     say "LOCAL state $STATE"
     ;;
   clone)
-    if [ -e "$CLONE" ] && [ -n "$(ls -A "$CLONE" 2>/dev/null)" ]; then die "$CLONE already holds files: the clone is made once, into an empty folder"; fi
+    # The clone is made in a folder of its own beside the clone's place, ~/.hive/work/<login>/+<fork>.cloning (a name no
+    # repository takes), by a container of a name of its own, and renamed into place once it is whole: a clone stopped
+    # as it is made leaves nothing at the clone's place. As the launcher leaves, that container is removed, then that
+    # folder (CLONER, CLONING). A finished clone holds its index (git writes it last). A half-made folder found, at the
+    # clone's place or beside it (a launcher killed with no trap run, or an older launcher's clone stopped), is the
+    # user's to remove: one line says so.
+    [ ! -L "$CLONE" ] || die "the clone's place ($CLONE) is a link: the clone is put in a folder of its own there. Remove that link yourself, then paste the line again"
+    if [ -e "$CLONE" ] && [ -n "$(ls -A "$CLONE" 2>/dev/null)" ]; then
+      [ -f "$CLONE/.git/index" ] \
+        || die "$CLONE already holds files, but no finished clone (a clone stopped as it was made, or files put there): remove $CLONE yourself, then paste the line again"
+      die "$CLONE already holds files: the clone is made once, into an empty folder"
+    fi
+    cloning="$(dirname "$CLONE")/+$FORK.cloning"
+    if [ -e "$cloning" ] || [ -L "$cloning" ]; then
+      { [ -d "$cloning" ] && [ ! -L "$cloning" ] && rmdir "$cloning" 2>/dev/null; } \
+        || die "a clone that did not finish is at $cloning (a clone stopped as it was made): remove $cloning yourself, then paste the line again"
+    fi
     # The fork's size first, as GitHub's API gives it: one past CLONE_KB is not cloned. Then the clone, bounded in time
     # (CLONE_SECONDS) and on the disk that holds it, as a command in the sandbox is on the clone's (within, clone_free):
     # past either, the container's client is stopped, which stops its git.
     fork_weight
     [ "$FORK_KB" -le "$CLONE_KB" ] \
       || die "the fork $LOGIN/$FORK weighs $((FORK_KB / 1024)) MiB as GitHub's API gives its size, more than the $((CLONE_KB / 1048576)) GiB this launcher clones: the project cannot be worked this way. Tell the user"
-    mkdir -p "$CLONE" || die "no room under $HIVE"
+    mkdir -p "$cloning" || die "no room under $HIVE"
+    CLONING="$cloning"
     egress_up
-    watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
-    CLONE_SOURCE=$(below_hive "$CLONE" "the clone's folder") || exit 2
+    watch_clock_and_owner "$CLONING"  # (with no network, reading an owner and a clock: the places are checked after it)
+    CLONING_SOURCE=$(below_hive "$CLONING" "the clone's folder as it is made") || exit 2
+    CLONER="hive-clone-$$-$RANDOM"
     disk_past
-    WITHIN_DISK=clone_free GIT_MEMORY_KB="" within "$CLONE_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=clone \
-      --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work" "$IMAGE" \
+    WITHIN_DISK=clone_free GIT_MEMORY_KB="" within "$CLONE_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$CLONER" --network "$INNER" --label hive.role=clone \
+      --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp --mount "type=bind,source=$(host_path "$CLONING_SOURCE"),target=/work" "$IMAGE" \
       git -c core.hooksPath=/dev/null clone --quiet --no-recurse-submodules --template= "$FORK_URL" /work >/dev/null
     code=$?
     [ ! -s "$DISK_PAST" ] \
       || die "the clone of the fork took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds ~/.hive, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: the project cannot be worked this way. Tell the user"
     [ "$code" -eq 0 ] \
       || die "the fork could not be cloned from $FORK_URL (within $((CLONE_SECONDS / 60)) minutes at most): check that the fork exists under your account, then run the command again"
+    # (Its container gone, --rm, and its name too, before the clone is renamed into place: an empty folder there goes
+    # first, as a rename onto a folder would move the clone inside it.)
+    "$DOCKER" rm -f "$CLONER" >/dev/null 2>&1; CLONER=""
+    [ ! -L "$CLONE" ] || die "the clone's place ($CLONE) is a link: the clone is put in a folder of its own there. Remove that link yourself, then paste the line again"
+    [ ! -d "$CLONE" ] || rmdir "$CLONE" 2>/dev/null
+    mv "$CLONING" "$CLONE" 2>/dev/null && [ ! -e "$CLONE/${CLONING##*/}" ] \
+      || die "the clone could not be put in its place ($CLONE): run the command again; if it fails again, tell the user"
+    CLONING=""
     say "LOCAL clone $CLONE"
     ;;
   needs)
