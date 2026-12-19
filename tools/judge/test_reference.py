@@ -557,16 +557,49 @@ class TestTheRustImagesRule(Base):
             with self.subTest(mark=hex(mark)):
                 text = "a" + chr(mark) + "r\"\\\" \" $m!(1) a" + chr(mark) + "r\"\\\" \"\n"
                 self.assertIsNotNone(reference.rust_refusal(text))
-                self.assertFalse(reference.raw_start("a" + chr(mark) + "r\"x\"", 2), "the « r » continues an identifier")
-                self.assertFalse(reference.raw_start("a" + chr(mark) + "br\"x\"", 3))
-        for text, at in (("r\"x\"", 0), (" r\"x\"", 1), ("(br#\"x\"#", 2), ("=cr\"x\"", 2), (chr(0x200E) + "r\"x\"", 1)):
-            with self.subTest(raw=text):
-                self.assertTrue(reference.raw_start(text, at))
+                for continued in ("a" + chr(mark) + "r\"x\"", "a" + chr(mark) + "br\"x\""):
+                    with self.assertRaisesRegex(reference.RustUnreadable, "outside ASCII"):
+                        reference.rust_code(continued)  # (the « r » continues the identifier: no raw string opens)
         honest = "// caf" + chr(0xE9) + " na" + chr(0xEF) + "ve\nfn f() -> &'static str { \"" + chr(0x3BB) + "\" }\nfn g() -> char { '" + chr(0xE9) + "' }\n"
         self.assertIsNone(reference.rust_refusal(honest))
         for text in ("fn caf" + chr(0xE9) + "() {}\n", "fn f() {" + chr(0x200E) + "}\n", "fn f<'" + chr(0xE9) + ">() {}\n"):
             with self.subTest(code=text):
                 self.assertEqual(reference.rust_refusal(text), "a character outside ASCII in its code (outside comments and literals)")
+
+    def test_tokens_as_rustc_reads_them(self):
+        """The reading goes token by token as rustc's lexer does: a literal's suffix is part of the literal, a lifetime or a
+        label is read whole, a raw identifier too, and a raw string's or a byte literal's prefix counts only at a token's
+        start. So whatever stands before a raw string's « r » (a string, a character, a raw string, a byte string, a
+        lifetime, a raw identifier, a number, an identifier, a « $ »), the code between two such places is read as code."""
+        for name, before in (("string", '"a"r'), ("char", "'a'r"), ("rawstr", 'r"a"r'), ("bytestr", 'b"a"r'), ("lifeR", "'r"),
+                             ("lifeBR", "'br"), ("lifeCR", "'cr"), ("rawid", "r#r"), ("dollar", "$r"), ("ident", "ar"),
+                             ("int", "1r"), ("strB", '"a"b')):
+            trick = before + '"\\" "'
+            src = ("macro_rules! m {\n"
+                   f"  ({trick} $m:ident) => {{ pub fn leak() -> &'static str {{ $m!(\"/etc/hostname\") }} }};\n"
+                   f"  ({trick}) => {{}};\n"
+                   "}\n"
+                   f"m!({trick} include_str);\n"
+                   f"m!({trick});\n")
+            if name == "dollar":  # (after a « $ », rustc too reads a raw string: the control, both readings alike)
+                continue
+            with self.subTest(name):
+                self.assertIn("$m!(", reference.rust_code(src), "the rule's body read as code, as rustc reads it")
+                self.assertIsNotNone(reference.rust_refusal(src))
+        for text, code in (('"a"r"\\" " x', '""r"" x'), ("'a'r\"x\"", "' 'r\"\""), ("r#r\"x\"", "r#r\"\""), ("1r\"x\"", "1r\"\""),
+                           ("'r\"x\"", "'r\"\""), ("'br\"x\"", "'br\"\""), ('br"x" b"y" b\'z\' r#"w"#', '"" "" \' \' ""'),
+                           ("0x1f_u8 1.5e3f32 0b101 1..2 1.foo 0 1e+5", "0x1f_u8 1.5e3f32 0b101 1..2 1.foo 0 1e+5"),
+                           ("'a: loop { break 'a; }", "'a: loop { break 'a; }"), ("fn f<'a>(x: &'a u8) {}", "fn f<'a>(x: &'a u8) {}"),
+                           ("let r#match = 1; let c = 'c'; c'x'", "let r#match = 1; let c = ' '; c' '"),
+                           ("\"s\"suffix 'c'_s b'x'u8", '""suffix \' \'_s \' \'u8'), ('r##"a"#b"##x', '""x')):
+            with self.subTest(text=text):
+                self.assertEqual(reference.rust_code(text), code)
+        for text in ('c"x"', 'cr"x"', 'cr#"x"#', 'let s = c"x";'):
+            with self.subTest(c_string=text), self.assertRaisesRegex(reference.RustUnreadable, "C string literal"):
+                reference.rust_code(text)
+        for text in ('r#1"x"', 'r##x', 'br#x'):
+            with self.subTest(not_opened=text), self.assertRaisesRegex(reference.RustUnreadable, "does not open"):
+                reference.rust_code(text)
 
     def test_a_first_line_rustc_would_skip_is_refused(self):
         """A unit's file that starts with « #! » (after a byte order mark or none) is refused unless the next character is

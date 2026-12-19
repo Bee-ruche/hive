@@ -152,8 +152,9 @@ outcome (`reference.shared_with_skeleton`), so that the project's architect conf
 **The `rust` image's own rule.** In a project of the `rust` image, no file in the units' own language (`.rs`) is both under a
 skeleton path and under a reference path: the judge refuses to judge with one (a failure to judge, the project's to mend: `reference.shared_sources`), and
 `hive.py doctor` says WRONG on `judge`. And each `.rs` file of a candidate's unit is refused (`reference.units_own_rust`)
-when its code (read with its comments and its string and character literals left out, and each of Rust's white-space
-characters as a plain space: `reference.rust_code`) calls `include!`, `include_str!`, `include_bytes!`, `asm!`,
+when its code (read token by token as rustc's lexer reads it, a literal's suffix part of the literal, lifetimes, labels
+and raw identifiers whole, a literal's prefix only at a token's start; its comments and its literals left out, and each
+of Rust's white-space characters as a plain space: `reference.rust_code`) calls `include!`, `include_str!`, `include_bytes!`, `asm!`,
 `global_asm!` or `naked_asm!`, imports one of them with `use`, or calls a macro through a macro's fragment (`$name!`;
 `!=` is no call); holds the keyword `extern`, in any form; declares a module read from another file (`mod name;`, in any
 spelling); holds an attribute made from a macro's fragment (`#$name`, `#!$name`); or holds, inside an attribute (`#[…]`
@@ -164,8 +165,8 @@ strings included, and refuses there too: the word `extern`; `include!`, `include
 `export_name`, `link_name` or `link_section` inside `#[…]`. So a port that quotes the original's comments rewords them
 where they hold one of those (« external » for `extern`, say). Macro fragments and the words `path`, `link` and `used`
 count in code alone, and an identifier of one of those names (`fn include`) is no refusal. A file whose code cannot be read
-(a literal or a comment that does not close; a character literal with an escape is read to its closing apostrophe, on
-its own line) is refused, as is a file whose code, outside comments and literals, holds a character outside ASCII (a
+(a literal or a comment that does not open or close as rustc reads it) is refused, and so is one that holds a C string
+literal (`c"…"`, `cr"…"`, which editions do not all read the same way), as is a file whose code, outside comments and literals, holds a character outside ASCII (a
 port's identifiers are ASCII; its comments and strings may hold any), and so is a file whose first line starts with `#!` (after a byte order mark or none) and is no
 inner attribute `#![…]` (`#! [` with a space is refused too): rustc would skip that line as a shebang, and a unit
 needs none. A port is the unit's own Rust, never assembly, bytes read at compile time, a symbol named or
