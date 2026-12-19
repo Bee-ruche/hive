@@ -13,11 +13,11 @@
 #     docker.io package leaves out;
 #   - on Linux, python3 (the hive's tool runs there; elsewhere it runs in its own container);
 #   - the assistants (docs/architect.md, "Which assistants fit"): claude (Claude Code), whose version it asks (claude
-#     --version, which calls no model), and codex (Codex CLI), if either is on this PATH. The bee's session (step 3) needs an
-#     assistant with a file reader of its own that runs shell commands; the controller's session and its roles (step 4)
-#     run Claude Code itself, headless (claude -p, with Claude Code's own permission flags), whatever assistant the person
-#     talks to. What tools a session holds is not read here: what is on this PATH is. With --controller (the controller
-#     wanted), no claude is MISSING; without it, a NOTE.
+#     --version, which calls no model), and codex (Codex CLI), if either is on this PATH. The architect's session and the
+#     bee's (step 3) each need an assistant with a file reader of its own that runs shell commands; the controller's session
+#     and its roles (step 4) run Claude Code itself, headless (claude -p, with Claude Code's own permission flags), whatever
+#     assistant the person talks to. What tools a session holds is not read here: what is on this PATH is. With --controller
+#     (the controller wanted), no claude is MISSING; without it, a NOTE.
 # It reads no file of gh's or git's credentials: gh and git say what they hold. It may run in an AI's shell, read-only;
 # every fix it prints is the person's to type. tools/hive/test_hive.py (TestThePreflight) runs it with stand-ins.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
@@ -96,22 +96,23 @@ if [ "$system" = Linux ]; then
   else say MISSING "python3: install it (on Ubuntu: sudo apt install python3)"; fi
 fi
 
-# The assistants. The bee's session (step 3) needs one with a file reader of its own (it opens a file by its path, with no
-# shell command: docs/local.md, rule 4) that runs shell commands; the controller (step 4) runs Claude Code itself, headless.
+# The assistants. The architect's session and the bee's (step 3) each need one with a file reader of its own (it opens a file
+# by its path, with no shell command: docs/local.md, rule 4) that runs shell commands; the controller (step 4) runs Claude
+# Code itself, headless.
 if command -v claude > /dev/null 2>&1; then
   version="$(bounded 30 claude --version < /dev/null 2> /dev/null | head -n 1 | tr -d '\r\n' | LC_ALL=C tr -c ' -~' '?' | head -c 80)"
   if [ -n "$version" ]; then
-    say OK "claude (Claude Code) answers here ($version): it has a file reader and runs shell commands, as your bee's session (step 3) needs, and the controller (step 4) runs it headless (claude -p)"
+    say OK "claude (Claude Code) answers here ($version): it has a file reader and runs shell commands, as your AI's session and your bee's (step 3) need, and the controller (step 4) runs it headless (claude -p)"
   else
     say NOTE "claude is on this PATH and did not answer claude --version within 30 seconds: run it yourself, then this again"
   fi
 elif [ -n "$controller" ]; then
   say MISSING "claude (Claude Code) is not on this PATH, and the controller runs it headless (claude -p, with Claude Code's own permission flags), whatever assistant you talk to: install Claude Code with its official installer, sign it in once in your own terminal (claude auth login), then run this again"
 else
-  say NOTE "claude (Claude Code) is not on this PATH: your bee's session (step 3) needs an assistant with a file reader of its own that runs shell commands, and the controller (step 4) runs Claude Code headless (claude -p), whatever assistant you talk to. With another assistant alone (Codex CLI, say), install Claude Code and sign it in (claude auth login) for those two (docs/architect.md, \"Which assistants fit\")"
+  say NOTE "claude (Claude Code) is not on this PATH: your AI's session and your bee's (step 3) each need an assistant with a file reader of its own that runs shell commands, and the controller (step 4) runs Claude Code headless (claude -p), whatever assistant you talk to. With another assistant alone (Codex CLI, say), install Claude Code and sign it in (claude auth login), for all three (docs/architect.md, \"Which assistants fit\")"
 fi
 if command -v codex > /dev/null 2>&1; then
-  say NOTE "codex (Codex CLI) is on this PATH: it can be the assistant you talk to here; as your bee it needs a file reader of its own, which the bee's card asks (docs/local.md, rule 4: a simulated trial of 18 December 2026 found none in Codex CLI, and its bee stopped there), and the controller runs claude -p alone"
+  say NOTE "codex (Codex CLI) is on this PATH: your AI's session and your bee's each need a file reader of its own, which the bee's card asks (docs/local.md, rule 4: a simulated trial of 18 December 2026 found none in Codex CLI, and its bee stopped there), and the controller runs claude -p alone: Claude Code serves the three"
 fi
 if [ "$missing" -gt 0 ]; then
   echo "In this order on a new machine: gh auth login --scopes workflow; gh auth setup-git; then push the published branch first (docs/architect.md, \"What you need\")."

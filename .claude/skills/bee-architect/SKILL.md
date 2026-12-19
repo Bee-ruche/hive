@@ -284,12 +284,13 @@ bee's card forbids reading its clone through the shell, and a bee with no file r
 both. **The controller (step 4) runs Claude Code itself**, headless, whatever assistant the person talks to: its
 session and its roles are `claude -p`, with Claude Code's own permission flags (`docs/controller.md`, "The roles"), and
 no other assistant runs them yet. Say it at step 1, in plain words, before any choice, with what `preflight.sh` read
-of this machine. Where the person has Codex CLI alone, or another assistant with no file reader, say what follows: they
-may talk to it here, as the architect's AI; their bee's session and the controller need Claude Code, installed with its
-official installer and signed in once by them, in their own terminal, with their own Claude account (`claude auth
-login`), and until then the path stops at step 3's bee. Never install it or sign it in for them, and never use an
-assistant you find on the machine without saying so (the same trial: the AI ran the controller with a Claude Code it
-found, unsaid).
+of this machine. Where the person has Codex CLI alone, or another assistant with no file reader, say what follows: the
+three sessions, this one, the bee's and the controller's, need Claude Code, installed with its official installer and
+signed in once by them, in their own terminal, with their own Claude account (`claude auth login`). Where this very
+session's assistant has no file reader of its own, say so at step 1, before any work, and go no further: the person
+gives the same line to an assistant that has one, in a new session. Never install it or sign it in for them, and never
+use an assistant you find on the machine without saying so (the same trial: the AI ran the controller with a Claude
+Code it found, unsaid).
 
 **Announced at step 1: opening ends the owner's own bee.** Where the repository is, or will be, in the architect's
 personal account, they work as the project's first bee from its branches `hive-own/…` (section 4, "Where the repository

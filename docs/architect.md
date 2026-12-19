@@ -61,10 +61,11 @@ that opens a file by its full path, with no shell command) and must run shell co
 its clone through the shell, and a bee with no file reader stops before it asks for a task ([local.md](local.md), rule
 4). Claude Code has both. The controller (step 4) runs Claude Code itself, headless (`claude -p`, with Claude Code's own
 permission flags), whatever assistant you talk to: no other runs its session and its roles yet. With Codex CLI alone
-(a simulated trial of 18 December 2026: as the bee, it had no file reader and stopped), you can talk to it here; your
-bee's session and the controller then need Claude Code, installed with its official installer and signed in once by
-you, in your own terminal (`claude auth login`, with your own Claude account). `preflight.sh` says what your machine
-holds (`claude`, `codex`), and with `--controller`, a missing `claude` is a MISSING line.
+(a simulated trial of 18 December 2026: as the bee, it had no file reader and stopped), install Claude Code with its
+official installer, sign it in once in your own terminal (`claude auth login`, with your own Claude account), and give
+it the line of "With your own AI", below: it serves all three, your AI's session, your bee's and the controller.
+`preflight.sh` says what your machine holds (`claude`, `codex`), and with `--controller`, a missing `claude` is a
+MISSING line.
 
 On a new machine, in this order:
 1. `gh auth login --scopes workflow`: every pin changes `.github/workflows/`, which GitHub refuses to a token without

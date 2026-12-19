@@ -20659,7 +20659,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
         for said in ("**Announced at step 1: which assistants fit.**", "a file reader of its own, a tool that opens a file by its full path with no "
                      "shell command, that also runs shell commands", "**The controller (step 4) runs Claude Code itself**",
                      "its session and its roles are `claude -p`, with Claude Code's own permission flags",
-                     "their bee's session and the controller need Claude Code", "never use an assistant you find on the machine without saying so",
+                     "three sessions, this one, the bee's and the controller's, need Claude Code", "never use an assistant you find on the machine without saying so",
+                     "Where this very session's assistant has no file reader of its own, say so at step 1, before any work, and go no further",
                      "Four things are said in it whatever its length", "with `--controller`, once the person means to run the controller, a missing "
                      "`claude` is MISSING", "`bash ~/.hive/architect/tools/hive/preflight.sh --controller` says MISSING where `claude` is not here"):
             self.assertIn(said, guide)
@@ -41618,8 +41619,8 @@ class TestThePreflight(unittest.TestCase):
         self.assertIn("OK git pushes to github.com through gh", lines)
         self.assertIn("OK Docker answers without sudo", lines)
         self.assertIn("OK Docker's buildx component answers", lines)
-        self.assertIn("OK claude (Claude Code) answers here (2.1.346 (Claude Code)): it has a file reader and runs shell commands, as your bee's "
-                      "session (step 3) needs, and the controller (step 4) runs it headless (claude -p)", lines)
+        self.assertIn("OK claude (Claude Code) answers here (2.1.346 (Claude Code)): it has a file reader and runs shell commands, as your AI's "
+                      "session and your bee's (step 3) need, and the controller (step 4) runs it headless (claude -p)", lines)
         self.assertEqual(self.run_it(args=("--controller",))[0], 0)
 
     def test_the_assistants_said_plainly_and_claude_needed_for_the_controller(self):
@@ -41629,18 +41630,18 @@ class TestThePreflight(unittest.TestCase):
         controller is wanted (--controller); codex found is said with what it cannot be."""
         code, lines = self.run_it(missing=("claude",))
         self.assertEqual(code, 0, lines)
-        self.assertIn("NOTE claude (Claude Code) is not on this PATH: your bee's session (step 3) needs an assistant with a file reader of its own "
-                      "that runs shell commands, and the controller (step 4) runs Claude Code headless (claude -p), whatever assistant you talk to. "
-                      "With another assistant alone (Codex CLI, say), install Claude Code and sign it in (claude auth login) for those two "
-                      "(docs/architect.md, \"Which assistants fit\")", lines)
+        self.assertIn("NOTE claude (Claude Code) is not on this PATH: your AI's session and your bee's (step 3) each need an assistant with a file "
+                      "reader of its own that runs shell commands, and the controller (step 4) runs Claude Code headless (claude -p), whatever "
+                      "assistant you talk to. With another assistant alone (Codex CLI, say), install Claude Code and sign it in (claude auth login), "
+                      "for all three (docs/architect.md, \"Which assistants fit\")", lines)
         code, lines = self.run_it(missing=("claude",), args=("--controller",))
         self.assertEqual(code, 1, lines)
         self.assertTrue([line for line in lines if line.startswith("MISSING claude (Claude Code) is not on this PATH, and the controller runs it "
                                                                    "headless (claude -p, with Claude Code's own permission flags)")], lines)
         code, lines = self.run_it(missing=("claude",), codex=True)
         self.assertEqual(code, 0, lines)
-        self.assertTrue([line for line in lines if line.startswith("NOTE codex (Codex CLI) is on this PATH: it can be the assistant you talk to here; "
-                                                                   "as your bee it needs a file reader of its own")], lines)
+        self.assertTrue([line for line in lines if line.startswith("NOTE codex (Codex CLI) is on this PATH: your AI's session and your bee's "
+                                                                   "each need a file reader of its own")], lines)
         for args in (("--controler",), ("--controller", "x")):
             with self.subTest(args=args):
                 folder = Path(tempfile.mkdtemp(prefix="preflight-"))
