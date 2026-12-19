@@ -642,8 +642,8 @@ hive release --project <PROJECT> --state ~/.hive/state/<PROJECT> --login <LOGIN>
 the code and the signals you chose: nothing you write), pushes it to the fork's branch `hive/release/<id>`, and prints
 `RELEASED <commit>`, then `THEN: …`. Stop there. The hive ends the deal at its next run; the account then waits the
 project's first wait (two hours unless the project says otherwise), as after a candidate the judge refused, whatever
-signals the release carries; past three releases and deals run out in seven days (a `cannot_run` release not
-counted), that wait doubles, up to seven days, until an accepted task. The task counts as one it held in vain. Given back as out of reach,
+signals the release carries; past three releases and deals run out in seven days (a `cannot_run` release among
+them), that wait doubles, up to seven days, until an accepted task. The task counts as one it held in vain. Given back as out of reach,
 the task is never dealt to your account again, even when it is the last one left. The ledger's line says the
 task was given back and why, in one code and its signals: say nothing more, there or anywhere, of what your try
 showed. When the wait is over, `next` says `ASK`.
@@ -725,7 +725,7 @@ message only (never in a commit's message, the fork, an issue or any other publi
   ordinary « out of reach »).
 
 Stopping honestly is the right thing to do, and it has a price worth knowing. A deal given back costs the account
-the project's first wait (two hours); past three deals given back (but for `cannot_run`) or left to run out, counted
+the project's first wait (two hours); past three deals given back (`cannot_run` included) or left to run out, counted
 together since your last accepted task and over the seven days up to the release, the wait after each one more you give back doubles. A deal left to run out by itself (the project's hive
 does not read a deal given back yet, or a probe back, a branch of the fork was in the way, or the deal's time and grace were up before you could give it back) holds the account
 until its end and its grace, and then the account waits two hours the first time, then four, then

@@ -90,8 +90,8 @@ The rules that keep the ledger's history true:
   the tree of cuts, each task under the one it was cut from, what each task waits for, and how each stands (open,
   dealt, done, closed); a branch whose tasks are all done or closed is one row, and on a large map the rows that lead to
   a task left to do come first. A task that needs a closed one is counted: it will wait for ever. Tasks with no links
-  are one flat list, those left to do first. Beside it, the tasks that need attention: the alarms (tasks on which a
-  member saw the project ask for something else), the stuck ones, the others refused or run out twice or more
+  are one flat list, those left to do first. Beside it, the tasks that need attention: the alarms (tasks on which two
+  established members saw the project ask for something else), the stuck ones, the others refused or run out twice or more
   (refusals by reason), the codes members reported ("Signals"), the runs spent without an answer by kind, and whether
   the project starves. Numbers, codes and task ids, from the tally and what `health` adds up of it.
 
@@ -183,7 +183,11 @@ below.
 - **Stuck**: a deal given back as out of reach by a member with an acceptance before it counts as a deal left to run
   out does ("The loop"). A member gives a task back once at most, since it is never dealt that task again (below):
   the tally counts each member once on a task, and each release out of reach counts, as a refusal or a deal run out does, toward the
-  three distinct members with an earlier acceptance whose failures make it stuck. On a project with fewer than three such members no task
+  three distinct members with an earlier acceptance whose failures make it stuck. The deterministic cutter closes a stuck task, and
+  halves its goal, only when the judge examined and refused a candidate of one of them at least on it (the tally's
+  `judged_failures`): a task stuck by releases and deals left to run out alone is listed in `for_the_cutter` (`because`
+  `unjudged`), open and untouched, at every cut while it stays open, for the AI cutter or the architect to read as they read
+  a task released by all ("The deterministic cutter", 1). On a project with fewer than three such members no task
   is ever stuck, and `released_by_all` (below) is the flag. One given back because a machine cannot run the sandbox says nothing of the task, and
   counts for nothing there: many of them say the project's sandbox is hard to run, which is for the architect.
 - **How to read it.** A release is its member's word: the hive checks nothing of the try, nor whether there was one,
@@ -208,7 +212,8 @@ below.
   from those that do, one family of cases at a time, one clock or one scene at a time, the first step that differs
   before the ones after it. Each rung's goal is on the figures of its own stretch or cases, which the judge keeps by
   case where the project lists them ([practices.md](practices.md), P27).
-- **What the rules already did.** A stuck task whose goal is on figures the project floors is cut again by rule ("The
+- **What the rules already did.** A stuck task whose goal is on figures the project floors, and on which the judge
+  refused a candidate of an established member at least, is cut again by rule ("The
   deterministic cutter", 1), each condition halved, on the same figures, while they stay above their floors; one given back with `goal_beyond` stays
   with that halving, since `goal_beyond` is none of the codes C1 reads. Where those figures move only with the whole
   work, the halved task is out of reach too: the AI cutter reports it to the architect, who closes it if it is not
@@ -271,9 +276,12 @@ and the ledger's outcomes: a signal is its member's word, said at no cost beyond
   members alone: `headroom` (tasks accepted with `more_gain`), `disagreements` (per task, the members with a candidate
   the judge examined and refused, `judge_refused`, that their own check passed: read per judge kind, since a reference judge
   draws its cases when it judges and a relay worker cannot measure on the judge's data), `alarms` (tasks left to do on
-  which a member saw the project ask for something other than the task) and `calibration` (`felt` and `effort` by
-  size, and the verdicts by `confidence`); and `signalled`, the tasks C1 closed for the AI cutter from which no task
-  has been cut yet. In `signals`, each account counts once per task and code; `disagreements` counts, per task, the
+  which two distinct established members at least saw the project ask for something other than the task,
+  `off_task_request`: one account's word, which carries no text, raises none, and stays counted in the task's
+  `signals`) and `calibration` (`felt` and `effort` by
+  size, and the verdicts by `confidence`); and `signalled`, the stuck tasks most of whose failures are such
+  signalled releases, from which no task has been cut yet: those C1 closed for the AI cutter, and those the cut left
+  open because no refusal the judge gave counts among their failures (`unjudged`). In `signals`, each account counts once per task and code; `disagreements` counts, per task, the
   distinct established members whose check passed where the judge refused (`disagreed_by`, the distinct members on every
   task; `doubted_by`, the same members and those on whose candidate the judge failed, each once, which the forecast's
   `judge_doubt` counts), and `calibration`, the distinct established members who said each value (by size, and by verdict for
@@ -414,6 +422,16 @@ within `cutter.changes` lines added or closed:
    figures the project floors (`cutter.floors`): each such condition asks half as much, never less than its floor;
    the proof it holds stays, so that a candidate that changes nothing still meets none of it. The new task names
    the old one as its `parent`, and its context says what was lowered, after the architect's own words.
+   **Only on what the judge measured**: the rules close a stuck task, and halve its goal, only when the judge
+   examined and refused a candidate on it of one at least of the established members whose failures make it stuck
+   (the tally's `judged_failures`: `judge_refused`, `goal_not_met`, `requirement_not_met`, after that member's first
+   acceptance). A task stuck by releases and deals left to run out alone (a release is its member's word, and a deal
+   run out holds no try the judge measured) is neither closed nor cut again by rule, C1 below included: it is listed for the
+   AI cutter or the architect (`for_the_cutter`, `unjudged`, with `signals`: how many established members said each
+   code on the task), open and untouched, at every cut while it stays open, and waits (`dealt`) while it is dealt.
+   An unattended AI cutter acts on it as on a `signalled` one (the cutter's guide): it closes it and cuts it again
+   smaller, or clearer, or leaves it open and says why in its report; one whose failures are mostly signalled
+   releases is in the tally's `signalled` too, open.
    A task whose goal is « correct », or already at its floor, is closed and left to the AI cutter (`for_the_cutter`);
    so is one whose lower copy the gate would refuse as a new line (`gate`: its words, which the copy keeps, hold a
    link or a control, say), or when no id is left (`ids_exhausted`: the project's ids reached its `-9999`).
@@ -422,7 +440,8 @@ within `cutter.changes` lines added or closed:
    `signalled`, with how many established members said each such code, and never cut again with a lower goal by rule,
    since halving a goal mends no task that is unclear, too large, another's, or that needs something first. Such a
    task has no rule left to cut it: the AI cutter takes it first, in that cycle from `for_the_cutter` and later from
-   the tally's `signalled` (closed by C1, no task cut from it yet), and the page and `health` show it to the architect.
+   the tally's `signalled` (closed by C1, or left open as `unjudged`, no task cut from it yet), and the page and
+   `health` show it to the architect.
    A judge that measures the whole program is not split by function: a smaller part of a file is not a smaller
    task when the figure is the program's. Asking less of the same part is.
 2. **The backlog's tasks are published** as said above, each once its parent is closed or done, its files are on the
@@ -528,7 +547,8 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
   - `more_guardians`: the active members reach four fifths of what the guardians cover;
   - `raise_most_active`: the active members reach four fifths of `members.most_active`. Where both bounds are set, only
     the one that binds is named, or both where they are equal: raising the other alone changes nothing;
-  - `stuck_tasks`: stuck tasks, or tasks C1 closed, have no rule left to cut them again;
+  - `stuck_tasks`: stuck tasks, or tasks left to the cutter for what members signalled: no rule cuts them again but
+    the halving of a floored goal the judge refused a candidate on;
   - `judge_doubt`: two or more, counting the established members whose own check passed where the judge refused, or on
     whose candidate the judge failed (its errors of kind `judge`): each member once, either way and on however many
     tasks, so that one account alone never raises it (the tally's `doubted_by`).

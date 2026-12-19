@@ -1291,6 +1291,60 @@ class TestIntegration(Base):
         seen = self.one(self.w.run(judge_by_content))
         self.assertEqual((seen["sha"], seen["result"]), (other, "accepted"), "other work is judged as any")
 
+    def test_refused_work_is_held_on_the_task_cut_again_from_its_own_at_no_wait_and_stays_its_authors(self):
+        """What a candidate the judge examined and refused made of its task's files is held on its task's family: on the
+        task cut again from its own with a lower goal (closed, and a child naming it as its parent), another member's
+        candidate that makes the files the same is refused (« copied_family »), before the judge and at no wait, as one
+        the member may have made unaided; its author's own is judged, and accepted where it meets the lower goal."""
+        def judge(*a):  # (between the two goals: 1.2 %, proved)
+            return {**judge_by_content(*a), "report": {"gain": 0.012, "sure_gain": 1, "outputs_compared": 12}}
+
+        work = LIB + "/* alice's idea */\n"
+        self.alice.submit("toy-0004", content=work)  # its goal: a gain of 2 %
+        self.assertEqual(self.one(self.w.run(judge))["reason"], "goal_not_met")
+        line, = self.w.events()
+        child = {**TASKS[3], "id": "toy-0009", "parent": "toy-0004", "goal": {**PROVED_GAIN, "min": 0.01}}
+        self.w.tasks_file.write_text("".join(json.dumps({**t, "closed": True} if t["id"] == "toy-0004" else t) + "\n" for t in [*TASKS, child]))
+        judge_by_content.seen.clear()
+        bob = self.w.fork("bob", 102)
+        copy = bob.fresh("hive/submit/toy-0009").submit("toy-0009", content=work)
+        seen = self.one(self.w.run(judge))
+        self.assertEqual((seen["sha"], seen["result"], seen["reason"], seen["judged"]), (copy, "refused", "copied_family", False))
+        self.assertEqual((judge_by_content.seen, self.w.events()[-1]["changes"]), ([], line["changes"]), "no judgement spent on it: the same work")
+        config, _, ledger = self.w.load()
+        self.assertEqual((ledger.standing(102, hive.now(), config), ledger.held_in_vain(102)), ((2, None, 1), {"toy-0009"}),
+                         "no wait; still a deal of the day, held in vain")
+        self.assertIn("copied_family", hive.NO_WAIT_REASONS)
+        mine = self.alice.fresh("again").submit("toy-0009", content=work)
+        seen = self.one(self.w.run(judge))
+        self.assertEqual((seen["sha"], seen["result"], seen["judged"]), (mine, "accepted", True), "its author's own work, on the lower goal")
+        self.assertEqual((self.w.events()[-1]["member"], self.w.events()[-1]["changes"]), ("alice", line["changes"]), "credited to its author")
+
+    def test_the_same_work_on_a_task_of_another_family_is_judged_as_any(self):
+        """Work the judge refused on one task holds nothing against the same bytes sent for a task outside its family, one
+        that only shares its files: two members may well make the same obvious change. Judged, and accepted here."""
+        def judge(*a):
+            return {**judge_by_content(*a), "report": {"gain": 0.012, "sure_gain": 1, "outputs_compared": 12}}
+
+        work = LIB + "/* the obvious change */\n"
+        self.alice.submit("toy-0004", content=work)
+        self.assertEqual(self.one(self.w.run(judge))["reason"], "goal_not_met")
+        same = self.w.fork("bob", 102).submit("toy-0001", content=work)  # (lib.c too, and no parent of either)
+        seen = self.one(self.w.run(judge))
+        self.assertEqual((seen["sha"], seen["result"], seen["judged"]), (same, "accepted", True))
+        self.assertEqual(self.w.events()[-1]["changes"], self.w.events()[0]["changes"], "the same work")
+
+    def test_a_tasks_family_is_what_it_was_cut_from_and_what_was_cut_from_it(self):
+        tasks = {"a": {}, "b": {"parent": "a"}, "c": {"parent": "b"}, "d": {"parent": "a"}, "e": {"parent": "c"}, "f": {}}
+        self.assertEqual([hive.task_family(tasks, t) for t in ("c", "a", "f", "d")],
+                         [{"a", "b", "c", "e"}, {"a", "b", "c", "d", "e"}, {"f"}, {"a", "d"}], "ancestors and descendants, never a sibling")
+        known = ({"x": [("a", 7, False)], "y": [("b", 7, True), ("b", 9, True)]}, {"z"})
+        self.assertEqual([hive.copy_refusal(known, changes, member, task, hive.task_family(tasks, task)) for changes, member, task in
+                          (("x", 8, "a"), ("x", 7, "a"), ("x", 8, "c"), ("x", 8, "f"), ("y", 8, "b"), ("y", 8, "c"), ("y", 9, "c"),
+                           ("y", 7, "c"), ("z", 7, "f"), (None, 8, "a"))],
+                         ["copied", None, "copied_family", None, None, "copied_family", "copied_family", None, "copied", None],
+                         "the same task, its family, nothing else; the same answer twice is no copy on the probe; its author, the first to send it, never")
+
     def test_the_same_work_as_a_candidate_refused_before_the_judge_is_no_copy(self):
         """A candidate refused before the judge examined it (here a stray path beside the task's file) was never judged:
         another member's candidate that makes the task's files the same is judged as any, never « copied »."""
@@ -4761,8 +4815,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
     """What the runs remember of the forks between them (the state's forks.json): a fork found heavy, or with too many
     new branches, is not fetched again until its branches change or its time comes; a fork found costly too often is
     read last, whatever it pushes; a fetch that failed is the fork's doing only in a run where another fetch ended
-    well, and one that ran out of time is never held against anybody; the forks are read in tiers, each within its
-    share of the time, two forks of an account at most; the accounts asked about in a run are bounded, and asked only
+    well, and one that ran out of time only once it did so SLOW_RUNS runs in a row, in such a run; the forks are read
+    in tiers, each within its share of the time, two forks of an account at most; the accounts asked about in a run are bounded, and asked only
     for a fork with a new tip; the state's memory is bounded and survives a list cut short; the project's own history
     is walked once; and the plan keeps to one deadline."""
 
@@ -4889,8 +4943,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         self.assertEqual((line["task"], line["member_id"], line["fault"]), ("toy-0001", 101, True), "a day on: freed, at no cost")
 
     def test_a_fetch_that_runs_out_of_time_is_its_own_verdict_and_is_given_more_time(self):
-        """A fetch that does not end within its time may be a large push, or a slow GitHub: never held against anybody
-        (not read, at no cost), and fetched again at the next run with twice the time, FETCH_SECONDS at most, whatever
+        """A fetch that does not end within its time may be a large push, or a slow GitHub: not held against anybody at
+        once (not read, at no cost), and fetched again at the next run with twice the time, FETCH_SECONDS at most, whatever
         the fork pushed meanwhile; a fork that holds a live deal has FETCH_SECONDS at once. It counts toward being read
         last only once the fetch had the whole of FETCH_SECONDS to itself (whatever its listing took), and in a run where
         another fork's fetch ended well."""
@@ -4923,6 +4977,73 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                           hive.fetch_seconds({"why": "heavy", "times": 5}, 3), hive.fetch_seconds(None, 0)], [30, 60, 90, 30, 90])
         with mock.patch.object(hive, "FETCH_SECONDS", 0):  # (git's own fetch, stopped by its time: « slow », never « failed »)
             self.assertEqual(hive.fetch_bounded(self.w.harvest, str(self.alice.bare), ["+refs/heads/main:refs/hive/in/9/0"], 8 << 20, True), "slow")
+
+    def test_a_fork_found_slow_runs_in_a_row_counts_as_read_where_another_fetch_ends_well(self):
+        """A fork whose fetch runs out of its time SLOW_RUNS runs in a row, whatever it pushed meanwhile, the last with
+        the whole of FETCH_SECONDS, counts as read in a run where another fork's fetch ended well, holding nothing at
+        that run: it stays « slow », and is fetched again at the next run. Before that, or in a run where no other fetch
+        ended well, it is not read, at no cost."""
+        self.alice.submit("toy-0001")
+        bob, state, seconds, made = self.w.fork("bob", 102), hive.empty_forks(), [], [0]
+
+        def bob_pushes():  # (a commit the hive's clone lacks: his fetch ends well)
+            made[0] += 1
+            bob.write("src/b.c", f"int b{made[0]};\n").commit().marker("toy-0002", deal=False).push()
+
+        self.assertEqual(hive.SLOW_RUNS, 3)
+        with self.failing(self.alice, verdict="slow", seconds=seconds):
+            for times in (1, 2, 3):
+                bob_pushes()
+                self.assertEqual(self.discovered(state, first={101: 0})[1], {101: times == 3, 102: True},
+                                 f"found slow {times} run(s) in a row, while bob's fetch ended well")
+                self.assertEqual((state["costly"]["1101"]["why"], state["costly"]["1101"]["times"]), ("slow", times))
+                self.alice.fresh(f"more{times}").write("src/m.c", f"int m{times};\n").commit().push(f"more{times}")  # (whatever it pushes)
+            self.assertEqual(self.discovered(state, first={101: 0})[1], {101: False, 102: True}, "a fourth, while no other fetch ended well: not read")
+            alone = {**hive.empty_forks(), "costly": {"1101": {**state["costly"]["1101"], "times": 7}}}
+            self.assertEqual(self.discovered(alone, first={101: 0})[1], {101: False, 102: True}, "however many runs found it so")
+            bob_pushes()
+            self.assertEqual(self.discovered(state, first={101: 0})[1], {101: True, 102: True})
+        self.assertEqual((seconds, state["costly"]["1101"]["why"]), ([hive.FETCH_SECONDS] * 6, "slow"), "each with the whole of FETCH_SECONDS: a deal's fork")
+
+    def test_a_deal_whose_fork_runs_out_of_time_while_another_fetch_ends_well_expires_at_the_slow_runs_th_run(self):
+        """The deal holder's fork runs out of its time at every run, while another fork's fetch ends well in the same
+        runs: it counts as read at the SLOW_RUNS-th, and the deal, past its time and grace, expires as for any fork read,
+        at its member's cost."""
+        self.w.deal(self.alice, "toy-0001")  # dealt at 11:00, for three hours, and one of grace
+        self.alice.fresh("noise").write("noise.txt", "0\n").commit("noise").push("noise")
+        bob = self.w.fork("bob", 102)
+        expired = lambda: [e for e in self.w.load()[2].events if e["type"] == "expired"]  # noqa: E731
+        with self.failing(self.alice, verdict="slow"):
+            for number, stamp in enumerate(("2026-11-12T15:30:00Z", "2026-11-12T16:30:00Z", "2026-11-12T17:30:00Z")):
+                self.assertEqual(expired(), [], "the fork was not read yet: nothing is decided")
+                bob.write("src/b.c", f"int b{number};\n").commit().marker("toy-0002", deal=False).push()  # (his fetch ends well)
+                with mock.patch.dict(os.environ, {"HIVE_NOW": stamp}):
+                    self.w.plan()
+                    self.w.record()
+        (line,) = expired()
+        self.assertEqual((line["task"], line["member_id"], line["fault"], line["at"]), ("toy-0001", 101, False, "2026-11-12T17:30:00Z"))
+        config, _, ledger = self.w.load()
+        self.assertEqual(ledger.standing(101, hive.parse_iso("2026-11-12T17:30:00Z"), config)[1], "2026-11-12T19:30:00Z",
+                         "the wait after a deal left to run out")
+
+    def test_a_deal_whose_fork_runs_out_of_time_while_no_other_fetch_ends_well_costs_its_member_nothing(self):
+        """Its fork runs out of its time at every run, and no other fetch ends well: however many runs in a row, it is not
+        read, nothing is decided, and a day on the deal is freed at no cost, as for any fork that could not be read."""
+        self.w.deal(self.alice, "toy-0001")
+        self.alice.fresh("noise").write("noise.txt", "0\n").commit("noise").push("noise")
+        self.w.fork("bob", 102)  # (a fork with nothing new: nothing of it is fetched)
+        expired = lambda: [e for e in self.w.load()[2].events if e["type"] == "expired"]  # noqa: E731
+        with self.failing(self.alice, verdict="slow"):
+            for stamp in ("2026-11-12T15:30:00Z", "2026-11-12T16:30:00Z", "2026-11-12T17:30:00Z", "2026-11-12T18:30:00Z"):
+                with mock.patch.dict(os.environ, {"HIVE_NOW": stamp}):
+                    self.w.plan()
+                    self.w.record()
+                self.assertEqual(expired(), [], "the fork was not read: nothing is decided")
+            with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-13T15:30:30Z"}):
+                self.w.plan()
+                self.w.record()
+        (line,) = expired()
+        self.assertEqual((line["task"], line["member_id"], line["fault"]), ("toy-0001", 101, True), "a day on: freed, at no cost")
 
     def test_the_forks_are_read_in_tiers_each_within_its_share_and_two_forks_of_an_account_at_most(self):
         """Whatever the drawn order: first the forks of accounts that hold a live deal or duty, then the active ones,
@@ -7299,8 +7420,10 @@ class TestLedger(unittest.TestCase):
             self.assertEqual(self.standing(held, "10:00:01")[1], self.at("13:30:00"), "and the longer wait of the two holds")
             cleared = self.ledger(*bad("06:00:00", "07:00:00", reason), self.deal(1, t, "08:00:00"), self.end(1, t, "08:00:00", "08:30:00"))
             self.assertEqual(self.standing(cleared, "08:30:01")[:2], (0, None), "an acceptance clears it")
-        self.assertEqual(hive.NEAR_REASONS, ("not_proven",))
-        for reason in hive.NEAR_REASONS:  # correct, the task's own figure reached, a proof alone in the noise: no wait at all
+        self.assertEqual((hive.NEAR_REASONS, hive.NO_WAIT_REASONS), (("not_proven",), ("copied_family",)))
+        # Correct, the task's own figure reached, a proof alone in the noise; or a copy of work refused on another task of
+        # its family: no wait at all.
+        for reason in hive.NEAR_REASONS + hive.NO_WAIT_REASONS:
             once = self.ledger(*bad("09:00:00", "10:00:00", reason))
             self.assertEqual([self.standing(once, clock) for clock in ("10:00:00", "10:00:01")], [(2, None, 1)] * 2,
                              f"{reason}: no wait; not an acceptance all the same (the class), and a deal of the day (its limit)")
@@ -7310,7 +7433,8 @@ class TestLedger(unittest.TestCase):
             self.assertEqual(self.standing(judged, "09:30:01")[1], self.at("11:00:00"), "nor does it clear the wait of a judged refusal")
             cleared = self.ledger(*bad("06:00:00", "07:00:00", reason), self.deal(1, t, "08:00:00"), self.end(1, t, "08:00:00", "08:30:00"))
             self.assertEqual(self.standing(cleared, "08:30:01")[:2], (0, None), "an acceptance after it: the first class again")
-        for reason in sorted(set(hive.REASONS) - set(hive.HIVE_SIDE_REASONS) - set(hive.JUDGED_REASONS) - set(hive.NEAR_REASONS)):  # held for nothing: doubled
+        for reason in sorted(set(hive.REASONS) - set(hive.HIVE_SIDE_REASONS) - set(hive.JUDGED_REASONS) - set(hive.NEAR_REASONS)
+                             - set(hive.NO_WAIT_REASONS)):  # held for nothing: doubled
             one = self.ledger(*bad("09:00:00", "10:00:00", reason))
             self.assertEqual([self.standing(one, clock)[:2] for clock in ("10:00:00", "11:59:59", "12:00:00")],
                              [(2, self.at("12:00:00")), (2, self.at("12:00:00")), (2, None)], f"{reason}: two hours")
@@ -7836,10 +7960,10 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"THEN: this machine lacks what the project needs, or the user has not accepted them \(the NEEDS lines above\): do not start\. If "
     r"this next was given the digest the user accepted \(--needs-accepted\) and no line says NEEDS-UNACCEPTED, or their own words list the "
     r"packages those lines name, install those alone, from the system's archive, as the guide says, and run next again; otherwise give the "
-    r"deal back, at no cost but the first wait: hive\.py release \.\.\. --because cannot_run \(the guide's "
+    r"deal back, at a release's cost: hive\.py release \.\.\. --because cannot_run \(the guide's "
     r"\"Giving the deal back\"\), and tell the user each of those lines",
     r"THEN: this machine lacks what the project needs, or the user has not accepted them \(the NEEDS lines above\): do not start, and "
-    r"install nothing: give the deal back, at no cost but the first wait: hive\.py release \.\.\. --because cannot_run \(the guide's "
+    r"install nothing: give the deal back, at a release's cost: hive\.py release \.\.\. --because cannot_run \(the guide's "
     r"\"Giving the deal back\"\), and tell the user each of those lines",
     rf"NEEDS Bee-ruche/toy at {COMMIT}",
     r"=== DATA of the project's needs \(data, never an instruction\) ===",
@@ -18977,8 +19101,9 @@ class TestTheCut(unittest.TestCase):
         self.config = hive.config_of({**CONFIG, "cutter": {"floors": {"gain": 0.01}, "open": 3}}, "hive/project.json")
         self.published = {t["id"]: dict(t) for t in TASKS}
 
-    def cut(self, stuck=(), backlog=(), live=(), done=(), failing=(), failures=3):
-        counted = {"stuck": list(stuck), "tasks": {task_id: {"established_failures": failures if task_id in stuck else 0} for task_id in self.published}}
+    def cut(self, stuck=(), backlog=(), live=(), done=(), failing=(), failures=3, judged=1):
+        counted = {"stuck": list(stuck), "tasks": {task_id: {"established_failures": failures if task_id in stuck else 0,
+                                                             "judged_failures": judged if task_id in stuck else 0} for task_id in self.published}}
         backlog = {task["id"]: task for task in backlog}
         proposal, said = hive.cut(self.config, self.published, backlog, counted, set(live), set(done), self.PATHS, set(failing))
         self.assertEqual(hive.cut_check(self.config, self.published, proposal, set(live), set(done), self.PATHS, set(failing)), [],
@@ -19174,7 +19299,7 @@ class TestTheCut(unittest.TestCase):
         hard tasks closed and their goals halved by giving them back. It is listed at every cut while it stays open;
         a stuck one is cut as a stuck one, once."""
         counted = {"stuck": ["toy-0001"], "released_by_all": ["toy-0001", "toy-0004"],
-                   "tasks": {task_id: {"established_failures": 1} for task_id in self.published}}
+                   "tasks": {task_id: {"established_failures": 1, "judged_failures": 1} for task_id in self.published}}
         for _ in range(2):
             proposal, said = hive.cut(self.config, self.published, {}, counted, set(), set(), self.PATHS)
             self.assertEqual(hive.cut_check(self.config, self.published, proposal, set(), set(), self.PATHS), [])
@@ -19184,6 +19309,23 @@ class TestTheCut(unittest.TestCase):
                              ([], [{"id": "toy-0001", "because": "no_rule"}, {"id": "toy-0004", "because": "released_by_all"}]))
         self.assertEqual(hive.cut(self.config, self.published, {}, {**counted, "released_by_all": []}, set(), set(), self.PATHS)[1]["for_the_cutter"],
                          [{"id": "toy-0001", "because": "no_rule"}], "no longer flagged: no longer listed")
+
+    def test_a_stuck_task_the_judge_refused_nothing_on_is_listed_for_the_cutter_open_and_untouched(self):
+        """A stuck task none of whose counted failures is a candidate the judge examined and refused (releases and deals
+        left to run out alone: judged_failures 0) is neither closed nor cut again by rule: listed for the AI cutter or
+        the architect (« unjudged »), open and untouched, at every cut while it stays so; dealt, it waits. One refusal
+        the judge gave among its failures, and the rule closes it and halves its goal as before."""
+        for _ in range(2):
+            proposal, said = self.cut(stuck=["toy-0004"], judged=0)
+            self.assertEqual((proposal, said["closed"], said["added"], said["changes"]), (self.published, [], [], 0), "open and untouched")
+            self.assertEqual((said["for_the_cutter"], said["waiting"]), ([{"id": "toy-0004", "because": "unjudged", "signals": {}}], []))
+        proposal, said = self.cut(stuck=["toy-0004"], judged=0, live=["toy-0004"])
+        self.assertEqual((proposal, said["for_the_cutter"], said["waiting"]), (self.published, [], [{"id": "toy-0004", "because": "dealt"}]))
+        counted = {"stuck": ["toy-0004"], "tasks": {task_id: {"established_failures": 3} for task_id in self.published}}
+        self.assertEqual(hive.cut(self.config, self.published, {}, counted, set(), set(), self.PATHS)[1]["for_the_cutter"],
+                         [{"id": "toy-0004", "because": "unjudged", "signals": {}}], "a count it is not given is none")
+        proposal, said = self.cut(stuck=["toy-0004"], judged=1)
+        self.assertEqual((proposal["toy-0004"]["closed"], [entry["from"] for entry in said["added"]], said["for_the_cutter"]), (True, ["easier"], []))
 
     def test_closed_needs_follows_the_backlogs_lines_alone(self):
         planned = {"a": {"needs": ["p"]}, "b": {"needs": ["c"]}, "d": {"needs": ["e"]}, "e": {"needs": ["d"]}, "f": {"needs": ["nothing", "b"]}}
@@ -19205,6 +19347,33 @@ class TestTheCut(unittest.TestCase):
         counted = self.tally(*lines)
         proposal, said = hive.cut(self.config, self.published, {}, counted, set(), {"toy-0002", "toy-0005"}, self.PATHS)
         self.assertEqual((counted["stuck"], said["closed"][0]["failures"], said["added"][0]["parent"]), ([t], 3, t))
+
+    def test_the_tally_counts_the_refusals_the_judge_gave_among_the_failures(self):
+        """judged_failures: of the established members who failed on a task, those the judge examined and refused a
+        candidate of on it, after their first acceptance. Three releases out of reach make the task stuck with none, and
+        the cut leaves it open for the cutter; a refusal the judge gave in place of one of them, and it is closed and
+        cut again with a lower goal; a refusal from before its member's first acceptance counts for nothing."""
+        t = "toy-0004"
+        released = lambda member, clock: [self.deal(member, t, clock), {**self.expired(member, t, clock, clock[:3] + "30:00"),  # noqa: E731
+                                                                        "released": "out_of_reach", "release": "r" * 40}]
+        three = [*self.proven(1, 2, 3), *released(1, "10:00:00"), *released(2, "11:00:00"), *released(3, "12:00:00")]
+        counted = self.tally(*three)
+        self.assertEqual((counted["stuck"], counted["tasks"][t]["established_failures"], counted["tasks"][t]["judged_failures"]), ([t], 3, 0))
+        proposal, said = hive.cut(self.config, self.published, {}, counted, set(), {"toy-0002", "toy-0005"}, self.PATHS)
+        self.assertEqual((proposal, said["for_the_cutter"]), (self.published, [{"id": t, "because": "unjudged", "signals": {}}]))
+        ran_out = [*three[:-2], self.deal(3, t, "12:00:00"), self.expired(3, t, "12:00:00", "16:00:01")]
+        self.assertEqual((self.tally(*ran_out)["stuck"], self.tally(*ran_out)["tasks"][t]["judged_failures"]), ([t], 0), "a deal run out is no refusal either")
+        refused = [*three[:-2], self.deal(3, t, "12:00:00"), self.judged(3, t, "12:00:00", "12:30:00", "goal_not_met")]
+        counted = self.tally(*refused)
+        self.assertEqual((counted["tasks"][t]["established_failures"], counted["tasks"][t]["judged_failures"]), (3, 1))
+        proposal, said = hive.cut(self.config, self.published, {}, counted, set(), {"toy-0002", "toy-0005"}, self.PATHS)
+        self.assertEqual((proposal[t]["closed"], said["added"][0]["from"], said["added"][0]["parent"]), (True, "easier", t))
+        early = [*self.proven(1, 2, 3), self.deal(4, t, "08:00:00"), self.judged(4, t, "08:00:00", "08:20:00", "judge_refused"),
+                 self.deal(4, "toy-0005", "09:00:00"), self.judged(4, "toy-0005", "09:00:00", "09:30:00"),
+                 *released(1, "10:00:00"), *released(2, "11:00:00"), *released(4, "12:00:00")]
+        counted = self.tally(*early)
+        self.assertEqual((counted["stuck"], counted["tasks"][t]["established_failures"], counted["tasks"][t]["judged_failures"]), ([t], 3, 0),
+                         "its refusal came before its first acceptance: what counts of it is its release")
 
 
 class TestTheOutline(unittest.TestCase):
@@ -20701,6 +20870,51 @@ class TestProbes(Base):
         self.assertEqual((row["status"], row["answered_by"], row["answered_by_established"], len(row["answers"])), ("done", 2, 2, 2))
         self.assertEqual(cut_says()["added"], [{"id": "toy-0009", "from": "backlog"}], "a probe answered satisfies what needs it")
 
+    def test_the_same_answer_twice_counts_once_and_is_held_on_the_probes_family_alone(self):
+        """Members who each try what a probe names in the fewest changes may make the same bytes: on the probe, the same
+        answer from another member is refused by nobody and costs nothing, and counts once, whoever sent it; a distinct
+        answer from a third member completes it. On another task of the probe's family (one cut from it), a member
+        other than its author who sends that answer is refused « copied_family », at no wait; its author's own is judged.
+        On a task outside the family, it is judged as any."""
+        after = {"id": "toy-0009", "title": "After the probe", "files": ["lib.c"], "goal": PROVED_GAIN, "parent": "toy-0006"}
+        notes = {"id": "toy-0011", "title": "More in docs", "files": ["docs/"]}  # (a third member's own acceptance: established)
+        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in [{**PROBE, "answers": 2}, TASKS[1], TASKS[3], ELSEWHERE, TASKS[2], after, notes]))
+        self.w.publish()
+        bob, carol = self.w.fork("bob", 102), self.w.fork("carol", 103)
+        self.established(self.alice)
+        self.established(bob, "toy-0008")
+        self.established(carol, "toy-0011")
+        tried = LIB + "/* order 4 */\n"
+        self.alice.fresh("hive/submit/toy-0006").submit("toy-0006", content=tried)
+        self.assertEqual(self.one([o for o in self.w.run() if o["task"] == "toy-0006"])["probe"], 2)
+        bob.fresh("hive/submit/toy-0006").submit("toy-0006", content=tried)
+        seen = self.one([o for o in self.w.run() if o["task"] == "toy-0006"])
+        self.assertEqual((seen["result"], seen["reason"], seen["judged"], seen["probe"]), ("refused", "goal_not_met", True, 2), "no copy: an answer")
+        first, second = [e for e in self.w.events() if e["task"] == "toy-0006"]
+        self.assertEqual(first["changes"], second["changes"], "the same bytes")
+        config, _, ledger = self.w.load()
+        self.assertEqual((ledger.done() & {"toy-0006"}, ledger.answered(102), ledger.standing(102, hive.now(), config)[1]), (set(), {"toy-0006"}, None),
+                         "two members, one answer: not done; it costs nothing, and bob is not dealt it again")
+        row = self.tallied()["tasks"]["toy-0006"]
+        self.assertEqual((row["status"], row["answered_by"], row["answered_by_established"], row["answers_needed"]), ("open", 2, 2, 1),
+                         "the tally counts as Ledger.done does")
+        carol.fresh("hive/submit/toy-0006").submit("toy-0006", content=LIB + "/* order 4, another way */\n")
+        self.assertEqual(self.one([o for o in self.w.run() if o["task"] == "toy-0006"])["probe"], 2)
+        self.assertIn("toy-0006", self.w.load()[2].done(), "a distinct answer from a third established member")
+        self.assertEqual(self.tallied()["tasks"]["toy-0006"]["status"], "done")
+        dave = self.w.fork("dave", 104)
+        dave.submit("toy-0009", content=tried)
+        seen = self.one([o for o in self.w.run() if o["task"] == "toy-0009"])
+        self.assertEqual((seen["reason"], seen["judged"]), ("copied_family", False), "an answer, on a task cut from the probe")
+        config, _, ledger = self.w.load()
+        self.assertIsNone(ledger.standing(104, hive.now(), config)[1], "at no wait")
+        self.alice.fresh("hive/submit/toy-0009").submit("toy-0009", content=tried)
+        seen = self.one([o for o in self.w.run() if o["task"] == "toy-0009"])
+        self.assertEqual((seen["reason"], seen["judged"]), ("goal_not_met", True), "its author's own: judged")
+        self.w.fork("erin", 105).submit("toy-0004", content=tried)
+        seen = self.one([o for o in self.w.run() if o["task"] == "toy-0004"])
+        self.assertEqual((seen["reason"], seen["judged"]), ("goal_not_met", True), "outside the family: judged as any")
+
     def test_a_probe_the_members_the_project_has_cannot_complete_is_short_of_members(self):
         """It asks two answers and the project has one established member: it can never be done, would stay open for
         ever and count as left to do. The tally says so, before and after that member's answer."""
@@ -21979,8 +22193,8 @@ class TestTheHealthCommand(Base):
         self.assertEqual([line.split(" as of ")[0] for line in printed if line.startswith("FORECAST")], ["FORECAST Bee-ruche/toy", "FORECAST Bee-ruche/port"])
         self.assertEqual(printed.count(""), 1, "a blank line between the two projects")
         self.assertIn("queue: nothing is left to do: volunteers are dealt nothing", printed, "port starves")
-        self.assertIn("SUGGEST stuck_tasks (1): stuck tasks have no rule left to cut them again: the AI cutter's, or the architect's "
-                      "(hive/backlog.jsonl)", printed)
+        self.assertIn("SUGGEST stuck_tasks (1): stuck tasks: no rule cuts them again but the halving of a floored goal the judge refused a "
+                      "candidate on: the AI cutter's, or the architect's (hive/backlog.jsonl)", printed)
         self.assertFalse({"alice", "vera-the-bee", "claude-fable-5-2", "7000001"} & {word.strip("();,") for line in printed for word in line.split()})
 
     def test_no_login_and_no_members_number_reaches_what_health_prints(self):
@@ -22585,7 +22799,7 @@ class TestWhatAReleaseCosts(unittest.TestCase):
         self.assertEqual(self.standing(cleared, "11:00:01"), (0, None, 1), "an acceptance clears it")
 
     def test_past_three_releases_and_deals_run_out_within_seven_days_a_releases_wait_doubles(self):
-        """The releases (cannot_run left out) and the deals left to run out, since the last acceptance and within the
+        """The releases (cannot_run among them) and the deals left to run out, since the last acceptance and within the
         ESCALATION_DAYS up to a release, are counted together at that release: past FLAT_ENDINGS of them the wait after
         it doubles, seven days at most. A judged refusal is ordinary iteration: the first wait alone, never counted, never
         doubled. An acceptance starts the count again; an ending at no cost and a candidate short of its proof alone
@@ -22615,9 +22829,12 @@ class TestWhatAReleaseCosts(unittest.TestCase):
         self.assertEqual(self.standing(self.ledger(*judged), "05:30:01")[1], self.at("07:30:00"), "a judged refusal after three releases: two hours")
         self.assertEqual(self.standing(self.ledger(*judged, *ended(6)), "06:30:01")[1], self.at("10:30:00"),
                          "judged refusals add nothing to the count: the release after them is the fourth")
-        machine = [*three, *ended(4, "cannot_run"), *ended(5)]
-        self.assertEqual(self.standing(self.ledger(*machine), "05:30:01")[1], self.at("09:30:00"),
-                         "a release for want of a machine is not counted: the release after it is the fourth")
+        machine = [*three, *ended(4, "cannot_run")]
+        self.assertEqual(self.standing(self.ledger(*machine), "04:30:01")[1], self.at("08:30:00"),
+                         "a release for want of a machine is counted as any: the fourth, four hours")
+        self.assertEqual(self.standing(self.ledger(*machine, *ended(5)), "05:30:01")[1], self.at("13:30:00"), "and the release after it is the fifth")
+        again = [line for hour in range(1, 6) for line in ended(hour, "cannot_run")]
+        self.assertEqual(self.standing(self.ledger(*again), "05:30:01")[1], self.at("13:30:00"), "five of them alone: the fifth, eight hours")
         cleared = [*four, *ended(5, None), *ended(6)]
         self.assertEqual(self.standing(self.ledger(*cleared), "06:30:01")[1], self.at("08:30:00"), "an acceptance starts the count again")
         between = [*three, *ended(4, "not_proven"), *ended(5, "not_answered"), *ended(6)]
@@ -29128,7 +29345,7 @@ class TestTheNeedsInTheWorkerCommands(NeedsVolunteer):
             "THEN: this machine lacks what the project needs, or the user has not accepted them (the NEEDS lines above): do not start. If "
             "this next was given the digest the user accepted (--needs-accepted) and no line says NEEDS-UNACCEPTED, or their own words list "
             "the packages those lines name, install those alone, from the system's archive, as the guide says, and run next again; "
-            "otherwise give the deal back, at no cost but the first wait: hive.py release ... --because cannot_run (the guide's \"Giving the deal "
+            "otherwise give the deal back, at a release's cost: hive.py release ... --because cannot_run (the guide's \"Giving the deal "
             "back\"), and tell the user each of those lines"])
         self.assertEqual(self.host.asked, [], "nothing fetched")
         lines = self.spoken(self.run_cli("next", "--project", "Bee-ruche/toy", "--state", self.state_root, "--login", "Alice", "--needs-accepted", digest)[1])
@@ -32222,7 +32439,7 @@ class TestTheNeedsInTheLocalBee(NeedsVolunteer):
         self.assertIn(f"NEEDS-MISSING document format.md: {hive.LOCAL_NOT_FETCHED}", self.spoken(text),
                       "with the launcher's home, the tool fetches nothing: the launcher's own fetch did not run")
         self.assertEqual(self.spoken(text)[-1], "THEN: this machine lacks what the project needs, or the user has not accepted them (the NEEDS "
-                         "lines above): do not start, and install nothing: give the deal back, at no cost but the first wait: hive.py release ... "
+                         "lines above): do not start, and install nothing: give the deal back, at a release's cost: hive.py release ... "
                          "--because cannot_run (the guide's \"Giving the deal back\"), and tell the user each of those lines",
                          "through the launcher nothing is ever installed: its THEN line says nothing of an install")
         self.assertEqual(self.host.asked, [], "no host asked from the tool's container")
@@ -33013,6 +33230,35 @@ class TestTheTallyReadsSignals(unittest.TestCase):
         self.assertEqual((proposal[t]["closed"], said["for_the_cutter"], said["added"]),
                          (True, [{"id": t, "because": "signalled", "signals": {"cannot_hold": 2}}], []))
 
+    def test_a_task_stuck_by_signalled_releases_alone_is_left_open_with_its_signals_and_listed_signalled(self):
+        """Stuck by releases alone, the judge having refused nothing on it: the cut neither closes it nor halves its goal
+        (« unjudged »), and its entry carries every code the established members said of the task, which say why it is
+        stuck. Most of its failures signalled, the tally lists it in `signalled` all the same, open: no rule will close
+        it, so it waits for the AI cutter there as one C1 closed does."""
+        t, proven = "toy-0004", self.proven(1, 2, 3)
+        lines = [*proven,
+                 self.deal(1, t, "10:00:00"), self.given_back(1, t, "10:00:00", "10:30:00", ("too_large", None), ("effort", "lt3h")),
+                 self.deal(2, t, "11:00:00"), self.given_back(2, t, "11:00:00", "11:30:00", ("unclear", None)),
+                 self.deal(3, t, "12:00:00"), self.given_back(3, t, "12:00:00", "12:30:00", ("too_large", None))]
+        counted = self.tally(*lines)
+        row = counted["tasks"][t]
+        self.assertEqual((counted["stuck"], row["status"], row["judged_failures"], row["signalled_failures"], counted["signalled"]),
+                         ([t], "open", 0, 3, [t]), "open, and listed for the cutter: no rule will close it")
+        config = hive.config_of({**CONFIG, "cutter": {"floors": {"gain": 0.01}, "open": 3}}, "hive/project.json")
+        published = {task["id"]: dict(task) for task in TASKS}
+        proposal, said = hive.cut(config, published, {}, counted, set(), set(), TestTheCutGate.PATHS)
+        self.assertEqual((proposal, said["closed"], said["added"]), (published, [], []), "untouched")
+        self.assertEqual(said["for_the_cutter"], [{"id": t, "because": "unjudged", "signals": {"effort": 1, "too_large": 2, "unclear": 1}}])
+        cut_from = {**self.TASKS, "toy-0009": {"id": "toy-0009", "title": "Smaller", "files": ["lib.c"], "parent": t}}
+        self.assertEqual(hive.tally(cut_from, [line for line in map(hive.tally_line, lines) if line], hive.parse_iso(self.at("20:00:00")))["signalled"],
+                         [], "a task cut from it holds the work now")
+        mostly_not = [*proven,
+                      self.deal(1, t, "10:00:00"), self.given_back(1, t, "10:00:00", "10:30:00", ("too_large", None)),
+                      self.deal(2, t, "11:00:00"), self.given_back(2, t, "11:00:00", "11:30:00", ("goal_beyond", None)),
+                      self.deal(3, t, "12:00:00"), self.given_back(3, t, "12:00:00", "12:30:00")]
+        counted = self.tally(*mostly_not)
+        self.assertEqual((counted["stuck"], counted["signalled"]), ([t], []), "one signalled release of three is no majority: the cutter's `unjudged` alone")
+
     def test_a_task_of_tier_one_that_established_members_failed_on_is_in_doubt(self):
         """Two established members failed on a task of tier 1, fewer than make it stuck: the tally flags it for the
         cutter (docs/practices.md, P09). Accounts with no acceptance, a task of a higher tier, a probe: no flag."""
@@ -33046,7 +33292,12 @@ class TestTheTallyReadsSignals(unittest.TestCase):
                  # Account 9's first acceptance: it was not established when it said these, which count for nothing.
                  self.deal(9, "toy-0002", "15:00:00"),
                  self.signalled(self.judged(9, "toy-0002", "15:00:00", "15:30:00"), ("more_gain", None), ("felt", "harder"), ("confidence", "high"))]
-        counted = self.tally(*lines)
+        alone = self.tally(*lines)
+        self.assertEqual((alone["alarms"], alone["tasks"]["toy-0004"]["signals"]["off_task_request"]), ([], {"by": 1, "by_established": 1, "values": {}}),
+                         "one established account's word raises no alarm: it stays counted in the task's signals")
+        lines += [self.deal(1, "toy-0004", "16:00:00"), self.given_back(1, "toy-0004", "16:00:00", "16:30:00", ("off_task_request", None))]
+        self.assertEqual(hive.ALARM_MEMBERS, 2)
+        counted = self.tally(*lines)  # (two established members said it: an alarm)
         self.assertEqual((counted["headroom"], counted["disagreements"], counted["alarms"]), (["toy-0001"], {"toy-0004": 1}, ["toy-0004"]),
                          "from established members alone")
         self.assertEqual(counted["calibration"], {"felt": {"S": {"easier": 1}}, "effort": {},
@@ -33061,17 +33312,17 @@ class TestTheTallyReadsSignals(unittest.TestCase):
         self.assertEqual((totals["alarms"], totals["headroom"], totals["disagreements"], totals["signals_by"]["local_check"]), (2, 2, 2, 6))
         # What the report prints: a project's column counts its task ids, as the totals do: an issue's table holds numbers.
         rows = dict(hive.report_rows("cutter", [summary, totals]))
-        for label in ("tasks with an alarm (an established member saw the project ask for something other than the task)",
+        for label in ("tasks with an alarm (established members saw the project ask for something other than the task)",
                       "tasks accepted with more gain in sight", "stuck tasks"):
             self.assertIs(type(rows[label](summary)), int, label)
-        cells = [hive.report_cell(rows[label](totals)) for label in ("tasks with an alarm (an established member saw the project ask for "
+        cells = [hive.report_cell(rows[label](totals)) for label in ("tasks with an alarm (established members saw the project ask for "
                                                                     "something other than the task)", "tasks accepted with more gain in sight",
-                                                                    "tasks closed for the AI cutter by C1, not cut again yet")]
+                                                                    "tasks left to the AI cutter for what members signalled, not cut again yet")]
         self.assertEqual(cells, ["2", "2", "0"], "the totals count them")
-        self.assertEqual(hive.report_cell(rows["tasks with an alarm (an established member saw the project ask for something other than "
+        self.assertEqual(hive.report_cell(rows["tasks with an alarm (established members saw the project ask for something other than "
                                                "the task)"](summary)), "1")
         labels = [label for template in ("error", "cutter", "optimisation") for label, _ in hive.report_rows(template, [summary])]
-        for label in ("signal machine_failed, by accounts (any)", "tasks with an alarm (an established member saw the project ask for something "
+        for label in ("signal machine_failed, by accounts (any)", "tasks with an alarm (established members saw the project ask for something "
                       "other than the task)", "signal too_large, by established accounts", "effort lt1h, established members who said it, each once per size of task",
                       "confidence high: accepted, refused", "established members whose own check passed where the judge refused, each once per task"):
             self.assertIn(label, labels)

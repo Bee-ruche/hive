@@ -116,7 +116,8 @@ code (the branch the hive writes), which the outline read and whose files tasks 
 `hive cut` fails (its `REFUSED` lines name a line of the backlog the gate refuses, or an error), publish nothing and
 report its lines (a trusted account on a live duty proposes nothing instead: "Nothing to cut").
 
-- `closed`: the stuck tasks it closed (three members accepted elsewhere failed on each); `added`: what it added,
+- `closed`: the stuck tasks it closed (three members accepted elsewhere failed on each, and the judge refused a
+  candidate of one of them at least on it); `added`: what it added,
   `from` `easier` (a stuck task cut again with a lower goal) or `backlog` (a planned task whose needs are done); a
   planned task « correct » also says on whose word it was shown to fail at the tip: `shown` `judge` (a run of the
   project's judge) or `word` (the architect's, `--failing`).
@@ -131,8 +132,9 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   architect). These are yours:
   cut them again ("Writing tasks"); a `signalled` one as its codes say (below, "What members signalled"). **Cut the
   `signalled` ones first**, before any task you write because the project is short: no rule will cut them, and the
-  tally keeps listing them (`signalled`: closed by C1, no task cut from them yet) in later cycles until one of yours
-  names them as its `parent`.
+  tally keeps listing them (`signalled`: closed by C1, or left open because no refusal the judge gave counts among
+  their failures, and no task cut from them yet) in later cycles until one of yours names them as its `parent`;
+  close one left open in the same cycle as you cut from it.
   It also lists, with `released_by_all`, open tasks it did not close: every member active now with an acceptance of
   its own (a live deal, or an acceptance within the project's window), among the accounts the project takes, gave
   each back as out of reach, one of them at least after its first acceptance (departed accounts and accounts with no
@@ -142,6 +144,15 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   decide: close it and cut it again ("Writing tasks"), or leave it open for newcomers and say so in your report. One
   member's word alone is weak evidence: on a project with one established member, report it to the architect rather
   than halve a goal on that word. It is listed at every cycle while it stays open.
+  It also lists, with `unjudged`, stuck tasks it did not close: three members accepted elsewhere failed on each by
+  releases and deals left to run out alone, and the judge refused none of their candidates on it (the tally's
+  `judged_failures` is 0), with `signals`: how many established members said each code on the task, on any line
+  (`unclear`, `too_large`, `splits`, `cannot_hold`, `goal_beyond`…: why it is stuck). No rule closes such a task or
+  halves its goal, and no person may be watching: it is yours, as a `signalled` one is. Do one of three, as its
+  codes and the tally say ("What members signalled"): close it and cut it again smaller ("Writing tasks"; `too_large`,
+  `splits`, `goal_beyond`); close it and cut it again clearer, the same work said plainly (`unclear`, `cannot_hold`:
+  what does hold); or leave it open, and say in your report what you read that makes it right as it is. It is
+  listed at every cycle while it stays open and is not dealt.
 - `waiting`: tasks it left for later, with the reason (`dealt`, `needs_closed`, `needs`, `parent`, `files`, `not_shown_failing`,
   `shown_passing`, `gate`, `enough_open`, `changes`): what holds a line back of its own first, `enough_open` and
   `changes` only when nothing else does. Nothing to do for them in this run, but `files`,
@@ -263,7 +274,7 @@ writes its `goal`, whatever the published lines do.
 - **A stuck task**: cut it smaller, not merely reworded: a part of its file (one of the outline's functions), a
   narrower change, or a lower goal still above the floor. Name it as `parent`, and close it in the same cycle if
   `hive cut` did not.
-- **A task given back as out of reach** (`released_for`; `for_the_cutter` with `released_by_all`, or stuck): one
+- **A task given back as out of reach** (`released_for`; `for_the_cutter` with `released_by_all` or `unjudged`, or stuck): one
   release from one member is no reason to close it. Cut it again once it is stuck, or listed `released_by_all` and
   its releases and signals say so (report it to the architect on a project with one established member, as above).
   Each task you cut from it is a rung whose goal is on a figure its own part of the work moves (a case, a range of
@@ -272,8 +283,10 @@ writes its `goal`, whatever the published lines do.
   nothing, so each rung must be reachable alone. Where the judge counts whole frames, cases or steps exactly, cut
   along what can be right on its own: still stretches apart from moving ones, one family of cases, one clock or scene
   at a time. Where no figure moves with part of the work, report it to the architect (the judge needs one), or cut a
-  probe. A stuck task on floored figures was already cut again by rule with its goal halved on the same figures (one
-  given back with `goal_beyond` too): where those move only with the whole work, report that child to the architect.
+  probe. A stuck task on floored figures, on which the judge refused a candidate of one of its established members at
+  least, was already cut again by rule with its goal halved on the same figures (one given back with `goal_beyond`
+  too): where those move only with the whole work, report that child to the architect. One stuck by releases and
+  deals left to run out alone was not (`unjudged`): no rule halved its goal, and how to cut it again is yours.
   You read the release's code and signals, never its words: a release with no signal says only that the try fell
   short. A member never gets back a task it gave back, and the tally counts each member once; it is stuck once three
   distinct established members failed on it, releases out of reach included (docs/cutter.md, "Deals given back").

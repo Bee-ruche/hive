@@ -396,7 +396,7 @@ $rights
 Your last line is the one object of JSON your guide gives for your role, on one line, with nothing after it: nothing else you write
 is read by anyone."
 [ "$role" != cutter ] || prompt="$prompt
-For the cutter, that object is, its values from your cut and its report: {\"role\": \"cutter\", \"outcome\": \"opened|nothing|refused|cannot\", \"pr\": <the pull request's number when opened, null otherwise>, \"codes\": [<at most eight of: starving, no-charter, no-rule, at-the-floor, under-the-floor, signalled, not-shown-failing, shown-passing, files, gate, needs-closed, unit, alarms, one-account, judge-cannot-check>]}."
+For the cutter, that object is, its values from your cut and its report: {\"role\": \"cutter\", \"outcome\": \"opened|nothing|refused|cannot\", \"pr\": <the pull request's number when opened, null otherwise>, \"codes\": [<at most eight of: starving, no-charter, no-rule, at-the-floor, under-the-floor, signalled, unjudged, not-shown-failing, shown-passing, files, gate, needs-closed, unit, alarms, one-account, judge-cannot-check>]}."
 
 # (the reviewer, its diff not read whole: answered here, cannot cannot-read, without the AI; why, for the person)
 if [ "$role" = reviewer ] && [ -n "$diff_why" ]; then
@@ -578,7 +578,7 @@ case "$role" in
     [[ "$last" =~ ^\{\"role\":\ ?\"cutter\",\ ?\"outcome\":\ ?\"(opened|nothing|refused|cannot)\",\ ?\"pr\":\ ?(null|[1-9][0-9]{0,9}),\ ?\"codes\":\ ?\[([^]]*)\]\}$ ]] \
       || cannot "its answer is not of its schema"
     outcome="${BASH_REMATCH[1]}" pr="${BASH_REMATCH[2]}"
-    codes="$(list "${BASH_REMATCH[3]}" 'starving|no-charter|no-rule|at-the-floor|under-the-floor|signalled|not-shown-failing|shown-passing|files|gate|needs-closed|unit|alarms|one-account|judge-cannot-check' 8)" \
+    codes="$(list "${BASH_REMATCH[3]}" 'starving|no-charter|no-rule|at-the-floor|under-the-floor|signalled|unjudged|not-shown-failing|shown-passing|files|gate|needs-closed|unit|alarms|one-account|judge-cannot-check' 8)" \
       || cannot "its answer is not of its schema"
     case "$outcome:$pr" in opened:null) cannot "its answer is not of its schema" ;; opened:*) ;; *:null) ;; *) cannot "its answer is not of its schema" ;; esac
     printf 'ROLE cutter outcome=%s pr=%s codes=%s\n' "$outcome" "$pr" "${codes:-none}"

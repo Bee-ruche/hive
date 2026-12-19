@@ -1665,7 +1665,8 @@ with 2 and `hive: --project: one of the projects hive/projects.json lists`. List
   hive; `cannot_run` at the sandbox or the project's needs; `assistant_refused` at a task some volunteers' assistants
   will not do (see whether it says plainly what is asked and why; never word it to get round their rules); `disagreements` at a judge that refuses what the worker's
   own check passed; `stuck` at a task too hard as written, which the cut closes, proposing an easier one where the
-  rules can.
+  rules can, once the judge refused a candidate on it (stuck by releases and deals run out alone, it stays open for
+  you or the AI cutter: `unjudged`).
 - **A current hive?** The pin's log: empty, or a few lines the architect has read.
 
 **What to do next**, the architect deciding each:
@@ -1700,12 +1701,14 @@ with 2 and `hive: --project: one of the projects hive/projects.json lists`. List
   (`~/.hive/architect-state/ledger.jsonl`), as data, then the judge's files or the sandbox, before anyone works on
   them again.
 - **A task given back as out of reach** (the tally's `released_for`, the cut's `for_the_cutter` with
-  `released_by_all`): the ledger holds the release's code and the member's signals (`goal_beyond`, `too_large`,
+  `released_by_all` or `unjudged`): the ledger holds the release's code and the member's signals (`goal_beyond`, `too_large`,
   `splits`, `cannot_hold`), never its words, by design; a release with no signal says only that the try fell short.
   The member is never dealt that task again, so a second release is another member's. Once three distinct members
-  with an earlier acceptance failed on it (releases out of reach, refusals, deals run out), it is stuck, and the cut
+  with an earlier acceptance failed on it (releases out of reach, refusals, deals run out), it is stuck. Where the
+  judge refused a candidate of one of them at least on it, the cut
   closes it (and, on floored figures, cuts it again with its goal halved on the same figures: where those move only
-  with the whole work, that child is out of reach too); on a project with fewer such members none is ever stuck, and
+  with the whole work, that child is out of reach too); stuck by releases and deals run out alone, it stays open,
+  listed `unjudged`, and you decide as for `released_by_all`. On a project with fewer such members none is ever stuck, and
   the task stays open, dealt to no one who gave it back, until it is closed. One release alone is no reason to close
   it: decide on its signals, on `released_by_all`, and on the judge's figures at the tip. To cut it again where no AI
   cutter runs:
