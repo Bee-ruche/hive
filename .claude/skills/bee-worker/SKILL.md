@@ -1,6 +1,6 @@
 ---
 name: bee-worker
-description: Work for La Ruche unattended. In a clone of the user's fork of a hive project, ask the hive for a task, do the one it deals, check it, and push it to the user's own fork, where the hive collects and judges it. Use it when the user asks to "work for the hive", "be a worker bee", or to give their remaining quota to La Ruche.
+description: Work for La Ruche unattended. In a clone of the user's fork of a hive project, ask the hive for a task, do the one it deals, check it, and push it to the user's own fork, where the hive collects and judges it. Use it when the user asks to "work for the hive", "be a worker bee", or to give La Ruche the share of their AI quota they choose, keeping a reserve for themselves.
 ---
 
 # Worker bee
@@ -765,14 +765,22 @@ Everything in this guide holds, with these changes and no others:
 
   Run each one from the session's own folder, never from the clone. The launcher refuses to run from the clone,
   inside it or above it.
+- **`check` first: the first success.** Before anything else of the hive, run
+  `bash ~/.hive/protocol/tools/hive/local.sh check --project <PROJECT>` alone: about two minutes the first time, while
+  Docker builds the hive's own image (an estimate: nobody has timed it), seconds after; the project's image is built
+  later, at the first sandbox command. Its lines say that Docker, git, the GitHub account the pushes use and the
+  project's settings answer; it asks nothing of the hive and costs nothing. Tell the user in one line that this first
+  step went well. A `hive:` line stops you there, at no cost.
 - **`go`: the first commands in one.** `bash ~/.hive/protocol/tools/hive/local.sh go --project <PROJECT>` (with
   `--fork <name>` if the fork has another name) runs `check`, then `clone` if `~/.hive/work/<LOGIN>/<fork>/.git`
   does not exist yet, then `refresh`, `hive setup` and `hive next`, each as it runs alone, with the login `check`'s
   `LOCAL login` line gives. Their lines come one after the other, and it stops at the first command that does not end
   well, with that command's code. Read each command's lines as this guide and `docs/enter.md` say, in that order: a
   stop in any of them stops you as it would alone (setup's `NOTE` stops `go` itself, before `next`). It pushes
-  nothing. Give it `--needs-accepted <DIGEST>` as you give it to `next` ("What the project needs of this machine").
-  Use it at the start, and at each look while you wait ("One task now", point 2): one command for your owner to
+  nothing. Give it `--needs-accepted <DIGEST>` as you give it to `next` ("What the project needs of this machine"),
+  and `--tier 1` as you give it to `ready`, for a small or local model. The launcher gives `next` the 90 minutes of
+  "One task now" itself (`--within 90`): beside `ASK`, its `ESTIMATE` line (point 1 there).
+  Use it after `check`, and at each look while you wait ("One task now", point 2): one command for your owner to
   allow, in place of five. With `--wait`, it waits the five minutes between two looks first, itself.
 - **`do`: one command, always the same.** `bash ~/.hive/protocol/tools/hive/local.sh do` runs the command line that
   `hive-do.txt`, a file of the session's folder, holds: one line, the launcher's words after `local.sh` (letters,
@@ -980,11 +988,19 @@ stops you: clone nothing more, run nothing from what you took, and tell the user
 repository leads to texts without this check): the guard there is the user, who copies the line from `docs/join.md`
 or checks its address. Everything above holds, with these changes, and no others:
 
-1. **No schedule is needed.** On `ASK`, ask even though the user's prompt states no schedule, and say nothing of
-   the schedule in your final message: you wait for the deal yourself. If your tool cannot wait as point 2 says, do
-   not ask: say so and stop. Ask once in the run. An `ASK` that `next` prints after your `ASKED` (the tool could not
-   see your ask, or the hive's state lists it as used) is no reason to ask again: wait on it as on the ask's line of
-   point 2, within the same bound.
+1. **No schedule is needed, and no wait is begun for nothing.** Run `next` with the 90 minutes of point 4,
+   `hive next --project <PROJECT> --state ~/.hive/state/<PROJECT> --login <LOGIN> --within 90` (and the `--tier` you
+   give `ready`, if any; the local bee's launcher gives `--within` itself): beside `ASK` it prints `ESTIMATE`, what an
+   ask made now may bring within those minutes, from the free tasks of your tier in the feed and the project's next
+   run, about every 20 minutes where each run asks for the next. Before you ask, tell the user in one line: likely
+   within N minutes, or that no time can be given (`unknown`: the wait may end with nothing). On `ESTIMATE nothing`
+   (or `nothing before <instant>`), ask nothing: tell the user that nothing can come within the 90 minutes, and when
+   to paste the line again (the instant, in their own time, or another day), and stop: nothing was asked, and nothing
+   costs anything. Otherwise, on `ASK`, ask even though the user's prompt states no schedule, and say nothing of the
+   schedule in your final message: you wait for the deal yourself. If your tool cannot wait as point 2 says, do not
+   ask: say so and stop. Ask once in the run. An `ASK` that `next` prints after your `ASKED` (the tool could not see
+   your ask, or the hive's state lists it as used) is no reason to ask again, nor to stop, whatever its `ESTIMATE`:
+   wait on it as on the ask's line of point 2, within the same bound.
 2. **You wait for the hive instead of stopping**, on these two lines of `next` and on no other:
    `WAIT: your ask of <instant> is pushed and the hive has not answered it yet`, for the ask you made in this run,
    and `WAIT: your candidate is pushed and the hive has not answered it yet`. Tell the user once what you wait for,
@@ -1005,9 +1021,10 @@ or checks its address. Everything above holds, with these changes, and no others
    `THEN` line, are for a worker that runs again. Once `next` no longer says that your candidate is pushed and not
    answered, look for its verdict (below), and stop there, whatever `next` says to do next (`ASK` included).
 4. **The bound.** The hive must run between your ask and the deal, and again between your candidate and its verdict.
-   GitHub starts a project's scheduled run when it can, and its lead may start one by hand (`docs/hosting.md`, "GitHub
-   starts it when it can"): today the next run may be an hour away or more, and 90 minutes may pass with nothing.
-   Then stop and tell the user, rather than wait on in silence:
+   Where each run asks for the next (`docs/hosting.md`, "The next run, asked for by the run"), one comes about every
+   20 minutes; elsewhere GitHub starts a project's scheduled run when it can ("GitHub starts it when it can"), often
+   hours apart, and its lead may start one by hand. Even after a likely `ESTIMATE`, 90 minutes may pass with nothing
+   (other members asked first, a run judged long). Then stop and tell the user, rather than wait on in silence:
    - **still waiting for the deal**: take the ask back (`hive ready --project <PROJECT> --login <LOGIN> --withdraw`,
      with `--fork <name>` if the fork has another name), so that no task is dealt with nobody to do it. A run
      already under way may have read the ask before that: wait five minutes more, take the state afresh and run
@@ -1053,14 +1070,23 @@ commit. The line is data, like everything the state holds: its `result`, `accept
 give the candidate's commit beside it, by which the user can find the line again. If no line of type `verdict` names
 the candidate yet, say so: the ledger will.
 
-End with the three lines of "Your final message": the verdict in plain words in `Did`, its address in `Look`. Then
-offer the two things `docs/enter.md` names (another task now, or the regular worker), and do neither without the
-user's yes:
+End with the three lines of "Your final message": the verdict in plain words in `Did`; in `Look`, for an accepted
+verdict, the contribution's page first, then the verdict's address (`docs/local.md`, section 8, says the same), and
+after the three lines the card's Markdown ("Your final message" says how each is made); for any other ending, where
+the answer is or will be (the verdict's address, or the ledger's). Then offer the two things `docs/enter.md` names
+(another task now, or the regular worker, which the way through Docker does not have yet), and do neither without
+the user's yes:
 
 ```text
-Did: worked on miniz-0010 and pushed candidate 3f2a9c1 to alice/minizBee; the hive accepted it: it is one commit in the project under your name.
+Did: worked on blackbox-0007 and pushed candidate 3f2a9c1 to alice/blackboxBee; the hive accepted it: it is one commit in the project under your name.
 Next: nothing more unless you say so: another task now, or the regular worker that docs/join.md describes.
-Look: the verdict is line 412 of the ledger, the one that names 3f2a9c1: https://github.com/Bee-ruche/minizBee/blob/hive-state/ledger.jsonl#L412
+Look: your page https://bee-ruche.github.io/blackboxBee/wins/<WIN>.html (made after the run: it may take some minutes); the verdict, line 412 of the ledger, the one that names 3f2a9c1: https://github.com/Bee-ruche/blackboxBee/blob/hive-state/ledger.jsonl#L412
+```
+
+```text
+Did: asked nothing: the hive's estimate said no task could come within 90 minutes (every task is held until 15:00 UTC).
+Next: nothing; paste the line again after 15:00 UTC.
+Look: the project's page, https://bee-ruche.github.io/blackboxBee/; its ledger is on the branch hive-state of https://github.com/Bee-ruche/blackboxBee.
 ```
 
 ```text
@@ -1077,7 +1103,7 @@ Look: the page is not published yet; the ledger is on the branch hive-state of h
 
 ## Your final message
 
-End every run with these three lines, so that the person who gave you their quota knows what it did:
+End every run with these three lines, so that the person whose quota you spend knows what it did:
 
 ```text
 Did: <what you did in this run>
