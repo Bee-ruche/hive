@@ -114,8 +114,9 @@ Your assistant can be a bee only if, in one session, it has:
 
 Which ones:
 - **Claude Code** has all of it, and the hive's trials ran with it.
-- **Codex CLI**, as the hive tried it on 18 December 2026, ran commands but read files only through its shell: through
-  Docker, it stopped before asking for a task. "Set it up once", below, names it a second choice, not worked out yet.
+- **Codex CLI** is a second choice, not worked out yet ("Set it up once", below). As the hive found when trying it on
+  18 December 2026, it ran commands but read files only through its shell: through Docker, it stopped before asking
+  for a task.
 - **A chat with no shell** (in a browser or a phone's app) cannot run the hive's commands: it cannot be a bee.
 - **Any other assistant** fits if it has the above. At its first step it checks, and stops, at no cost, if it lacks
   one.
