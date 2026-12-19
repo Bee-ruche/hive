@@ -388,6 +388,10 @@ private_check() {  # private_check COMMIT PUBLISHED [KEY]: the private check (th
       listed="$(bounded_run 30 docker ps -a -q --filter "label=hive-check-of=${lower/\//__}" < /dev/null 2>/dev/null)"
       # shellcheck disable=SC2086
       [ -z "$listed" ] || bounded_run 60 docker rm -f $listed < /dev/null > /dev/null 2>&1
+      # (and its labelled volumes, a unit's /out in memory, once no container holds them)
+      listed="$(bounded_run 30 docker volume ls -q --filter "label=hive-check-of=${lower/\//__}" < /dev/null 2>/dev/null)"
+      # shellcheck disable=SC2086
+      [ -z "$listed" ] || bounded_run 60 docker volume rm -f $listed < /dev/null > /dev/null 2>&1
     fi
     first="$( { [ -f "$TICK_WORK/check.word" ] && [ ! -L "$TICK_WORK/check.word" ] && head -c 200 "$TICK_WORK/check.word"; } | head -n 1 | tr -d '\r')"
     case "$ended:$first" in
@@ -615,6 +619,11 @@ main() {
   digest="$(digest_of "$TICK_WORK")"
   [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { refuse "conf" "the digest could not be made"; return 2; }
   [ "$print" = 1 ] || [ "$digest" = "$given" ] || { refuse "conf" "the config or the private check are not those the schedule entry names (their digest changed): the person changes them with tools/hive/controller.sh set, then installs the new entry"; return 2; }
+  # (the private check's words kept under another digest, another config or another check, are no words of this one: they
+  # are forgotten here, before a session this tick wakes runs publish.sh, which reads them; private_check keeps them anew)
+  if [ "$print" = 0 ] && { [ -e "$base.checked" ] || [ -L "$base.checked" ]; } && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" != "$digest" ]; then
+    rm -rf "$base.checked"
+  fi
   # No variable of the caller's that would send gh or Docker elsewhere or trace them (gh's config folder: the config's alone).
   # (gh's tokens too: the account gh answers as is the one its config folder holds, the config's gh_config_dir, never a
   # token of the caller's environment; Docker's settings are this person's own, ~/.docker, its context checked below)

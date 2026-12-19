@@ -82,6 +82,10 @@ refused() { line REFUSED "" "$1" 2; }
 [ $# -ge 1 ] || refused "say what to do: cutter.sh read|check|publish|merge --project <owner/name> …"
 COMMAND="$1"; shift
 case "$COMMAND" in read|check|publish|merge) ;; *) refused "not a command of cutter.sh (read, check, publish, merge)" ;; esac
+# (a call made as the controller's cutter role, counted for role.sh, which tells the person whether the role ran its commands
+# at all: the command's word alone, one a line, added to role.sh's own file, a plain file it made before the role began)
+[ -z "${HIVE_ROLE_PROJECT:-}" ] || [ -z "${HIVE_ROLE_CALLS:-}" ] || [ -L "$HIVE_ROLE_CALLS" ] || [ ! -f "$HIVE_ROLE_CALLS" ] \
+  || printf '%s\n' "$COMMAND" >> "$HIVE_ROLE_CALLS" 2> /dev/null
 project="" proposal="" backlog="" message="" merge=0 workflow="hive.yml" failing=""
 cpus="2" memory="2g" seconds="900"
 while [ $# -gt 0 ]; do
@@ -131,15 +135,24 @@ fi
 # project alone, and its files in its work folder alone, whatever the session was told; the container's bounds its
 # defaults. While a role's session runs (its mark, role.sh's process alive), a call that carries no role's words is
 # refused: the role never goes without them.
+# (A mark whose process this machine says is gone, or one older than a role lasts, is a role stopped before it took its
+# mark away (WSL shut down, the machine restarted, a KILL before its trap): taken away here, and the call goes on. role.sh
+# writes it once its read is done, and its session lasts ROLE_SECONDS (30 minutes) at most: ROLE_MARK_MINUTES is that and
+# a margin, past which a process id taken again after a restart holds nothing.)
+ROLE_MARK_MINUTES=45
 if [ -z "${HIVE_ROLE_PROJECT:-}" ]; then
   [ -n "${HOME:-}" ] && [ -d "$HOME" ] || refused "HOME is not a folder: cutter.sh cannot tell whether the controller's cutter role runs"
   mark="$HOME/.hive/cutter/$(printf '%s' "$project" | tr 'A-Z' 'a-z' | sed 's#/#__#')/role-running"
   if [ -e "$mark" ] || [ -L "$mark" ]; then
     running=""
     [ -f "$mark" ] && [ ! -L "$mark" ] && IFS= read -r running < "$mark"
-    [[ "$running" =~ ^[0-9]{1,10}$ ]] || refused "the controller's cutter role's mark ($mark) does not read: remove it once no role runs, then run this again"
-    kill -0 "$running" 2> /dev/null && refused "the controller's cutter role runs now for this project (process $running): a call of cutter.sh then carries the role's words; run it again once the role has ended"
-    refused "the controller's cutter role's mark ($mark) names a process that ended (a role killed before it cleaned up): remove it, then run this again"
+    if [ -f "$mark" ] && [ ! -L "$mark" ] && { [ -n "$(find "$mark" -maxdepth 0 -mmin +"$ROLE_MARK_MINUTES" 2> /dev/null)" ] \
+         || { [[ "$running" =~ ^[0-9]{1,10}$ ]] && [[ "$(LC_ALL=C kill -0 "$running" 2>&1)" == *"No such process"* ]]; }; }; then
+      rm -f "$mark"
+    else
+      [[ "$running" =~ ^[0-9]{1,10}$ ]] || refused "the controller's cutter role's mark ($mark) does not read: remove it once no role runs, then run this again"
+      refused "the controller's cutter role runs now for this project (process $running): a call of cutter.sh then carries the role's words; run it again once the role has ended"
+    fi
   fi
 fi
 if [ -n "${HIVE_ROLE_PROJECT:-}" ]; then

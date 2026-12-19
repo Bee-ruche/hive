@@ -35,7 +35,7 @@ pattern and refuses a key it does not know, one said twice, or one missing.
 | `pace_minutes` | the schedule's pace, 5 to 1440 (below) |
 | `mode` | `os-scheduler` (the OS runs the tick, a headless AI wakes on 10) or `ai-scheduler` (the AI's own scheduler runs it) |
 | `model_routine`, `model_cutter`, `model_reviewer` | optional: the models of the session and of its roles |
-| `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another |
+| `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another. It is Claude Code, whatever AI the person works with: they run it as `<ai> -p <prompt>` with Claude Code's `--permission-mode dontAsk` and `--allowedTools`, and `controller.sh set` refuses, before its yes, an AI whose `--help` names none of them (asked of its help alone: no model called), in the `os-scheduler` mode or wherever the config names one |
 | `hive_clone` | no longer read, and refused: the hive's clone is always `~/.hive/controller/hive`, the one the session's rules, its prompt, `role.sh` and `controller.sh` name (a clone elsewhere split them from the tick's); a folder there that the tick did not make is never reset (`CANNOT hive`) |
 | `tick_timeout` | the tick's time, 10 to 3600 seconds: past it the container is killed (exit 4) |
 | `private_check` | optional: the whole path of the project's private-check command |
@@ -50,6 +50,28 @@ nothing (`CANNOT conf`, exit 2): a scheduled tick, which nobody watches, never r
 each file once, computes the digest of those very bytes (each framed by its name and length, or as absent: an empty
 file is not an absent one), and reads nothing else of them; it copies what it read to
 `~/.hive/controller/<owner>__<name>.seen/`, which is what the session reads. The session never writes either file.
+
+**Installing, in one command.** Under cron (Linux, WSL, macOS; the `os-scheduler` mode), the person installs the
+controller with one command, in their own terminal, and one typed yes:
+
+```bash
+bash ~/.hive/controller/hive/tools/hive/controller.sh install <owner/name> --private-check <its whole path> --self-test <accepted commit> <published tip>
+```
+
+It shows first, and writes nothing before the yes: the config as it will be (the bootstrap's file, with any `<key>=<value>`
+given after the project, as `set` takes them, and the check `--private-check` names), the project's part of the private
+check, which runs on their machine, the cron entry it puts in place of the project's earlier one (the person's other lines
+kept), and the self-test it then runs. On the yes it writes the config (the tick's own rules reading it, as for `set`),
+then at once the entry with the digest of the files just written, which no one types: the entry and the config cannot
+disagree, and no tick falls between them; then it runs the check's self-test ("Its self-test, and its record", below),
+not again for bytes and commits it already proved, and ends with one summary, each part `DONE` or `NOT DONE` and what to
+do (status 1 when one is not done). Run again, it writes the same entry: never a second one. The crontab as it was is kept
+as `<owner>__<name>.crontab.previous`. A `crontab -l` that fails other than for having no crontab yet is no empty
+crontab: install then writes nothing. It refuses before the yes, saying what to do instead, where it cannot write the
+entry: another mode, another system (Windows' Task Scheduler: `set` or `digest` prints its command), a pace cron cannot
+keep evenly, a folder a cron line reads otherwise, no `crontab` command (`sudo apt install cron`). It says whether cron
+runs, and in WSL what keeps it awake. The barrier is `set`'s: the person's yes at their terminal, and the digest the
+entry carries, which a tick holds the files to.
 
 The person changes the config at any time, with the tool beside the tick, in their own terminal:
 
@@ -66,7 +88,8 @@ the new config, writes it only if they hold (the old one kept as `.conf.previous
 new digest and the schedule's command that carries it ("The schedule", below): the person puts the new digest in their
 entry (a change of their scheduler; with the AI scheduler, a change of the scheduled task, which the app asks them
 for). `controller.sh set` prints the new digest and the schedule's line itself, and under cron the whole entry with the
-line that installs it: no `digest` after it.
+line that installs it: no `digest` after it. Under cron, `controller.sh install <owner/name> <key>=<value>` makes the
+change and writes the entry with its new digest, on one yes.
 `controller.sh digest <owner/name>` prints the digest as the files are now, after the same yes at the terminal (the
 tick's own `--print-digest` prints it at a terminal alone), and `controller.sh show <owner/name>`
 the config, the orders the last tick read, its last ticks and what is due. The standing orders are not on the machine:
@@ -268,9 +291,10 @@ GitHub notifies.
   `pace_minutes` where cron keeps it evenly, its minutes half-way between the project's runs (below), `--path` for
   the folders of `docker` and of the AI that `/usr/bin:/bin` lacks, `HIVE_IN_WSL=yes` before `bash` in WSL, and the line that installs it with no editor, in place of the
   project's earlier entry (each `set` changes the digest): `(crontab -l 2>/dev/null | grep -v -i -F 'controller-run.sh
-  <owner/name> '; echo '<the entry>') | crontab -`, which the person runs in their own terminal. cron itself must be
+  <owner/name> '; echo '<the entry>') | crontab -`, which the person runs in their own terminal. `controller.sh
+  install` makes that same entry and writes it itself, on its one yes ("The digest", above). cron itself must be
   running there: in WSL it often is not (`sudo service cron start`, or `systemd=true` under `[boot]` in
-  `/etc/wsl.conf`), and `controller.sh set` says whether it is, on Linux.
+  `/etc/wsl.conf`), and `controller.sh set` and `install` say whether it is, on Linux.
   **Its minutes, away from the runs.** A run holds the merge window from its start until its writing is over (a few
   minutes for a run that finds nothing new), and asks for the next run `next_minutes` after its start: with a pace equal
   to `next_minutes`, a tick that falls in a run falls in the next one too, and only waits (a simulated trial of 18
@@ -337,7 +361,8 @@ refused, never asked and never let through; `--tools` naming its built-in tools;
 session of theirs would inherit. Never a flag that skips the AI's permissions. It allows, and everything else is refused:
 
 - reading the hive's clone and the controller's own files (`.out`, `.heartbeat`, `.journal`, `.args`, `.seen/orders`),
-  never the config, the private check or its work folders;
+  never the config, the private check or its work folders, nor any copy of the config or the check (`.seen/conf`,
+  `.seen/check`, `.conf.previous`), the check's log and clone, or the crontab `install` kept, each denied by name;
 - writing no file: its last line says what it did, and `controller-run.sh` writes the journal and the keys told from it;
 - running the hive's own scripts, each by its whole command: `role.sh`, `publish.sh`, `cutter.sh merge` and
   `revert.sh`; never `controller-tick.sh` (the tick has run before `controller-run.sh` wakes this session; the
@@ -356,8 +381,9 @@ bound (`publish.sh`'s `--own` and `--workflow`, `cutter.sh`'s `--workflow`, `--c
 the session was told. The roles it runs inherit it. (In the `ai-scheduler` mode no script of the hive starts the session:
 nothing binds it so.)
 
-The roles run with narrower rights still, each a settings file `role.sh` writes for it: the reviewer and the pin reader
-read the files `role.sh` made for them and nothing else; the cutter runs `cutter.sh` and writes in its own folder.
+The roles run with narrower rights still, each a settings file `role.sh` writes for it, and its prompt says them in
+words: the reviewer and the pin reader read the files `role.sh` made for them and nothing else; the cutter runs
+`cutter.sh check` and `publish`, each alone, and writes in its own folder ("The roles", below).
 
 In the `ai-scheduler` mode the AI's own scheduled task runs the session: its settings are the scheduled task's, which the
 app keeps; the bootstrap gives it the same rules (the file above) and one more, its step 0's,
@@ -457,7 +483,8 @@ hour alone, then the check runs again; a `cannot` the session told the person of
 again all the same once its hour is over, or at once against another published tip, and a word that is then a pass
 or a fail names the item `DUE` again in that very tick and wakes the session (and its commit's other item, an
 acceptance's or a publication's, at the next tick); one told item so at most in a tick),
-all of it forgotten when the digest changes. (So an item told after a `cannot` and before a change of the config or
+all of it forgotten when the digest changes (by the first tick of another digest, before any session it wakes runs
+`publish.sh`, and by `controller.sh set` and `install` as they write a new config). (So an item told after a `cannot` and before a change of the config or
 the check stays `HELD`: `controller.sh retry <owner/name> <key>` wakes it.) No session runs the check or relays its
 word: a session reads the `NOTE check` line of the `.out`.
 
@@ -473,7 +500,12 @@ The hive's part is the same for every project:
 - a probe of Docker (`docker info`) before and after each unit: a daemon that drops in between is
   `CANNOT docker-unsteady`, never a FAIL;
 - each container labelled, named, bounded, and removed on TERM or past `UNIT_SECONDS`, together with what an earlier
-  check killed past the tick's time left behind;
+  check killed past the tick's time left behind (its labelled volumes too, and the tick removes them with its containers
+  when the whole check runs out of its time);
+- the unit's `/out`, a volume in Docker's memory, bounded where the unit writes it (`OUT_BYTES_MOST` and a margin for its
+  pages, `OUT_FILES_MOST` and a margin of entries), held by a container of the check's own, which runs nothing of the
+  unit's, until what the unit wrote is copied out (`docker cp`, bounded by the volume's size), then removed: a `/out`
+  fuller than the check takes, or one not copied out whole, is `CANNOT unit-unchecked`, never a FAIL;
 - the log, bounded.
 
 The bootstrap fills the project's part, and the person reads it whole and types their yes to it at their terminal when
@@ -497,7 +529,7 @@ machine that writes both the check and its record.
   - `sandbox_trusted`: the published tip's tree at `/base` (read-only), no unit's code; it makes the cases in `/in`
     and keeps the expected answers in `/keep`, and alone sees the held-out file (`/held-out`);
   - `sandbox`: the commit's tree at `/work` (read-only), the cases at `/in` (read-only), and `/out` to write its answers
-    in; nothing else: no expected answer, no held-out file, no comparison;
+    in (its volume, above); nothing else: no expected answer, no held-out file, no comparison;
   - `sandbox_trusted` again, which compares `/out` (a copy the check made of what the unit left: plain files alone, a
     link or any other kind of file refused, bounded in count and size) with `/keep` and writes its word, `same` or `differs`, to
     `/keep/word`. `verdict` reads it: `same` is 0, `differs` 1, anything else (no word, a container that failed to
@@ -509,7 +541,9 @@ machine that writes both the check and its record.
 **Its self-test, and its record.** The person proves the check once, in their own terminal, before `publish` is yes:
 `bash ~/.hive/controller/<owner>__<name>.check --self-test <an accepted commit> <the published tip>` runs it on that
 commit (`PASS ok`), then on a copy one digit wrong of a unit's file the commit changes, a local commit of the check's own
-clone, pushed nowhere (`FAIL unit-differs`). It holds the tick's busy mark while it runs, as a tick does (a tick that begins
+clone, pushed nowhere (`FAIL unit-differs`); `controller.sh install … --self-test <an accepted commit> <the published
+tip>` runs it so, once the config and the entry are written, and not again while the record below holds those very
+bytes and commits. It holds the tick's busy mark while it runs, as a tick does (a tick that begins
 meanwhile waits, `WAIT busy`), and refuses to start while a tick holds it. When both held it writes one line, by a rename, to
 `<owner>__<name>.check-proven` (`proven at=<time> check=<the SHA-256 of the check's bytes> commit=… published=… wrong=…`),
 and a self-test that fails takes it out. `controller.sh show` reads it against the check the config names now: « PROVEN »
@@ -709,9 +743,27 @@ the person why. The notes read are those of the accepted candidates whose commit
 release is not read, and counts for nothing. A diff is read whole or not at all: one larger than 4 MiB, or one git could
 not make, is never given cut, and `role.sh` answers `cannot`, `cannot-read`, itself, without the AI (the pin reader's: a
 `CANNOT role`). A container of the notes past its time (600 seconds) is killed by its name. A role's AI that ends in error, and the reviewer's notes not read, are told to the person in
-`.replies` (by way of `.role-errors`), never to the session; and on any `cannot`, what the role was given is kept in
-`<owner>__<name>.roles/last-<role>/` (each file 256 KiB at most, overwritten the next time). (Real run 6: a reviewer
-that answered `sources-unread` left no trace of what it read.)
+`.replies` (by way of `.role-errors`), never to the session; and on any `cannot`, a CANNOT or an answer of `cannot`,
+what the role was given and the end of what it said are kept in `<owner>__<name>.roles/last-<role>/` (each file 256 KiB
+at most, overwritten the next time). (Real run 6: a reviewer that answered `sources-unread` left no trace of what it read.)
+
+**A role's tools, and its failure said.** Each role's prompt names its tools in words, as the session's names its own:
+the reviewer and the pin reader, their file reader alone and no shell; the cutter, its file reader, writing in its work
+folder, and its shell for two commands alone, `cutter.sh check` and `cutter.sh publish`, each written as its input
+writes it and alone (nothing before or after it, no `cd`, `;`, `&&`, `|`, redirection or `VAR=`; `HIVE_IN_WSL`, where
+the person's entry sets it, is in its environment already), any other command refused, which refuses neither of those
+two. Its AI runs with `--output-format json`: Claude Code's result, one object of JSON, which `role.sh` reads with awk
+alone (the person's machine may have neither jq nor Python) for the answer's text, whether the AI ended in error, and the
+calls its rules refused (`permission_denials`). `role.sh` then adds to `.role-errors`, in its own fixed words, never the
+role's: the calls refused, each by its tool and the first words of what it was given; a role that gave no answer it
+reads, `<time> role <role> CANNOT: <why>`; and a role that answered `cannot`, `<time> role <role> FAILED: …`, with its
+codes or reason, how many calls were refused, and for the cutter how many times it ran `cutter.sh check` and `publish`
+(as `cutter.sh` counts the calls it takes as the role's, in a file of `role.sh`'s the role cannot write: none at all is a
+cutter that never reached its work). `controller-run.sh` writes those CANNOT and FAILED lines in the journal, before the
+session's own line, and the whole of `.role-errors` first in `.replies`; `controller.sh show` says the last one, since
+the session was last woken, at its top. (A simulated trial of 18 December 2026: the cutter's first command, an
+exploration of its folder, `cd …; ls; cat …`, was refused; its AI took that refusal for its whole shell's, never ran
+`cutter.sh check`, and answered `cannot` with no code, which the person learnt only from its session's own record.)
 
 **The reviewer** (`accept`, once the tick's check passed). Its guide: [`docs/roles/reviewer.md`](roles/reviewer.md).
 It reads two files `role.sh` makes for it and nothing else: the diff of the hive's branch at that commit against the
@@ -743,7 +795,8 @@ absent among them). Where its guide names `~/.hive/protocol`, the controller's h
 by `cutter.sh publish`. `role.sh` runs `cutter.sh read` itself before the session starts (in WSL, with `HIVE_IN_WSL=yes`
 where the person's scheduler entry begins with it: their word that the controller works there on purpose), and gives it this page among its files: the session runs `cutter.sh check`
 and `publish` alone, word for word, and writes only in its work folder (an `Edit` rule: Claude Code matches no
-`Write(path)` rule).
+`Write(path)` rule). Its input names each file `cutter.sh read` wrote, so that it lists no folder; its work folder is
+emptied of an earlier run's files, and the deterministic cut's `proposal.jsonl` copied there, the tasks file it completes.
 
 ```json
 {"role": "cutter", "outcome": "opened|nothing|refused|cannot", "pr": null, "codes": ["starving"]}

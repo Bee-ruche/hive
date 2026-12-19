@@ -1,7 +1,7 @@
 # The controller's bound on a command, in bash alone (macOS has no GNU timeout): sourced by role.sh and revert.sh, from
 # the same folder of the hive's clone as they are; controller-tick.sh holds the same text between its own BEGIN and END
 # lines (it is run whole from a clone it resets: it sources nothing), which tools/hive/test_hive.py (TestTheBound) holds
-# equal to this file's. No program of its own: two functions.
+# equal to this file's. No program of its own: two functions, and below them scrub, which the tick does not hold.
 # BEGIN bounded
 bounded_group() {  # bounded_group SECONDS COMMAND…: the command (its input and output as the caller gives them), killed past
   # SECONDS (124) with what it started: its own process group (job control), TERM then KILL, and on Windows (Git Bash,
@@ -35,3 +35,32 @@ kill_group() {  # kill_group PID: the process group PID leads, TERM then KILL (t
   wait "$1" 2>/dev/null
 }
 # END bounded
+
+# scrub [hex]: what a program said, made fit for a file the person reads (role.sh's .role-errors, controller-run.sh's
+# .replies): printable, and anything like a key cut short. A value after a name like a key's, whatever its case (quoted,
+# "…" or '…', whole; else up to the next space), a cookie's line, a known token's prefix, and a long run of letters and
+# digits; a quote left open, its value to the line's end. With « hex », a run of lowercase hexadecimal digits alone (a
+# commit's, a digest's), which a reply to the person names, is kept whole. Below the text the tick holds: the tick keeps no
+# program's words. (Its patterns made at each call: each letter of a word in both cases, [bB][eE]...)
+scrub_ci_() { printf '%s\n' "$1" | awk '{ out = ""; for (i = 1; i <= length($0); i++) { c = substr($0, i, 1); out = out (c ~ /[a-z]/ ? "[" c toupper(c) "]" : c) } printf "%s", out }'; }
+scrub() {
+  local named_ scheme_ cookie_
+  named_="($(scrub_ci_ bearer)|$(scrub_ci_ basic)|$(scrub_ci_ token)|$(scrub_ci_ authorization)|$(scrub_ci_ password)|$(scrub_ci_ passwd)|$(scrub_ci_ secret)|$(scrub_ci_ api)[_-]?$(scrub_ci_ key)|$(scrub_ci_ credential))"
+  scheme_="(($(scrub_ci_ bearer)|$(scrub_ci_ basic)|$(scrub_ci_ digest)|$(scrub_ci_ token))[[:space:]]+)?" cookie_="$(scrub_ci_ cookie)"
+  tr -c '[:print:]\n' ' ' \
+    | sed -E "s/([A-Za-z0-9_-]*$named_[A-Za-z0-9_-]*)([\"']?[[:space:]]*[=:][[:space:]]*|[[:space:]]+)$scheme_(\"[^\"]*\"|'[^']*'|[^[:space:]\"'][^[:space:]]*|[\"'][^\"']*\$)/\\1\\3.../g; s/($cookie_:?).*/\\1 .../" \
+    | sed -E 's/(sk-[A-Za-z]{0,3})[A-Za-z0-9_-]{6,}/\1.../g; s/(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/\1.../g' \
+    | if [ "${1:-}" = hex ]; then
+        # (each run of the long-run rule's letters, cut as it cuts it, but a run of lowercase hexadecimal digits alone)
+        LC_ALL=C awk '{ line = $0; out = ""
+          while (match(line, /[A-Za-z0-9_-]+/)) {
+            run = substr(line, RSTART, RLENGTH); out = out substr(line, 1, RSTART - 1); line = substr(line, RSTART + RLENGTH)
+            if (length(run) >= 28 && run !~ /^[0-9a-f]+$/ && match(run, /[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]/) && length(run) - RSTART + 1 >= 28)
+              run = substr(run, 1, RSTART + 3) "..."
+            out = out run
+          }
+          print out line }'
+      else
+        sed -E 's/([A-Za-z0-9]{4})[A-Za-z0-9_-]{24,}/\1.../g'
+      fi
+}

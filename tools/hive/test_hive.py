@@ -20971,8 +20971,10 @@ class TestTheArchitectsGuide(unittest.TestCase):
         for said in ("**The workflows, read as GitHub reads them, before the launch line.**", "|| echo \"$f: DOES NOT READ\"",
                      "`judge-check.yml`'s job is the one the launch line waits for: `judge` (its key under `jobs:`, or its `name:`), else the line "
                      "gets `--check <that name>`",
-                     "**`set` or `digest`: one of the two, never one for the other.**", "`set` answers « nothing changes », asks no yes and prints no digest",
-                     "`new digest …` after `set`, `digest …` after `digest`",
+                     "**`install`: one command, one yes.**", "Never compose a cron line and never ask for a digest",
+                     "the entry carries the digest of the files `install` wrote", "Ask them to paste here that summary",
+                     "never one you compose (a simulated trial of 18 December 2026: a line composed from a digest copied by hand",
+                     "the controller needs Claude Code installed on this machine and signed in once (`claude auth login`), for it alone",
                      "**Before they paste it, the wait said**", "which GitHub starts about every `next_minutes` (read it in `.github/workflows/hive.yml`",
                      "**Every wait, said.**", "as a time on their own clock (`date +%H:%M` on this machine, never UTC unless theirs is)",
                      "offer instead to keep watching in this turn", "on Linux itself, on macOS, in Git Bash, not a word of it",
@@ -36088,6 +36090,23 @@ print("{}")
         log = self.tmp / "docker.log"
         return [json.loads(line) for line in log.read_text().splitlines() if json.loads(line)[:1] == [word]] if log.exists() else []
 
+    def test_words_of_the_check_kept_under_another_digest_are_forgotten_before_the_session(self):
+        """publish.sh reads .checked for a pass: one kept under another config or another check is no word of this one, and is
+        forgotten by the tick before any session it wakes runs, whatever is due (here no acceptance: the private check does
+        not run); one kept under this digest stays."""
+        kept = self.dir / "bee-ruche__toy.checked"
+        kept.mkdir()
+        (kept / "digest").write_text("0" * 64 + "\n")
+        (kept / f"{'c' * 40}-{'1' * 12}").write_text("pass ok\n")
+        code, out, err = self.tick()
+        self.assertEqual(code, 10, (out, err))
+        self.assertFalse(kept.exists(), "a pass of another digest, forgotten")
+        kept.mkdir()
+        (kept / "digest").write_text(self.digest() + "\n")
+        (kept / f"{'c' * 40}-{'1' * 12}").write_text("pass ok\n")
+        self.tick()
+        self.assertEqual((kept / f"{'c' * 40}-{'1' * 12}").read_text(), "pass ok\n", "a word of this digest, kept")
+
     def test_a_tick_runs_due_at_the_advised_commit_and_leaves_its_heartbeat_and_journal(self):
         code, out, err = self.tick()
         self.assertEqual(code, 10, (out, err))
@@ -37246,6 +37265,18 @@ class TestTheBound(unittest.TestCase):
         self.assertEqual(loops, {"bounded.sh": 1, "controller-tick.sh": 3, "controller.sh": 1, "cutter.sh": 2, "due-tick.sh": 3, "private-check.sh": 2},
                          "every such wait, counted")
 
+    def test_scrub_cuts_what_looks_like_a_key_and_keeps_a_commit_where_asked(self):
+        # (below the text the tick holds: role.sh's .role-errors and controller-run.sh's .replies; with hex, the runs of
+        # lowercase hexadecimal digits alone a reply names, a commit's or a digest's, kept whole)
+        said = "commit 8686423603d96b713d04d0a5862dfa420998a257 token=abc AbCdEfGhIjKlMnOpQrStUvWxYz0123456789 ghp_abcdefghijkl\n"
+        def scrub(*argv):
+            return subprocess.run([shutil.which("bash"), "-c", '. "$0" && scrub "$@"', str(self.SHARED), *argv], input=said, capture_output=True,
+                                  text=True, timeout=60).stdout
+        self.assertEqual(scrub(), "commit 8686... token=... AbCd... ghp_...\n")
+        self.assertEqual(scrub("hex"), "commit 8686423603d96b713d04d0a5862dfa420998a257 token=... AbCd... ghp_...\n")
+        block = re.compile(r"# BEGIN bounded\n.*?# END bounded\n", re.S)
+        self.assertNotIn("scrub", block.findall(self.SHARED.read_text())[0], "outside the text the tick holds")
+
     def test_no_git_asks_anyone_for_anything(self):
         # (under job control, a prompt on the terminal would stop the group until the bound: git and Git Credential Manager
         # told to ask nothing, the caller's environment unchanged)
@@ -37649,11 +37680,120 @@ else:
 p="$(printf '%s' "$3" | tr 'A-Z' 'a-z' | sed 's#/#__#')"
 printf '%s\n' "${HIVE_IN_WSL:-unset}" > "$FAKE/cutter-read-wsl"
 [ -z "${FAKE_READ_FAILS:-}" ] || { echo "CANNOT cut: Docker does not answer"; exit 2; }
+rm -rf "$HOME/.hive/cutter/$p/read"  # (made whole again, as cutter.sh read makes it)
 mkdir -p "$HOME/.hive/cutter/$p/read" && echo '{}' > "$HOME/.hive/cutter/$p/read/cut.json"
 echo "the charter" > "$HOME/.hive/cutter/$p/read/charter.md"
 printf '%s\n' "${FAKE_PROBES:-no}" > "$HOME/.hive/cutter/$p/read/probes.txt"
+[ -z "${FAKE_PROPOSAL:-}" ] || printf '%s' "$FAKE_PROPOSAL" > "$HOME/.hive/cutter/$p/read/proposal.jsonl"
 echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
 """
+    CLAUDE_JSON = r"""#!/usr/bin/env python3
+# A stand-in for Claude Code's headless result (claude -p --output-format json): one object of JSON on one line, its keys in
+# an order of its own (FAKE_SPACED: with spaces after its commas and colons), the answer's text in « result », the calls its
+# rules refused in permission_denials, each its tool and what it was given, and is_error as the test says. The role's
+# commands, run (FAKE_CALLS), are counted as cutter.sh counts the calls it takes as the role's.
+import json, os, sys
+args = sys.argv[1:]
+open(os.path.join(os.environ["FAKE"], "asked"), "w").write("\n".join(args) + "\n")
+if os.environ.get("FAKE_CALLS"):
+    open(os.environ["HIVE_ROLE_CALLS"], "a").write(os.environ["FAKE_CALLS"])
+denied = [{"tool_name": tool, "tool_use_id": "toolu_0%d" % n, "tool_input": given}
+          for n, (tool, given) in enumerate(json.loads(os.environ.get("FAKE_DENIED", "[]")))]
+result = {"duration_api_ms": 12, "stop_reason": "end_turn", "permission_denials": denied, "is_error": os.environ.get("FAKE_IS_ERROR") == "1",
+          "num_turns": 4, "subtype": "success", "result": os.environ["FAKE_SAID"], "type": "result", "uuid": "0-1"}
+spaced = os.environ.get("FAKE_SPACED") == "1"
+print(json.dumps(result, ensure_ascii=False, separators=(", ", ": ") if spaced else (",", ":")))
+sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
+"""
+
+    def test_each_role_is_told_its_tools_and_the_cutter_its_two_commands_alone(self):
+        """(a simulated trial of 18 December 2026: the cutter's first command, « cd …; ls; cat … », was refused by its rules;
+        its AI took the refusal for its whole shell's and never ran cutter.sh check.) Each role's prompt names its tools; the
+        cutter's, its two commands, each written so and alone, no VAR= before them, HIVE_IN_WSL in their environment already;
+        the files cutter.sh read wrote, named one by one; its work folder emptied of an earlier run's files, the deterministic
+        cut's proposal copied there. Every role's AI is asked for Claude Code's result as JSON."""
+        cut = ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "no")
+        said = '{"role": "cutter", "outcome": "nothing", "pr": null, "codes": ["starving"]}'
+        work = self.home / ".hive/cutter/bee-ruche__toy/work"
+        work.mkdir(parents=True)
+        (work / "an-earlier-runs.jsonl").write_text("{}\n")
+        code, told = self.role(said, *cut, more={"FAKE_PROPOSAL": '{"id": "toy-0009"}\n'})
+        self.assertEqual((code, told), (0, "ROLE cutter outcome=nothing pr=null codes=starving"))
+        asked = (self.tmp / "asked").read_text()
+        for words in ("and your shell, for two commands alone: bash ~/.hive/controller/hive/tools/hive/cutter.sh check … and bash "
+                      "~/.hive/controller/hive/tools/hive/cutter.sh publish …, each written so, the ~ included, and alone: nothing before or after it "
+                      "(no cd, ;, &&, |, redirection, VAR= or echo $?)",
+                      "HIVE_IN_WSL, where the controller runs in WSL, is in their environment already: never write it before them",
+                      "Your shell runs no other command (no ls, cat, cd or python): another command refused is no refusal of these two",
+                      "what cutter.sh read wrote, ~/.hive/cutter/bee-ruche__toy/read/ (its files: charter.md, cut.json, probes.txt, proposal.jsonl)",
+                      "copied for you to ~/.hive/cutter/bee-ruche__toy/work/proposal.jsonl, your tasks file to complete there",
+                      "--output-format\njson\n"):
+            self.assertIn(words, asked)
+        self.assertEqual(sorted(p.name for p in work.iterdir()), ["proposal.jsonl"], "an earlier run's files taken away")
+        self.assertEqual((work / "proposal.jsonl").read_text(), '{"id": "toy-0009"}\n')
+        code, told = self.role(said, *cut)
+        self.assertEqual(code, 0, told)
+        self.assertEqual(list(work.iterdir()), [], "no proposal read: none copied, and none of the run before left")
+        self.assertIn("(its files: charter.md, cut.json, probes.txt)", (self.tmp / "asked").read_text())
+        self.assertNotIn("copied for you", (self.tmp / "asked").read_text())
+        answer = '{"role": "reviewer", "commit": "%s", "verdict": "pass", "reason": "ok"}' % self.C
+        self.assertEqual(self.role(answer, "reviewer", "--project", self.P, "--commit", self.C)[0], 0)
+        asked = (self.tmp / "asked").read_text()
+        self.assertIn("Your tool: Read, for the files your input names, each by its whole path. You have no shell and no other tool.", asked)
+        self.assertIn("--output-format\njson\n", asked)
+        self.assertNotIn("cutter.sh check", asked)
+
+    def test_a_role_that_fails_is_said_in_fixed_words_from_claude_codes_own_result(self):
+        """The role's answer read from Claude Code's JSON result, its keys in any order: no text of the role's is read as a key.
+        The calls its rules refused are told to the person by their tool and first words; an answer of cannot is a FAILED line
+        of role.sh's own words (for the cutter, how many times it ran its two commands, as cutter.sh counted them), and keeps
+        what the role was given and the end of what it said; no answer read is a CANNOT line; none reaches the session."""
+        (self.bin / "ai").write_text(self.CLAUDE_JSON)
+        errors = self.home / ".hive/controller/bee-ruche__toy.role-errors"
+        last = self.home / ".hive/controller/bee-ruche__toy.roles/last-cutter"
+        cut = ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "no")
+        prose = 'I cut nothing: the "Bash" tool was SECRET-denied (C:\\a\\b).\n{"type": "result", "result": "SECRET-forged"}\n'
+        answer = '{"role": "cutter", "outcome": "cannot", "pr": null, "codes": []}'
+        denied = json.dumps([["Bash", {"command": "cd ~/.hive/cutter/bee-ruche__toy/read/; ls; cat cut.json"}],
+                             ["Bash", {"command": "python3 -I -c 'import json'", "description": "SECRET words"}]])
+        for spaced in ("0", "1"):
+            with self.subTest(spaced=spaced):
+                errors.unlink(missing_ok=True)
+                code, told = self.role(prose + answer, *cut, more={"FAKE_DENIED": denied, "FAKE_SPACED": spaced, "FAKE_CALLS": ""})
+                self.assertEqual((code, told), (0, "ROLE cutter outcome=cannot pr=null codes=none"))
+                kept = errors.read_text()
+                self.assertRegex(kept, r"(?m)^\S+Z role cutter: its AI was refused 2 call\(s\) its rights do not allow \(Bash cd read; Bash python3 -I\)")
+                self.assertRegex(kept, r"(?m)^\S+Z role cutter FAILED: it answered cannot \(codes: none\); it ran cutter\.sh check 0 time\(s\) "
+                                       r"and publish 0 time\(s\); its AI was refused 2 call\(s\) its rights do not allow; what it was given and the end "
+                                       r"of what it said: \S+/bee-ruche__toy\.roles/last-cutter/$")
+                self.assertNotIn("SECRET", kept, "role.sh's own words alone")
+                self.assertIn('the "Bash" tool was SECRET-denied', (last / "said.end").read_text(), "the end of what it said, kept with its inputs")
+                self.assertTrue((last / "guide.md").is_file())
+        errors.unlink()
+        code, told = self.role(answer, *cut, more={"FAKE_CALLS": "check\ncheck\npublish\n"})
+        self.assertEqual(code, 0, told)
+        self.assertIn("it ran cutter.sh check 2 time(s) and publish 1 time(s); its AI was refused 0 call(s)", errors.read_text())
+        errors.unlink()
+        said = '{"role": "cutter", "outcome": "nothing", "pr": null, "codes": ["no-rule"]}'
+        self.assertEqual(self.role(said, *cut), (0, "ROLE cutter outcome=nothing pr=null codes=no-rule"))
+        self.assertFalse(errors.exists(), "an answer that is no failure, with no call refused: nothing to tell")
+        # (an AI that ended in error, its result saying so: told to the person, and a CANNOT line)
+        code, told = self.role("Not logged in · Please run /login", *cut, more={"FAKE_IS_ERROR": "1", "FAKE_AI_EXIT": "1"})
+        self.assertEqual((code, told), (2, "CANNOT role cutter: the role's session ended in error (what its AI said is kept for the person: controller.sh show)"))
+        kept = errors.read_text()
+        self.assertIn("role cutter: its AI ended in error; what it said last:", kept)
+        self.assertIn("Not logged in", kept)
+        self.assertRegex(kept, r"(?m)^\S+Z role cutter CANNOT: the role's session ended in error")
+        errors.unlink()
+        code, told = self.role("thoughts with no answer", *cut)
+        self.assertEqual((code, told), (2, "CANNOT role cutter: its answer is not of its schema"))
+        self.assertRegex(errors.read_text(), r"(?m)^\S+Z role cutter CANNOT: its answer is not of its schema$")
+        # (the reviewer: an answer of cannot made here, without its AI, is a FAILED line too)
+        errors.unlink()
+        argv = ("reviewer", "--project", self.P, "--commit", self.C)
+        code, told = self.role("", *argv, more={"FAKE_NO_IMAGE": "1"})
+        self.assertEqual((code, told), (0, f"ROLE reviewer commit={self.C} verdict=cannot reason=sources-unread"))
+        self.assertRegex(errors.read_text(), rf"(?m)^\S+Z role reviewer FAILED: it answered cannot \(sources-unread\) on {self.C[:12]}; answered here without its AI")
 
     def test_the_cutter_reads_its_inputs_and_answers_under_claude_codes_own_rules(self):
         """(the clean-room trial's first controller tick: the cutter answered « blocked »: cutter.sh read had not run, its shell
@@ -37804,7 +37944,10 @@ echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
         (work / "proposal.jsonl").write_text("{}\n")
         (self.tmp / "elsewhere.jsonl").write_text("{}\n")
         os.symlink(self.tmp / "elsewhere.jsonl", work / "linked.jsonl")
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.home), "HIVE_ROLE_PROJECT": self.P, "HIVE_ROLE_WORK": str(work)}
+        calls = self.tmp / "calls"  # (role.sh's own file: each call cutter.sh takes as the role's, counted there, refused or not)
+        calls.write_text("")
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.home), "HIVE_ROLE_PROJECT": self.P, "HIVE_ROLE_WORK": str(work),
+               "HIVE_ROLE_CALLS": str(calls)}
         run = lambda *argv: subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/cutter.sh"), *argv], env=env, capture_output=True,  # noqa: E731
                                            text=True, timeout=60)
         for argv, said in ((("check", "--project", "other/toy", "--proposal", str(work / "proposal.jsonl")), "takes its project alone"),
@@ -37817,18 +37960,35 @@ echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
                 ran = run(*argv)
                 self.assertEqual(ran.returncode, 2, (ran.stdout, ran.stderr))
                 self.assertIn(said, ran.stdout + ran.stderr)
+        self.assertEqual(calls.read_text(), "check\nread\nmerge\ncheck\ncheck\ncheck\n", "each call taken as the role's counted, by its command")
+        calls.unlink()
+        os.symlink(self.tmp / "elsewhere.jsonl", calls)
+        run("check", "--project", "other/toy", "--proposal", str(work / "proposal.jsonl"))
+        self.assertEqual((self.tmp / "elsewhere.jsonl").read_text(), "{}\n", "a link at its name: nothing written through it")
+        calls.unlink()
+        del env["HIVE_ROLE_CALLS"]
         # While a role's session runs (its mark, a live process), a call without the role's words is refused: fail closed.
         (work.parent / "role-running").write_text(f"{os.getpid()}\n")
         del env["HIVE_ROLE_PROJECT"], env["HIVE_ROLE_WORK"]
         ran = run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"))
         self.assertEqual(ran.returncode, 2, ran.stdout)
         self.assertIn("the controller's cutter role runs now for this project", ran.stdout + ran.stderr)
-        for held, said in (("999999999\n", "names a process that ended"), ("not a number\n", "does not read")):
-            (work.parent / "role-running").write_text(held)
-            ran = run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"))
-            self.assertEqual(ran.returncode, 2, ran.stdout)
-            self.assertIn(said, ran.stdout + ran.stderr, "a mark that does not read, or a stale one, refuses and names itself")
-        (work.parent / "role-running").unlink()
+        (work.parent / "role-running").write_text("not a number\n")
+        ran = run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"))
+        self.assertEqual(ran.returncode, 2, ran.stdout)
+        self.assertIn("does not read", ran.stdout + ran.stderr, "a fresh mark that does not read refuses and names itself")
+        # (a mark of a role stopped before it took it away: its process gone, or older than a role lasts, whatever process
+        # its id now names (taken again after a restart): taken away, and the call goes on)
+        old = time.time() - 50 * 60
+        for held, age in (("999999999\n", None), (f"{os.getpid()}\n", old), ("not a number\n", old)):
+            with self.subTest(held=held, age=age):
+                mark = work.parent / "role-running"
+                mark.write_text(held)
+                if age:
+                    os.utime(mark, (age, age))
+                ran = run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"))
+                self.assertFalse(mark.exists(), (ran.stdout, ran.stderr))
+                self.assertNotIn("cutter role", ran.stdout + ran.stderr, "no refusal of the role's: the call went on")
         os.symlink(self.tmp / "elsewhere.jsonl", work.parent / "role-running")
         self.assertIn("does not read", run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl")).stdout)
 
@@ -38099,14 +38259,56 @@ if args[:1] == ["info"]:
     open(counted, "w").write(str(n))
     sys.exit(1 if str(n) == os.environ.get("FAKE_INFO_FAILS_AT") else 0)
 running = os.path.join(fake, "running")
+volumes = os.path.join(fake, "volumes")  # (a volume, a folder; its holders, by name)
 def names():
     return open(running).read().split() if os.path.exists(running) else []
-if args[:1] == ["ps"]:  # (every container « running » holds, whatever the filter: one check's at a time here)
-    print("\n".join(names()))
+def holders():
+    held = os.path.join(fake, "holders.json")
+    return json.load(open(held)) if os.path.exists(held) else {}
+if args[:1] == ["ps"]:  # (every container « running » holds: by a name's pattern, those it matches; by a label, all: one check's at a time here)
+    wanted = args[args.index("--filter") + 1] if "--filter" in args else ""
+    import re
+    print("\n".join(n for n in names() if not wanted.startswith("name=") or re.search(wanted[5:], n)))
     sys.exit(0)
-if args[:2] == ["rm", "-f"]:
+if args[:2] == ["rm", "-f"]:  # (the names kept read before the file is written again)
+    kept = [n for n in names() if n not in args[2:]]
     with open(running, "w") as f:
-        f.write("\n".join(n for n in names() if n not in args[2:]))
+        f.write("".join(n + "\n" for n in kept))
+    sys.exit(0)
+if args[:2] == ["volume", "create"]:  # (a volume in memory, as the unit's /out is made: its options kept)
+    with open(os.path.join(fake, "volume-create.log"), "a") as f:
+        f.write(json.dumps(args) + "\n")
+    if os.environ.get("FAKE_VOLUME_FAILS"):
+        sys.exit(1)
+    os.makedirs(os.path.join(volumes, args[-1]))
+    sys.exit(0)
+if args[:2] == ["volume", "ls"]:
+    print("\n".join(sorted(os.listdir(volumes))) if os.path.isdir(volumes) else "")
+    sys.exit(0)
+if args[:2] == ["volume", "rm"]:
+    import shutil
+    for name in args[2:]:
+        if name != "-f":
+            shutil.rmtree(os.path.join(volumes, name), ignore_errors=True)
+    sys.exit(0)
+if args[:1] == ["inspect"]:  # (whether a container runs: the volume's holder; gone at once, or once the unit has run)
+    gone = os.environ.get("FAKE_HOLDER_GONE") == "1" or (os.environ.get("FAKE_HOLDER_GONE") == "after" and os.path.exists(os.path.join(fake, "unit-ran")))
+    print("true" if args[-1] in names() and not gone else "false")
+    sys.exit(0)
+if args[:1] == ["cp"]:  # (what the holder's volume holds, copied as docker cp copies it: a link kept a link)
+    import shutil
+    holder, inside = args[1].split(":", 1)
+    if os.environ.get("FAKE_CP_FAILS") or holder not in holders():
+        sys.exit(1)
+    shutil.copytree(os.path.join(volumes, holders()[holder]), args[2], symlinks=True, dirs_exist_ok=True)
+    sys.exit(0)
+if args[:1] == ["run"] and "-d" in args:  # (the volume's holder: it runs until it is removed)
+    name = args[args.index("--name") + 1]
+    held = holders()
+    held[name] = [a.split("source=")[1].split(",")[0] for a in args if a.startswith("type=volume,")][0]
+    json.dump(held, open(os.path.join(fake, "holders.json"), "w"))
+    with open(running, "a") as f:
+        f.write(name + "\n")
     sys.exit(0)
 if args[:1] == ["run"]:
     name = args[args.index("--name") + 1]
@@ -38128,7 +38330,13 @@ if args[:1] == ["run"]:
             f.write((open(owner).read().replace("\n", "|") if os.path.isfile(owner) else "none") + "\n")
     print("the project's own output, which never reaches the check's")
     mounts = {a.split(",target=")[1].split(",")[0]: a.split("source=")[1].split(",")[0] for a in args if a.startswith("type=bind,")}
+    mounts.update({a.split(",target=")[1].split(",")[0]: os.path.join(volumes, a.split("source=")[1].split(",")[0])
+                   for a in args if a.startswith("type=volume,")})
     unit = "/work" in mounts
+    if unit:
+        open(os.path.join(fake, "unit-ran"), "w").close()
+    if unit and os.environ.get("FAKE_FILL"):  # (the unit fills its /out: more than the check takes)
+        open(os.path.join(mounts["/out"], "huge"), "wb").truncate(int(os.environ["FAKE_FILL"]))
     if unit and os.environ.get("FAKE_PLANT"):  # (the unit's code leaves a link where its answers go: to what it must never read)
         os.symlink("/held-out", os.path.join(mounts["/out"], "answers"))
     if unit and os.environ.get("FAKE_BY_TREE"):  # (the unit's answers right only where its file is the accepted one, byte for byte)
@@ -38144,8 +38352,9 @@ if args[:1] == ["run"]:
             said = "same" if open(os.path.join(fake, "tree-state")).read() == "right" else "differs"
         open(os.path.join(mounts["/keep"], "word"), "w").write(said + "\n")
     time.sleep(int(os.environ.get("FAKE_RUN_SLEEP", "0")))
+    kept = [n for n in names() if n != name]  # (read before the file is written again: the holder of a volume runs on)
     with open(running, "w") as f:
-        f.write("\n".join(n for n in names() if n != name))
+        f.write("".join(n + "\n" for n in kept))
     sys.exit(int(os.environ.get("FAKE_UNIT_CODE", os.environ.get("FAKE_RUN_CODE", "0")) if unit else os.environ.get("FAKE_RUN_CODE", "0")))
 sys.exit(0)
 '''
@@ -38334,13 +38543,13 @@ check_unit() {
         builds = [c for c in calls if c[:1] == ["build"]]
         self.assertEqual(len(builds), 1, "the image built once, from the published branch's sandbox")
         self.assertTrue(builds[0][-1].endswith("/published/bee/sandbox"), builds[0])
-        cases, unit, compare = [c for c in calls if c[:1] == ["run"]]
+        cases, unit, compare = [c for c in calls if c[:1] == ["run"] and "-d" not in c]  # (the /out's holder apart: below)
         for run in (cases, unit, compare):
             for words in (["--network", "none"], ["--cap-drop", "ALL"], ["--user", "65534:65534"], ["--pids-limit", "64"], ["--init"],
                           ["--read-only"], ["--memory", "1g"], ["--memory-swap", "1g"], ["--label", "hive-check-of=owner__toy"]):
                 self.assertIn(" ".join(words), " ".join(run))
             self.assertTrue(run[run.index("--name") + 1].startswith("hive-check-"))
-        targets = lambda run: {a.split(",target=")[1] for a in run if a.startswith("type=bind,")}
+        targets = lambda run: {a.split(",target=")[1] for a in run if a.startswith("type=bind,") or a.startswith("type=volume,")}  # noqa: E731
         self.assertEqual(targets(unit), {"/work,readonly", "/in,readonly", "/out"}, "the unit: its tree, the cases, its answers; nothing else")
         for trusted in (cases, compare):
             self.assertEqual(targets(trusted), {"/base,readonly", "/in", "/keep", "/out,readonly", "/held-out,readonly"},
@@ -38349,6 +38558,44 @@ check_unit() {
         self.assertRegex(unit[-1], r"^[0-9a-f]{64}$", "a seed drawn by the check")
         self.assertFalse(any("GH_TOKEN" in " ".join(c) for c in calls))
         self.assertGreaterEqual(len([c for c in calls if c[:1] == ["info"]]), 2, "Docker probed before and after the unit")
+
+    def test_the_units_out_is_a_volume_in_memory_bounded_where_it_writes(self):
+        """The unit's /out was a folder of this machine's disk, bounded only once the unit had ended. It is a volume in the
+        daemon's memory, bounded in size and entries, labelled, held by a container of the check's own (which runs nothing of
+        the unit's) until what the unit wrote is copied out, then removed with it. A /out fuller than the check takes, one
+        that could not be copied out whole, or none made, is CANNOT, never a FAIL."""
+        code, word, err = self.run_check(self.accepted, self.published)
+        self.assertEqual((code, word), (0, "PASS ok\n"), err)
+        calls = self.docker_calls()
+        (made,) = [c for c in calls if c[:2] == ["volume", "create"]]
+        volume = made[-1]
+        size, entries = 1073741824 + 10000 * 16384 + 1048576, 10000 + 16
+        for words in (["--driver", "local"], ["--opt", "type=tmpfs"], ["--opt", "device=tmpfs"],
+                      ["--opt", f"o=size={size},nr_inodes={entries},uid=65534,gid=65534,mode=0700"], ["--label", "hive-check-of=owner__toy"]):
+            self.assertIn(" ".join(words), " ".join(made))
+        (holder,) = [c for c in calls if c[:1] == ["run"] and "-d" in c]
+        name = holder[holder.index("--name") + 1]
+        for words in (["--network", "none"], ["--cap-drop", "ALL"], ["--user", "65534:65534"], ["--read-only"], ["--label", "hive-check-of=owner__toy"],
+                      [f"type=volume,source={volume},target=/hold,readonly"]):
+            self.assertIn(" ".join(words), " ".join(holder))
+        self.assertEqual(holder[-3:], ["sh", "-c", "read -r held || :"], "it runs nothing of the unit's: it holds the volume")
+        (unit,) = [c for c in calls if c[:1] == ["run"] and "-d" not in c and c[-3] == "unit"]
+        self.assertIn(f"type=volume,source={volume},target=/out", unit)
+        (copied,) = [c for c in calls if c[:1] == ["cp"]]
+        self.assertEqual(copied[1], f"{name}:/hold/.")
+        self.assertLess(calls.index(unit), calls.index(copied))
+        self.assertEqual(os.listdir(self.tmp / "volumes"), [], "the volume removed")
+        self.assertNotIn(name, (self.tmp / "running").read_text().split(), "its holder removed")
+        self.check.write_text(self.check.read_text().replace("OUT_BYTES_MOST=1073741824", "OUT_BYTES_MOST=4096"))
+        for more, why in (({"FAKE_FILL": "8192"}, "a /out fuller than the check takes"), ({"FAKE_HOLDER_GONE": "after"}, "its holder gone before the copy"),
+                          ({"FAKE_CP_FAILS": "1"}, "the copy failed"), ({"FAKE_HOLDER_GONE": "1"}, "no holder: no unit run"),
+                          ({"FAKE_VOLUME_FAILS": "1"}, "no /out made: no unit run")):
+            with self.subTest(why=why):
+                (self.tmp / "unit-ran").unlink(missing_ok=True)
+                code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_WORD": "differs", **more})
+                self.assertEqual((code, word), (2, "CANNOT unit-unchecked\n"), (why, err))
+                self.assertEqual(os.listdir(self.tmp / "volumes"), [], "no volume left")
+                self.assertEqual((self.tmp / "unit-ran").exists(), "no unit run" not in why)
 
     def test_every_changed_path_is_a_units_or_one_it_names(self):
         for name, word in (("hive/tasks.jsonl", None), ("port/src/lib2.rs", None), ("README.md", "unmapped-path"),
@@ -38576,6 +38823,9 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertFalse([rule for rule in rules["allow"] if rule.startswith("Bash(") and not rule.startswith("Bash(bash ~/.hive/controller/hive/tools/hive/")],
                          "no command but the hive's own scripts")
         self.assertIn("Bash(bash ~/.hive/controller/hive/tools/hive/controller.sh:*)", rules["deny"], "never the person's tool")
+        for name in ("*.conf", "*.conf.previous", "*.seen/conf", "*.check", "*.seen/check", "*.check-log", "*.check-clone/**", "*.check-work*/**",
+                     "*.crontab.previous"):
+            self.assertIn(f"Read(~/.hive/controller/{name})", rules["deny"], "never the config, the private check, nor a copy of either, nor its log")
         self.assertFalse([rule for rule in rules["allow"] if "controller-tick.sh" in rule], "no tick run by the session: it has run")
         guide = (REGISTRY / "docs/controller.md").read_text()
         block = guide.split("## The session\n", 1)[1].split("```text\n", 1)[1].split("\n```\n", 1)[0]
@@ -38687,11 +38937,41 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertEqual(code, 0, "elsewhere than Windows, USERPROFILE is nothing")
 
     def test_a_roles_error_is_put_in_the_replies_for_the_person(self):
-        (self.dir / "bee-ruche__toy.role-errors").write_text("2026-12-14T00:00:00Z role reviewer: its AI ended in error; what it said last:\nnot logged in\n")
+        """What role.sh kept for the person goes first in .replies; its own lines of a role that gave no answer (CANNOT) or
+        answered cannot (FAILED) are journaled too, before the session's line, so that controller.sh show says them."""
+        (self.dir / "bee-ruche__toy.role-errors").write_text(
+            "2026-12-14T00:00:00Z role reviewer: its AI ended in error; what it said last:\nnot logged in\n"
+            "2026-12-14T00:00:01Z role reviewer CANNOT: the role's session ended in error (what its AI said is kept for the person: controller.sh show)\n"
+            "2026-12-14T00:00:02Z role cutter: its AI was refused 1 call(s) its rights do not allow (Bash cd read)\n"
+            "2026-12-14T00:00:03Z role cutter FAILED: it answered cannot (codes: none); it ran cutter.sh check 0 time(s) and publish 0 time(s)\n"
+            "role cutter FAILED: a line of no time is none of role.sh's\n")
         code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai")
         self.assertEqual(code, 0, err)
         self.assertIn("role reviewer: its AI ended in error", self.file("replies").split("\n== ")[0])
+        self.assertIn("role cutter FAILED: it answered cannot", self.file("replies").split("\n== ")[0])
         self.assertFalse((self.dir / "bee-ruche__toy.role-errors").exists(), "told once")
+        journal = self.file("journal").splitlines()
+        self.assertRegex(journal[0], r"^\S+Z code=10 ")
+        self.assertEqual(journal[1:3], ["2026-12-14T00:00:01Z role reviewer CANNOT: the role's session ended in error (what its AI said is kept for the person: controller.sh show)",
+                                        "2026-12-14T00:00:03Z role cutter FAILED: it answered cannot (codes: none); it ran cutter.sh check 0 time(s) and publish 0 time(s)"])
+        self.assertRegex(journal[3], r"^\S+Z session ")
+        self.assertEqual(len(journal), 4, "role.sh's CANNOT and FAILED lines alone, before the session's")
+
+    def test_the_sessions_reply_and_its_errors_reach_the_replies_scrubbed(self):
+        """What the session wrote goes to .replies, which controller.sh show prints: anything like a key cut short, as role.sh
+        scrubs a role's words (bounded.sh's scrub); the commits and digests the reply names kept whole."""
+        commit = "8686423603d96b713d04d0a5862dfa420998a257"
+        say = (f"The pin is ready to take: {commit}.\nAn odd line token=Zq9SECRETabc, Authorization: Bearer Kx8SECRET\n"
+               "ghp_SECRETSECRETSECRET1234\nJOURNAL backlog:4:1 told")
+        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai",
+                                 more={"FAKE_AI_SAY": say, "FAKE_AI_ERR": "warning: api_key=Wv7SECRET and AbCdEfGhIjKlMnOpQrStUvWxYz0123456789\n"})
+        self.assertEqual(code, 0, err)
+        replies = self.file("replies")
+        self.assertIn(commit, replies, "a commit the reply names, kept whole")
+        self.assertNotIn("SECRET", replies)
+        self.assertIn("token=...", replies)
+        self.assertIn("AbCd...", replies, "on its errors, a long run cut")
+        self.assertIn("session backlog:4:1 told", self.file("journal"), "its last line read before it was scrubbed")
 
     def test_an_ai_not_signed_in_where_the_scheduler_runs_it_is_said_plainly(self):
         # (a simulated trial, 17 December 2026: the first cron tick's session said « Not logged in », its sign-in only a variable
@@ -39114,6 +39394,22 @@ class TestTheControllerTool(unittest.TestCase):
         shutil.copy(TestTheControllerTick.SCRIPT, self.tmp / "controller-tick.sh")
         shutil.copy(REGISTRY / "tools/hive/controller-settings.json", self.tmp / "controller-settings.json")
         shutil.copy(REGISTRY / "tools/hive/private-check.sh", self.tmp / "private-check.sh")  # (the skeleton the shown check is held to)
+        shutil.copy(REGISTRY / "tools/hive/bounded.sh", self.tmp / "bounded.sh")
+        # (the headless AI, as its --help reads in Claude Code 2.1.346: what set and install ask of it, no model called)
+        (self.bin / "claude").write_text(self.CLAUDE_HELP)
+        os.chmod(self.bin / "claude", 0o755)
+
+    CLAUDE_HELP = """#!/bin/sh
+[ "$1" = --help ] || exit 1
+cat <<'EOF'
+Usage: claude [options] [command] [prompt]
+  --allowedTools, --allowed-tools <tools...>
+  --permission-mode <mode>              Permission mode to use for the session
+                                        (choices: "acceptEdits", "bypassPermissions", "default",
+                                        "dontAsk", "plan")
+  -p, --print                           Print response and exit (useful for
+EOF
+"""
 
     def tool(self, *argv, answer="yes\n", tty=True, more=None):
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
@@ -39131,6 +39427,10 @@ class TestTheControllerTool(unittest.TestCase):
 
     def test_set_changes_one_key_and_the_old_entry_is_refused_until_the_new_one(self):
         old = self.digest()
+        kept = self.dir / "bee-ruche__toy.checked"  # (a pass the check gave under the config as it was)
+        kept.mkdir()
+        (kept / "digest").write_text(old + "\n")
+        (kept / f"{'c' * 40}-{'1' * 12}").write_text("pass ok\n")
         code, out, err = self.tool("set", self.P, "pace_minutes=30")
         self.assertEqual(code, 0, (out, err))
         self.assertIn("  - pace_minutes=20\n  + pace_minutes=30\n", out)
@@ -39138,6 +39438,7 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertNotEqual(new, old)
         self.assertIn(f"--digest {new}", out)
         self.assertIn("pace_minutes=30\n", self.file("conf"))
+        self.assertFalse(kept.exists(), "the check's words kept under the config as it was, forgotten with it, before publish.sh reads them")
         code, out, err = self.run_tick(self.P, "--digest", old)
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "the scheduled entry with the old digest is refused, never repaired")
         code, out, err = self.run_tick(self.P, "--digest", new)
@@ -39257,6 +39558,24 @@ class TestTheControllerTool(unittest.TestCase):
         self.assertNotIn("NOT SIGNED IN", self.tool("show", self.P)[1], "a count of another config: forgotten at the next session")
         state.unlink()
         self.assertNotIn("NOT SIGNED IN", self.tool("show", self.P)[1], "forgotten, and the journal's last line is no session's")
+
+    def test_show_says_first_a_role_that_failed_since_the_session_was_last_woken(self):
+        # (role.sh's own CANNOT and FAILED lines, which controller-run.sh journals after the tick that woke the session; or
+        # still in .role-errors, a role run by hand: the last one said at the top, in its fixed words)
+        code, out, err = self.run_tick(self.P, "--digest", self.digest())
+        self.assertEqual(code, 10, (out, err))
+        self.assertNotIn("A ROLE FAILED", self.tool("show", self.P)[1])
+        failed = "2026-12-14T00:00:03Z role cutter FAILED: it answered cannot (codes: none); it ran cutter.sh check 0 time(s) and publish 0 time(s)"
+        with open(self.dir / "bee-ruche__toy.journal", "a") as journal:
+            journal.write(failed + "\n2026-12-14T00:00:04Z session backlog:4:1 failed\n")
+        out = self.tool("show", self.P)[1]
+        self.assertIn(f"A ROLE FAILED since the session was last woken: {failed} (more in the session's last replies, below).", out)
+        self.assertLess(out.index("A ROLE FAILED"), out.index("== the config"))
+        code, out, err = self.run_tick(self.P, "--digest", self.digest())  # (a tick that woke the session again: the failure was before it)
+        self.assertNotIn("A ROLE FAILED", self.tool("show", self.P)[1])
+        (self.dir / "bee-ruche__toy.role-errors").write_text("2026-12-14T00:00:05Z role pin-reader CANNOT: the role's session ran out of its time\n")
+        self.assertIn("A ROLE FAILED since the session was last woken: 2026-12-14T00:00:05Z role pin-reader CANNOT: the role's session ran out of its time",
+                      self.tool("show", self.P)[1], "a role run by hand, its line still in .role-errors")
 
     def test_show_tells_a_tick_that_only_waited_and_reads_a_pace_of_08_as_eight(self):
         self.conf(pace_minutes="08")
@@ -39379,13 +39698,167 @@ class TestTheControllerTool(unittest.TestCase):
                 code, out, err = self.tool("set", self.P, change)
                 self.assertEqual(code, 2, (out, err))
                 self.assertEqual(self.file("conf"), before, "the config as it was")
-        code, out, err = self.tool("set", self.P, "ai=sh")
+        code, out, err = self.tool("set", self.P, "ai=claude")
         self.assertEqual(code, 0, (out, err))
-        self.assertRegex(self.file("conf"), r"(?m)^ai=/\S*sh$", "the AI's name made its whole path, at the person's yes")
+        self.assertEqual(re.search(r"(?m)^ai=(.*)$", self.file("conf")).group(1), str(self.bin / "claude"), "the AI's name made its whole path, at the person's yes")
         self.assertEqual(self.tool("set", self.P, "ai=no-such-ai-here")[0], 2, "a name this PATH does not find: refused")
         code, out, err = self.tool("set", self.P, "daily_hour=")
         self.assertEqual(code, 0, (out, err))
         self.assertNotIn("daily_hour", self.file("conf"), "an empty value takes an optional key out")
+
+    CRONTAB = """#!/bin/sh
+# crontab, as it reads and writes this account's table: -l prints it (none: « no crontab for … », 1), a file or - installs it
+case "$1" in
+  -l) [ -z "${FAKE_CRONTAB_FAILS:-}" ] || { echo "crontab: cannot open your crontab: Permission denied" >&2; exit 1; }
+      [ -f "$FAKE/crontab" ] || { echo "no crontab for someone" >&2; exit 1; }
+      cat "$FAKE/crontab" ;;
+  -) cat > "$FAKE/crontab" ;;
+  *) [ -f "$1" ] && cp "$1" "$FAKE/crontab" && echo "$1" >> "$FAKE/crontab-installs" ;;
+esac
+"""
+    SELF_TEST = """#!/bin/bash
+# a filled check, as its self-test goes: its words logged, and on a pass the record the skeleton writes, of these very bytes
+printf '%s\\n' "$*" >> "$FAKE/self-tests"
+[ "$1" = --self-test ] || exit 2
+[ -z "${FAKE_SELF_TEST_FAILS:-}" ] || { echo "self-test: FAILED: the accepted commit must give PASS ok"; exit 1; }
+sum="$(sha256sum < "${BASH_SOURCE[0]}" | cut -c1-64)"
+printf 'proven at=2026-12-19T00:00:00Z check=%s commit=%s published=%s wrong=%s\\n' "$sum" "$2" "$3" eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee \\
+  > "$HOME/.hive/controller/bee-ruche__toy.check-proven"
+echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a copy one digit wrong"
+"""
+
+    def installed(self):
+        """The lines of this project's entry in the stand-in's crontab, and the whole of it."""
+        table = (self.tmp / "crontab").read_text() if (self.tmp / "crontab").exists() else ""
+        return [line for line in table.splitlines() if f"controller-run.sh {self.P.lower()} " in line.lower()], table
+
+    def test_install_records_the_config_writes_the_entry_and_proves_the_check_on_one_yes(self):
+        """(a simulated trial of 18 December 2026: the person pasted set, the self-test and a cron line the AI composed with a
+        digest copied by hand; a tick between set and the cron line refused.) One command, one yes typed at the terminal: all
+        it does shown first; the config written, the tick's own rules reading it; the entry with the digest of those files,
+        in place of the project's earlier one (whatever the case of its name), the person's other lines kept; then the
+        check's self-test; a summary. Run again: the same entry, and no self-test of bytes it already proved."""
+        if subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip() not in ("Linux", "Darwin"):
+            self.skipTest("install writes cron's entry: Linux, WSL, macOS")
+        for name, text in (("crontab", self.CRONTAB), ("pgrep", "#!/bin/sh\n[ -z \"${FAKE_CRON_DOWN:-}\" ] && [ \"$2\" = cron ]\n")):
+            (self.bin / name).write_text(text)
+            os.chmod(self.bin / name, 0o755)
+        check = self.tmp / "toy.check"
+        check.write_text(self.SELF_TEST)
+        os.chmod(check, 0o755)
+        mine = "MAILTO=\"\"\n0 3 * * * /usr/bin/backup --all\n"
+        (self.tmp / "crontab").write_text(mine + "*/20 * * * * bash ~/old/controller-run.sh bee-ruche/TOY --digest 00 --path /x\n"
+                                          "*/20 * * * * bash ~/old/controller-run.sh Bee-ruche/other --digest 11\n")
+        accepted, published = "c" * 40, "d" * 40
+        argv = ("install", self.P, "--private-check", str(check), "--self-test", accepted, published, "pace_minutes=30")
+        code, out, err = self.tool(*argv)
+        self.assertEqual(code, 0, (out, err))
+        digest = self.digest()
+        (line,), table = self.installed()
+        self.assertEqual(line, f"*/30 * * * * bash {os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest {digest} --path {self.bin}",
+                         "the digest of the files written, never typed")
+        self.assertTrue(table.startswith(mine), "the person's own lines kept")
+        self.assertIn("controller-run.sh Bee-ruche/other --digest 11", table, "another project's entry kept")
+        self.assertIn("bee-ruche/TOY --digest 00", (self.dir / "bee-ruche__toy.crontab.previous").read_text(), "the crontab before, kept")
+        self.assertIn("pace_minutes=30\n", self.file("conf"))
+        self.assertIn(f"private_check={check}\n", self.file("conf"))
+        self.assertEqual((self.dir / "bee-ruche__toy.check-confirmed").read_text().strip(), hashlib.sha256(check.read_bytes()).hexdigest())
+        before = out.split("== install")[0]
+        for shown in ("1. the config", "   - pace_minutes=20", "   + pace_minutes=30", f"   + private_check={check}", "2. its private check:",
+                      "the whole of " + str(check), "3. your crontab:", "   - */20 * * * * bash ~/old/controller-run.sh bee-ruche/TOY --digest 00",
+                      f"   + */30 * * * * bash {os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest <digest> --path {self.bin}",
+                      "4. then the check's self-test: on the accepted commit cccccccccccc"):
+            self.assertIn(shown, before, "shown before the yes")
+        for said in ("the config:    DONE", f"the digest:    {digest}", "the entry:     DONE, in your crontab, in place of 1 earlier line(s)",
+                     "cron:          cron runs on this machine.", "the self-test: DONE: held"):
+            self.assertIn(said, out)
+        self.assertEqual((self.tmp / "self-tests").read_text(), f"--self-test {accepted} {published}\n")
+        code, out, err = self.run_tick(self.P, "--digest", line.split("--digest ")[1].split()[0])
+        self.assertEqual(code, 10, ("the scheduled tick holds the entry's digest", out, err))
+        # (run again: idempotent, one entry, the self-test not run again on bytes it proved)
+        code, out, err = self.tool(*argv)
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(len(self.installed()[0]), 1)
+        self.assertIn("the self-test: DONE: PROVEN for these very bytes", out)
+        self.assertEqual((self.tmp / "self-tests").read_text().count("--self-test"), 1)
+        # (the self-test failing, and cron not running: the entry written all the same, said NOT DONE, status 1)
+        check.write_text(self.SELF_TEST + "# changed\n")
+        code, out, err = self.tool(*argv, more={"FAKE_SELF_TEST_FAILS": "1", "FAKE_CRON_DOWN": "1"})
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("the self-test: NOT DONE: it did not hold", out)
+        self.assertIn("cron:          NOT DONE: cron does not seem to run", out)
+        self.assertEqual(self.installed()[0], [f"*/30 * * * * bash {os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest {self.digest()} --path {self.bin}"])
+        # (no self-test asked, the check not proven for its bytes: said, status 1)
+        code, out, err = self.tool("install", self.P)
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("the self-test: NOT DONE: not proven for these bytes: run this command again with --self-test", out)
+        # (in WSL: the entry says so)
+        code, out, err = self.tool("install", self.P, more={"WSL_DISTRO_NAME": "Ubuntu"})
+        self.assertRegex(self.installed()[0][0], r"^\*/30 \* \* \* \* HIVE_IN_WSL=yes bash ")
+        self.assertIn("WSL:           cron ticks only while the distribution is awake", out)
+
+    def test_install_writes_nothing_without_the_persons_yes_or_where_it_cannot_write_the_entry(self):
+        if subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip() not in ("Linux", "Darwin"):
+            self.skipTest("install writes cron's entry: Linux, WSL, macOS")
+        (self.bin / "crontab").write_text(self.CRONTAB)
+        os.chmod(self.bin / "crontab", 0o755)
+        mine = "0 3 * * * /usr/bin/backup --all\n"
+        (self.tmp / "crontab").write_text(mine)
+        conf = self.file("conf")
+        for argv, more, tty, answer, said in (
+                (("install", self.P), {}, False, "yes\n", "typed at their terminal, and there is none here"),
+                (("install", self.P), {}, True, "no\n", "not confirmed: nothing changed"),
+                (("install", self.P), {"FAKE_CRONTAB_FAILS": "1"}, True, "yes\n", "crontab -l did not read your crontab (crontab: cannot open your crontab: Permission denied): nothing was written"),
+                (("install", self.P, "pace_minutes=45"), {}, True, "yes\n", "cron cannot keep a pace of 45 minutes evenly"),
+                (("install", self.P, "mode=ai-scheduler"), {}, True, "yes\n", "install writes the cron entry of the os-scheduler mode"),
+                (("install", self.P, "ai=sh"), {}, True, "yes\n", "does not run as the controller calls it"),
+                (("install", self.P, "project=other/toy"), {}, True, "yes\n", "project is the bootstrap's"),
+                (("install", self.P, "--self-test", "c" * 40), {}, True, "yes\n", "--self-test takes the accepted commit and the published branch's tip"),
+                (("install", self.P, "pace_minutes=30", "pace_minutes=60"), {}, True, "yes\n", "pace_minutes is given twice")):
+            with self.subTest(argv=argv, more=more, answer=answer):
+                code, out, err = self.tool(*argv, tty=tty, answer=answer, more=more)
+                self.assertEqual(code, 2, (out, err))
+                self.assertIn(said, err)
+                self.assertEqual((self.file("conf"), (self.tmp / "crontab").read_text()), (conf, mine), "nothing written")
+                self.assertFalse((self.dir / "bee-ruche__toy.set-lock").exists())
+        self.conf(private_check=None)
+        code, out, err = self.tool("install", self.P, "--self-test", "c" * 40, "d" * 40)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("--self-test proves a private check, and the config names none", err)
+
+    def test_set_refuses_an_ai_the_controller_cannot_call_as_it_calls_claude(self):
+        """(a simulated trial of 18 December 2026: an architect who worked with another assistant had the controller's roles run
+        by Claude Code, which no text said.) The session and the roles run « <ai> -p <prompt> » with --permission-mode dontAsk
+        and --allowedTools: set asks the AI the new config names for its --help alone (no model called, 20 seconds at most),
+        and refuses, before the yes and in a plain sentence, one whose help names none of them; in the os-scheduler mode, or
+        wherever the config names an ai."""
+        before = self.file("conf")
+        (self.bin / "codex").write_text("#!/bin/sh\nprintf '%s\\n' 'Usage: codex [OPTIONS] [PROMPT]' '  -p, --profile <CONFIG_PROFILE>'\n")
+        (self.bin / "slow-ai").write_text("#!/bin/sh\nsleep 60\n")
+        for name in ("codex", "slow-ai"):
+            os.chmod(self.bin / name, 0o755)
+        for value, said in (("codex", "names no --print, --permission-mode, dontAsk, --allowedTools"), ("sh", "does not run as the controller calls it"),
+                            ("slow-ai", "gave no answer to --help within 20 seconds")):
+            with self.subTest(ai=value):
+                started = time.monotonic()
+                code, out, err = self.tool("set", self.P, f"ai={value}")
+                self.assertEqual(code, 2, (out, err))
+                self.assertIn(said, err)
+                self.assertIn("whatever AI you work with: install Claude Code on this machine, sign it in once (claude auth login)", err)
+                self.assertEqual(self.file("conf"), before, "refused before the yes: nothing written")
+                self.assertNotIn("Type yes", out + err)
+                self.assertLess(time.monotonic() - started, 50)
+        # (the config names none: claude on the PATH, in the os-scheduler mode; a key changed with no AI found is refused too)
+        (self.bin / "claude").rename(self.tmp / "claude-aside")
+        code, out, err = self.tool("set", self.P, "pace_minutes=30")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("is no command on this PATH", err)
+        # (the AI's own scheduler: no headless AI needed here, unless the config names one)
+        code, out, err = self.tool("set", self.P, "mode=ai-scheduler")
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(self.tool("set", self.P, "ai=codex")[0], 2, "an ai the config names is checked in any mode")
+        (self.tmp / "claude-aside").rename(self.bin / "claude")
+        self.assertEqual(self.tool("set", self.P, "mode=os-scheduler")[0], 0)
 
     def test_show_says_where_things_stand(self):
         self.run_tick(self.P, "--digest", self.digest())
@@ -39525,6 +39998,40 @@ esac
         self.assertEqual(self.notes("args"), "--since 7 --told pin:aaaaaaaaaaaa\n", "a bare NEXT keeps the notes")
         self.tick("Bee-ruche/toy", more={"HIVE_TICK_CPUS": "3", "HIVE_TICK_MEMORY": "3g"})
         self.assertIn("--cpus 3 --memory 3g", (self.tmp / "docker.log").read_text().splitlines()[-1])
+
+    def test_one_tick_of_a_project_at_a_time(self):
+        """Two ticks of one project would race on its .out, .answers and .args: a tick holds the project's mark from before it
+        reads .args until it writes it again, and lets it go as it ends; another finds it and only waits (11), reading and
+        writing nothing. A mark whose process this machine says is gone, past its time, or with no owner a minute old, is
+        taken over."""
+        code, out, err, log = self.tick("Bee-ruche/toy")
+        self.assertEqual(code, 10, (out, err))
+        busy = self.home / ".hive/due/Bee-ruche__toy.busy"
+        self.assertFalse(busy.exists(), "let go as the tick ends")
+        where = f"where={subprocess.run(['uname', '-n'], capture_output=True, text=True).stdout.strip()} {shutil.which('bash')}"
+        args, lines, runs = self.notes("args"), self.notes("out"), log.count("run ")
+        busy.mkdir()
+        (busy / "owner").write_text(f"{os.getpid()}\n{where}\nuntil={int(time.time()) + 3600}\n")
+        code, out, err, log = self.tick("Bee-ruche/toy", next_line="NEXT --since 9")
+        self.assertEqual(code, 11, (out, err))
+        self.assertIn("another tick of Bee-ruche/toy goes", out)
+        self.assertEqual((self.notes("args"), self.notes("out"), log.count("run ")), (args, lines, runs), "nothing read or written, no container")
+        self.assertTrue(busy.is_dir(), "another tick's mark is never taken away")
+        (busy / "owner").write_text(f"{os.getpid()}\nwhere=another-machine /bin/bash\nuntil={int(time.time()) + 3600}\n")
+        self.assertEqual(self.tick("Bee-ruche/toy")[0], 11, "a process of another machine's: nothing said of it here")
+        for owner, age in ((f"999999999\n{where}\nuntil={int(time.time()) + 3600}\n", None),
+                           (f"{os.getpid()}\n{where}\nuntil={int(time.time()) - 1}\n", None), (None, 120)):
+            with self.subTest(owner=owner, age=age):
+                shutil.rmtree(busy, ignore_errors=True)
+                busy.mkdir()
+                if owner:
+                    (busy / "owner").write_text(owner)
+                if age:
+                    os.utime(busy, (time.time() - age, time.time() - age))
+                code, out, err, log = self.tick("Bee-ruche/toy", next_line="NEXT --since 9")
+                self.assertEqual(code, 10, (out, err))
+                self.assertEqual(self.notes("args"), "--since 9\n")
+                self.assertFalse(busy.exists())
 
     def test_a_container_past_its_time_is_killed(self):
         code, out, err, log = self.tick("Bee-ruche/toy", "--timeout", "2", more={"FAKE_SLEEP": "30"})

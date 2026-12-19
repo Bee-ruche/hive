@@ -17,7 +17,8 @@
 #
 # Files, in ~/.hive/due/: <owner>__<name>.args (the one line of due's arguments: --since, and the --told keys the routine
 # adds), <owner>__<name>.out (due's lines), <owner>__<name>.err (what else the container said: not due's, never read by the
-# routine), <owner>__<name>.build (the image's build, when it is built).
+# routine), <owner>__<name>.build (the image's build, when it is built), <owner>__<name>.busy (the mark of the tick that
+# runs: one tick of a project at a time; another only waits, 11, reading and writing nothing).
 # Exit code: due's (0 nothing, 10 something to do, 11 only to wait, 2 not read); 3 a clone failed; 4 the container ran out
 # of its time and was killed; any other failure (bad arguments, Docker down, a crash, a container killed) is 2.
 #
@@ -222,6 +223,37 @@ EOF
   return "$code"
 }
 
+# One tick of a project at a time: two of the same project would race on its .out, its .answers and its .args. Its mark,
+# <owner>__<name>.busy, is made at once and holds this tick's process id, this machine's name and the bash that runs it,
+# and the time past which it holds nothing (the tick's bound, and an hour for the hive's fetch and its image's build).
+busy_gone() {  # busy_gone MARK: 0 when the mark holds nothing: past its time, or its process gone on this machine and
+  # this bash (a process id of another machine's or another bash's says nothing here); one with no owner written, a minute old
+  local owner where until
+  if [ ! -f "$1/owner" ] || [ -L "$1/owner" ]; then [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; return; fi
+  owner="$(sed -n 1p "$1/owner" 2>/dev/null | head -c 20 | tr -cd '0-9')" where="$(sed -n 2p "$1/owner" 2>/dev/null)"
+  until="$(sed -n 3p "$1/owner" 2>/dev/null | sed -n 's/^until=\([0-9]\{1,12\}\)$/\1/p')"
+  [ -n "$until" ] && [ "$(date +%s)" -gt "$until" ] && return 0
+  [ -n "$owner" ] && [ "$where" = "where=$(uname -n 2>/dev/null) $BASH" ] && [[ "$(LC_ALL=C kill -0 "$owner" 2>&1)" == *"No such process"* ]]
+}
+
+take_busy() {  # take_busy MARK SECONDS: 0 once the mark is this tick's; 1 while another tick's holds it. A mark that holds
+  # nothing is taken over under a lock of its own (MARK.taking), so that of two ticks that saw it so one alone takes it; a
+  # take-over stopped half-way (it takes milliseconds) is moved aside two minutes later
+  if ! mkdir "$1" 2>/dev/null; then
+    [ -d "$1" ] && [ ! -L "$1" ] && [ ! -L "$1.taking" ] || return 1
+    [ -z "$(find "$1.taking" -maxdepth 0 -mmin +2 2>/dev/null)" ] || rm -rf "$1.taking"
+    busy_gone "$1" && mkdir "$1.taking" 2>/dev/null || return 1
+    if ! { busy_gone "$1" && rm -rf "$1" && mkdir "$1" 2>/dev/null; }; then rmdir "$1.taking" 2>/dev/null; return 1; fi
+    rmdir "$1.taking" 2>/dev/null
+  fi
+  printf '%s\nwhere=%s %s\nuntil=%s\n' "$$" "$(uname -n 2>/dev/null)" "$BASH" "$(( $(date +%s) + $2 + 3600 ))" > "$1/owner" || return 1
+  BUSY_MARK="$1"
+}
+
+let_go_busy() {  # the mark let go as the tick ends, while it is still this tick's own
+  [ -z "${BUSY_MARK:-}" ] || [ "$(head -n 1 "$BUSY_MARK/owner" 2>/dev/null)" != "$$" ] || rm -rf "$BUSY_MARK"
+}
+
 main() {
   # No variable of git's (as tools/hive/local.sh), and only this machine's own Docker daemon.
   local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-900}"
@@ -256,6 +288,11 @@ main() {
   notes="$HOME/.hive/due/${project/\//__}"  # (owner__name: no owner holds « _ », so no two projects share a name)
   hive="$HOME/.hive/architect"
   mkdir -p "$HOME/.hive/due" || return 2
+  # (the project's mark, from before .args is read until it is written again: another tick of it only waits, and reads
+  # and writes nothing)
+  BUSY_MARK=""
+  take_busy "$notes.busy" "$seconds" || { echo "another tick of $project goes ($notes.busy): this one waits"; return 11; }
+  trap 'let_go_busy' EXIT
   args="$(head -n 1 "$notes.args" 2>/dev/null)"
   args="${args%$'\r'}"  # (a line written on Windows)
   [[ -z "$args" || "$args" =~ ^(--since\ [0-9]{1,9}(\ --told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})*|--told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}(\ --told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})*)$ ]] \
@@ -264,7 +301,7 @@ main() {
   # lock is ours by its owner file (this tick's token), given back only while it says so.
   lock="$HOME/.hive/architect.lock" token="$$-$RANDOM$RANDOM-$(date +%s)"
   take_lock "$lock" "$token" || { echo "another tick held $lock for $((STALE_MINUTES + 1)) minutes: stop" >&2; return 2; }
-  trap 'give_lock "$HOME/.hive/architect.lock" "'"$token"'"' EXIT
+  trap 'give_lock "$HOME/.hive/architect.lock" "'"$token"'"; let_go_busy' EXIT
   if [ -d "$hive/.git" ]; then
     git -C "$hive" fetch --quiet origin main && git -C "$hive" reset --quiet --hard FETCH_HEAD && git -C "$hive" clean -ffdx --quiet
   else
@@ -276,7 +313,7 @@ main() {
   docker image inspect "$image" > /dev/null 2>&1 \
     || git -C "$hive" show HEAD:tools/hive/Dockerfile | docker build --tag "$image" - > "$notes.build" 2>&1 \
     || { echo "the image could not be built (its output: $notes.build): stop" >&2; return 2; }
-  give_lock "$lock" "$token"; trap - EXIT  # (the container clones from GitHub: the clone here is no longer read)
+  give_lock "$lock" "$token"; trap 'let_go_busy' EXIT  # (the container clones from GitHub: the clone here is no longer read)
   # The container, named so that it can be killed: past --timeout the client is stopped and the container killed by its
   # name (on Windows the client may end while its container goes on).
   name="hive-tick-${token//[^A-Za-z0-9-]/-}"
@@ -326,7 +363,7 @@ EOF
   return "$code"
 }
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded tick_with_answers bounded main " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded tick_with_answers bounded busy_gone take_busy let_go_busy main " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac

@@ -31,7 +31,7 @@
 # the sandbox's image built from the published branch's files alone, once per version of them (the one step with
 # network: the architect's own Dockerfile, never a volunteer's); for each unit, Docker probed before and after, and
 # check_unit run; every container labelled and named, started with --init and bounds, killed on TERM and past
-# UNIT_SECONDS; the project's output kept in a bounded log beside the clone, never on this command's output.
+# UNIT_SECONDS; the unit's /out a volume in Docker's memory, bounded where it writes, copied out once it has run; the project's output kept in a bounded log beside the clone, never on this command's output.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
@@ -97,6 +97,7 @@ main() {
   trap 'stop_all' EXIT
   # What an earlier check, killed past the tick's time, may have left (the tick runs one check of a project at a time).
   stop_containers "label=$LABEL"
+  stop_volumes "label=$LABEL"
   # (quietly: what its containers' user left there, this account may not remove; the image, once known, removes it below)
   for path in "$base".check-work.*; do [ ! -d "$path" ] || [ -L "$path" ] || { chmod -R u+w "$path" 2>/dev/null; rm -rf "$path" 2>/dev/null; }; done
   WORK="$(mktemp -d "$base.check-work.XXXXXX")" && chmod 700 "$WORK" || { word CANNOT no-work-folder; return; }
@@ -171,7 +172,7 @@ main() {
     printf '== %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$unit" >> "$LOG"
     docker_steady || { word CANNOT docker-unsteady; return; }
     fresh || { word CANNOT unit-unchecked; return; }   # (an exchange that cannot be emptied: no unit run on what it held)
-    before="$SANDBOX_COUNT" CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0
+    before="$SANDBOX_COUNT" CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0 OUT_UNREAD=0
     check_unit "$unit" >> "$LOG" 2>&1
     code=$?
     docker_steady || { word CANNOT docker-unsteady; return; }
@@ -179,7 +180,8 @@ main() {
     [ "$SANDBOX_COUNT" -gt "$before" ] || { word CANNOT nothing-run; return; }   # (no container ran: never a pass)
     case "$code" in
       0) [ "$CALL_FAILED" = 0 ] && [ "$TRUSTED_RUNS" -gt 0 ] && [ "$VERDICT_SAME" = 1 ] || { word CANNOT unit-unchecked; return; } ;;   # (a call failed, no comparison, no « same » read: no pass)
-      1) failed="$unit"; break ;;
+      1) [ "$OUT_UNREAD" = 0 ] || { word CANNOT unit-unchecked; return; }   # (a unit's output not read whole: never a FAIL)
+         failed="$unit"; break ;;
       *) word CANNOT unit-unchecked; return ;;
     esac
   done <<< "$units"
@@ -211,6 +213,7 @@ safe_out() {  # safe_out: the unit's /out copied to out.safe: directories and pl
   # (the walk listed whole first: a walk that failed is a CANNOT, never a shorter copy the trusted side reads as differs)
   local entry rel count=0 size=0 one listing="$EXCHANGE/out.list"
   chmod -R u+w "$EXCHANGE/out.safe" 2>/dev/null; rm -rf "$EXCHANGE/out.safe" "$listing"; mkdir "$EXCHANGE/out.safe" || return 1
+  [ "$OUT_UNREAD" = 0 ] || return 1   # (what the unit wrote, not copied out whole: no trusted call reads a part of it)
   find "$EXCHANGE/out" -mindepth 1 -print0 > "$listing" 2>/dev/null || { rm -f "$listing"; return 1; }
   while IFS= read -r -d '' entry; do
     rel="${entry#"$EXCHANGE/out/"}"
@@ -257,13 +260,48 @@ fresh() {  # fresh: the exchange emptied (/in, /out, /keep), for a unit or a bui
   # (777 for the containers' user 65534, inside a work folder of 700: no other account of the machine reaches them)
 }
 
+# The unit's /out: a volume in the daemon's memory, bounded where the unit writes it (OUT_BYTES_MOST and a margin for its
+# pages, OUT_FILES_MOST and a margin of entries: a full one leaves more than safe_out takes, so that the unit is CANNOT),
+# labelled; held by a container of the check's own, which runs nothing of the unit's, while the unit runs and until what
+# it wrote is copied out (a volume in memory is emptied once no container holds it); copied by docker cp to $EXCHANGE/out,
+# bounded by the volume's size, which safe_out then reads as before.
+out_volume() {  # out_volume VOLUME HOLDER: the volume made and its holder running; status 1 otherwise
+  bounded 60 docker volume create --driver local --opt type=tmpfs --opt device=tmpfs \
+    --opt "o=size=$((OUT_BYTES_MOST + OUT_FILES_MOST * 16384 + 1048576)),nr_inodes=$((OUT_FILES_MOST + 16)),uid=65534,gid=65534,mode=0700" \
+    --label "$LABEL" "$1" < /dev/null >> "$LOG" 2>&1 || return 1
+  MSYS_NO_PATHCONV=1 bounded 60 docker run -d -i --name "$2" --label "$LABEL" --init --pids-limit 8 --memory 64m --cpus 0.1 --network none \
+    --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --read-only --mount "type=volume,source=$1,target=/hold,readonly" \
+    "$IMAGE" sh -c 'read -r held || :' < /dev/null >> "$LOG" 2>&1 || return 1
+  held_running "$2"
+}
+
+held_running() {  # held_running HOLDER: status 0 while the holder runs (its volume held, what is in it kept)
+  [ "$(bounded 30 docker inspect -f '{{.State.Running}}' "$1" < /dev/null 2>/dev/null)" = true ]
+}
+
+out_copied() {  # out_copied VOLUME HOLDER: what the unit left in its /out copied to $EXCHANGE/out while the holder still holds
+  # it; then the holder and the volume removed. Status 1 when it was not read whole (the holder gone, the copy failed)
+  local ended=0
+  held_running "$2" && MSYS_NO_PATHCONV=1 bounded 300 docker cp "$2:/hold/." "$(host_path "$EXCHANGE/out")" < /dev/null >> "$LOG" 2>&1 || ended=1
+  stop_containers "name=^$2\$"
+  docker volume rm -f "$1" < /dev/null > /dev/null 2>&1
+  return "$ended"
+}
+
 run_container() {
-  local kind="$1" name="$RUN_ID-$((SANDBOX_COUNT += 1))" mounts=() code
+  local kind="$1" name="$RUN_ID-$((SANDBOX_COUNT += 1))" mounts=() code volume=""
   shift
   if [ "$kind" = unit ]; then
+    volume="$name-out"
+    if ! out_volume "$volume" "$name-hold"; then
+      echo "(the unit's /out could not be made, or its holder did not run: no unit run)" >> "$LOG"
+      stop_containers "name=^$name-hold\$"; docker volume rm -f "$volume" < /dev/null > /dev/null 2>&1
+      CALL_FAILED=1 OUT_UNREAD=1
+      return 2
+    fi
     mounts=(--mount "type=bind,source=$(host_path "$TREE"),target=/work,readonly"
             --mount "type=bind,source=$(host_path "$EXCHANGE/in"),target=/in,readonly"
-            --mount "type=bind,source=$(host_path "$EXCHANGE/out"),target=/out" -w /work)
+            --mount "type=volume,source=$volume,target=/out" -w /work)
   else
     # (what the unit's code wrote, copied out here first: plain files alone, a link or any other kind of file refused,
     # bounded in count and size; the trusted side reads that copy, never what the unit left; its word made afresh)
@@ -282,6 +320,11 @@ run_container() {
     --read-only --tmpfs /tmp:rw,exec,size=1g -e HOME=/tmp "${mounts[@]}" "$IMAGE" "$@"
   code=$?
   stop_containers "name=^$name\$"
+  # (what the unit wrote, read whole or not at all: unread, no trusted call takes it, and the unit is CANNOT)
+  if [ -n "$volume" ] && ! out_copied "$volume" "$name-hold"; then
+    echo "(the unit's /out could not be copied out whole: its holder gone, or docker cp failed)" >> "$LOG"
+    OUT_UNREAD=1 code=2
+  fi
   [ "$code" = 0 ] || CALL_FAILED=1
   case "$code" in 0|1) return "$code" ;; *) return 2 ;; esac
 }
@@ -335,6 +378,14 @@ stop_containers() {  # stop_containers FILTER: every container of this machine's
   found="$(docker ps -a -q --filter "$1" 2>/dev/null)" || return 0
   # shellcheck disable=SC2086
   [ -z "$found" ] || docker rm -f $found > /dev/null 2>&1
+}
+
+stop_volumes() {  # stop_volumes FILTER: every volume of this machine's Docker the filter names, removed at once (the containers that
+  # hold one removed first: a volume in use is not removed)
+  local found
+  found="$(docker volume ls -q --filter "$1" 2>/dev/null)" || return 0
+  # shellcheck disable=SC2086
+  [ -z "$found" ] || docker volume rm -f $found > /dev/null 2>&1
 }
 
 host_path() {  # a path as docker takes it: C:/... in Git Bash (docker.exe reads no /c/...), the path itself elsewhere
@@ -474,7 +525,7 @@ stop_all() {  # stop_all [quick]: every container this check started, removed in
   # folder removed, quietly, what the containers' user left in its exchange removed by that user first (clear_exchange),
   # but on a TERM (quick: handled at once; what is left there, the next check's sweep removes)
   [ -z "${ASIDE_PID:-}" ] || kill "$ASIDE_PID" 2>/dev/null
-  [ -z "${LABEL:-}" ] || stop_containers "label=$LABEL"
+  [ -z "${LABEL:-}" ] || { stop_containers "label=$LABEL"; stop_volumes "label=$LABEL"; }
   [ -z "${WORK:-}" ] || {
     cd / 2>/dev/null
     [ "${1:-}" = quick ] || [ -z "${EXCHANGE:-}" ] || clear_exchange "$EXCHANGE"
@@ -482,7 +533,7 @@ stop_all() {  # stop_all [quick]: every container this check started, removed in
   }
 }
 
-SANDBOX_COUNT=0 CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0 ASIDE_PID="" WORK="" TREE="" PUBLISHED_TREE="" EXCHANGE="" IMAGE="" LOG="" RUN_ID="" LABEL="" WORD_FILE=""
+SANDBOX_COUNT=0 CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0 OUT_UNREAD=0 ASIDE_PID="" WORK="" TREE="" PUBLISHED_TREE="" EXCHANGE="" IMAGE="" LOG="" RUN_ID="" LABEL="" WORD_FILE=""
 LOG_MOST=33554432  # the log's most, 32 MiB: past it, its newest mebibyte is kept
 OUT_FILES_MOST=10000 OUT_BYTES_MOST=1073741824  # what the unit may leave in /out for the trusted side: files, bytes
 if [ "${1:-}" = --self-test ]; then shift; self_test "$@"; exit; fi
