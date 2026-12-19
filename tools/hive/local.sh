@@ -1421,9 +1421,13 @@ watch_clock_and_owner() {  # $1: the folder the tool works in, resolved
 # alone (egress.py). Started for each command, waited for, and removed at its end.
 
 SWEPT=""
-alive() {  # <process number>: true if a process of that number runs, whoever's (kill -0 answers for this account's own
-  # alone: of another account's, it says « not permitted », and ps -p sees it)
-  kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1
+alive() {  # <process number>: true if a process of that number runs, whoever's: kill -0 answers for this account's own;
+  # of another account's, the system's kill (a program, as ps is) says « not permitted » (EPERM), which it never says
+  # of a process that is gone, even where ps cannot see the other account's processes (/proc mounted hidepid); ps -p,
+  # last, where kill says neither
+  kill -0 "$1" 2>/dev/null && return 0
+  case "$(env LC_ALL=C kill -0 "$1" 2>&1)" in *"not permitted"*) return 0 ;; esac
+  ps -p "$1" >/dev/null 2>&1
 }
 sweep_left() {  # the containers a launcher of this install left running as it was killed with no trap run (its process is
   # gone), removed, once a run: its gate, its clone's, its state's and its watcher of Docker's disk, each held to its

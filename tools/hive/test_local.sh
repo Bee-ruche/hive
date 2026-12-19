@@ -167,7 +167,15 @@ if [ "\$1" = -p ] && [ -n "\${STUB_PS_ALIVE:-}" ] && [ "\$2" = "\$STUB_PS_ALIVE"
 if [ -n "$REAL_PS" ]; then exec "$REAL_PS" "\$@"; fi
 exit 1
 STUBS
-chmod +x "$T/bin/uname" "$T/bin/id" "$T/bin/cygpath" "$T/bin/stat" "$T/bin/ps"
+# The system's kill, asked why kill -0 failed: of the process STUB_KILL_EPERM names, « not permitted », as of a process
+# of another account's; of any other, gone.
+cat > "$T/bin/kill" <<'STUBS'
+#!/usr/bin/env bash
+if [ "$1" = -0 ] && [ -n "${STUB_KILL_EPERM:-}" ] && [ "$2" = "$STUB_KILL_EPERM" ]; then echo "kill: ($2): Operation not permitted" >&2; exit 1; fi
+echo "kill: ($2): No such process" >&2
+exit 1
+STUBS
+chmod +x "$T/bin/uname" "$T/bin/id" "$T/bin/cygpath" "$T/bin/stat" "$T/bin/ps" "$T/bin/kill"
 
 cat > "$T/bin/docker" <<'STUB'
 #!/usr/bin/env bash
@@ -2593,7 +2601,7 @@ rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
 # launcher still runs left; and the temporaries a killed launcher left, older than a day, removed, a younger one kept.
 TOKEN_NOW=$(cat "$HOME/.hive/install-token")
 for c in "hive-egress-999999-1" "hive-egress-$$-2" "hive-clone-999999-1" "hive-refresh-999999-1" "hive-disk-999999-1" "hive-clone-$$-2" \
-    "hive-clone-999999-3:egress" "hive-disk-999999-4:disk:another" "hive-clone-999998-5"; do
+    "hive-clone-999999-3:egress" "hive-disk-999999-4:disk:another" "hive-clone-999998-5" "hive-clone-999997-6"; do
   role="${c#*:}" role="${role%%:*}" token="$TOKEN_NOW"
   case "$c" in *:*:*) token="${c##*:}" ;; *:*) ;; *) role="${c#hive-}" role="${role%%-*}" ;; esac
   c="${c%%:*}"
@@ -2604,14 +2612,17 @@ mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1
 touch "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/.out.young1"
 touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" \
   "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1"
-STUB_PS_ALIVE=999998 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+# (Of a process of another account's, kill -0 says « not permitted »: 999997 as ps cannot see it, /proc mounted hidepid,
+# and 999998 as ps sees it.)
+STUB_KILL_EPERM=999997 STUB_PS_ALIVE=999998 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 DEAD_GATE=$(printf '%s' hive-egress-999999-1 | sha256sum | cut -c1-64)
 check "a gate a killed launcher left removed, one whose launcher runs left" eval \
   '[ "$CODE" -eq 0 ] && grep -qx "rm -f $DEAD_GATE" "$STUB_DIR/calls" && [ ! -e "$STUB_DIR/container.hive-egress-999999-1" ] && [ -e "$STUB_DIR/container.hive-egress-$$-2" ]'
 check "a clone's, a state's and a disk watcher's container a killed launcher left removed; one whose launcher runs, one of another role, one of another install left" eval \
   '[ ! -e "$STUB_DIR/container.hive-clone-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-refresh-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-disk-999999-1" ] \
    && [ -e "$STUB_DIR/container.hive-clone-$$-2" ] && [ -e "$STUB_DIR/container.hive-clone-999999-3" ] && [ -e "$STUB_DIR/container.hive-disk-999999-4" ]'
-check "a container whose launcher runs as another account (kill -0 not permitted, ps sees it) left" eval '[ -e "$STUB_DIR/container.hive-clone-999998-5" ]'
+check "a container whose launcher runs as another account left: kill -0 not permitted, whether ps sees it or not (/proc mounted hidepid)" eval \
+  '[ -e "$STUB_DIR/container.hive-clone-999998-5" ] && [ -e "$STUB_DIR/container.hive-clone-999997-6" ]'
 check "a killed launcher's temporaries older than a day removed, a younger one kept, and the lock of a project whose name begins with a dot kept" eval \
   '[ ! -e "$HOME/.hive/.within.old1" ] && [ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
    && [ ! -e "$HOME/.hive/locks/Bee-ruche/+toy.old1" ] && [ ! -e "$HOME/.hive/locks/+builder.old1" ] && [ -e "$HOME/.hive/.out.young1" ] \
